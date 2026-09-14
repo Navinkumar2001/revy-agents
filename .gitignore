@@ -1,0 +1,10 @@
+.env
+.env.*
+*.key
+*.pem
+secrets/
+credentials.json
+composio-*.json
+openclaw-config.local.json
+.DS_Store
+node_modules/
