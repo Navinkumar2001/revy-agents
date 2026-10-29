@@ -20,7 +20,7 @@ test('Composio Connect usa um adaptador que só expõe leituras concretas', () =
 });
 
 test("MCPs externos entram só no perfil escolhido como dono e só com tools explícitas", () => {
-  const config = montarConfig({ ana: { dono: true }, bia: { timesheet: { id: 2 } } }, { composio: composio() });
+  const config = montarConfig({ ana: { dono: true }, bia: { extra: { id: 2 } } }, { composio: composio() });
   assert.equal(config.mcp.servers.composio.url, "${COMPOSIO_MCP_URL}");
   assert.deepEqual(config.mcp.servers.composio.headers, { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" });
   assert.equal(config.mcp.servers.composio.transport, "streamable-http");
@@ -32,8 +32,8 @@ test("MCPs externos entram só no perfil escolhido como dono e só com tools exp
   assert.ok(!config.agents.entries.bia.tools.allow.some((t) => t.startsWith("composio__")));
 });
 
-test("ter timesheet ou nome dono não concede acesso aos MCPs externos", () => {
-  assert.throws(() => montarConfig({ dono: { timesheet: { id: 1 } } }, { composio: composio() }), /dono/);
+test("ter outros campos ou nome dono não concede acesso aos MCPs externos", () => {
+  assert.throws(() => montarConfig({ dono: { extra: { id: 1 } } }, { composio: composio() }), /dono/);
   assert.throws(() => montarConfig({ ana: { dono: "true" } }), /dono/);
 });
 
