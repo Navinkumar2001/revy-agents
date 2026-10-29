@@ -1,0 +1,156 @@
+.projetos{width:min(100%,980px);margin:28px auto;padding:32px;border-radius:14px;overflow:auto}
+.projetos header p,.ajuda{color:var(--muted);line-height:1.7;margin:8px 0 0;font-size:12px}
+.projetos header p{font-size:13px;margin-top:12px}
+.projetos h2{font-size:17px;font-weight:650;letter-spacing:-.025em;color:var(--ink);margin:0 0 4px}
+.vazio-proj{color:var(--muted);margin:10px 0 0;font-size:14px}
+.acoes{margin:16px 0 8px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.primary-button{background:var(--acao);border-color:var(--acao);color:#fff}.primary-button:hover{background:#3172f0!important;border-color:#3172f0!important}
+.projetos button:disabled{opacity:.55;cursor:default}
+.botao{display:inline-flex;box-sizing:border-box;align-items:center;min-height:44px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px;font-weight:650}
+.cartoes{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.cartoes button.cartao{width:100%;height:100%;display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 12px;text-align:left;align-items:start;padding:14px}
+.cartoes .vazio{grid-column:1/-1;color:var(--muted)}
+.ico{grid-row:span 3;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;font-size:22px;font-weight:700}
+.cartao b{overflow-wrap:anywhere}
+.cartao .desc{color:var(--muted);font-weight:400;overflow-wrap:anywhere}
+.projetos input[type=text],.projetos input:not([type]),.projetos textarea,.projetos select{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--raised);color:var(--ink);font:inherit}
+.projetos select{cursor:pointer}
+.projetos textarea{resize:vertical;line-height:1.6}
+.bloco{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.soltar{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;border:1.5px dashed #34405c;border-radius:12px;padding:22px 16px;color:var(--muted);font-size:14px;text-align:center;transition:border-color .2s,background .2s}
+.soltar svg{width:22px;height:22px;fill:none;stroke:var(--claro);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.projetos .soltar button{border:0;background:none;padding:0;min-height:0;color:var(--claro);font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.projetos .soltar button:hover{background:none;color:#dce8ff}
+.soltar.sobre{border-color:var(--claro);background:#14213b}
+.refs{list-style:none;margin:10px 0 0;padding:0}
+.refs li{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+.refs .nome{min-width:0}.refs .acoes{margin:0;flex-shrink:0}
+.refs button,.refs a.botao{min-height:36px}
+.acoes.fim{margin-top:24px}
+#importar{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
+#importar .refs{margin-top:12px}
+#proj-msg{color:var(--green)}#proj-erro{color:var(--red)}
+#proj-msg,#proj-erro{margin-top:16px;line-height:1.7}
+
+/* Formulário do projeto: crachá no topo, instruções à esquerda, o resto numa coluna estreita. */
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.topo-proj{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-8px 0 20px}
+.trilha-proj{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);min-width:0}
+/* Mais opções: o arquivar fica guardado aqui. */
+.mais-proj{position:relative;flex:none}
+.projetos .mais-botao{display:grid;place-items:center;width:40px;height:40px;min-height:0;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+.projetos .mais-botao:hover,.projetos .mais-botao[aria-expanded=true]{background:var(--raised)!important;border-color:var(--line)!important;color:var(--ink)}
+.mais-botao svg{width:20px;height:20px;fill:currentColor;stroke:none}
+.mais-menu{position:absolute;right:0;top:46px;z-index:5;min-width:210px;padding:6px;border-radius:12px;background:rgba(16,22,36,.97)}
+.mais-menu[hidden]{display:none}
+.projetos .mais-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;border:0;background:none;color:var(--red);text-align:left}
+.projetos .mais-menu button:hover,.projetos .mais-menu button:focus-visible{background:rgba(255,152,168,.1)!important}
+.mais-menu svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.arquivos-proj{margin-top:28px}
+.arquivos-proj h2{margin-bottom:0}
+.trilha-proj .text-button{min-height:32px;padding:4px 6px;margin-left:-6px;font-size:13px;color:var(--muted)}
+.trilha-proj .text-button:hover{color:var(--ink)}
+.trilha-proj [aria-current]{color:var(--ink);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cracha{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px 20px;align-items:center;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.cracha-ico{grid-row:span 3;align-self:start;width:88px;height:88px;border:0;border-radius:22px;display:grid;place-items:center;font:700 40px/1 Manrope,system-ui,sans-serif;padding:0;min-height:0;transition:background .25s,color .25s}
+.cracha-ico:focus-visible{outline:2px solid var(--gelo);outline-offset:3px}
+.cracha-texto{display:grid;gap:4px;min-width:0}
+.projetos input.cracha-nome,.projetos input.cracha-desc{border:0;border-bottom:1px solid transparent;border-radius:0;background:transparent;padding:4px 0;min-height:0}
+.projetos input.cracha-nome{font:650 28px/1.25 Manrope,system-ui,sans-serif;letter-spacing:-.02em;color:var(--ink)}
+.projetos input.cracha-desc{font-size:14px;color:#c9d1e4}
+.projetos input.cracha-nome:hover,.projetos input.cracha-desc:hover{border-bottom-color:var(--line)}
+.projetos input.cracha-nome:focus,.projetos input.cracha-desc:focus{outline:0;border-bottom-color:var(--claro)}
+.cracha-aparencia{grid-column:2;display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 28px;margin-top:10px}
+.cores legend,.campo label,.col-lado legend,.titulo-campo{font-size:13px;font-weight:650;color:var(--ink);padding:0}
+.cores{border:0;margin:0;padding:0;min-width:0;display:grid;grid-template-columns:auto auto;gap:6px 14px;align-items:center}
+.cores legend{float:left;grid-column:1/-1;margin-bottom:6px}
+.amostras{display:flex;gap:8px}
+.projetos .amostra{width:28px;height:28px;min-height:0;padding:0;border-radius:50%;border:2px solid transparent;background:var(--c);box-shadow:inset 0 0 0 2px var(--bg)}
+.projetos .amostra[aria-pressed=true]{border-color:var(--ink)}
+.projetos .amostra:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cor{display:flex;gap:8px;align-items:center}
+.cor input[type=color]{width:32px;height:32px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--raised);cursor:pointer}
+.projetos .cor input[type=text]{width:96px;min-height:32px;padding:4px 8px;font:12px var(--mono);text-transform:uppercase}
+.colunas{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:32px;padding-top:24px}
+.col-principal{display:grid;gap:6px;align-content:start}
+.col-principal textarea{min-height:360px;margin-top:6px;font-size:14px}
+.col-lado{display:grid;gap:22px;align-content:start}
+.col-lado fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
+.col-lado legend{float:left;width:100%}
+.col-lado .ajuda{margin:0}
+.campo{display:grid;gap:8px}
+.pilulas{display:flex;flex-wrap:wrap;gap:8px}
+.pilulas label{position:relative;display:inline-flex;align-items:center;min-height:34px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--raised);font-size:13px;cursor:pointer;transition:border-color .2s,background .2s}
+.pilulas input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.pilulas label:has(input:checked){border-color:var(--claro);background:#182848;color:var(--ink)}
+.pilulas label:has(input:checked)::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--claro);margin-right:8px}
+.pilulas label:has(input:focus-visible){outline:2px solid var(--gelo);outline-offset:2px}
+.pilulas .ajuda{margin:0}
+.col-lado .refs{margin:0}
+.col-lado .refs li{font-size:13px}
+.barra-salvar{position:sticky;bottom:-32px;z-index:2;display:flex;align-items:center;justify-content:flex-end;gap:16px;margin:28px -32px -32px;padding:16px 32px;border-top:1px solid var(--line);background:rgba(16,22,36,.94);backdrop-filter:blur(14px)}
+.barra-salvar .ajuda{margin:0}
+.barra-salvar .primary-button{min-width:160px;color:var(--bg)}
+#extras{margin-top:28px}
+/* Imagem do projeto: cobre a pastilha do crachá e do cartão; a cor do projeto fica por baixo. */
+.cracha-ico,.ico{overflow:hidden}
+.ico img{width:100%;height:100%;object-fit:cover;display:block}
+
+.cracha-ico{position:relative;cursor:pointer}
+.cracha-letra{display:grid;place-items:center;width:100%;height:100%}
+.cracha-letra img{width:100%;height:100%;object-fit:cover;display:block}
+/* A câmera por cima diz que o crachá recebe imagem: aparece no passar do mouse, no foco e ao arrastar. */
+.cracha-troca{position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;background:rgba(9,13,23,.55);color:var(--ink);opacity:0;transition:opacity .2s}
+.cracha-troca svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cracha-ico:hover .cracha-troca,.cracha-ico:focus-visible .cracha-troca,.cracha-ico.sobre .cracha-troca{opacity:1}
+.cracha-ico.sobre{outline:2px dashed var(--claro);outline-offset:4px}
+@media(hover:none){.cracha-troca{opacity:1;inset:auto 4px 4px auto;width:30px;height:30px;border-radius:50%;background:var(--acao);color:#fff;border:2px solid var(--surface)}.cracha-troca svg{width:17px;height:17px}}
+.projetos .tirar-imagem{align-self:center;min-height:32px;padding:4px 6px;font-size:13px}
+.projetos .tirar-imagem:hover{color:var(--red)}
+.cracha-ico::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(237,241,252,.12);transition:box-shadow .2s}
+.cracha-ico:hover::after{box-shadow:inset 0 0 0 2px rgba(237,241,252,.45)}
+.cracha-aparencia{align-items:flex-start}
+
+
+/* Instruções: botão de IA no cabeçalho, contador no pé e a sugestão para aceitar ou descartar. */
+.instr-cabeca{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.projetos .melhorar{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:6px 12px;border-color:#2c4c8c;background:#14213b;color:#dce8ff}
+.projetos .melhorar:hover{border-color:var(--claro);background:#1c2f52!important}
+.projetos .melhorar svg{width:15px;height:15px;fill:var(--claro);stroke:none}
+.projetos .melhorar[aria-busy=true]{cursor:progress;opacity:1}
+.projetos .melhorar[aria-busy=true] svg{animation:brilho 1.1s var(--mola) infinite alternate}
+@keyframes brilho{from{opacity:.35;transform:scale(.8) rotate(0)}to{opacity:1;transform:scale(1.1) rotate(45deg)}}
+.projetos textarea[readonly]{opacity:.7}
+.instr-pe{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.instr-pe .ajuda{margin:0}
+.conta{font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.conta.perto{color:var(--amber)}
+.melhorar-msg{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--muted)}
+.melhorar-msg.erro{color:var(--red)}
+.melhorar-msg .text-button{min-height:28px;padding:2px 6px;color:var(--claro);text-decoration:underline;text-underline-offset:3px}
+.sugestao{margin-top:8px;display:grid;gap:10px;padding:14px 16px 16px;border:1px solid #2c4c8c;border-radius:10px;background:#0f1729}
+.sugestao-cabeca{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.sugestao h3{margin:0;font-size:13px;font-weight:650;color:#dce8ff}
+.sugestao-cabeca .ajuda{margin:0}
+.sugestao-texto{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.6;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--poco)}
+.sugestao-acoes{display:flex;flex-wrap:wrap;gap:8px}
+
+/* Arquivar: vermelho e com o que acontece escrito antes de confirmar. */
+.projetos button.perigo{color:var(--red);border-color:rgba(255,152,168,.55);background:transparent}
+.projetos button.perigo:hover{border-color:var(--red);background:rgba(255,152,168,.08)}
+.projetos button.perigo.cheio{background:var(--red);border-color:var(--red);color:var(--bg)}
+.projetos button.perigo.cheio:hover{background:#ffb0bd!important;border-color:#ffb0bd!important}
+.confirma-arquivar{margin:0 0 20px;padding:18px 20px;border:1px solid rgba(255,152,168,.5);border-radius:10px;background:rgba(255,152,168,.06)}
+.confirma-arquivar:focus{outline:0}
+.confirma-arquivar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.confirma-arquivar h3{margin:0 0 10px;font-size:15px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.efeitos{margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.65;color:#d2dcf1;max-width:72ch}
+.efeitos li::marker{color:var(--red)}
+.confirma-arquivar .acoes{margin:16px 0 0}
+
+@media(max-width:860px){.colunas{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.projetos{margin:12px auto;padding:24px 16px;overflow:visible;flex-shrink:0}.refs li{flex-wrap:wrap}
+  .cracha{grid-template-columns:64px minmax(0,1fr);gap:4px 14px}.cracha-ico{width:64px;height:64px;border-radius:16px;font-size:30px}.projetos input.cracha-nome{font-size:22px}
+  .cracha-aparencia{grid-column:1/-1}.cores{grid-template-columns:minmax(0,1fr)}.amostras{flex-wrap:wrap}.barra-salvar{position:static;margin:24px 0 0;padding:16px 0 0;background:none;backdrop-filter:none}.barra-salvar .ajuda{display:none}.barra-salvar .primary-button{width:100%}}
+@media(max-width:700px){.instr-pe{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.cracha-ico,.cracha-ico::after,.pilulas label{transition:none}.projetos .melhorar[aria-busy=true] svg{animation:none}}

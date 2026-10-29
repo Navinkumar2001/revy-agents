@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Pessoas · revyagent</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/pessoas.css">
+<link rel="stylesheet" href="/ligar-app.css">
+<script type="module" src="/pessoas.js"></script>
+</head>
+<body class="editor-page">
+<a class="skip" href="#ficha">Ir para a pessoa</a>
+<!--trilho-->
+<main class="pessoas vidro">
+<header class="cabeca">
+<h1>Pessoas</h1>
+<button id="abrir-novo" class="primary-button novo" type="button" aria-expanded="false" aria-controls="novo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar pessoa</button>
+</header>
+<p id="erro" class="aviso erro" role="alert" hidden></p>
+
+<form id="novo" class="novo-form" hidden>
+<h2>Quem vai usar o agente?</h2>
+<div class="novo-campos">
+<label>Nome<input id="novo-nome" maxlength="60" autocomplete="off" placeholder="Como a pessoa é chamada" required></label>
+<label>Celular com WhatsApp<input id="novo-cel" type="tel" inputmode="tel" autocomplete="off" placeholder="(51) 98000-0000" required></label>
+</div>
+<p id="novo-msg" class="msg" role="status"></p>
+<div class="botoes"><button class="primary-button" type="submit">Adicionar</button><button id="novo-cancelar" class="text-button" type="button">Cancelar</button></div>
+</form>
+
+<div class="corpo">
+<nav class="elenco" aria-label="Pessoas cadastradas"><ul id="elenco"></ul></nav>
+<section id="ficha" class="ficha" tabindex="-1" aria-labelledby="ficha-nome" hidden>
+<div class="ficha-topo">
+<span id="ficha-av" class="av grande" aria-hidden="true"></span>
+<div class="ficha-titulo">
+<h2 id="ficha-nome"></h2>
+<p id="ficha-ligacoes" class="ligacoes"></p>
+</div>
+</div>
+
+<section class="bloco" aria-labelledby="papel-titulo">
+<h3 id="papel-titulo">Papel</h3>
+<div class="papeis" role="radiogroup" aria-labelledby="papel-titulo">
+<button type="button" class="papel" role="radio" data-papel="dono" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5Z"/></svg><b>Dono</b><span>Vê tudo e aprova</span></button>
+<button type="button" class="papel" role="radio" data-papel="colaborador" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><b>Colaborador</b><span>Usa o que você liberar</span></button>
+</div>
+<label class="chave" id="chave-dev"><input type="checkbox" id="desenvolvedor" role="switch" aria-describedby="dev-explica"><span class="chave-trilho" aria-hidden="true"></span><span><b>Pode aprovar automações</b><span id="dev-explica">Algumas skills rodam um pequeno programa no computador do escritório, como a que fecha o mês. Antes de valer, alguém da área de tecnologia confere e aprova. Ligue só para essa pessoa; para o resto da equipe, deixe desligado.</span></span></label>
+</section>
+
+<section class="bloco" aria-labelledby="apps-titulo">
+<h3 id="apps-titulo">O que pode usar</h3>
+<p id="apps-dono" class="tudo" hidden>Como dono, usa todas as conexões do escritório.</p>
+<dl class="legenda" id="apps-legenda"><div><dt>Só ler</dt><dd>o agente consulta para esta pessoa, mas não envia nem muda nada.</dd></div><div><dt>Ler e fazer</dt><dd>também pode enviar e alterar, sempre pedindo um "sim" antes de cada envio.</dd></div></dl>
+<label class="busca-apps" id="busca-apps" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input type="search" id="filtro-apps" placeholder="Buscar aplicativo" aria-label="Buscar aplicativo" aria-controls="apps" autocomplete="off" spellcheck="false"><span class="busca-conta" id="busca-conta" aria-live="polite"></span></label>
+<ul id="apps" class="apps"></ul>
+<div id="ligar-app"></div>
+</section>
+
+<div class="barra-salvar" id="barra" hidden>
+<span id="salvar-nota" role="status">Mudanças não salvas</span>
+<div class="barra-botoes"><button id="descartar" class="text-button" type="button">Descartar</button><button id="salvar" class="primary-button" type="button">Salvar</button></div>
+</div>
+<p id="salvo" class="salvo" role="status"></p>
+
+<section class="bloco" aria-labelledby="uso-titulo">
+<div class="bloco-cabeca"><h3 id="uso-titulo">O que fez por último</h3><button id="uso-atualizar" class="text-button" type="button">Atualizar</button></div>
+<p id="uso-aviso" class="aviso" role="status" hidden></p>
+<ul id="uso" class="uso"></ul>
+</section>
+</section>
+</div>
+</main>
+</body>
+</html>

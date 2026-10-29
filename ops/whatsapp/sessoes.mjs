@@ -1,0 +1,103 @@
+// Cuida das conversas do WhatsApp sem esperar a próxima mensagem (passo do timer rápido):
+// limpa a parada há mais de 2 h (e avisa a pessoa) e compacta a que passou de 150 mil tokens.
+// Lê o SQLite do OpenClaw só leitura; quem limpa e compacta é o gateway.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { arquivoWhatsappSessoes } from "../comum/caminhos.mjs";
+import { gravarAtomico, lerJson } from "../comum/util.mjs";
+import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
+
+export const PARADA_MS = 2 * 3_600_000;
+export const LIMITE_TOKENS = 150_000;
+export const AVISO = "Nossa conversa ficou parada por 2 horas, então comecei uma nova. Para começar do zero a qualquer hora, mande /new.";
+export const AVISO_APROVACAO = 'O pedido que esperava o seu "sim" venceu; se ainda quiser, é só pedir de novo.';
+const CHAVE_ZAP = /^agent:([a-z0-9_-]+):whatsapp:direct:(\+\d{10,15})$/;
+
+// Pura: o que fazer com cada conversa. Limpar ganha de compactar. A guarda impede repetir a ação
+// enquanto o lastInteractionAt for o mesmo (o totalTokens só muda na próxima chamada do modelo).
+export function decidir({ sessoes, guarda, agora }) {
+  const saida = [];
+  for (const s of sessoes) {
+    const m = CHAVE_ZAP.exec(s.chave);
+    if (!m || !Number.isFinite(s.lastInteractionAt)) continue;
+    const feito = guarda[s.chave] ?? {};
+    const base = { chave: s.chave, pessoa: m[1], numero: m[2], sessionId: s.sessionId, lastInteractionAt: s.lastInteractionAt };
+    if (agora - s.lastInteractionAt > PARADA_MS) {
+      if (s.temMensagemDepoisDoReset && feito.limpaEm !== s.lastInteractionAt) {
+        const hora = new Date(agora).getHours();
+        saida.push({ ...base, acao: "limpar", avisar: hora >= 8 && hora < 22 });
+      }
+      continue;
+    }
+    if (s.totalTokens > LIMITE_TOKENS && feito.compactadaEm !== s.lastInteractionAt) saida.push({ ...base, acao: "compactar", avisar: false });
+  }
+  return saida;
+}
+
+// As conversas do zap de uma pessoa. `temMensagemDepoisDoReset`: há mensagem user depois do último
+// evento reset da sessão atual (sessão vazia depois de reset ou /new não tem o que limpar).
+// A transcrição só cresce (o OpenClaw reaproveita o id da sessão a cada reset), então ela só é lida
+// para a conversa candidata a limpar: parada há mais de 2 h e ainda não limpa nesse lastInteractionAt.
+export function lerSessoes(arquivoSqlite, { abrir, descomprimir, guarda = {}, agora = Date.now() }) {
+  const db = abrir(arquivoSqlite);
+  try {
+    const nos = db.prepare("select session_key, current_session_id, entry_json, last_interaction_at from session_nodes where session_key like 'agent:%:whatsapp:direct:%'").all();
+    const eventos = db.prepare("select event_json, event_zstd from transcript_events where session_id = ? order by seq");
+    const saida = [];
+    for (const n of nos) {
+      let entry = {};
+      try { entry = JSON.parse(n.entry_json) ?? {}; } catch {}
+      const sessionId = String(entry.sessionId ?? n.current_session_id ?? "");
+      const ultima = Number(entry.lastInteractionAt ?? n.last_interaction_at);
+      const candidata = agora - ultima > PARADA_MS && guarda[n.session_key]?.limpaEm !== ultima;
+      let depois = false;
+      for (const l of candidata ? eventos.all(sessionId) : []) {
+        let e;
+        try { e = JSON.parse(l.event_json ?? descomprimir(l.event_zstd).toString("utf8")); } catch { continue; }
+        if (e?.type === "reset") depois = false;
+        else if (e?.type === "message" && e.message?.role === "user") depois = true;
+      }
+      saida.push({ chave: n.session_key, sessionId, lastInteractionAt: ultima, totalTokens: Number(entry.totalTokens ?? 0), temMensagemDepoisDoReset: depois });
+    }
+    return saida;
+  } finally {
+    db.close();
+  }
+}
+
+// Lê, decide e executa. Falha numa conversa vai para `falhas` e não para as outras.
+// Limpeza: reset primeiro (se falhar, nada mais), depois vence os pedidos, avisa e grava a guarda.
+export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, estado, abrir, descomprimir, chamar, enviar, registro, lerSessoes: ler = lerSessoes }) {
+  const arquivo = arquivoWhatsappSessoes(raiz);
+  const guarda = lerJson(arquivo, {}) ?? {};
+  const limpas = [], compactadas = [], falhas = [];
+  const sessoes = [];
+  for (const pessoa of pessoas) {
+    const sqlite = join(estado, "agents", pessoa, "agent", "openclaw-agent.sqlite");
+    if (!existsSync(sqlite)) continue;
+    try { sessoes.push(...ler(sqlite, { abrir, descomprimir, guarda, agora })); } catch (err) { falhas.push({ pessoa, causa: err.message }); }
+  }
+  for (const d of decidir({ sessoes: sessoes.filter((s) => pessoas.includes(s.chave.split(":")[1])), guarda, agora })) {
+    try {
+      if (d.acao === "compactar") {
+        await chamar("sessions.compact", { key: d.chave, agentId: d.pessoa });
+        compactadas.push(d.chave);
+        guarda[d.chave] = { ...guarda[d.chave], compactadaEm: d.lastInteractionAt };
+      } else {
+        // O gateway só aceita reason "new" ou "reset" (SessionsResetParamsSchema, OpenClaw 2026.9.9).
+        await chamar("sessions.reset", { key: d.chave, agentId: d.pessoa, reason: "reset", expectedSessionId: d.sessionId });
+        limpas.push(d.chave);
+        // Reset feito: daqui em diante qualquer falha ainda grava a guarda, para não limpar duas vezes.
+        guarda[d.chave] = { ...guarda[d.chave], limpaEm: d.lastInteractionAt };
+        const vencidos = registro ? await vencerDaConversa(registro, d.pessoa, d.chave, agora).catch(() => 0) : 0;
+        if (d.avisar) {
+          await enviar(d.numero, vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
+        }
+      }
+    } catch (err) {
+      falhas.push({ chave: d.chave, causa: err.message });
+    }
+  }
+  if (limpas.length || compactadas.length) gravarAtomico(arquivo, JSON.stringify(guarda, null, 2) + "\n");
+  return { limpas, compactadas, falhas };
+}

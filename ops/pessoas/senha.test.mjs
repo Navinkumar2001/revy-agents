@@ -1,0 +1,55 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { ARQUIVO_SENHAS, conferirSenha, definirSenha, hashDaSenha, lerSenhas, quemEntra, removerSenha } from "./senha.mjs";
+import { arquivoPessoas } from "../comum/caminhos.mjs";
+
+function raiz(t, pessoas = { gustavo: { dono: true }, vanusa: { dono: true }, ana: {} }) {
+  const r = mkdtempSync(join(tmpdir(), "senha-"));
+  t.after(() => rmSync(r, { recursive: true, force: true }));
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));
+  return r;
+}
+
+test("hash scrypt: confere a senha certa, recusa a errada e registro estragado; sal diferente a cada vez", () => {
+  const h = hashDaSenha("cavalo-correto-bateria");
+  assert.match(h, /^scrypt\$32768\$8\$1\$[\w-]+\$[\w-]+$/);
+  assert.ok(conferirSenha("cavalo-correto-bateria", h));
+  assert.ok(!conferirSenha("cavalo-correto-bateriA", h));
+  assert.notEqual(hashDaSenha("cavalo-correto-bateria"), h);
+  for (const ruim of [undefined, "", "scrypt$1$2", h.replace("scrypt", "bcrypt"), h.replace("$32768$", "$99999999$"), h.slice(0, -4)]) assert.equal(conferirSenha("cavalo-correto-bateria", ruim), false, String(ruim));
+});
+
+test("definir grava só o hash, só para dono e com tamanho mínimo; remover tira", (t) => {
+  const r = raiz(t);
+  assert.deepEqual(lerSenhas(r), {});
+  assert.throws(() => definirSenha(r, "ana", "senha-bem-longa"), /não é dono/);
+  assert.throws(() => definirSenha(r, "zed", "senha-bem-longa"), /não é dono/);
+  assert.throws(() => definirSenha(r, "gustavo", "curta"), /pelo menos 10/);
+  definirSenha(r, "gustavo", "senha-do-gustavo");
+  definirSenha(r, "vanusa", "senha-da-vanusa");
+  const bruto = readFileSync(join(r, ARQUIVO_SENHAS), "utf8");
+  assert.ok(!bruto.includes("senha-do-gustavo"));
+  assert.deepEqual(Object.keys(lerSenhas(r)).sort(), ["gustavo", "vanusa"]);
+  removerSenha(r, "vanusa");
+  assert.deepEqual(Object.keys(lerSenhas(r)), ["gustavo"]);
+  assert.throws(() => removerSenha(r, "vanusa"), /não tem senha/);
+  writeFileSync(join(r, ARQUIVO_SENHAS), "{quebrado");
+  assert.throws(() => lerSenhas(r), /corrompido/);
+});
+
+test("quemEntra: usuário é o slug do perfil; senha errada, desconhecido ou ex-dono não entram", (t) => {
+  const r = raiz(t);
+  definirSenha(r, "gustavo", "senha-do-gustavo");
+  definirSenha(r, "vanusa", "senha-da-vanusa");
+  assert.equal(quemEntra(r, "gustavo", "senha-do-gustavo"), "gustavo");
+  assert.equal(quemEntra(r, " Vanusa ", "senha-da-vanusa"), "vanusa");
+  assert.equal(quemEntra(r, "gustavo", "senha-da-vanusa"), null);
+  assert.equal(quemEntra(r, "dono", "senha-do-gustavo"), null);
+  assert.equal(quemEntra(r, "../x", "senha-do-gustavo"), null);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true }, vanusa: {} }));
+  assert.equal(quemEntra(r, "vanusa", "senha-da-vanusa"), null);
+});

@@ -1,0 +1,135 @@
+// Histórico das conversas no banco (spec do banco, seção 2): cada pessoa vê só as dela.
+// O painel manda a conversa inteira a cada mudança e a última gravação vence. Conversa do WhatsApp
+// entra pelo timer (canal 'whatsapp') e no painel é só leitura. "Apagar" só esconde.
+export const MAX_HIST = 20, MAX_MSGS = 100;
+const MAX_TEXTO = 200_000, MAX_DADOS = 64_000, MAX_TITULO = 80;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const falha = (status, mensagem) => Object.assign(new Error(mensagem), { status });
+
+// Linhas do banco -> o formato que o painel guardava no navegador.
+function montar(conversas, mensagens) {
+  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, mensagens: [] }]));
+  for (const m of mensagens) por.get(m.conversa)?.mensagens.push({ ...m.dados, role: m.papel, texto: m.texto });
+  return [...por.values()];
+}
+
+export async function listar(banco, pessoa, { limite = MAX_HIST } = {}) {
+  const { rows: conversas } = await banco.consultar(
+    "select id, titulo, projeto, canal, modelo, esforco, atualizada from conversas where pessoa = $1 and not oculta order by atualizada desc limit $2",
+    [pessoa, limite],
+  );
+  if (!conversas.length) return [];
+  const { rows: mensagens } = await banco.consultar(
+    // O banco guarda tudo (o WhatsApp só cresce); o painel recebe as últimas MAX_MSGS de cada conversa.
+    `select conversa, papel, texto, dados from (
+       select *, row_number() over (partition by conversa order by ordem desc) as n from mensagens where conversa = any($1::uuid[])
+     ) x where n <= $2 order by conversa, ordem`,
+    [conversas.map((c) => c.id), MAX_MSGS],
+  );
+  return montar(conversas, mensagens);
+}
+
+// Confere o que veio do navegador: o banco só guarda o que o painel sabe desenhar.
+export function validar(entrada) {
+  if (!entrada || typeof entrada !== "object") throw falha(400, "Conversa inválida.");
+  const { id, titulo = "", projeto = null, modelo = null, esforco = null, mensagens } = entrada;
+  if (typeof id !== "string" || !UUID.test(id)) throw falha(400, "Conversa inválida.");
+  if (typeof titulo !== "string") throw falha(400, "Título inválido.");
+  if (projeto !== null && projeto !== undefined && (typeof projeto !== "string" || !SLUG.test(projeto))) throw falha(400, "Projeto inválido.");
+  // Modelo e esforço só como rótulo da conversa; quem confere a escolha de verdade é o envio.
+  for (const v of [modelo, esforco]) if (v !== null && (typeof v !== "string" || !/^[a-z0-9./-]{1,80}$/i.test(v))) throw falha(400, "Modelo inválido.");
+  if (!Array.isArray(mensagens) || mensagens.length > MAX_MSGS) throw falha(400, "Mensagens inválidas.");
+  const linhas = mensagens.map((m, ordem) => {
+    if (!m || typeof m !== "object" || !["user", "assistant"].includes(m.role) || typeof m.texto !== "string" || m.texto.length > MAX_TEXTO) throw falha(400, "Mensagens inválidas.");
+    const { role, texto, ...dados } = m;
+    if (JSON.stringify(dados).length > MAX_DADOS) throw falha(400, "Mensagem grande demais.");
+    return { ordem, papel: role, texto, dados };
+  });
+  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, linhas };
+}
+
+export async function salvar(banco, pessoa, entrada) {
+  const c = validar(entrada);
+  return banco.transacao(async (q) => {
+    // Conversa de outra pessoa ou do WhatsApp não muda: o update não casa e nada volta.
+    const { rows } = await q(
+      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco) values ($1, $2, $3, $4, $5, $6)
+       on conflict (id) do update set titulo = excluded.titulo, projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, atualizada = now(), oculta = false
+       where conversas.pessoa = excluded.pessoa and conversas.canal = 'painel'
+       returning atualizada`,
+      [c.id, pessoa, c.titulo, c.projeto, c.modelo, c.esforco],
+    );
+    if (!rows.length) throw falha(404, "Conversa não encontrada.");
+    await q("delete from mensagens where conversa = $1", [c.id]);
+    if (c.linhas.length) await q(
+      "insert into mensagens (conversa, ordem, papel, texto, dados) select $1, x.ordem, x.papel, x.texto, x.dados from jsonb_to_recordset($2::jsonb) as x(ordem int, papel text, texto text, dados jsonb)",
+      [c.id, JSON.stringify(c.linhas)],
+    );
+    return { id: c.id, quando: rows[0].atualizada.toISOString() };
+  });
+}
+
+// O mesmo título que o painel dá: o começo da primeira pergunta.
+const tituloDe = (texto) => { const t = texto.replace(/\s+/g, " ").trim(); return t ? t.slice(0, 40) + (t.length > 40 ? "…" : "") : "Conversa"; };
+
+// O servidor grava a troca assim que o agente responde, sem esperar o navegador: celular com a tela
+// apagada ou aba fechada perdia a conversa. Acrescenta no fim; o próximo salvar do painel regrava tudo
+// com passos e prints. Conversa de outra pessoa ou do WhatsApp não muda e volta null.
+export async function registrar(banco, pessoa, entrada) {
+  const c = validar(entrada);
+  return banco.transacao(async (q) => {
+    const { rows } = await q(
+      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco) values ($1, $2, $3, $4, $5, $6)
+       on conflict (id) do update set atualizada = now(), oculta = false, modelo = coalesce(excluded.modelo, conversas.modelo), esforco = coalesce(excluded.esforco, conversas.esforco)
+       where conversas.pessoa = excluded.pessoa and conversas.canal = 'painel'
+       returning id`,
+      [c.id, pessoa, tituloDe(c.linhas.find((l) => l.papel === "user")?.texto ?? ""), c.projeto, c.modelo, c.esforco],
+    );
+    if (!rows.length) return null;
+    if (c.linhas.length) await q(
+      `insert into mensagens (conversa, ordem, papel, texto, dados)
+       select $1, coalesce((select max(ordem) from mensagens where conversa = $1), -1) + 1 + x.ordem, x.papel, x.texto, x.dados
+       from jsonb_to_recordset($2::jsonb) as x(ordem int, papel text, texto text, dados jsonb)`,
+      [c.id, JSON.stringify(c.linhas)],
+    );
+    return { id: c.id };
+  });
+}
+
+export async function ocultar(banco, pessoa, ids) {
+  if (!Array.isArray(ids) || ids.length > 200 || ids.some((i) => typeof i !== "string" || !UUID.test(i))) throw falha(400, "Conversas inválidas.");
+  const { rowCount } = await banco.consultar("update conversas set oculta = true where pessoa = $1 and id = any($2::uuid[])", [pessoa, ids.map((i) => i.toLowerCase())]);
+  return { ocultas: rowCount };
+}
+
+// Dona da conversa, para os passos ao vivo e as aprovações: null quando ela ainda não existe.
+export async function donaDe(banco, id) {
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  const { rows } = await banco.consultar("select pessoa from conversas where id = $1", [id.toLowerCase()]);
+  return rows[0]?.pessoa ?? null;
+}
+
+// Janela de uma conversa do WhatsApp (ms): quando abriu e quando abriu a próxima da mesma pessoa. null se não for dela ou do zap.
+export async function janelaDoZap(banco, pessoa, id) {
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  const { rows } = await banco.consultar(
+    `select (extract(epoch from criada) * 1000)::bigint as criada,
+            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = 'whatsapp' and o.criada > c.criada) as proxima
+     from conversas c where c.id = $1 and c.pessoa = $2 and c.canal = 'whatsapp'`,
+    [id.toLowerCase(), pessoa],
+  );
+  return rows[0] ? { criada: Number(rows[0].criada), proxima: rows[0].proxima === null ? null : Number(rows[0].proxima) } : null;
+}
+
+// O que o painel usa, preso a um banco aberto sob demanda (bancoPreguicoso): o banco só é tocado quando há pedido.
+export function criarConversas(abrirBanco) {
+  return {
+    listar: async (pessoa) => listar(await abrirBanco(), pessoa),
+    salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
+    registrar: async (pessoa, entrada) => registrar(await abrirBanco(), pessoa, entrada),
+    ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
+    donaDe: async (id) => donaDe(await abrirBanco(), id),
+    janelaDoZap: async (pessoa, id) => janelaDoZap(await abrirBanco(), pessoa, id),
+  };
+}

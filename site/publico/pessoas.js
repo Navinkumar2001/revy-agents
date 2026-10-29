@@ -1,0 +1,234 @@
+// Tela Pessoas: quem usa o agente, o papel de cada um, o que pode usar de cada aplicativo e o que fez por último.
+// O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
+import { marcaFonte } from '/galaxia.mjs';
+import { criarLigarApp } from '/ligar-app.mjs';
+const $ = id => document.getElementById(id);
+let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
+
+function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+async function resposta(r) {
+  if (r.status === 401) { location.href = '/entrar'; throw new Error('Entre novamente.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.erro || 'Não foi possível concluir. Tente de novo.'), { status: r.status });
+  return d;
+}
+const buscar = rota => fetch(rota, { cache: 'no-store' }).then(resposta);
+const pedir = (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }).then(resposta);
+function aviso(id, texto) { $(id).textContent = texto ?? ''; $(id).hidden = !texto; }
+
+const pessoa = id => dados.pessoas.find(p => p.id === id);
+const doRascunho = p => ({ papel: p.papel, desenvolvedor: p.desenvolvedor, liberado: p.liberado.map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? '' })) });
+const sujo = () => rascunho && JSON.stringify(rascunho) !== original;
+
+// ---- marcas ----
+const APELIDO = { gmail: 'email', googledrive: 'drive', whatsapp: 'whatsapp', notion: 'notion' };
+function chip(marca, slug, nome) {
+  const c = el('span', 'brand-chip'); c.setAttribute('aria-hidden', 'true');
+  if (marca) { const i = el('img'); i.src = marca; i.alt = ''; c.append(i); return c; }
+  const m = marcaFonte(APELIDO[slug] ?? slug);
+  if (m) { if (m.clara) c.classList.add('light'); const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', m.vb); s.innerHTML = m.miolo; c.append(s); }
+  else c.textContent = [...nome][0].toUpperCase();
+  return c;
+}
+function avatar(p, classe) {
+  const a = el('span', `av${classe ? ' ' + classe : ''}${p.papel === 'dono' ? ' dono' : ''}`); a.setAttribute('aria-hidden', 'true');
+  if (p.foto) { const i = el('img'); i.src = `/api/perfil/foto?pessoa=${encodeURIComponent(p.id)}`; i.alt = ''; a.append(i); }
+  else a.textContent = [...(p.nome || p.id)][0].toUpperCase();
+  return a;
+}
+
+// ---- elenco ----
+function elenco() {
+  const ul = $('elenco');
+  if (!dados.pessoas.length) { ul.replaceChildren(el('li', 'vazio', 'Ninguém cadastrado ainda.')); return; }
+  ul.replaceChildren(...dados.pessoas.map(p => {
+    const li = el('li'), b = el('button'); b.type = 'button';
+    if (p.id === sel) b.setAttribute('aria-current', 'true');
+    const vencidas = p.liberado.filter(l => !l.vigente).length;
+    const papel = el('span', 'resumo', p.papel === 'dono' ? 'Dono' : 'Colaborador');
+    if (vencidas) papel.append(el('span', 'alerta', vencidas === 1 ? ' · 1 acesso venceu' : ` · ${vencidas} acessos venceram`));
+    b.append(avatar(p), el('b', null, p.nome), papel);
+    b.addEventListener('click', () => escolher(p.id, true));
+    li.append(b);
+    return li;
+  }));
+}
+
+// ---- ficha ----
+function escolher(id, foco) {
+  if (id === sel) return;
+  if (sujo()) { $('salvar-nota').textContent = `Salve ou descarte as mudanças de ${pessoa(sel).nome} antes de abrir outra pessoa.`; $('salvar').focus(); return; }
+  sel = id;
+  rascunho = doRascunho(pessoa(id)); original = JSON.stringify(rascunho);
+  history.replaceState(null, '', '/pessoas?pessoa=' + encodeURIComponent(id));
+  $('salvo').textContent = '';
+  elenco(); ficha(); carregarUso();
+  if (foco) $('ficha').focus();
+}
+function ficha() {
+  const p = pessoa(sel);
+  $('ficha').hidden = false;
+  $('ficha-av').replaceWith(Object.assign(avatar({ ...p, ...rascunho }, 'grande'), { id: 'ficha-av' }));
+  $('ficha-nome').textContent = p.nome;
+  const lig = (sim, texto) => el('span', sim ? 'sim' : '', texto);
+  $('ficha-ligacoes').replaceChildren(lig(p.whatsapp, p.whatsapp ? 'WhatsApp ligado' : 'Sem WhatsApp'), lig(p.timesheet, p.timesheet ? 'Timesheet ligado' : 'Sem timesheet'));
+  for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
+  // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave.
+  $('chave-dev').hidden = rascunho.papel !== 'dono';
+  $('desenvolvedor').checked = rascunho.desenvolvedor;
+  apps();
+  barra();
+}
+
+// Cada aplicativo tem um acesso só: nenhum, só ler ou ler e fazer. Por baixo, cada tool do aplicativo vira uma liberação.
+const MODOS = [['nenhum', 'Não usa'], ['leitura', 'Só ler'], ['escrita', 'Ler e fazer']];
+function acessoDe(app) {
+  const libs = rascunho.liberado.filter(l => app.tools.includes(l.tool));
+  return { modo: !libs.length ? 'nenhum' : libs.some(l => l.modo === 'escrita') ? 'escrita' : 'leitura' };
+}
+function definirAcesso(app, modo) {
+  rascunho.liberado = rascunho.liberado.filter(l => !app.tools.includes(l.tool));
+  if (modo !== 'nenhum') rascunho.liberado.push(...app.tools.map(tool => ({ tool, modo, ate: '' })));
+  apps(); barra();
+}
+// Busca na lista, só quando ela é comprida: ignora acento e caixa, e grifa no nome o trecho achado.
+const MIN_BUSCA = 6;
+const semAcento = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function nomeAchado(nome, termo) {
+  const b = el('b', 'app-nome'), i = termo ? semAcento(nome).indexOf(termo) : -1;
+  if (i < 0) b.textContent = nome;
+  else b.append(nome.slice(0, i), el('mark', null, nome.slice(i, i + termo.length)), nome.slice(i + termo.length));
+  return b;
+}
+function apps() {
+  const dono = rascunho.papel === 'dono';
+  $('apps-dono').hidden = !dono; $('apps').hidden = dono; $('apps-legenda').hidden = dono;
+  $('busca-apps').hidden = dono || dados.apps.length < MIN_BUSCA;
+  if (dono) return;
+  const busca = $('busca-apps').hidden ? '' : $('filtro-apps').value.trim(), termo = semAcento(busca);
+  const acha = nome => !termo || semAcento(nome).includes(termo);
+  const visiveis = dados.apps.filter(app => acha(app.nome));
+  $('busca-conta').textContent = termo ? `${visiveis.length} de ${dados.apps.length}` : '';
+  const conhecidas = new Set(dados.apps.flatMap(a => a.tools));
+  const itens = visiveis.map(app => {
+    const { modo } = acessoDe(app), li = el('li', 'app');
+    li.append(chip(app.marca, app.slug, app.nome), nomeAchado(app.nome, termo));
+    const g = el('div', 'segmentos'); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', `Acesso ao ${app.nome}`);
+    for (const [m, nome] of MODOS) {
+      const b = el('button', null, nome); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(modo === m));
+      b.addEventListener('click', () => { definirAcesso(app, m); document.querySelector(`[aria-label="Acesso ao ${app.nome}"] [aria-checked=true]`)?.focus(); });
+      g.append(b);
+    }
+    li.append(g);
+    return li;
+  });
+  // Liberação de uma conexão que saiu do escritório: só dá para tirar.
+  for (const l of rascunho.liberado.filter(l => !conhecidas.has(l.tool) && acha(l.tool.split('__')[0]))) {
+    const li = el('li', 'app solta'), rm = el('button', 'text-button', 'Tirar'); rm.type = 'button';
+    rm.addEventListener('click', () => { rascunho.liberado = rascunho.liberado.filter(x => x !== l); apps(); barra(); });
+    li.append(chip(null, '', '?'), el('b', 'app-nome', l.tool.split('__')[0]), el('span', 'saiu', 'Conexão que saiu do escritório'), rm);
+    itens.push(li);
+  }
+  if (!itens.length && termo) {
+    const li = el('li', 'sem-resultado', `Nenhum app ligado com "${busca}". `), ir = el('button', 'text-button', 'Procurar no catálogo'); ir.type = 'button';
+    ir.addEventListener('click', () => $('ligar-app').procurar(busca));
+    li.append(ir); itens.push(li);
+  }
+  else if (!itens.length) itens.push(el('li', 'vazio', 'Nenhuma conexão ligada no escritório ainda.'));
+  $('apps').replaceChildren(...itens);
+}
+
+function barra() {
+  const s = sujo();
+  $('barra').hidden = !s;
+  $('salvar').disabled = salvando || !csrf;
+  if (s) $('salvo').textContent = '';
+}
+async function salvar() {
+  if (!sujo() || salvando) return;
+  salvando = true; barra(); $('salvar-nota').textContent = 'Salvando…';
+  try {
+    const d = await pedir('/api/pessoas/salvar', { pessoa: sel, ...rascunho });
+    dados.pessoas = dados.pessoas.map(p => (p.id === sel ? d.pessoa : p));
+    rascunho = doRascunho(d.pessoa); original = JSON.stringify(rascunho);
+    salvando = false; elenco(); ficha();
+    $('salvar-nota').textContent = 'Mudanças não salvas';
+    $('salvo').textContent = 'Salvo. O agente passa a seguir em alguns minutos.';
+  } catch (e) { salvando = false; barra(); $('salvar-nota').textContent = e.message; }
+}
+
+// ---- o que fez por último ----
+const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+function deOnde(u) {
+  if (u.tipo === 'script') return { nome: 'um script de skill', slug: 'skill' };
+  if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: 'a pasta da empresa', slug: 'brain' };
+  if (/^timesheet(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: 'o timesheet', slug: 'timesheet' };
+  if (/^web_/.test(u.alvo)) return { nome: 'a web', slug: 'web' };
+  if (/^playwright/.test(u.alvo)) return { nome: 'o navegador', slug: 'navegador' };
+  const app = dados.apps.find(a => a.tools.includes(u.alvo));
+  return app ? { nome: app.nome, slug: app.slug, marca: app.marca } : { nome: u.alvo.split('__')[0], slug: u.alvo.split('__')[0] };
+}
+const RESULTADO = { ok: ['Deu certo', 'ok'], erro: ['Falhou', 'erro'], barrado: ['Bloqueado', 'barrado'] };
+async function carregarUso() {
+  const pedido = sel;
+  aviso('uso-aviso', null);
+  $('uso').replaceChildren(el('li', 'vazio', 'Lendo…'));
+  try {
+    const { uso } = await buscar('/api/pessoas/uso?pessoa=' + encodeURIComponent(pedido));
+    if (pedido !== sel) return;
+    if (!uso.length) { $('uso').replaceChildren(el('li', 'vazio', `${pessoa(pedido).nome} ainda não usou nenhuma conexão.`)); return; }
+    $('uso').replaceChildren(...uso.map(u => {
+      const li = el('li'), onde = deOnde(u), [res, classe] = RESULTADO[u.resultado] ?? [u.resultado, ''];
+      const t = el('time', null, HORA.format(new Date(u.quando)).replace(',', '')); t.dateTime = u.quando;
+      li.title = u.alvo;
+      li.append(chip(onde.marca, onde.slug, onde.nome), el('span', 'oque', `${u.modo === 'escrita' ? 'Fez algo em' : 'Consultou'} ${onde.nome}`), t, el('span', `res ${classe}`, res));
+      return li;
+    }));
+  } catch (e) {
+    if (pedido !== sel) return;
+    $('uso').replaceChildren();
+    aviso('uso-aviso', e.status === 503 ? 'O registro não está disponível agora.' : e.message);
+  }
+}
+
+// ---- adicionar pessoa ----
+function abrirNovo(aberto) {
+  $('novo').hidden = !aberto; $('abrir-novo').setAttribute('aria-expanded', String(aberto));
+  if (aberto) $('novo-nome').focus(); else { $('novo').reset(); $('novo-msg').textContent = ''; }
+}
+$('abrir-novo').addEventListener('click', () => abrirNovo($('novo').hidden));
+$('novo-cancelar').addEventListener('click', () => { abrirNovo(false); $('abrir-novo').focus(); });
+$('novo').addEventListener('submit', async e => {
+  e.preventDefault();
+  const botao = $('novo').querySelector('[type=submit]'); botao.disabled = true; $('novo-msg').classList.remove('erro'); $('novo-msg').textContent = 'Adicionando…';
+  try {
+    const d = await pedir('/api/pessoas/adicionar', { nome: $('novo-nome').value, celular: $('novo-cel').value });
+    dados.pessoas = [...dados.pessoas, d.pessoa].sort((a, b) => a.id.localeCompare(b.id));
+    abrirNovo(false);
+    if (sujo()) { rascunho = JSON.parse(original); }
+    escolher(d.pessoa.id, true);
+    $('salvo').textContent = `Pronto: ${d.pessoa.nome} já pode falar com o agente pelo WhatsApp.`;
+  } catch (err) { $('novo-msg').textContent = err.message; $('novo-msg').classList.add('erro'); }
+  botao.disabled = false;
+});
+
+// ---- início ----
+for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('click', () => { rascunho.papel = b.dataset.papel; if (rascunho.papel !== 'dono') rascunho.desenvolvedor = false; ficha(); });
+$('filtro-apps').addEventListener('input', apps);
+$('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
+// App ligado aqui entra na lista na hora, sem perder o que se mudou na ficha.
+$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { dados.apps = (await buscar('/api/pessoas')).apps; apps(); } }), { id: 'ligar-app' }));
+$('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
+$('salvar').addEventListener('click', salvar);
+$('descartar').addEventListener('click', () => { rascunho = JSON.parse(original); ficha(); });
+$('uso-atualizar').addEventListener('click', carregarUso);
+addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
+
+try {
+  dados = await buscar('/api/pessoas');
+  csrf = dados.csrf;
+  const pedida = new URLSearchParams(location.search).get('pessoa');
+  elenco();
+  const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];
+  if (primeira) escolher(primeira.id, false);
+} catch (e) { aviso('erro', e.message); }

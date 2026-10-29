@@ -1,0 +1,154 @@
+// Buscar e ligar um aplicativo novo ao escritório, sem sair da tela. Usado em Pessoas e na aba Conexões.
+//
+// O catálogo devolve um app por busca, e a primeira pode levar meio minuto: a espera tem cara própria.
+// Login pela Composio acontece numa aba nova; ao voltar o foco, as contas são atualizadas e `aoLigar` avisa
+// a tela. Login de MCP com OAuth termina na outra aba (a volta do servidor cai em Conexões).
+//
+//   criarLigarApp({ api, aoLigar })   api(rota, corpo) -> json ou lança Error com a frase para a pessoa
+const SUGESTOES = ['Notion', 'Slack', 'Trello', 'HubSpot'];
+
+function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+function botao(classe, texto) { const b = el('button', classe, texto); b.type = 'button'; return b; }
+function marca(nome, url) {
+  const chip = el('span', 'ligar-marca');
+  if (url) { const i = el('img'); i.src = url; i.alt = ''; i.onerror = () => { i.remove(); chip.textContent = nome[0].toUpperCase(); }; chip.append(i); }
+  else chip.textContent = nome[0].toUpperCase();
+  return chip;
+}
+const LUPA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>';
+
+export function criarLigarApp({ api, aoLigar = () => {} }) {
+  const raiz = el('div', 'ligar');
+  const form = el('form', 'ligar-busca'); form.setAttribute('role', 'search');
+  form.innerHTML = LUPA;
+  const campo = el('input'); campo.type = 'search'; campo.placeholder = 'Buscar app para ligar ao escritório'; campo.setAttribute('aria-label', 'Buscar app para ligar ao escritório');
+  campo.autocomplete = 'off'; campo.spellcheck = false; campo.maxLength = 40;
+  const buscar = el('button', 'ligar-ir', 'Buscar'); buscar.type = 'submit';
+  form.append(campo, buscar);
+  const atalhos = el('div', 'ligar-atalhos');
+  atalhos.append(el('span', null, 'Por exemplo'));
+  for (const nome of SUGESTOES) { const b = botao('ligar-atalho', nome); b.addEventListener('click', () => { campo.value = nome; procurar(); }); atalhos.append(b); }
+  const palco = el('div', 'ligar-palco'), msg = el('p', 'ligar-msg'); msg.setAttribute('role', 'status');
+  raiz.append(form, atalhos, palco, msg);
+
+  let esperando = null; // app da Composio cujo login está aberto em outra aba
+  const dizer = (texto, erro = false) => { msg.textContent = texto ?? ''; msg.classList.toggle('erro', erro); };
+  const mostrar = (...filhos) => { palco.replaceChildren(...filhos); atalhos.hidden = filhos.length > 0; };
+  const limpar = () => { esperando = null; mostrar(); dizer(''); campo.value = ''; campo.focus(); };
+  const seguro = (b, fn) => async () => {
+    b.disabled = true; dizer('');
+    try { await fn(); } catch (e) { dizer(e.message || 'Não foi possível concluir.', true); }
+    b.disabled = false;
+  };
+
+  async function procurar() {
+    const nome = campo.value.trim();
+    if (nome.length < 2) { dizer('Digite pelo menos duas letras do nome do app.', true); campo.focus(); return; }
+    form.classList.add('buscando'); campo.disabled = buscar.disabled = true; buscar.textContent = 'Buscando…'; dizer(''); mostrar(); atalhos.hidden = true;
+    const lento = setTimeout(() => dizer('Procurando no catálogo oficial de apps. A primeira busca pode levar meio minuto.'), 3000);
+    try {
+      const r = await api('/api/fontes/buscar', { nome });
+      clearTimeout(lento); dizer('');
+      r.achado ? cartao(r) : naoAchou(nome, r.mensagem);
+    } catch (e) { clearTimeout(lento); dizer(e.message || 'A busca falhou. Tente de novo.', true); }
+    form.classList.remove('buscando'); campo.disabled = buscar.disabled = false; buscar.textContent = 'Buscar';
+  }
+  form.addEventListener('submit', (e) => { e.preventDefault(); procurar(); });
+  campo.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (campo.value || palco.children.length)) { e.preventDefault(); limpar(); } });
+
+  // Abre a aba antes de esperar o servidor: depois do await o navegador bloqueia a janela nova.
+  async function entrar(r, corpo) {
+    const aba = window.open('', '_blank');
+    try {
+      const x = await api('/api/fontes/entrar', corpo);
+      if (x.pedeToken) { aba?.close(); return token(r); }
+      if (x.conectado) { aba?.close(); return confirmar(r); }
+      if (aba) aba.location = x.url; else location.href = x.url;
+      aguardando(r);
+    } catch (e) { aba?.close(); throw e; }
+  }
+
+  function cartao(r) {
+    const c = el('div', 'ligar-cartao'), txt = el('div', 'ligar-txt');
+    txt.append(el('strong', null, r.nome), el('span', `ligar-selo${r.selo === 'oficial' ? ' oficial' : ''}`, r.selo === 'oficial' ? 'Servidor oficial do app' : 'Pela Composio'));
+    const ir = botao('primary-button ligar-entrar', `Entrar com ${r.nome}`), outro = botao('text-button', 'Buscar outro');
+    ir.addEventListener('click', seguro(ir, () => entrar(r, { id: r.id })));
+    outro.addEventListener('click', limpar);
+    const acoes = el('div', 'ligar-acoes'); acoes.append(ir, outro);
+    c.append(marca(r.nome, r.marca), txt, acoes, el('p', 'ligar-nota', 'Você entra com a conta do escritório numa aba nova. O agente só usa o que você liberar para cada pessoa.'));
+    mostrar(c); ir.focus();
+  }
+
+  function naoAchou(nome, mensagem) {
+    const c = el('div', 'ligar-cartao vazio');
+    c.append(el('strong', null, `"${nome}" não está no catálogo`), el('p', 'ligar-nota', mensagem || 'Ainda não dá para conectar este app pelo painel.'));
+    const det = el('details', 'ligar-manual'), sum = el('summary', null, 'Tenho o endereço do servidor MCP do app');
+    const f = el('form', 'ligar-linha'), url = el('input'); url.type = 'url'; url.placeholder = 'https://…/mcp'; url.setAttribute('aria-label', 'Endereço do servidor MCP'); url.required = true;
+    const ir = botao('primary-button', 'Entrar'); ir.type = 'submit'; f.append(url, ir);
+    f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => {
+      let id = '';
+      try { const partes = new URL(url.value).hostname.split('.').filter((x) => !['www', 'mcp', 'api'].includes(x)); id = (partes.at(-2) || partes[0] || '').replace(/[^a-z0-9]/g, '_'); } catch { /* fica vazio */ }
+      if (!id) throw new Error('Endereço inválido. Ele começa com https://');
+      const r = { id, nome: id.replace(/^./, (l) => l.toUpperCase()), tipo: 'mcp' };
+      await entrar(r, { id, nome: r.nome, url: url.value.trim() });
+    })(); });
+    det.append(sum, f); c.append(det);
+    const outro = botao('text-button', 'Buscar outro'); outro.addEventListener('click', limpar); c.append(outro);
+    mostrar(c);
+  }
+
+  function aguardando(r) {
+    const c = el('div', 'ligar-cartao espera'), txt = el('div', 'ligar-txt');
+    txt.append(el('strong', null, `Entre no ${r.nome} na aba que abriu`), el('span', 'ligar-nota', r.tipo === 'composio'
+      ? 'Quando voltar para cá, ele aparece na lista para você escolher o acesso.'
+      : 'O resto acontece naquela aba. Depois, recarregue esta página para ver o app na lista.'));
+    const sair = botao('text-button', 'Cancelar'); sair.addEventListener('click', limpar);
+    c.append(marca(r.nome, r.marca), txt, sair);
+    if (r.tipo === 'composio') esperando = r;
+    mostrar(c);
+  }
+  addEventListener('focus', async () => {
+    const r = esperando; if (!r) return;
+    esperando = null; dizer('Conferindo o login…');
+    try { await api('/api/composio/atualizar'); await aoLigar(r.id); pronto(r); } catch (e) { dizer(e.message || 'Não consegui conferir o login.', true); esperando = r; }
+  });
+
+  function pronto(r) {
+    const c = el('div', 'ligar-cartao ok'), txt = el('div', 'ligar-txt');
+    txt.append(el('strong', null, `${r.nome} ligado ao escritório`), el('span', 'ligar-nota', 'Ele já está na lista. Escolha o acesso de cada pessoa.'));
+    const outro = botao('text-button', 'Ligar outro'); outro.addEventListener('click', limpar);
+    c.append(marca(r.nome, r.marca), txt, outro); mostrar(c); dizer('');
+  }
+
+  function token(r) {
+    const c = el('div', 'ligar-cartao'), f = el('form', 'ligar-linha'), t = el('input');
+    t.type = 'password'; t.placeholder = 'Cole o token do app'; t.setAttribute('aria-label', `Token do ${r.nome}`); t.required = true; t.autocomplete = 'off';
+    const ir = botao('primary-button', 'Conectar'); ir.type = 'submit'; f.append(t, ir);
+    f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => { await api('/api/fontes/token', { id: r.id, token: t.value }); t.value = ''; await confirmar(r); })(); });
+    c.append(marca(r.nome, r.marca), el('strong', null, `${r.nome} não tem login automático`), el('p', 'ligar-nota', 'Gere um token nas configurações do app e cole aqui.'), f);
+    mostrar(c); t.focus();
+  }
+
+  async function confirmar(r) {
+    dizer('Lendo o que o app permite fazer…');
+    const f = await api('/api/fontes/ferramentas', { id: r.id }); dizer('');
+    const n = f.ferramentas.length, c = el('div', 'ligar-cartao'), txt = el('div', 'ligar-txt');
+    txt.append(el('strong', null, `${f.nome || r.nome} conectado`), el('span', 'ligar-nota', n ? `${n} ${n === 1 ? 'coisa que o agente pode ler' : 'coisas que o agente pode ler'}. Ele nunca altera nada por aqui.` : 'Este app não tem nada que o agente possa ler.'));
+    const lista = el('ul', 'ligar-perms');
+    for (const p of f.ferramentas.slice(0, 8)) lista.append(el('li', null, p.titulo));
+    if (n > 8) lista.append(el('li', 'mais', `e mais ${n - 8}`));
+    const ok = botao('primary-button', 'Confirmar'), nao = botao('text-button', 'Cancelar'), acoes = el('div', 'ligar-acoes');
+    ok.hidden = !n; acoes.append(ok, nao);
+    ok.addEventListener('click', seguro(ok, async () => { await api('/api/fontes/confirmar', { id: r.id }); await aoLigar(r.id); pronto({ ...r, marca: f.marca ?? r.marca }); }));
+    nao.addEventListener('click', seguro(nao, async () => { await api('/api/fontes/descartar', { id: r.id }); limpar(); }));
+    c.append(marca(f.nome || r.nome, f.marca ?? r.marca), txt, ...(n ? [lista] : []), acoes);
+    mostrar(c); (n ? ok : nao).focus();
+  }
+
+  // Outra parte da tela pode mandar um nome para buscar (o filtro da lista, quando não acha nada).
+  raiz.procurar = (nome) => { campo.value = nome; raiz.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); procurar(); };
+  raiz.focar = () => campo.focus();
+  // Volta do login de MCP com OAuth (/?fonte=<id> ou /?fonte_erro=1): confere as permissões ou avisa.
+  raiz.retornar = (id) => { if (id) confirmar({ id, nome: id }).catch((e) => dizer(e.message, true)); else dizer('O login não foi concluído. Tente de novo.', true); };
+  return raiz;
+}

@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { janelaDoZap, listar, MAX_MSGS, ocultar, registrar, salvar, validar } from "./conversas.mjs";
+
+const msgs = [{ role: "user", texto: "oi", skill: "anotar" }, { role: "assistant", texto: "olá", passos: [{ rotulo: "Lendo", ms: 3, ok: true }] }];
+
+test("validar recusa o que o painel não desenha", () => {
+  const id = randomUUID();
+  assert.throws(() => validar({ id: "x", mensagens: [] }), /Conversa inválida/);
+  assert.throws(() => validar({ id, projeto: "../x", mensagens: [] }), /Projeto inválido/);
+  assert.throws(() => validar({ id, mensagens: [{ role: "system", texto: "x" }] }), /Mensagens inválidas/);
+  assert.throws(() => validar({ id, mensagens: Array(MAX_MSGS + 1).fill({ role: "user", texto: "x" }) }), /Mensagens inválidas/);
+  assert.equal(validar({ id: id.toUpperCase(), titulo: "  a \n b ", mensagens: [] }).titulo, "a b");
+});
+
+test("salvar e listar: só as da pessoa, com os dados extras, a mais nova primeiro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = randomUUID(), b = randomUUID();
+  await salvar(banco, "gustavo", { id: a, titulo: "primeira", projeto: "obra-x", mensagens: msgs });
+  await salvar(banco, "gustavo", { id: b, titulo: "segunda", mensagens: msgs.slice(0, 1) });
+  await salvar(banco, "vanusa", { id: randomUUID(), titulo: "dela", mensagens: msgs });
+  const lista = await listar(banco, "gustavo");
+  assert.deepEqual(lista.map((c) => c.titulo), ["segunda", "primeira"]);
+  assert.deepEqual(lista[1].mensagens, msgs);
+  assert.equal(lista[1].projeto, "obra-x");
+  assert.equal(lista[0].canal, "painel");
+});
+
+test("a última gravação vence e conversa alheia não muda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID();
+  await salvar(banco, "gustavo", { id, titulo: "x", mensagens: msgs });
+  await salvar(banco, "gustavo", { id, titulo: "x", mensagens: msgs.slice(0, 1) });
+  assert.equal((await listar(banco, "gustavo"))[0].mensagens.length, 1);
+  await assert.rejects(salvar(banco, "vanusa", { id, titulo: "tomada", mensagens: [] }), (e) => e.status === 404);
+  assert.equal((await listar(banco, "gustavo"))[0].titulo, "x");
+});
+
+test("ocultar some da lista só para a dona; salvar de novo traz de volta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID();
+  await salvar(banco, "gustavo", { id, titulo: "x", mensagens: msgs });
+  assert.deepEqual(await ocultar(banco, "vanusa", [id]), { ocultas: 0 });
+  assert.deepEqual(await ocultar(banco, "gustavo", [id]), { ocultas: 1 });
+  assert.deepEqual(await listar(banco, "gustavo"), []);
+  await salvar(banco, "gustavo", { id, titulo: "x", mensagens: msgs });
+  assert.equal((await listar(banco, "gustavo")).length, 1);
+});
+
+test("conversa do WhatsApp é só leitura no painel", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID();
+  await banco.consultar("insert into conversas (id, pessoa, canal, titulo) values ($1, 'gustavo', 'whatsapp', 'zap')", [id]);
+  await assert.rejects(salvar(banco, "gustavo", { id, titulo: "x", mensagens: [] }), (e) => e.status === 404);
+  assert.equal((await listar(banco, "gustavo"))[0].canal, "whatsapp");
+});
+
+test("registrar: o servidor grava a troca sem o navegador, e o salvar do painel depois vence", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID().toUpperCase();
+  const troca = (pergunta, resposta) => [{ role: "user", texto: pergunta, skill: "anotar" }, { role: "assistant", texto: resposta, custo: 0.01, modelo: "deepseek/deepseek-chat" }];
+  assert.deepEqual(await registrar(banco, "gustavo", { id, projeto: "obra-x", mensagens: troca("procure um vídeo de gritaria e abra no máximo, por favor", "Abri.") }), { id: id.toLowerCase() });
+  await registrar(banco, "gustavo", { id, mensagens: troca("e o volume?", "No máximo.") });
+  const [c] = await listar(banco, "gustavo");
+  assert.equal(c.titulo, "procure um vídeo de gritaria e abra no m…");
+  assert.equal(c.projeto, "obra-x");
+  assert.equal(c.canal, "painel");
+  assert.deepEqual(c.mensagens.map((m) => m.texto), ["procure um vídeo de gritaria e abra no máximo, por favor", "Abri.", "e o volume?", "No máximo."]);
+  assert.equal(c.mensagens[1].custo, 0.01);
+  // O navegador que recebeu a resposta manda a versão com passos e prints: a dele vence.
+  await salvar(banco, "gustavo", { id, titulo: "meu título", mensagens: msgs });
+  assert.deepEqual((await listar(banco, "gustavo"))[0].mensagens, msgs);
+  // Escondida volta a aparecer quando chega mensagem nova.
+  await ocultar(banco, "gustavo", [id]);
+  await registrar(banco, "gustavo", { id, mensagens: troca("de novo", "Feito.") });
+  const [volta] = await listar(banco, "gustavo");
+  assert.equal(volta.titulo, "meu título");
+  assert.equal(volta.mensagens.length, 4);
+});
+
+test("registrar não toca conversa alheia nem do WhatsApp", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const zap = randomUUID(), dela = randomUUID();
+  await banco.consultar("insert into conversas (id, pessoa, canal, titulo) values ($1, 'gustavo', 'whatsapp', 'zap')", [zap]);
+  await salvar(banco, "vanusa", { id: dela, titulo: "dela", mensagens: msgs });
+  assert.equal(await registrar(banco, "gustavo", { id: zap, mensagens: msgs }), null);
+  assert.equal(await registrar(banco, "gustavo", { id: dela, mensagens: msgs }), null);
+  assert.equal((await listar(banco, "gustavo"))[0].mensagens.length, 0);
+  assert.equal((await listar(banco, "vanusa"))[0].mensagens.length, 2);
+});
+
+test("janelaDoZap: abertura da conversa do zap e da próxima do mesmo número; painel e alheia dão null", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = randomUUID(), b = randomUUID(), p = randomUUID();
+  for (const [id, pessoa, canal, ms] of [[a, "ana", "whatsapp", 1_000_000], [b, "ana", "whatsapp", 5_000_000], [p, "ana", "painel", 2_000_000]])
+    await banco.consultar("insert into conversas (id, pessoa, canal, criada) values ($1, $2, $3, to_timestamp($4 / 1000.0))", [id, pessoa, canal, ms]);
+  assert.deepEqual(await janelaDoZap(banco, "ana", a), { criada: 1_000_000, proxima: 5_000_000 });
+  assert.deepEqual(await janelaDoZap(banco, "ana", b), { criada: 5_000_000, proxima: null });
+  assert.equal(await janelaDoZap(banco, "ana", p), null);
+  assert.equal(await janelaDoZap(banco, "bia", a), null);
+  assert.equal(await janelaDoZap(banco, "ana", "x"), null);
+});

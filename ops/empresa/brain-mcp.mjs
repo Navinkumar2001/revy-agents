@@ -1,0 +1,272 @@
+#!/usr/bin/env node
+// Servidor MCP da pasta da empresa, por stdio, uma mensagem JSON por linha.
+// Há uma entrada dele por pessoa na config do gateway: BRAIN_PESSOA diz de quem
+// é esta conexão, e nenhum argumento de tool muda isso.
+//
+// Sem dependência: o protocolo que as tools usam cabe aqui.
+import { createInterface } from "node:readline";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gerarArquivo } from "../arquivos/arquivos.mjs";
+import { bancoPreguicoso } from "../comum/banco.mjs";
+import { buscar } from "./busca.mjs";
+import { lerDocumento } from "../arquivos/documentos.mjs";
+import { cronsDe, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
+import { contarDoDia, registrarErro } from "../comum/erros.mjs";
+import { registrarSinal } from "./sinais.mjs";
+import { paraPerfil } from "../pessoas/pessoa.mjs";
+import { executar } from "../skills/scripts-execucao.mjs";
+import { anotarLog } from "../skills/skills.mjs";
+import { marcarLeitura } from "./limpeza.mjs";
+
+const RAIZ = resolve(process.env.BRAIN_RAIZ || resolve(dirname(fileURLToPath(import.meta.url)), "..", ".."));
+const PESSOA = process.env.BRAIN_PESSOA;
+if (!PESSOA || !/^[a-z][a-z0-9-]*$/.test(PESSOA)) {
+  console.error("BRAIN_PESSOA ausente ou inválida");
+  process.exit(1);
+}
+
+const LIMITE_FALHAS_DIA = 20;
+const abrirBanco = bancoPreguicoso({ raiz: RAIZ });
+const texto = (descricao) => ({ type: "string", description: descricao });
+// Opcional, para correção: aprovada, vira um caso de teste em que a mesma pergunta não repete o erro.
+const PROVA = { type: "object", properties: { pergunta: texto("a pergunta que deu errado"), erro: texto("trecho curto da resposta errada") }, required: ["pergunta", "erro"], description: "só em correção: a pergunta que deu errado e o trecho errado" };
+const TOOLS = [
+  {
+    name: "ler",
+    description: "Lê um arquivo da pasta da empresa: regras, memória, clientes (Spaces/), projetos, referência e skills. Caminho relativo, por exemplo RULES.md ou Spaces/_indice.md.",
+    inputSchema: { type: "object", properties: { caminho: texto("caminho relativo do arquivo") }, required: ["caminho"] },
+    rodar: (a) => { const t = paraPerfil(ler(RAIZ, PESSOA, a.caminho), PESSOA); marcarLeitura(RAIZ, a.caminho); return t; },
+  },
+  {
+    name: "ler_documento",
+    description: "Lê o texto de um PDF, docx, xlsx, pptx, csv, txt ou md (até 20 MB, saída cortada em ~60 mil caracteres). Caminho que começa com `arquivos/` é da sua pasta privada, por exemplo arquivos/recebido-2026-10-18-rel.pdf; qualquer outro é da pasta da empresa, por exemplo Resources/documentos/x.pptx. Para imagem, use a ferramenta de leitura.",
+    inputSchema: { type: "object", properties: { caminho: texto("arquivos/<nome> (privado) ou caminho da pasta da empresa") }, required: ["caminho"] },
+    rodar: (a) => lerDocumento({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
+  },
+  {
+    name: "listar",
+    description: "Mostra o índice de uma pasta da empresa. Sem pasta, mostra o que existe na raiz. Use antes de ler, para achar o arquivo certo.",
+    inputSchema: { type: "object", properties: { pasta: texto("pasta relativa, por exemplo Spaces ou Spaces/acme; vazio para a raiz") } },
+    rodar: (a) => listar(RAIZ, PESSOA, a.pasta ?? ""),
+  },
+  {
+    name: "buscar",
+    description: "Busca por palavra na pasta da empresa, nos arquivos de projeto (PDF, docx, xlsx, pptx, csv) e no histórico das suas conversas. Devolve até 10 trechos, cada um com o caminho do arquivo (ou a conversa e a data) e a linha. Use quando não souber em que arquivo está. Cite o caminho como fonte; sem resultado, diga que não achou.",
+    inputSchema: { type: "object", properties: { texto: texto("palavras a buscar, por exemplo reajuste contrato"), onde: { type: "string", enum: ["empresa", "conversas"], description: "só a pasta da empresa e os arquivos, ou só as suas conversas; vazio busca nos dois" } }, required: ["texto"] },
+    rodar: (a) => buscar({ raiz: RAIZ, pessoa: PESSOA, abrirBanco, texto: a.texto, onde: a.onde }),
+  },
+  {
+    name: "anotar_log",
+    description: "Anota no LOGS.md da skill o que aconteceu ao usá-la: pedido atendido, erro, exceção, dado que faltou. Grava direto, sem aprovação, uma linha. Não é para regra nem fato da empresa: descoberta reutilizável vai por propor em Skills/<nome>/LEARNINGS.md, e mudança de método por propor no SKILL.md. Sem segredo e sem dado pessoal sensível; até 30 por dia em cada skill.",
+    inputSchema: { type: "object", properties: { skill: texto("nome da skill, por exemplo fechamento-mes"), texto: texto("o que aconteceu, em uma linha de até 300 caracteres") }, required: ["skill", "texto"] },
+    rodar: (a) => `Anotado em ${anotarLog(RAIZ, { pessoa: PESSOA, skill: a.skill, texto: a.texto })}.`,
+  },
+  {
+    name: "propor",
+    description: "Propõe acrescentar UMA linha a um arquivo .md da pasta da empresa. Não grava: vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        caminho: texto("arquivo .md de destino, por exemplo MEMORY.md ou Spaces/acme/MEMORY.md"),
+        texto: texto("o fato, em uma linha"),
+        prova: PROVA,
+        caso: { type: "object", description: "só em correção de skill: { nome, perfil?, pedido, espera: { skill, citar?, naoCitar?, fonte?, ferramentas?, naoFazer?, arquivo? } }; a aprovação acrescenta em casos.json com regressao: true" },
+      },
+      required: ["caminho", "texto"],
+    },
+    rodar: async (a) => {
+      const p = await propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, prova: a.prova, caso: a.caso });
+      const conflito = p.existentes.length ? ` Já existe algo parecido no destino: ${p.existentes.join(" | ")}` : "";
+      return `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito}`;
+    },
+  },
+  {
+    name: "propor_skill",
+    description: "Propõe uma skill nova inteira: Skills/<nome>/SKILL.md, Skills/<nome>/casos.json e uma linha na tabela do SKILLS.md. Não grava: antes da fila a skill passa pelo contrato (descrição com gatilho e fronteira, seções, 3 exemplos e 2 a 5 casos) e recebe um parecer automático; falha de contrato volta com o motivo, sem entrar na fila. O conteúdo é o SKILL.md completo, sem segredo.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nome: texto("nome da skill em minúsculas, números e hífen, por exemplo enviar-orcamento"),
+        quando: texto("quando usar, em uma linha de até 200 caracteres, sem |"),
+        conteudo: texto("o SKILL.md inteiro, até 8000 caracteres"),
+        casos: { type: "array", minItems: 2, maxItems: 5, items: { type: "object" }, description: "2 a 5 casos: { nome, perfil?, pedido, espera: { skill, citar?, naoCitar?, fonte?, ferramentas?, naoFazer?, arquivo? } }; pelo menos um com espera.skill igual ao nome" },
+      },
+      required: ["nome", "quando", "conteudo", "casos"],
+    },
+    rodar: async (a) => {
+      const p = await proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos });
+      return `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.`;
+    },
+  },
+  {
+    name: "propor_script",
+    description: "Propõe um script Node para uma skill que já existe: Skills/<skill>/scripts/<acao>.mjs mais os casos de teste (<acao>.casos.json) e a declaração no SKILL.md. Não grava: antes de ir para a fila o código passa por varredura, pelos seus casos (60 s) e por revisão automática; se falhar, o erro diz a etapa e você conta à pessoa. Contrato: o script faz `const { entrada, ponte, responder } = await import(process.argv[2]);`, recebe JSON e devolve JSON, no máximo 60 s. Nível 1: sem rede e sem variáveis de ambiente. Nível 2: só fala com o mundo pela ponte, com as tools declaradas em `tools`. Nível 3: roda solto na máquina, recebe do .env só as variáveis listadas em `chaves`, lista em `grava` o que altera (copiado antes de cada execução) e pede o sim de um dono e de um desenvolvedor; precisa tratar `ensaio` (`const { entrada, ensaio, responder } = ...; if (await ensaio()) responder({ faria: ... })`): em ensaio não muda nada e devolve o que faria. Os casos de nível 3 e a primeira execução depois de aprovado rodam em ensaio. Cada caso é { nome, entrada, saida } (saída esperada, igualdade profunda) ou { nome, entrada, erro: \"trecho\" } (o script deve falhar com esse texto); nível 2 aceita \"ponte\": { \"<tool>\": resultado fixo }, e a ponte falsa recusa as outras tools. De 1 a 50 casos; cada um roda o script de verdade, no mesmo isolamento do nível. Código e casos sem segredo, até 32768 bytes cada.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        skill: texto("skill existente, por exemplo fechamento-mes"),
+        acao: texto("nome do script em minúsculas, números e hífen, por exemplo calcular"),
+        nivel: { type: "integer", enum: [1, 2, 3], description: "1, 2 ou 3" },
+        codigo: texto("o <acao>.mjs inteiro, até 32768 bytes"),
+        casos: { type: "array", minItems: 1, maxItems: 50, items: { type: "object" }, description: "casos de teste: { nome, entrada, saida } ou { nome, entrada, erro }, nível 2 com ponte opcional; até 32768 bytes no total" },
+        tools: { type: "array", items: { type: "string" }, description: "nível 2: tools que o script pode chamar pela ponte" },
+        dominios: { type: "array", items: { type: "string" }, description: "nível 2: domínios que o script precisa alcançar" },
+        grava: { type: "array", items: { type: "string" }, description: "nível 3: pastas ou arquivos que o script altera, relativos à pasta da empresa ou absolutos; copiados antes de cada execução" },
+        chaves: { type: "array", items: { type: "string" }, description: "nível 3: nomes das variáveis do .env que o script recebe, por exemplo RD_TOKEN; nunca o valor" },
+      },
+      required: ["skill", "acao", "nivel", "codigo", "casos"],
+    },
+    rodar: async (a) => {
+      const p = await proporScript(RAIZ, { pessoa: PESSOA, skill: a.skill, acao: a.acao, nivel: a.nivel, codigo: a.codigo, casos: a.casos, tools: a.tools, dominios: a.dominios, chaves: a.chaves, grava: a.grava });
+      return `Proposta ${p.id} enviada para aprovação${p.nivel === 3 ? " (nível 3: precisa do dono e de um desenvolvedor)" : ""}. Nada foi gravado ainda.`;
+    },
+  },
+  {
+    name: "propor_edicao",
+    description: "Propõe mudar um arquivo .md que já existe na pasta da empresa. Não grava: vai para a fila e só entra com o sim do dono. Leia o arquivo antes e mande o arquivo inteiro na versão nova, sem segredo, até 32768 bytes.",
+    inputSchema: {
+      type: "object",
+      properties: { caminho: texto("arquivo .md existente, por exemplo MEMORY.md"), conteudo: texto("o arquivo inteiro, já com a mudança"), prova: PROVA },
+      required: ["caminho", "conteudo"],
+    },
+    rodar: async (a) => {
+      const p = await proporEdicao(RAIZ, { pessoa: PESSOA, caminho: a.caminho, conteudo: a.conteudo, prova: a.prova });
+      return `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.`;
+    },
+  },
+  {
+    name: "propor_arquivo",
+    description: "Propõe levar um anexo que você recebeu (arquivos/recebido-…) para Projects/<projeto>/arquivos/, onde o projeto inteiro consulta. Use quando a pessoa pedir para guardar o anexo no projeto. O projeto vem da mensagem ou da legenda; sem projeto claro e com mais de um possível, pergunte antes. Não copia: vai para a fila e só entra com o sim do dono.",
+    inputSchema: {
+      type: "object",
+      properties: { arquivo: texto("o anexo, por exemplo arquivos/recebido-2026-10-19-planta.pdf"), projeto: texto("slug do projeto, por exemplo obra-alfa") },
+      required: ["arquivo", "projeto"],
+    },
+    rodar: async (a) => {
+      const p = await proporArquivo(RAIZ, { pessoa: PESSOA, arquivo: a.arquivo, projeto: a.projeto });
+      return `Proposta ${p.id} enviada para aprovação. O arquivo ainda não foi para o projeto.`;
+    },
+  },
+  {
+    name: "propor_cron",
+    description: "Propõe uma tarefa agendada (cron). Não agenda nada: vai para o dono e só vale com o sim dele. `enviaPara` precisa listar toda pessoa ou grupo que vai receber mensagem; vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: o dono aprova junto, e na execução só elas passam. Ação fora da lista é pulada.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        horario: texto('os 5 campos do cron separados por espaço, por exemplo "0 8 * * 1-5"'),
+        pedido: texto("o que rodar, em uma linha de até 500 caracteres, sem segredo"),
+        enviaPara: { type: "array", items: { type: "string" }, maxItems: 10, description: "pessoas ou grupos que recebem mensagem, até 10; omita se só quem pediu recebe" },
+        nome: texto("opcional: como a rotina aparece na lista do painel, até 60 caracteres"),
+        projeto: texto("opcional: slug do projeto dono desta rotina, por exemplo obra-alfa"),
+        acoes: { type: "array", items: { type: "string" }, maxItems: 20, description: "tools com efeito que a rotina vai usar, pelo nome, por exemplo composio__GMAIL_SEND_EMAIL; omita se ela só lê" },
+      },
+      required: ["horario", "pedido"],
+    },
+    rodar: async (a) => {
+      const p = await proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes });
+      return `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`;
+    },
+  },
+  {
+    name: "crons",
+    description: "Lista as tarefas agendadas (crons) ativas que você mesmo pediu: id, horário, pedido e quem recebe. Mostra só os seus, nunca os de outra pessoa.",
+    inputSchema: { type: "object", properties: {} },
+    rodar: () => {
+      const lista = cronsDe(RAIZ, PESSOA);
+      if (!lista.length) return "Você não tem nenhum cron ativo.";
+      return lista.map((c) => `${c.id}  ${c.nome ? `${c.nome}  ` : ""}${c.horario}  ${c.pedido}  (envia para: ${c.enviaPara?.length ? c.enviaPara.join(", ") : "só você"})`).join("\n");
+    },
+  },
+  {
+    name: "gerar_arquivo",
+    description: "Gera um arquivo (pdf, html, docx, xlsx, csv ou pptx) com o design do escritório e grava na sua pasta privada. Não entrega sozinho: depois, termine a resposta com uma linha só com MEDIA:<caminho> para anexar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        formato: { type: "string", enum: ["pdf", "html", "docx", "xlsx", "csv", "pptx"], description: "formato do arquivo" },
+        conteudo: {
+          type: "object",
+          description: 'titulo (obrigatório), subtitulo, data, autor, rodape, capa e sumario; secoes: lista de { titulo, paragrafos, itens, notas, quebraPagina, tabela: { colunas, linhas, legenda, formatos, validacoes, total }, grafico: { tipo: "barras" ou "linha", titulo, legenda, rotulos, valores } }. formatos: texto, numero, moeda, porcentagem ou data. csv exige ao menos uma tabela.',
+          properties: { titulo: texto("título do documento"), subtitulo: texto("opcional"), secoes: { type: "array", items: { type: "object" } } },
+          required: ["titulo", "secoes"],
+        },
+        nome: texto("opcional: nome do arquivo, sem extensão"),
+      },
+      required: ["formato", "conteudo"],
+    },
+    rodar: async (a) => {
+      const r = await gerarArquivo({ raiz: RAIZ, pessoa: PESSOA, formato: a.formato, conteudo: a.conteudo, nome: a.nome });
+      return `Arquivo gerado: ${r.relativo} (${r.formato}, ${r.bytes} bytes). Para entregar, termine a resposta com uma linha contendo só:\nMEDIA:${r.caminho}`;
+    },
+  },
+  {
+    name: "registrar_falha",
+    description: "Anota que você não conseguiu atender um pedido, para o dono melhorar o agente. Use quando faltou algo: uma tool que não existe, uma informação que não está na pasta, uma permissão. Só registra uma categoria fixa, nunca a frase nem dado sensível. A frase antiga continua aceita para compatibilidade. Até 20 por dia.",
+    inputSchema: { type: "object", properties: { frase: texto("o que faltou; somente a categoria será registrada"), motivo: { type: "string", enum: ["tool-ausente", "informacao-ausente", "permissao-ausente", "outro"], description: "categoria do que faltou" } }, required: ["frase"] },
+    rodar: async (a) => {
+      if (typeof a.frase !== "string" || !a.frase.trim()) throw new Error("frase: diga em uma frase o que faltou");
+      const agente = { pessoa: PESSOA, origem: "agente", tipo: "nao-atendido" };
+      let quantidade;
+      try { quantidade = contarDoDia(RAIZ, agente); }
+      catch { return "Não consegui consultar o registro; não anotei esta."; }
+      if (quantidade >= LIMITE_FALHAS_DIA) return "O limite do dia de anotações foi atingido; não anotei esta.";
+      const categorias = { "tool-ausente": "tool ausente", "informacao-ausente": "informação ausente", "permissao-ausente": "permissão ausente", outro: "outro" };
+      if (a.motivo !== undefined && !Object.hasOwn(categorias, a.motivo)) throw new Error("motivo inválido");
+      const frase = a.motivo !== undefined ? categorias[a.motivo]
+        : /\btool\b/i.test(a.frase) ? "tool ausente"
+        : /permiss[ãa]o/i.test(a.frase) ? "permissão ausente"
+        : /informa[çc][ãa]o/i.test(a.frase) ? "informação ausente" : "outro";
+      if (!registrarErro(RAIZ, { ...agente, frase })) return "Não consegui gravar o registro; não anotei esta.";
+      // Também vira sinal de aprendizado, só com a categoria (a frase do modelo não é guardada).
+      await registrarSinal(RAIZ, { pessoa: PESSOA, tipo: "falha", detalhe: { categoria: frase } });
+      return "Anotado.";
+    },
+  },
+  {
+    name: "rodar",
+    description: "Roda um script aprovado de uma skill (os listados em `scripts:` no cabeçalho do SKILL.md) e devolve o resultado em JSON. Use no lugar de calcular à mão quando a skill tiver script. Script de nível 3 (roda na máquina) pede o \"sim\" de quem pediu até um dono liberar.",
+    inputSchema: {
+      type: "object",
+      properties: { skill: texto("nome da skill, por exemplo fechamento-mes"), acao: texto("nome do script, por exemplo calcular"), entrada: { type: "object", description: "o JSON que o script recebe; veja o SKILL.md da skill" } },
+      required: ["skill", "acao"],
+    },
+    rodar: (a) => executar(RAIZ, { pessoa: PESSOA, skill: a.skill, acao: a.acao, entrada: a.entrada ?? {} }),
+  },
+];
+
+function enviar(msg) {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+}
+
+createInterface({ input: process.stdin }).on("line", async (linha) => {
+  let msg;
+  try {
+    msg = JSON.parse(linha);
+  } catch {
+    return;
+  }
+  if (msg.id === undefined) return; // notificação
+  if (msg.method === "initialize") {
+    enviar({ id: msg.id, result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "brain", version: "1.0.0" } } });
+  } else if (msg.method === "ping") {
+    enviar({ id: msg.id, result: {} });
+  } else if (msg.method === "tools/list") {
+    enviar({ id: msg.id, result: { tools: TOOLS.map(({ rodar, ...t }) => t) } });
+  } else if (msg.method === "tools/call") {
+    const tool = TOOLS.find((t) => t.name === msg.params?.name);
+    let saida;
+    try {
+      if (!tool) throw new Error("tool desconhecida");
+      saida = { content: [{ type: "text", text: await tool.rodar(msg.params.arguments ?? {}) }], isError: false };
+    } catch (err) {
+      registrarErro(RAIZ, { pessoa: PESSOA, origem: "tool", tipo: tool?.name ?? "desconhecida", frase: tool ? "falha na tool" : "tool desconhecida" });
+      // Banco fora (503): a proposta não foi guardada, e o agente precisa dizer isso, não "enviada".
+      const motivo = err.status === 503 && tool?.name.startsWith("propor") ? `não guardei a proposta. ${err.message}` : err.message;
+      saida = { content: [{ type: "text", text: `Erro: ${motivo}` }], isError: true };
+    }
+    enviar({ id: msg.id, result: saida });
+  } else {
+    enviar({ id: msg.id, error: { code: -32601, message: "método desconhecido" } });
+  }
+});

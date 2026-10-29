@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { PRESENCA_MS, avisoDaProposta, chavesVapid, criarPush, validarInscricao } from "./push.mjs";
+import { arquivoConexao } from "../comum/caminhos.mjs";
+
+const inscricao = (n = 1) => ({ endpoint: `https://push.exemplo.invalid/${n}`, keys: { p256dh: "BHx", auth: "aa" } });
+
+test("chaves VAPID: geradas uma vez e guardadas", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "push-"));
+  const a = chavesVapid(raiz), b = chavesVapid(raiz);
+  assert.equal(a.publicKey, b.publicKey);
+  assert.ok(JSON.parse(readFileSync(arquivoConexao(raiz, "vapid"), "utf8")).privateKey);
+});
+
+test("inscrição só com https e chaves de tamanho certo", () => {
+  assert.deepEqual(validarInscricao({ ...inscricao(), extra: 1 }), inscricao());
+  for (const ruim of [{}, { endpoint: "http://x/1", keys: { p256dh: "a", auth: "b" } }, { endpoint: "https://x/1", keys: {} }, { endpoint: "https://x/1", keys: { p256dh: "a".repeat(300), auth: "b" } }]) {
+    assert.throws(() => validarInscricao(ruim), /Inscrição de push inválida/);
+  }
+});
+
+test("avisar: o aparelho com o painel visível não recebe, os outros sim; apaga a inscrição que morreu", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = mkdtempSync(join(tmpdir(), "push-"));
+  const enviados = [];
+  const push = criarPush({ raiz, abrirBanco: async () => banco, env: {}, enviar: async (i, corpo, o) => {
+    if (i.endpoint.endsWith("/2")) throw Object.assign(new Error("sumiu"), { statusCode: 410 });
+    enviados.push([i.endpoint, JSON.parse(corpo).titulo, o.vapidDetails.subject]);
+  } });
+  await push.inscrever("gustavo", inscricao(1));
+  await push.inscrever("gustavo", inscricao(2));
+  await push.inscrever("vanusa", inscricao(3));
+  const agora = 10_000_000;
+  await push.inscrever("gustavo", inscricao(4));
+  // o celular (4) está com o painel na tela; o PC (1) não. Ping sem endpoint ou de outra pessoa não conta.
+  await push.marcarPresenca("gustavo", inscricao(4).endpoint, agora);
+  await push.marcarPresenca("gustavo", undefined, agora);
+  await push.marcarPresenca("vanusa", inscricao(1).endpoint, agora);
+  assert.equal(await push.avisar("gustavo", { titulo: "oi" }, { agora: agora + 1000 }), 1);
+  assert.deepEqual(enviados, [["https://push.exemplo.invalid/1", "oi", "mailto:brain@localhost.invalid"]]);
+  enviados.length = 0;
+  assert.equal(await push.avisar("gustavo", { titulo: "oi" }, { agora: agora + PRESENCA_MS + 1 }), 2);
+  assert.deepEqual(enviados.map((e) => e[0]).sort(), ["https://push.exemplo.invalid/1", "https://push.exemplo.invalid/4"]);
+  assert.deepEqual((await banco.consultar("select endpoint from push_inscricoes order by endpoint")).rows.map((r) => r.endpoint), ["https://push.exemplo.invalid/1", "https://push.exemplo.invalid/3", "https://push.exemplo.invalid/4"]);
+  assert.deepEqual(await push.remover("vanusa", "https://push.exemplo.invalid/1"), { removido: false });
+  assert.deepEqual(await push.remover("vanusa", "https://push.exemplo.invalid/3"), { removido: true });
+});
+
+test("aviso de proposta: título curto, corpo que diz o que é, toque abre a fila", () => {
+  const skill = avisoDaProposta({ id: "a", tipo: "skill", pessoa: "ana", nome: "relatorio-cliente", quando: "Toda sexta, relatório do cliente." });
+  assert.deepEqual(skill, { titulo: "Skill nova: relatorio-cliente", corpo: "@ana · Toda sexta, relatório do cliente.", url: "/?fila", tag: "proposta-a" });
+  assert.equal(avisoDaProposta({ id: "b", tipo: "edicao", pessoa: "gustavo", caminho: "Skills/anotar/SKILL.md" }).titulo, "Edição na skill anotar");
+  const linha = avisoDaProposta({ id: "c", pessoa: "bia", caminho: "Spaces/acme/MEMORY.md", linha: "- 2026-10-21: Silva só aceita reunião de manhã (via @bia)" });
+  assert.deepEqual([linha.titulo, linha.corpo], ["Anotar na pasta de acme", "@bia: Silva só aceita reunião de manhã"]);
+  assert.ok(avisoDaProposta({ id: "d", tipo: "skill", pessoa: "ana", nome: "x".repeat(80) }).titulo.length <= 45);
+  assert.equal(avisoDaProposta({ id: "e", tipo: "desconhecido", pessoa: "ana" }).titulo, "Proposta de @ana");
+});
+
+test("avisoDaProposta: rotina e script mostram o risco", () => {
+  const um = avisoDaProposta({ id: "r", tipo: "cron", pessoa: "ana", riscos: ["Manda e-mail sozinha."] });
+  assert.match(um.corpo, /Risco: Manda e-mail sozinha/);
+  const varios = avisoDaProposta({ id: "s", tipo: "script", pessoa: "ana", caminho: "Skills/x/scripts/y.mjs", resumo: "Soma horas.", riscos: ["a", "b", "c"] });
+  assert.match(varios.corpo, /Soma horas\. 3 riscos: a/);
+  assert.equal(avisoDaProposta({ id: "t", tipo: "cron", pessoa: "ana" }).corpo, "@ana propôs uma rotina. Toque para revisar.");
+});

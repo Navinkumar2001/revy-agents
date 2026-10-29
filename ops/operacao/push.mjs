@@ -1,0 +1,121 @@
+// Push do painel (PWA, spec do banco, seção 3): pedido de aprovação novo e resposta pronta chegam
+// ao celular ou ao computador mesmo com a aba fechada. Só funciona em https ou localhost.
+//
+// As chaves VAPID são geradas uma vez e ficam em estado/conexoes/vapid.json (0600, fora do git). As
+// inscrições ficam no banco (push_inscricoes), por pessoa; endpoint que responde 404 ou 410 morreu
+// (a pessoa tirou a permissão ou trocou de aparelho) e é apagado. A presença é o ping do painel visível,
+// gravado na inscrição daquele aparelho: ele fica sem push por PRESENCA_MS (a página avisa sozinha) e
+// os outros aparelhos da pessoa recebem.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import webpush from "web-push";
+import { arquivoConexao } from "../comum/caminhos.mjs";
+
+export const PRESENCA_MS = 90_000;
+const MAX_ENDPOINT = 1000;
+
+export function chavesVapid(raiz) {
+  const arquivo = arquivoConexao(raiz, "vapid");
+  if (existsSync(arquivo)) return JSON.parse(readFileSync(arquivo, "utf8"));
+  const chaves = webpush.generateVAPIDKeys();
+  mkdirSync(dirname(arquivo), { recursive: true });
+  writeFileSync(arquivo, JSON.stringify(chaves, null, 2) + "\n", { mode: 0o600 });
+  try { chmodSync(arquivo, 0o600); } catch { /* Windows: o modo não pega, a pasta já é fora do git */ }
+  return chaves;
+}
+
+// Quem manda: o serviço de push exige um contato. O endereço público do painel, se houver; senão o do alerta.
+function contato(env) {
+  const dominio = String(env.PAINEL_DOMINIO ?? "").trim();
+  if (dominio) return `https://${dominio}`;
+  const email = String(env.ALERTA_PARA ?? "").trim();
+  return email ? `mailto:${email}` : "mailto:brain@localhost.invalid";
+}
+
+export function validarInscricao(i) {
+  const endpoint = typeof i?.endpoint === "string" ? i.endpoint : "";
+  let url;
+  try { url = new URL(endpoint); } catch { url = null; }
+  const { p256dh, auth } = i?.keys ?? {};
+  if (!url || url.protocol !== "https:" || endpoint.length > MAX_ENDPOINT || typeof p256dh !== "string" || typeof auth !== "string" || p256dh.length > 200 || auth.length > 100) {
+    throw Object.assign(new Error("Inscrição de push inválida."), { status: 400 });
+  }
+  return { endpoint, keys: { p256dh, auth } };
+}
+
+// `enviar(inscricao, corpo, opcoes)` é o web-push; os testes passam um falso.
+export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, corpo, o) => webpush.sendNotification(i, corpo, o) }) {
+  const q = async (sql, valores) => (await abrirBanco()).consultar(sql, valores);
+  let chaves = null;
+  const vapid = () => (chaves ??= chavesVapid(raiz));
+  return {
+    chavePublica: () => vapid().publicKey,
+    async inscrever(pessoa, inscricao) {
+      const i = validarInscricao(inscricao);
+      await q("insert into push_inscricoes (endpoint, pessoa, chaves) values ($1, $2, $3) on conflict (endpoint) do update set pessoa = excluded.pessoa, chaves = excluded.chaves", [i.endpoint, pessoa, JSON.stringify(i.keys)]);
+      return { inscrito: true };
+    },
+    async remover(pessoa, endpoint) {
+      const { rowCount } = await q("delete from push_inscricoes where pessoa = $1 and endpoint = $2", [pessoa, String(endpoint ?? "")]);
+      return { removido: rowCount === 1 };
+    },
+    // O ping vem do painel visível naquele aparelho, com o endpoint da inscrição dele. Sem endpoint
+    // (aparelho sem push) não há o que segurar.
+    async marcarPresenca(pessoa, endpoint, agora = Date.now()) {
+      if (typeof endpoint !== "string" || !endpoint) return;
+      await q("update push_inscricoes set visto = $3 where pessoa = $1 and endpoint = $2", [pessoa, endpoint, agora]);
+    },
+    // { titulo, corpo, url, tag }. Não manda para o aparelho com o painel visível (a página já avisa);
+    // os outros aparelhos da pessoa recebem. Devolve quantos saíram.
+    async avisar(pessoa, aviso, { agora = Date.now() } = {}) {
+      const { rows: todas } = await q("select endpoint, chaves, visto from push_inscricoes where pessoa = $1", [pessoa]);
+      const rows = todas.filter((r) => r.visto == null || agora - Number(r.visto) >= PRESENCA_MS);
+      if (!rows.length) return 0;
+      const { publicKey, privateKey } = vapid();
+      let enviados = 0;
+      for (const r of rows) {
+        try {
+          await enviar({ endpoint: r.endpoint, keys: r.chaves }, JSON.stringify(aviso), { TTL: 3600, vapidDetails: { subject: contato(env), publicKey, privateKey } });
+          enviados++;
+        } catch (e) {
+          if (e?.statusCode === 404 || e?.statusCode === 410) await q("delete from push_inscricoes where endpoint = $1", [r.endpoint]);
+        }
+      }
+      return enviados;
+    },
+  };
+}
+
+// Texto do push de proposta nova. Título curto (o iPhone corta e quebra o resto) e corpo que diz o que
+// é, nunca o caminho cru. O toque abre o painel com a gaveta da fila aberta (`?fila`).
+const curto = (texto, max) => { const t = String(texto ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t; };
+const nomeDoArquivo = (caminho) => String(caminho ?? "").split("/").pop() || "um arquivo";
+// "na skill anotar", "na pasta de acme", "em relatorio.md": já com a preposição.
+const emAlvo = (caminho) => {
+  const c = String(caminho ?? "");
+  const skill = c.match(/^Skills\/([^/]+)\/SKILL\.md$/);
+  if (skill) return `na skill ${skill[1]}`;
+  const cliente = c.match(/^Spaces\/([^/]+)\//);
+  if (cliente) return `na pasta de ${cliente[1]}`;
+  if (c === "MEMORY.md") return "na memória da empresa";
+  return `em ${nomeDoArquivo(c)}`;
+};
+// Primeira linha do risco, ou a contagem quando há mais de um.
+const riscoCurto = (p) => {
+  const r = Array.isArray(p.riscos) ? p.riscos.filter(Boolean) : [];
+  if (!r.length) return "";
+  return r.length === 1 ? ` Risco: ${curto(r[0], 70)}` : ` ${r.length} riscos: ${curto(r[0], 60)}`;
+};
+export function avisoDaProposta(p) {
+  const quem = `@${p.pessoa}`;
+  const [titulo, corpo] = {
+    skill: () => [`Skill nova: ${p.nome}`, `${quem} · ${curto(p.quando, 90) || "toque para revisar"}`],
+    edicao: () => [`Edição ${emAlvo(p.caminho)}`, `${quem} quer mudar o arquivo. Toque para ver o que muda.`],
+    linha: () => [`Anotar ${emAlvo(p.caminho)}`, `${quem}: ${curto(String(p.linha ?? "").replace(/^- \d{4}-\d\d-\d\d: /, "").replace(/ \(via @[^)]+\)$/, ""), 90)}`],
+    cron: () => [p.nome ? `Rotina nova: ${p.nome}` : "Rotina nova", `${quem} propôs uma rotina.${riscoCurto(p) || " Toque para revisar."}`],
+    arquivo: () => ["Anexo para guardar", `${quem} · ${nomeDoArquivo(p.caminho)}`],
+    script: () => ["Script novo", `${quem} · ${curto(p.resumo || p.caminho, 80)}${riscoCurto(p)}`],
+    confirmacao: () => ["Isto ainda vale?", curto(String(p.linha ?? "").replace(/^- /, ""), 100)],
+  }[p.tipo ?? "linha"]?.() ?? [`Proposta de ${quem}`, "Toque para revisar."];
+  return { titulo: curto(titulo, 45), corpo, url: "/?fila", tag: `proposta-${p.id}` };
+}

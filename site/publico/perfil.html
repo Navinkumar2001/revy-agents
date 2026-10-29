@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Meu perfil · revyagent</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/perfil.css">
+<script type="module" src="/perfil.js"></script>
+</head>
+<body class="editor-page">
+<a class="skip" href="#p-nome">Ir para o perfil</a>
+<!--trilho-->
+<main class="perfil vidro">
+<p id="erro" class="aviso erro" role="alert" hidden></p>
+<section class="cracha" aria-label="Nome e foto">
+<label class="foto" id="foto" for="p-foto" title="Trocar foto">
+<span class="eu-av foto-av" id="foto-av" aria-hidden="true"></span>
+<span class="foto-troca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><circle cx="12" cy="12.5" r="3.5"/></svg></span>
+<span class="visually-hidden">Trocar foto</span>
+</label>
+<input id="p-foto" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+<div class="cracha-texto">
+<label class="visually-hidden" for="p-nome">Seu nome</label>
+<input id="p-nome" class="nome" maxlength="60" autocomplete="name" placeholder="Seu nome">
+<div class="cracha-linha"><span class="papel" id="p-papel"></span><button id="tirar-foto" class="text-button" type="button" hidden>Tirar foto</button></div>
+</div>
+<p id="cracha-msg" class="msg" role="status"></p>
+</section>
+
+<section class="bloco" aria-labelledby="uso-titulo">
+<h2 id="uso-titulo">Meu uso</h2>
+<div class="uso">
+<div class="uso-col"><h3>Hoje</h3><p class="total" id="hoje-total">…</p><ul class="modelos" id="hoje-modelos"></ul></div>
+<div class="uso-col"><h3>Este mês no painel</h3><p class="total" id="mes-total">…</p><ul class="modelos" id="mes-modelos"></ul></div>
+</div>
+</section>
+
+<section class="bloco" aria-labelledby="avisos-titulo">
+<div class="linha">
+<div><h2 id="avisos-titulo">Avisos no celular</h2><p class="estado" id="push-estado">…</p></div>
+<button id="push-ligar" class="primary-button" type="button" hidden>Ativar neste aparelho</button>
+</div>
+</section>
+
+<section class="bloco" aria-labelledby="senha-titulo">
+<div class="linha">
+<h2 id="senha-titulo">Senha do painel</h2>
+<button id="senha-abrir" type="button" aria-expanded="false" aria-controls="senha-form">Trocar senha</button>
+</div>
+<form id="senha-form" class="senha" hidden>
+<label for="s-atual">Senha atual</label><input id="s-atual" type="password" autocomplete="current-password" required>
+<label for="s-nova">Senha nova</label><input id="s-nova" type="password" autocomplete="new-password" required>
+<label for="s-conf">Repita a senha nova</label><input id="s-conf" type="password" autocomplete="new-password" required>
+<p id="senha-msg" class="msg" role="status"></p>
+<div class="botoes"><button class="primary-button" type="submit">Salvar senha</button><button id="senha-cancelar" class="text-button" type="button">Cancelar</button></div>
+</form>
+</section>
+</main>
+</body>
+</html>

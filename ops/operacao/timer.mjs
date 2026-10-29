@@ -1,0 +1,365 @@
+#!/usr/bin/env node
+// O que roda de tempos em tempos no PC do brain: refaz as cópias dos arquivos de
+// entrada de cada perfil (sincronizar), gera de novo a config do gateway quando uma exceção de
+// permissão venceu ou mudou (permissoes), copia as conversas do WhatsApp para o banco
+// (historico), limpa a conversa parada há 2 h e compacta a de mais de 150 mil tokens
+// (sessoes), expira as propostas sem resposta há 72 h
+// (expirar), commita e empurra o que estiver pendente (git-sync) e roda os crons
+// aprovados que ficaram devidos (crons). Nesta ordem, para o commit já levar o
+// que os dois primeiros passos mexeram.
+//
+// Uso:
+//   node ops/operacao/timer.mjs [--raiz <dir>] [--parte rapida|lenta]   uma rodada (sem --parte, as duas)
+//   node ops/operacao/timer.mjs --a-cada <segundos>  fica rodando (mínimo 30)
+//
+// Instalar isto como serviço (systemd, launchd ou Scheduled Task) é da instalação,
+// não deste arquivo. O alerta sai no stderr, a rodada sai com 2 e, com ALERTA_* no
+// ambiente (node --env-file=.env ops/operacao/timer.mjs), vai por email ao Gustavo, uma vez
+// por dia por alerta (ops/operacao/alerta.mjs). Timer parado quem percebe é ops/operacao/vigia.mjs.
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { montarConfig } from "../agente/config.mjs";
+import { lerIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerModelo } from "../agente/modelo.mjs";
+import { liberacoesVencidas } from "../aprovacao/permissoes.mjs";
+import { pathToFileURL } from "node:url";
+import { alertar } from "./alerta.mjs";
+import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../comum/banco.mjs";
+import { estadoDoOpenClaw } from "./consumo.mjs";
+import { copiarWhatsapp, numeroParaEnvio } from "../whatsapp/whatsapp.mjs";
+import { cuidarDasSessoes } from "../whatsapp/sessoes.mjs";
+import { atualizarIndice } from "../empresa/busca.mjs";
+import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
+import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
+import { avisoDaProposta, criarPush } from "./push.mjs";
+import { devidos, guardarColheita, lerFeitos, marcarFeito, primeiroDono, promoverMemorias, refletir } from "../empresa/aprendizado.mjs";
+import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
+import { colherTudo, formatar } from "../empresa/colheita.mjs";
+import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
+import { sinaisNoBanco } from "../empresa/sinais.mjs";
+import { expirar, temFila } from "../empresa/brain.mjs";
+import { marcarLenta, rodarDevidos } from "../aprovacao/crons.mjs";
+import { registrarErro } from "../comum/erros.mjs";
+import { usoNoBanco } from "./uso.mjs";
+import { sync } from "../empresa/git-sync.mjs";
+import { lerPessoas, sincronizar, textoDaResposta } from "../pessoas/pessoa.mjs";
+
+const INTERVALO_MINIMO_S = 30;
+
+// Roda o pedido no perfil da pessoa, pelo gateway. Custa dinheiro: os testes injetam um falso.
+function perguntarAoGateway(raiz) {
+  return async (pessoa, pedido, sessao = randomUUID()) => {
+    const r = spawnSync("bash", ["ops/agente/gateway.sh", "agent", "--agent", pessoa, "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, encoding: "utf8", timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
+    if (r.status !== 0) {
+      // A última linha do stderr é só "Help: ..."; a causa vem na linha "Reason:".
+      const linhas = (r.stderr || "").trim().split("\n");
+      throw new Error("o gateway não respondeu: " + (linhas.find((l) => l.includes("Reason:")) ?? linhas.pop()));
+    }
+    return textoDaResposta(JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))));
+  };
+}
+
+// O número de WhatsApp de um destino do `enviaPara` (texto livre aprovado pelo dono): o slug de uma pessoa
+// cadastrada vira o número dela, um número +55… vale como está. Qualquer outra coisa não tem para onde ir.
+export function numeroDoDestino(pessoas, destino) {
+  const d = String(destino ?? "").trim();
+  if (/^\+\d{10,15}$/.test(d)) return d;
+  const numero = pessoas?.[d.toLowerCase()]?.numero;
+  return typeof numero === "string" && /^\+\d{10,15}$/.test(numero) ? numero : null;
+}
+
+// Entrega pelo WhatsApp do gateway (mesma superfície do aviso do plugin, `openclaw message send`).
+// Só liga com BRAIN_ENTREGA=whatsapp no ambiente do timer: sem isso, como antes, a entrega fica registrada
+// como não feita. Assim nenhuma rotina começa a mandar mensagem de verdade sem o dono ligar.
+export function entregarPeloWhatsApp(raiz) {
+  return async (destino, texto) => {
+    const numero = numeroDoDestino(lerPessoas(raiz), destino);
+    if (!numero) throw new Error("destino sem número de WhatsApp");
+    const r = spawnSync("bash", ["ops/agente/gateway.sh", "message", "send", "--channel", "whatsapp", "--target", numeroParaEnvio(estadoDoOpenClaw(), numero), "--message", texto], { cwd: raiz, encoding: "utf8", timeout: 60_000 });
+    if (r.status !== 0) throw new Error("o gateway não entregou");
+  };
+}
+
+// Conversa parada há 2 h limpa na hora (com aviso) e conversa de mais de 150 mil tokens compacta
+// (ops/whatsapp/sessoes.mjs). O aviso é da própria conversa da pessoa, então não depende de BRAIN_ENTREGA.
+export function cuidarDasSessoesPeloGateway(raiz) {
+  return async (agora) => {
+    const sqlite = await import("node:sqlite");
+    const zlib = await import("node:zlib");
+    const gateway = (...args) => {
+      // O CLI leva ~40 s para subir e mandar (medido em 24 out 2026): com 60 s o aviso logo depois do reset estourava.
+      const r = spawnSync("bash", ["ops/agente/gateway.sh", ...args], { cwd: raiz, encoding: "utf8", timeout: 180_000 });
+      if (r.status !== 0) throw new Error(`gateway ${args[0]} ${args[1]} falhou${r.signal ? ` (${r.signal}, tempo esgotado)` : ""}`);
+    };
+    const r = await cuidarDasSessoes({
+      raiz, agora, pessoas: Object.keys(lerPessoas(raiz)), estado: estadoDoOpenClaw(),
+      abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync,
+      chamar: async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json"),
+      enviar: async (numero, texto) => gateway("message", "send", "--channel", "whatsapp", "--target", numeroParaEnvio(estadoDoOpenClaw(), numero), "--message", texto),
+      registro: registroNoBanco(bancoPreguicoso({ raiz })),
+    });
+    // O que deu certo já foi feito; a falha vira alerta do passo (uma vez por dia), senão some no retorno.
+    if (r.falhas.length) throw new Error(`${r.falhas.length} falha(s): ${r.falhas.map((f) => f.causa).join("; ").slice(0, 200)}`);
+    return r;
+  };
+}
+
+// Conversas do WhatsApp para o banco. Sem BRAIN_DB_URL o passo não roda (o diagnóstico aponta a falta);
+// com ela e o banco fora, lança e vira alerta.
+export function copiarHistorico(raiz) {
+  return async () => {
+    const url = urlDoBanco({ raiz });
+    if (!url) return null;
+    const banco = abrir(url);
+    try {
+      await migrar(banco);
+      return await copiarWhatsapp({ banco, estado: estadoDoOpenClaw(), pessoas: Object.keys(lerPessoas(raiz)), sinais: sinaisNoBanco(async () => banco) });
+    } finally {
+      await banco.fechar().catch(() => {});
+    }
+  };
+}
+
+// Índice de busca da pasta e dos arquivos (ops/empresa/busca.mjs): só varre quando o HEAD do git mudou desde a
+// última vez. Roda depois do git-sync, para o commit da rodada já estar no HEAD. Sem BRAIN_DB_URL não roda.
+export function indexarBusca(raiz) {
+  return async () => {
+    const url = urlDoBanco({ raiz });
+    if (!url) return null;
+    const banco = abrir(url);
+    try {
+      await migrar(banco);
+      return await atualizarIndice({ raiz, banco });
+    } finally {
+      await banco.fechar().catch(() => {});
+    }
+  };
+}
+
+// O lado do timer das rotinas que não travam (ops/aprovacao/rotinas.mjs). Sem banco configurado não há vínculo:
+// a rotina roda como antes e o gancho barra toda ação com efeito.
+export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ raiz }) } = {}) {
+  const vinculos = vinculosNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), push = criarPush({ raiz, abrirBanco });
+  return {
+    marcar: (sessao, c) => vinculos.marcar(sessao, c),
+    // O que foi pulado vira um pedido "quer liberar?" por tool (sino do painel) e uma mensagem no WhatsApp.
+    async encerrar(sessao, c) {
+      const v = await vinculos.encerrar(sessao);
+      const puladas = Array.isArray(v?.puladas) ? v.puladas : [];
+      if (!puladas.length) return;
+      const abertos = (await registro.listar(0)).filter((r) => r.tipo === "liberar" && r.cron === c.id && r.estado === "pendente").map((r) => r.tool);
+      for (const tool of puladas) if (!abertos.includes(tool)) await registro.gravar(pedidoDeLiberar(c, tool));
+      if (enviar) await enviar(c.pessoa, perguntaDeLiberar(c, puladas)).catch(() => {});
+      await push.avisar(c.pessoa, { titulo: "Rotina pulou uma ação", corpo: perguntaDeLiberar(c, puladas), url: "/conversa", tag: `liberar-${c.id}` }).catch(() => {});
+    },
+    // Rotina que parou esperando o "sim" de uma ação arriscada: aceito, o timer manda o "pode fazer" na
+    // mesma sessão; recusado ou vencido, a rotina fica por isso.
+    async retomar(perguntar) {
+      const retomadas = [];
+      for (const v of await vinculos.esperando()) {
+        const a = await registro.ler(v.aguardando);
+        if (a?.estado === "pendente") continue;
+        await vinculos.apagar(v.sessao);
+        if (a?.estado !== "aceito") continue;
+        await vinculos.marcar(v.sessao, { id: v.cron, pessoa: v.pessoa });
+        try { await perguntar(v.pessoa, `Aprovado: ${acaoDoTitulo(a.titulo)}. Pode fazer e terminar a rotina.`, v.sessao); }
+        finally { await vinculos.encerrar(v.sessao).catch(() => {}); }
+        retomadas.push(v.cron);
+      }
+      return retomadas;
+    },
+  };
+}
+
+// Reflexão noturna, colheita semanal e promoção mensal (ops/empresa/aprendizado.mjs). Cada laço é marcado
+// antes de rodar: se o modelo falhar, ele não se repete a cada minuto, volta no próximo período.
+export async function lacosDeAprendizado({ raiz, agora = Date.now(), perguntar, enviar, abrirBanco = bancoPreguicoso({ raiz }), skillsSemanal = dispararSkillsSemanal }) {
+  const quais = devidos(lerFeitos(raiz), agora), feitos = [];
+  const sinais = sinaisNoBanco(abrirBanco);
+  if (quais.reflexao) {
+    marcarFeito(raiz, "reflexao", agora);
+    await refletir({ raiz, banco: await abrirBanco(), sinais, perguntar, agora });
+    feitos.push("reflexao");
+  }
+  if (quais.skillsSemanal) {
+    marcarFeito(raiz, "skillsSemanal", agora);
+    skillsSemanal(raiz, { agora });
+    feitos.push("skillsSemanal");
+  }
+  if (quais.colheita) {
+    marcarFeito(raiz, "colheita", agora);
+    await proporConfirmacoes(raiz, { agora }); // fatos de MEMORY.md com mais de 60 dias sem confirmar
+    await proporLimpeza(raiz, { agora }).catch(() => {}); // linhas repetidas e arquivos parados há 90 dias (só propõe)
+    const c = await colherTudo(raiz, { agora, sinais, pendentes: () => pendentes(raiz) });
+    guardarColheita(raiz, c.candidatos, agora);
+    const dono = primeiroDono(raiz);
+    if (enviar && dono && c.candidatos.length) await enviar(dono, `${formatar(c)}\n\nPara aprovar propostas, responda com os números, por exemplo: 1, 3`);
+    feitos.push("colheita");
+  }
+  if (quais.promocao) {
+    marcarFeito(raiz, "promocao", agora);
+    await promoverMemorias({ raiz, perguntar });
+    feitos.push("promocao");
+  }
+  return feitos;
+}
+
+// Permissões por pessoa (ops/aprovacao/permissoes.mjs): a config do gateway é gerada por ops/agente/gateway.sh a cada
+// comando, e o gateway relê o openclaw.json sozinho quando o arquivo muda (reload "hybrid", o padrão).
+// Este passo compara as tools de cada perfil na config em uso com as que sairiam agora; se diferem
+// (exceção venceu, ou o painel mudou papel ou exceção), roda `gateway.sh config validate`, que gera de
+// novo e valida, sem subir outro gateway. O navegador fica fora da comparação: ele depende de um token
+// do .env que o timer pode não ter carregado. Sem config gerada (gateway nunca subiu), nada a fazer.
+// O gancho do plugin já barra a exceção vencida antes disso; aqui é a config que alcança.
+const semNavegador = (lista = []) => lista.filter((t) => !/^playwright/i.test(t));
+const toolsDosPerfis = (config) => JSON.stringify(Object.entries(config?.agents?.entries ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, e]) => [p, semNavegador(e.tools?.allow), semNavegador(e.tools?.deny)]));
+
+function gerarConfigPeloGateway(raiz) {
+  return async () => {
+    const r = spawnSync("bash", ["ops/agente/gateway.sh", "config", "validate"], { cwd: raiz, encoding: "utf8", timeout: 120_000 });
+    if (r.status !== 0) throw new Error("a config nova do gateway não passou: " + ((r.stderr || r.stdout || "").trim().split("\n").pop() ?? ""));
+  };
+}
+
+export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenerar = gerarConfigPeloGateway(raiz) } = {}) {
+  return async (agora = Date.now()) => {
+    const pessoas = lerPessoas(raiz);
+    const vencidas = liberacoesVencidas(pessoas, agora);
+    const arquivo = join(estado, "openclaw.json");
+    if (!existsSync(arquivo)) return { regenerada: false, vencidas };
+    const atual = JSON.parse(readFileSync(arquivo, "utf8"));
+    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora);
+    if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
+    await regenerar();
+    return { regenerada: true, vencidas };
+  };
+}
+
+// Proposta nova avisa o dono uma vez, mesmo com o painel fechado.
+function avisarPropostas(raiz) {
+  return async () => {
+    if (!urlDoBanco({ raiz })) return { avisadas: 0 };
+    const fila = filaDe(raiz);
+    const lista = (await fila.pendentes()).filter((p) => !p.avisadaEm);
+    if (!lista.length) return { avisadas: 0 };
+    const donos = Object.entries(lerPessoas(raiz)).filter(([, p]) => p?.dono === true).map(([nome]) => nome);
+    if (!donos.length) return { avisadas: 0 };
+    const push = criarPush({ raiz, abrirBanco: bancoPreguicoso({ raiz }) });
+    let avisadas = 0;
+    for (const p of lista) {
+      for (const dono of donos) {
+        await push.avisar(dono, avisoDaProposta(p)).catch(() => {});
+      }
+      await fila.marcarAvisada(p.id);
+      avisadas++;
+    }
+    return { avisadas };
+  };
+}
+
+// Cada passo tem o próprio try/catch: um que lança vira alerta e não impede o seguinte.
+// `parte` divide a rodada em duas (decisão de 24 out 2026): "rapida", a cada minuto, só o que alguém
+// espera (rotina no horário, rotina retomada depois do "sim", aviso de proposta nova) e a cópia das
+// conversas do WhatsApp para o painel (decisão de 24 out 2026, à noite: aparecer em até 1 min) e o cuidado delas
+// (limpar a parada há 2 h, compactar a grande); "lenta",
+// a cada 15 minutos, o resto. "tudo" faz as duas, na ordem de sempre.
+export const PARTES = ["tudo", "rapida", "lenta"];
+export async function rodada({ raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = process.env.BRAIN_ENTREGA === "whatsapp" ? entregarPeloWhatsApp(raiz) : undefined, orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = existsSync(join(raiz, "ops", "agente", "gateway.sh")) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = existsSync(join(raiz, "ops", "agente", "gateway.sh")) ? conferirPermissoes(raiz) : undefined }) {
+  const erros = [];
+  const passo = async (nome, fn, valorSeFalhar) => {
+    try {
+      return await fn();
+    } catch (err) {
+      erros.push({ tipo: "erro", detalhe: `${nome}: ${err.message}`, novo: true });
+      registrarErro(raiz, { origem: "timer", tipo: nome, frase: "passo timer falhou", agora, unico: true });
+      return valorSeFalhar;
+    }
+  };
+  const lenta = parte !== "rapida", rapida = parte !== "lenta";
+  if (lenta) await passo("sincronizar", () => sincronizar(raiz));
+  const perm = lenta && permissoes ? await passo("permissoes", () => permissoes(agora), null) : null;
+  if (rapida) await passo("historico", historico);
+  // Depois da cópia, para o painel já ter a conversa antes de o gateway limpá-la.
+  if (rapida && sessoes) await passo("sessoes", () => sessoes(agora));
+  const expiradas = lenta && temFila(raiz) ? await passo("expirar", () => expirar(raiz, { agora }), []) : [];
+  // Quem propôs precisa saber; a proposta antiga já traz o motivo (sem casos).
+  for (const p of expiradas) {
+    if (!enviar) break;
+    const aviso = p.motivo ? `Sua proposta ${p.id} expirou: ${p.motivo}` : `Sua proposta ${p.id} expirou sem resposta do dono.`;
+    await enviar(p.pessoa, aviso).catch(() => {});
+  }
+  if (rapida && temFila(raiz)) {
+    await passo("avisar-propostas", avisarPropostas(raiz), null);
+  }
+  const resultado = lenta ? await passo("sync", () => sync({ raiz, agora }), { status: "erro" }) : { status: "limpo", commits: [], retidos: [], alertas: [] };
+  if (lenta) await passo("busca", busca);
+  if (lenta && limpeza) await passo("limpeza", limpeza);
+  if (rapida && rotinas) await passo("retomar", () => rotinas.retomar(perguntar));
+  if (lenta && rotinas) await passo("aprendizado", () => lacosDeAprendizado({ raiz, agora, perguntar, enviar }));
+  if (lenta) marcarLenta(raiz, agora);
+  const crons = rapida ? await passo("crons", () => rodarDevidos({ raiz, agora, perguntar, enviar, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), orcamentoMs: orcamentoCronsMs, relogio, rotinas }), { rodados: [], falhas: [], adiados: 0 }) : { rodados: [], falhas: [], adiados: 0 };
+  // Cron que falhou também é alerta: só o id e a causa (texto fixo). A mensagem do erro segue só em `crons.falhas`, no JSON da rodada.
+  // O registro de erros já recebeu a falha do próprio executor (origem cron).
+  for (const f of crons.falhas) {
+    const id = /^[\w-]{1,40}$/.test(f.id) ? f.id : "?";
+    erros.push({ tipo: "erro", detalhe: `cron ${id}: ${f.causa}`, novo: true });
+  }
+  // O alerta se repete a cada rodada enquanto durar: o registro guarda uma vez por dia.
+  for (const a of resultado.alertas ?? []) registrarErro(raiz, { origem: "timer", tipo: a.tipo, frase: ({ segredo: "git segredo", conflito: "git conflito", "sem-push": "git sem-push" })[a.tipo] ?? "git falhou", agora, unico: true });
+  return { expiradas, sync: resultado, crons, ...(perm ? { permissoes: perm } : {}), alertas: [...(resultado.alertas ?? []), ...erros] };
+}
+
+function avisar(r) {
+  for (const a of r.alertas) if (a.novo) console.error(`ALERTA ${a.tipo}: ${a.detalhe}`);
+}
+
+// Erro de passo e de cron repete a cada rodada com a mensagem da exceção, que pode variar:
+// a chave do dia é só o que vem antes dela. Alerta do git tem detalhe estável e vai inteiro.
+export async function avisarPorEmail(raiz, r, { agora = Date.now(), enviar, ambiente } = {}) {
+  const resultados = [];
+  for (const a of r.alertas) {
+    const chave = `timer:${a.tipo}:${a.tipo === "erro" ? a.detalhe.split(": ")[0] : a.detalhe}`;
+    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um email por dia enquanto durar. Detalhe: node ops/comum/erros.mjs listar"], agora, enviar, ambiente }));
+  }
+  return resultados;
+}
+
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const arg = (nome) => {
+    const i = process.argv.indexOf(nome);
+    return i > 0 ? process.argv[i + 1] : undefined;
+  };
+  const raiz = resolve(arg("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+
+  if (process.argv.includes("--a-cada")) {
+    const segundos = Number(arg("--a-cada"));
+    if (!Number.isFinite(segundos) || segundos < INTERVALO_MINIMO_S) {
+      console.error(`uso: timer.mjs --a-cada <segundos> (mínimo ${INTERVALO_MINIMO_S})`);
+      process.exit(1);
+    }
+    // A espera só começa depois que a rodada termina: duas nunca se sobrepõem.
+    for (;;) {
+      try {
+        const r = await rodada({ raiz });
+        avisar(r);
+        await avisarPorEmail(raiz, r);
+        if (r.sync.status !== "limpo" || r.alertas.length || r.expiradas.length || r.permissoes?.regenerada) console.log(JSON.stringify(r));
+      } catch (err) {
+        console.error(`ALERTA erro: rodada: ${err.message}`);
+      }
+      await esperar(segundos * 1000);
+    }
+  } else {
+    const parte = arg("--parte") ?? "tudo";
+    if (!PARTES.includes(parte)) { console.error(`uso: timer.mjs --parte ${PARTES.join("|")}`); process.exit(1); }
+    const r = await rodada({ raiz, parte });
+    console.log(JSON.stringify(r));
+    avisar(r);
+    await avisarPorEmail(raiz, r);
+    process.exit(r.alertas.length ? 2 : 0);
+  }
+}

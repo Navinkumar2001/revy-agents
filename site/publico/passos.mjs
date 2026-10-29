@@ -1,0 +1,71 @@
+// Passos do turno no navegador: junta os eventos que o painel recebe (ops/agente/passos.mjs) num estado simples.
+// Estado: { passos: [{ id, rotulo, ms, ok }], pensamento, fim, aprovacoes }. Passo sem `ok` ainda está rodando.
+// `aprovacoes` são os pedidos de "sim" do turno (ops/aprovacao/aprovacao.mjs), um por id. `prints`, os prints de
+// acompanhamento do navegador (arquivos/prints/), em ordem; o último é o quadro ao vivo.
+// `envoltos` guarda os tool_call que saíram da lista porque a tool de dentro já aparece (eventos chegam repetidos).
+export const novoPassos = () => ({ passos: [], pensamento: '', fim: false, aprovacoes: [], prints: [], envoltos: [] });
+export const PRINT = /^prints\/print-[\w-]+\.(png|jpeg)$/;
+export const MAX_PRINTS = 20;
+
+export function juntar(estado, eventos) {
+  for (const e of eventos ?? []) {
+    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; }
+    else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
+    else if (e.tipo === 'aprovacao') { const a = aprovacaoValida(e); if (a) estado.aprovacoes = [...estado.aprovacoes.filter(x => x.id !== a.id), a]; }
+    else if (e.tipo === 'pensamento' && typeof e.texto === 'string') estado.pensamento = estado.pensamento ? `${estado.pensamento}\n\n${e.texto}` : e.texto;
+    else if (e.tipo === 'fim') estado.fim = true;
+    else if (e.tipo === 'passo' && !(estado.envoltos ??= []).includes(e.id)) {
+      const p = estado.passos.find(x => x.id && (x.id === e.id || x.juntos?.includes(e.id)));
+      const rotulo = e.skill ? `Usando a skill ${e.skill}` : String(e.rotulo ?? '');
+      const envelope = e.tool === 'tool_call';
+      if (e.fase === 'inicio' && !p) {
+        // tool_call só embrulha a tool de verdade: quando ela começa, o envelope sai e fica ela.
+        // Com chamadas em paralelo, o envelope é o aberto com o mesmo rótulo.
+        const abertos = envelope ? [] : estado.passos.filter(x => x.envelope && x.ok === undefined);
+        const aberto = abertos.find(x => x.rotulo === rotulo) ?? abertos[0];
+        if (aberto) { estado.passos = estado.passos.filter(x => x !== aberto); estado.envoltos.push(aberto.id); }
+        // Mesmo rótulo logo em seguida (procurar e descrever a tool) é um passo só.
+        const ultimo = estado.passos.at(-1);
+        if (!envelope && ultimo?.ok === true && ultimo.rotulo === rotulo) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
+        else estado.passos.push({ id: e.id, rotulo, ms: null, ok: undefined, ...(envelope ? { envelope } : {}) });
+      } else if (e.fase === 'fim') {
+        if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; }
+        else estado.passos.push({ id: e.id, rotulo, ms: e.ms ?? null, ok: e.ok !== false });
+      }
+    }
+  }
+  return estado;
+}
+
+export const duracao = ms => ms == null ? '' : ms < 950 ? `${Math.max(1, Math.round(ms / 10) * 10)} ms` : `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+export const rotuloAtual = estado => { const p = [...estado.passos].reverse().find(x => x.ok === undefined); return p ? `${p.rotulo}…` : null; };
+
+// Pedido de aprovação como o cartão usa: vindo do gateway ou do histórico local, nada fora do formato entra.
+const ESTADOS_APROVACAO = new Set(['pendente', 'aceito', 'recusado', 'expirado', 'usado']);
+export function aprovacaoValida(a) {
+  if (!a || typeof a.id !== 'string' || !/^[a-f0-9]{16}$/.test(a.id) || typeof a.titulo !== 'string' || !Number.isFinite(a.expira)) return null;
+  const detalhes = Array.isArray(a.detalhes) ? a.detalhes.filter(d => Array.isArray(d) && d.length === 2 && d.every(x => typeof x === 'string')).slice(0, 6).map(([r, v]) => [r.slice(0, 40), v.slice(0, 200)]) : [];
+  return { id: a.id, titulo: a.titulo.slice(0, 120), onde: typeof a.onde === 'string' ? a.onde.slice(0, 60) : '', detalhes, expira: a.expira, estado: ESTADOS_APROVACAO.has(a.estado) ? a.estado : 'pendente', decidido: Number.isFinite(a.decidido) ? a.decidido : null, ...(Number.isFinite(a.criado) && { criado: a.criado }), ...(a.caminho === 'whatsapp' && { caminho: 'whatsapp' }) };
+}
+// Índice da mensagem depois da qual o cartão do zap entra; -1 = fim (ou antes de tudo, quando nada vem antes).
+// O pedido nasce no meio do turno, então vai depois da primeira fala do agente a partir dele; sem ela, depois da última anterior.
+export function ancoraDaAprovacao(mensagens, criado) {
+  if (!Number.isFinite(criado)) return -1;
+  const temHora = m => Number.isFinite(m.quando);
+  const fala = mensagens.findIndex(m => m.role === 'assistant' && temHora(m) && m.quando >= criado);
+  if (fala >= 0) return fala;
+  let ultimo = -1;
+  mensagens.forEach((m, k) => { if (temHora(m) && m.quando <= criado) ultimo = k; });
+  return ultimo;
+}
+// O que o pé do cartão diz. `agora` em ms; pendente vencido já conta como expirado.
+export function situacaoDaAprovacao(a, agora) {
+  const hora = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (a.estado === 'pendente' && agora < a.expira) {
+    const s = Math.ceil((a.expira - agora) / 1000);
+    return { pendente: true, texto: `expira em ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` };
+  }
+  if (a.estado === 'aceito' || a.estado === 'usado') return { pendente: false, texto: a.decidido ? `Aceito às ${hora(a.decidido)}` : 'Aceito' };
+  if (a.estado === 'recusado') return { pendente: false, texto: 'Recusado' };
+  return { pendente: false, texto: 'Expirou, não foi feito' };
+}

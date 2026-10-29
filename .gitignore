@@ -8,3 +8,45 @@ composio-*.json
 openclaw-config.local.json
 .DS_Store
 node_modules/
+# segredos
+!.env.example
+*.p12
+credentials*.json
+*token*.json
+# o design system da empresa é versionado: é a fonte dos arquivos gerados
+!Resources/design/tokens.json
+
+# estado local do gateway e da sessão do WhatsApp
+.openclaw/
+openclaw*.local.json
+auth/
+sessions/
+*.log
+# estado local de ferramentas
+.claude/settings.local.json
+.playwright-mcp/
+.superpowers/
+Thumbs.db
+# área privada: os arquivos de entrada são cópias geradas (ops/pessoas/pessoa.mjs)
+privado/*/AGENTS.md
+privado/*/RULES.md
+privado/*/SOUL.md
+privado/*/IDENTITY.md
+privado/*/USER.md
+privado/*/WORKSPACE.md
+privado/*/TOOLS.md
+privado/*/SKILLS.md
+privado/*/HEARTBEAT.md
+privado/*/BOOTSTRAP.md
+privado/*/.openclaw/
+# perfis dos evals (ops/evals/rodar.mjs): criados a cada rodada
+privado/ev*/
+# protótipos e retratos soltos do painel (o retrato tem dados reais)
+site/__*
+# logos da Composio baixadas pelo botão do painel
+site/publico/marcas/composio/
+# logos de fontes MCP baixadas pelo painel
+site/publico/marcas/fontes/
+# estado local do brain: tokens OAuth (estado/conexoes), logs, leituras, backups de script.
+# Fora do git inteiro; o caminho de cada um está em ops/comum/caminhos.mjs.
+estado/

@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { abrir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
+import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
+
+test("URL: ambiente primeiro; senão só a linha BRAIN_DB_URL do .env", (t) => {
+  const raiz = mkdtempSync(join(tmpdir(), "banco-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  assert.equal(urlDoBanco({ raiz, env: {} }), null);
+  writeFileSync(join(raiz, ".env"), 'OUTRA=x\r\nBRAIN_DB_URL="postgres://a@b/c"\r\n');
+  assert.equal(urlDoBanco({ raiz, env: {} }), "postgres://a@b/c");
+  assert.equal(urlDoBanco({ raiz, env: { BRAIN_DB_URL: " postgres://amb " } }), "postgres://amb");
+});
+
+test("sem URL e banco desligado respondem 503 com a frase fixa", async () => {
+  assert.throws(() => abrir(null), (e) => e.status === 503);
+  const banco = abrir("postgres://brain:x@127.0.0.1:1/brain");
+  await assert.rejects(banco.consultar("select 1"), (e) => e.status === 503 && e.message === FORA_DO_AR);
+  assert.equal(await saude(banco), false);
+  await banco.fechar();
+});
+
+test("migrar aplica uma vez, em ordem, e a segunda rodada não faz nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t);
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "002-b.sql"), "insert into a values (2);");
+  writeFileSync(join(pasta, "001-a.sql"), "create table a (n int);");
+  writeFileSync(join(pasta, "leia-me.txt"), "ignorado");
+  assert.deepEqual(await migrar(banco, pasta), ["001-a.sql", "002-b.sql"]);
+  assert.deepEqual(await migrar(banco, pasta), []);
+  assert.deepEqual((await banco.consultar("select n from a")).rows, [{ n: 2 }]);
+  assert.equal(await saude(banco), true);
+});
+
+test("migração com erro não deixa nada pela metade", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t);
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "001-a.sql"), "create table a (n int);");
+  writeFileSync(join(pasta, "002-b.sql"), "isto não é sql;");
+  await assert.rejects(migrar(banco, pasta));
+  assert.equal((await banco.consultar("select count(*)::int n from information_schema.tables where table_schema = current_schema() and table_name = 'a'")).rows[0].n, 0);
+});
+
+test("as migrações do repositório aplicam num schema vazio", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t);
+  assert.ok((await migrar(banco)).includes("001-conversas.sql"));
+});
+
+// O gateway roda o plugin de uma cópia (~/.openclaw-vanusa/tmp/plugin-captures) que leva os .mjs mas não
+// os .sql: com `raiz`, as migrações vêm da raiz e não da pasta do arquivo (falha vista em 24 out 2026).
+test("bancoPreguicoso acha as migrações pela raiz quando o banco.mjs roda de uma cópia", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t);
+  const raiz = join(import.meta.dirname, "..", "..");
+  const copia = mkdtempSync(join(raiz, ".copia-plugin-")); t.after(() => rmSync(copia, { recursive: true, force: true }));
+  copyFileSync(join(import.meta.dirname, "banco.mjs"), join(copia, "banco.mjs"));
+  const { bancoPreguicoso } = await import(pathToFileURL(join(copia, "banco.mjs")).href);
+  const aberto = await bancoPreguicoso({ raiz, env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } })();
+  t.after(() => aberto.fechar());
+  assert.ok((await aberto.consultar("select nome from migracoes")).rows.some((r) => r.nome === "001-conversas.sql"));
+});

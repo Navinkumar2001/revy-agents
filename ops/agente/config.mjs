@@ -1,0 +1,304 @@
+// Config do gateway do brain, gerada de config/pessoas.json. Sem segredo: o que é
+// segredo vem do ambiente (.env, fora do git) e entra por ${VARIAVEL}. Essas
+// strings são literais aqui; quem as substitui é o OpenClaw.
+//
+// ops/agente/gateway.sh grava a saída em ~/.openclaw-vanusa/openclaw.json e sobe o
+// gateway. O agente não edita esta config (regra 10 do RULES.md).
+//
+// Uma pessoa vira, em ordem alfabética: uma entrada em mcp.servers para a pasta
+// da empresa (e outra para o timesheet, se ela tem), uma em agents.entries e,
+// se tem número, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
+//
+//   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
+import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { PERFIL_REFLEXAO, variavelDoToken } from "../pessoas/pessoa-base.mjs";
+import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
+import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
+import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
+
+const SLUG = /^[a-z][a-z0-9-]*$/;
+const NUMERO = /^\+[1-9]\d{7,14}$/;
+
+// ${VAR} citadas na URL e nos cabeçalhos de uma integração, como { VAR: "${VAR}" }.
+const variaveisDe = ({ url, headers }) => Object.fromEntries([url, ...Object.values(headers ?? {})]
+  .flatMap((t) => [...String(t ?? "").matchAll(/\$\{([A-Z][A-Z0-9_]*)\}/g)].map((m) => [m[1], `\${${m[1]}}`])));
+
+// Celular brasileiro chega do WhatsApp sem o nono dígito em contas antigas (+55 51 900000099 para
+// +55 51 900000099): o remetente não casava com a allowlist e a mensagem sumia calada. As duas formas valem.
+export function formasDoNumero(numero) {
+  const m = /^\+55(\d{2})9(\d{8})$/.exec(numero);
+  return m ? [numero, `+55${m[1]}${m[2]}`] : [numero];
+}
+
+// variavelDoToken mora em pessoa-base.mjs (quebra o ciclo com pessoa.mjs); re-exportada para quem importa daqui.
+export { variavelDoToken };
+
+function validar(pessoas) {
+  const numeros = new Map();
+  for (const [pessoa, perfil] of Object.entries(pessoas)) {
+    if (!SLUG.test(pessoa)) throw new Error(`nome inválido: ${pessoa} (use minúsculas, números e hífen)`);
+    if (pessoa === PERFIL_REFLEXAO) throw new Error(`nome reservado: ${pessoa} (é o perfil da reflexão noturna)`);
+    if (!perfil || typeof perfil !== "object" || Array.isArray(perfil)) throw new Error("perfil inválido");
+    if (perfil.dono !== undefined && typeof perfil.dono !== "boolean") throw new Error("dono deve ser booleano");
+    if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error("desenvolvedor deve ser booleano");
+    if (perfil.numero === undefined) continue;
+    if (typeof perfil.numero !== "string" || !NUMERO.test(perfil.numero)) throw new Error(`número inválido em ${pessoa}: ${perfil.numero}`);
+    if (numeros.has(perfil.numero)) throw new Error(`número repetido: ${perfil.numero} (${numeros.get(perfil.numero)} e ${pessoa})`);
+    numeros.set(perfil.numero, pessoa);
+  }
+}
+
+// navegador: { dono: 'painel' | 'env' } dos donos com token da extensão (ops/conexoes/navegador-mcp.mjs).
+// agora: o dia que decide se uma exceção de config/pessoas.json ainda vale.
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now()) {
+  validar(pessoas);
+  const nomes = Object.keys(pessoas).sort();
+  const externas = validarIntegracoes(integracoes);
+  if (Object.keys(externas).length && !nomes.some((p) => pessoas[p].dono === true)) throw new Error("integração ativa exige um perfil escolhido como dono");
+
+  // O gateway não tem credencial de MCP por agente (spike #3). Então a pasta da
+  // empresa é uma entrada de MCP por pessoa: BRAIN_PESSOA diz de quem é. O
+  // timesheet idem, cada um com o token da pessoa.
+  const servers = {};
+  const dono = nomes.find((p) => pessoas[p].dono === true);
+  // A revisão automática de skill e script (ops/skills/scripts-checagem.mjs) roda no brain com a chave do
+  // OpenCode Go. Só entra quando o modelo usa esse provedor: fora dele a variável pode faltar e invalidar a config.
+  const revisor = [modelo.primary, ...(modelo.fallbacks ?? [])].some((m) => String(m).startsWith("opencode-go/")) ? { OPENCODE_API_KEY: "${OPENCODE_API_KEY}" } : {};
+  for (const p of nomes) {
+    servers[`brain_${p}`] = {
+      command: "node",
+      args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+      env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor },
+    };
+    if (pessoas[p].timesheet) {
+      servers[`timesheet_${p}`] = {
+        url: "${TS_MCP_URL}",
+        transport: "streamable-http",
+        headers: { Authorization: `Bearer \${${variavelDoToken(p)}}` },
+      };
+    }
+  }
+  for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) servers[nome] = modo === 'leitura'
+    // O OpenClaw não passa o próprio ambiente ao MCP de stdio: as variáveis da URL e dos cabeçalhos
+    // (${COMPOSIO_MCP_URL}, ${COMPOSIO_MCP_TOKEN}) vão por referência, ou o adaptador sai sem credencial.
+    ? { command: 'node', args: ['${BRAIN_WORKSPACE}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', ...variaveisDe(servidor) } }
+    : servidor.login ? { command: 'node', args: ['${BRAIN_WORKSPACE}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: nome } }
+    : servidor;
+
+  // Navegador do dono: Playwright MCP no modo extensão, ligado ao Chrome já logado dele.
+  // Só entra com token: sem ele a extensão pede aprovação a cada conexão, e um ${VAR} vazio
+  // deixaria a config inválida. O adaptador lê o token que o dono colou no painel e sobe o
+  // pacote das dependências do repo (sem npx na subida). Token só no .env entra por referência.
+  const navegar = !!dono && Object.hasOwn(navegador, dono);
+  if (navegar) servers.playwright = {
+    command: "node",
+    args: ["${BRAIN_WORKSPACE}/ops/conexoes/navegador-mcp.mjs"],
+    env: { BRAIN_PESSOA: dono, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}) },
+  };
+
+  // O workspace de cada perfil é a área privada da pessoa, e o sandbox prende o
+  // perfil a ela. A pasta da empresa e o timesheet só chegam pelas tools da
+  // própria pessoa; as das outras ficam negadas.
+  // Sem exec: o agente não tem shell.
+  const entries = {};
+  for (const p of nomes) {
+    const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`];
+    if (pessoas[p].timesheet) allow.push(`timesheet_${p}__*`);
+    const deny = ["exec", "process", "code_execution", "browser"];
+    // O navegador é só do dono (spec de 18 out): os outros perfis seguem negados.
+    if (pessoas[p].dono !== true) deny.push("playwright__*"); else if (navegar) allow.push("playwright__*");
+    // Colaborador com exceção vigente (ops/aprovacao/permissoes.mjs) ganha só aquela tool: o allow é a lista do que
+    // o perfil vê, então o deny do servidor sai e as outras tools dele continuam de fora. Exceção vencida
+    // não entra; o timer gera a config de novo quando isso muda (ops/operacao/timer.mjs, passo permissoes).
+    const liberadas = toolsLiberadas(pessoas[p], agora);
+    for (const [nome, i] of Object.entries(externas)) {
+      const doServidor = liberadas.filter((t) => t.toLowerCase().startsWith(`${nome}__`));
+      if (pessoas[p].dono === true) allow.push(...i.tools.map((t) => `${nome}__${t}`));
+      else if (doServidor.length) allow.push(...doServidor);
+      else deny.push(`${nome}__*`);
+    }
+    for (const outra of nomes.filter((n) => n !== p)) {
+      deny.push(`brain_${outra}__*`);
+      if (pessoas[outra].timesheet) deny.push(`timesheet_${outra}__*`);
+    }
+    entries[p] = {
+      workspace: `\${BRAIN_WORKSPACE}/privado/${p}`,
+      tools: { allow, deny, fs: { workspaceOnly: true } },
+    };
+  }
+
+  // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
+  // pasta da empresa e propõe pela fila, sem escrever na própria área, sem web, navegador,
+  // integração nem WhatsApp. Só existe com um dono para aprovar o que ela propõe.
+  if (dono) {
+    servers[`brain_${PERFIL_REFLEXAO}`] = {
+      command: "node",
+      args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+      env: { BRAIN_PESSOA: PERFIL_REFLEXAO, BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+    };
+    entries[PERFIL_REFLEXAO] = {
+      workspace: `\${BRAIN_WORKSPACE}/privado/${PERFIL_REFLEXAO}`,
+      tools: {
+        // O timesheet do dono (se ele tem) entra só para a reflexão conferir a memória contra ele.
+        allow: ["read", `brain_${PERFIL_REFLEXAO}__*`, ...(pessoas[dono].timesheet ? [`timesheet_${dono}__*`] : [])],
+        deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*",
+          ...Object.keys(externas).map((nome) => `${nome}__*`),
+          ...nomes.flatMap((p) => [`brain_${p}__*`, ...(pessoas[p].timesheet && p !== dono ? [`timesheet_${p}__*`] : [])])],
+        fs: { workspaceOnly: true },
+      },
+    };
+  }
+
+  // Quem fala é decidido aqui, antes do modelo: número -> perfil.
+  const bindings = nomes
+    .filter((p) => pessoas[p].numero)
+    .flatMap((p) => formasDoNumero(pessoas[p].numero).map((id) => ({ agentId: p, match: { channel: "whatsapp", peer: { kind: "direct", id } } })));
+  const numeros = bindings.map((b) => b.match.peer.id);
+  // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o WhatsApp não sobe
+  // ("default routing has no explicit owner"). O número casa antes (binding.peer); este só pega o
+  // que sobra, e o allowFrom abaixo já barra quem não está no registro.
+  if (numeros.length && dono) bindings.push({ agentId: dono, match: { channel: "whatsapp", accountId: "default" } });
+
+  return {
+    gateway: {
+      mode: "local",
+      // Só a própria máquina alcança o gateway. O painel sai por túnel, não por aqui.
+      bind: "loopback",
+      port: 18790,
+      auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
+    },
+
+    mcp: { servers },
+    models: CATALOGO_MODELOS,
+
+    // Tool Search no modo directory: as tools do próprio OpenClaw ficam à vista; as de MCP
+    // (brain, timesheet, Composio) o modelo busca, descreve e chama, sem nem a lista de
+    // nomes (só entra fonte "openclaw", tool-search-*.mjs). Entregar tudo direto
+    // (toolSearch: false, de 10 out) deixou de servir quando a Composio passou de 200 tools:
+    // 411 mil caracteres de schema, uns 160 mil tokens em toda chamada (medido em 24 out
+    // 2026). No spike de 10 out o modelo barato às vezes não achava a tool de MCP pela
+    // busca; o TOOLS.md do perfil traz os nomes exatos, e nome único é chamado direto.
+    // O gancho before_tool_call segue vendo o nome real: a tool de MCP é embrulhada antes
+    // de entrar no catálogo.
+    //
+    // loopDetection corta o turno que fica repetindo chamada sem avançar: no teste,
+    // um perfil gastou 29 chamadas tentando ler a área de outro.
+    //
+    // media: áudio que chega (WhatsApp) é transcrito antes de o modelo ver, pelo Groq, com
+    // GROQ_API_KEY do ambiente. Modelo declarado de propósito: sem ele o OpenClaw escolhe sozinho
+    // e pode cair num whisper local. Sem a chave o áudio não é transcrito.
+    tools: {
+      toolSearch: { enabled: true, mode: "directory" },
+      loopDetection: { enabled: true },
+      // Pesquisa em página pública para todos os perfis: só web_search e web_fetch, sem
+      // navegador. Parallel Free não pede chave; com PARALLEL_API_KEY passa ao Parallel
+      // pago, com BRAVE_API_KEY a Brave. DuckDuckGo fica instalado de reserva.
+      // web_fetch recusa host privado, loopback e LAN (ssrfPolicy padrão, explícito aqui).
+      web: {
+        search: { enabled: true, provider: process.env.BRAVE_API_KEY?.trim() ? "brave" : process.env.PARALLEL_API_KEY?.trim() ? "parallel" : "parallel-free" },
+        fetch: { enabled: true, ssrfPolicy: { dangerouslyAllowPrivateNetwork: false } },
+      },
+      media: {
+        models: [{ provider: "groq", model: "whisper-large-v3-turbo", capabilities: ["audio"] }],
+        audio: { enabled: true, language: "pt" },
+      },
+    },
+
+    agents: {
+      ownership: "explicit",
+      defaults: {
+        // Nenhuma skill do OpenClaw (clima, GitHub, Notion...): as da empresa o
+        // agente lê pela tool brain. Skill privada, quando existir, entra por perfil.
+        skills: [],
+        ...defaultsModelo(modelo),
+        // Teto de tempo por turno. Uma resposta normal sai em 10 a 20 segundos, mas
+        // nos evals uma pergunta de duas chamadas levou 89 com o provedor lento. Com 120 o fim da
+        // entrevista caía (28 out 2026): escrever a skill, propor de novo e o parecer, que chama o
+        // modelo dentro da tool (até 120 s), não cabiam no turno.
+        timeoutSeconds: 300,
+        // Desligado: os crons cobrem o que tem hora marcada.
+        heartbeat: { every: "0m" },
+        // Com vários agentes o `openclaw message send` (aviso e pergunta do plugin, entrega do timer)
+        // só envia se houver agente do sistema. É a reflexão, que só lê: ele também recebe o que
+        // nenhum binding pega, e o WhatsApp inteiro já tem binding para o dono.
+        ...(dono ? { systemAgent: { agentId: PERFIL_REFLEXAO } } : {}),
+      },
+      entries,
+    },
+
+    bindings,
+
+    // Quem pode escrever para o agente: só os números do registro, e nenhum grupo
+    // (groupPolicy allowlist sem lista de grupo bloqueia todos). Sem este bloco o
+    // canal subiria com a política padrão do OpenClaw, que é pareamento.
+    // Sem ninguém com número o bloco não entra: allowlist vazia não libera ninguém,
+    // e declarar o canal faz o gateway procurar o plugin do WhatsApp.
+    ...(numeros.length ? { channels: { whatsapp: { dmPolicy: "allowlist", allowFrom: numeros, groupPolicy: "allowlist" } } } : {}),
+
+    // A memória mora nos arquivos; a conversa do WhatsApp é descartável: zera todo dia
+    // às 4h e depois de 2 horas parada, o que vier primeiro. Pelo zap só /new e /reset
+    // limpam: resetTriggers com palavra sem barra ("nova conversa") é ignorado no
+    // WhatsApp, porque o plugin só confere a autorização de comando de mensagem com
+    // barra (shouldComputeCommandAuthorized; medido em 24 out 2026). Liberar pela
+    // commands.allowFrom daria comando completo a toda a equipe.
+    // A do painel não zera: ela é `agent:<pessoa>:explicit:<id>`, tipo direct e sem
+    // canal, e com o reset global o OpenClaw 2026.9.9 troca o --session-id vencido por
+    // outro e a conversa perde o histórico (evaluateAgentSessionReuse, lido em 19 out
+    // 2026). Quem limita o contexto dela é a compactação.
+    session: {
+      dmScope: "per-channel-peer",
+      reset: { mode: "none" },
+      resetByChannel: { whatsapp: { mode: "daily", atHour: 4, idleMinutes: 120 } },
+    },
+
+    // Diário: ao zerar a sessão, o gateway grava as últimas mensagens em memory/ do perfil.
+    // Sem isto, o que a pessoa não pediu para anotar some no reset (medido em 10 out 2026).
+    hooks: { internal: { enabled: true, entries: { "session-memory": { enabled: true, messages: 15 } } } },
+
+    // Skill Workshop do OpenClaw desligado: as skills do escritório são as de Skills/, com fila e
+    // aprovação do dono. No padrão ("auto") o gateway criava um cron semanal por perfil
+    // (skill-collection-review) e uma revisão escondida depois de cada turno grande, que grava
+    // em workshop-skills/ sem passar pelo dono. A revisão semanal rodava sem shell numa pasta
+    // vazia e gastava as 20 chamadas do teto procurando um "ls" (visto em 19, 25 e 26 out 2026).
+    skills: { workshop: { autonomous: { mode: "off" } } },
+
+    // Dreaming desligado: no gustavo-brain rodou duas semanas com modelo barato e
+    // quase não produziu fato aproveitável.
+    //
+    // groq e whatsapp não vêm no OpenClaw: são plugins oficiais instalados à parte, na mesma
+    // versão do gateway (`ops/agente/gateway.sh plugins install @openclaw/groq-provider@<versão>` e
+    // `@openclaw/whatsapp@<versão>`). Plugin de fora só carrega com `enabled: true` aqui; sem
+    // isso o gateway avisa "installed without explicit trust" e o login por QR não existe
+    // (medido em 10 out 2026). O do WhatsApp só entra quando o canal entra.
+    //
+    // brain-tetos é o plugin deste repo (ops/agente/plugin) que aplica config/tetos.json: teto de
+    // chamadas de tool por turno e de gasto por pessoa por dia. O OpenClaw 2026.9.9 não tem
+    // esses tetos na config (loopDetection só corta repetição), então eles entram pelos ganchos
+    // before_tool_call e before_agent_reply. O segundo lê a conversa, daí allowConversationAccess.
+    plugins: {
+      load: { paths: ["${BRAIN_WORKSPACE}/ops/agente/plugin"] },
+      entries: {
+        "memory-core": { config: { dreaming: { enabled: false } } },
+        groq: { enabled: true },
+        "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
+        ...(numeros.length ? { whatsapp: { enabled: true } } : {}),
+      },
+    },
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  const i = args.indexOf("--raiz");
+  const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : resolve(dirname(process.argv[1]), "..", "..");
+  try {
+    const pessoas = lerPessoas(raiz);
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas)), null, 2));
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+}

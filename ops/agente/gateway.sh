@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Sobe o gateway do brain na máquina de desenvolvimento, ou roda um comando do
+# OpenClaw no mesmo perfil.
+#
+#   ops/agente/gateway.sh                 sobe o gateway (fica em primeiro plano)
+#   ops/agente/gateway.sh models list     qualquer comando do openclaw, no perfil do brain
+#
+# A config do perfil é gerada de config/pessoas.json por ops/agente/config.mjs a cada subida.
+# BRAIN_PERFIL troca o perfil; BRAIN_CONFIG aponta um arquivo de config pronto, que
+# é copiado como está em vez de gerar (usado no spike e nos evals).
+#
+# Segredos vêm do .env da raiz. O estado fica em ~/.openclaw-vanusa, fora do repo.
+set -euo pipefail
+
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PERFIL="${BRAIN_PERFIL:-vanusa}"
+
+# OpenClaw 2026.9.9 exige Node >= 24.16. Se houver um Node portátil em
+# BRAIN_TOOLS (padrão ../.tools), ele entra na frente do PATH.
+TOOLS="${BRAIN_TOOLS:-$RAIZ/../.tools}"
+if [ -f "$TOOLS/node-atual.txt" ]; then
+  PATH="$(cat "$TOOLS/node-atual.txt"):$TOOLS/openclaw:$PATH"
+fi
+
+[ -f "$RAIZ/.env" ] || { echo "falta $RAIZ/.env (veja .env.example)" >&2; exit 1; }
+# O que já veio do ambiente vale mais que o .env: uma linha vazia lá (TS_MCP_URL=)
+# apagaria o valor que os evals passam.
+AMBIENTE="$(export -p)"
+set -a
+# shellcheck disable=SC1091
+. "$RAIZ/.env"
+set +a
+eval "$AMBIENTE"
+# CLAUDE_API_KEY é o nome usado no .env do piloto; o provider lê ANTHROPIC_API_KEY.
+export ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-${CLAUDE_API_KEY:-}}"
+: "${OPENCLAW_GATEWAY_TOKEN:?OPENCLAW_GATEWAY_TOKEN vazia no .env}"
+node --input-type=module -e 'import { pathToFileURL } from "node:url"; const { lerModelo, CHAVES_MODELO } = await import(pathToFileURL(process.argv[1]+"/ops/agente/modelo.mjs")); const nome=CHAVES_MODELO[lerModelo(process.argv[1]).primary.split("/")[0]]; if(!process.env[nome]?.trim()){console.error(`falta ${nome} para o modelo escolhido`);process.exit(1);}' "$RAIZ"
+
+if command -v cygpath >/dev/null 2>&1; then
+  export BRAIN_WORKSPACE="$(cygpath -m "$RAIZ")"
+  ESTADO="$(cygpath -m "$HOME")/.openclaw-$PERFIL"
+else
+  export BRAIN_WORKSPACE="$RAIZ"
+  ESTADO="$HOME/.openclaw-$PERFIL"
+fi
+
+# Uma instalação deste perfil pode usar runtime próprio, sem trocar o OpenClaw pessoal.
+if [ -x "$ESTADO/runtime/node_modules/.bin/openclaw" ]; then
+  PATH="$ESTADO/runtime/node_modules/.bin:$PATH"
+fi
+
+# Área privada de cada perfil, fora do repo (usada pela config do spike).
+export BRAIN_PRIVADO="$ESTADO/privado"
+
+# A config do perfil é sempre a do repo: mudança na config se faz em ops/agente/config.mjs
+# ou em config/pessoas.json. Gera num arquivo temporário e só então move, para uma
+# falha do node não deixar config pela metade.
+mkdir -p "$ESTADO"
+if [ "${BRAIN_CONFIG_GERAR:-1}" = 0 ]; then
+  [ -f "$ESTADO/openclaw.json" ] || { echo "falta config gerada do gateway" >&2; exit 1; }
+elif [ -n "${BRAIN_CONFIG:-}" ]; then
+  cp "$RAIZ/$BRAIN_CONFIG" "$ESTADO/openclaw.json"
+else
+  # O nome não pode ser TEMP: no Windows essa é a variável da pasta temporária, e o OpenClaw
+  # e o npm passariam a criar pastas dentro do estado (medido em 10 out 2026).
+  NOVA="$(mktemp "$ESTADO/openclaw.json.XXXXXX")"
+  trap 'rm -f "$NOVA"' EXIT
+  node "$RAIZ/ops/agente/config.mjs" > "$NOVA"
+  # Preserva os recibos de instalação e a revisão do OpenClaw. Sem meta o gateway
+  # restaura uma config antiga; load.paths precisa ser absoluto na descoberta dos plugins.
+  node --input-type=module -e 'import fs from "node:fs"; const [nova,anterior]=process.argv.slice(1); const cfg=JSON.parse(fs.readFileSync(nova,"utf8"));try{const velho=JSON.parse(fs.readFileSync(anterior,"utf8"));if(velho.meta)cfg.meta=velho.meta;if(velho.plugins?.installs)cfg.plugins.installs=velho.plugins.installs;}catch{}cfg.plugins.load.paths=cfg.plugins.load.paths.map(p=>p.replace("${BRAIN_WORKSPACE}",process.env.BRAIN_WORKSPACE));if(process.env.ANTHROPIC_WORKSPACE_ID)cfg.models.providers.anthropic.headers={"anthropic-workspace-id":"${ANTHROPIC_WORKSPACE_ID}"};fs.writeFileSync(nova,JSON.stringify(cfg,null,2));' "$NOVA" "$ESTADO/openclaw.json"
+  mv "$NOVA" "$ESTADO/openclaw.json"
+fi
+
+if [ $# -eq 0 ]; then
+  # Só na subida do gateway, para não sujar o stderr de cada comando.
+  # A reserva não impede a subida, mas sem a chave ela não existe: provedor fora do ar = agente mudo.
+  [ -n "${GROQ_API_KEY:-}" ] || echo "aviso: GROQ_API_KEY vazia no .env, áudio do WhatsApp não será transcrito" >&2
+  [ -n "${DEEPSEEK_API_KEY:-}" ] || echo "aviso: DEEPSEEK_API_KEY vazia no .env, o gateway sobe sem reserva de modelo" >&2
+  # Reinstalar o OpenClaw desfaz o remendo do deepseek-v4.1-flash; reaplica antes de subir.
+  OPENCLAW_BIN="$(command -v openclaw || true)"
+  if [ -n "$OPENCLAW_BIN" ]; then
+    PASTA_BIN="$(dirname "$OPENCLAW_BIN")"
+    command -v cygpath >/dev/null 2>&1 && PASTA_BIN="$(cygpath -m "$PASTA_BIN")"
+    node "$RAIZ/ops/agente/openclaw-remendo.mjs" "$PASTA_BIN" || true
+  fi
+  exec openclaw --profile "$PERFIL" gateway
+fi
+exec openclaw --profile "$PERFIL" "$@"

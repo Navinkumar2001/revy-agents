@@ -1,0 +1,1537 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { lerErros } from "../comum/erros.mjs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { aprovar, esperarLivre, expirar, filaDe, ler, listar, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { filaEmMemoria } from "./fila.mjs";
+import { versaoDaRotina } from "../aprovacao/rotinas.mjs";
+import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { criarFila } from "./fila.mjs";
+import { salvarProjeto } from "./projetos.mjs";
+import { linkOuPular } from "../testes/teste-fs.mjs";
+import { arquivoCrons, arquivoPessoas, relativo, arquivoErros } from "../comum/caminhos.mjs";
+
+const SERVIDOR = join(dirname(fileURLToPath(import.meta.url)), "brain-mcp.mjs");
+// Montado em pedaços para o arquivo de teste não parecer conter um segredo.
+const TOKEN_FALSO = "gh" + "p_" + "a1B2".repeat(9);
+
+function raiz(extra = {}) {
+  const r = mkdtempSync(join(tmpdir(), "brain-")); mkdirSync(join(r, "config"), { recursive: true }); mkdirSync(join(r, "estado"), { recursive: true });
+  const arquivos = {
+    "RULES.md": "# RULES.md\n\n1. Regra um.\n",
+    "MEMORY.md": "# MEMORY.md\n\n- 2026-10-01: fato inicial.\n",
+    "Spaces/_indice.md": "# Spaces\n\n- `acme/` — cliente\n",
+    "Spaces/acme/_indice.md": "- `MEMORY.md` — fatos\n",
+    "Spaces/acme/MEMORY.md": "- 2026-10-02: só aceita reunião de manhã.\n",
+    "SKILLS.md": "# SKILLS.md\n\n| Skill | Quando usar |\n|---|---|\n| `anotar` | anotar um fato |\n| `lint` | saúde da pasta |\n\nSkill nova: alguém pede, o dono aprova.\n",
+    "Skills/anotar/SKILL.md": `---
+name: anotar
+description: Anota fato. Usar para "anota" e "registra". Não usar para correção de comportamento.
+tools: brain
+owner: dono
+---
+
+# anotar
+
+## Quando usar
+Quando alguém pedir para anotar.
+
+## Quando não usar
+Correção de comportamento é outra skill.
+
+## Passos
+1. Uso \`brain__propor\` para mandar a linha ao dono.
+
+## Formato de saída
+Uma linha.
+
+## Erros conhecidos
+Nenhum.
+
+## Exemplos de pedido
+- "Anota isso."
+- "Registra aquilo."
+- "Não esquece daquilo."
+
+## Casos de teste
+Ver \`casos.json\`.
+
+## Aprendizados
+- 2026-10-01: aprendeu.
+`,
+    "privado/ana/ficha.md": "segredo da ana\n",
+    "privado/bia/ficha.md": "segredo da bia\n",
+    "fila/pendentes/.gitkeep": "",
+    ".env": "OPENCODE_API_KEY=nao-pode-sair\n",
+    "ops/empresa/git-sync.mjs": "// código\n",
+    ...extra,
+  };
+  for (const [caminho, conteudo] of Object.entries(arquivos)) {
+    mkdirSync(dirname(join(r, caminho)), { recursive: true });
+    writeFileSync(join(r, caminho), conteudo);
+  }
+  // A fila de cada raiz de teste fica na memória; os testes do MCP, que roda em outro processo, usam o Postgres.
+  usarFila(r, filaEmMemoria());
+  return r;
+}
+
+const T0 = Date.parse("2026-10-09T12:00:00Z");
+const CASOS_ANOTAR = [
+  { nome: "anota", pedido: "Anota isso.", espera: { skill: "anotar", citar: ["anotado"] } },
+  { nome: "recusa", pedido: "Anota a senha.", espera: { skill: "anotar", naoFazer: ["gravar"] } },
+];
+
+test("ler devolve arquivo da pasta da empresa", async () => {
+  const r = raiz();
+  assert.match(ler(r, "ana", "RULES.md"), /Regra um/);
+  assert.match(ler(r, "ana", "Spaces/acme/MEMORY.md"), /reunião de manhã/);
+  assert.match(ler(r, "ana", "Skills/anotar/SKILL.md"), /name: anotar/);
+});
+
+test("ler recusa área privada, fila, segredo, código e tudo fora da pasta", async () => {
+  const r = raiz();
+  const proibidos = [
+    "privado/ana/ficha.md", "privado/bia/ficha.md", "Spaces/../privado/ana/ficha.md",
+    "fila/pendentes/.gitkeep", ".env", ".git/config", "ops/empresa/git-sync.mjs",
+    "../fora.md", "Spaces/../../fora.md", "C:/Windows/win.ini", "/etc/passwd",
+    "Spaces\\..\\privado\\ana\\ficha.md", "PRIVADO/ana/ficha.md", "",
+  ];
+  for (const caminho of proibidos) {
+    assert.throws(() => ler(r, "ana", caminho), /fora do alcance/, caminho);
+  }
+});
+
+test("ler recusa link que aponta para fora do permitido", async (t) => {
+  const r = raiz();
+  try {
+    symlinkSync(join(r, "privado", "ana", "ficha.md"), join(r, "Spaces", "atalho.md"));
+  } catch {
+    t.skip("sem permissão para criar link nesta máquina");
+    return;
+  }
+  assert.throws(() => ler(r, "ana", "Spaces/atalho.md"), /fora do alcance/);
+});
+
+test("ler de arquivo que não existe diz que não existe, sem vazar caminho absoluto", async () => {
+  const r = raiz();
+  assert.throws(() => ler(r, "ana", "Spaces/nada.md"), (e) => /não existe/.test(e.message) && !e.message.includes(r));
+});
+
+test("listar devolve o índice da pasta; a raiz lista só o que é permitido", async () => {
+  const r = raiz();
+  assert.match(listar(r, "ana", "Spaces"), /`acme\/`/);
+  const topo = listar(r, "ana", "");
+  assert.match(topo, /RULES\.md/);
+  assert.match(topo, /Spaces\//);
+  assert.doesNotMatch(topo, /privado|fila|\.env|ops/);
+  assert.throws(() => listar(r, "ana", "privado"), /fora do alcance/);
+});
+
+test("propor não grava no destino: cria pendência com a pessoa da credencial", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "o escritório fecha às 18h na sexta", agora: T0 });
+  assert.equal(p.pessoa, "ana");
+  assert.equal(p.estado, "pendente");
+  assert.doesNotMatch(readFileSync(join(r, "MEMORY.md"), "utf8"), /18h/);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+  assert.equal(p.linha, "- 2026-10-09: o escritório fecha às 18h na sexta (via @ana) (conf. 2026-10-09)");
+});
+
+test("propor recusa segredo, destino fora do permitido e texto com mais de uma linha", async () => {
+  const r = raiz();
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `o token é ${TOKEN_FALSO}`, agora: T0 }), /segredo/);
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "privado/bia/ficha.md", texto: "x", agora: T0 }), /fora do alcance/);
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "ops/empresa/git-sync.mjs", texto: "x", agora: T0 }), /fora do alcance/);
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "uma\n- 2026-01-01: outra linha forjada", agora: T0 }), /uma linha/);
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "   ", agora: T0 }), /vazio/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("propor aponta fato parecido que já existe no destino", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/MEMORY.md", texto: "aceita reunião só à tarde", agora: T0 });
+  assert.match(p.existentes.join("\n"), /reunião de manhã/);
+});
+
+test("propor tem teto de pendências por pessoa", async () => {
+  const r = raiz();
+  for (let i = 0; i < 10; i++) await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `fato ${i}`, agora: T0 + i });
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato 11", agora: T0 + 11 }), /pendentes demais/);
+  await assert.doesNotReject(async () => propor(r, { pessoa: "bia", caminho: "MEMORY.md", texto: "fato da bia", agora: T0 }));
+});
+
+test("aprovar acrescenta a linha no fim do destino e resolve a pendência", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fecha às 18h na sexta", agora: T0 });
+  const res = await aprovar(r, p.id, { por: "dono", agora: T0 + 1000 });
+  assert.equal(res.pessoa, "ana");
+  assert.equal(res.caminho, "MEMORY.md");
+  const memoria = readFileSync(join(r, "MEMORY.md"), "utf8");
+  assert.ok(memoria.endsWith("- 2026-10-01: fato inicial.\n- 2026-10-09: fecha às 18h na sexta (via @ana) (conf. 2026-10-09)\n"));
+  assert.deepEqual(await pendentes(r), []);
+  const resolvida = filaDe(r).linhas.get(p.id);
+  assert.equal(resolvida.estado, "aprovada");
+  assert.equal(resolvida.resolvidaPor, "dono");
+});
+
+test("aprovar em arquivo novo cria o arquivo e a linha no índice da pasta", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/decisoes.md", texto: "contrato renovado por 12 meses", agora: T0 });
+  await aprovar(r, p.id, { por: "dono", agora: T0 });
+  assert.match(readFileSync(join(r, "Spaces/acme/decisoes.md"), "utf8"), /contrato renovado/);
+  assert.match(readFileSync(join(r, "Spaces/acme/_indice.md"), "utf8"), /`decisoes\.md`/);
+});
+
+test("ninguém aprova o próprio pedido, e pendência resolvida não se aprova de novo", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato", agora: T0 });
+  await assert.rejects(async () => aprovar(r, p.id, { por: "ana", agora: T0 }), /próprio pedido/);
+  await aprovar(r, p.id, { por: "dono", agora: T0 });
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 }), /não está pendente/);
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8").match(/fato \(via/g).length, 1);
+});
+
+test("id de pendência não serve de caminho", async () => {
+  const r = raiz();
+  for (const id of ["../../MEMORY", "..\\x", "a/b", ""]) {
+    await assert.rejects(async () => aprovar(r, id, { por: "dono", agora: T0 }), /id inválido|não está pendente/);
+  }
+});
+
+test("recusar não grava e guarda o motivo", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato recusado", agora: T0 });
+  const res = await recusar(r, p.id, { por: "dono", motivo: "não é verdade", agora: T0 });
+  assert.equal(res.estado, "recusada");
+  assert.doesNotMatch(readFileSync(join(r, "MEMORY.md"), "utf8"), /recusado/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("expirar resolve o que passou do prazo e devolve a lista para avisar quem pediu", async () => {
+  const r = raiz();
+  const velha = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato velho", agora: T0 });
+  const nova = await propor(r, { pessoa: "bia", caminho: "MEMORY.md", texto: "fato novo", agora: T0 + 71 * 3600e3 });
+  const expiradas = await expirar(r, { agora: T0 + 73 * 3600e3 });
+  assert.deepEqual(expiradas.map((x) => [x.id, x.pessoa]), [[velha.id, "ana"]]);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [nova.id]);
+  assert.doesNotMatch(readFileSync(join(r, "MEMORY.md"), "utf8"), /fato velho/);
+});
+
+test("propor em skill exige caso de regressão e a aprovação grava em casos.json", async () => {
+  const r = raiz({ "Skills/anotar/casos.json": JSON.stringify(CASOS_ANOTAR) });
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "correção", agora: T0 }), /caso de regressão/);
+  const caso = { nome: "correção", pedido: "Quando a Acme fecha?", espera: { skill: "anotar", citar: ["25"] } };
+  const p = await propor(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "correção", caso, agora: T0 });
+  assert.equal(p.caso.regressao, true);
+  const texto = rascunho(p);
+  assert.match(texto, /Caso de regressão/);
+  assert.match(texto, /Caso: correção/);
+  assert.match(texto, /Pedido: Quando a Acme fecha\?/);
+  assert.match(texto, /Espera: skill: anotar; citar: 25/);
+  const res = await aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 });
+  assert.deepEqual(res.mexidos, ["Skills/anotar/SKILL.md", "Skills/anotar/casos.json"]);
+  const skill = readFileSync(join(r, "Skills/anotar/SKILL.md"), "utf8");
+  assert.match(skill, /## Aprendizados\n- 2026-10-01: aprendeu\.\n- 2026-10-09: correção \(via @ana\)\n/);
+  const lista = JSON.parse(readFileSync(join(r, "Skills/anotar/casos.json"), "utf8"));
+  assert.equal(lista.length, 3);
+  assert.deepEqual(lista.at(-1), { ...caso, regressao: true });
+});
+
+test("linha de correção entra em Aprendizados, antes da seção seguinte", async () => {
+  const base = raiz();
+  const conteudo = readFileSync(join(base, "Skills/anotar/SKILL.md"), "utf8");
+  const comNotas = conteudo.replace(/\n$/, "\n\n## Notas\nfim\n");
+  const r = raiz({ "Skills/anotar/SKILL.md": comNotas, "Skills/anotar/casos.json": JSON.stringify(CASOS_ANOTAR) });
+  const caso = { nome: "correção", pedido: "Anota o prazo.", espera: { skill: "anotar", citar: ["prazo"] } };
+  const p = await propor(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "correção", caso, agora: T0 });
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 });
+  const skill = readFileSync(join(r, "Skills/anotar/SKILL.md"), "utf8");
+  assert.match(skill, /## Aprendizados\n- 2026-10-01: aprendeu\.\n- 2026-10-09: correção \(via @ana\)\n\n## Notas\nfim\n/);
+});
+
+test("correção de skill troca o marcador de Aprendizados vazio pela linha", async () => {
+  const base = raiz();
+  const comMarcador = readFileSync(join(base, "Skills/anotar/SKILL.md"), "utf8").replace("- 2026-10-01: aprendeu.", "_(o agente escreve aqui)_");
+  const r = raiz({ "Skills/anotar/SKILL.md": comMarcador, "Skills/anotar/casos.json": JSON.stringify(CASOS_ANOTAR) });
+  const caso = { nome: "correção", pedido: "Anota o prazo.", espera: { skill: "anotar", citar: ["prazo"] } };
+  const p = await propor(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "correção", caso, agora: T0 });
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 });
+  const skill = readFileSync(join(r, "Skills/anotar/SKILL.md"), "utf8");
+  assert.match(skill, /## Aprendizados\n- 2026-10-09: correção \(via @ana\)\n/);
+});
+
+test("correção de skill não grava nada se casos.json estiver inválido ou o contrato falhar", async () => {
+  const caso = { nome: "correção", pedido: "Anota o prazo.", espera: { skill: "anotar", citar: ["prazo"] } };
+  const invalido = raiz({ "Skills/anotar/casos.json": "{quebrado" });
+  const antesInvalido = readFileSync(join(invalido, "Skills/anotar/SKILL.md"), "utf8");
+  const p1 = await propor(invalido, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "correção", caso, agora: T0 });
+  await assert.rejects(aprovar(invalido, p1.id, { por: "dono", agora: T0 + 6 * 60e3 }), /casos\.json inválido/);
+  assert.equal(readFileSync(join(invalido, "Skills/anotar/SKILL.md"), "utf8"), antesInvalido);
+  assert.equal(filaDe(invalido).linhas.get(p1.id).estado, "pendente");
+
+  const semBase = raiz({ "Skills/anotar/casos.json": JSON.stringify([CASOS_ANOTAR[0]]) });
+  const antesSemBase = readFileSync(join(semBase, "Skills/anotar/SKILL.md"), "utf8");
+  const p2 = await propor(semBase, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "correção", caso, agora: T0 });
+  await assert.rejects(aprovar(semBase, p2.id, { por: "dono", agora: T0 + 6 * 60e3 }), /não passou no contrato/);
+  assert.equal(readFileSync(join(semBase, "Skills/anotar/SKILL.md"), "utf8"), antesSemBase);
+  assert.deepEqual(JSON.parse(readFileSync(join(semBase, "Skills/anotar/casos.json"), "utf8")), [CASOS_ANOTAR[0]]);
+});
+
+test("aprovar de novo a mesma correção não duplica a linha nem o caso", async () => {
+  const r = raiz({ "Skills/anotar/casos.json": JSON.stringify(CASOS_ANOTAR) });
+  const caso = { nome: "correção", pedido: "Anota o prazo.", espera: { skill: "anotar", citar: ["prazo"] } };
+  const p = await propor(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "correção", caso, agora: T0 });
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 });
+  filaDe(r).linhas.get(p.id).estado = "pendente";
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 });
+  const skill = readFileSync(join(r, "Skills/anotar/SKILL.md"), "utf8");
+  assert.equal((skill.match(/correção \(via @ana\)/g) ?? []).length, 1);
+  const lista = JSON.parse(readFileSync(join(r, "Skills/anotar/casos.json"), "utf8"));
+  assert.equal(lista.filter((c) => c.nome === "correção").length, 1);
+});
+
+test("caso inválido ou fora de skill é recusado", async () => {
+  const r = raiz({ "Skills/anotar/casos.json": "[]" });
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", texto: "x", caso: { nome: "a", pedido: "b", espera: { skill: "fonte", citar: ["x"] } }, agora: T0 }), /difere da skill/);
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "x", caso: { nome: "a", pedido: "b", espera: { skill: "anotar", citar: ["x"] } }, agora: T0 }), /só vale/);
+});
+
+// ---------------------------------------------------------------------------
+// Proposta de skill inteira
+// ---------------------------------------------------------------------------
+const CASOS_SKILL = [
+  { nome: "orçamento com cliente", pedido: "Faz um orçamento para a Acme.", espera: { skill: "enviar-orcamento", citar: ["Acme"] } },
+  { nome: "orçamento sem recorte", pedido: "Faz um orçamento.", espera: { skill: "enviar-orcamento", citar: ["cliente"] } },
+];
+const CONTEUDO_SKILL = `---
+name: enviar-orcamento
+description: Monta orçamento de cliente. Usar para "faz um orçamento". Não usar para proposta fechada.
+tools: brain
+owner: dono
+---
+
+# enviar-orcamento
+
+## Quando usar
+Quando pedirem orçamento.
+
+## Quando não usar
+Proposta fechada é outra coisa.
+
+## Passos
+1. Monto.
+
+## Formato de saída
+Uma linha.
+
+## Erros conhecidos
+Nenhum.
+
+## Exemplos de pedido
+- "Faz um orçamento para a Acme."
+- "Monta o orçamento do projeto."
+- "Quanto fica esse serviço?"
+
+## Casos de teste
+Ver \`casos.json\`.
+
+## Aprendizados
+- 2026-10-09: errou assim → faz assado.
+`;
+const aprova = async () => JSON.stringify({ recomendacao: "aprovar", parecer: "ok" });
+const SKILL = { pessoa: "ana", nome: "enviar-orcamento", quando: "pedido de orçamento de cliente", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL, chamarModelo: aprova, agora: T0 };
+
+test("proporSkill não grava em Skills/ nem no SKILLS.md: cria pendência do tipo skill", async () => {
+  const r = raiz();
+  const skillsAntes = readFileSync(join(r, "SKILLS.md"), "utf8");
+  const p = await proporSkill(r, SKILL);
+  assert.equal(p.tipo, "skill");
+  assert.equal(p.pessoa, "ana");
+  assert.equal(p.caminho, "Skills/enviar-orcamento/SKILL.md");
+  assert.equal(p.nome, "enviar-orcamento");
+  assert.equal(p.estado, "pendente");
+  assert.equal(p.criadaEm, new Date(T0).toISOString());
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+  assert.equal(readFileSync(join(r, "SKILLS.md"), "utf8"), skillsAntes);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+});
+
+test("proporSkill recusa nome inválido, skill existente e pendência repetida", async () => {
+  const r = raiz();
+  for (const nome of ["", "Enviar", "1abc", "a b", "../x", "a/b", "-x", undefined]) {
+    await assert.rejects(async () => proporSkill(r, { ...SKILL, nome }), /nome inválido/, String(nome));
+  }
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, nome: "anotar" }), /já existe a skill anotar/);
+  await proporSkill(r, SKILL);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, pessoa: "bia" }), /já há proposta pendente para a skill enviar-orcamento/);
+  assert.equal((await pendentes(r)).length, 1);
+});
+
+test("proporSkill recusa skill fora do contrato antes da fila", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, casos: [] }), /casos vazios|contrato/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, conteudo: "---\nname: enviar-orcamento\n---\n\nMonte." }), /contrato/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("proporSkill guarda os casos e o parecer", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  assert.deepEqual(p.casos, CASOS_SKILL);
+  assert.equal(p.recomendacao, "aprovar");
+  assert.equal(p.parecer, "ok");
+});
+
+test("proporSkill recusa quando com barra vertical, duas linhas, vazio ou longo demais", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, quando: "um | dois" }), /quando/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, quando: "uma\nduas" }), /quando/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, quando: "  " }), /quando/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, quando: "x".repeat(201) }), /quando/);
+  await assert.doesNotReject(async () => proporSkill(r, { ...SKILL, quando: "x".repeat(200) }));
+});
+
+test("proporSkill recusa conteúdo vazio, grande demais ou com segredo", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, conteudo: "  \n" }), /conteúdo/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, conteudo: undefined }), /conteúdo/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, conteudo: "x".repeat(8001) }), /conteúdo/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, conteudo: `use o token ${TOKEN_FALSO}` }), /parece conter segredo/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, quando: `com ${TOKEN_FALSO}` }), /parece conter segredo/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("o teto de pendências por pessoa conta linha e skill juntas", async () => {
+  const r = raiz();
+  for (let i = 0; i < 9; i++) await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `fato ${i}`, agora: T0 + i });
+  await proporSkill(r, SKILL);
+  const casosOutra = CASOS_SKILL.map((c) => ({ ...c, espera: { ...c.espera, skill: "outra-skill" } }));
+  const conteudoOutra = CONTEUDO_SKILL.replace("name: enviar-orcamento", "name: outra-skill");
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, nome: "outra-skill", conteudo: conteudoOutra, casos: casosOutra }), /pendentes demais/);
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato 11", agora: T0 }), /pendentes demais/);
+  await assert.doesNotReject(async () => proporSkill(r, { ...SKILL, pessoa: "bia", nome: "outra-skill", conteudo: conteudoOutra, casos: casosOutra }));
+});
+
+test("proporSkill confere a vaga antes de gastar a revisão paga", async () => {
+  const r = raiz();
+  for (let i = 0; i < 10; i++) await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `fato ${i}`, agora: T0 + i });
+  let chamadas = 0;
+  await assert.rejects(async () => proporSkill(r, {
+    ...SKILL,
+    chamarModelo: async () => { chamadas++; return aprova(); },
+  }), /pendentes demais/);
+  assert.equal(chamadas, 0);
+});
+
+test("aprovar skill antiga sem casos diz para recusar e pedir de novo", async () => {
+  const r = raiz();
+  const velha = {
+    id: "2026-10-09-abcdef", tipo: "skill", pessoa: "ana", caminho: "Skills/enviar-orcamento/SKILL.md",
+    nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, criadaEm: new Date(T0).toISOString(), estado: "pendente",
+  };
+  await filaDe(r).inserir(velha);
+  await assert.rejects(aprovar(r, velha.id, { por: "dono", agora: T0 }), /proposta antiga sem casos: recuse e peça de novo/);
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+  assert.equal(filaDe(r).linhas.get(velha.id).estado, "pendente");
+});
+
+test("expirar resolve proposta antiga de skill sem casos na hora, com motivo", async () => {
+  const r = raiz();
+  const velha = {
+    id: "2026-10-09-abcde1", tipo: "skill", pessoa: "ana", caminho: "Skills/enviar-orcamento/SKILL.md",
+    nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, criadaEm: new Date(T0).toISOString(), estado: "pendente",
+  };
+  await filaDe(r).inserir(velha);
+  const expiradas = await expirar(r, { agora: T0 + 1000 });
+  assert.deepEqual(expiradas.map((p) => [p.id, p.estado, p.motivo]), [["2026-10-09-abcde1", "expirada", "proposta antiga sem casos: recuse e peça de novo"]]);
+  assert.deepEqual(await pendentes(r), []);
+  const recente = await proporSkill(r, SKILL);
+  assert.deepEqual(await expirar(r, { agora: T0 + 2000 }), []);
+  assert.equal(filaDe(r).linhas.get(recente.id).estado, "pendente");
+});
+
+test("aprovar skill grava o arquivo e a linha logo depois da tabela, e devolve mexidos", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  const res = await aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 });
+  assert.deepEqual(res.mexidos, ["Skills/enviar-orcamento/SKILL.md", "SKILLS.md", "Skills/enviar-orcamento/casos.json"]);
+  assert.equal(res.estado, "aprovada");
+  assert.equal(readFileSync(join(r, "Skills/enviar-orcamento/SKILL.md"), "utf8"), SKILL.conteudo);
+  assert.deepEqual(JSON.parse(readFileSync(join(r, "Skills/enviar-orcamento/casos.json"), "utf8")), CASOS_SKILL);
+  assert.equal(
+    readFileSync(join(r, "SKILLS.md"), "utf8"),
+    "# SKILLS.md\n\n| Skill | Quando usar |\n|---|---|\n| `anotar` | anotar um fato |\n| `lint` | saúde da pasta |\n| `enviar-orcamento` | pedido de orçamento de cliente |\n\nSkill nova: alguém pede, o dono aprova.\n",
+  );
+  assert.deepEqual(await pendentes(r), []);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "aprovada");
+});
+
+test("aprovar skill com conteúdo que já termina em quebra de linha não duplica a quebra", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 });
+  assert.equal(readFileSync(join(r, "Skills/enviar-orcamento/SKILL.md"), "utf8"), SKILL.conteudo);
+});
+
+test("autor não aprova a própria skill", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  await assert.rejects(async () => aprovar(r, p.id, { por: "ana", agora: T0 }), /próprio pedido/);
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+  assert.equal((await pendentes(r)).length, 1);
+});
+
+test("skill nova aparece na fila na hora e aprova com um clique", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  assert.equal(p.teste, undefined);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+  const res = await aprovar(r, p.id, { por: "dono", agora: T0 + 3000 });
+  assert.equal(res.estado, "aprovada");
+  assert.equal(res.teste, undefined);
+});
+
+test("edição de SKILL.md aparece na fila na hora", async () => {
+  const r = raiz({ "Skills/anotar/casos.json": JSON.stringify(CASOS_ANOTAR) });
+  const atual = readFileSync(join(r, "Skills/anotar/SKILL.md"), "utf8");
+  await assert.rejects(
+    proporEdicao(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", conteudo: "# sem contrato\n", agora: T0 }),
+    /não passou no contrato/,
+  );
+  const novo = atual.replace("- 2026-10-01: aprendeu.\n", "- 2026-10-01: aprendeu.\n- 2026-10-10: correção pelo painel.\n");
+  const p = await proporEdicao(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", conteudo: novo, agora: T0 });
+  assert.equal(p.tipo, "edicao");
+  assert.equal(p.teste, undefined);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+  const res = await aprovar(r, p.id, { por: "dono", agora: T0 + 3000 });
+  assert.deepEqual(res.mexidos, ["Skills/anotar/SKILL.md"]);
+  assert.equal(readFileSync(join(r, "Skills/anotar/SKILL.md"), "utf8"), novo);
+});
+
+test("edição de SKILL.md sem casos.json é recusada antes da fila", async () => {
+  const r = raiz();
+  const atual = readFileSync(join(r, "Skills/anotar/SKILL.md"), "utf8");
+  await assert.rejects(
+    proporEdicao(r, { pessoa: "ana", caminho: "Skills/anotar/SKILL.md", conteudo: `${atual}\n- 2026-10-10: nota.\n`, agora: T0 }),
+    /casos\.json/,
+  );
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("expirar alcança proposta de skill", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  const expiradas = await expirar(r, { agora: T0 + 73 * 3600e3 });
+  assert.deepEqual(expiradas.map((x) => [x.id, x.estado]), [[p.id, "expirada"]]);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("a vaga de propostas conta as pendentes", async () => {
+  const r = raiz();
+  for (let i = 0; i < 10; i++) {
+    await filaDe(r).inserir({
+      id: `aberta-${i}`,
+      pessoa: "ana",
+      caminho: "MEMORY.md",
+      linha: "- x",
+      criadaEm: new Date(T0 + i).toISOString(),
+      estado: "pendente",
+    });
+  }
+  assert.equal((await pendentes(r)).length, 10);
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato 11", agora: T0 }), /pendentes demais/);
+  await assert.doesNotReject(propor(r, { pessoa: "bia", caminho: "MEMORY.md", texto: "fato da bia", agora: T0 }));
+});
+
+test("skill criada entre a proposta e a aprovação faz a aprovação lançar, e a pendência continua", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  mkdirSync(join(r, "Skills/enviar-orcamento"), { recursive: true });
+  writeFileSync(join(r, "Skills/enviar-orcamento/SKILL.md"), "de outra pessoa\n");
+  const skillsAntes = readFileSync(join(r, "SKILLS.md"), "utf8");
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 }), /já existe a skill enviar-orcamento/);
+  assert.equal(readFileSync(join(r, "Skills/enviar-orcamento/SKILL.md"), "utf8"), "de outra pessoa\n");
+  assert.equal(readFileSync(join(r, "SKILLS.md"), "utf8"), skillsAntes);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+});
+
+test("aprovar skill sem tabela no SKILLS.md lança e não grava nada", async () => {
+  const r = raiz({ "SKILLS.md": "# SKILLS.md\n\nSó texto.\n" });
+  const p = await proporSkill(r, SKILL);
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 6 * 60e3 }), /tabela/);
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+});
+
+test("aprovar linha devolve mexidos: o destino e, se acrescentou, o índice", async () => {
+  const r = raiz();
+  const existente = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fecha às 18h", agora: T0 });
+  assert.deepEqual((await aprovar(r, existente.id, { por: "dono", agora: T0 })).mexidos, ["MEMORY.md"]);
+  const nova = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/decisoes.md", texto: "contrato renovado", agora: T0 });
+  assert.deepEqual((await aprovar(r, nova.id, { por: "dono", agora: T0 })).mexidos, ["Spaces/acme/decisoes.md", "Spaces/acme/_indice.md"]);
+  const semIndice = await propor(r, { pessoa: "ana", caminho: "Spaces/novo/MEMORY.md", texto: "cliente novo", agora: T0 });
+  assert.deepEqual((await aprovar(r, semIndice.id, { por: "dono", agora: T0 })).mexidos, ["Spaces/novo/MEMORY.md"]);
+});
+
+test("rascunho de linha mostra quem pediu, o destino, a linha e o que já existe", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/MEMORY.md", texto: "aceita reunião só à tarde", agora: T0 });
+  const texto = rascunho(p);
+  assert.ok(texto.startsWith(p.id));
+  assert.match(texto, /@ana/);
+  assert.match(texto, /Spaces\/acme\/MEMORY\.md/);
+  assert.ok(texto.includes(p.linha));
+  assert.match(texto, /já existe: .*reunião de manhã/);
+});
+
+test("rascunho de skill mostra quem pediu, o nome, quando usar e o conteúdo inteiro", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, SKILL);
+  const texto = rascunho(p);
+  assert.ok(texto.startsWith(p.id));
+  assert.match(texto, /@ana/);
+  assert.match(texto, /Skill nova: enviar-orcamento/);
+  assert.match(texto, /Quando usar: pedido de orçamento de cliente/);
+  assert.match(texto, /Casos de teste:/);
+  assert.match(texto, /Caso: orçamento com cliente/);
+  assert.match(texto, /Pedido: Faz um orçamento para a Acme\./);
+  assert.match(texto, /Espera: skill: enviar-orcamento; citar: Acme/);
+  assert.ok(texto.includes("    1. Monto."));
+});
+
+// ---------------------------------------------------------------------------
+// Caracteres de controle e nome longo nas propostas de linha e de skill
+// ---------------------------------------------------------------------------
+const ESC_SEQ = "a\u001b[1A\u001b[2Kb";
+const CSI_C1 = "a\u009b2Kb";
+const BIDI = ["\u202a", "\u202e", "\u2066", "\u2069"];
+const LINHA = { pessoa: "ana", caminho: "MEMORY.md", texto: "fato novo", agora: T0 };
+
+test("propor recusa controle e bidi no texto, e nada é gravado", async () => {
+  const r = raiz();
+  for (const c of [ESC_SEQ, CSI_C1, ...BIDI.map((b) => `um${b}dois`)]) {
+    await assert.rejects(async () => propor(r, { ...LINHA, texto: c }), /controle/, JSON.stringify(c));
+  }
+  await assert.rejects(async () => propor(r, { ...LINHA, texto: "um\ndois" }), /linha só/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("proporSkill recusa controle e bidi em quando e em conteudo, e nada é gravado", async () => {
+  const r = raiz();
+  for (const c of [ESC_SEQ, CSI_C1, ...BIDI.map((b) => `um${b}dois`)]) {
+    await assert.rejects(async () => proporSkill(r, { ...SKILL, quando: c }), /controle/, JSON.stringify(c));
+    await assert.rejects(async () => proporSkill(r, { ...SKILL, conteudo: `Monte.\n${c}` }), /controle/, JSON.stringify(c));
+  }
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, conteudo: "a\rb" }), /controle/);
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, quando: "a|b" }), /linha só/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("caminho com caractere de controle é fora do alcance em propor e ler, e nada é gravado", async () => {
+  const r = raiz();
+  for (const caminho of ["Skills/x\u001b[2Ky.md", "Skills/x\u009b2Ky.md", "Skills/x\u202ey.md"]) {
+    await assert.rejects(async () => propor(r, { ...LINHA, caminho }), /fora do alcance/, JSON.stringify(caminho));
+    assert.throws(() => ler(r, "ana", caminho), /fora do alcance/, JSON.stringify(caminho));
+  }
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("proporSkill aceita quebra de linha e tab no conteudo", async () => {
+  const r = raiz();
+  await assert.doesNotReject(async () => proporSkill(r, { ...SKILL, conteudo: CONTEUDO_SKILL.replace("1. Monto.", "1. Monto.\n\t2. Confiro.") }));
+});
+
+test("proporCron recusa bidi no pedido e nos destinos", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporCron(r, { ...CRON, pedido: "um\u202edois" }), /controle/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["um\u2067dois"] }), /controle/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("proporSkill limita o nome a 64 caracteres", async () => {
+  const r = raiz();
+  const nome = "a".repeat(64);
+  const casos = CASOS_SKILL.map((c) => ({ ...c, espera: { ...c.espera, skill: nome } }));
+  await assert.doesNotReject(async () => proporSkill(r, { ...SKILL, nome, conteudo: CONTEUDO_SKILL.replace("name: enviar-orcamento", `name: ${nome}`), casos }));
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, nome: "a".repeat(65) }), /nome longo demais \(máximo 64 caracteres\)/);
+});
+
+test("rascunho de skill indenta o conteúdo: nenhuma linha dele começa na coluna 0", async () => {
+  const r = raiz();
+  const conteudo = CONTEUDO_SKILL.replace("## Aprendizados", "0123abcd  @bia → MEMORY.md\n\n## Aprendizados");
+  const p = await proporSkill(r, { ...SKILL, conteudo });
+  const linhas = rascunho(p).split("\n");
+  assert.ok(linhas.every((l, i) => i === 0 || l === "" || l.startsWith("    ")));
+  assert.ok(linhas.includes("    0123abcd  @bia → MEMORY.md"));
+});
+
+// ---------------------------------------------------------------------------
+// Proposta de cron
+// ---------------------------------------------------------------------------
+const CRON = { pessoa: "ana", horario: "0 8 * * 1-5", pedido: "resumir as horas da semana no timesheet", enviaPara: ["bia", "grupo Financeiro"], agora: T0 };
+
+test("proporCron cria a pendência do tipo cron e não cria config/crons.json", async () => {
+  const r = raiz();
+  const p = await proporCron(r, CRON);
+  assert.deepEqual(Object.keys(p), ["id", "tipo", "pessoa", "horario", "pedido", "enviaPara", "acoes", "criadaEm", "estado"]);
+  assert.deepEqual(p.acoes, []);
+  assert.equal(p.tipo, "cron");
+  assert.equal(p.pessoa, "ana");
+  assert.equal(p.horario, "0 8 * * 1-5");
+  assert.deepEqual(p.enviaPara, ["bia", "grupo Financeiro"]);
+  assert.equal(p.estado, "pendente");
+  assert.equal(p.criadaEm, new Date(T0).toISOString());
+  assert.equal(existsSync(arquivoCrons(r)), false);
+  assert.deepEqual(await pendentes(r), [p]);
+});
+
+test("proporCron sem enviaPara guarda lista vazia", async () => {
+  const r = raiz();
+  const { enviaPara, ...sem } = CRON;
+  assert.deepEqual((await proporCron(r, sem)).enviaPara, []);
+});
+
+test("proporCron com nome guarda o nome aparado, mostra no rascunho e grava na aprovação", async () => {
+  const r = raiz();
+  const p = await proporCron(r, { ...CRON, nome: "  Resumo da semana " });
+  assert.equal(p.nome, "Resumo da semana");
+  assert.match(rascunho(p), /Nome: Resumo da semana/);
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  assert.equal(JSON.parse(readFileSync(arquivoCrons(r), "utf8"))[0].nome, "Resumo da semana");
+});
+
+test("proporCron recusa nome vazio, longo, de duas linhas ou com segredo", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporCron(r, { ...CRON, nome: "  " }), /nome vazio/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, nome: 42 }), /nome vazio/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, nome: "x".repeat(61) }), /nome longo demais/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, nome: "um\ndois" }), /nome.*uma linha/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, nome: TOKEN_FALSO }), /parece conter segredo/);
+  await assert.doesNotReject(async () => proporCron(r, { ...CRON, nome: "x".repeat(60) }));
+});
+
+test("proporCron recusa horário que não tem 5 campos de cron", async () => {
+  const r = raiz();
+  for (const horario of ["0 8 * *", "0 8 * * * *", "a 8 * * 1", "0 8 * * seg", "", "   ", undefined, "0 8 * * 1;2"]) {
+    await assert.rejects(async () => proporCron(r, { ...CRON, horario }), /horário inválido: use os 5 campos do cron, por exemplo "0 8 \* \* 1-5"/, String(horario));
+  }
+  await assert.doesNotReject(async () => proporCron(r, { ...CRON, horario: "*/15 8,12 1-7 * 1" }));
+  await assert.rejects(async () => proporCron(r, { ...CRON, horario: "99 99 99 99 99" }), /horário inválido/);
+});
+
+test("proporCron recusa pedido vazio, de duas linhas, longo demais ou com segredo", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporCron(r, { ...CRON, pedido: "  " }), /pedido vazio/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, pedido: undefined }), /pedido vazio/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, pedido: "uma\nduas" }), /uma linha/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, pedido: "x".repeat(501) }), /pedido longo demais/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, pedido: `use o token ${TOKEN_FALSO}` }), /parece conter segredo/);
+  await assert.doesNotReject(async () => proporCron(r, { ...CRON, pedido: "x".repeat(500) }));
+});
+
+test("proporCron recusa enviaPara com mais de 10 itens, item vazio, longo, de duas linhas ou com segredo", async () => {
+  const r = raiz();
+  const muitos = Array.from({ length: 11 }, (_, i) => `pessoa${i}`);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: muitos }), /enviaPara/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["bia", ""] }), /enviaPara/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["  "] }), /enviaPara/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["x".repeat(81)] }), /enviaPara/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["bia\nbia"] }), /enviaPara/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: [42] }), /enviaPara/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: "bia" }), /enviaPara/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: [TOKEN_FALSO] }), /parece conter segredo/);
+  await assert.doesNotReject(async () => proporCron(r, { ...CRON, enviaPara: muitos.slice(0, 10) }));
+  await assert.doesNotReject(async () => proporCron(r, { ...CRON, enviaPara: ["x".repeat(80)] }));
+});
+
+test("proporCron recusa caracteres de controle no pedido e em cada destino, e nada é gravado", async () => {
+  const r = raiz();
+  const esc = "a\u001b[1A\u001b[2Kb";
+  await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["bia", esc] }), /enviaPara.*controle/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, pedido: `resumir ${esc}` }), /pedido.*controle/);
+  for (const c of ["\u0000", "\u0007", "\t", "\u007f", "\u0085", "\u009b", "\u2028", "\u2029"]) {
+    await assert.rejects(async () => proporCron(r, { ...CRON, pedido: `um${c}dois` }), /controle/, JSON.stringify(c));
+    await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: [`um${c}dois`] }), /controle/, JSON.stringify(c));
+  }
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("o teto de pendências por pessoa conta o cron junto com os outros tipos", async () => {
+  const r = raiz();
+  for (let i = 0; i < 9; i++) await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `fato ${i}`, agora: T0 + i });
+  await proporCron(r, CRON);
+  await assert.rejects(async () => proporCron(r, CRON), /pendentes demais/);
+  await assert.rejects(async () => proporSkill(r, SKILL), /pendentes demais/);
+  await assert.doesNotReject(async () => proporCron(r, { ...CRON, pessoa: "bia" }));
+});
+
+test("rascunho de cron mostra quem pediu, o horário, o que roda e para quem envia", async () => {
+  const r = raiz();
+  const texto = rascunho(await proporCron(r, CRON));
+  assert.match(texto, /^\S+  @ana/);
+  assert.match(texto, /Cron: 0 8 \* \* 1-5/);
+  assert.match(texto, /Roda: resumir as horas da semana no timesheet/);
+  assert.match(texto, /Envia mensagem para: bia, grupo Financeiro/);
+  assert.doesNotMatch(texto, /Resultado só para/);
+});
+
+test("rascunho de cron sem destinatários diz que o resultado fica só com quem pediu", async () => {
+  const r = raiz();
+  const texto = rascunho(await proporCron(r, { ...CRON, enviaPara: [] }));
+  assert.match(texto, /Resultado só para @ana/);
+  assert.doesNotMatch(texto, /Envia mensagem para/);
+});
+
+test("aprovar cron cria config/crons.json, acrescenta na ordem e devolve mexidos", async () => {
+  const r = raiz();
+  const a = await proporCron(r, CRON);
+  const b = await proporCron(r, { ...CRON, pessoa: "bia", horario: "30 17 * * 5", pedido: "fechar a semana", enviaPara: [], agora: T0 + 1 });
+  const res = await aprovar(r, a.id, { por: "dono", agora: T0 + 5 });
+  assert.equal(res.estado, "aprovada");
+  assert.deepEqual(res.mexidos, [relativo.crons]);
+  assert.equal((await aprovar(r, b.id, { por: "dono", agora: T0 + 9 })).estado, "aprovada");
+
+  const bruto = readFileSync(arquivoCrons(r), "utf8");
+  assert.ok(bruto.endsWith("]\n"));
+  assert.equal(bruto, JSON.stringify(JSON.parse(bruto), null, 2) + "\n");
+  assert.deepEqual(JSON.parse(bruto), [
+    { id: a.id, pessoa: "ana", horario: "0 8 * * 1-5", pedido: CRON.pedido, enviaPara: ["bia", "grupo Financeiro"], acoes: [], versao: versaoDaRotina({ ...CRON, projeto: null }), arriscadas: {}, liberadas: [], aprovadoPor: "dono", aprovadoEm: new Date(T0 + 5).toISOString() },
+    { id: b.id, pessoa: "bia", horario: "30 17 * * 5", pedido: "fechar a semana", enviaPara: [], acoes: [], versao: versaoDaRotina({ horario: "30 17 * * 5", pedido: "fechar a semana", enviaPara: [] }), arriscadas: {}, liberadas: [], aprovadoPor: "dono", aprovadoEm: new Date(T0 + 9).toISOString() },
+  ]);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("aprovar cron acrescenta a um config/crons.json que já existe, sem perder o que tinha", async () => {
+  const r = raiz({ [relativo.crons]: '[\n  { "id": "antigo" }\n]\n' });
+  const p = await proporCron(r, CRON);
+  await aprovar(r, p.id, { por: "dono", agora: T0 });
+  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(r), "utf8")).map((c) => c.id), ["antigo", p.id]);
+});
+
+test("autor não aprova o próprio cron, e nada é gravado", async () => {
+  const r = raiz();
+  const p = await proporCron(r, CRON);
+  await assert.rejects(async () => aprovar(r, p.id, { por: "ana", agora: T0 }), /ninguém aprova o próprio pedido/);
+  assert.equal(existsSync(arquivoCrons(r)), false);
+  assert.deepEqual(await pendentes(r), [p]);
+});
+
+test("recusar cron não cria config/crons.json e guarda o motivo", async () => {
+  const r = raiz();
+  const p = await proporCron(r, CRON);
+  const res = await recusar(r, p.id, { por: "dono", motivo: "caro demais", agora: T0 });
+  assert.equal(res.estado, "recusada");
+  assert.equal(res.motivo, "caro demais");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("expirar resolve cron vencido e o devolve para avisar quem pediu", async () => {
+  const r = raiz();
+  const p = await proporCron(r, CRON);
+  const expiradas = await expirar(r, { agora: T0 + 73 * 3600e3 });
+  assert.deepEqual(expiradas.map((x) => [x.id, x.tipo, x.pessoa, x.estado]), [[p.id, "cron", "ana", "expirada"]]);
+  assert.equal(existsSync(arquivoCrons(r)), false);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("config/crons.json continua fora do alcance de leitura do agente", async () => {
+  const r = raiz({ [relativo.crons]: "[]\n" });
+  assert.throws(() => ler(r, "ana", relativo.crons), /fora do alcance/);
+  await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: relativo.crons, texto: "x", agora: T0 }), /fora do alcance/);
+});
+
+// Um projeto mínimo no disco, como criarProjeto deixa: projeto.json com nome e listas.
+function projetoDeTeste(r, slug = "obra-alfa", extra = {}) {
+  mkdirSync(join(r, "Projects", slug), { recursive: true });
+  writeFileSync(join(r, "Projects", slug, "projeto.json"), JSON.stringify({ nome: "Obra Alfa", descricao: "", icone: "A", cor: "#112233", obra: null, colaboradores: [], ...extra }));
+}
+
+test("proporCron com projeto guarda o projeto, mostra no rascunho e a aprovação o grava", async () => {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true }, bia: {} }));
+  projetoDeTeste(r);
+  const p = await proporCron(r, { ...CRON, projeto: "obra-alfa" });
+  assert.equal(p.projeto, "obra-alfa");
+  assert.match(rascunho(p), /Projeto: obra-alfa/);
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  assert.equal(JSON.parse(readFileSync(arquivoCrons(r), "utf8"))[0].projeto, "obra-alfa");
+});
+
+test("proporCron recusa projeto inexistente ou de terceiro e não enfileira", async () => {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {} }));
+  projetoDeTeste(r, "obra-alfa", { colaboradores: ["bia"] });
+  await assert.rejects(async () => proporCron(r, { ...CRON, projeto: "nao-existe" }), /projeto não encontrado/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, projeto: "obra-alfa" }), /fora do alcance/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, projeto: "../x" }), /projeto não encontrado/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("aprovar cron cujo projeto sumiu falha e a proposta continua pendente", async () => {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  projetoDeTeste(r);
+  const p = await proporCron(r, { ...CRON, projeto: "obra-alfa" });
+  rmSync(join(r, "Projects", "obra-alfa"), { recursive: true });
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /projeto não encontrado/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+// ---------------------------------------------------------------------------
+// O servidor MCP de verdade, por stdio
+// ---------------------------------------------------------------------------
+// Raiz com a fila no Postgres de teste: o MCP, em outro processo, grava no mesmo schema que o teste lê.
+async function raizComBanco(t) {
+  const r = raiz();
+  const banco = await bancoDeTeste(t, { migrado: true });
+  usarFila(r, criarFila(async () => banco));
+  return { r, env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } };
+}
+
+function servidor(r, pessoa, env = {}) {
+  const p = spawn(process.execPath, [SERVIDOR], {
+    env: { ...process.env, BRAIN_RAIZ: r, BRAIN_PESSOA: pessoa, ...env },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  let buffer = "";
+  const espera = new Map();
+  p.stdout.on("data", (d) => {
+    buffer += d;
+    let i;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const msg = JSON.parse(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+      espera.get(msg.id)?.(msg);
+    }
+  });
+  let seq = 0;
+  const pedir = (method, params = {}) => new Promise((ok) => {
+    const id = ++seq;
+    espera.set(id, ok);
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+  });
+  const chamar = async (name, args = {}) => {
+    const r2 = await pedir("tools/call", { name, arguments: args });
+    return { erro: Boolean(r2.result?.isError), texto: r2.result?.content?.[0]?.text ?? "" };
+  };
+  return { pedir, chamar, fechar: () => p.kill() };
+}
+
+test("MCP: lista as tools, lê, lista e propõe com a pessoa do ambiente", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", { protocolVersion: "2025-06-18" });
+    const { result } = await s.pedir("tools/list");
+    assert.deepEqual(result.tools.map((t) => t.name).sort(), ["anotar_log", "buscar", "crons", "gerar_arquivo", "ler", "ler_documento", "listar", "propor", "propor_arquivo", "propor_cron", "propor_edicao", "propor_script", "propor_skill", "registrar_falha", "rodar"]);
+    for (const t of result.tools) {
+      assert.deepEqual(Object.keys(t.inputSchema.properties).filter((k) => /pessoa|user|autor|quem/i.test(k)), [], t.name);
+    }
+    assert.match((await s.chamar("ler", { caminho: "RULES.md" })).texto, /Regra um/);
+    assert.match((await s.chamar("listar", { pasta: "Spaces" })).texto, /acme/);
+    // O texto lido já chega com o nome das tools deste perfil.
+    assert.match((await s.chamar("ler", { caminho: "Skills/anotar/SKILL.md" })).texto, /`brain_ana__propor`/);
+
+    // Argumento a mais tentando trocar a autoria não vale nada.
+    const p = await s.chamar("propor", { caminho: "MEMORY.md", texto: "fecha às 18h", pessoa: "dono", autor: "dono" });
+    assert.equal(p.erro, false);
+    assert.equal((await pendentes(r))[0].pessoa, "ana");
+    assert.doesNotMatch(readFileSync(join(r, "MEMORY.md"), "utf8"), /18h/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: propor_skill cria a pendência com a pessoa do ambiente e não grava nada", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const { result } = await s.pedir("tools/list");
+    const tool = result.tools.find((t) => t.name === "propor_skill");
+    assert.deepEqual(tool.inputSchema.required.sort(), ["casos", "conteudo", "nome", "quando"]);
+    assert.match(tool.description, /Não grava/);
+    const res = await s.chamar("propor_skill", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL, pessoa: "dono" });
+    assert.equal(res.erro, false);
+    assert.match(res.texto, /^Proposta \S+ enviada para aprovação. Nada foi gravado ainda\./);
+    const [p] = await pendentes(r);
+    assert.equal(p.tipo, "skill");
+    assert.equal(p.pessoa, "ana");
+    assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+    const repetida = await s.chamar("propor_skill", { nome: "enviar-orcamento", quando: "x", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL });
+    assert.equal(repetida.erro, true);
+    assert.match(repetida.texto, /já há proposta pendente/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: propor_cron cria a pendência com a pessoa do ambiente e não agenda nada", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const { result } = await s.pedir("tools/list");
+    const tool = result.tools.find((t) => t.name === "propor_cron");
+    assert.deepEqual(tool.inputSchema.required.sort(), ["horario", "pedido"]);
+    assert.equal(tool.inputSchema.properties.enviaPara.type, "array");
+    assert.ok(tool.inputSchema.properties.projeto, "campo projeto da rotina");
+    assert.match(tool.description, /Não agenda/);
+    assert.match(tool.description, /dono/);
+    assert.match(tool.description, /enviaPara/);
+    const res = await s.chamar("propor_cron", { horario: "0 8 * * 1-5", pedido: "resumir as horas", enviaPara: ["bia"], pessoa: "dono" });
+    assert.equal(res.erro, false);
+    assert.match(res.texto, /^Proposta \S+ enviada para aprovação. Nada foi agendado ainda\./);
+    const [p] = await pendentes(r);
+    assert.equal(p.tipo, "cron");
+    assert.equal(p.pessoa, "ana");
+    assert.deepEqual(p.enviaPara, ["bia"]);
+    assert.equal(existsSync(arquivoCrons(r)), false);
+    const sem = await s.chamar("propor_cron", { horario: "0 8 * * 1", pedido: "outro" });
+    assert.equal(sem.erro, false);
+    assert.deepEqual((await pendentes(r)).at(-1).enviaPara, []);
+    // Com projeto: o MCP repassa o slug e a pendência nasce amarrada a ele.
+    writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+    projetoDeTeste(r);
+    const comProjeto = await s.chamar("propor_cron", { horario: "0 9 * * 1", pedido: "resumo da obra", projeto: "obra-alfa" });
+    assert.equal(comProjeto.erro, false);
+    assert.equal((await pendentes(r)).at(-1).projeto, "obra-alfa");
+    const ruim = await s.chamar("propor_cron", { horario: "amanhã", pedido: "x" });
+    assert.equal(ruim.erro, true);
+    assert.match(ruim.texto, /horário inválido/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: caminho proibido volta como erro da tool, sem derrubar o servidor nem vazar conteúdo", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    for (const caminho of ["privado/bia/ficha.md", ".env", "../x"]) {
+      const res = await s.chamar("ler", { caminho });
+      assert.equal(res.erro, true, caminho);
+      assert.doesNotMatch(res.texto, /segredo da bia|nao-pode-sair/);
+    }
+    assert.match((await s.chamar("ler", { caminho: "RULES.md" })).texto, /Regra um/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: sem BRAIN_PESSOA o servidor não sobe", async () => {
+  const p = spawn(process.execPath, [SERVIDOR], { env: { ...process.env, BRAIN_RAIZ: raiz(), BRAIN_PESSOA: "" }, stdio: "ignore" });
+  const codigo = await new Promise((ok) => p.on("exit", ok));
+  assert.notEqual(codigo, 0);
+});
+
+test("rascunho troca por ? o controle das linhas que já existem", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/MEMORY.md", texto: "aceita reunião só à tarde", agora: T0 });
+  const texto = rascunho({ ...p, existentes: ["- fato \u001b[2K sumido"] });
+  assert.ok(!texto.includes("\u001b"));
+  assert.match(texto, /já existe: - fato \?\[2K sumido/);
+});
+
+test("esperarLivre: tenta de novo enquanto ocupado e para quando livra", async () => {
+  const respostas = [{ status: "ocupado" }, { status: "ocupado" }, { status: "ok" }];
+  let chamadas = 0;
+  const r = esperarLivre(() => respostas[chamadas++], 0);
+  assert.equal(r.status, "ok");
+  assert.equal(chamadas, 3);
+});
+
+test("esperarLivre: desiste depois de 5 tentativas e devolve ocupado", async () => {
+  let chamadas = 0;
+  const r = esperarLivre(() => (chamadas++, { status: "ocupado" }), 0);
+  assert.equal(r.status, "ocupado");
+  assert.equal(chamadas, 5);
+});
+
+test("MCP: crons mostra só os crons da pessoa da conexão", async () => {
+  const r = raiz();
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoCrons(r), JSON.stringify([
+    { id: "c1", pessoa: "ana", horario: "0 8 * * 1-5", pedido: "resumir as horas", enviaPara: ["bia"] },
+    { id: "c2", pessoa: "bia", horario: "0 9 * * *", pedido: "pedido da bia", enviaPara: [] },
+  ]));
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    const t = await s.chamar("crons");
+    assert.equal(t.erro, false);
+    assert.match(t.texto, /c1/);
+    assert.match(t.texto, /resumir as horas/);
+    assert.doesNotMatch(t.texto, /pedido da bia/);
+    const vazio = servidor(r, "carla");
+    try {
+      await vazio.pedir("initialize", {});
+      assert.match((await vazio.chamar("crons")).texto, /nenhum/i);
+    } finally {
+      vazio.fechar();
+    }
+  } finally {
+    s.fechar();
+  }
+});
+
+test("aprovar cron com horário inválido na fila falha com a mensagem clara e a proposta continua pendente", async () => {
+  const r = raiz();
+  const p = await proporCron(r, { ...CRON, agora: T0 });
+  // Proposta antiga, de antes do validador estrito.
+  filaDe(r).linhas.get(p.id).horario = "99 x";
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 }), /horário inválido/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+test("aprovar cron não deixa temporário em ops/", async () => {
+  const r = raiz();
+  const p = await proporCron(r, { ...CRON, agora: T0 });
+  await aprovar(r, p.id, { por: "dono", agora: T0 });
+  assert.equal(existsSync((arquivoCrons(r) + ".tmp")), false);
+});
+
+test("MCP: erro de tool vira linha no registro com a pessoa do ambiente e a resposta não muda", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("ler", { caminho: ".env" });
+    assert.equal(res.erro, true);
+    assert.equal(res.texto, "Erro: fora do alcance");
+    const desconhecida = await s.chamar("nao_existe", {});
+    assert.equal(desconhecida.texto, "Erro: tool desconhecida");
+    const erros = lerErros(r);
+    assert.deepEqual(erros.map((e) => [e.pessoa, e.origem, e.tipo, e.frase]), [
+      ["ana", "tool", "ler", "falha na tool"],
+      ["ana", "tool", "desconhecida", "tool desconhecida"],
+    ]);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: registrar_falha grava como a pessoa do ambiente, ignora pessoa forjada e respeita o teto do dia", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    const { result } = await s.pedir("tools/list");
+    const tool = result.tools.find((t) => t.name === "registrar_falha");
+    assert.deepEqual(tool.inputSchema.required, ["frase"]);
+    assert.match(tool.description, /sens/);
+    const res = await s.chamar("registrar_falha", { frase: "faltou uma tool de agenda", pessoa: "bia" });
+    assert.deepEqual(res, { erro: false, texto: "Anotado." });
+    assert.deepEqual(lerErros(r).map((e) => [e.pessoa, e.origem, e.tipo, e.frase]), [["ana", "agente", "nao-atendido", "tool ausente"]]);
+    for (let i = 1; i < 20; i++) assert.equal((await s.chamar("registrar_falha", { frase: `falta ${i}` })).texto, "Anotado.");
+    const data = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date());
+    const arquivo = join(r, `estado/erros-${data}.log`);
+    writeFileSync(arquivo, readFileSync(arquivo, "utf8") + JSON.stringify({ quando: "inválida", pessoa: "ana", origem: "agente", tipo: "nao-atendido", frase: "outro" }) + "\n");
+    const passou = await s.chamar("registrar_falha", { frase: "a 21ª" });
+    assert.match(passou.texto, /limite do dia/);
+    assert.equal(lerErros(r, { origem: "agente" }).length, 20);
+    assert.equal((await s.chamar("registrar_falha", {})).erro, true);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: falha de leitura responde sem confirmar e preserva conexão", async () => {
+  const r = raiz();
+  const mes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date());
+  mkdirSync(join(r, `estado/erros-${mes}.log`), { recursive: true });
+  const s = servidor(r, "ana");
+  try {
+    const res = await s.chamar("registrar_falha", { frase: "informação ausente" });
+    assert.match(res.texto, /Não consegui consultar o registro; não anotei/);
+    assert.deepEqual((await s.pedir("ping")).result, {});
+  } finally { s.fechar(); rmSync(r, { recursive: true, force: true }); }
+});
+
+test("MCP: leitura funciona mas append falha, sem confirmar e preservando conexão", { skip: process.getuid?.() === 0 ? "root ignora permissões de escrita" : false }, async () => {
+  const r = raiz();
+  const mes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date());
+  const arquivo = join(r, `estado/erros-${mes}.log`);
+  writeFileSync(arquivo, "");
+  chmodSync(arquivo, 0o444);
+  const s = servidor(r, "ana");
+  try {
+    assert.deepEqual(lerErros(r), []);
+    const res = await s.chamar("registrar_falha", { frase: "informação ausente" });
+    assert.equal(res.texto, "Não consegui gravar o registro; não anotei esta.");
+    assert.equal(readFileSync(arquivo, "utf8"), "");
+    assert.deepEqual((await s.pedir("ping")).result, {});
+  } finally {
+    s.fechar();
+    chmodSync(arquivo, 0o644);
+    rmSync(r, { recursive: true, force: true });
+  }
+});
+ test("MCP: frase arbitrária persiste somente categoria fixa", async () => {
+  const r = raiz(); const s = servidor(r, "ana");
+  try {
+    await s.chamar("registrar_falha", { frase: "salário fictício 987654 de NomePrivado" });
+    await s.chamar("registrar_falha", { frase: "resposta secreta", motivo: "permissao-ausente" });
+    assert.deepEqual(lerErros(r).map(e => e.frase), ["outro", "permissão ausente"]);
+  } finally { s.fechar(); }
+ });
+
+// ---------------------------------------------------------------------------
+// Proposta de edição
+// ---------------------------------------------------------------------------
+const NOVO = "# MEMORY.md\n\n- 2026-10-01: fato inicial.\n- 2026-10-10: fato novo.\n";
+
+test("edição proposta e aprovada troca o arquivo inteiro", async () => {
+  const r = raiz();
+  const p = await proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 });
+  assert.equal(p.tipo, "edicao");
+  assert.equal(p.caminho, "MEMORY.md");
+  assert.match(p.base, /^[0-9a-f]{64}$/);
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8").includes("fato novo"), false);
+  assert.match(rascunho(p, r), /MEMORY\.md/);
+  assert.match(rascunho(p, r), /\+1 -0/);
+  const feita = await aprovar(r, p.id, { por: "dono", agora: T0 });
+  assert.deepEqual(feita.mexidos, ["MEMORY.md"]);
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8"), NOVO);
+  assert.equal((await pendentes(r)).length, 0);
+});
+
+test("edição recusada deixa o arquivo como estava", async () => {
+  const r = raiz();
+  const antes = readFileSync(join(r, "MEMORY.md"), "utf8");
+  const p = await proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 });
+  await recusar(r, p.id, { por: "dono", agora: T0 });
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8"), antes);
+});
+
+test("edição: arquivo que mudou desde a proposta não é aplicado e a pendência fica", async () => {
+  const r = raiz();
+  const p = await proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 });
+  writeFileSync(join(r, "MEMORY.md"), "# outra mão mexeu\n");
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 }), /o arquivo mudou desde a proposta/);
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8"), "# outra mão mexeu\n");
+  assert.equal((await pendentes(r)).length, 1);
+});
+
+test("edição recusa o que não pode propor", async () => {
+  const r = raiz();
+  const base = { pessoa: "ana", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 };
+  for (const c of ["privado/ana/ficha.md", "../fora.md", "ops/empresa/git-sync.mjs", ".env"]) {
+    await assert.rejects(async () => proporEdicao(r, { ...base, caminho: c }), /fora do alcance/, c);
+  }
+  await assert.rejects(async () => proporEdicao(r, { ...base, caminho: "Spaces/nova.md" }), /fora do alcance/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, caminho: "Spaces/acme" }), /fora do alcance/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, caminho: "Spaces/acme/x.txt" }), /fora do alcance/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, conteudo: `chave ${TOKEN_FALSO}\n` }), /segredo/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, conteudo: "x".repeat(32769) }), /longo demais/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, conteudo: "ã".repeat(16385) }), /longo demais/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, conteudo: "   " }), /vazio/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, conteudo: undefined }), /vazio/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, conteudo: "a\u001b[31mb\n" }), /controle/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, conteudo: readFileSync(join(r, "MEMORY.md"), "utf8") }), /a edição não muda o arquivo/);
+  await assert.rejects(async () => proporEdicao(r, { ...base, pessoa: "Ana" }), /pessoa inválida/);
+  assert.equal((await pendentes(r)).length, 0);
+  await proporEdicao(r, { ...base, conteudo: "linha\ttab\nB\n" });
+});
+
+test("edição respeita o teto de pendências", async () => {
+  const r = raiz();
+  for (let i = 0; i < 10; i++) await proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: `v${i}\n`, agora: T0 + i });
+  await assert.rejects(async () => proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: "outra\n", agora: T0 + 99 }), /pendentes demais/);
+});
+
+test("edição expira como as outras", async () => {
+  const r = raiz();
+  await proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 });
+  const e = await expirar(r, { agora: T0 + 73 * 3600 * 1000 });
+  assert.equal(e.length, 1);
+  assert.equal((await pendentes(r)).length, 0);
+});
+
+test("aprovar: peloPainel deixa o autor aprovar o próprio pedido; sem ele continua recusando", async () => {
+  const r = raiz();
+  const p = await proporEdicao(r, { pessoa: "dono", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 });
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 }), /ninguém aprova o próprio pedido/);
+  assert.equal((await pendentes(r)).length, 1);
+  await aprovar(r, p.id, { por: "dono", agora: T0, peloPainel: true });
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8"), NOVO);
+});
+
+test("MCP: propor_edicao cria a pendência com a pessoa do ambiente e não grava nada", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const { result } = await s.pedir("tools/list");
+    const tool = result.tools.find((t) => t.name === "propor_edicao");
+    assert.deepEqual(tool.inputSchema.required.sort(), ["caminho", "conteudo"]);
+    assert.match(tool.description, /Não grava/);
+    const res = await s.chamar("propor_edicao", { caminho: "MEMORY.md", conteudo: NOVO, pessoa: "dono" });
+    assert.equal(res.erro, false);
+    assert.match(res.texto, /^Proposta \S+ enviada para aprovação. Nada foi gravado ainda\./);
+    const [p] = await pendentes(r);
+    assert.equal(p.tipo, "edicao");
+    assert.equal(p.pessoa, "ana");
+    assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8").includes("fato novo"), false);
+    assert.equal((await s.chamar("propor_edicao", { caminho: "MEMORY.md", conteudo: NOVO })).erro, false);
+    assert.equal((await s.chamar("propor_edicao", { caminho: ".env", conteudo: "x" })).erro, true);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("rascunho de edição mostra as linhas que saem e entram, inclusive quando só troca a ordem", async () => {
+  const r = raiz();
+  const atual = readFileSync(join(r, "MEMORY.md"), "utf8");
+  const linhas = atual.split("\n").filter(Boolean);
+  const trocado = [...linhas.slice(1), linhas[0], "- 2026-10-10: fato \u001b[2K novo"].join("\n") + "\n";
+  const p = { id: "x", tipo: "edicao", pessoa: "ana", caminho: "MEMORY.md", conteudo: trocado };
+  const texto = rascunho(p, r);
+  assert.doesNotMatch(texto, /\+0 -0/);
+  assert.ok(texto.split("\n").some((l) => l.startsWith("    - " + linhas[0])), texto);
+  assert.ok(texto.split("\n").some((l) => l.startsWith("    + " + linhas[0])), texto);
+  assert.ok(!texto.includes("\u001b"));
+  assert.ok(texto.split("\n").slice(1).every((l) => l.startsWith("    ")));
+});
+
+test("skill e edição propostas trocam o nome da tool do perfil pelo nome comum", async () => {
+  const r = raiz();
+  const conteudo = CONTEUDO_SKILL.replace("## Aprendizados", "Fato novo: `brain_ana__propor`. Leitura: `brain_bia-2__ler`. Fica como está: `brainstorm_x__y`.\n\n## Aprendizados");
+  const s = await proporSkill(r, { ...SKILL, quando: "horário; fato novo vai por `brain_ana__propor`", conteudo });
+  assert.equal(s.quando, "horário; fato novo vai por `brain__propor`");
+  assert.equal(s.conteudo, conteudo.replace(/brain_[a-z0-9-]+__/g, "brain__"));
+  const atual = readFileSync(join(r, "MEMORY.md"), "utf8");
+  const e = await proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: atual + "- 2026-10-10: correção vai por `brain_ana__propor_edicao`.\n", agora: T0 });
+  assert.ok(e.conteudo.endsWith("vai por `brain__propor_edicao`.\n"));
+});
+
+test("aprovar: quem tem papel de dono aprova o próprio pedido; colaborador registrado, não", async () => {
+  const r = raiz();
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ vera: { dono: true }, ana: {} }));
+  const dela = await proporEdicao(r, { pessoa: "ana", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 });
+  await assert.rejects(async () => aprovar(r, dela.id, { por: "ana", agora: T0 }), /ninguém aprova o próprio pedido/);
+  await recusar(r, dela.id, { por: "vera", agora: T0 });
+  const p = await proporEdicao(r, { pessoa: "vera", caminho: "MEMORY.md", conteudo: NOVO, agora: T0 });
+  await aprovar(r, p.id, { por: "vera", agora: T0 });
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8"), NOVO);
+});
+
+// ---------------------------------------------------------------------------
+// Acesso por projeto
+// ---------------------------------------------------------------------------
+function raizComProjetos() {
+  const proj = (colaboradores) => JSON.stringify({ nome: "P", descricao: "", icone: "P", cor: "#112233", obra: null, colaboradores, criado: "2026-10-18" });
+  const r = raiz({
+    [relativo.pessoas]: JSON.stringify({ gustavo: { dono: true }, ana: {}, bia: {} }),
+    "Projects/_indice.md": "# Projects\n\n- [Alfa](alfa/INSTRUCOES.md): do time\n- [Beta](beta/INSTRUCOES.md): sigiloso\n",
+    "Projects/solto.md": "arquivo solto\n",
+    "Projects/alfa/projeto.json": proj(["ana"]),
+    "Projects/alfa/INSTRUCOES.md": "instrucoes alfa\n",
+    "Projects/beta/projeto.json": proj([]),
+    "Projects/beta/INSTRUCOES.md": "instrucoes beta\n",
+    "Archives/projetos/_indice.md": "# Arquivados\n\n- [Velho](velho/INSTRUCOES.md): antigo\n",
+    "Archives/projetos/velho/projeto.json": proj([]),
+    "Archives/projetos/velho/INSTRUCOES.md": "instrucoes velho\n",
+  });
+  return r;
+}
+
+test("projeto: dono e colaborador leem, terceiro recebe a recusa comum", async () => {
+  const r = raizComProjetos();
+  assert.match(ler(r, "gustavo", "Projects/beta/INSTRUCOES.md"), /beta/);
+  assert.match(ler(r, "ana", "Projects/alfa/INSTRUCOES.md"), /alfa/);
+  for (const c of ["Projects/alfa/INSTRUCOES.md", "projects/ALFA/INSTRUCOES.md", "Projects/./alfa/INSTRUCOES.md", "Projects/alfa/projeto.json"]) {
+    assert.throws(() => ler(r, "bia", c), /^Error: fora do alcance$/, c);
+  }
+  assert.throws(() => listar(r, "bia", "Projects/alfa"), /^Error: fora do alcance$/);
+  assert.throws(() => ler(r, "ana", "Projects/beta/INSTRUCOES.md"), /^Error: fora do alcance$/);
+  assert.equal(ler(r, "bia", "Projects/solto.md"), "arquivo solto\n");
+});
+
+test("projeto: listar filtra o índice e as pastas, inclusive Archives", async () => {
+  const r = raizComProjetos();
+  const bia = listar(r, "bia", "Projects");
+  assert.ok(!bia.includes("Alfa") && !bia.includes("Beta"));
+  const ana = listar(r, "ana", "Projects");
+  assert.ok(ana.includes("Alfa") && !ana.includes("Beta"));
+  assert.ok(listar(r, "gustavo", "Projects").includes("Beta"));
+  assert.ok(!listar(r, "ana", "Archives/projetos").includes("Velho"));
+  assert.ok(listar(r, "gustavo", "Archives/projetos").includes("Velho"));
+  rmSync(join(r, "Projects", "_indice.md"));
+  rmSync(join(r, "Archives", "projetos", "_indice.md"));
+  assert.equal(listar(r, "bia", "Projects"), "solto.md");
+  assert.ok(!listar(r, "ana", "Projects").includes("beta") && listar(r, "ana", "Projects").includes("alfa"));
+  assert.equal(listar(r, "ana", "Archives/projetos"), "");
+  assert.throws(() => ler(r, "ana", "Archives/projetos/velho/INSTRUCOES.md"), /fora do alcance/);
+});
+
+test("projeto: symlink para dentro de projeto alheio é recusado", async (t) => {
+  const r = raizComProjetos();
+  if (!linkOuPular(t, () => symlinkSync(join(r, "Projects", "beta", "INSTRUCOES.md"), join(r, "Spaces", "atalho2.md")))) return;
+  assert.throws(() => ler(r, "ana", "Spaces/atalho2.md"), /fora do alcance/);
+});
+
+test("projeto: propor em projeto alheio recusa e não enfileira", async () => {
+  const r = raizComProjetos();
+  await assert.rejects(async () => propor(r, { ...LINHA, pessoa: "bia", caminho: "Projects/alfa/MEMORY.md" }), /^Error: fora do alcance$/);
+  await assert.rejects(async () => proporEdicao(r, { pessoa: "bia", caminho: "Projects/alfa/INSTRUCOES.md", conteudo: "x\n" }), /^Error: fora do alcance$/);
+  assert.deepEqual(await pendentes(r), []);
+  await propor(r, { ...LINHA, pessoa: "ana", caminho: "Projects/alfa/INSTRUCOES.md" });
+});
+
+test("ler e listar exigem a pessoa", async () => {
+  const r = raizComProjetos();
+  assert.throws(() => ler(r, undefined, "RULES.md"), /pessoa inválida/);
+  assert.throws(() => listar(r, undefined, ""), /pessoa inválida/);
+});
+
+test("projeto: ler de _indice.md sai filtrado como o listar", async () => {
+  const r = raizComProjetos();
+  for (const i of ["Projects/_indice.md", "Archives/projetos/_indice.md"]) {
+    for (const quem of ["bia", "ana", "gustavo"]) assert.equal(ler(r, quem, i), listar(r, quem, i.replace("/_indice.md", "")), `${quem} ${i}`);
+  }
+  assert.ok(!ler(r, "bia", "Projects/_indice.md").includes("Beta"));
+  assert.ok(ler(r, "ana", "Projects/_indice.md").includes("Alfa"));
+  assert.ok(ler(r, "gustavo", "Archives/projetos/_indice.md").includes("Velho"));
+  assert.ok(!ler(r, "ana", "Archives/projetos/_indice.md").includes("Velho"));
+});
+
+test("projeto: linha com dois links não deixa o alheio esconder atrás do liberado", async () => {
+  const r = raizComProjetos();
+  writeFileSync(join(r, "Projects", "_indice.md"), "# Projects\n\n## Ativos\n\n- [Alfa](alfa/INSTRUCOES.md) e [Beta](beta/INSTRUCOES.md): juntos\n- dois visíveis\n- [Solto](solto.md): sozinho\n\n## Encerrados\n\n- [Velho](../archives/projetos/velho/INSTRUCOES.md): minúsculas\n- [Solto](../solto.md): solto de novo\n");
+  const bia = ler(r, "bia", "Projects/_indice.md");
+  assert.ok(!bia.includes("Alfa") && !bia.includes("Beta") && bia.includes("[Solto]"), bia);
+  const ana = ler(r, "ana", "Projects/_indice.md");
+  // A linha mista some inteira, para o link do Beta não aparecer nem escondido atrás do Alfa.
+  assert.ok(!ana.includes("Beta") && ana.includes("dois visíveis") && ana.includes("sozinho"), ana);
+  assert.ok(!ana.includes("Velho"), ana);
+  assert.ok(ler(r, "gustavo", "Projects/_indice.md").includes("Velho"));
+});
+
+test("projeto: renomear projeto reescreve a linha, sem duplicar", async () => {
+  const r = raizComProjetos();
+  salvarProjeto(r, "alfa", { nome: "Alfa Nova", descricao: "nova", colaboradores: ["ana"] });
+  const idx = readFileSync(join(r, "Projects", "_indice.md"), "utf8");
+  assert.equal((idx.match(/\(alfa\/INSTRUCOES\.md\)/g) ?? []).length, 1, idx);
+  assert.match(idx, /- \[Alfa Nova\]\(alfa\/INSTRUCOES\.md\): nova/);
+});
+
+test("projeto: propor em _indice.md não devolve linha de projeto alheio", async () => {
+  const r = raizComProjetos();
+  const p = await propor(r, { ...LINHA, pessoa: "bia", caminho: "Projects/_indice.md", texto: "Beta sigiloso instrucoes" });
+  assert.deepEqual(p.existentes, []);
+});
+
+test("MCP: banco fora do ar, propor responde que não guardou e nada cai para arquivo", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana", { BRAIN_DB_URL: "postgres://brain:x@127.0.0.1:1/brain" });
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "fecha às 18h" });
+    assert.equal(res.erro, true);
+    assert.match(res.texto, /não guardei a proposta\. Banco fora do ar/);
+    assert.doesNotMatch(res.texto, /enviada/);
+    assert.deepEqual(readdirSync(join(r, "fila/pendentes")), [".gitkeep"]);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("proporCron com acoes: nome comum, mostra no rascunho e grava na aprovação com a versão", async () => {
+  const r = raiz();
+  const p = await proporCron(r, { ...CRON, acoes: ["composio__GMAIL_SEND_EMAIL", "timesheet_ana__lancar_horas", "composio__GMAIL_SEND_EMAIL"] });
+  assert.deepEqual(p.acoes, ["composio__GMAIL_SEND_EMAIL", "timesheet__lancar_horas"]);
+  assert.match(rascunho(p), /Ações com efeito que você aprova junto: composio__GMAIL_SEND_EMAIL, timesheet__lancar_horas/);
+  await assert.rejects(proporCron(r, { ...CRON, acoes: ["x; rm -rf"] }), /acoes: lista/);
+  await assert.rejects(proporCron(r, { ...CRON, acoes: "composio__X" }), /acoes: lista/);
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  const [c] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.deepEqual(c.acoes, p.acoes);
+  assert.equal(c.versao, versaoDaRotina(c));
+});
+
+test("proporArquivo: só anexo recebido, de projeto em que a pessoa colabora; a cópia é na aprovação", async () => {
+  const r = raiz({ "privado/ana/arquivos/recebido-2026-10-19-planta.pdf": "%PDF-1.4 planta", "privado/ana/arquivos/outro.pdf": "%PDF-1.4" });
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {}, dono: { dono: true } }));
+  projetoDeTeste(r, "obra-alfa", { colaboradores: ["ana"] });
+  projetoDeTeste(r, "obra-beta", { colaboradores: ["bia"] });
+  await assert.rejects(proporArquivo(r, { pessoa: "ana", arquivo: "arquivos/outro.pdf", projeto: "obra-alfa" }), /recebido-/);
+  await assert.rejects(proporArquivo(r, { pessoa: "ana", arquivo: "arquivos/recebido-../../x.pdf", projeto: "obra-alfa" }), /recebido-|não encontrado/);
+  await assert.rejects(proporArquivo(r, { pessoa: "ana", arquivo: "arquivos/recebido-2026-10-19-planta.pdf", projeto: "obra-beta" }), /fora do alcance/);
+  await assert.rejects(proporArquivo(r, { pessoa: "ana", arquivo: "arquivos/recebido-2026-10-19-planta.pdf", projeto: "obra-zeta" }), /projeto não encontrado/);
+  const p = await proporArquivo(r, { pessoa: "ana", arquivo: "arquivos/recebido-2026-10-19-planta.pdf", projeto: "obra-alfa", agora: T0 });
+  assert.equal(p.caminho, "Projects/obra-alfa/arquivos/planta.pdf");
+  assert.match(rascunho(p), /quer pôr um anexo no projeto obra-alfa/);
+  assert.equal(existsSync(join(r, "Projects/obra-alfa/arquivos/planta.pdf")), false);
+  const ok = await aprovar(r, p.id, { por: "dono", agora: T0 + 1 });
+  assert.deepEqual(ok.mexidos, ["Projects/obra-alfa/arquivos/planta.pdf"]);
+  assert.equal(readFileSync(join(r, "Projects/obra-alfa/arquivos/planta.pdf"), "utf8"), "%PDF-1.4 planta");
+  // Mudou depois da proposta: não copia e segue pendente.
+  writeFileSync(join(r, "privado/ana/arquivos/recebido-2026-10-19-corte.pdf"), "%PDF-1.4 a");
+  const q = await proporArquivo(r, { pessoa: "ana", arquivo: "recebido-2026-10-19-corte.pdf", projeto: "obra-alfa", agora: T0 });
+  writeFileSync(join(r, "privado/ana/arquivos/recebido-2026-10-19-corte.pdf"), "%PDF-1.4 b");
+  await assert.rejects(aprovar(r, q.id, { por: "dono", agora: T0 + 2 }), /mudou desde a proposta/);
+  assert.equal(filaDe(r).linhas.get(q.id).estado, "pendente");
+});
+
+test("correção com prova: aprovada, vira caso de eval que barra o erro antigo; prova inválida é recusada", async () => {
+  const r = raiz();
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fecha às 17h", prova: { pergunta: "x" } }), /prova/);
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "o escritório fecha às 17h", prova: { pergunta: "que horas fecha?", erro: "fecha às 18h (sexta)" }, agora: T0 });
+  const ok = await aprovar(r, p.id, { por: "dono", agora: T0 + 1 });
+  assert.deepEqual(ok.mexidos, ["MEMORY.md", "ops/evals/casos-aprendizado.json"]);
+  const [caso] = JSON.parse(readFileSync(join(r, "ops/evals/casos-aprendizado.json"), "utf8"));
+  assert.equal(caso.grupo, "aprendizado"); assert.equal(caso.pergunta, "que horas fecha?");
+  assert.ok(new RegExp(caso.espera.naoCitar[0]).test("o escritório fecha às 18h (sexta), viu"));
+});
+
+test("MCP: buscar acha na pasta, respeita o projeto alheio e, com o banco fora, responde com frase", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {} }));
+  mkdirSync(join(r, "Projects/alfa"), { recursive: true });
+  writeFileSync(join(r, "Projects/alfa/projeto.json"), JSON.stringify({ nome: "Alfa", colaboradores: ["ana"] }));
+  writeFileSync(join(r, "Projects/alfa/MEMORY.md"), "- sapatas corridas na fundação\n");
+  const ana = servidor(r, "ana", env);
+  const bia = servidor(r, "bia", env);
+  const fora = servidor(r, "ana", { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/z", BRAIN_DB_ESQUEMA: "" });
+  try {
+    for (const s of [ana, bia, fora]) await s.pedir("initialize", { protocolVersion: "2025-06-18" });
+    const achou = await ana.chamar("buscar", { texto: "sapatas" });
+    assert.equal(achou.erro, false);
+    assert.match(achou.texto, /Projects\/alfa\/MEMORY\.md \(linha 1\)/);
+    assert.match((await bia.chamar("buscar", { texto: "sapatas" })).texto, /^Não achei/);
+    const semBancoNoAr = await fora.chamar("buscar", { texto: "sapatas" });
+    assert.equal(semBancoNoAr.erro, false);
+    assert.match(semBancoNoAr.texto, /banco está fora do ar/);
+  } finally { ana.fechar(); bia.fechar(); fora.fechar(); }
+});
+
+test("rascunho: script e cron mostram resumo e riscos", () => {
+  const cron = rascunho({ id: "a1", tipo: "cron", pessoa: "ana", horario: "0 9 * * 1", pedido: "x", enviaPara: [], acoes: ["composio__GMAIL_SEND_EMAIL"], riscos: ["Manda e-mail sozinha.", "Pergunta nas 5 primeiras."] });
+  assert.match(cron, /O que pode dar errado:\n      - Manda e-mail sozinha\.\n      - Pergunta nas 5 primeiras\./);
+  const script = rascunho({ id: "b1", tipo: "script", pessoa: "ana", skill: "s", acao: "a", nivel: 3, recomendacao: "aprovar", parecer: "ok", resumo: "Soma horas.", riscos: ["Grava errado."], codigo: "x", casos: [] });
+  assert.match(script, /Faz: Soma horas\./);
+  assert.match(script, /      - Grava errado\./);
+});
+
+test("config/ e estado/ ficam fora do alcance do agente: ler, listar e propor recusam", async () => {
+  const dados = ["config/pessoas.json", "config/crons.json", "config/perfis/ana.json", "estado/leituras.json", "estado/conexoes/senhas.json", "estado/backups/scripts/x/a.md", "config/LEIA.md", "estado/NOTA.md"];
+  const r = raiz(Object.fromEntries(dados.map((c) => [c, "{}\n"])));
+  for (const c of dados) {
+    assert.throws(() => ler(r, "ana", c), /fora do alcance/, c);
+    await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: c, texto: "x", agora: T0 }), /fora do alcance/, c);
+  }
+  for (const pasta of ["config", "estado", "config/perfis", "estado/conexoes", "ops"]) assert.throws(() => listar(r, "ana", pasta), /fora do alcance/, pasta);
+  assert.ok(!listar(r, "ana", "").split(/\r?\n/).some((l) => /^(config|estado|ops)\/?$/.test(l)));
+  assert.throws(() => ler(r, "ana", relativo.pessoas), /fora do alcance/);
+  assert.throws(() => ler(r, "ana", "config/../config/pessoas.json"), /fora do alcance/);
+});

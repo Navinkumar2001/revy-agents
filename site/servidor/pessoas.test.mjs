@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { criarServidor } from './server.mjs';
+import { arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
+
+const AGORA = Date.parse('2026-10-19T15:00:00Z');
+async function fixture(t) {
+ const raiz = await mkdtemp(join(tmpdir(), 'pessoas-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({
+  gustavo: { dono: true, numero: '+5551900000009' },
+  ana: { numero: '+5551900000001', timesheet: { usuario: 'SECRETO_EMAIL', id: 7, tokenId: 'SECRETO_TOKEN' }, liberado: [{ tool: 'linear__create_issue', modo: 'escrita', ate: '2026-10-18' }, { tool: 'linear__list_issues', modo: 'leitura' }] },
+ }));
+ await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ linear: { url: 'https://mcp.linear.app/mcp', login: 'oauth', tools: ['list_issues'] } }));
+ return raiz;
+}
+async function subir(t, raiz, extra = {}) {
+ const sync = [], consultas = [];
+ const uso = { listar: async (filtro) => { consultas.push(filtro); return [{ pessoa: 'ana', tipo: 'tool', alvo: 'linear__list_issues', modo: 'leitura', resultado: 'ok', hash: 'a'.repeat(64), quando: '2026-10-19T14:00:00.000Z' }]; } };
+ const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: a => { sync.push(a); return { status: 'ok' }; }, pausaSync: 0, uso, ...extra });
+ await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+ const url = `http://127.0.0.1:${s.address().port}`;
+ const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) });
+ const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
+ const csrf = (await (await fetch(url + '/api/pessoas', { headers: auth })).json()).csrf;
+ const post = (rota, corpo, h = { 'x-painel-csrf': csrf }) => fetch(url + rota, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', ...h }, body: JSON.stringify(corpo) });
+ return { url, auth, post, sync, consultas };
+}
+
+test('tela Pessoas: sessão, csrf e origem; página com o trilho aceso em Pessoas', async t => {
+ const { url, auth, post } = await subir(t, await fixture(t));
+ assert.equal((await fetch(url + '/api/pessoas')).status, 401);
+ assert.equal((await post('/api/pessoas/salvar', {}, {})).status, 403);
+ assert.equal((await post('/api/pessoas/salvar', {}, { 'x-painel-csrf': 'errado' })).status, 403);
+ const html = await (await fetch(url + '/pessoas', { headers: auth })).text();
+ assert.ok(html.includes('data-s="pessoas" aria-current="page"'));
+ for (const a of ['/pessoas.js', '/pessoas.css']) assert.equal((await fetch(url + a, { headers: auth })).status, 200, a);
+});
+
+test('estado: papel, marca, exceções com validade e tools conhecidas, sem número nem token', async t => {
+ const { url, auth } = await subir(t, await fixture(t));
+ const d = await (await fetch(url + '/api/pessoas', { headers: auth })).json();
+ assert.equal(d.hoje, '2026-10-19');
+ assert.deepEqual(d.apps.map(a => [a.id, a.nome, a.tools]), [['linear:linear', 'Linear', ['linear__list_issues']]]);
+ assert.deepEqual(d.pessoas.map(p => [p.id, p.papel, p.desenvolvedor, p.whatsapp, p.timesheet]), [['ana', 'colaborador', false, true, true], ['gustavo', 'dono', false, true, false]]);
+ assert.deepEqual(d.pessoas[0].liberado, [{ tool: 'linear__create_issue', modo: 'escrita', ate: '2026-10-18', vigente: false }, { tool: 'linear__list_issues', modo: 'leitura', ate: null, vigente: true }]);
+ const texto = JSON.stringify(d);
+ for (const segredo of ['SECRETO', '+5551', 'tokenId', 'usuario']) assert.ok(!texto.includes(segredo), segredo);
+});
+
+test('salvar grava papel, marca e exceções em config/pessoas.json e passa pelo git', async t => {
+ const raiz = await fixture(t); const { post, sync } = await subir(t, raiz);
+ const r = await post('/api/pessoas/salvar', { pessoa: 'ana', papel: 'colaborador', desenvolvedor: true, liberado: [{ tool: ' linear__create_issue ', modo: 'escrita', ate: '2026-12-31' }, { tool: 'linear__list_issues', modo: 'leitura', ate: '' }] });
+ assert.equal(r.status, 200);
+ const d = await r.json();
+ assert.equal(d.commit, 'ok');
+ assert.equal(d.pessoa.desenvolvedor, true);
+ assert.deepEqual(sync.map(s => s.apenas), [[relativo.pessoas]]);
+ const gravado = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')).ana;
+ assert.deepEqual(gravado.liberado, [{ tool: 'linear__create_issue', modo: 'escrita', ate: '2026-12-31' }, { tool: 'linear__list_issues', modo: 'leitura' }]);
+ assert.equal(gravado.timesheet.tokenId, 'SECRETO_TOKEN');
+});
+
+test('salvar recusa pessoa de fora, exceção inválida e tirar o último dono, sem gravar', async t => {
+ const raiz = await fixture(t); const { post, sync } = await subir(t, raiz);
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const base = { papel: 'colaborador', desenvolvedor: false, liberado: [] };
+ assert.equal((await post('/api/pessoas/salvar', { ...base, pessoa: 'bia' })).status, 404);
+ assert.equal((await post('/api/pessoas/salvar', { ...base, pessoa: '../x' })).status, 404);
+ const ruim = await post('/api/pessoas/salvar', { ...base, pessoa: 'ana', liberado: [{ tool: 'brain_gustavo__ler', modo: 'leitura' }] });
+ assert.equal(ruim.status, 400);
+ assert.match((await ruim.json()).erro, /não se libera por exceção/);
+ assert.equal((await post('/api/pessoas/salvar', { ...base, pessoa: 'ana', liberado: [{ tool: 'linear__x', modo: 'tudo' }] })).status, 400);
+ assert.equal((await post('/api/pessoas/salvar', { ...base, pessoa: 'gustavo' })).status, 400);
+ assert.equal((await post('/api/pessoas/salvar', { ...base, pessoa: 'ana', desenvolvedor: 'sim' })).status, 400);
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.equal(sync.length, 0);
+});
+
+test('registro de uso: por pessoa cadastrada; banco fora vira 503 com a frase', async t => {
+ const raiz = await fixture(t); const { url, auth, consultas } = await subir(t, raiz);
+ const d = await (await fetch(url + '/api/pessoas/uso?pessoa=ana', { headers: auth })).json();
+ assert.equal(d.uso[0].alvo, 'linear__list_issues');
+ assert.deepEqual(consultas, [{ pessoa: 'ana', limite: 50 }]);
+ assert.equal((await fetch(url + '/api/pessoas/uso?pessoa=bia', { headers: auth })).status, 404);
+ const fora = await subir(t, raiz, { uso: { listar: async () => { throw Object.assign(new Error('Banco fora do ar. Avise o Gustavo.'), { status: 503 }); } } });
+ const r = await fetch(fora.url + '/api/pessoas/uso?pessoa=ana', { headers: fora.auth });
+ assert.equal(r.status, 503);
+ assert.match((await r.json()).erro, /Banco fora do ar/);
+});
+
+test('adicionar pela tela: nome vira perfil sem acento, celular com DDD vira +55, repetido é recusado', async t => {
+ const raiz = await fixture(t); const { post, sync } = await subir(t, raiz);
+ const r = await post('/api/pessoas/adicionar', { nome: 'Vanusa Moinhos', celular: '(51) 900000099' });
+ assert.equal(r.status, 200); const d = await r.json();
+ assert.equal(d.pessoa.id, 'vanusa-moinhos'); assert.equal(d.pessoa.nome, 'Vanusa Moinhos'); assert.equal(d.pessoa.papel, 'colaborador');
+ const registro = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8'));
+ assert.equal(registro['vanusa-moinhos'].numero, '+5551900000099');
+ assert.ok(sync.some(s => s.apenas?.includes(relativo.pessoas)));
+ assert.equal((await post('/api/pessoas/adicionar', { nome: 'Vanusa Moinhos', celular: '51 98033 0000' })).status, 409);
+ assert.equal((await post('/api/pessoas/adicionar', { nome: 'Enio', celular: '(51) 900000099' })).status, 400, 'celular de outra pessoa');
+ assert.equal((await post('/api/pessoas/adicionar', { nome: 'Enio', celular: '123' })).status, 400);
+ assert.equal((await post('/api/pessoas/adicionar', { nome: '  ', celular: '51980330000' })).status, 400);
+});
+
+test('meu perfil: nome e foto da pessoa da sessão; foto só png, jpg ou webp', async t => {
+ const raiz = await fixture(t); const { url, auth, post } = await subir(t, raiz);
+ const p = await (await fetch(url + '/api/perfil', { headers: auth })).json();
+ assert.deepEqual([p.id, p.nome, p.papel, p.foto], ['gustavo', 'Gustavo', 'dono', false]);
+ assert.equal((await (await post('/api/perfil/salvar', { nome: 'Gustavo C.' })).json()).nome, 'Gustavo C.');
+ assert.equal((await post('/api/perfil/salvar', { nome: '' })).status, 400);
+ const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+ assert.equal((await (await post('/api/perfil/foto', { base64: png.toString('base64') })).json()).foto, true);
+ const foto = await fetch(url + '/api/perfil/foto?pessoa=gustavo', { headers: auth });
+ assert.equal(foto.headers.get('content-type'), 'image/png');
+ assert.equal((await post('/api/perfil/foto', { base64: Buffer.from('GIF89a').toString('base64') })).status, 400);
+ assert.equal((await (await post('/api/perfil/remover-foto', {})).json()).foto, false);
+ assert.equal((await post('/api/perfil/senha', { atual: 'errada', nova: 'uma-senha-nova' })).status, 400);
+ assert.equal((await (await fetch(url + '/api/pessoas', { headers: auth })).json()).pessoas.find(x => x.id === 'gustavo').nome, 'Gustavo C.');
+});
+
+test('apagar skill e rotina: só pelo POST com csrf; a pasta e a linha do SKILLS.md saem', async t => {
+ const raiz = await fixture(t);
+ await mkdir(join(raiz, 'Skills/anotar'), { recursive: true }); await writeFile(join(raiz, 'Skills/anotar/SKILL.md'), '# anotar');
+ await writeFile(join(raiz, 'SKILLS.md'), '| Skill | Quando |\n|---|---|\n| `anotar` | "anota" |\n| `lint` | saúde |\n');
+ await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'c1', pessoa: 'gustavo', horario: '0 9 * * 1', pedido: 'x' }]));
+ const { post } = await subir(t, raiz);
+ assert.equal((await post('/api/skills/remover', { skill: 'anotar' }, {})).status, 403);
+ assert.equal((await post('/api/skills/remover', { skill: 'anotar' })).status, 200);
+ assert.ok(!(await readFile(join(raiz, 'SKILLS.md'), 'utf8')).includes('anotar'));
+ await assert.rejects(readFile(join(raiz, 'Skills/anotar/SKILL.md')));
+ assert.equal((await post('/api/skills/remover', { skill: 'anotar' })).status, 404);
+ assert.equal((await post('/api/rotinas/remover', { id: 'c1' })).status, 200);
+ assert.deepEqual(JSON.parse(await readFile(arquivoCrons(raiz), 'utf8')), []);
+ assert.equal((await post('/api/rotinas/remover', { id: 'c1' })).status, 404);
+});
+
+test('apps da Composio vêm do toolkit guardado, também os custom_*', async t => {
+  const { estadoPessoas } = await import('./pessoas.mjs');
+  const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', toolkits: { custom_rd_station_crm: ['CUSTOM_RD_STATION_CRM_DEALS_LIST'], gmail: ['GMAIL_FETCH_EMAILS'] } } }));
+  const apps = estadoPessoas(raiz).apps;
+  assert.deepEqual(apps.map(a => [a.id, a.nome, a.tools]), [['composio:gmail', 'Gmail', ['composio__GMAIL_FETCH_EMAILS']], ['composio:custom_rd_station_crm', 'RD Station CRM', ['composio__CUSTOM_RD_STATION_CRM_DEALS_LIST']]]);
+});

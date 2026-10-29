@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+
+test('juntar: início, fim por id e rótulo do que está rodando', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo documentos' }]);
+  assert.equal(rotuloAtual(e), 'Lendo documentos…');
+  juntar(e, [{ tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo documentos' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo documentos', ms: 1500, ok: true }, { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Gerando o arquivo' }]);
+  assert.deepEqual(e.passos.map(p => [p.id, p.ok, p.ms]), [['a', true, 1500], ['b', undefined, null]]);
+  assert.equal(rotuloAtual(e), 'Gerando o arquivo…');
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'b', ms: 20, ok: false }, { tipo: 'pensamento', texto: 'x' }, { tipo: 'fim', ok: true }]);
+  assert.equal(e.passos[1].ok, false); assert.equal(e.pensamento, 'x'); assert.equal(e.fim, true); assert.equal(rotuloAtual(e), null);
+});
+
+test('juntar: procurar e descrever viram um passo só; tool_call sai quando a tool de dentro aparece', () => {
+  const e = novoPassos();
+  const ev = [{ tipo: 'inicio' },
+    { tipo: 'passo', fase: 'inicio', id: 's', tool: 'tool_search', rotulo: 'Procurando a ferramenta' }, { tipo: 'passo', fase: 'fim', id: 's', tool: 'tool_search', rotulo: 'Procurando a ferramenta', ms: 20, ok: true },
+    { tipo: 'passo', fase: 'inicio', id: 'd', tool: 'tool_describe', rotulo: 'Procurando a ferramenta' }, { tipo: 'passo', fase: 'fim', id: 'd', tool: 'tool_describe', rotulo: 'Procurando a ferramenta', ms: 30, ok: true },
+    { tipo: 'passo', fase: 'inicio', id: 'c', tool: 'tool_call', rotulo: 'Mandando o e-mail' }];
+  juntar(e, ev);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok, p.ms]), [['Procurando a ferramenta', true, 50], ['Mandando o e-mail', undefined, null]]);
+  const dentro = [{ tipo: 'passo', fase: 'inicio', id: 'g', tool: 'composio__GMAIL_SEND_EMAIL', rotulo: 'Mandando o e-mail' }, { tipo: 'passo', fase: 'fim', id: 'g', tool: 'composio__GMAIL_SEND_EMAIL', rotulo: 'Mandando o e-mail', ms: 1700, ok: true },
+    { tipo: 'passo', fase: 'fim', id: 'c', tool: 'tool_call', rotulo: 'Mandando o e-mail', ms: 1750, ok: true }];
+  juntar(e, dentro);
+  juntar(e, [...ev.slice(1), ...dentro]); // o painel recebe eventos repetidos
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok, p.ms]), [['Procurando a ferramenta', true, 50], ['Mandando o e-mail', true, 1700]]);
+});
+
+test('juntar: tool_call que falha sem tool de dentro fica na lista', () => {
+  const e = juntar(novoPassos(), [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'c', tool: 'tool_call', rotulo: 'Usando tool_call' }, { tipo: 'passo', fase: 'fim', id: 'c', tool: 'tool_call', rotulo: 'Usando tool_call', ms: 5, ok: false }]);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok]), [['Usando tool_call', false]]);
+});
+
+test('juntar: em paralelo, a tool de dentro tira o envelope dela, e o que falhou sozinho fica', () => {
+  const e = juntar(novoPassos(), [{ tipo: 'inicio' },
+    { tipo: 'passo', fase: 'inicio', id: 'c1', tool: 'tool_call', rotulo: 'Usando nada' },
+    { tipo: 'passo', fase: 'inicio', id: 'c2', tool: 'tool_call', rotulo: 'Consultando o timesheet' },
+    { tipo: 'passo', fase: 'inicio', id: 't', tool: 'timesheet_gustavo__eu', rotulo: 'Consultando o timesheet' },
+    { tipo: 'passo', fase: 'fim', id: 'c1', tool: 'tool_call', rotulo: 'Usando nada', ms: 5, ok: false },
+    { tipo: 'passo', fase: 'fim', id: 't', tool: 'timesheet_gustavo__eu', rotulo: 'Consultando o timesheet', ms: 500, ok: true },
+    { tipo: 'passo', fase: 'fim', id: 'c2', tool: 'tool_call', rotulo: 'Consultando o timesheet', ms: 520, ok: true }]);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok]), [['Usando nada', false], ['Consultando o timesheet', true]]);
+});
+
+test('juntar: skill lida vira "Usando a skill <nome>"', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo documentos', skill: 'fonte' }]);
+  assert.equal(e.passos[0].rotulo, 'Usando a skill fonte');
+  assert.equal(rotuloAtual(e), 'Usando a skill fonte…');
+});
+
+test('juntar: um novo turno zera o anterior; fim sem início vira passo pronto', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'pensamento', texto: 'velho' }, { tipo: 'inicio' }, { tipo: 'passo', fase: 'fim', id: 'z', rotulo: 'R', ms: 5, ok: true }]);
+  assert.equal(e.pensamento, ''); assert.equal(e.passos.length, 1);
+});
+
+test('duração legível', () => {
+  assert.equal(duracao(null), ''); assert.equal(duracao(340), '340 ms'); assert.equal(duracao(1500), '1,5 s');
+});
+
+test('juntar: pedido de aprovação entra uma vez por id, o último vence, e lixo fica de fora', () => {
+  const e = novoPassos(), base = { tipo: 'aprovacao', id: '0123456789abcdef', titulo: 'Clicar em "Enviar"', onde: 'Navegador · seu Chrome', detalhes: [['Para', 'x@y'], ['ruim'], [1, 2]], expira: 1000, estado: 'pendente' };
+  juntar(e, [{ tipo: 'inicio' }, base, { ...base, estado: 'aceito', decidido: 500 }, { tipo: 'aprovacao', id: '../x', titulo: 't', expira: 1 }, { tipo: 'aprovacao', id: 'fedcba9876543210', expira: 1 }]);
+  assert.deepEqual(e.aprovacoes, [{ id: '0123456789abcdef', titulo: 'Clicar em "Enviar"', onde: 'Navegador · seu Chrome', detalhes: [['Para', 'x@y']], expira: 1000, estado: 'aceito', decidido: 500 }]);
+  assert.equal(aprovacaoValida({ ...base, estado: 'hackeado' }).estado, 'pendente');
+  juntar(e, [{ tipo: 'inicio' }]);
+  assert.deepEqual(e.aprovacoes, []);
+});
+
+test('situação do cartão: contagem, aceito com hora, recusado e expirado', () => {
+  const a = { expira: 10 * 60_000, estado: 'pendente', decidido: null };
+  assert.deepEqual(situacaoDaAprovacao(a, 10 * 60_000 - 61_000), { pendente: true, texto: 'expira em 1:01' });
+  assert.deepEqual(situacaoDaAprovacao(a, 10 * 60_000), { pendente: false, texto: 'Expirou, não foi feito' });
+  assert.match(situacaoDaAprovacao({ ...a, estado: 'usado', decidido: Date.UTC(2026, 9, 19, 0, 14) }, 0).texto, /^Aceito às \d\d:14$/);
+  assert.equal(situacaoDaAprovacao({ ...a, estado: 'recusado' }, 0).texto, 'Recusado');
+});
+
+test('âncora do cartão do zap: depois da fala do agente que veio após o pedido', () => {
+  const msgs = [{ role: 'user', quando: 100 }, { role: 'assistant', quando: 200 }, { role: 'user', quando: 300 }, { role: 'assistant', quando: 400 }];
+  assert.equal(ancoraDaAprovacao(msgs, 150), 1);
+  assert.equal(ancoraDaAprovacao(msgs, 200), 1);
+  assert.equal(ancoraDaAprovacao(msgs, 250), 3);
+  assert.equal(ancoraDaAprovacao(msgs, 50), 1);
+});
+
+test('âncora do cartão do zap: sem fala depois, vai depois da última anterior; sem horário, no fim', () => {
+  const msgs = [{ role: 'user', quando: 100 }, { role: 'assistant', quando: 200 }, { role: 'user', quando: 300 }];
+  assert.equal(ancoraDaAprovacao(msgs, 350), 2);
+  assert.equal(ancoraDaAprovacao([{ role: 'user', quando: 500 }], 100), -1);
+  assert.equal(ancoraDaAprovacao([{ role: 'user' }, { role: 'assistant' }], 100), -1);
+  assert.equal(ancoraDaAprovacao(msgs, undefined), -1);
+  assert.equal(ancoraDaAprovacao([], 100), -1);
+});
+
+test('juntar: prints de acompanhamento em ordem, sem repetir, só no formato, e o início do turno limpa', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'print', nome: 'prints/print-1.png' }, { tipo: 'print', nome: 'prints/print-1.png' }, { tipo: 'print', nome: '../x.png' }, { tipo: 'print', nome: 'prints/print-2.jpeg' }]);
+  assert.deepEqual(e.prints, ['prints/print-1.png', 'prints/print-2.jpeg']);
+  juntar(e, [{ tipo: 'inicio' }]);
+  assert.deepEqual(e.prints, []);
+});

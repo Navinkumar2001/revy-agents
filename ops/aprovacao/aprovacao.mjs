@@ -1,0 +1,340 @@
+// Aprovação antes de ação com efeito (Projects/2026-10-18-spec-aprovacao.md). Aqui fica a regra;
+// o plugin brain-tetos (ops/agente/plugin) só liga aos ganchos do gateway, e o painel decide pelo botão.
+//
+// Em dois turnos, porque o OpenClaw 2026.9.9 não deixa pausar a tool à espera de alguém: a aprovação
+// nativa recusa de cara turno sem canal de origem (o `openclaw agent` do painel), o gancho tem teto de
+// 10 min e o turno, de 120 s. Então:
+//   1. a tool com efeito é barrada; o pedido fica na tabela aprovacoes do banco, valendo 30 min;
+//   2. o painel mostra o cartão (o evento vai junto dos passos) e o WhatsApp recebe a pergunta;
+//   3. Aceitar (botão) ou "sim" (mensagem de quem pediu) marca o pedido; o agente refaz a mesma chamada
+//      e ela passa uma vez, conferida pelo hash da tool e dos parâmetros.
+// Quem decide é sempre uma pessoa por um caminho que o modelo não alcança: texto de página não aprova.
+//
+// O primeiro argumento das funções de estado é o registro: registroNoBanco (gateway e painel) ou
+// registroEmMemoria (testes). Tudo é assíncrono; os ganchos do gateway já são.
+import { createHash, randomBytes } from "node:crypto";
+
+export const VALIDADE_MS = 30 * 60 * 1000;
+// Depois do "sim", o agente tem este prazo para refazer a chamada.
+export const USO_MS = 10 * 60 * 1000;
+// Registro decidido fica uma semana: o cartão no histórico do painel ainda mostra o desfecho.
+export const GUARDA_MS = 7 * 24 * 60 * 60 * 1000;
+export const ID_APROVACAO = /^[a-f0-9]{16}$/;
+
+// Palavras do botão ou do campo que indicam efeito fora daqui. Na dúvida, pede "sim".
+const ARRISCADO = /\b(envi|send|submit|subm|compr|buy|purchas|checkout|pag(ar|ue|ament)|pay|finaliz|conclu|public|publish|post|apag|exclu|delet|remov|trash|lixeira|confirm|aceit|accept|agree|concord|assin|sign|transfer|place order|pedido|cancel|unsubscribe|descadastr)/i;
+// Verbo de escrita no nome da tool de um MCP externo (Composio, conexões, timesheet).
+export const ESCRITA = /(^|_)(send|create|delete|update|insert|move|upload|reply|forward|patch|remove|trash|share|add|edit|post|publish|write|copy|rename|archive|modify|set|replace|batch|import|lancar|lançar|criar|editar|apagar|registrar|atualizar|excluir|enviar)(_|$)/i;
+// Regra de leitura da Composio, offline e determinística: o slug tem verbo de leitura e nenhum de escrita
+// (ESCRITA acima, mais os verbos abaixo). Na dúvida, recusa.
+const LEITURA = /(^|_)(get|list|fetch|find|search|read|retrieve|query|describe|lookup|count|view)(_|$)/i;
+const MAIS_ESCRITA = /(^|_)(execute|exec|run|bash|shell|workbench|multi|remote|clear|sync|connect|disconnect|subscribe|unsubscribe|start|stop|accept|decline|assign|invite|merge|duplicate|clone|generate|download|export|empty|restore|undelete|mark|pin|unpin|watch|lock|unlock|enable|disable|activate|deactivate|approve|reject|cancel|schedule|trigger|invoke|submit|push|put|save|upsert|append|resend|revoke|grant|authorize|login|logout|manage|wait|feedback)(_|$)/i;
+export function ehLeituraComposio(slug, toolkit) {
+  if (typeof slug !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(slug) || /^COMPOSIO_/i.test(slug)) return false;
+  if (toolkit !== undefined && !slug.toUpperCase().startsWith(`${String(toolkit).toUpperCase()}_`)) return false;
+  const nome = slug.replace(/(^|_)batch_get(_|$)/i, '$1get$2');
+  return LEITURA.test(nome) && !ESCRITA.test(nome) && !MAIS_ESCRITA.test(nome);
+}
+
+// Escrita que a Composio pode expor (decisão do dono em 23 out 2026): tool do app que não é leitura. Executor,
+// shell e as tools de meta da própria Composio (COMPOSIO_*) nunca passam: são o "executor remoto" que o
+// adaptador existe para esconder.
+const EXECUTOR = /(^|_)(execute|exec|run|bash|shell|workbench|remote|code|script|sql|query_raw|multi)(_|$)/i;
+export function ehEscritaComposio(slug, toolkit) {
+  if (typeof slug !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(slug) || /^COMPOSIO_/i.test(slug)) return false;
+  if (toolkit !== undefined && !slug.toUpperCase().startsWith(`${String(toolkit).toUpperCase()}_`)) return false;
+  return !ehLeituraComposio(slug, toolkit) && !EXECUTOR.test(slug);
+}
+
+// A tool `rodar` do brain (pessoa ou reflexão): o "sim" dela depende do nível do script (ops/skills/scripts-execucao.mjs).
+export const ehRodar = (toolName) => /^brain(_[a-z0-9-]+)?__rodar$/i.test(String(toolName ?? ""));
+// Servidores do próprio brain: as escritas deles já passam pela fila de aprovação (brain__propor*).
+const DO_BRAIN = /^brain(_[a-z0-9-]+)?__/i;
+const SEGREDO = /token|secret|senha|password|auth|cookie|key|credential/i;
+
+const corta = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
+function ondeDoMcp(servidor, tool) {
+  const t = `${servidor} ${tool}`;
+  if (/gmail/i.test(t)) return "Gmail";
+  if (/calendar/i.test(t)) return "Google Agenda";
+  if (/sheets/i.test(t)) return "Google Sheets";
+  if (/linkedin/i.test(t)) return "LinkedIn";
+  if (/figma/i.test(t)) return "Figma";
+  if (/plaud/i.test(t)) return "Plaud";
+  if (/rd_station/i.test(t)) return "RD Station CRM";
+  if (/drive|docs|sheets|slides/i.test(t)) return "Google Drive";
+  if (/timesheet/i.test(servidor)) return "Timesheet";
+  if (/notion/i.test(t)) return "Notion";
+  return corta(servidor, 40);
+}
+
+// Os detalhes do cartão: o que a pessoa precisa ver para decidir. Nunca campo com cara de segredo.
+const CAMPOS = [["to", "Para"], ["recipient", "Para"], ["recipient_email", "Para"], ["email_address", "Para"], ["attendees", "Convidados"], ["cc", "Cópia"], ["extra_recipients", "Cópia"], ["role", "Permissão"], ["subject", "Assunto"], ["title", "Título"], ["summary", "Título"], ["name", "Nome"], ["file_name", "Arquivo"], ["start_datetime", "Início"], ["start", "Início"], ["date", "Data"], ["amount", "Valor"], ["valor", "Valor"], ["horas", "Horas"], ["obra", "Obra"], ["body", "Conteúdo"], ["message", "Conteúdo"], ["text", "Conteúdo"], ["commentary", "Conteúdo"]];
+function detalhesDoMcp(params) {
+  const saida = [];
+  for (const [campo, rotulo] of CAMPOS) {
+    if (saida.length >= 5) break;
+    const v = params?.[campo];
+    if (v === undefined || v === null || v === "" || SEGREDO.test(campo) || saida.some(([r]) => r === rotulo)) continue;
+    saida.push([rotulo, corta(Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : v, 160)]);
+  }
+  return saida;
+}
+
+// O título do cartão é a pergunta que a pessoa responde: "Você quer mandar um e-mail para ana@x.com?".
+const VERBOS = [["send", "enviar"], ["reply", "responder"], ["forward", "encaminhar"], ["draft", "criar um rascunho"], ["create", "criar"], ["add", "adicionar"],
+  ["insert", "inserir"], ["update", "atualizar"], ["edit", "editar"], ["patch", "atualizar"], ["modify", "alterar"], ["delete", "apagar"], ["remove", "remover"],
+  ["trash", "mandar para a lixeira"], ["move", "mover"], ["share", "compartilhar"], ["upload", "enviar um arquivo"], ["post", "publicar"], ["publish", "publicar"],
+  ["copy", "copiar"], ["rename", "renomear"], ["archive", "arquivar"], ["lancar", "lançar"], ["registrar", "registrar"], ["criar", "criar"], ["editar", "editar"],
+  ["atualizar", "atualizar"], ["apagar", "apagar"], ["excluir", "excluir"], ["enviar", "enviar"]];
+const primeiro = (v) => corta(Array.isArray(v) ? v.map((x) => (x && typeof x === "object" ? x.email ?? "" : x)).filter(Boolean).join(", ") : v, 80);
+function perguntaDaAcao(tool, p, onde, composio) {
+  const t = tool.toLowerCase(), para = primeiro(p.recipient_email ?? p.to ?? p.recipient ?? p.email_address), titulo = corta(p.summary ?? p.title ?? p.subject ?? p.name ?? "", 60);
+  if (/gmail/.test(t) && /send|reply|forward/.test(t)) return `Você quer ${/reply/.test(t) ? "responder o e-mail" : /forward/.test(t) ? "encaminhar o e-mail" : "mandar um e-mail"}${para ? ` para ${para}` : ""}?`;
+  if (/gmail/.test(t) && /draft/.test(t)) return `Você quer criar um rascunho de e-mail${para ? ` para ${para}` : ""}?`;
+  if (/calendar/.test(t) && /create|insert|quick_add/.test(t)) return `Você quer criar o evento${titulo ? ` "${titulo}"` : ""} na agenda?`;
+  if (/shar(e|ing)|permission/.test(t)) return `Você quer compartilhar o arquivo${para ? ` com ${para}` : ""}?`;
+  if (/linkedin/.test(t) && /post|share/.test(t)) return "Você quer publicar no LinkedIn?";
+  const verbo = VERBOS.find(([v]) => new RegExp(`(^|_)${v}(_|$)`).test(t));
+  // Na Composio o slug começa pelo app (GMAIL_, CUSTOM_RD_STATION_CRM_): o "onde" do cartão já diz qual.
+  const resto = (composio ? t.replace(/^(custom_rd_station_crm|custom_[a-z0-9]+|[a-z0-9]+)_/, "") : t).replace(/_/g, " ");
+  if (verbo && titulo) return `Você quer ${verbo[1]} "${titulo}" no ${onde}?`;
+  return `Você quer fazer isto no ${onde}: ${resto}?`;
+}
+
+// "Você quer mandar um e-mail para x?" -> "mandar um e-mail para x", para frases como "Aprovado: …".
+export const acaoDoTitulo = (titulo) => String(titulo ?? "").replace(/^Você quer /, "").replace(/\?$/, "");
+
+const humano = (s) => corta(String(s).toLowerCase().replace(/_/g, " "), 60).replace(/^./, (c) => c.toUpperCase());
+
+// null quando a tool passa direto; senão o que o cartão mostra: { titulo, onde, detalhes: [[rótulo, valor]] }.
+export function precisaDeSim(toolName, params = {}) {
+  const nome = String(toolName ?? "");
+  const p = params && typeof params === "object" ? params : {};
+  const nav = /^playwright__browser_(.+)$/.exec(nome);
+  if (nav) {
+    // Sem aspas no nome do elemento: o título já põe o alvo entre aspas (o modelo escreve `botão "Enviar"`).
+    const acao = nav[1], alvo = corta(String(p.element ?? "").replace(/["“”]/g, ""), 80), onde = "Navegador · seu Chrome";
+    const doAlvo = alvo ? [["Elemento", alvo]] : [];
+    if (acao === "click" && ARRISCADO.test(alvo)) return { titulo: `Clicar em "${alvo}"`, onde, detalhes: [] };
+    if (acao === "evaluate" || acao === "run_code") return { titulo: "Rodar código na página", onde, detalhes: [...doAlvo, ["Código", corta(p.function ?? p.code, 160)]] };
+    if (acao === "file_upload") return { titulo: "Enviar arquivo pela página", onde, detalhes: [["Arquivos", corta((Array.isArray(p.paths) ? p.paths : []).map((c) => String(c).split(/[\\/]/).pop()).join(", "), 160)]] };
+    if (acao === "handle_dialog" && p.accept === true) return { titulo: "Confirmar a caixa de diálogo da página", onde, detalhes: p.promptText ? [["Texto", corta(p.promptText, 160)]] : [] };
+    if (acao === "fill_form" && Array.isArray(p.fields) && p.fields.some((f) => ARRISCADO.test(String(f?.name ?? "")))) return { titulo: "Preencher formulário", onde, detalhes: [] };
+    return null;
+  }
+  const mcp = /^(.+?)__(.+)$/.exec(nome);
+  if (!mcp || DO_BRAIN.test(nome)) return null;
+  const [, servidor, tool] = mcp;
+  // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
+  const composio = /^composio(_|$)/i.test(servidor);
+  if (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool)) return null;
+  const onde = ondeDoMcp(servidor, tool);
+  return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(p) };
+}
+
+// Ação arriscada (enviar, pagar, comprar, excluir, aceitar termos…): em rotina, pede "sim" nas primeiras
+// execuções mesmo estando na lista aprovada (ops/aprovacao/rotinas.mjs). No navegador, o que pede "sim" já é arriscado;
+// no MCP, vale o nome da tool.
+export function ehArriscada(toolName, params = {}) {
+  const nome = String(toolName ?? "");
+  if (/^playwright__browser_/.test(nome)) return precisaDeSim(nome, params) !== null;
+  return ARRISCADO.test(nome.split("__").pop().replace(/_/g, " "));
+}
+
+// Para quem a ação vai: e-mails e nomes dos campos de destinatário, em minúsculas, sem repetir.
+const CAMPOS_DESTINO = ["to", "recipient", "recipients", "recipient_email", "email_address", "attendees", "cc", "bcc", "extra_recipients"];
+export function destinatariosDe(params = {}) {
+  const achados = CAMPOS_DESTINO.flatMap((k) => {
+    const v = params?.[k];
+    const lista = Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;]/) : v && typeof v === "object" ? [v] : [];
+    return lista.map((x) => (x && typeof x === "object" ? x.email ?? x.address ?? "" : x));
+  });
+  return [...new Set(achados.filter((x) => typeof x === "string").map((x) => x.trim().toLowerCase()).filter(Boolean))].sort();
+}
+
+// Risco de uma ação com efeito, para as rotinas (ops/aprovacao/rotinas.mjs):
+//   alto   arriscada pelo nome (enviar, publicar, apagar…) ou que chega a outra pessoa (convite, compartilhar)
+//   medio  muda algo do escritório sem sair dele (linha na planilha, tarefa no RD, evento só na agenda)
+//   baixo  não precisa de "sim" (leitura, e o que só fica para quem pediu)
+// Rascunho tem destinatário mas não chega a ninguém: fica médio.
+export function nivelDeRisco(toolName, params = {}) {
+  if (ehArriscada(toolName, params)) return "alto";
+  const nome = String(toolName ?? "");
+  if (!precisaDeSim(nome, params)) return "baixo";
+  return destinatariosDe(params).length && !/draft|rascunho/i.test(nome) ? "alto" : "medio";
+}
+
+// JSON com chaves em ordem: a mesma chamada dá o mesmo hash.
+function estavel(v) {
+  if (Array.isArray(v)) return `[${v.map(estavel).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${estavel(v[k])}`).join(",")}}`;
+  return JSON.stringify(v ?? null);
+}
+export const hashDaChamada = (toolName, params) => createHash("sha256").update(`${toolName}\n${estavel(params ?? {})}`).digest("hex");
+
+// Onde os pedidos moram. `trocar` só grava se o estado ainda for `antes`: um "sim" passa uma vez só,
+// mesmo com duas chamadas ao mesmo tempo.
+export function registroNoBanco(abrirBanco) {
+  return {
+    async listar(desde) {
+      const banco = await abrirBanco();
+      await banco.consultar("delete from aprovacoes where criado <= $1", [desde]);
+      return (await banco.consultar("select dados from aprovacoes order by criado")).rows.map((l) => l.dados);
+    },
+    async ler(id) {
+      return (await (await abrirBanco()).consultar("select dados from aprovacoes where id = $1", [id])).rows[0]?.dados ?? null;
+    },
+    async gravar(r) {
+      await (await abrirBanco()).consultar(
+        "insert into aprovacoes (id, agente, estado, criado, dados) values ($1, $2, $3, $4, $5)",
+        [r.id, r.agente, r.estado, r.criado, JSON.stringify(r)],
+      );
+      return r;
+    },
+    async trocar(r, antes) {
+      const { rowCount } = await (await abrirBanco()).consultar(
+        "update aprovacoes set estado = $2, dados = $3 where id = $1 and estado = $4",
+        [r.id, r.estado, JSON.stringify(r), antes],
+      );
+      return rowCount === 1;
+    },
+  };
+}
+
+export function registroEmMemoria() {
+  const linhas = new Map();
+  const copia = (r) => structuredClone(r);
+  return {
+    linhas,
+    async listar(desde) {
+      for (const [id, r] of linhas) if (r.criado <= desde) linhas.delete(id);
+      return [...linhas.values()].map(copia);
+    },
+    async ler(id) { return linhas.has(id) ? copia(linhas.get(id)) : null; },
+    async gravar(r) { linhas.set(r.id, copia(r)); return r; },
+    async trocar(r, antes) {
+      if (linhas.get(r.id)?.estado !== antes) return false;
+      linhas.set(r.id, copia(r));
+      return true;
+    },
+  };
+}
+
+export async function lerAprovacao(registro, id) {
+  if (!ID_APROVACAO.test(String(id ?? ""))) return null;
+  return registro.ler(id);
+}
+// Pendente que passou do prazo vira expirado ao ser lido; registro de mais de uma semana some.
+async function todas(registro, agora) {
+  const saida = [];
+  for (const r of await registro.listar(agora - GUARDA_MS)) saida.push(await vencer(registro, r, agora));
+  return saida.sort((a, b) => a.criado - b.criado);
+}
+async function vencer(registro, r, agora) {
+  if (r.estado !== "pendente" || agora < r.expira) return r;
+  const vencido = { ...r, estado: "expirado", decidido: r.expira };
+  // Se outro processo decidiu antes, vale o que ele gravou.
+  return (await registro.trocar(vencido, "pendente")) ? vencido : (await registro.ler(r.id)) ?? vencido;
+}
+
+// Por onde o pedido é decidido e o agente retoma: "rotina" (sem conversa, o sino decide), "whatsapp" (o servidor
+// manda a retomada), "painel" (a conversa aberta no navegador decide e manda a mensagem) ou "nenhum".
+const CHAVE_WHATSAPP = /^agent:[a-z0-9_-]+:whatsapp:direct:\+\d{10,15}$/;
+export function caminhoDaDecisao(r) {
+  if (r.cron || r.tipo === "liberar") return "rotina";
+  if (r.canal === "whatsapp" && CHAVE_WHATSAPP.test(String(r.chave ?? ""))) return "whatsapp";
+  return r.sessao ? "painel" : "nenhum";
+}
+
+// A mensagem que faz o agente retomar; a mesma que o cartão do painel (site/publico/conversa.js) envia.
+export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado: ${acaoDoTitulo(r.titulo)}. Pode fazer.` : `Recusei: ${acaoDoTitulo(r.titulo)}.`;
+
+// O que o painel recebe: nunca o hash, a chave nem o destino do WhatsApp. `rotina` diz que o pedido não tem
+// conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
+export const publica = (r) => ({ id: r.id, sessao: r.sessao, titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
+
+// Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
+// `chave` é a conversa (sessionKey do gateway); `sessao`, o id que o painel conhece.
+// `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do WhatsApp da pessoa.
+// `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
+// (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
+export async function conferir(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null }, agora = Date.now()) {
+  const sim = simDado ?? precisaDeSim(toolName, params);
+  if (!sim) return { passa: true };
+  const hash = hashDaChamada(toolName, params);
+  const daConversa = (await todas(registro, agora)).filter((r) => r.agente === agente && r.chave === chave && r.hash === hash);
+  for (const aceita of daConversa.filter((r) => r.estado === "aceito" && agora - r.decidido <= USO_MS)) {
+    if (await registro.trocar({ ...aceita, estado: "usado", usado: agora }, "aceito")) return { passa: true, id: aceita.id };
+  }
+  const pendente = daConversa.find((r) => r.estado === "pendente");
+  if (pendente) return { passa: false, nova: false, aprovacao: pendente };
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  return { passa: false, nova: true, aprovacao: r };
+}
+
+// Decisão de uma pessoa. `agente` confere que quem decide é quem pediu. Devolve o registro ou o motivo.
+export async function decidir(registro, { id, agente, decisao }, agora = Date.now()) {
+  if (decisao !== "aceitar" && decisao !== "recusar") return { erro: "Decisão inválida." };
+  let r = await lerAprovacao(registro, id);
+  if (!r || r.agente !== agente) return { erro: "Pedido não encontrado." };
+  r = await vencer(registro, r, agora);
+  const respondido = (atual) => ({ erro: atual.estado === "expirado" ? "O pedido expirou." : "O pedido já foi respondido.", aprovacao: atual });
+  if (r.estado !== "pendente") return respondido(r);
+  const novo = { ...r, estado: decisao === "aceitar" ? "aceito" : "recusado", decidido: agora };
+  if (await registro.trocar(novo, "pendente")) return { aprovacao: novo };
+  return respondido((await registro.ler(id)) ?? r);
+}
+
+export const todasDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente);
+// Conversa do zap no painel: o pedido não traz o id dela (a sessão é a do OpenClaw), então vale a janela.
+// Vai de 60 s antes da conversa até o começo da próxima do mesmo número (sem próxima, não tem fim).
+export const daConversaDoZap = (pedidos, agente, { criada, proxima = null }) =>
+  pedidos.filter((r) => r.agente === agente && r.canal === "whatsapp" && r.criado >= criada - 60_000 && (proxima === null || r.criado < proxima));
+export const daSessao = async (registro, sessao, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.sessao === sessao);
+// O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
+export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
+export const pendentesDaConversa = async (registro, agente, chave, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.chave === chave && r.estado === "pendente");
+// Conversa limpa: o pedido que esperava o "sim" nela não tem mais de onde ser respondido. Devolve quantos venceram.
+export async function vencerDaConversa(registro, agente, chave, agora = Date.now()) {
+  let vencidos = 0;
+  for (const r of await pendentesDaConversa(registro, agente, chave, agora)) {
+    if (await registro.trocar({ ...r, estado: "expirado", decidido: agora }, "pendente")) vencidos++;
+  }
+  return vencidos;
+}
+// O "sim" do WhatsApp sem pedido na conversa: decide o pedido de rotina mais recente da pessoa.
+export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
+  const todosDela = (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
+  return todosDela.filter((r) => r.chave === chave).at(-1) ?? todosDela.filter((r) => r.cron).at(-1) ?? null;
+}
+
+// Resposta do WhatsApp: "sim" e "não" e as variações curtas; o resto não decide.
+export function respostaDeTexto(texto) {
+  const t = String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
+  if (/^(sim|s|pode|pode sim|ok|aprovo|aprovado|confirmo|manda|pode mandar|pode fazer|👍)$/.test(t)) return "aceitar";
+  if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|👎)$/.test(t)) return "recusar";
+  return null;
+}
+
+// O que o modelo lê no lugar do resultado da tool.
+export function motivoDoBloqueio({ aprovacao, nova }) {
+  const quando = new Date(aprovacao.expira).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  return `Ação com efeito barrada até quem pediu aprovar (pedido ${aprovacao.id}, ${nova ? "aberto agora" : "ainda sem resposta"}, vale até ${quando}). `
+    + `Diga em uma linha o que vai fazer e que está esperando o "sim"; não tente outra forma de fazer a mesma coisa. `
+    + `Quando a pessoa aprovar, refaça exatamente a mesma chamada, com os mesmos parâmetros. Se recusar, pergunte o que mudar.`;
+}
+
+// Pergunta do WhatsApp, em texto: o mesmo resumo do cartão.
+export function perguntaDoWhatsApp(a) {
+  // Título novo já é a pergunta ("Você quer…?"); o antigo, gravado antes, era só o nome da ação.
+  // O destinatário que já aparece numa linha de baixo sai do título ("…para joao@x.com?" -> "…?").
+  const valores = new Set((a.detalhes ?? []).map(([, v]) => String(v)));
+  const titulo = String(a.titulo).replace(/ (?:para|com) (.+)\?$/, (todo, quem) => (valores.has(quem) ? "?" : todo));
+  const linhas = [titulo.endsWith("?") ? `*${titulo}* (${a.onde})` : `Posso fazer isto? *${titulo}* (${a.onde})`];
+  for (const [r, v] of a.detalhes ?? []) linhas.push(`${r}: ${v}`);
+  linhas.push("Responda sim ou não. Vale por 30 min.");
+  return linhas.join("\n");
+}
+

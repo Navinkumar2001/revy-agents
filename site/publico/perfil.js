@@ -1,0 +1,125 @@
+// Meu perfil: nome e foto (config/perfis/), o uso de hoje e do mês por modelo, os avisos deste aparelho e a senha.
+import { pintarAvatar } from '/trilho.js';
+import { chipDoModelo, dolar, nomeDoModelo } from '/modelos-ui.js';
+import { inscreverPush, pushPossivel } from '/push.js';
+const $ = id => document.getElementById(id);
+let perfil = null, csrf = '';
+
+function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+async function pedir(rota, corpo) {
+  const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
+  if (r.status === 401) { location.href = '/entrar'; throw new Error('Entre novamente.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || 'Não foi possível salvar. Tente de novo.');
+  return d;
+}
+function msg(id, texto, erro) { $(id).textContent = texto; $(id).classList.toggle('erro', !!erro); }
+
+function pintar(versao) {
+  pintarAvatar(perfil, versao);
+  $('p-nome').value = perfil.nome;
+  $('p-papel').textContent = perfil.papel === 'dono' ? 'Dono' : 'Colaborador';
+  $('tirar-foto').hidden = !perfil.foto;
+}
+
+// ---- nome ----
+async function salvarNome() {
+  const nome = $('p-nome').value.trim();
+  if (!nome || nome === perfil.nome) { $('p-nome').value = perfil.nome; return; }
+  try { perfil = { ...perfil, ...await pedir('/api/perfil/salvar', { nome }) }; pintar(); msg('cracha-msg', 'Nome salvo.'); }
+  catch (e) { msg('cracha-msg', e.message, true); }
+}
+$('p-nome').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('p-nome').blur(); } if (e.key === 'Escape') { $('p-nome').value = perfil.nome; $('p-nome').blur(); } });
+$('p-nome').addEventListener('blur', salvarNome);
+
+// ---- foto: clicar no avatar ou soltar a imagem nele ----
+const base64 = arquivo => new Promise((ok, falha) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(',')[1]); l.onerror = falha; l.readAsDataURL(arquivo); });
+async function enviarFoto(arquivo) {
+  if (!arquivo) return;
+  if (!/^image\/(png|jpeg|webp)$/.test(arquivo.type)) return msg('cracha-msg', 'Use uma foto png, jpg ou webp.', true);
+  if (arquivo.size > 2 * 1024 * 1024) return msg('cracha-msg', 'A foto passa de 2 MB. Escolha uma menor.', true);
+  msg('cracha-msg', 'Enviando a foto…');
+  try { perfil = { ...perfil, ...await pedir('/api/perfil/foto', { base64: await base64(arquivo) }) }; pintar(Date.now()); msg('cracha-msg', 'Foto trocada.'); }
+  catch (e) { msg('cracha-msg', e.message, true); }
+}
+$('p-foto').addEventListener('change', e => { enviarFoto(e.target.files[0]); e.target.value = ''; });
+const foto = $('foto');
+foto.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('p-foto').click(); } });
+foto.tabIndex = 0;
+for (const t of ['dragenter', 'dragover']) foto.addEventListener(t, e => { e.preventDefault(); foto.classList.add('sobre'); });
+for (const t of ['dragleave', 'drop']) foto.addEventListener(t, () => foto.classList.remove('sobre'));
+foto.addEventListener('drop', e => { e.preventDefault(); enviarFoto(e.dataTransfer.files[0]); });
+$('tirar-foto').addEventListener('click', async () => {
+  try { perfil = { ...perfil, ...await pedir('/api/perfil/remover-foto', {}) }; pintar(); msg('cracha-msg', 'Foto tirada.'); }
+  catch (e) { msg('cracha-msg', e.message, true); }
+});
+
+// ---- uso ----
+function listaModelos(ul, itens) {
+  const maior = Math.max(...itens.map(i => i.usd), 0);
+  ul.replaceChildren(...itens.map(i => {
+    const li = el('li'), barra = el('span', 'barra-uso'), preenche = el('i');
+    preenche.style.width = (maior ? Math.max(4, i.usd / maior * 100) : 4) + '%'; barra.append(preenche);
+    li.append(chipDoModelo(i.modelo), el('b', null, nomeDoModelo(i.modelo)), el('span', 'usd', dolar(i.usd)), barra);
+    li.title = `${i.respostas} ${i.respostas === 1 ? 'resposta' : 'respostas'}`;
+    return li;
+  }));
+}
+function total(id, usd, texto) { $(id).textContent = texto ?? dolar(usd); $(id).classList.toggle('sem', !!texto); }
+async function carregarUso() {
+  try {
+    const e = await (await fetch('/api/estado', { cache: 'no-store' })).json();
+    const eu = e.consumo?.pessoas?.find(p => p.id === perfil.id);
+    if (!eu?.hoje) { total('hoje-total', 0, 'Sem leitura de hoje.'); }
+    else { total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []); }
+  } catch { total('hoje-total', 0, 'Sem leitura de hoje.'); }
+  try {
+    const r = await fetch('/api/perfil/uso', { cache: 'no-store' });
+    if (!r.ok) throw new Error();
+    const { mes } = await r.json();
+    total('mes-total', mes.reduce((s, m) => s + m.usd, 0), mes.length ? null : 'Nada usado este mês.');
+    listaModelos($('mes-modelos'), mes);
+  } catch { total('mes-total', 0, 'Sem leitura do mês agora.'); }
+}
+
+// ---- avisos no celular ----
+function estadoPush() {
+  const est = $('push-estado'), botao = $('push-ligar');
+  botao.hidden = true; est.classList.remove('ok');
+  if (!pushPossivel()) { est.textContent = 'Este navegador não recebe avisos por aqui. No celular, abra o painel pela tela de início.'; return; }
+  if (Notification.permission === 'granted') { est.textContent = 'Ligados neste aparelho.'; est.classList.add('ok'); return; }
+  if (Notification.permission === 'denied') { est.textContent = 'Bloqueados neste navegador. Libere as notificações nas configurações do site.'; return; }
+  est.textContent = 'Desligados neste aparelho.'; botao.hidden = false;
+}
+$('push-ligar').addEventListener('click', async () => {
+  $('push-ligar').disabled = true;
+  await inscreverPush({ csrf: async () => csrf, pedirPermissao: true }).catch(() => false);
+  $('push-ligar').disabled = false; estadoPush();
+});
+
+// ---- senha ----
+function abrirSenha(aberto) {
+  $('senha-form').hidden = !aberto; $('senha-abrir').setAttribute('aria-expanded', String(aberto)); $('senha-abrir').hidden = aberto;
+  if (aberto) $('s-atual').focus(); else { $('senha-form').reset(); msg('senha-msg', ''); $('senha-abrir').focus(); }
+}
+$('senha-abrir').addEventListener('click', () => abrirSenha(true));
+$('senha-cancelar').addEventListener('click', () => abrirSenha(false));
+$('senha-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const nova = $('s-nova').value;
+  if ([...nova].length < perfil.minSenha) return msg('senha-msg', `A senha nova precisa de pelo menos ${perfil.minSenha} letras ou números.`, true);
+  if (nova !== $('s-conf').value) return msg('senha-msg', 'As duas senhas novas não são iguais.', true);
+  try {
+    const r = await pedir('/api/perfil/senha', { atual: $('s-atual').value, nova });
+    $('senha-form').reset(); $('senha-form').hidden = true; $('senha-abrir').hidden = false; $('senha-abrir').setAttribute('aria-expanded', 'false');
+    perfil.temSenha = true; msg('cracha-msg', `Senha trocada. Para entrar, use o usuário ${r.usuario}.`);
+  } catch (err) { msg('senha-msg', err.message, true); }
+});
+
+try {
+  const r = await fetch('/api/perfil', { cache: 'no-store' });
+  if (r.status === 401) location.href = '/entrar';
+  perfil = await r.json();
+  if (!r.ok) throw new Error(perfil.erro);
+  csrf = perfil.csrf; pintar(); estadoPush(); carregarUso();
+} catch (e) { $('erro').textContent = e.message || 'Não foi possível abrir o perfil.'; $('erro').hidden = false; }

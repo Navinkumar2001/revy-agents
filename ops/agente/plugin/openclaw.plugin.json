@@ -1,0 +1,7 @@
+{
+  "id": "brain-tetos",
+  "name": "Tetos do brain",
+  "description": "Teto de chamadas de tool por turno e de gasto por pessoa por dia.",
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

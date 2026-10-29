@@ -1,0 +1,362 @@
+#!/usr/bin/env node
+// Registra o gateway, o painel, o túnel, o timer, o vigia, o resumo do dia e o backup no agendador do
+// sistema, para subirem sozinhos e voltarem se caírem. Hoje só Windows (Scheduled
+// Tasks); em Linux ou macOS, aponte o systemd ou o launchd para `servico.mjs rodar <nome>`.
+//
+//   gateway   no logon e a cada minuto; com ele de pé a rodada nova é ignorada, então
+//             quem caiu volta em até um minuto
+//   painel    igual ao gateway: no logon e a cada minuto, uma instância só
+//   tunel     igual ao gateway; só entra com o cloudflared e o ~/.cloudflared/config.yml
+//             (Resources/painel-publico.md)
+//   timer     rodada rápida a cada minuto: rotinas no horário, retomada depois do "sim", aviso de proposta,
+//             cópia das conversas do WhatsApp para o painel, limpeza da conversa parada há 2 h e compactação da grande
+//   timer-lento  rodada lenta a cada 15 minutos: sincronizar, permissões, expirar, git, busca
+//   vigia     a cada 5 minutos
+//   resumo    uma vez por dia (padrão 08:00)
+//   backup    uma vez por dia (padrão 02:30); PC desligado na hora, roda quando ligar
+//
+// As tarefas rodam na sessão do usuário que instalou, sem senha guardada: só existem
+// com ele logado. Para o PC voltar sozinho depois de uma queda de luz, ligue o logon
+// automático do Windows. Cada tarefa chama `servico.mjs rodar <nome>` pelo conhost
+// --headless (sem janela), e é esse passo que carrega o .env, põe o Git Bash na frente
+// do PATH (o `bash` do System32 é o WSL) e grava a saída em
+// .git/brain-servico-<nome>.log, fora do git e do alcance dos agentes.
+//
+// Uso:
+//   node ops/operacao/servico.mjs instalar [--dry-run] [--xml] [--backup HH:MM] [--resumo HH:MM]
+//   node ops/operacao/servico.mjs remover [--dry-run]
+//   node ops/operacao/servico.mjs estado
+//   node ops/operacao/servico.mjs reiniciar [nome...]   mata a árvore e sobe de novo (padrão: gateway, painel, tunel)
+//   node ops/operacao/servico.mjs rodar <nome>       o que cada tarefa chama; não é para uso à mão
+//   opções: --raiz <dir>
+import { spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdtempSync, openSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { escapar } from "../comum/util.mjs";
+import { pastaDeEstado } from "../aprovacao/crons.mjs";
+
+const PREFIXO = "brain-";
+const LOG_MAX_BYTES = 5 * 1024 * 1024;
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// O que cada serviço roda, a partir da raiz. `bash: true` é script do Git Bash; `cloudflared: true`
+// é o túnel, que lê o próprio config.yml; o resto é node com o .env.
+const SERVICOS = {
+  gateway: { bash: true, args: ["ops/agente/gateway.sh"] },
+  painel: { args: ["site/servidor/server.mjs"] },
+  tunel: { cloudflared: true, args: ["tunnel", "--no-autoupdate", "run"] },
+  timer: { args: ["ops/operacao/timer.mjs", "--parte", "rapida"] },
+  "timer-lento": { args: ["ops/operacao/timer.mjs", "--parte", "lenta"] },
+  vigia: { args: ["ops/operacao/vigia.mjs"] },
+  resumo: { args: ["ops/operacao/vigia.mjs", "resumo"] },
+  backup: { args: ["ops/operacao/backup.mjs"] },
+};
+
+// Quando cada um roda. Não depende do sistema: quem traduz para o agendador é xmlDaTarefa.
+// `limiteMin` mata a rodada travada, que com "ignorar a nova" seguraria todas as seguintes.
+export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = false } = {}) {
+  for (const h of [backup, resumo]) if (!HORA.test(h)) throw new Error(`horário inválido: ${h} (use HH:MM)`);
+  return [
+    { nome: "gateway", descricao: "Gateway do OpenClaw no perfil do brain. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 },
+    { nome: "painel", descricao: "Painel do brain. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 },
+    ...(tunel ? [{ nome: "tunel", descricao: "Túnel da Cloudflare até o painel. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 }] : []),
+    { nome: "timer", descricao: "Rodada rápida do timer: rotinas no horário e retomada depois do sim.", aCadaMin: 1, limiteMin: 30 },
+    { nome: "timer-lento", descricao: "Rodada lenta do timer: sincronizar, expirar, git-sync, busca e permissões.", aCadaMin: 15, limiteMin: 60 },
+    { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta por email.", aCadaMin: 5, limiteMin: 10 },
+    { nome: "resumo", descricao: "Resumo do dia por email.", diarioAs: resumo, limiteMin: 10 },
+    { nome: "backup", descricao: "Backup noturno da pasta de estado do OpenClaw.", diarioAs: backup, limiteMin: 60 },
+  ];
+}
+
+// Onde está o bash do Git for Windows. Nunca o do PATH: no Windows ele costuma ser o WSL.
+export function acharBash({ ambiente = process.env, existe = existsSync, plataforma = process.platform } = {}) {
+  if (plataforma !== "win32") return "bash";
+  const candidatos = [ambiente.ProgramFiles, ambiente["ProgramFiles(x86)"], ambiente.LOCALAPPDATA && join(ambiente.LOCALAPPDATA, "Programs")].filter(Boolean).map((p) => join(p, "Git", "bin", "bash.exe"));
+  // Git instalado em outro lugar: o git.exe do PATH fica em <Git>\cmd.
+  const chave = Object.keys(ambiente).find((k) => k.toUpperCase() === "PATH");
+  for (const pasta of (chave ? ambiente[chave] : "").split(";").filter(Boolean)) {
+    if (existe(join(pasta, "git.exe"))) candidatos.push(resolve(pasta, "..", "bin", "bash.exe"));
+  }
+  return candidatos.find((c) => existe(c)) ?? null;
+}
+
+// O cloudflared do instalador (winget/MSI) ou o do PATH.
+export function acharCloudflared({ ambiente = process.env, existe = existsSync, plataforma = process.platform } = {}) {
+  const exe = plataforma === "win32" ? "cloudflared.exe" : "cloudflared";
+  const chave = Object.keys(ambiente).find((k) => k.toUpperCase() === "PATH");
+  const candidatos = [ambiente["ProgramFiles(x86)"], ambiente.ProgramFiles].filter(Boolean).map((p) => join(p, "cloudflared", exe));
+  for (const pasta of (chave ? ambiente[chave] : "").split(delimiter).filter(Boolean)) candidatos.push(join(pasta, exe));
+  return candidatos.find((c) => existe(c)) ?? null;
+}
+
+function abrirLog(raiz, nome) {
+  const arquivo = join(pastaDeEstado(raiz), `brain-servico-${nome}.log`);
+  try {
+    // Só gira ao começar uma rodada; o log do gateway cresce enquanto ele estiver de pé.
+    if (statSync(arquivo).size > LOG_MAX_BYTES) renameSync(arquivo, arquivo + ".1");
+  } catch {
+    // primeiro uso
+  }
+  return { fd: openSync(arquivo, "a"), arquivo };
+}
+
+// Roda um serviço em primeiro plano e devolve o código de saída. É o que a tarefa agendada chama.
+// `executar(comando, args, opcoes)` é o spawnSync; os testes passam um falso.
+export function rodar(nome, { raiz, node = process.execPath, ambiente = process.env, bash = acharBash({ ambiente }), cloudflared = acharCloudflared({ ambiente }), agora = Date.now(), executar = spawnSync } = {}) {
+  const servico = SERVICOS[nome];
+  if (!servico) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(SERVICOS).join(", ")})`);
+  const { fd: log, arquivo } = abrirLog(raiz, nome);
+  try {
+    writeSync(log, `--- ${new Date(agora).toISOString()} ${nome}\n`);
+    if (servico.cloudflared && !cloudflared) {
+      writeSync(log, "cloudflared não encontrado: instale com winget install Cloudflare.cloudflared\n");
+      return 1;
+    }
+    if (!bash) {
+      writeSync(log, "Git Bash não encontrado: instale o Git for Windows\n");
+      return 1;
+    }
+    const env = { ...ambiente };
+    if (bash !== "bash") {
+      // ops/operacao/timer.mjs chama `bash ops/agente/gateway.sh` pelo PATH: o do Git tem de vir antes do System32.
+      // No Windows alguns hosts entregam PATH e Path ao mesmo tempo. O spawn preserva só
+      // uma das duas sem garantir qual; se a antiga vencer, o Git Bash perde /usr/bin.
+      const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
+      const atual = env.Path ?? env.PATH ?? env[chaves[0]];
+      const chave = chaves.includes("Path") ? "Path" : (chaves[0] ?? "PATH");
+      for (const duplicada of chaves) delete env[duplicada];
+      env[chave] = [dirname(bash), resolve(dirname(bash), "..", "usr", "bin"), atual].filter(Boolean).join(delimiter);
+    }
+    // O Git Bash não escreve num handle que o node abriu só para acrescentar: a saída sumia e
+    // o `set -e` do gateway.sh saía com 1 no primeiro echo. O próprio bash abre o log com >>.
+    if (servico.bash) env.BRAIN_SERVICO_LOG = arquivo;
+    const [comando, args] = servico.bash
+      ? [bash, ["-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", nome, ...servico.args]]
+      : servico.cloudflared ? [cloudflared, servico.args] : [node, ["--env-file=.env", ...servico.args]];
+    const r = executar(comando, args, { cwd: raiz, env, stdio: ["ignore", log, log], windowsHide: true });
+    if (r.error) writeSync(log, `não rodou: ${r.error.code ?? "erro"}\n`);
+    return r.status ?? 1;
+  } finally {
+    closeSync(log);
+  }
+}
+
+const xml = (texto) => String(texto).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const entreAspas = (caminho) => `"${caminho}"`;
+
+// A linha que a tarefa executa: conhost --headless dá um console sem janela ao node.
+export function acaoDaTarefa(nome, { raiz, node, conhost }) {
+  return { comando: conhost, argumentos: ["--headless", entreAspas(node), entreAspas(join(raiz, "ops", "operacao", "servico.mjs")), "rodar", nome, "--raiz", entreAspas(raiz)].join(" "), pasta: raiz };
+}
+
+// A definição da tarefa no formato do Agendador do Windows (schtasks /Create /XML).
+export function xmlDaTarefa(tarefa, { raiz, node, conhost, usuario }) {
+  const acao = acaoDaTarefa(tarefa.nome, { raiz, node, conhost });
+  const gatilhos = [];
+  if (tarefa.noLogon) gatilhos.push(`    <LogonTrigger>\n      <Enabled>true</Enabled>\n      <UserId>${xml(usuario)}</UserId>\n    </LogonTrigger>`);
+  // Início no passado e repetição sem fim: vale a partir de agora, e depois de cada religada.
+  if (tarefa.aCadaMin) gatilhos.push(`    <TimeTrigger>\n      <Repetition>\n        <Interval>PT${tarefa.aCadaMin}M</Interval>\n        <StopAtDurationEnd>false</StopAtDurationEnd>\n      </Repetition>\n      <StartBoundary>2026-01-01T00:00:00</StartBoundary>\n      <Enabled>true</Enabled>\n    </TimeTrigger>`);
+  if (tarefa.diarioAs) gatilhos.push(`    <CalendarTrigger>\n      <StartBoundary>2026-01-01T${tarefa.diarioAs}:00</StartBoundary>\n      <Enabled>true</Enabled>\n      <ScheduleByDay>\n        <DaysInterval>1</DaysInterval>\n      </ScheduleByDay>\n    </CalendarTrigger>`);
+  return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>${xml(tarefa.descricao)} Gerada por ops/operacao/servico.mjs.</Description>
+  </RegistrationInfo>
+  <Triggers>
+${gatilhos.join("\n")}
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>${xml(usuario)}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>${tarefa.limiteMin ? `PT${tarefa.limiteMin}M` : "PT0S"}</ExecutionTimeLimit>
+    <Priority>6</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>${xml(acao.comando)}</Command>
+      <Arguments>${xml(acao.argumentos)}</Arguments>
+      <WorkingDirectory>${xml(acao.pasta)}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+`;
+}
+
+// Sempre o executável do System32: no Git Bash, `whoami` é o do MSYS e devolve o nome sem a máquina.
+function executarDeVerdade(comando, args) {
+  const sys32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  const exe = comando === "powershell" ? join(sys32, "WindowsPowerShell", "v1.0", "powershell.exe") : join(sys32, comando + ".exe");
+  const r = spawnSync(exe, args, { encoding: "utf8", windowsHide: true });
+  return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
+const exigirWindows = (plataforma) => {
+  if (plataforma !== "win32") throw new Error("só o Windows tem instalador; em Linux ou macOS use o systemd ou o launchd chamando `node ops/operacao/servico.mjs rodar <nome>`");
+};
+const linhaDe = (args) => ["schtasks", ...args.map((a) => (/\s/.test(a) ? entreAspas(a) : a))].join(" ");
+
+// Registra as tarefas e sobe o gateway. Com `seco`, só devolve o que faria: não grava arquivo nem
+// registra nada (o `whoami` roda, é leitura). Devolve { passos, avisos, xmls }; lança na primeira falha.
+export function instalar({ raiz, seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir() }) {
+  exigirWindows(plataforma);
+  const avisos = [];
+  // O túnel só entra montado: sem o config.yml ele não sabe para onde apontar.
+  const tunel = Boolean(acharCloudflared({ ambiente, existe, plataforma })) && existe(join(casa, ".cloudflared", "config.yml"));
+  if (!existe(join(raiz, ".env"))) avisos.push("falta o .env na raiz: as tarefas vão falhar até ele existir");
+  if (!acharBash({ ambiente, existe, plataforma })) avisos.push("Git Bash não encontrado: o gateway e os crons não rodam sem o Git for Windows");
+  const quem = executar("whoami", []);
+  const usuario = quem.stdout.trim();
+  if (quem.status !== 0 || !usuario) throw new Error("não descobri o usuário (whoami falhou)");
+  const conhost = join(ambiente.SystemRoot ?? "C:\\Windows", "System32", "conhost.exe");
+  const pasta = seco ? "<pasta temporária>" : (pastaDosXml ?? mkdtempSync(join(tmpdir(), "brain-servico-")));
+  const passos = [];
+  const xmls = {};
+  try {
+    for (const tarefa of montarTarefas({ ...horarios, tunel })) {
+      const arquivo = join(pasta, `${tarefa.nome}.xml`);
+      xmls[tarefa.nome] = xmlDaTarefa(tarefa, { raiz, node, conhost, usuario });
+      const args = ["/Create", "/TN", PREFIXO + tarefa.nome, "/XML", arquivo, "/F"];
+      passos.push({ tarefa, acao: acaoDaTarefa(tarefa.nome, { raiz, node, conhost }), linha: linhaDe(args) });
+      if (seco) continue;
+      // O schtasks lê UTF-16 com BOM; em UTF-8 ele recusa acento.
+      writeFileSync(arquivo, "\ufeff" + xmls[tarefa.nome], "utf16le");
+      const r = executar("schtasks", args);
+      if (r.status !== 0) throw new Error(`schtasks recusou ${PREFIXO + tarefa.nome} (código ${r.status}): ${r.stderr.trim()}`);
+    }
+    // As outras esperam o próprio horário; o gateway e o painel só subiriam no próximo logon ou minuto.
+    for (const nome of ["gateway", "painel", ...(tunel ? ["tunel"] : [])]) {
+      const subir = ["/Run", "/TN", PREFIXO + nome];
+      passos.push({ linha: linhaDe(subir) });
+      if (!seco && executar("schtasks", subir).status !== 0) avisos.push(`o ${nome} não subiu agora; o agendador tenta de novo em um minuto`);
+    }
+  } finally {
+    if (!seco && !pastaDosXml) rmSync(pasta, { recursive: true, force: true });
+  }
+  return { passos, avisos, xmls, usuario };
+}
+
+// Para e apaga as tarefas. Tarefa que não existe não é erro.
+export function remover({ seco = false, plataforma = process.platform, executar = executarDeVerdade } = {}) {
+  exigirWindows(plataforma);
+  const passos = [];
+  for (const { nome } of montarTarefas({ tunel: true })) {
+    for (const args of [["/End", "/TN", PREFIXO + nome], ["/Delete", "/TN", PREFIXO + nome, "/F"]]) {
+      const passo = { nome, linha: linhaDe(args) };
+      if (!seco) passo.status = executar("schtasks", args).status;
+      passos.push(passo);
+    }
+  }
+  return { passos };
+}
+
+// Uma linha por tarefa, como o schtasks devolve (o texto do estado vem no idioma do Windows).
+export function estado({ plataforma = process.platform, executar = executarDeVerdade } = {}) {
+  exigirWindows(plataforma);
+  return montarTarefas({ tunel: true }).map(({ nome }) => {
+    const r = executar("schtasks", ["/Query", "/TN", PREFIXO + nome, "/FO", "CSV", "/NH"]);
+    if (r.status !== 0) return { nome, instalada: false };
+    const [, proxima = "", situacao = ""] = r.stdout.trim().split("\n")[0].split('","').map((c) => c.replace(/^"|"\s*$/g, ""));
+    return { nome, instalada: true, proxima, situacao };
+  });
+}
+
+const LONGA_DURACAO = ["gateway", "painel", "tunel"];
+
+// Os processos (pid e linha de comando) vivos agora. Quem filtra é o JS, para ser testável.
+function listarProcessos(executar) {
+  const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+  const r = executar("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
+  if (r.status !== 0) throw new Error(`não consegui listar os processos: ${(r.stderr ?? "").trim()}`);
+  const texto = (r.stdout ?? "").trim();
+  if (!texto) return [];
+  const dados = JSON.parse(texto);
+  return (Array.isArray(dados) ? dados : [dados]).filter((p) => p.ProcessId && p.CommandLine).map((p) => ({ pid: p.ProcessId, linha: p.CommandLine }));
+}
+
+// A linha do processo que a tarefa agendada executa para este serviço.
+export const ehDoServico = (nome, linha) => new RegExp(`servico\\.mjs"?\\s+rodar\\s+${escapar(nome)}(\\s|$)`).test(linha);
+// O gateway do OpenClaw órfão do perfil. `--profile vanusa` não casa com `--profile vanusa-teste`.
+export const ehGatewayOrfao = (perfil, linha) => /openclaw/i.test(linha) && new RegExp(`--profile[\\s=]+"?${escapar(perfil)}"?(\\s|$)`).test(linha) && /(^|[\s"\\/])gateway"?(\s|$)/.test(linha);
+
+// Mata a árvore de cada serviço e roda a tarefa de novo: o /End do agendador não mata os filhos, e com
+// "ignorar a nova" o /Run seguinte não faria nada. Devolve uma linha por serviço.
+export function reiniciar(nomes = [], { plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
+  exigirWindows(plataforma);
+  const alvos = nomes.length ? nomes : LONGA_DURACAO;
+  const invalidos = alvos.filter((n) => !SERVICOS[n]);
+  if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
+  const perfil = ambiente.BRAIN_PERFIL || "vanusa";
+  const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
+  return alvos.map((nome) => {
+    const mortos = [];
+    for (const p of processos) {
+      if (!ehDoServico(nome, p.linha) && !(nome === "gateway" && ehGatewayOrfao(perfil, p.linha))) continue;
+      executar("taskkill", ["/PID", String(p.pid), "/T", "/F"]);
+      mortos.push(p.pid);
+    }
+    const subiu = executar("schtasks", ["/Run", "/TN", PREFIXO + nome]).status === 0;
+    return { nome, mortos, subiu };
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  const arg = (nome) => {
+    const i = args.indexOf(nome);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  const raiz = resolve(arg("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const seco = args.includes("--dry-run");
+  try {
+    if (args[0] === "rodar") process.exit(rodar(args[1], { raiz }));
+    else if (args[0] === "instalar") {
+      const r = instalar({ raiz, seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
+      console.log(seco ? `Simulação: nada foi registrado. Usuário das tarefas: ${r.usuario}` : `Tarefas registradas para ${r.usuario}.`);
+      for (const p of r.passos) {
+        if (p.tarefa) {
+          const t = p.tarefa;
+          const quando = [t.noLogon && "no logon", t.aCadaMin && `a cada ${t.aCadaMin} min`, t.diarioAs && `todo dia às ${t.diarioAs}`].filter(Boolean).join(" e ");
+          console.log(`\n${PREFIXO}${t.nome}: ${quando}${t.limiteMin ? `, limite de ${t.limiteMin} min` : ""}\n  roda: ${p.acao.comando} ${p.acao.argumentos}`);
+          if (args.includes("--xml")) console.log(r.xmls[t.nome]);
+        } else console.log("");
+        console.log(`  ${p.linha}`);
+      }
+      for (const a of r.avisos) console.error(`aviso: ${a}`);
+      if (!seco) console.log("\nConfira com: node ops/operacao/servico.mjs estado");
+    } else if (args[0] === "remover") {
+      for (const p of remover({ seco }).passos) console.log(seco ? p.linha : `${p.linha}  ->  ${p.status === 0 ? "ok" : "não existia ou já parada"}`);
+    } else if (args[0] === "reiniciar") {
+      const nomes = args.slice(1).filter((a, i, todos) => !a.startsWith("--") && todos[i - 1] !== "--raiz");
+      for (const r of reiniciar(nomes)) {
+        if (!r.subiu) process.exitCode = 3;
+        console.log(`${PREFIXO}${r.nome}: ${r.mortos.length ? `parou ${r.mortos.length} processo(s) (${r.mortos.join(", ")})` : "nada rodando"}; ${r.subiu ? "tarefa disparada" : "a tarefa não subiu agora (o agendador tenta em um minuto)"}`);
+      }
+    } else if (args[0] === "estado") {
+      for (const t of estado()) console.log(t.instalada ? `${PREFIXO}${t.nome}: ${t.situacao} (próxima: ${t.proxima})` : `${PREFIXO}${t.nome}: não instalada`);
+    } else {
+      console.error("uso: node ops/operacao/servico.mjs instalar|remover|estado|reiniciar [--dry-run] [--xml] [--backup HH:MM] [--resumo HH:MM]");
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
+}

@@ -1,0 +1,128 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { decidir, lerSessoes, cuidarDasSessoes, AVISO, AVISO_APROVACAO } from "./sessoes.mjs";
+import { registroEmMemoria, conferir } from "../aprovacao/aprovacao.mjs";
+
+const H = 3_600_000;
+const chave = "agent:gustavo:whatsapp:direct:+5551900000099";
+const hora = (h) => new Date(2026, 9, 24, h, 0, 0).getTime();
+const sessao = (o = {}) => ({ chave, sessionId: "s1", lastInteractionAt: 0, totalTokens: 1000, temMensagemDepoisDoReset: true, ...o });
+
+test("decidir: parada há 2h01 com mensagem limpa e avisa às 15h", () => {
+  const agora = hora(15);
+  const [d] = decidir({ sessoes: [sessao({ lastInteractionAt: agora - 2 * H - 60_000 })], guarda: {}, agora });
+  assert.deepEqual(d, { chave, pessoa: "gustavo", numero: "+5551900000099", sessionId: "s1", acao: "limpar", lastInteractionAt: agora - 2 * H - 60_000, avisar: true });
+});
+
+test("decidir: às 23h limpa sem avisar", () => {
+  const agora = hora(23);
+  const [d] = decidir({ sessoes: [sessao({ lastInteractionAt: agora - 3 * H })], guarda: {}, agora });
+  assert.equal(d.acao, "limpar");
+  assert.equal(d.avisar, false);
+});
+
+test("decidir: nada para 1h59, sem mensagem depois do reset ou já limpa nesse instante", () => {
+  const agora = hora(15);
+  const parada = agora - 3 * H;
+  assert.deepEqual(decidir({ sessoes: [sessao({ lastInteractionAt: agora - 2 * H + 60_000 })], guarda: {}, agora }), []);
+  assert.deepEqual(decidir({ sessoes: [sessao({ lastInteractionAt: parada, temMensagemDepoisDoReset: false })], guarda: {}, agora }), []);
+  assert.deepEqual(decidir({ sessoes: [sessao({ lastInteractionAt: parada })], guarda: { [chave]: { limpaEm: parada } }, agora }), []);
+});
+
+test("decidir: compacta acima de 150 mil, uma vez por lastInteractionAt; parada e grande só limpa", () => {
+  const agora = hora(15), recente = agora - 60_000;
+  assert.equal(decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 150_000 })], guarda: {}, agora }).length, 0);
+  const [d] = decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 150_001 })], guarda: {}, agora });
+  assert.equal(d.acao, "compactar");
+  assert.deepEqual(decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 150_001 })], guarda: { [chave]: { compactadaEm: recente } }, agora }), []);
+  const r = decidir({ sessoes: [sessao({ lastInteractionAt: agora - 3 * H, totalTokens: 200_000 })], guarda: {}, agora });
+  assert.deepEqual(r.map((x) => x.acao), ["limpar"]);
+});
+
+async function sqliteComSessao(eventos, entry) {
+  const sqlite = await import("node:sqlite");
+  const zlib = await import("node:zlib");
+  const arquivo = join(mkdtempSync(join(tmpdir(), "sessoes-")), "o.sqlite");
+  const db = new sqlite.DatabaseSync(arquivo);
+  db.exec("create table session_nodes (session_key text primary key, current_session_id text, entry_json text, last_interaction_at integer)");
+  db.exec("create table transcript_events (session_id text, seq integer, event_json text, event_zstd blob, created_at integer)");
+  db.prepare("insert into session_nodes values (?,?,?,?)").run(chave, "s1", JSON.stringify(entry), entry.lastInteractionAt);
+  db.prepare("insert into session_nodes values (?,?,?,?)").run("agent:gustavo:main", "s9", "{}", 1);
+  // Metade em texto, metade em zstd, para cobrir as duas colunas.
+  eventos.forEach((e, i) => {
+    const texto = JSON.stringify(e);
+    if (i % 2) db.prepare("insert into transcript_events values (?,?,?,?,?)").run("s1", i, null, zlib.zstdCompressSync(Buffer.from(texto)), i);
+    else db.prepare("insert into transcript_events values (?,?,?,?,?)").run("s1", i, texto, null, i);
+  });
+  db.close();
+  return { arquivo, opcoes: { abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync } };
+}
+const msg = (role) => ({ type: "message", message: { role } });
+
+test("lerSessoes: só conversas do zap; mensagem depois do último reset", async () => {
+  const entry = { lastInteractionAt: 5000, totalTokens: 777, sessionId: "s1" };
+  const a = await sqliteComSessao([msg("user"), { type: "reset", reason: "idle" }, msg("assistant")], entry);
+  assert.deepEqual(lerSessoes(a.arquivo, a.opcoes), [{ chave, sessionId: "s1", lastInteractionAt: 5000, totalTokens: 777, temMensagemDepoisDoReset: false }]);
+  const b = await sqliteComSessao([msg("user"), { type: "reset", reason: "new" }, msg("user")], entry);
+  assert.equal(lerSessoes(b.arquivo, b.opcoes)[0].temMensagemDepoisDoReset, true);
+  // Não candidata (parada há menos de 2 h, ou já limpa nesse lastInteractionAt): a transcrição nem é lida.
+  assert.equal(lerSessoes(b.arquivo, { ...b.opcoes, agora: 5000 + 60_000 })[0].temMensagemDepoisDoReset, false);
+  assert.equal(lerSessoes(b.arquivo, { ...b.opcoes, guarda: { [chave]: { limpaEm: 5000 } } })[0].temMensagemDepoisDoReset, false);
+});
+
+function cenario(extra = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), "sessoes-raiz-"));
+  const estado = mkdtempSync(join(tmpdir(), "sessoes-estado-"));
+  mkdirSync(join(estado, "agents", "gustavo", "agent"), { recursive: true });
+  writeFileSync(join(estado, "agents", "gustavo", "agent", "openclaw-agent.sqlite"), "");
+  const agora = hora(15), parada = agora - 3 * H;
+  const chamadas = [], enviados = [];
+  const base = {
+    raiz, agora, pessoas: ["gustavo"], estado,
+    lerSessoes: () => [sessao({ lastInteractionAt: parada })],
+    chamar: async (m, p) => { chamadas.push([m, p]); },
+    enviar: async (n, t) => { enviados.push([n, t]); },
+    registro: registroEmMemoria(),
+    ...extra,
+  };
+  return { base, chamadas, enviados, raiz, agora, parada };
+}
+
+test("cuidarDasSessoes: reset que lança não avisa nem grava a guarda", async () => {
+  const c = cenario({ chamar: async () => { throw new Error("gateway fora"); } });
+  const r = await cuidarDasSessoes(c.base);
+  assert.deepEqual(r.limpas, []);
+  assert.equal(r.falhas.length, 1);
+  assert.deepEqual(c.enviados, []);
+  assert.equal(existsSync(join(c.raiz, "estado", "whatsapp-sessoes.json")), false);
+});
+
+test("cuidarDasSessoes: limpa, vence a aprovação pendente, avisa e grava a guarda", async () => {
+  const c = cenario();
+  const reg = c.base.registro;
+  await conferir(reg, { agente: "gustavo", chave, sessao: "x", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "a@x.com" } }, c.agora - 60_000);
+  const r = await cuidarDasSessoes(c.base);
+  assert.deepEqual(r.limpas, [chave]);
+  assert.deepEqual(c.chamadas, [["sessions.reset", { key: chave, agentId: "gustavo", reason: "reset", expectedSessionId: "s1" }]]);
+  assert.deepEqual(c.enviados, [["+5551900000099", `${AVISO}\n${AVISO_APROVACAO}`]]);
+  assert.equal([...reg.linhas.values()][0].estado, "expirado");
+  const guarda = JSON.parse(readFileSync(join(c.raiz, "estado", "whatsapp-sessoes.json"), "utf8"));
+  assert.deepEqual(guarda, { [chave]: { limpaEm: c.parada } });
+});
+
+test("cuidarDasSessoes: sem aprovação o aviso é só a frase fixa; compactar chama sessions.compact", async () => {
+  const c = cenario();
+  await cuidarDasSessoes(c.base);
+  assert.equal(c.enviados[0][1], AVISO);
+  const recente = hora(15) - 60_000;
+  const d = cenario({ lerSessoes: () => [sessao({ lastInteractionAt: recente, totalTokens: 160_000 })] });
+  const r = await cuidarDasSessoes(d.base);
+  assert.deepEqual(r.compactadas, [chave]);
+  assert.deepEqual(d.chamadas, [["sessions.compact", { key: chave, agentId: "gustavo" }]]);
+  assert.deepEqual(d.enviados, []);
+  const guarda = JSON.parse(readFileSync(join(d.raiz, "estado", "whatsapp-sessoes.json"), "utf8"));
+  assert.equal(guarda[chave].compactadaEm, recente);
+});

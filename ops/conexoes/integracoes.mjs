@@ -1,0 +1,61 @@
+// MCPs externos da empresa. O operador escolhe as tools de leitura; só os
+// perfis marcados como dono recebem essa lista. Credenciais ficam no ambiente.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ehLeituraComposio, ehEscritaComposio } from "../aprovacao/aprovacao.mjs";
+import { arquivoIntegracoes } from "../comum/caminhos.mjs";
+
+// As regras de leitura e escrita da Composio moram em ops/aprovacao/aprovacao.mjs, junto da regra do "sim".
+export { ehLeituraComposio, ehEscritaComposio };
+
+const daComposio = (t, k) => ehLeituraComposio(t, k) || ehEscritaComposio(t, k);
+
+const NOME = /^[a-z][a-z0-9_]{1,30}$/;
+const URL_OAUTH = /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s?#]*$/i;
+const REFERENCIA = /^\$\{[A-Z][A-Z0-9_]*\}$/;
+const HEADER = /^(?:Bearer )?\$\{[A-Z][A-Z0-9_]*\}$/;
+const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+export function lerIntegracoes(raiz) {
+  try {
+    return JSON.parse(readFileSync(arquivoIntegracoes(raiz), "utf8"));
+  } catch (err) {
+    if (err.code === "ENOENT") return {};
+    throw new Error("não foi possível ler config/integracoes.json");
+  }
+}
+
+export function validarIntegracoes(integracoes) {
+  const recusar = () => { throw new Error("integração inválida: use MCP conhecido, referências de ambiente e tools de leitura explícitas"); };
+  if (!objeto(integracoes)) recusar();
+  const ativas = {};
+  for (const nome of Object.keys(integracoes).sort()) {
+    const i = integracoes[nome];
+    if (!NOME.test(nome) || /^(brain|timesheet)_/.test(nome) || nome === "playwright" || !objeto(i)) recusar();
+    if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "ativa", "modo", "login", "nome"].includes(k))) recusar();
+    if (i.login !== undefined && (i.login !== "oauth" || i.modo !== undefined || i.headers !== undefined || nome === "composio")) recusar();
+    if (i.nome !== undefined && (i.login !== "oauth" || typeof i.nome !== "string" || !/^[^\n<>]{1,40}$/.test(i.nome))) recusar();
+    if (i.modo !== undefined && (nome !== 'composio' || i.modo !== 'leitura')) recusar();
+    if (i.ativa !== undefined && typeof i.ativa !== "boolean") recusar();
+    if (typeof i.url !== "string" || !(i.login === "oauth" ? URL_OAUTH.test(i.url) : REFERENCIA.test(i.url))) recusar();
+    if (i.headers !== undefined && (!objeto(i.headers) || Object.entries(i.headers).some(([k, v]) => !/^[A-Za-z0-9-]+$/.test(k) || typeof v !== "string" || !HEADER.test(v)))) recusar();
+    // Composio: `toolkits` guarda a que app cada tool pertence; `tools` é derivado (e aceito sozinho, no formato antigo).
+    // O nome `modo: "leitura"` ficou do piloto: hoje quer dizer "pelo adaptador filtrado", que expõe as leituras e,
+    // desde 23 out 2026, as escritas do app (cada uma pede "sim" na conversa). Executor e shell nunca entram.
+    let toolkits;
+    if (i.toolkits !== undefined) {
+      if (i.modo !== 'leitura' || i.tools !== undefined || !objeto(i.toolkits) || Object.entries(i.toolkits).some(([k, v]) => !NOME.test(k) || !Array.isArray(v) || v.some((t) => !daComposio(t, k)))) recusar();
+      toolkits = Object.fromEntries(Object.entries(i.toolkits).filter(([, v]) => v.length).map(([k, v]) => [k, [...new Set(v)].sort()]));
+    } else if (!Array.isArray(i.tools) || i.tools.some((t) => typeof t !== "string" || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(t))) recusar();
+    else if (i.modo === 'leitura') {
+      if (i.tools.some((t) => !daComposio(t))) recusar();
+      toolkits = {};
+      for (const t of i.tools) (toolkits[t.split('_')[0].toLowerCase()] ??= []).push(t);
+    }
+    const tools = toolkits ? Object.values(toolkits).flat() : i.tools;
+    if (i.ativa === false) continue;
+    if (!tools.length) recusar();
+    ativas[nome] = { url: i.url, transport: "streamable-http", ...(i.login ? { login: i.login, ...(i.nome ? { nome: i.nome } : {}) } : {}), ...(i.headers ? { headers: i.headers } : {}), ...(i.modo ? { modo: i.modo } : {}), ...(toolkits ? { toolkits } : {}), tools: [...new Set(tools)].sort() };
+  }
+  return ativas;
+}

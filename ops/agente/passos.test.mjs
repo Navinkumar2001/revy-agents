@@ -1,0 +1,105 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool } from "./passos.mjs";
+
+test("rótulos: tools conhecidas em português, desconhecida com o nome", () => {
+  assert.equal(rotuloDaTool("timesheet_horas"), "Consultando o timesheet");
+  assert.equal(rotuloDaTool("brain__listar"), "Lendo documentos");
+  assert.equal(rotuloDaTool("brain__propor"), "Propondo uma alteração");
+  assert.equal(rotuloDaTool("brain_gustavo__propor_skill"), "Propondo uma skill");
+  assert.equal(rotuloDaTool("web_search"), "Pesquisando na web");
+  assert.equal(rotuloDaTool("web_fetch"), "Lendo uma página da web");
+  assert.equal(rotuloDaTool("read"), "Lendo documentos");
+  assert.equal(rotuloDaTool("GMAIL_FETCH_EMAILS"), "Consultando o e-mail");
+  assert.equal(rotuloDaTool("composio__gmail_send_email"), "Mandando o e-mail");
+  assert.equal(rotuloDaTool("GMAIL_REPLY_TO_THREAD"), "Mandando o e-mail");
+  assert.equal(rotuloDaTool("gerar_pdf"), "Gerando o arquivo");
+  assert.equal(rotuloDaTool("coisa_nova"), "Usando coisa_nova");
+  assert.equal(rotuloDaTool("x<script>"), "Usando xscript");
+  assert.equal(rotuloDaTool("tool_search"), "Procurando a ferramenta");
+  assert.equal(rotuloDaTool("tool_describe"), "Procurando a ferramenta");
+});
+
+test("tool_call ganha o rótulo da tool que ele chama, e sem id fica com o próprio nome", () => {
+  assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "c", params: { id: "mcp:composio:composio__GMAIL_SEND_EMAIL", args: { subject: "x" } } }).rotulo, "Mandando o e-mail");
+  assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "c", params: { id: "mcp:timesheet_gustavo:timesheet_gustavo__eu" } }).rotulo, "Consultando o timesheet");
+  const sem = eventoDeTool("fim", { toolName: "tool_call", toolCallId: "c", durationMs: 5, error: "x" });
+  assert.equal(sem.rotulo, "Usando tool_call"); assert.equal(sem.tool, "tool_call");
+});
+
+test("evento de tool leva só rótulo, nome, duração e ok, nunca argumentos nem resultado", () => {
+  const ini = eventoDeTool("inicio", { toolName: "web_search", toolCallId: "c1", params: { segredo: "X" } });
+  assert.deepEqual(ini, { tipo: "passo", fase: "inicio", id: "c1", tool: "web_search", rotulo: "Pesquisando na web" });
+  const fim = eventoDeTool("fim", { toolName: "web_search", toolCallId: "c1", durationMs: 812.4, error: "falhou", result: "SEGREDO", params: { k: "SEGREDO" } });
+  assert.equal(fim.ok, false); assert.equal(fim.ms, 812);
+  assert.ok(!JSON.stringify(fim).includes("SEGREDO"));
+});
+
+test("pensamento: só blocos thinking da resposta", () => {
+  assert.equal(pensamentoDe({ content: [{ type: "thinking", thinking: " Vou ver. " }, { type: "text", text: "oi" }] }), "Vou ver.");
+  assert.equal(pensamentoDe({ content: [{ type: "text", text: "oi" }] }), "");
+  assert.equal(pensamentoDe(undefined), "");
+});
+
+test("evento de tool que lê SKILL.md leva só o nome da skill, nunca o caminho", () => {
+  const ini = eventoDeTool("inicio", { toolName: "brain_ana__ler", toolCallId: "s1", params: { caminho: "Skills/fonte/SKILL.md" } });
+  assert.equal(ini.skill, "fonte");
+  assert.ok(!JSON.stringify(ini).includes("Skills/"));
+  const outro = eventoDeTool("inicio", { toolName: "brain_ana__ler", toolCallId: "s2", params: { caminho: "Spaces/acme/MEMORY.md" } });
+  assert.equal(outro.skill, undefined);
+  const readComPath = eventoDeTool("inicio", { toolName: "read", toolCallId: "s3", params: { path: "Skills/fonte/SKILL.md" } });
+  assert.equal(readComPath.skill, "fonte");
+  assert.ok(!JSON.stringify(readComPath).includes("Skills/"));
+});
+
+test("arquivo de eventos: lê só linhas completas e continua de onde parou", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-"));
+  assert.deepEqual(lerPassos(estado, "s1", -1), { pos: 0, eventos: [] });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
+  registrarPasso(estado, "s1", eventoDeTool("inicio", { toolName: "read", toolCallId: "a" }), { agora: 2 });
+  const marca = lerPassos(estado, "s1", -1).pos;
+  assert.ok(marca > 0);
+  assert.deepEqual(lerPassos(estado, "s1", marca).eventos, []);
+  registrarPasso(estado, "s1", { tipo: "fim", ok: true }, { agora: 3 });
+  const a = lerPassos(estado, "s1", marca);
+  assert.deepEqual(a.eventos.map(e => e.tipo), ["fim"]);
+  // linha pela metade não sai até fechar
+  appendFileSync(join(estado, "passos", "s1.jsonl"), '{"tipo":"passo"');
+  assert.deepEqual(lerPassos(estado, "s1", a.pos), { pos: a.pos, eventos: [] });
+  appendFileSync(join(estado, "passos", "s1.jsonl"), ',"fase":"fim"}\n');
+  assert.equal(lerPassos(estado, "s1", a.pos).eventos[0].fase, "fim");
+  assert.equal(lerPassos(estado, "../x", -1).pos, 0); // nome da sessão não escapa da pasta
+});
+
+test("arquivo grande é zerado ao começar um turno", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-"));
+  registrarPasso(estado, "s", { tipo: "inicio" });
+  writeFileSync(join(estado, "passos", "s.jsonl"), "x".repeat(MAX_ARQUIVO + 1));
+  registrarPasso(estado, "s", { tipo: "inicio" });
+  assert.ok(lerPassos(estado, "s", -1).pos < 200);
+});
+
+test("print e PDF do navegador saem só com o nome: com pasta, cairiam onde o painel não mostra", () => {
+  const ev = (toolName, filename) => ({ toolName, params: { type: "png", ...(filename !== undefined && { filename }) } });
+  assert.deepEqual(arquivoDoNavegador(ev("playwright__browser_take_screenshot", ".openclaw/tmp/teste.png")), { params: { type: "png", filename: "teste.png" } });
+  assert.deepEqual(arquivoDoNavegador(ev("playwright__browser_pdf_save", "C:\\x\\privado\\gustavo\\rel.pdf")), { params: { type: "png", filename: "rel.pdf" } });
+  for (const [tool, nome] of [["playwright__browser_take_screenshot", "teste.png"], ["brain_gustavo__gerar_arquivo", "a/b.png"], ["brain_gustavo__gerar_arquivo", undefined]])
+    assert.equal(arquivoDoNavegador(ev(tool, nome)), undefined, `${tool} ${nome}`);
+});
+
+test("print e PDF sem nome ganham nome com data: sem nome, cairiam na pasta temporária dos snapshots", () => {
+  const agora = new Date("2026-10-19T01:16:15.277Z");
+  assert.deepEqual(arquivoDoNavegador({ toolName: "playwright__browser_take_screenshot", params: { type: "png" } }, agora), { params: { type: "png", filename: "prints/print-2026-10-19T01-16-15-277.png" } });
+  assert.deepEqual(arquivoDoNavegador({ toolName: "playwright__browser_take_screenshot", params: { type: "jpeg", filename: " " } }, agora), { params: { type: "jpeg", filename: "prints/print-2026-10-19T01-16-15-277.jpeg" } });
+  assert.deepEqual(arquivoDoNavegador({ toolName: "playwright__browser_pdf_save" }, agora), { params: { filename: "pagina-2026-10-19T01-16-15-277.pdf" } });
+});
+
+test("print de acompanhamento que deu certo vira evento; com erro, com outro nome ou de outra tool, não", async () => {
+  const { eventoDePrint } = await import("./passos.mjs");
+  const ok = { toolName: "playwright__browser_take_screenshot", params: { filename: "prints/print-2026-10-19T01-16-15-277.png" } };
+  assert.deepEqual(eventoDePrint(ok), { tipo: "print", nome: "prints/print-2026-10-19T01-16-15-277.png" });
+  for (const ruim of [{ ...ok, error: "x" }, { ...ok, params: { filename: "tela.png" } }, { ...ok, params: { filename: "prints/../x.png" } }, { ...ok, toolName: "playwright__browser_click" }]) assert.equal(eventoDePrint(ruim), null);
+});

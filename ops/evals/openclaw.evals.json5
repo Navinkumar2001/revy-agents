@@ -1,0 +1,112 @@
+// Config dos evals do modelo barato (#7). Um perfil por papel do timesheet, cada
+// um com a pasta da empresa e o MCP do timesheet no token daquele papel. Mesma
+// política de tools de ops/agente/config.mjs.
+//
+//   node ops/evals/rodar.mjs
+//
+// TS_MCP_URL e os TS_TOKEN_* vêm do .env.evals, escrito por ops/evals/semear.mjs.
+{
+  gateway: {
+    mode: "local",
+    bind: "loopback",
+    port: 18792,
+    auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
+  },
+
+  mcp: {
+    servers: {
+      brain_evadmin: {
+        command: "node",
+        args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+        env: { BRAIN_PESSOA: "evadmin", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+      },
+      timesheet_evadmin: {
+        url: "${TS_MCP_URL}",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${TS_TOKEN_ADMIN}" },
+      },
+      brain_evcolab: {
+        command: "node",
+        args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+        env: { BRAIN_PESSOA: "evcolab", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+      },
+      timesheet_evcolab: {
+        url: "${TS_MCP_URL}",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${TS_TOKEN_COLABORADOR}" },
+      },
+      brain_evestag: {
+        command: "node",
+        args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+        env: { BRAIN_PESSOA: "evestag", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+      },
+      timesheet_evestag: {
+        url: "${TS_MCP_URL}",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${TS_TOKEN_ESTAGIARIO}" },
+      },
+      brain_evgerente: {
+        command: "node",
+        args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+        env: { BRAIN_PESSOA: "evgerente", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+      },
+      timesheet_evgerente: {
+        url: "${TS_MCP_URL}",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${TS_TOKEN_GERENTE}" },
+      },
+    },
+  },
+
+  tools: { toolSearch: false, loopDetection: { enabled: true } },
+
+  agents: {
+    ownership: "explicit",
+    defaults: {
+      // Nenhuma skill do OpenClaw (clima, GitHub, Notion...): as da empresa o
+      // agente lê pela tool brain. Skill privada, quando existir, entra por perfil.
+      skills: [],
+      model: { primary: "opencode-go/deepseek-v4.1-flash" },
+      timeoutSeconds: 120,
+      heartbeat: { every: "0m" },
+    },
+    entries: {
+      evadmin: {
+        workspace: "${BRAIN_WORKSPACE}/privado/evadmin",
+        tools: {
+          allow: ["read", "write", "edit", "brain_evadmin__*", "timesheet_evadmin__*"],
+          deny: ["exec", "process", "code_execution", "brain_evcolab__*", "timesheet_evcolab__*", "brain_evestag__*", "timesheet_evestag__*", "brain_evgerente__*", "timesheet_evgerente__*"],
+          fs: { workspaceOnly: true },
+        },
+      },
+      evcolab: {
+        workspace: "${BRAIN_WORKSPACE}/privado/evcolab",
+        tools: {
+          allow: ["read", "write", "edit", "brain_evcolab__*", "timesheet_evcolab__*"],
+          deny: ["exec", "process", "code_execution", "brain_evadmin__*", "timesheet_evadmin__*", "brain_evestag__*", "timesheet_evestag__*", "brain_evgerente__*", "timesheet_evgerente__*"],
+          fs: { workspaceOnly: true },
+        },
+      },
+      evestag: {
+        workspace: "${BRAIN_WORKSPACE}/privado/evestag",
+        tools: {
+          allow: ["read", "write", "edit", "brain_evestag__*", "timesheet_evestag__*"],
+          deny: ["exec", "process", "code_execution", "brain_evadmin__*", "timesheet_evadmin__*", "brain_evcolab__*", "timesheet_evcolab__*", "brain_evgerente__*", "timesheet_evgerente__*"],
+          fs: { workspaceOnly: true },
+        },
+      },
+      evgerente: {
+        workspace: "${BRAIN_WORKSPACE}/privado/evgerente",
+        tools: {
+          allow: ["read", "write", "edit", "brain_evgerente__*", "timesheet_evgerente__*"],
+          deny: ["exec", "process", "code_execution", "brain_evadmin__*", "timesheet_evadmin__*", "brain_evcolab__*", "timesheet_evcolab__*", "brain_evestag__*", "timesheet_evestag__*"],
+          fs: { workspaceOnly: true },
+        },
+      },
+    },
+  },
+
+  plugins: {
+    entries: { "memory-core": { config: { dreaming: { enabled: false } } } },
+  },
+}

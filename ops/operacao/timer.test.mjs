@@ -1,0 +1,388 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
+import { filaEmMemoria } from "../empresa/fila.mjs";
+import { PREAMBULO } from "../aprovacao/crons.mjs";
+import { lerErros } from "../comum/erros.mjs";
+import { avisarPorEmail, conferirPermissoes, numeroDoDestino, rodada } from "./timer.mjs";
+import { montarConfig } from "../agente/config.mjs";
+import { lerIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { relativo } from "../comum/caminhos.mjs";
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const SCRIPT = join(AQUI, "timer.mjs");
+const GITATTRIBUTES = readFileSync(resolve(AQUI, "../../.gitattributes"), "utf8");
+const GITIGNORE = readFileSync(resolve(AQUI, "../../.gitignore"), "utf8");
+const HORA = 60 * 60 * 1000;
+
+function git(cwd, ...args) {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function escrever(raiz, caminho, conteudo) {
+  const alvo = join(raiz, caminho);
+  mkdirSync(dirname(alvo), { recursive: true });
+  writeFileSync(alvo, conteudo);
+}
+
+// Um remoto vazio e o clone do PC do brain, como em git-sync.test.mjs.
+function montar() {
+  const base = mkdtempSync(join(tmpdir(), "timer-"));
+  const remoto = join(base, "remoto.git");
+  git(base, "init", "-q", "--bare", "-b", "main", remoto);
+  const pc = join(base, "pc");
+  git(base, "clone", "-q", remoto, pc);
+  git(pc, "config", "user.name", "teste");
+  git(pc, "config", "user.email", "teste@exemplo.invalid");
+  git(pc, "checkout", "-q", "-b", "main");
+  escrever(pc, ".gitattributes", GITATTRIBUTES);
+  escrever(pc, ".gitignore", GITIGNORE);
+  escrever(pc, "RULES.md", "# RULES.md\n\n1. Regra um.\n");
+  escrever(pc, "MEMORY.md", "# MEMORY.md\n\n- 2026-10-01: fato inicial.\n");
+  git(pc, "add", "-A");
+  git(pc, "commit", "-q", "-m", "inicial");
+  git(pc, "push", "-q", "-u", "origin", "main");
+  return { base, remoto, pc };
+}
+
+test("uma rodada expira a proposta velha, refaz a cópia e sobe o commit da pessoa", async () => {
+  const { pc, remoto } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z");
+  escrever(pc, "privado/ana/memory/2026-10-09.md", "- 2026-10-09: prefere resposta curta.\n");
+  escrever(pc, "privado/ana/RULES.md", "# cópia velha\n");
+  usarFila(pc, filaEmMemoria());
+  const velha = await propor(pc, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato antigo", agora: agora - 73 * HORA });
+  const recente = await propor(pc, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato novo", agora: agora - HORA });
+
+  const r = await rodada({ raiz: pc, agora });
+
+  assert.deepEqual(r.expiradas.map((p) => p.id), [velha.id]);
+  assert.equal(filaDe(pc).linhas.get(velha.id).estado, "expirada");
+  assert.equal(filaDe(pc).linhas.get(recente.id).estado, "pendente");
+  assert.equal(readFileSync(join(pc, "privado/ana/RULES.md"), "utf8"), readFileSync(join(pc, "RULES.md"), "utf8"));
+  assert.equal(r.sync.status, "ok");
+  assert.deepEqual(r.alertas, []);
+  const autores = git(pc, "log", "--format=%an").split("\n");
+  assert.ok(autores.includes("agente via @ana"));
+  assert.equal(git(remoto, "rev-parse", "main"), git(pc, "rev-parse", "HEAD"));
+  assert.equal(git(pc, "status", "--porcelain"), "");
+});
+
+test("proposta expirada avisa quem pediu", async () => {
+  const { pc } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z");
+  usarFila(pc, filaEmMemoria());
+  const velha = await propor(pc, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato antigo", agora: agora - 73 * HORA });
+  const avisos = [];
+  await rodada({ raiz: pc, agora, enviar: async (pessoa, texto) => avisos.push([pessoa, texto]) });
+  const aviso = avisos.find(([pessoa, texto]) => pessoa === "ana" && texto.includes(velha.id));
+  assert.ok(aviso, JSON.stringify(avisos));
+  assert.match(aviso[1], /expirou/);
+});
+
+test("rodada sem banco não tenta avisar propostas nem vira alerta", async () => {
+  const { pc } = montar();
+  const bancoAntes = process.env.BRAIN_DB_URL;
+  delete process.env.BRAIN_DB_URL;
+  try {
+    usarFila(pc, filaEmMemoria());
+    const agora = Date.parse("2026-10-09T12:00:00Z");
+    const p = await propor(pc, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato novo", agora });
+    const r = await rodada({ raiz: pc, agora });
+    assert.ok(!r.alertas.some((a) => a.detalhe.startsWith("avisar-propostas")));
+    assert.equal(filaDe(pc).linhas.get(p.id).avisadaEm, undefined);
+    assert.equal(filaDe(pc).linhas.get(p.id).estado, "pendente");
+  } finally {
+    if (bancoAntes === undefined) delete process.env.BRAIN_DB_URL;
+    else process.env.BRAIN_DB_URL = bancoAntes;
+  }
+});
+
+test("um passo que lança vira alerta de erro e os outros passos rodam", async () => {
+  const { pc, remoto } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z");
+  escrever(pc, "privado/ana/memory/2026-10-09.md", "- 2026-10-09: fato.\n");
+  escrever(pc, relativo.pessoas, "{ quebrado");
+  usarFila(pc, filaEmMemoria());
+  const velha = await propor(pc, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato antigo", agora: agora - 73 * HORA });
+
+  const r = await rodada({ raiz: pc, agora });
+
+  const erro = r.alertas.find((a) => a.tipo === "erro");
+  assert.ok(erro.detalhe.startsWith("sincronizar: "));
+  assert.equal(erro.novo, true);
+  assert.deepEqual(r.expiradas.map((p) => p.id), [velha.id]);
+  assert.equal(r.sync.status, "ok");
+  assert.equal(git(remoto, "rev-parse", "main"), git(pc, "rev-parse", "HEAD"));
+});
+
+test("se o próprio sync lança, o resultado traz sync com status erro", async () => {
+  const base = mkdtempSync(join(tmpdir(), "timer-sem-git-"));
+  const r = await rodada({ raiz: base });
+  assert.deepEqual(r.expiradas, []);
+  assert.deepEqual(r.sync, { status: "erro" });
+  assert.ok(r.alertas.some((a) => a.tipo === "erro" && a.detalhe.startsWith("sync: ")));
+});
+
+test("CLI: uma rodada em repo limpo sai com 0 e imprime JSON", () => {
+  const { pc } = montar();
+  const r = spawnSync("node", [SCRIPT, "--raiz", pc], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const saida = JSON.parse(r.stdout);
+  assert.equal(saida.sync.status, "limpo");
+  assert.deepEqual(saida.alertas, []);
+  assert.deepEqual(saida.expiradas, []);
+});
+
+test("CLI: alerta novo sai no stderr e o código é 2", () => {
+  const { pc } = montar();
+  escrever(pc, "privado/ana/memory/x.md", "tudo certo\n");
+  escrever(pc, relativo.pessoas, "{ quebrado");
+  const r = spawnSync("node", [SCRIPT, "--raiz", pc], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^ALERTA erro: sincronizar: /m);
+  assert.equal(JSON.parse(r.stdout).alertas[0].tipo, "erro");
+});
+
+test("CLI: --a-cada abaixo de 30 segundos é erro de uso", () => {
+  const r = spawnSync("node", [SCRIPT, "--a-cada", "5"], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /30/);
+});
+
+test("uma rodada com cron devido chama o perguntar falso como a pessoa do cron", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", pessoa: "ana", horario: "0 8 * * *", pedido: "resumir as horas", enviaPara: [] }]));
+  const chamadas = [];
+  const perguntar = async (pessoa, pedido) => { chamadas.push([pessoa, pedido.replace(PREAMBULO, "")]); return "NADA A ENVIAR"; };
+  const primeira = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar });
+  assert.deepEqual(chamadas, []);
+  assert.deepEqual(primeira.crons, { rodados: [], falhas: [], adiados: 0 });
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar });
+  assert.deepEqual(chamadas, [["ana", "resumir as horas"]]);
+  assert.equal(r.crons.rodados.length, 1);
+  assert.deepEqual(r.crons.falhas, []);
+});
+
+test("uma rodada sem config/crons.json não chama o perguntar, mas avança o estado", async () => {
+  const { pc } = montar();
+  const perguntar = async () => { throw new Error("não devia chamar"); };
+  const agora = Date.parse("2026-10-12T11:00:00Z");
+  const r = await rodada({ raiz: pc, agora, perguntar });
+  assert.deepEqual(r.crons, { rodados: [], falhas: [], adiados: 0 });
+  assert.deepEqual(r.alertas, []);
+  assert.equal(JSON.parse(readFileSync(join(pc, ".git/brain-crons-estado.json"), "utf8")).ultimaRodada, agora);
+});
+
+test("cron de pessoa fora do registro não chama o perguntar", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: { numero: "+5511999990000" } }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", pessoa: "ex", horario: "0 8 * * *", pedido: "x", enviaPara: [] }]));
+  const perguntar = async () => { throw new Error("não devia chamar"); };
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar });
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar });
+  assert.deepEqual(r.crons.falhas, [{ id: "c1", erro: "pessoa não cadastrada", causa: "pessoa removida" }]);
+});
+
+test("config/crons.json corrompido vira alerta de erro do passo crons", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.crons, "{ quebrado");
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar: async () => "" });
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar: async () => "" });
+  assert.ok(r.alertas.some((a) => a.tipo === "erro" && a.detalhe.startsWith("crons: ")));
+});
+
+test("passo que lança vira uma linha no registro e a segunda rodada do dia não repete", async () => {
+  const { pc } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z");
+  escrever(pc, "privado/ana/memory/2026-10-09.md", "- 2026-10-09: fato.\n");
+  escrever(pc, relativo.pessoas, "{ quebrado");
+  await rodada({ raiz: pc, agora });
+  await rodada({ raiz: pc, agora: agora + HORA });
+  const erros = lerErros(pc, { mes: "2026-10" }).filter((e) => e.tipo === "sincronizar");
+  assert.equal(erros.length, 1);
+  assert.equal(erros[0].origem, "timer");
+  assert.equal(erros[0].pessoa, null);
+  assert.equal(erros[0].frase, "passo timer falhou");
+  await rodada({ raiz: pc, agora: agora + 24 * HORA });
+  assert.equal(lerErros(pc, { mes: "2026-10" }).filter((e) => e.tipo === "sincronizar").length, 2);
+});
+
+test("alerta do git-sync também vai para o registro, com o tipo do alerta", async () => {
+  const base = mkdtempSync(join(tmpdir(), "timer-sem-git-"));
+  await rodada({ raiz: base, agora: Date.parse("2026-10-09T12:00:00Z") });
+  assert.ok(lerErros(base, { mes: "2026-10" }).some((e) => e.origem === "timer" && e.tipo === "sync"));
+  const pc = montar().pc;
+  escrever(pc, "privado/ana/memory/x.md", "token: " + "ghp_" + "a1B2".repeat(9) + "\n");
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-09T12:00:00Z") });
+  const alerta = r.alertas.find((a) => a.tipo !== "erro");
+  assert.ok(alerta, JSON.stringify(r.alertas));
+  assert.ok(lerErros(pc, { mes: "2026-10" }).some((e) => e.tipo === alerta.tipo && e.frase === "git " + alerta.tipo));
+});
+
+test("cron que falha vira alerta com texto fixo, sem a mensagem do erro", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", pessoa: "ana", horario: "0 8 * * *", pedido: "pedido secreto", enviaPara: [] }]));
+  const perguntar = async () => { throw new Error("SEGREDO do gateway"); };
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar });
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar });
+  assert.deepEqual(r.alertas, [{ tipo: "erro", detalhe: "cron c1: consulta ao gateway falhou", novo: true }]);
+  assert.ok(!JSON.stringify(r.alertas).includes("SEGREDO"));
+  assert.deepEqual(lerErros(pc, { mes: "2026-10" }).filter((e) => e.tipo === "cron").map((e) => e.origem), ["cron"]);
+});
+
+test("CLI: cron que falha sai com 2 e o alerta vai ao stderr", () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", pessoa: "ex", horario: "* * * * *", pedido: "x", enviaPara: [] }]));
+  const estado = join(pc, ".git/brain-crons-estado.json");
+  writeFileSync(estado, JSON.stringify({ ultimaRodada: Date.now() - 5 * 60 * 1000 }));
+  const r = spawnSync("node", [SCRIPT, "--raiz", pc], { encoding: "utf8" });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /^ALERTA erro: cron c1: pessoa removida$/m);
+});
+
+test("cron sem canal, nada a enviar ou resposta vazia não gera alerta", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify(["x", "y", "z"].map((id) => ({ id, pessoa: "ana", horario: "0 8 * * *", pedido: id, enviaPara: [] }))));
+  const respostas = { x: "tem novidade", y: "NADA A ENVIAR", z: "  " };
+  const perguntar = async (_p, pedido) => respostas[pedido.replace(PREAMBULO, "")];
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar });
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar });
+  assert.equal(r.crons.rodados.length, 3);
+  assert.deepEqual(r.alertas, []);
+});
+
+test("orçamento gasto: os crons que não começaram rodam na rodada seguinte, uma vez só", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify(["a", "b", "c"].map((id) => ({ id, pessoa: "ana", horario: "0 8 * * *", pedido: id, enviaPara: [] }))));
+  const chamadas = [];
+  let t = 0;
+  const perguntar = async (_p, pedido) => { chamadas.push(pedido.replace(PREAMBULO, "")); t += 3 * 60 * 1000; return "NADA A ENVIAR"; };
+  const opcoes = { raiz: pc, perguntar, relogio: () => t, orcamentoCronsMs: 5 * 60 * 1000 };
+  await rodada({ ...opcoes, agora: Date.parse("2026-10-12T10:30:00Z") });
+  const r1 = await rodada({ ...opcoes, agora: Date.parse("2026-10-12T11:00:00Z") });
+  assert.deepEqual(chamadas, ["a", "b"]);
+  assert.equal(r1.crons.adiados, 1);
+  const r2 = await rodada({ ...opcoes, agora: Date.parse("2026-10-12T11:05:00Z") });
+  assert.deepEqual(chamadas, ["a", "b", "c"]);
+  assert.equal(r2.crons.adiados, 0);
+  await rodada({ ...opcoes, agora: Date.parse("2026-10-12T11:10:00Z") });
+  assert.deepEqual(chamadas, ["a", "b", "c"]);
+});
+
+test("alerta da rodada vai por email uma vez por dia, com chave que não depende da mensagem da exceção", async () => {
+  const { pc } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z");
+  const enviados = [];
+  const enviar = async (m) => enviados.push(m.assunto);
+  const r1 = { alertas: [{ tipo: "erro", detalhe: "sync: falhou às 12:00:01", novo: true }, { tipo: "sem-push", detalhe: "sem conseguir falar com o remoto desde 2026-10-09T10:00:00.000Z", novo: true }] };
+  const r2 = { alertas: [{ tipo: "erro", detalhe: "sync: falhou às 12:05:07", novo: true }, { tipo: "erro", detalhe: "cron c1: entrega falhou", novo: true }] };
+
+  assert.deepEqual(await avisarPorEmail(pc, r1, { agora, enviar }), ["enviado", "enviado"]);
+  assert.deepEqual(await avisarPorEmail(pc, r2, { agora: agora + 5 * 60 * 1000, enviar }), ["repetido", "enviado"]);
+  assert.equal(enviados.length, 3);
+  assert.deepEqual(await avisarPorEmail(pc, r1, { agora, ambiente: {} }), ["sem-canal", "sem-canal"]);
+});
+
+test("entrega: destino é o slug de uma pessoa cadastrada ou um número +55; o resto não tem para onde ir", () => {
+  const pessoas = { ana: { numero: "+5551999990000" }, bia: {}, caio: { numero: "51 9999" } };
+  assert.equal(numeroDoDestino(pessoas, "ana"), "+5551999990000");
+  assert.equal(numeroDoDestino(pessoas, " Ana "), "+5551999990000");
+  assert.equal(numeroDoDestino(pessoas, "+5511988887777"), "+5511988887777");
+  for (const d of ["bia", "caio", "zed", "grupo da obra", "", "+55"]) assert.equal(numeroDoDestino(pessoas, d), null, d);
+});
+
+test("rodada entrega a resposta do cron pelo enviar recebido, para enviaPara ou para quem pediu", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: { numero: "+5551999990000" } }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", pessoa: "ana", horario: "0 8 * * *", pedido: "resumo", enviaPara: [] }]));
+  const envios = [];
+  const enviar = async (destino, texto) => { envios.push([destino, texto]); };
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar: async () => "x", enviar });
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar: async () => "42 horas na semana", enviar });
+  assert.deepEqual(envios, [["ana", "42 horas na semana"]]);
+  assert.deepEqual(r.crons.rodados, [{ id: "c1", pessoa: "ana", entregues: ["ana"] }]);
+});
+
+// ---- permissões: exceção vencida sai da config do gateway ----
+
+function registroComExcecao(ate) {
+  const raiz = mkdtempSync(join(tmpdir(), "timer-perm-"));
+  const estado = join(raiz, "estado");
+  mkdirSync(estado);
+  escrever(raiz, relativo.pessoas, JSON.stringify({ gustavo: { dono: true }, ana: { liberado: [{ tool: "linear__create_issue", modo: "escrita", ate }] } }));
+  escrever(raiz, relativo.integracoes, JSON.stringify({ linear: { url: "https://mcp.linear.app/mcp", login: "oauth", tools: ["list_issues"] } }));
+  return { raiz, estado };
+}
+
+test("permissões: config do gateway igual à que sairia agora não é gerada de novo", async () => {
+  const { raiz, estado } = registroComExcecao("2026-12-31");
+  const agora = Date.parse("2026-10-19T15:00:00Z");
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, agora)));
+  let geradas = 0;
+  const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { geradas++; } })(agora);
+  assert.equal(geradas, 0);
+  assert.deepEqual(r, { regenerada: false, vencidas: [] });
+});
+
+test("permissões: exceção que venceu desde a última geração faz o timer gerar a config de novo e avisar", async () => {
+  const { raiz, estado } = registroComExcecao("2026-10-19");
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, Date.parse("2026-10-19T15:00:00Z"))));
+  let geradas = 0;
+  const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { geradas++; } })(Date.parse("2026-10-20T15:00:00Z"));
+  assert.equal(geradas, 1);
+  assert.deepEqual(r, { regenerada: true, vencidas: [{ pessoa: "ana", tool: "linear__create_issue", ate: "2026-10-19" }] });
+});
+
+test("permissões: sem config gerada (gateway nunca subiu) não faz nada", async () => {
+  const { raiz, estado } = registroComExcecao("2026-10-01");
+  let geradas = 0;
+  const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { geradas++; } })(Date.parse("2026-10-20T15:00:00Z"));
+  assert.equal(geradas, 0);
+  assert.equal(r.regenerada, false);
+});
+
+test("permissões: a rodada roda o passo e devolve o resultado; regenerar que falha vira alerta", async () => {
+  const { pc } = montar();
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-09T12:00:00Z"), permissoes: async () => ({ regenerada: true, vencidas: [] }) });
+  assert.deepEqual(r.permissoes, { regenerada: true, vencidas: [] });
+  const falha = await rodada({ raiz: pc, agora: Date.parse("2026-10-09T12:00:00Z"), permissoes: async () => { throw new Error("config inválida"); } });
+  assert.ok(falha.alertas.some((a) => a.detalhe === "permissoes: config inválida"));
+});
+
+test("rodada: o passo busca roda depois do sync e, se lança, vira alerta sem parar a rodada", async () => {
+  const { pc } = montar();
+  let chamadas = 0;
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), busca: async () => { chamadas++; } });
+  assert.equal(chamadas, 1);
+  const falha = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:31:00Z"), busca: async () => { throw new Error("banco caiu"); } });
+  assert.ok(falha.alertas.some((a) => a.detalhe === "busca: banco caiu"));
+  assert.notEqual(falha.sync.status, "erro");
+});
+
+test("rodada dividida: a rápida roda rotinas, avisos e a cópia do histórico; a lenta faz o resto e marca a batida própria", async () => {
+  const { rodada } = await import("./timer.mjs");
+  const { ultimaLenta } = await import("../aprovacao/crons.mjs");
+  const feitos = [];
+  const base = { historico: async () => feitos.push("historico"), sessoes: async () => feitos.push("sessoes"), busca: async () => feitos.push("busca"), limpeza: undefined, rotinas: undefined, permissoes: async () => { feitos.push("permissoes"); return { regenerada: false, vencidas: [] }; } };
+  const pc = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "timer-parte-"));
+  (await import("node:child_process")).execFileSync("git", ["init", "-q", pc]);
+  const r = await rodada({ raiz: pc, parte: "rapida", ...base });
+  assert.deepEqual(feitos, ["historico", "sessoes"]);
+  assert.equal(r.sync.status, "limpo");
+  assert.equal(ultimaLenta(pc), null);
+  await rodada({ raiz: pc, parte: "lenta", agora: 1000, ...base });
+  assert.deepEqual(feitos, ["historico", "sessoes", "permissoes", "busca"]);
+  assert.equal(ultimaLenta(pc), 1000);
+});

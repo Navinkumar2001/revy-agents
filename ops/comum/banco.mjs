@@ -1,0 +1,117 @@
+// O Postgres do brain (Projects/2026-10-19-spec-banco-e-aprendizado.md): estado de operação que não é
+// conhecimento da empresa. Sobe por ops/comum/banco/compose.yml, só em 127.0.0.1.
+//
+// A URL vem de BRAIN_DB_URL no ambiente ou, se faltar, só dessa linha do .env da raiz: o painel não
+// carrega o .env inteiro de propósito, e nenhuma outra variável é lida daqui.
+// Banco fora do ar vira erro com status 503 e frase fixa: quem chama mostra e não grava em outro lugar.
+//
+// Uso:
+//   node ops/comum/banco.mjs migrar     aplica as migrações pendentes
+//   node ops/comum/banco.mjs saude      sai com 0 se o banco responde
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import pg from "pg";
+
+const PASTA = dirname(fileURLToPath(import.meta.url));
+export const MIGRACOES = join(PASTA, "banco", "migracoes");
+export const FORA_DO_AR = "Banco fora do ar. Avise o Gustavo.";
+const SEM_URL = "Banco não configurado: falta BRAIN_DB_URL no .env.";
+// Trava de migração entre processos (painel, timer e MCP sobem juntos).
+const TRAVA = 4_207_190;
+
+export function urlDoBanco({ raiz = resolve(PASTA, "..", ".."), env = process.env } = {}) {
+  const doAmbiente = String(env.BRAIN_DB_URL ?? "").trim();
+  if (doAmbiente) return doAmbiente;
+  const arquivo = join(raiz, ".env");
+  if (!existsSync(arquivo)) return null;
+  const linha = readFileSync(arquivo, "utf8").split(/\r?\n/).find((l) => l.startsWith("BRAIN_DB_URL="));
+  const valor = linha?.slice("BRAIN_DB_URL=".length).trim().replace(/^["']|["']$/g, "");
+  return valor || null;
+}
+
+const foraDoAr = (causa) => Object.assign(new Error(FORA_DO_AR, causa ? { cause: causa } : undefined), { status: 503 });
+// Falha de conexão (recusada, sem rota, tempo, autenticação) é "fora do ar"; erro de SQL segue como é.
+const deConexao = (e) => ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EHOSTUNREACH", "57P01", "57P03", "28P01", "3D000"].includes(e?.code)
+  || /timeout|Connection terminated|connect/i.test(String(e?.message ?? ""));
+
+// `esquema` isola os testes: cada um ganha o próprio search_path.
+export function abrir(url, { esquema } = {}) {
+  if (!url) throw Object.assign(new Error(SEM_URL), { status: 503 });
+  const pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000, ...(esquema && { options: `-c search_path=${esquema}` }) });
+  // Conexão parada que cai (banco reiniciou) não pode derrubar o processo.
+  pool.on("error", () => {});
+  const consultar = async (sql, valores) => {
+    try { return await pool.query(sql, valores); } catch (e) { throw deConexao(e) ? foraDoAr(e) : e; }
+  };
+  // Transação: `fazer` recebe um `q(sql, valores)` preso à mesma conexão.
+  const transacao = async (fazer) => {
+    let cliente;
+    try { cliente = await pool.connect(); } catch (e) { throw deConexao(e) ? foraDoAr(e) : e; }
+    try {
+      await cliente.query("begin");
+      const r = await fazer((sql, valores) => cliente.query(sql, valores));
+      await cliente.query("commit");
+      return r;
+    } catch (e) {
+      await cliente.query("rollback").catch(() => {});
+      throw deConexao(e) ? foraDoAr(e) : e;
+    } finally { cliente.release(); }
+  };
+  return { consultar, transacao, fechar: () => pool.end() };
+}
+
+// Aplica em ordem os NNN-nome.sql que faltam, cada um na própria transação, e devolve os aplicados.
+export async function migrar(banco, pasta = MIGRACOES) {
+  const arquivos = readdirSync(pasta).filter((n) => /^\d{3}-[\w-]+\.sql$/.test(n)).sort();
+  return banco.transacao(async (q) => {
+    await q("select pg_advisory_xact_lock($1)", [TRAVA]);
+    await q("create table if not exists migracoes (nome text primary key, aplicada timestamptz not null default now())");
+    const feitas = new Set((await q("select nome from migracoes")).rows.map((r) => r.nome));
+    const novas = [];
+    for (const nome of arquivos) {
+      if (feitas.has(nome)) continue;
+      await q(readFileSync(join(pasta, nome), "utf8"));
+      await q("insert into migracoes (nome) values ($1)", [nome]);
+      novas.push(nome);
+    }
+    return novas;
+  });
+}
+
+export async function saude(banco) {
+  try { await banco.consultar("select 1"); return true; } catch { return false; }
+}
+
+// Um banco por processo, aberto e migrado no primeiro uso. Sem URL, cada uso responde 503.
+// BRAIN_DB_ESQUEMA só existe nos testes: o processo filho (MCP) usa o schema do teste que o subiu.
+// No gateway este arquivo roda de uma cópia que leva os .mjs e não os .sql: sem a pasta ao lado,
+// as migrações vêm de `raiz`.
+export function bancoPreguicoso(opcoes = {}) {
+  let pronto = null;
+  const esquema = String((opcoes.env ?? process.env).BRAIN_DB_ESQUEMA ?? "");
+  const pasta = existsSync(MIGRACOES) || !opcoes.raiz ? MIGRACOES : join(opcoes.raiz, "ops", "comum", "banco", "migracoes");
+  return async () => {
+    if (!pronto) {
+      const banco = abrir(urlDoBanco(opcoes), /^t_[a-z0-9_]+$/.test(esquema) ? { esquema } : {});
+      pronto = migrar(banco, pasta).then(() => banco, (e) => { pronto = null; banco.fechar().catch(() => {}); throw e?.status ? e : foraDoAr(e); });
+    }
+    return pronto;
+  };
+}
+
+async function principal(argv) {
+  const [comando] = argv;
+  if (!["migrar", "saude"].includes(comando)) { console.error("Uso: node ops/comum/banco.mjs migrar|saude"); return 2; }
+  let banco;
+  try { banco = abrir(urlDoBanco()); } catch (e) { console.error(e.message); return 2; }
+  try {
+    if (comando === "saude") { const ok = await saude(banco); console.log(ok ? "banco: ok" : FORA_DO_AR); return ok ? 0 : 1; }
+    const novas = await migrar(banco);
+    console.log(novas.length ? `aplicadas: ${novas.join(", ")}` : "nada a aplicar");
+    return 0;
+  } catch (e) { console.error(e.status ? e.message : `migração falhou: ${e.message}`); return 1; }
+  finally { await banco.fechar().catch(() => {}); }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) process.exitCode = await principal(process.argv.slice(2));
