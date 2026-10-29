@@ -12,7 +12,7 @@ async function fixture(t) {
  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
  await writeFile(arquivoPessoas(raiz), JSON.stringify({
   gustavo: { dono: true, numero: '+5551900000009' },
-  ana: { numero: '+5551900000001', timesheet: { usuario: 'SECRETO_EMAIL', id: 7, tokenId: 'SECRETO_TOKEN' }, liberado: [{ tool: 'linear__create_issue', modo: 'escrita', ate: '2026-10-18' }, { tool: 'linear__list_issues', modo: 'leitura' }] },
+  ana: { numero: '+5551900000001', github: { usuario: 'SECRETO_EMAIL', id: 7, tokenId: 'SECRETO_TOKEN' }, liberado: [{ tool: 'linear__create_issue', modo: 'escrita', ate: '2026-10-18' }, { tool: 'linear__list_issues', modo: 'leitura' }] },
  }));
  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ linear: { url: 'https://mcp.linear.app/mcp', login: 'oauth', tools: ['list_issues'] } }));
  return raiz;
@@ -45,7 +45,7 @@ test('estado: papel, marca, exceções com validade e tools conhecidas, sem núm
  const d = await (await fetch(url + '/api/pessoas', { headers: auth })).json();
  assert.equal(d.hoje, '2026-10-19');
  assert.deepEqual(d.apps.map(a => [a.id, a.nome, a.tools]), [['linear:linear', 'Linear', ['linear__list_issues']]]);
- assert.deepEqual(d.pessoas.map(p => [p.id, p.papel, p.desenvolvedor, p.whatsapp, p.timesheet]), [['ana', 'colaborador', false, true, true], ['gustavo', 'dono', false, true, false]]);
+ assert.deepEqual(d.pessoas.map(p => [p.id, p.papel, p.desenvolvedor, p.whatsapp]), [['ana', 'colaborador', false, true], ['gustavo', 'dono', false, true]]);
  assert.deepEqual(d.pessoas[0].liberado, [{ tool: 'linear__create_issue', modo: 'escrita', ate: '2026-10-18', vigente: false }, { tool: 'linear__list_issues', modo: 'leitura', ate: null, vigente: true }]);
  const texto = JSON.stringify(d);
  for (const segredo of ['SECRETO', '+5551', 'tokenId', 'usuario']) assert.ok(!texto.includes(segredo), segredo);
@@ -61,7 +61,7 @@ test('salvar grava papel, marca e exceções em config/pessoas.json e passa pelo
  assert.deepEqual(sync.map(s => s.apenas), [[relativo.pessoas]]);
  const gravado = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')).ana;
  assert.deepEqual(gravado.liberado, [{ tool: 'linear__create_issue', modo: 'escrita', ate: '2026-12-31' }, { tool: 'linear__list_issues', modo: 'leitura' }]);
- assert.equal(gravado.timesheet.tokenId, 'SECRETO_TOKEN');
+ assert.equal(gravado.github.tokenId, 'SECRETO_TOKEN');
 });
 
 test('salvar recusa pessoa de fora, exceção inválida e tirar o último dono, sem gravar', async t => {

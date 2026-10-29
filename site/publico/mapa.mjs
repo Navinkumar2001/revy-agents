@@ -16,7 +16,7 @@ export function ligacoes(estado) {
   const pares = [], pessoas = new Set(estado.pessoas.map(p => p.id)), fontes = new Set(estado.conexoes.map(f => f.id));
   for (const p of estado.pessoas) {
     pares.push(['agente:agente', 'pessoa:' + p.id]);
-    for (const f of ['whatsapp', 'timesheet']) if (p[f] && fontes.has(f)) pares.push(['pessoa:' + p.id, 'fonte:' + f]);
+    for (const f of ['whatsapp']) if (p[f] && fontes.has(f)) pares.push(['pessoa:' + p.id, 'fonte:' + f]);
   }
   for (const c of estado.crons) pares.push([pessoas.has(c.pessoa) ? 'pessoa:' + c.pessoa : 'agente:agente', 'cron:' + c.id]);
   for (const s of estado.skills) pares.push(['agente:agente', 'skill:' + s.id]);

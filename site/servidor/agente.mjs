@@ -197,10 +197,9 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
     if (projeto !== undefined && projeto !== null) {
       const p = lerProjeto(raiz, projeto);
       if (!p) throw erro(400, 'Projeto inválido.');
-      const obra = p.obra ? `; obra no timesheet: "${p.obra}"` : '';
       const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa.` : '';
       const fontes = trechoFontes(p.fontes);
-      pedido = `[Painel: esta conversa é do projeto "${p.nome}" (Projects/${p.slug}/). Antes de responder, leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/ quando o pedido tocar neles${obra}.${skills}${fontes} Fatos novos do projeto vão por brain__propor para Projects/${p.slug}/MEMORY.md.]\n\n${pedido}`;
+      pedido = `[Painel: esta conversa é do projeto "${p.nome}" (Projects/${p.slug}/). Antes de responder, leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/ quando o pedido tocar neles.${skills}${fontes} Fatos novos do projeto vão por brain__propor para Projects/${p.slug}/MEMORY.md.]\n\n${pedido}`;
     }
     if (nomes.length) pedido = `${pedido.trim() ? pedido : '(sem texto)'}\n\n${notaDeAnexos(nomes)}`;
     pedido = `${NOTA_PAINEL}\n${navegador ? `${NOTA_NAVEGADOR[navegador]}\n` : ''}${pedido}`;

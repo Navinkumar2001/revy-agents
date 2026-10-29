@@ -1,6 +1,6 @@
 {
-  "name": "Agente do escritório",
-  "short_name": "Agente",
+  "name": "gustavo-revy-agent",
+  "short_name": "gustavo-revy-agent",
   "start_url": "/conversa",
   "scope": "/",
   "display": "standalone",

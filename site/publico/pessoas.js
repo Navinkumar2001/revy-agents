@@ -71,7 +71,7 @@ function ficha() {
   $('ficha-av').replaceWith(Object.assign(avatar({ ...p, ...rascunho }, 'grande'), { id: 'ficha-av' }));
   $('ficha-nome').textContent = p.nome;
   const lig = (sim, texto) => el('span', sim ? 'sim' : '', texto);
-  $('ficha-ligacoes').replaceChildren(lig(p.whatsapp, p.whatsapp ? 'WhatsApp ligado' : 'Sem WhatsApp'), lig(p.timesheet, p.timesheet ? 'Timesheet ligado' : 'Sem timesheet'));
+  $('ficha-ligacoes').replaceChildren(lig(p.whatsapp, p.whatsapp ? 'WhatsApp ligado' : 'Sem WhatsApp'));
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
@@ -162,7 +162,6 @@ const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', d
 function deOnde(u) {
   if (u.tipo === 'script') return { nome: 'um script de skill', slug: 'skill' };
   if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: 'a pasta da empresa', slug: 'brain' };
-  if (/^timesheet(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: 'o timesheet', slug: 'timesheet' };
   if (/^web_/.test(u.alvo)) return { nome: 'a web', slug: 'web' };
   if (/^playwright/.test(u.alvo)) return { nome: 'o navegador', slug: 'navegador' };
   const app = dados.apps.find(a => a.tools.includes(u.alvo));

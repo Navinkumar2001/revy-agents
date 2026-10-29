@@ -68,7 +68,6 @@ function desenharDetalhe(item,tipo) {
       ['Última atividade',hora(item.ultimaAtividade)],['Eventos recentes',item.eventosRecentes],
       ['Falhas em 24h',item.falhasRecentes],['Crons',item.crons],
       ['WhatsApp',item.whatsapp?'Configurado; sem medição':'Não configurado'],
-      ['VOID',item.timesheet?'Configurado; sem medição':'Não configurado'],
     ]),elemento('p','Contagens dos registros disponíveis. Sem medição de presença online.'));
   }
   if(tipo==='fonte'&&item.navegador)d.append((formNavegador??=criarNavegador()).atualizar(item));

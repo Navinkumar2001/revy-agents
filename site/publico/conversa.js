@@ -424,7 +424,7 @@ function tabela(alvo, t) {
   caixa.addEventListener('scroll', dica, { passive: true });
   new ResizeObserver(dica).observe(caixa); new ResizeObserver(dica).observe(tab);
 }
-// "Fonte: Spaces/acme/MEMORY.md · timesheet (...)": o caminho abre o arquivo (o servidor confere o acesso); o resto é texto.
+// "Fonte: Spaces/acme/MEMORY.md · github (...)": o caminho abre o arquivo (o servidor confere o acesso); o resto é texto.
 function linhaDeFonte(partes) {
   const p = elemento('p', undefined, 'cv-fonte');
   for (const parte of partes) {

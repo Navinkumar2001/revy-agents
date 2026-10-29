@@ -11,10 +11,10 @@ const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) }
 async function fixture(t) {
  const raiz = await mkdtemp(join(tmpdir(), 'painel-')); t.after(() => rm(raiz,{recursive:true,force:true})); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
  const gravar = (p,v) => writeFile(join(raiz,p),typeof v==='string'?v:JSON.stringify(v));
- await gravar(relativo.pessoas,{ana:{numero:'+5511999999999',timesheet:{usuario:'SECRETO_EMAIL',tokenId:'SECRETO_TOKEN'}}});
+ await gravar(relativo.pessoas,{ana:{numero:'+5511999999999',github:{usuario:'SECRETO_EMAIL',tokenId:'SECRETO_TOKEN'}}});
  await gravar(relativo.crons,[{id:'cron-1',pessoa:'ana',horario:'0 8 * * *',pedido:'SEGREDO_PEDIDO',enviaPara:['SEGREDO_DESTINO']},{id:'invalido',pessoa:'ana',horario:'nunca'}]);
  await gravar(relativo.cronsLog,JSON.stringify({quando:'2026-10-09T09:00:00Z',pessoa:'ana',id:'cron-1',entregue:true,resposta:'SEGREDO_RESPOSTA',custo:'SEGREDO_CUSTO'})+'\nquebrado\n');
- await gravar(relErros('2026-10'),JSON.stringify({quando:'2026-10-09T09:10:00Z',pessoa:'ana',origem:'tool',tipo:'timesheet',frase:'SEGREDO_FRASE'})+'\n');
+ await gravar(relErros('2026-10'),JSON.stringify({quando:'2026-10-09T09:10:00Z',pessoa:'ana',origem:'tool',tipo:'modelo',frase:'SEGREDO_FRASE'})+'\n');
  await gravar('SKILLS.md','| Skill | Quando usar |\n|---|---|\n| `anotar` | Registrar preferência |\n'); await gravar('.env','SEGREDO_ENV');
  return {raiz,gravar};
 }
@@ -27,7 +27,7 @@ test('snapshot leva o nome do cron quando é uma linha curta, e só então', asy
 test('snapshot projeta metadados, cron São Paulo, mudanças e readonly', async t => {
  const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t); const antes=await readFile(arquivoCrons(raiz),'utf8');
  const e=await snapshot({raiz,agora,buscar}); assert.equal(e.pessoas[0].id,'ana'); assert.equal(e.crons[0].proxima,'2026-10-09T11:00:00.000Z'); assert.equal(e.crons[1].status,'horário inválido');
- assert.equal(e.conexoes.find(c=>c.id==='timesheet').estado,'falha recente'); assert.equal(e.conexoes.find(c=>c.id==='whatsapp').estado,'configurado');
+ assert.equal(e.conexoes.find(c=>c.id==='modelo').estado,'falha recente'); assert.equal(e.conexoes.find(c=>c.id==='whatsapp').estado,'configurado');
  assert.equal(e.skills[0].id,'anotar'); const texto=JSON.stringify(e); for(const segredo of ['SEGREDO','SECRETO','+5511','usuario','tokenId','pedido','enviaPara','frase','resposta','custo']) assert.ok(!texto.includes(segredo),segredo);
  assert.equal(await readFile(arquivoCrons(raiz),'utf8'),antes);
  await gravar('SKILLS.md','| `nova` | Nova rotina |'); assert.equal((await snapshot({raiz,agora,buscar})).skills[0].id,'nova');
@@ -42,7 +42,7 @@ async function subir(t,raiz,senha,relogio=()=>agora,extra={}) {
 }
 test('todas as rotas exigem sessão, somente leitura e caminhos explícitos', async t=>{
  const {criarServidor}=await import('./server.mjs'); const {raiz}=await fixture(t); const {url,entrar,sessao}=await subir(t,raiz,'uma-senha');
- for(const path of ['/','/app.js','/vista.mjs','/galaxia.mjs','/mapa.mjs','/painel.css','/casca.css','/marcas/void.png','/skill','/conversa','/conversa.js','/conversa.css','/fila.js','/fila-modelo.mjs','/fila.css','/notificacoes.js','/notificacoes.css','/.env']){const r=await fetch(url+path,{redirect:'manual'});assert.equal(r.status,302,path);assert.equal(r.headers.get('location'),'/entrar');}
+ for(const path of ['/','/app.js','/vista.mjs','/galaxia.mjs','/mapa.mjs','/painel.css','/casca.css','/skill','/conversa','/conversa.js','/conversa.css','/fila.js','/fila-modelo.mjs','/fila.css','/notificacoes.js','/notificacoes.css','/.env']){const r=await fetch(url+path,{redirect:'manual'});assert.equal(r.status,302,path);assert.equal(r.headers.get('location'),'/entrar');}
  for(const path of ['/api/estado','/api/skills?skill=anotar']) assert.equal((await fetch(url+path,{redirect:'manual'})).status,401,path);
  assert.equal((await fetch(url+'/',{redirect:'manual',headers:{Authorization:'Basic '+Buffer.from('dono:uma-senha').toString('base64')}})).status,302);
  for(const path of ['/entrar','/entrar.css','/fundo.svg','/fonts/manrope.ttf']) assert.equal((await fetch(url+path)).status,200,path);
@@ -122,7 +122,7 @@ test('cron possui última execução e resultado próprios; eventos de sistema e
 });
 test('mapa liga só o que o estado sustenta: skill ao agente, cron à pessoa, pessoa à fonte configurada',async()=>{
  const {ligacoes}=await import('../publico/mapa.mjs');
- const estado={pessoas:[{id:'ana',whatsapp:true,timesheet:true},{id:'bia',whatsapp:false,timesheet:false}],crons:[{id:'a',pessoa:'ana'},{id:'orfao',pessoa:'saiu'}],skills:[{id:'anotar'}],conexoes:[{id:'brain'},{id:'whatsapp'}]};
+ const estado={pessoas:[{id:'ana',whatsapp:true},{id:'bia',whatsapp:false}],crons:[{id:'a',pessoa:'ana'},{id:'orfao',pessoa:'saiu'}],skills:[{id:'anotar'}],conexoes:[{id:'brain'},{id:'whatsapp'}]};
  const pares=ligacoes(estado).map(p=>p.join(' > '));
  assert.deepEqual(pares,['agente:agente > pessoa:ana','pessoa:ana > fonte:whatsapp','agente:agente > pessoa:bia','pessoa:ana > cron:a','agente:agente > cron:orfao','agente:agente > skill:anotar','agente:agente > fonte:brain','agente:agente > fonte:whatsapp']);
  assert.ok(!pares.some(p=>p.includes('skill')&&p.includes('pessoa')));
@@ -137,7 +137,7 @@ test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item
 });
 test('perfis exibem papel, atividade observada e rotinas sem conteúdo privado', async t => {
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);
- await gravar(relativo.pessoas,{ana:{dono:true,numero:'+5511999999999',timesheet:{tokenId:'SEGREDO_TOKEN'}},bia:{}});
+ await gravar(relativo.pessoas,{ana:{dono:true,numero:'+5511999999999',github:{tokenId:'SEGREDO_TOKEN'}},bia:{}});
  const e=await snapshot({raiz,agora,buscar});const ana=e.pessoas.find(p=>p.id==='ana');const bia=e.pessoas.find(p=>p.id==='bia');
  assert.equal(ana.nome,'Ana');assert.equal(ana.papel,'dono');assert.equal(ana.crons,2);
  assert.equal(ana.ultimaAtividade,'2026-10-09T09:10:00.000Z');assert.equal(ana.eventosRecentes,2);assert.equal(ana.falhasRecentes,1);
@@ -180,30 +180,30 @@ test('erros repetidos agrupam por origem e tipo na janela de 7 dias, cruzando do
   const erro = (quando, pessoa, origem, tipo) => JSON.stringify({ quando, pessoa, origem, tipo, frase: 'SEGREDO_FRASE_' + tipo });
   await gravar(relativo.pessoas, { ana: {}, bia: {} });
   await gravar(relErros('2026-09'), [
-    erro('2026-09-25T10:00:00Z', 'ana', 'tool', 'timesheet'), // fora da janela
-    erro('2026-09-28T10:00:00Z', 'ana', 'tool', 'timesheet'),
-    erro('2026-09-30T10:00:00Z', 'bia', 'tool', 'timesheet'),
+    erro('2026-09-25T10:00:00Z', 'ana', 'tool', 'github'), // fora da janela
+    erro('2026-09-28T10:00:00Z', 'ana', 'tool', 'github'),
+    erro('2026-09-30T10:00:00Z', 'bia', 'tool', 'github'),
     'linha cortada {',
     erro('2026-09-29T10:00:00Z', null, 'timer', 'git'),
   ].join('\n'));
   await gravar(relErros('2026-10'), [
-    erro('2026-10-02T10:00:00Z', 'ana', 'tool', 'timesheet'),
+    erro('2026-10-02T10:00:00Z', 'ana', 'tool', 'github'),
     erro('2026-10-02T11:00:00Z', 'ana', 'tool', 'ler'),
     erro('2026-10-03T09:00:00Z', 'bia', 'tool', 'ler'),
     erro('2026-10-04T09:00:00Z', 'bia', 'tool', 'ler'), // no futuro
   ].join('\n'));
 
   const e = await snapshot({ raiz, agora: hoje, buscar });
-  assert.deepEqual(e.errosRepetidos.map(g => [g.origem, g.tipo, g.total]), [['tool', 'timesheet', 3], ['tool', 'ler', 2], ['timer', 'git', 1]]);
-  const [timesheet, ler, git] = e.errosRepetidos;
-  assert.deepEqual(timesheet.pessoas, ['ana', 'bia']);
-  assert.deepEqual(timesheet.porPessoa, { ana: 2, bia: 1 });
-  assert.equal(timesheet.primeira, '2026-09-28T10:00:00.000Z');
-  assert.equal(timesheet.ultima, '2026-10-02T10:00:00.000Z');
+  assert.deepEqual(e.errosRepetidos.map(g => [g.origem, g.tipo, g.total]), [['tool', 'github', 3], ['tool', 'ler', 2], ['timer', 'git', 1]]);
+  const [github, ler, git] = e.errosRepetidos;
+  assert.deepEqual(github.pessoas, ['ana', 'bia']);
+  assert.deepEqual(github.porPessoa, { ana: 2, bia: 1 });
+  assert.equal(github.primeira, '2026-09-28T10:00:00.000Z');
+  assert.equal(github.ultima, '2026-10-02T10:00:00.000Z');
   assert.equal(ler.ultima, '2026-10-03T09:00:00.000Z');
   assert.deepEqual(git.pessoas, []);
-  assert.deepEqual(errosPara(e, 'bia').map(g => [g.tipo, g.total]), [['timesheet', 1], ['ler', 1]]);
-  assert.deepEqual(errosPara(e, 'ana').map(g => g.tipo), ['timesheet', 'ler']);
+  assert.deepEqual(errosPara(e, 'bia').map(g => [g.tipo, g.total]), [['github', 1], ['ler', 1]]);
+  assert.deepEqual(errosPara(e, 'ana').map(g => g.tipo), ['github', 'ler']);
   assert.ok(errosPara(e, 'ana').every(g => g.pessoas.length === 1));
   assert.ok(!JSON.stringify(e).includes('SEGREDO_FRASE'));
 
@@ -272,7 +272,7 @@ test('conexões somam as contas ativas da Composio, sem tocar a rede', async t =
  assert.equal(c.find(f=>f.id==='drive').nota,'Sem conta ligada na Composio');
  assert.equal(c.find(f=>f.id==='googlesheets').nome,'Google Sheets');
  assert.equal(c.find(f=>f.id==='one-drive').nome,'OneDrive'); assert.equal(c.find(f=>f.id==='one-drive').nota,'via Composio');
- await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,9);
+ await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,8);
  const corpo={successful:true,data:{results:{gmail:{status:'active',accounts:[{status:'active',user_info:{email:'a@x.com'}}]},excel:{status:'initiated',accounts:[]},notion:{status:'active',accounts:[]},slack:{status:'active',accounts:[{status:'active'}]}}}};
  const chamar=async()=>({content:[{type:'text',text:JSON.stringify(corpo)}]});
  assert.deepEqual(await contasAtivas(chamar),[{toolkit:'gmail',conta:'a@x.com'},{toolkit:'slack',conta:''}]);

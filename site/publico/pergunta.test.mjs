@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 
 test('lerPergunta: texto, pergunta e opções no fim', () => {
-  const p = lerPergunta('Achei o timesheet.\n\nO que costuma dar errado?\n1. Lançamento no projeto errado\n2. **Semana sem hora lançada**\n');
-  assert.deepEqual(p, { antes: 'Achei o timesheet.', pergunta: 'O que costuma dar errado?', opcoes: ['Lançamento no projeto errado', 'Semana sem hora lançada'], depois: '' });
+  const p = lerPergunta('Achei o repo.\n\nO que costuma dar errado?\n1. Lançamento no projeto errado\n2. **Semana sem hora lançada**\n');
+  assert.deepEqual(p, { antes: 'Achei o repo.', pergunta: 'O que costuma dar errado?', opcoes: ['Lançamento no projeto errado', 'Semana sem hora lançada'], depois: '' });
 });
 
 test('lerPergunta: frase entre a pergunta e a lista, e uma linha de fecho depois (resposta real de 28 out)', () => {

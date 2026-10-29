@@ -239,11 +239,10 @@ test('conversa de projeto: a nota do projeto entra antes do pedido, com a obra q
  await mkdir(join(raiz, 'Projects/sem-obra'), { recursive: true });
  await writeFile(join(raiz, 'Projects/sem-obra/projeto.json'), JSON.stringify({ nome: 'Sem Obra', descricao: '', icone: 'S', cor: '#112233', obra: null, colaboradores: [], criado: '2026-10-18' }));
  assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'casa-lima' })).status, 200);
- assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles; obra no timesheet: "Obra Lima". Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
+ assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles. Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
  await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'sem-obra' });
  assert.ok(chamadas[1][1].includes('tocar neles. Fatos novos'));
- assert.ok(!chamadas[1][1].includes('obra no timesheet'));
-});
+ });
 
 test('conversa de projeto com skills: a nota lista os nomes e manda abrir o SKILL.md', async t => {
  const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);

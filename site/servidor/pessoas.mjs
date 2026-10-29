@@ -1,6 +1,6 @@
 // Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor e
-// exceções por tool. Só o dono chega aqui (o servidor confere antes). Número e timesheet não saem:
-// a tela só diz se a pessoa tem WhatsApp e timesheet ligados.
+// exceções por tool. Só o dono chega aqui (o servidor confere antes). Número não sai:
+// a tela só diz se a pessoa tem WhatsApp ligado.
 import { definirPermissoes, lerPessoas, registrar } from '../../ops/pessoas/pessoa.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
@@ -24,7 +24,6 @@ const daPessoa = (raiz, id, perfil, agora) => ({
   papel: perfil.dono === true ? 'dono' : 'colaborador',
   desenvolvedor: perfil.desenvolvedor === true,
   whatsapp: typeof perfil.numero === 'string',
-  timesheet: Boolean(perfil.timesheet),
   liberado: (perfil.liberado ?? []).map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? null, vigente: vigente({ ate }, agora) })),
 });
 
@@ -68,7 +67,6 @@ export function salvarPessoa(raiz, dados, agora = Date.now()) {
 }
 
 // Cadastro pelo painel: nome como a pessoa é chamada e o celular. O perfil (slug) sai do nome sem acento;
-// o timesheet continua pelo terminal (ops/pessoas/pessoa.mjs ligar), porque pede o usuário e emite token.
 export const slugDoNome = nome => String(nome ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^[0-9-]+/, '').slice(0, 30).replace(/-+$/, '');
 export function celularBr(texto) {
   const d = String(texto ?? '').replace(/\D/g, '');

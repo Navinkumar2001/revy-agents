@@ -23,7 +23,6 @@ const MAX_GRUPOS_ERRO = 20;
 const HORIZONTE_MINUTOS = 7 * 24 * 60;
 const FONTES = [
   ['brain', 'Pasta da empresa'],
-  ['timesheet', 'VOID'],
   ['whatsapp', 'WhatsApp'],
   ['modelo', 'Modelo'],
   ['email', 'Email'],
@@ -84,7 +83,6 @@ function projetarPessoas(registro) {
       id,
       nome: id.split('-').map(parte => parte[0].toUpperCase() + parte.slice(1)).join(' '),
       papel: perfil.dono === true ? 'dono' : 'colaborador',
-      timesheet: !!perfil.timesheet,
       whatsapp: typeof perfil.numero === 'string' && /^\+[1-9]\d{7,14}$/.test(perfil.numero),
     }));
 }
@@ -289,7 +287,6 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     plaud: integrada('plaud'),
     'rd-station': integrada('rd_station'),
     brain: pessoas.length > 0,
-    timesheet: pessoas.some(pessoa => pessoa.timesheet),
     whatsapp: pessoas.some(pessoa => pessoa.whatsapp),
     modelo: !!modelo,
   };

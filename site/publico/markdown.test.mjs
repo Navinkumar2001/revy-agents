@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { celulas, ehNumero, lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
 
 test('partesDaFonte: caminho .md vira link, tool fica texto', () => {
-  assert.deepEqual(partesDaFonte('Fonte: Spaces/acme/MEMORY.md · timesheet (relatórios.folha)'), [
+  assert.deepEqual(partesDaFonte('Fonte: Spaces/acme/MEMORY.md · github (repos.lista)'), [
     { texto: 'Fonte: ' }, { texto: 'Spaces/acme/MEMORY.md', caminho: 'Spaces/acme/MEMORY.md' },
-    { texto: ' · ' }, { texto: 'timesheet (relatórios.folha)' },
+    { texto: ' · ' }, { texto: 'github (repos.lista)' },
   ]);
   assert.deepEqual(partesDaFonte('  Fonte: MEMORY.md'), [{ texto: 'Fonte: ' }, { texto: 'MEMORY.md', caminho: 'MEMORY.md' }]);
 });

@@ -1,5 +1,5 @@
 ---
-name: revyagent
+name: gustavo-revy-agent
 description: Atlas noturno do agente e da organização do escritório.
 colors:
   bg: "#090d17"
@@ -64,7 +64,7 @@ components:
     rounded: "{rounded.universe}"
 ---
 
-# Design System: revyagent
+# Design System: gustavo-revy-agent
 
 ## Overview
 
@@ -129,7 +129,7 @@ Não há box-shadow em painéis. Vidro (superfície a 82% com desfoque de fundo 
 
 Raios: (8px) em controles, (10px) em campos de mensagem, (14px) em painéis, trilho e ficha. Pessoas são círculos com a inicial, skills losangos, crons um anel com ponto, fontes hexágonos com a marca dentro, o agente um hexágono maior em contorno. Fonte não configurada recebe contorno e ligação tracejados e perde saturação.
 
-Serviços externos usam a marca preenchida, na cor da marca, dentro de uma pastilha nas listas (32px, raio 8px) e dentro do hexágono no mapa. Marca preta recebe fundo claro na cor da tinta. O timesheet é o VOID e usa o ícone do próprio app (`marcas/void.png`). A fonte Modelo usa a marca de quem fez o modelo principal (DeepSeek para `opencode-go/deepseek-…`); sem marca conhecida, cai na do provedor. Pasta da empresa é interna e fica com o ícone de traço em ciano. Os desenhos ficam em `MARCAS`, em `galaxia.mjs` (que hoje guarda só ícones e marcas), separados de `ICONES`; no canvas eles são lidos elemento a elemento, porque a CSP barra imagem em `data:`.
+Serviços externos usam a marca preenchida, na cor da marca, dentro de uma pastilha nas listas (32px, raio 8px) e dentro do hexágono no mapa. Marca preta recebe fundo claro na cor da tinta. A fonte Modelo usa a marca de quem fez o modelo principal (DeepSeek para `opencode-go/deepseek-…`); sem marca conhecida, cai na do provedor. Pasta da empresa é interna e fica com o ícone de traço em ciano. Os desenhos ficam em `MARCAS`, em `galaxia.mjs` (que hoje guarda só ícones e marcas), separados de `ICONES`; no canvas eles são lidos elemento a elemento, porque a CSP barra imagem em `data:`.
 
 A marca é o logo "Facetas": um losango em quatro triângulos separados por um vão em cruz, com a faceta de cima à direita acesa em azul e as outras na cor da tinta. O favicon e os ícones põem o símbolo sobre fundo `#0c1220`; no trilho ele aparece sem fundo (`marca.svg`, 32px). Na página de entrar o losango grande nomeia as facetas: timesheet, documentos, e-mail e a resposta do agente. O agente no mapa continua só o hexágono com halo, sem logo.
 
@@ -171,7 +171,7 @@ A página Conversa tem o histórico à esquerda em painel próprio (232px): tít
 
 ### Project Form
 
-Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px, raio 22px) com o ícone na cor do projeto, que muda enquanto a pessoa digita. Ao lado, o nome escrito direto como título (28px, sem caixa, sublinhado azul-claro no foco) e a descrição em linha quieta. A cor sai de amostras da paleta do painel, mais o seletor do navegador. Abaixo ficam duas colunas: Instruções à esquerda, que é o que o agente lê, e uma coluna estreita (300px) com quem vê, obra, skills e fontes. Pessoas e skills são pílulas de marcar, e a marcada fica com borda e ponto azul-claros. Os rótulos dos campos são frases em caixa normal (13px, peso 650), não a monoespaçada maiúscula dos grupos do mapa. O Salvar fica numa barra presa ao pé do painel e diz o que faz ("Criar projeto", "Salvar alterações"). No celular as colunas empilham e a barra fica no fim do formulário, porque o trilho ocupa o rodapé.
+Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px, raio 22px) com o ícone na cor do projeto, que muda enquanto a pessoa digita. Ao lado, o nome escrito direto como título (28px, sem caixa, sublinhado azul-claro no foco) e a descrição em linha quieta. A cor sai de amostras da paleta do painel, mais o seletor do navegador. Abaixo ficam duas colunas: Instruções à esquerda, que é o que o agente lê, e uma coluna estreita (300px) com quem vê, skills e fontes. Pessoas e skills são pílulas de marcar, e a marcada fica com borda e ponto azul-claros. Os rótulos dos campos são frases em caixa normal (13px, peso 650), não a monoespaçada maiúscula dos grupos do mapa. O Salvar fica numa barra presa ao pé do painel e diz o que faz ("Criar projeto", "Salvar alterações"). No celular as colunas empilham e a barra fica no fim do formulário, porque o trilho ocupa o rodapé.
 
 ## Do's and Don'ts
 

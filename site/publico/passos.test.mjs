@@ -36,12 +36,12 @@ test('juntar: tool_call que falha sem tool de dentro fica na lista', () => {
 test('juntar: em paralelo, a tool de dentro tira o envelope dela, e o que falhou sozinho fica', () => {
   const e = juntar(novoPassos(), [{ tipo: 'inicio' },
     { tipo: 'passo', fase: 'inicio', id: 'c1', tool: 'tool_call', rotulo: 'Usando nada' },
-    { tipo: 'passo', fase: 'inicio', id: 'c2', tool: 'tool_call', rotulo: 'Consultando o timesheet' },
-    { tipo: 'passo', fase: 'inicio', id: 't', tool: 'timesheet_gustavo__eu', rotulo: 'Consultando o timesheet' },
+    { tipo: 'passo', fase: 'inicio', id: 'c2', tool: 'tool_call', rotulo: 'Consultando o github' },
+    { tipo: 'passo', fase: 'inicio', id: 't', tool: 'github__listar', rotulo: 'Consultando o github' },
     { tipo: 'passo', fase: 'fim', id: 'c1', tool: 'tool_call', rotulo: 'Usando nada', ms: 5, ok: false },
-    { tipo: 'passo', fase: 'fim', id: 't', tool: 'timesheet_gustavo__eu', rotulo: 'Consultando o timesheet', ms: 500, ok: true },
-    { tipo: 'passo', fase: 'fim', id: 'c2', tool: 'tool_call', rotulo: 'Consultando o timesheet', ms: 520, ok: true }]);
-  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok]), [['Usando nada', false], ['Consultando o timesheet', true]]);
+    { tipo: 'passo', fase: 'fim', id: 't', tool: 'github__listar', rotulo: 'Consultando o github', ms: 500, ok: true },
+    { tipo: 'passo', fase: 'fim', id: 'c2', tool: 'tool_call', rotulo: 'Consultando o github', ms: 520, ok: true }]);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok]), [['Usando nada', false], ['Consultando o github', true]]);
 });
 
 test('juntar: skill lida vira "Usando a skill <nome>"', () => {

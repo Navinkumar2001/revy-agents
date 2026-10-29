@@ -218,7 +218,7 @@ test('fontes/remover composio e integracao: lista, remove só o toolkit, recusa 
   // saiu da lista em memória: nova remoção é 404
   assert.equal((await post('/api/fontes/remover', { id: 'gmail', tipo: 'composio' }, ok)).status, 404);
   // integracao: tira só a entrada, formato preservado; núcleo e tipos inválidos rejeitados
-  for (const ruim of [{ id: 'brain', tipo: 'integracao' }, { id: 'whatsapp', tipo: 'integracao' }, { id: 'void', tipo: 'integracao' }, { id: 'modelo', tipo: 'integracao' }, { id: 'plaud', tipo: 'xis' }]) assert.equal((await post('/api/fontes/remover', ruim, ok)).status, 400, ruim.id);
+  for (const ruim of [{ id: 'brain', tipo: 'integracao' }, { id: 'whatsapp', tipo: 'integracao' }, { id: 'github', tipo: 'integracao' }, { id: 'modelo', tipo: 'integracao' }, { id: 'plaud', tipo: 'xis' }]) assert.equal((await post('/api/fontes/remover', ruim, ok)).status, 400, ruim.id);
   assert.deepEqual(await (await post('/api/fontes/remover', { id: 'plaud', tipo: 'integracao' }, ok)).json(), { id: 'plaud', tipo: 'integracao' });
   const { plaud, ...resto } = integ;
   assert.equal(await readFile(arquivoIntegracoes(raiz), 'utf8'), JSON.stringify(resto, null, 2) + '\n');

@@ -132,7 +132,7 @@ function skillsDoProjeto(marcados) {
 function preencher(p) {
   $('p-nome').value = p?.nome ?? ''; $('p-desc').value = p?.descricao ?? '';
   const cor = p?.cor ?? '#7C5CFF'; $('p-cor').value = cor.toLowerCase(); $('p-cor-hex').value = cor.toUpperCase();
-  $('p-obra').value = p?.obra ?? ''; $('p-instr').value = p?.instrucoes ?? '';
+  $('p-instr').value = p?.instrucoes ?? '';
   colabs(p?.colaboradores ?? []);
   skillsDoProjeto(p?.skills ?? []);
   limparPrevia(); fecharSugestao(); contar();
@@ -173,7 +173,7 @@ async function abrir(slug) {
   history.replaceState(null, '', '/projetos?projeto=' + encodeURIComponent(slug));
 }
 function dados() {
-  return { nome: $('p-nome').value.trim(), descricao: $('p-desc').value.trim(), icone: '', cor: $('p-cor-hex').value.trim(), obra: $('p-obra').value.trim() || null, colaboradores: [...$('colabs').querySelectorAll('input:checked')].map(c => c.value), skills: [...$('skills-proj').querySelectorAll('input:checked')].map(c => c.value) };
+  return { nome: $('p-nome').value.trim(), descricao: $('p-desc').value.trim(), icone: '', cor: $('p-cor-hex').value.trim(), colaboradores: [...$('colabs').querySelectorAll('input:checked')].map(c => c.value), skills: [...$('skills-proj').querySelectorAll('input:checked')].map(c => c.value) };
 }
 $('novo').addEventListener('click', () => { history.replaceState(null, '', '/projetos'); atual = null; aviso('proj-erro', null); aviso('proj-msg', null); preencher(null); mostrar('form'); });
 $('voltar').addEventListener('click', async () => { history.replaceState(null, '', '/projetos'); aviso('proj-erro', null); aviso('proj-msg', null); mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } });
