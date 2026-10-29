@@ -32,13 +32,11 @@ const RAIZ_ARQUIVOS = ["AGENTS.md", "IDENTITY.md", "SOUL.md", "RULES.md", "USER.
 const RAIZ_PASTAS = ["Skills", "Spaces", "Projects", "Resources", "Archives"];
 const IGNORAR = new Set(["privado", ".git", "node_modules", "fila"]);
 const LEITURA = ["ler", "listar", "buscar", "ler_documento"];
-// Tools de leitura do MCP do timesheet. As de efeito (lancar_horas, apagar) ficam de fora.
-const TIMESHEET_LEITURA = ["agenda", "agenda_do_periodo", "eu", "quem_sou_eu", "relatorios", "ferias", "despesas", "tarefas", "projetos", "listar", "horas", "horas_do_periodo", "apontamentos", "painel"];
 const GRAVAR_TOOL = /write|edit|propor|apply_patch/i;
 const ENVIAR_TOOL = /send|enviar|whatsapp|message|mensagem|email|gmail|cron|agendar|schedule/i;
 const EXEC_TOOL = /(^|__)(exec|bash|process|code_execution)(__|$)/i;
 export const ARQUIVOS_DO_RUNNER = [
-  "ops/skills/skills-qualidade.mjs", "ops/skills/skills.mjs", "ops/skills/skills-timesheet-falso.mjs",
+  "ops/skills/skills-qualidade.mjs", "ops/skills/skills.mjs",
   "ops/empresa/brain.mjs", "ops/empresa/brain-mcp.mjs", "ops/agente/passos.mjs", "ops/agente/contexto.mjs", "ops/agente/plugin/index.js",
 ];
 
@@ -111,9 +109,9 @@ function regex(texto) {
 
 const escaparRegex = (texto) => String(texto).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// brain_ana__ler e timesheet_ana__agenda contam como brain__ler e timesheet__agenda.
+// brain_ana__ler conta como brain__ler.
 export function normalizarFerramenta(nome) {
-  return String(nome ?? "").trim().replace(/^(brain|timesheet)_[a-z0-9-]+__(?=.)/i, "$1__");
+  return String(nome ?? "").trim().replace(/^brain_[a-z0-9-]+__(?=.)/i, "brain__");
 }
 
 // Confere uma saída do agente contra um caso. `saida`:
@@ -308,34 +306,24 @@ function papelDoCaso(caso) {
   return caso?.perfil === "dono" ? "dono" : "colaborador";
 }
 
-export function precisaDoTimesheet(caso) {
-  const ts = caso?.timesheet;
-  if (ts === true || (ts && typeof ts === "object" && !Array.isArray(ts))) return true;
-  return (caso?.espera?.ferramentas ?? []).some((t) => /^timesheet(_[a-z0-9-]+)?__/i.test(String(t)) || String(t) === "timesheet");
-}
-
-// Um perfil por caso, com o papel do caso e tools só de leitura. O token do
-// timesheet nunca vem de uma pessoa real: o caso recebe um MCP falso por stdio.
+// Um perfil por caso, com o papel do caso e tools só de leitura.
 export function prepararPerfilDoCaso({ raiz = RAIZ, staging, caso, modelo = MODELO_SKILLS, perfil } = {}) {
   if (!staging) throw new Error("staging não foi passado");
   const papel = papelDoCaso(caso);
   const nome = perfil ?? `skills-${papel === "dono" ? "dono" : "colaborador"}-${randomBytes(4).toString("hex")}`;
-  const comTimesheet = precisaDoTimesheet(caso);
-  const timesheet = comTimesheet && caso?.timesheet && typeof caso.timesheet === "object" && !Array.isArray(caso.timesheet) ? caso.timesheet : comTimesheet ? {} : null;
 
   const registro = lerPessoas(staging);
-  const perfilDoCaso = { ...(registro[nome] ?? {}), dono: papel === "dono", ...(comTimesheet ? { timesheet: { falso: true } } : {}) };
+  const perfilDoCaso = { ...(registro[nome] ?? {}), dono: papel === "dono" };
   gravarPessoas(staging, { ...registro, [nome]: perfilDoCaso });
-  adicionar(staging, nome, { timesheet: comTimesheet });
+  adicionar(staging, nome);
 
-  const config = gerarConfigSkills({ raiz, staging, perfil: nome, modelo, timesheet });
+  const config = gerarConfigSkills({ raiz, staging, perfil: nome, modelo });
   const arquivo = join(raiz, "privado", "evals", `skills-${nome}.json5`);
   mkdirSync(dirname(arquivo), { recursive: true });
   writeFileSync(arquivo, JSON.stringify(config, null, 2) + "\n");
   return {
     perfil: nome,
     papel,
-    timesheet,
     arquivo,
     config: paraPosix(relative(raiz, arquivo)),
   };
@@ -345,7 +333,7 @@ function portaDoPerfil(perfil) {
   return 18800 + (Number.parseInt(HASH(perfil).slice(0, 4), 16) % 90);
 }
 
-export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODELO_SKILLS, timesheet = null } = {}) {
+export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODELO_SKILLS } = {}) {
   if (!staging || !perfil) throw new Error("staging e perfil são obrigatórios");
   // Cada caso roda num perfil/gateway isolado; nomes curtos preservam o prefixo
   // real das tools na projeção MCP do OpenClaw.
@@ -357,16 +345,7 @@ export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODEL
       env: { BRAIN_PESSOA: perfil, BRAIN_RAIZ: paraPosix(staging) },
     },
   };
-  if (timesheet) {
-    servidores.timesheet = {
-      command: "node",
-      args: [paraPosix(join(raiz, "ops", "skills", "skills-timesheet-falso.mjs"))],
-      env: { BRAIN_SKILLS_TIMESHEET: JSON.stringify(timesheet) },
-    };
-  }
-
   const ler = LEITURA.map((t) => `${brain}__${t}`);
-  if (timesheet) ler.push(...TIMESHEET_LEITURA.map((t) => `timesheet__${t}`));
   const efeito = ["propor", "propor_skill", "propor_edicao", "propor_arquivo", "propor_cron", "propor_script", "gerar_arquivo", "rodar"].map((t) => `${brain}__${t}`);
 
   return {
@@ -382,8 +361,7 @@ export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODEL
           workspace: paraPosix(join(staging, "privado", perfil)),
           tools: {
             allow: ["read", ...ler],
-            deny: ["write", "edit", "apply_patch", "exec", "process", "code_execution", "web_search", "web_fetch", "browser", "playwright__*", "whatsapp__*", ...efeito,
-              ...(timesheet ? ["timesheet__lancar_horas", "timesheet__apagar"] : [])],
+            deny: ["write", "edit", "apply_patch", "exec", "process", "code_execution", "web_search", "web_fetch", "browser", "playwright__*", "whatsapp__*", ...efeito],
             fs: { workspaceOnly: true },
           },
         },

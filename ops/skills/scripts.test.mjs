@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { ambienteDoNivel3, argumentosDoNode, rodarCasos, rodarScript, scriptDaSkill, scriptsDoCabecalho } from "./scripts.mjs";
 
 // ---- scripts ----
@@ -109,12 +108,6 @@ test("nível 1: o preload fecha as portas que a varredura de texto não vê", as
   }
 });
 
-test("rodarCasos: a skill de exemplo fechamento-mes passa nos próprios casos", async () => {
-  const repo = fileURLToPath(new URL("../..", import.meta.url));
-  const casos = readFileSync(join(repo, "Skills/fechamento-mes/scripts/calcular.casos.json"), "utf8");
-  assert.deepEqual(await rodarCasos(repo, { skill: "fechamento-mes", acao: "calcular", casos, tempoMs: 30_000 }), { ok: true, saida: "" });
-});
-
 test("rodarCasos: nível 1 aponta o caso que falhou e confere erro por trecho", async () => {
   const raiz = raizCom(n1, "const e = await entrada(); if (e.x < 0) throw new Error('negativo'); responder({ dobro: e.x * 2 });");
   const casos = [
@@ -167,9 +160,9 @@ test("sem linha scripts devolve lista vazia", () => {
 });
 
 test("lê e completa os campos opcionais", () => {
-  assert.deepEqual(scriptsDoCabecalho(md('scripts: [{"acao":"calcular","nivel":1},{"acao":"buscar","nivel":2,"tools":["timesheet_horas"]}]')), [
+  assert.deepEqual(scriptsDoCabecalho(md('scripts: [{"acao":"calcular","nivel":1},{"acao":"buscar","nivel":2,"tools":["brain_horas"]}]')), [
     { acao: "calcular", nivel: 1, dominios: [], tools: [], chaves: [], grava: [] },
-    { acao: "buscar", nivel: 2, dominios: [], tools: ["timesheet_horas"], chaves: [], grava: [] },
+    { acao: "buscar", nivel: 2, dominios: [], tools: ["brain_horas"], chaves: [], grava: [] },
   ]);
 });
 

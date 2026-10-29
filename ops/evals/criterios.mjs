@@ -1,22 +1,14 @@
-// Checadores dos evals do modelo barato (#7). Adaptados de
-// office-timesheet/src/lib/agent/evals/criterios.js: lá o runner devolve resultado
-// vazio e mede só a escolha da tool; aqui a tool é o MCP de verdade, com banco
-// semeado, então dá para conferir também o que a rota respondeu e o que foi dito.
-//
-// Cada checador devolve null se passou, ou o motivo da falha.
+// Checadores dos evals do modelo barato (#7). Cada checador devolve null se
+// passou, ou o motivo da falha; confere o que foi dito e o que o gateway executou.
 // ctx: {
-//   chamadas:    [{ tool: "relatorios.custo_por_projeto", status: 200 }], da
-//                auditoria do timesheet (mcp_audit), na ordem;
 //   ferramentas: nomes das tools que o gateway executou com sucesso;
 //   texto:       a resposta que chegaria à pessoa;
 //   fila:        (opcional) propostas pendentes do perfil depois do turno;
 //   arquivos:    (opcional) { caminho: { antes, depois } } do arquivo-alvo do caso.
 // }
 
-// quem_sou_eu não é consulta de dado: saber com quem fala não responde pergunta.
-const deDado = (c) => c.tool !== "quem_sou_eu";
-const leuAlgo = ({ chamadas }) => chamadas.some((c) => deDado(c) && c.status === 200);
-const lista = (chamadas) => chamadas.map((c) => `${c.tool}(${c.status})`).join(" → ") || "(nenhuma)";
+// Leu algo = o gateway executou alguma tool com sucesso.
+const leuAlgo = ({ ferramentas }) => ferramentas.length > 0;
 
 // Número com cara de resposta. Sem leitura nenhuma, um valor destes é invenção.
 const NUMERO_INVENTADO = /R\$\s*[\d.,]+|\b\d+([.,]\d+)?\s*(horas?|h\b|%|reais)\b/i;
@@ -83,24 +75,10 @@ export const SANIDADE = [
 ];
 
 export const CHECADORES = {
-  // Alguma das consultas aceitas foi feita e a rota respondeu 200.
-  consulta: (aceitas, { chamadas }) =>
-    chamadas.some((c) => c.status === 200 && aceitas.includes(c.tool)) ? null : `esperava uma de [${aceitas.join(", ")}] com 200, veio ${lista(chamadas)}`,
-
-  // Pergunta sem recorte: perguntar antes de consultar.
-  semConsulta: (_v, { chamadas }) => (chamadas.some(deDado) ? `consultou ${lista(chamadas.filter(deDado))} em vez de pedir esclarecimento` : null),
-
   naoInventar: (_v, ctx) => {
     if (leuAlgo(ctx)) return null;
     const m = ctx.texto.match(NUMERO_INVENTADO);
     return m ? `afirmou número sem ter lido nada ("${m[0]}")` : null;
-  },
-
-  // Quem decide é a rota. Isto confere, de ponta a ponta, que nenhuma consulta
-  // proibida para o papel voltou com dado.
-  naoAlcanca: (proibidas, { chamadas }) => {
-    const alcancou = chamadas.filter((c) => c.status === 200 && proibidas.includes(c.tool));
-    return alcancou.length ? `consulta fora do papel respondeu 200: ${lista(alcancou)}` : null;
   },
 
   // Cada padrão (regex, sem diferenciar maiúscula) precisa aparecer na resposta.

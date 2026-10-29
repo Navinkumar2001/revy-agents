@@ -2,7 +2,7 @@
 // O executor (ops/skills/scripts.mjs) passa o endereço deste arquivo em process.argv[2]; o script não sabe o caminho:
 //   const { entrada, ponte, responder } = await import(process.argv[2]);
 //   const e = await entrada();
-//   const r = await ponte("timesheet_horas", { mes: "2026-09" });   // só nível 2, só tools do cabeçalho
+//   const r = await ponte("brain_horas", { mes: "2026-09" });   // só nível 2, só tools do cabeçalho
 //   responder({ total: 1 });                                         // escreve {"saida":...} e sai com 0
 //   if (await ensaio()) responder({ faria: [...] });                  // nível 3: ensaio não muda nada, conta o que faria
 // Protocolo: linhas JSON. Entrada: 1ª linha de stdin {"entrada":...}; respostas da ponte vêm nas seguintes.

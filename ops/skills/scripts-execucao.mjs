@@ -3,7 +3,6 @@
 import { ehArriscada, precisaDeSim } from "../aprovacao/aprovacao.mjs";
 import { clienteMcp, cabecalhoDaConexao, criarLeituras as leiturasOauth } from "../conexoes/mcp-conexao.mjs";
 import { clienteComposio, criarLeituras as leiturasComposio, expandir } from "../conexoes/composio-mcp.mjs";
-import { variavelDoToken } from "../agente/config.mjs";
 import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { rodarScript, scriptDaSkill, bloqueioDoScript, marcarEnsaio, precisaDeEnsaio, copiarAntes } from "./scripts.mjs";
@@ -25,9 +24,9 @@ function desembrulhar(r) {
   try { return JSON.parse(t); } catch { return t; }
 }
 
-// Ponte do nível 2: `timesheet__<tool>` (com o token da pessoa) ou `<integração>__<tool>` (só dono, só as
+// Ponte do nível 2: `<integração>__<tool>` (só dono, só as
 // leituras confirmadas em config/integracoes.json). Efeito ou fora da lista: lança. Tudo injetável, para teste.
-export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar = fetch, pessoas, integracoes, clienteTimesheet, clienteIntegracao } = {}) {
+export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar = fetch, pessoas, integracoes, clienteIntegracao } = {}) {
   const cache = new Map();
   return async (tool, params) => {
     const m = /^([a-z][a-z0-9_]*)__([A-Za-z][A-Za-z0-9_-]*)$/.exec(String(tool ?? ""));
@@ -35,14 +34,6 @@ export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar = fetch,
     const [, servidor, nome] = m;
     const args = objeto(params) ? params : {};
     const dados = pessoas ?? lerPessoas(raiz);
-    if (servidor === "timesheet") {
-      const completo = `timesheet_${pessoa}__${nome}`;
-      if (!dados[pessoa]?.timesheet || precisaDeSim(completo, args) || ehArriscada(completo, args)) throw new Error(RECUSA);
-      const token = env[variavelDoToken(pessoa)];
-      if (!clienteTimesheet && (!env.TS_MCP_URL || !token)) throw new Error("timesheet indisponível aqui: faltam TS_MCP_URL ou o token da pessoa no ambiente do servidor brain");
-      const rpc = clienteTimesheet ?? (cache.get("ts") ?? cache.set("ts", clienteMcp({ url: env.TS_MCP_URL, cabecalho: async () => ({ authorization: `Bearer ${token}` }), buscar })).get("ts"));
-      return desembrulhar(await rpc("tools/call", { name: nome, arguments: args }));
-    }
     if (dados[pessoa]?.dono !== true) throw new Error(RECUSA);
     const i = validarIntegracoes(integracoes ?? lerIntegracoes(raiz))[servidor];
     if (!i || !i.tools.includes(nome) || precisaDeSim(tool, args) || ehArriscada(tool, args)) throw new Error(RECUSA);

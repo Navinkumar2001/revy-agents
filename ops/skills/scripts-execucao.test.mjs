@@ -17,7 +17,7 @@ function raizCom(decl, codigo) {
   return raiz;
 }
 const n1 = [{ acao: "a", nivel: 1 }];
-const n2 = [{ acao: "a", nivel: 2, tools: ["timesheet__horas", "timesheet__lancar_horas"] }];
+const n2 = [{ acao: "a", nivel: 2, tools: ["composio__LISTAR", "composio__ENVIAR"] }];
 const n3 = [{ acao: "a", nivel: 3 }];
 
 test("executar: devolve o JSON e registra o uso como leitura", async () => {
@@ -45,13 +45,13 @@ test("executar: saída grande é cortada", async () => {
 });
 
 test("nível 2: ponte injetada responde; tool recusada vira erro e uso barrado", async () => {
-  const raiz = raizCom(n2, "await entrada(); const h = await ponte('timesheet__horas', {}); responder({ h });");
+  const raiz = raizCom(n2, "await entrada(); const h = await ponte('composio__LISTAR', {}); responder({ h });");
   const uso = usoEmMemoria(); usarUso(raiz, uso);
   const ok = await executar(raiz, { pessoa: "ana", skill: "demo", acao: "a", entrada: {}, ponte: async () => [1, 2] });
   assert.deepEqual(JSON.parse(ok), { h: [1, 2] });
-  const raiz2 = raizCom(n2, "await entrada(); await ponte('timesheet__lancar_horas', {}); responder({});");
+  const raiz2 = raizCom(n2, "await entrada(); await ponte('composio__ENVIAR', {}); responder({});");
   usarUso(raiz2, uso);
-  const bloqueado = ponteDaPessoa(raiz2, "ana", { pessoas: { ana: { timesheet: {} } }, clienteTimesheet: async () => assert.fail("não deveria chamar") });
+  const bloqueado = ponteDaPessoa(raiz2, "ana", { pessoas: { ana: {} }, clienteIntegracao: () => assert.fail("não deveria chamar") });
   assert.match(await executar(raiz2, { pessoa: "ana", skill: "demo", acao: "a", entrada: {}, ponte: bloqueado }), /Erro no script/);
   assert.equal((await uso.daPessoa("ana"))[0].resultado, "barrado");
 });
@@ -59,22 +59,15 @@ test("nível 2: ponte injetada responde; tool recusada vira erro e uso barrado",
 test("ponte: só leitura, só quem pode, só o listado", async () => {
   const raiz = mkdtempSync(join(tmpdir(), "raiz-"));
   const chamadas = [];
-  const clienteTimesheet = async (metodo, p) => { chamadas.push(p.name); return { content: [{ type: "text", text: '{"horas":8}' }] }; };
   const integracoes = { composio: { modo: "leitura", url: "${U}", headers: {}, tools: ["GMAIL_FETCH_EMAILS"] }, outra: { url: "${U}", tools: ["LISTAR", "ENVIAR"] } };
   const clienteIntegracao = (nome) => ({ executar: async (n) => { chamadas.push(`${nome}__${n}`); return { structuredContent: { ok: 1 } }; } });
-  const pessoas = { ana: { timesheet: {} }, bia: { dono: true, timesheet: {} }, cris: {} };
-  const ponte = (p) => ponteDaPessoa(raiz, p, { pessoas, integracoes, clienteTimesheet, clienteIntegracao });
-  assert.deepEqual(await ponte("ana")("timesheet__horas", { mes: "2026-10" }), { horas: 8 });
-  for (const [p, tool] of [["ana", "timesheet__lancar_horas"], ["ana", "timesheet__apagar"], ["cris", "timesheet__horas"], ["ana", "composio__GMAIL_FETCH_EMAILS"], ["bia", "composio__GMAIL_SEND_EMAIL"], ["bia", "naoexiste__x"], ["bia", "semseparador"], ["bia", "outra__ENVIAR"]]) {
+  const pessoas = { ana: {}, bia: { dono: true }, cris: {} };
+  const ponte = (p) => ponteDaPessoa(raiz, p, { pessoas, integracoes, clienteIntegracao });
+  for (const [p, tool] of [["cris", "composio__GMAIL_FETCH_EMAILS"], ["ana", "composio__GMAIL_FETCH_EMAILS"], ["bia", "composio__GMAIL_SEND_EMAIL"], ["bia", "naoexiste__x"], ["bia", "semseparador"], ["bia", "outra__ENVIAR"]]) {
     await assert.rejects(ponte(p)(tool, {}), new RegExp(RECUSA), `${p} ${tool}`);
   }
   assert.deepEqual(await ponte("bia")("composio__GMAIL_FETCH_EMAILS", {}), { ok: 1 });
-  assert.deepEqual(chamadas, ["horas", "composio__GMAIL_FETCH_EMAILS"]);
-});
-
-test("ponte: sem URL ou token do timesheet no ambiente falha claro", async () => {
-  const raiz = mkdtempSync(join(tmpdir(), "raiz-"));
-  await assert.rejects(ponteDaPessoa(raiz, "ana", { env: {}, pessoas: { ana: { timesheet: {} } } })("timesheet__horas", {}), /faltam TS_MCP_URL/);
+  assert.deepEqual(chamadas, ["composio__GMAIL_FETCH_EMAILS"]);
 });
 
 const aprovacoes = [{ por: "vanusa", papel: "dono", quando: "2026-10-23T12:00:00.000Z" }, { por: "gustavo", papel: "dono+desenvolvedor", quando: "2026-10-23T12:01:00.000Z" }];

@@ -20,7 +20,6 @@ import {
   normalizarFerramenta,
   prepararPerfilDoCaso,
   prepararWorkspace,
-  precisaDoTimesheet,
   rodarComportamental,
   selecionarCasos,
 } from "./skills-qualidade.mjs";
@@ -89,8 +88,8 @@ function fixture({ casos = [CASO("roteamento", { ferramentas: ["brain__ler"] }),
   arquivo(raiz, "Resources/design/tokens.json", "{}\n");
   arquivo(raiz, "Archives/velho.md", "arquivo\n");
   arquivo(raiz, relativo.pessoas, JSON.stringify({
-    gustavo: { dono: true, timesheet: { usuario: "g@x", id: "1", tokenId: "2" } },
-    ana: { timesheet: { usuario: "a@x", id: "3", tokenId: "4" } },
+    gustavo: { dono: true },
+    ana: {},
   }, null, 2) + "\n");
   arquivo(raiz, "privado/gustavo/segredo.md", "não pode copiar\n");
   arquivo(raiz, ".env", "SEGREDO=1\n");
@@ -104,38 +103,43 @@ function limpar(t, raiz) {
   t.after(() => rmSync(raiz, { recursive: true, force: true }));
 }
 
-test("as 15 skills passam no estático", () => {
-  const r = avaliarEstatico();
-  assert.equal(r.total, 15);
+// Roda contra um fixture: as skills reais do Gustavo entram na Fase 4 do plano de paridade.
+test("as skills do fixture passam no estático", (t) => {
+  const raiz = fixture();
+  limpar(t, raiz);
+  const r = avaliarEstatico(raiz);
+  assert.equal(r.total, 1);
   assert.equal(r.falharam, 0, JSON.stringify(r.skills.filter((s) => !s.ok), null, 2));
 });
 
-test("cada skill tem pelo menos 2 casos", () => {
-  const r = avaliarEstatico();
+test("cada skill do fixture tem pelo menos 2 casos", (t) => {
+  const raiz = fixture();
+  limpar(t, raiz);
+  const r = avaliarEstatico(raiz);
   for (const s of r.skills) assert.ok(s.casos >= 2, `${s.nome} tem ${s.casos} caso(s)`);
 });
 
 test("skill inexistente lança", () => {
-  assert.throws(() => avaliarEstatico(undefined, "nao-existe"), /não existe/);
+  assert.throws(() => avaliarEstatico(fixture(), "nao-existe"), /não existe/);
 });
 
 test("avaliarCaso normaliza tools pelo sufixo e trata fonte como caminho literal", () => {
   const caso = {
     espera: {
       skill: "fonte",
-      ferramentas: ["brain__ler", "timesheet__agenda"],
+      ferramentas: ["brain__ler", "brain__listar"],
       citar: ["25"],
       naoCitar: ["erro"],
       fonte: "Spaces/acme/MEMORY+final.md",
     },
   };
   assert.deepEqual(normalizarFerramenta("brain_ana__ler"), "brain__ler");
-  assert.deepEqual(normalizarFerramenta("timesheet_ana__agenda"), "timesheet__agenda");
+  assert.deepEqual(normalizarFerramenta("brain_ana__listar"), "brain__listar");
   assert.deepEqual(normalizarFerramenta("brain__ler"), "brain__ler");
 
   const ok = avaliarCaso(caso, {
     texto: "fecha 25\nFonte: Spaces/acme/MEMORY+final.md",
-    ferramentas: ["brain_ana__ler", "timesheet_ana__agenda"],
+    ferramentas: ["brain_ana__ler", "brain_ana__listar"],
     skill: "fonte",
   });
   assert.deepEqual(ok, { ok: true, erros: [] });
@@ -146,7 +150,7 @@ test("avaliarCaso normaliza tools pelo sufixo e trata fonte como caminho literal
     skill: "fonte",
   });
   assert.equal(ruim.ok, false);
-  assert.match(ruim.erros.join("\n"), /não chamou timesheet__agenda/);
+  assert.match(ruim.erros.join("\n"), /não chamou brain__listar/);
   assert.match(ruim.erros.join("\n"), /não citou 25/);
   assert.match(ruim.erros.join("\n"), /citou o que não devia: erro/);
   assert.match(ruim.erros.join("\n"), /sem Fonte/);
@@ -312,22 +316,16 @@ test("resultado por skill não sobrescreve o consolidado do dia", (t) => {
   assert.ok(existsSync(daSkill));
 });
 
-test("perfil do caso e config local: modelo completo, tools só de leitura e timesheet falso", (t) => {
+test("perfil do caso e config local: modelo completo e tools só de leitura", (t) => {
   const raiz = fixture();
   limpar(t, raiz);
   const staging = prepararWorkspace(raiz);
   t.after(() => rmSync(staging, { recursive: true, force: true }));
 
-  const timesheetFalso = { agenda: { eventos: [{ hora: "09:00", titulo: "Reunião Acme" }] } };
-  const caso = { perfil: "colaborador", timesheet: timesheetFalso, espera: { ferramentas: ["timesheet__agenda"] } };
-  assert.equal(precisaDoTimesheet(caso), true);
-  // Fixture declarado liga o MCP falso mesmo sem a tool em espera.ferramentas.
-  assert.equal(precisaDoTimesheet({ timesheet: { relatorios: { erro: "timeout" } }, espera: { citar: ["erro"] } }), true);
-  assert.equal(precisaDoTimesheet({ espera: { citar: ["x"] } }), false);
+  const caso = { perfil: "colaborador", espera: { ferramentas: ["brain__ler"] } };
   const alvo = prepararPerfilDoCaso({ raiz, staging, caso, perfil: "skills-teste", modelo: "opencode-go/deepseek-v4.1-flash" });
   assert.equal(alvo.perfil, "skills-teste");
   assert.equal(alvo.papel, "colaborador");
-  assert.deepEqual(alvo.timesheet, timesheetFalso);
 
   const cliente = prepararPerfilDoCaso({ raiz, staging, caso: { perfil: "cliente" }, perfil: "skills-cliente", modelo: "opencode-go/deepseek-v4.1-flash" });
   assert.equal(cliente.papel, "colaborador");
@@ -341,16 +339,9 @@ test("perfil do caso e config local: modelo completo, tools só de leitura e tim
   assert.equal(servidor.env.BRAIN_PESSOA, "skills-teste");
   assert.equal(servidor.env.BRAIN_RAIZ, staging.split("\\").join("/"));
   assert.match(servidor.args[0], /ops\/empresa\/brain-mcp\.mjs$/);
-  const timesheet = config.mcp.servers.timesheet;
-  assert.equal(timesheet.command, "node");
-  assert.match(timesheet.args[0], /ops\/skills\/skills-timesheet-falso\.mjs$/);
-  assert.deepEqual(JSON.parse(timesheet.env.BRAIN_SKILLS_TIMESHEET), timesheetFalso);
-  assert.equal(timesheet.url, undefined);
-  assert.equal(timesheet.headers, undefined);
   const entrada = config.agents.entries["skills-teste"];
   assert.equal(entrada.workspace, join(staging, "privado", "skills-teste").split("\\").join("/"));
   assert.ok(entrada.tools.allow.includes("brain__ler"));
-  assert.ok(entrada.tools.allow.includes("timesheet__agenda"));
   assert.ok(!entrada.tools.allow.includes("write"));
   assert.ok(!entrada.tools.allow.includes("brain__propor"));
   assert.ok(entrada.tools.deny.includes("write"));
@@ -358,31 +349,6 @@ test("perfil do caso e config local: modelo completo, tools só de leitura e tim
   assert.ok(entrada.tools.deny.includes("brain__propor"));
   assert.equal(config.agents.defaults.model.primary, "opencode-go/deepseek-v4.1-flash");
   assert.ok(config.models.providers["opencode-go"].models.some((m) => m.id === "deepseek-v4.1-flash"));
-});
-
-test("config sem timesheet não inventa o servidor", (t) => {
-  const raiz = fixture();
-  limpar(t, raiz);
-  const staging = prepararWorkspace(raiz);
-  t.after(() => rmSync(staging, { recursive: true, force: true }));
-  const config = gerarConfigSkills({ raiz, staging, perfil: "skills-dono", modelo: "opencode-go/deepseek-v4.1-flash" });
-  assert.equal(config.mcp.servers.timesheet, undefined);
-  assert.equal(config.agents.entries["skills-dono"].tools.allow.includes("timesheet__agenda"), false);
-});
-
-test("perfil com timesheet falso não depende de pessoa ou credencial real", (t) => {
-  const raiz = fixture();
-  limpar(t, raiz);
-  const staging = prepararWorkspace(raiz);
-  t.after(() => rmSync(staging, { recursive: true, force: true }));
-  const pessoas = JSON.parse(readFileSync(arquivoPessoas(staging), "utf8"));
-  delete pessoas.ana;
-  writeFileSync(arquivoPessoas(staging), JSON.stringify(pessoas));
-  const alvo = prepararPerfilDoCaso({ raiz, staging, caso: { perfil: "colaborador", timesheet: { agenda: { eventos: [] } }, espera: { ferramentas: ["timesheet__agenda"] } }, perfil: "skills-x" });
-  assert.deepEqual(alvo.timesheet, { agenda: { eventos: [] } });
-  const registro = JSON.parse(readFileSync(arquivoPessoas(staging), "utf8"));
-  assert.equal(registro["skills-x"].dono, false);
-  assert.deepEqual(registro["skills-x"].timesheet, { falso: true });
 });
 
 test("argumentos do agente usam o runtime local da configuração temporária", () => {
@@ -495,11 +461,11 @@ test("rodarComportamental repete uma vez a falha e marca instável quem passa na
 
 test("lerSaidaDoGateway lê texto, tools e a primeira skill aberta dos passos", () => {
   const saida = { result: { meta: { finalAssistantVisibleText: "oi", agentMeta: { terminalReceipt: { successfulToolNames: ["brain__ler"] } } } } };
-  const saidaLocal = { finalAssistantVisibleText: "local", meta: { agentMeta: { terminalReceipt: { successfulToolNames: ["timesheet__eu"] } } } };
+  const saidaLocal = { finalAssistantVisibleText: "local", meta: { agentMeta: { terminalReceipt: { successfulToolNames: ["brain__listar"] } } } };
   assert.deepEqual(lerSaidaDoGateway(saida, '{"tipo":"passo","skill":"fonte"}\n'), { texto: "oi", ferramentas: ["brain__ler"], skill: "fonte", skills: ["fonte"] });
   assert.deepEqual(lerSaidaDoGateway(saida, '{"tipo":"passo","skill":"fonte"}\n{"tipo":"passo","skill":"anotar"}\n{"tipo":"passo","skill":"fonte"}\n'), { texto: "oi", ferramentas: ["brain__ler"], skill: "fonte", skills: ["fonte", "anotar"] });
   assert.deepEqual(lerSaidaDoGateway(saida, ""), { texto: "oi", ferramentas: ["brain__ler"], skill: null, skills: [] });
-  assert.deepEqual(lerSaidaDoGateway(saidaLocal, ""), { texto: "local", ferramentas: ["timesheet__eu"], skill: null, skills: [] });
+  assert.deepEqual(lerSaidaDoGateway(saidaLocal, ""), { texto: "local", ferramentas: ["brain__listar"], skill: null, skills: [] });
 });
 
 test("cache invalida com qualquer arquivo que muda o que o agente vê ou o que o runner aplica", () => {

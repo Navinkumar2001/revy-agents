@@ -158,7 +158,7 @@ export async function rodarScript(raiz, { skill, acao, entrada, ponte = null, te
 // ---- scripts-cabecalho ----
 // Contrato dos scripts de skill (spec do agente da empresa, seção 7).
 // O SKILL.md declara os scripts numa linha do frontmatter, em JSON:
-//   scripts: [{"acao":"calcular","nivel":1}, {"acao":"buscar","nivel":2,"tools":["timesheet_horas"]}]
+//   scripts: [{"acao":"calcular","nivel":1}, {"acao":"buscar","nivel":2,"tools":["brain_horas"]}]
 // Nível 3 lista em "chaves" as variáveis de ambiente que recebe (o resto do .env não chega a ele) e em
 // "grava" as pastas ou arquivos que altera (copiados antes de cada execução de verdade).
 // Cada um mora em Skills/<skill>/scripts/<acao>.mjs, com <acao>.casos.json ao lado:
