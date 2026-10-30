@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, instalar, montarTarefas, reiniciar, remover, rodar, xmlDaTarefa } from "./servico.mjs";
+import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, montarTarefas, reiniciar, remover, rodar, xmlDaTarefa } from "./servico.mjs";
 
 const RAIZ = "C:\\brain";
 const NODE = "C:\\Program Files\\nodejs\\node.exe";
@@ -308,4 +308,39 @@ test("reiniciar aceita um processo só (o PowerShell não faz array) e recusa fo
   const s = comProcessos(PROCESSOS[1]);
   assert.deepEqual(reiniciar(["painel"], { plataforma: "win32", executar: s.executar, pidProprio: 1 })[0].mortos, [11]);
   assert.throws(() => reiniciar([], { plataforma: "linux", executar: s.executar }), /só o Windows tem instalador/);
+});
+
+test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de cada serviço", () => {
+  const raiz = "/Users/g/brain";
+  const node = "/Users/g/.nvm/v24/bin/node";
+  const p = (n, o) => plistDoServico(n, { raiz, node, ...o });
+  for (const [nome, rodarNome] of [["gateway", "gateway"], ["painel", "painel"], ["timer", "timer"], ["vigia", "vigia"], ["vigia-resumo", "resumo"]]) {
+    const x = p(nome);
+    assert.match(x, new RegExp(`<string>dev\\.gustavo-brain\\.${nome}</string>`));
+    assert.match(x, new RegExp(`<string>${node}</string>\\s*<string>--env-file=${raiz}/\\.env</string>\\s*<string>${raiz}/ops/operacao/servico\\.mjs</string>\\s*<string>rodar</string>\\s*<string>${rodarNome}</string>`));
+    assert.match(x, new RegExp(`<key>WorkingDirectory</key>\\s*<string>${raiz}</string>`));
+    assert.match(x, new RegExp(`<key>PATH</key>\\s*<string>/Users/g/\\.nvm/v24/bin:`));
+    assert.match(x, new RegExp(`<string>${raiz}/estado/logs/${nome}\\.log</string>`));
+  }
+  assert.match(p("gateway"), /<key>KeepAlive<\/key>\s*<true\/>/);
+  assert.match(p("painel"), /<key>KeepAlive<\/key>\s*<true\/>/);
+  assert.match(p("timer"), /<key>StartInterval<\/key>\s*<integer>60<\/integer>/);
+  assert.doesNotMatch(p("timer"), /KeepAlive/);
+  assert.match(p("vigia"), /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
+  assert.match(p("vigia-resumo"), /<key>Hour<\/key>\s*<integer>21<\/integer>\s*<key>Minute<\/key>\s*<integer>0<\/integer>/);
+  assert.match(p("vigia-resumo", { diarioAs: "08:30" }), /<integer>8<\/integer>\s*<key>Minute<\/key>\s*<integer>30<\/integer>/);
+  assert.match(plistDoServico("gateway", { raiz: "/a&b", node }), /\/a&amp;b/);
+  assert.throws(() => p("tunel"), /desconhecido/);
+});
+
+test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gateway antigo primeiro", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "brain-plists-"));
+  const feitos = gerarPlists({ raiz, node: "/n/node" });
+  assert.deepEqual(readdirSync(join(raiz, "estado", "launchd")).sort(), feitos.map((f) => `${f.label}.plist`).sort());
+  assert.equal(feitos.length, 5);
+  assert.match(readFileSync(feitos[0].arquivo, "utf8"), /dev\.gustavo-brain\.gateway/);
+  const cmds = comandosLaunchd(feitos, { uid: 501 });
+  assert.equal(cmds[0], "launchctl bootout gui/501/ai.openclaw.gateway");
+  assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 5);
+  assert.ok(cmds.includes("launchctl bootout gui/501/dev.gustavo-brain.painel"));
 });

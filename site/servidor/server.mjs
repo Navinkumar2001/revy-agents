@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { timingSafeEqual, createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
@@ -656,6 +657,15 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
   });
 }
 
+// Onde o painel escuta. Padrão loopback; PAINEL_HOST=0.0.0.0 (ou o IP da rede de casa) abre para a rede local.
+// Fora do loopback o acesso é http puro: o cookie fica sem Secure e o CSRF aceita só o Origin igual ao Host do pedido.
+export function hospedeDoPainel(env = process.env) {
+  const host = String(env.PAINEL_HOST ?? '').trim();
+  if (!host) return '127.0.0.1';
+  if (!isIP(host)) throw new Error('PAINEL_HOST inválido');
+  return host;
+}
+
 function iniciar() {
   try {
     const porta = Number(process.env.PAINEL_PORT || 8787);
@@ -671,9 +681,10 @@ function iniciar() {
       console.error('Painel: não foi possível abrir a porta local.');
       process.exitCode = 1;
     });
-    servidor.listen(porta, '127.0.0.1', () => console.log(`Painel local em http://127.0.0.1:${porta}`));
+    const host = hospedeDoPainel();
+    servidor.listen(porta, host, () => console.log(`Painel local em http://${host}:${porta}`));
   } catch {
-    console.error('Painel: crie a senha com "node ops/pessoas/senha.mjs definir <pessoa>" (ou defina PAINEL_SENHA) e use uma PAINEL_PORT válida.');
+    console.error('Painel: crie a senha com "node ops/pessoas/senha.mjs definir <pessoa>" (ou defina PAINEL_SENHA) e use uma PAINEL_PORT válida e, se definir, um PAINEL_HOST que seja um IP (0.0.0.0 para a rede de casa).');
     process.exitCode = 1;
   }
 }

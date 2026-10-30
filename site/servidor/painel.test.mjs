@@ -582,3 +582,18 @@ test('push: manifest, ícones e service worker sem login; chave e inscrição s�
  assert.equal((await post('/api/push/presenca',{})).status,200);
  assert.deepEqual(chamadas,[['inscrever','ana','https://x/1'],['presenca','ana']]);
 });
+
+test('rede de casa: PAINEL_HOST valida o IP e o login por IP da LAN funciona em http, sem Secure, com CSRF só para o próprio Host', async t => {
+ const {hospedeDoPainel}=await import('./server.mjs');
+ assert.equal(hospedeDoPainel({}),'127.0.0.1'); assert.equal(hospedeDoPainel({PAINEL_HOST:' '}),'127.0.0.1');
+ assert.equal(hospedeDoPainel({PAINEL_HOST:'0.0.0.0'}),'0.0.0.0'); assert.equal(hospedeDoPainel({PAINEL_HOST:'192.168.0.10'}),'192.168.0.10');
+ assert.throws(()=>hospedeDoPainel({PAINEL_HOST:'painel.local; x'}),/PAINEL_HOST/);
+ const {raiz}=await fixture(t); const {url}=await subir(t,raiz,'uma-senha');
+ const {request}=await import('node:http'); const porta=new URL(url).port;
+ const post=(headers)=>new Promise((ok,erro)=>{const r=request({host:'127.0.0.1',port:porta,path:'/entrar',method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',...headers}},res=>{res.resume();res.on('end',()=>ok(res));});r.on('error',erro);r.end('usuario=dono&senha=uma-senha');});
+ const lan='192.168.0.10:8787';
+ const ok=await post({host:lan,origin:'http://'+lan}); assert.equal(ok.statusCode,303);
+ const biscoito=ok.headers['set-cookie'][0]; assert.doesNotMatch(biscoito,/Secure/); assert.match(biscoito,/HttpOnly; SameSite=Lax/);
+ assert.equal((await post({host:lan,origin:'http://192.168.0.99:8787'})).statusCode,403);
+ assert.equal((await post({host:lan,origin:'https://evil.invalid'})).statusCode,403);
+});

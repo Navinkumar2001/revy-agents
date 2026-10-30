@@ -27,6 +27,7 @@
 //   node ops/operacao/servico.mjs remover [--dry-run]
 //   node ops/operacao/servico.mjs estado
 //   node ops/operacao/servico.mjs reiniciar [nome...]   mata a árvore e sobe de novo (padrão: gateway, painel, tunel)
+//   node ops/operacao/servico.mjs plists [--saida <dir>]   macOS: escreve os plists do launchd (padrão estado/launchd/) e imprime os launchctl; não carrega nada
 //   node ops/operacao/servico.mjs rodar <nome>       o que cada tarefa chama; não é para uso à mão
 //   opções: --raiz <dir>
 import { spawnSync } from "node:child_process";
@@ -34,6 +35,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, renameSync, rmSync, statS
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 
@@ -278,6 +280,67 @@ export function estado({ plataforma = process.platform, executar = executarDeVer
   });
 }
 
+// ---- macOS (launchd) ----
+// Só gera os plists; quem carrega no launchd é o humano, com os comandos que `comandosLaunchd` devolve.
+const LABEL_MAC = "dev.gustavo-brain.";
+// rótulo -> serviço do `rodar`, como o launchd o religa
+const SERVICOS_MAC = {
+  gateway: { rodar: "gateway", keepAlive: true },
+  painel: { rodar: "painel", keepAlive: true },
+  // a rodada rápida sai ao terminar: KeepAlive a religaria a cada 10 s; o certo é a cada minuto
+  timer: { rodar: "timer", intervalo: 60 },
+  vigia: { rodar: "vigia", intervalo: 300 },
+  "vigia-resumo": { rodar: "resumo", diarioAs: "21:00" },
+};
+const ANTIGO_MAC = "ai.openclaw.gateway";
+
+const strXml = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export function plistDoServico(nome, { raiz, node = process.execPath, pathBase = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", diarioAs } = {}) {
+  const def = SERVICOS_MAC[nome];
+  if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(SERVICOS_MAC).join(", ")})`);
+  const hora = diarioAs ?? def.diarioAs;
+  if (hora && !HORA.test(hora)) throw new Error(`horário inválido: ${hora} (use HH:MM)`);
+  const log = join(raiz, "estado", "logs", `${nome}.log`);
+  const args = [node, `--env-file=${join(raiz, ".env")}`, join(raiz, "ops", "operacao", "servico.mjs"), "rodar", def.rodar];
+  const path = [dirname(node), ...pathBase.split(":")].filter((p, i, t) => p && t.indexOf(p) === i).join(":");
+  const chave = (k, v) => `\t<key>${k}</key>\n\t${v}\n`;
+  const quando = def.keepAlive ? chave("RunAtLoad", "<true/>") + chave("KeepAlive", "<true/>") + chave("ThrottleInterval", "<integer>10</integer>")
+    : def.intervalo ? chave("StartInterval", `<integer>${def.intervalo}</integer>`)
+    : chave("StartCalendarInterval", `<dict>\n\t\t<key>Hour</key>\n\t\t<integer>${Number(hora.slice(0, 2))}</integer>\n\t\t<key>Minute</key>\n\t\t<integer>${Number(hora.slice(3))}</integer>\n\t</dict>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+${chave("Label", `<string>${LABEL_MAC}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
+</plist>
+`;
+}
+
+// Escreve um plist por serviço em `saida` (padrão estado/launchd/). Não toca no launchd.
+export function gerarPlists({ raiz, saida = join(raiz, "estado", "launchd"), node = process.execPath, pathBase } = {}) {
+  mkdirSync(saida, { recursive: true });
+  mkdirSync(join(raiz, "estado", "logs"), { recursive: true });
+  return Object.keys(SERVICOS_MAC).map((nome) => {
+    const arquivo = join(saida, `${LABEL_MAC}${nome}.plist`);
+    writeFileSync(arquivo, plistDoServico(nome, { raiz, node, pathBase }));
+    return { nome, label: LABEL_MAC + nome, arquivo };
+  });
+}
+
+// Os comandos que o humano roda, na ordem: tirar o gateway antigo, depois subir os novos.
+export function comandosLaunchd(arquivos, { uid = process.getuid?.() ?? 501 } = {}) {
+  const dominio = `gui/${uid}`;
+  const dest = (a) => join(homedir(), "Library", "LaunchAgents", `${a.label}.plist`);
+  return [
+    `launchctl bootout ${dominio}/${ANTIGO_MAC}`,
+    ...arquivos.map((a) => `cp "${a.arquivo}" "${dest(a)}"`),
+    ...arquivos.map((a) => `launchctl bootstrap ${dominio} "${dest(a)}"`),
+    "# parar tudo:",
+    ...arquivos.map((a) => `launchctl bootout ${dominio}/${a.label}`),
+  ];
+}
+
 const LONGA_DURACAO = ["gateway", "painel", "tunel"];
 
 // Os processos (pid e linha de comando) vivos agora. Quem filtra é o JS, para ser testável.
@@ -332,7 +395,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const seco = args.includes("--dry-run");
   try {
     if (args[0] === "rodar") process.exit(rodar(args[1], { raiz }));
-    else if (args[0] === "instalar") {
+    else if (args[0] === "plists") {
+      const feitos = gerarPlists({ raiz, saida: arg("--saida") && resolve(arg("--saida")) });
+      for (const f of feitos) console.log(`escrito ${f.arquivo}`);
+      console.log("\nNada foi carregado. Para virar o gateway e subir os serviços, rode você mesmo:\n");
+      for (const c of comandosLaunchd(feitos)) console.log(c);
+    } else if (args[0] === "instalar") {
       const r = instalar({ raiz, seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
       console.log(seco ? `Simulação: nada foi registrado. Usuário das tarefas: ${r.usuario}` : `Tarefas registradas para ${r.usuario}.`);
       for (const p of r.passos) {
@@ -357,7 +425,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     } else if (args[0] === "estado") {
       for (const t of estado()) console.log(t.instalada ? `${PREFIXO}${t.nome}: ${t.situacao} (próxima: ${t.proxima})` : `${PREFIXO}${t.nome}: não instalada`);
     } else {
-      console.error("uso: node ops/operacao/servico.mjs instalar|remover|estado|reiniciar [--dry-run] [--xml] [--backup HH:MM] [--resumo HH:MM]");
+      console.error("uso: node ops/operacao/servico.mjs instalar|remover|estado|reiniciar|plists [--saida <dir>] [--dry-run] [--xml] [--backup HH:MM] [--resumo HH:MM]");
       process.exit(1);
     }
   } catch (err) {
