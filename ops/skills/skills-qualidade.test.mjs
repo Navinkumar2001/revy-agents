@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, symlinkSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +110,16 @@ test("as skills do fixture passam no estático", (t) => {
   const r = avaliarEstatico(raiz);
   assert.equal(r.total, 1);
   assert.equal(r.falharam, 0, JSON.stringify(r.skills.filter((s) => !s.ok), null, 2));
+});
+
+test("skill symlink (externa) fica fora do estático", (t) => {
+  const raiz = fixture();
+  limpar(t, raiz);
+  const alvo = mkdtempSync(join(tmpdir(), "skills-ext-"));
+  limpar(t, alvo);
+  writeFileSync(join(alvo, "SKILL.md"), "---\nname: externa\n---\n");
+  symlinkSync(alvo, join(raiz, "Skills", "externa"));
+  assert.equal(avaliarEstatico(raiz).total, 1);
 });
 
 test("cada skill do fixture tem pelo menos 2 casos", (t) => {
