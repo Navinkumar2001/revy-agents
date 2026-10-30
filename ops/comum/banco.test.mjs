@@ -49,7 +49,7 @@ test("as migrações do repositório aplicam num schema vazio", { skip: semBanco
   assert.ok((await migrar(banco)).includes("001-conversas.sql"));
 });
 
-// O gateway roda o plugin de uma cópia (~/.openclaw-vanusa/tmp/plugin-captures) que leva os .mjs mas não
+// O gateway roda o plugin de uma cópia (~/.openclaw/tmp/plugin-captures) que leva os .mjs mas não
 // os .sql: com `raiz`, as migrações vêm da raiz e não da pasta do arquivo (falha vista em 24 out 2026).
 test("bancoPreguicoso acha as migrações pela raiz quando o banco.mjs roda de uma cópia", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t);

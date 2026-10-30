@@ -1,6 +1,6 @@
 # Postgres do brain (spec 2026-10-19-spec-banco-e-aprendizado.md). Só escuta em 127.0.0.1.
 # Subir: docker compose --env-file .env -f ops/comum/banco/compose.yml up -d
-name: brain-banco
+name: gustavo-banco
 services:
   banco:
     image: pgvector/pgvector:pg16
@@ -10,7 +10,7 @@ services:
       POSTGRES_DB: brain
       POSTGRES_PASSWORD: ${BRAIN_DB_SENHA:?defina BRAIN_DB_SENHA no .env}
     ports:
-      - "127.0.0.1:${BRAIN_DB_PORTA:-5433}:5432"
+      - "127.0.0.1:${BRAIN_DB_PORTA:-5434}:5432"
     volumes:
       - dados:/var/lib/postgresql/data
     healthcheck:

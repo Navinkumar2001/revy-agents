@@ -9,18 +9,17 @@
 # BRAIN_PERFIL troca o perfil; BRAIN_CONFIG aponta um arquivo de config pronto, que
 # é copiado como está em vez de gerar (usado no spike e nos evals).
 #
-# Segredos vêm do .env da raiz. O estado fica em ~/.openclaw-vanusa, fora do repo.
+# Segredos vêm do .env da raiz. O estado fica em ~/.openclaw, fora do repo.
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PERFIL="${BRAIN_PERFIL:-vanusa}"
+# Sem BRAIN_PERFIL: perfil padrão do OpenClaw, estado em ~/.openclaw (mantém sessão do WhatsApp e credenciais).
+PERFIL="${BRAIN_PERFIL:-}"
+PERFIL_ARGS=()
+[ -n "$PERFIL" ] && PERFIL_ARGS=(--profile "$PERFIL")
 
-# OpenClaw 2026.9.9 exige Node >= 24.16. Se houver um Node portátil em
-# BRAIN_TOOLS (padrão ../.tools), ele entra na frente do PATH.
-TOOLS="${BRAIN_TOOLS:-$RAIZ/../.tools}"
-if [ -f "$TOOLS/node-atual.txt" ]; then
-  PATH="$(cat "$TOOLS/node-atual.txt"):$TOOLS/openclaw:$PATH"
-fi
+# OpenClaw 2026.9.9 exige Node >= 24.16: o Node do sistema serve.
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=16)?0:1)' || { echo "precisa de Node >= 24.16" >&2; exit 1; }
 
 [ -f "$RAIZ/.env" ] || { echo "falta $RAIZ/.env (veja .env.example)" >&2; exit 1; }
 # O que já veio do ambiente vale mais que o .env: uma linha vazia lá (COMPOSIO_MCP_URL=)
@@ -38,10 +37,10 @@ node --input-type=module -e 'import { pathToFileURL } from "node:url"; const { l
 
 if command -v cygpath >/dev/null 2>&1; then
   export BRAIN_WORKSPACE="$(cygpath -m "$RAIZ")"
-  ESTADO="$(cygpath -m "$HOME")/.openclaw-$PERFIL"
+  ESTADO="$(cygpath -m "$HOME")/.openclaw${PERFIL:+-$PERFIL}"
 else
   export BRAIN_WORKSPACE="$RAIZ"
-  ESTADO="$HOME/.openclaw-$PERFIL"
+  ESTADO="$HOME/.openclaw${PERFIL:+-$PERFIL}"
 fi
 
 # Uma instalação deste perfil pode usar runtime próprio, sem trocar o OpenClaw pessoal.
@@ -84,6 +83,6 @@ if [ $# -eq 0 ]; then
     command -v cygpath >/dev/null 2>&1 && PASTA_BIN="$(cygpath -m "$PASTA_BIN")"
     node "$RAIZ/ops/agente/openclaw-remendo.mjs" "$PASTA_BIN" || true
   fi
-  exec openclaw --profile "$PERFIL" gateway
+  exec openclaw "${PERFIL_ARGS[@]}" gateway
 fi
-exec openclaw --profile "$PERFIL" "$@"
+exec openclaw "${PERFIL_ARGS[@]}" "$@"

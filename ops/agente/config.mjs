@@ -2,7 +2,7 @@
 // segredo vem do ambiente (.env, fora do git) e entra por ${VARIAVEL}. Essas
 // strings são literais aqui; quem as substitui é o OpenClaw.
 //
-// ops/agente/gateway.sh grava a saída em ~/.openclaw-vanusa/openclaw.json e sobe o
+// ops/agente/gateway.sh grava a saída em ~/.openclaw/openclaw.json e sobe o
 // gateway. O agente não edita esta config (regra 10 do RULES.md).
 //
 // Uma pessoa vira, em ordem alfabética: uma entrada em mcp.servers para a pasta
@@ -21,6 +21,7 @@ import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
+const GRUPO = /^\d+@g\.us$/;
 
 // ${VAR} citadas na URL e nos cabeçalhos de uma integração, como { VAR: "${VAR}" }.
 const variaveisDe = ({ url, headers }) => Object.fromEntries([url, ...Object.values(headers ?? {})]
@@ -41,6 +42,8 @@ function validar(pessoas) {
     if (!perfil || typeof perfil !== "object" || Array.isArray(perfil)) throw new Error("perfil inválido");
     if (perfil.dono !== undefined && typeof perfil.dono !== "boolean") throw new Error("dono deve ser booleano");
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error("desenvolvedor deve ser booleano");
+    if (perfil.grupos !== undefined && (!Array.isArray(perfil.grupos) || !perfil.grupos.every((g) => typeof g === "string" && GRUPO.test(g)))) throw new Error(`grupos inválidos em ${pessoa} (lista de JIDs 123@g.us)`);
+    if (perfil.grupos?.length && perfil.dono !== true) throw new Error(`grupos só para o dono: ${pessoa}`);
     if (perfil.numero === undefined) continue;
     if (typeof perfil.numero !== "string" || !NUMERO.test(perfil.numero)) throw new Error(`número inválido em ${pessoa}: ${perfil.numero}`);
     if (numeros.has(perfil.numero)) throw new Error(`número repetido: ${perfil.numero} (${numeros.get(perfil.numero)} e ${pessoa})`);
@@ -143,6 +146,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     .filter((p) => pessoas[p].numero)
     .flatMap((p) => formasDoNumero(pessoas[p].numero).map((id) => ({ agentId: p, match: { channel: "whatsapp", peer: { kind: "direct", id } } })));
   const numeros = bindings.map((b) => b.match.peer.id);
+  const grupos = dono && pessoas[dono].numero ? pessoas[dono].grupos ?? [] : [];
   // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o WhatsApp não sobe
   // ("default routing has no explicit owner"). O número casa antes (binding.peer); este só pega o
   // que sobra, e o allowFrom abaixo já barra quem não está no registro.
@@ -153,7 +157,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       mode: "local",
       // Só a própria máquina alcança o gateway. O painel sai por túnel, não por aqui.
       bind: "loopback",
-      port: 18790,
+      port: 18789,
       auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
     },
 
@@ -217,12 +221,28 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
     bindings,
 
-    // Quem pode escrever para o agente: só os números do registro, e nenhum grupo
-    // (groupPolicy allowlist sem lista de grupo bloqueia todos). Sem este bloco o
-    // canal subiria com a política padrão do OpenClaw, que é pareamento.
-    // Sem ninguém com número o bloco não entra: allowlist vazia não libera ninguém,
-    // e declarar o canal faz o gateway procurar o plugin do WhatsApp.
-    ...(numeros.length ? { channels: { whatsapp: { dmPolicy: "allowlist", allowFrom: numeros, groupPolicy: "allowlist" } } } : {}),
+    // Quem pode escrever para o agente: só os números do registro (allowlist). Sem este bloco o
+    // canal subiria com a política padrão do OpenClaw, que é pareamento. Sem ninguém com número
+    // o bloco não entra: allowlist vazia não libera ninguém, e declarar o canal faz o gateway
+    // procurar o plugin do WhatsApp.
+    //
+    // Self-chat (gustavo-brain): o dono conversa com o agente no próprio número, então com dono
+    // o canal liga selfChatMode. Grupos: `grupos` (JIDs 123@g.us) em config/pessoas.json, só do
+    // dono, vira groups com requireMention false (o grupo "Brain" onde os crons entregam) e
+    // groupAllowFrom com os números do dono. Sem `grupos` nenhum grupo passa
+    // (groupPolicy allowlist sem lista). mediaMaxMb 50 vem da config que funcionava em
+    // ~/.openclaw antes da paridade (conferido em 29 out 2026).
+    ...(numeros.length ? { channels: { whatsapp: {
+      dmPolicy: "allowlist",
+      allowFrom: numeros,
+      groupPolicy: "allowlist",
+      ...(dono && pessoas[dono].numero ? { selfChatMode: true } : {}),
+      ...(grupos.length ? {
+        groupAllowFrom: formasDoNumero(pessoas[dono].numero),
+        groups: Object.fromEntries(grupos.map((g) => [g, { requireMention: false }])),
+      } : {}),
+      mediaMaxMb: 50,
+    } } } : {}),
 
     // A memória mora nos arquivos; a conversa do WhatsApp é descartável: zera todo dia
     // às 4h e depois de 2 horas parada, o que vier primeiro. Pelo zap só /new e /reset

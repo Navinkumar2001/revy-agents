@@ -24,15 +24,15 @@ function servidorFalso({ registro = true, semOauth } = {}) {
 
 test('descoberta, registro dinâmico e PKCE S256 com state e resource', async () => {
   const { buscar, chamadas } = servidorFalso();
-  const l = await iniciarLogin({ url: 'https://mcp.app.test/mcp', redirect: 'http://127.0.0.1:8788/api/fontes/retorno', buscar });
+  const l = await iniciarLogin({ url: 'https://mcp.app.test/mcp', redirect: 'http://127.0.0.1:8787/api/fontes/retorno', buscar });
   const u = new URL(l.url), q = u.searchParams;
   assert.equal(u.origin + u.pathname, 'https://auth.app.test/authorize');
   assert.equal(q.get('code_challenge_method'), 'S256');
   assert.equal(q.get('code_challenge'), createHash('sha256').update(l.pendente.verifier).digest('base64url'));
   assert.equal(q.get('state'), l.pendente.state); assert.equal(q.get('resource'), 'https://mcp.app.test/mcp'); assert.equal(q.get('client_id'), 'cli-1');
-  assert.equal(q.get('redirect_uri'), 'http://127.0.0.1:8788/api/fontes/retorno');
+  assert.equal(q.get('redirect_uri'), 'http://127.0.0.1:8787/api/fontes/retorno');
   const reg = JSON.parse(chamadas.find(c => c[0].endsWith('/register'))[1].body);
-  assert.deepEqual(reg.redirect_uris, ['http://127.0.0.1:8788/api/fontes/retorno']);
+  assert.deepEqual(reg.redirect_uris, ['http://127.0.0.1:8787/api/fontes/retorno']);
 });
 
 test('sem 401 não há OAuth; sem registro dinâmico pede token', async () => {

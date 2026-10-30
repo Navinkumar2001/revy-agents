@@ -658,7 +658,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
 
 function iniciar() {
   try {
-    const porta = Number(process.env.PAINEL_PORT || 8788);
+    const porta = Number(process.env.PAINEL_PORT || 8787);
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
     const servidor = criarServidor({
       raiz: resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..')),

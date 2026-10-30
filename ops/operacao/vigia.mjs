@@ -14,7 +14,7 @@
 // Uso:
 //   node --env-file=.env ops/operacao/vigia.mjs           uma conferência; sai com 2 se há problema
 //   node --env-file=.env ops/operacao/vigia.mjs resumo    manda o resumo do dia, com ou sem problema
-//   opções: --raiz <dir>  --url <http://127.0.0.1:18790>  --timer-max-min <n>
+//   opções: --raiz <dir>  --url <http://127.0.0.1:18789>  --timer-max-min <n>
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,7 +27,7 @@ import { diaDe, lerErros } from "../comum/erros.mjs";
 import { medirProvedores, problemasDoProvedor } from "../agente/provedor.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 
-const URL_PADRAO = "http://127.0.0.1:18790";
+const URL_PADRAO = "http://127.0.0.1:18789";
 const TIMER_MAX_PADRAO_MS = 20 * 60 * 1000;
 const LENTA_MAX_MS = 45 * 60 * 1000;
 const SEGUIDAS_PARA_ALERTAR = 2;

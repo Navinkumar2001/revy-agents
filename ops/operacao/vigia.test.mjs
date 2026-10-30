@@ -31,7 +31,7 @@ test("gateway pronto e timer recente: nenhum problema", async () => {
 test("consulta /readyz do gateway local", async () => {
   const urls = [];
   await verificar({ raiz: raiz(), agora: AGORA, buscar: async (url) => { urls.push(url); return pronto(); } });
-  assert.deepEqual(urls, ["http://127.0.0.1:18790/readyz"]);
+  assert.deepEqual(urls, ["http://127.0.0.1:18789/readyz"]);
 });
 
 test("gateway fora do ar, canal falhando e timer parado viram problemas com chave própria", async () => {

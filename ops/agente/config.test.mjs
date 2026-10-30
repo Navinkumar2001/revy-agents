@@ -23,7 +23,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
     gateway: {
       mode: "local",
       bind: "loopback",
-      port: 18790,
+      port: 18789,
       auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
     },
     models: { providers: { anthropic: { models: [
@@ -95,6 +95,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
         dmPolicy: "allowlist",
         allowFrom: ["+5551300000001", "+5551300000002"],
         groupPolicy: "allowlist",
+        mediaMaxMb: 50,
       },
     },
     session: {
@@ -176,11 +177,27 @@ test("pessoa sem número não ganha binding", () => {
 test("o WhatsApp só aceita os números do registro e nenhum grupo", () => {
   const config = montarConfig({ bia, ana, carla: {} });
   assert.deepEqual(config.channels, {
-    whatsapp: { dmPolicy: "allowlist", allowFrom: [ana.numero, bia.numero], groupPolicy: "allowlist" },
+    whatsapp: { dmPolicy: "allowlist", allowFrom: [ana.numero, bia.numero], groupPolicy: "allowlist", mediaMaxMb: 50 },
   });
   // Lista de grupo ausente: com groupPolicy allowlist, nenhum grupo passa.
   assert.equal(config.channels.whatsapp.groupAllowFrom, undefined);
   assert.equal(config.channels.whatsapp.groups, undefined);
+});
+
+test("dono com número liga self-chat; grupos do dono viram groups e groupAllowFrom", () => {
+  const jid = "120363000000000099@g.us";
+  const dono = { numero: "+5551900000099", dono: true, grupos: [jid] };
+  assert.deepEqual(montarConfig({ gustavo: dono }).channels, { whatsapp: {
+    dmPolicy: "allowlist", allowFrom: ["+5551900000099", "+5551900000099"], groupPolicy: "allowlist", selfChatMode: true,
+    groupAllowFrom: ["+5551900000099", "+5551900000099"], groups: { [jid]: { requireMention: false } }, mediaMaxMb: 50,
+  } });
+  const sem = montarConfig({ gustavo: { ...dono, grupos: undefined } }).channels.whatsapp;
+  assert.equal(sem.selfChatMode, true);
+  assert.equal(sem.groups, undefined);
+  assert.equal(sem.groupAllowFrom, undefined);
+  assert.equal(montarConfig({ ana }).channels.whatsapp.selfChatMode, undefined);
+  assert.throws(() => montarConfig({ gustavo: { ...dono, grupos: ["abc"] } }), /grupos inválidos/);
+  assert.throws(() => montarConfig({ gustavo: dono, ana: { ...ana, grupos: [jid] } }), /grupos só para o dono/);
 });
 
 test("sem ninguém com número, a config não declara o canal", () => {
@@ -204,7 +221,7 @@ test("registro vazio devolve config válida sem pessoas", () => {
   assert.deepEqual(config.mcp.servers, {});
   assert.deepEqual(config.agents.entries, {});
   assert.deepEqual(config.bindings, []);
-  assert.equal(config.gateway.port, 18790);
+  assert.equal(config.gateway.port, 18789);
 });
 
 test("a CLI com --raiz imprime o JSON da config do registro daquela pasta", () => {
