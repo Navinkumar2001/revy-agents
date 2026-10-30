@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import * as diagnostico from "./diagnostico.mjs";
+import { arquivoIntegracoes, arquivoPessoas } from "../comum/caminhos.mjs";
+
+function raiz(pessoas = { ana: {} }) {
+  const r = mkdtempSync(join(tmpdir(), "diagnostico-"));
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));
+  return r;
+}
+
+test("diagnóstico offline informa pré-condições sem credenciais ou dados privados", () => {
+  const r = raiz({ ana: { numero: "+5551900000001" } });
+  const d = diagnostico.diagnosticar(r, { ambiente: { OPENCLAW_GATEWAY_TOKEN: "ficticio", OPENCODE_API_KEY: "ficticio", BRAIN_DB_URL: "postgres://ficticio" } });
+  assert.equal(d.pronto, true);
+  assert.ok(d.verificacoes.some((v) => v.id === "dono" && v.estado === "pendente"));
+  assert.doesNotMatch(JSON.stringify(d), /5551900000001|https:|ficticio|postgres:/);
+  assert.equal(diagnostico.diagnosticar(r, { ambiente: { OPENCLAW_GATEWAY_TOKEN: "x", OPENCODE_API_KEY: "x" } }).pronto, false);
+});
+
+test("diagnóstico distingue integração sem credencial e não executa serviço", () => {
+  const r = raiz({ ana: { dono: true } });
+  writeFileSync(arquivoIntegracoes(r), JSON.stringify({ plaud: { url: "${PLAUD_MCP_URL}", tools: ["listar_gravacoes"] } }));
+  const d = diagnostico.diagnosticar(r, { ambiente: {} });
+  assert.equal(d.pronto, false);
+  assert.ok(d.verificacoes.some((v) => v.id === "PLAUD_MCP_URL" && v.estado === "pendente"));
+  assert.deepEqual(readdirSync(join(r, "config")).sort(), ["integracoes.json", "pessoas.json"]);
+});
+
+test("registro corrompido não imprime conteúdo nem lança no diagnóstico", () => {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), "{conteudo-privado-ficticio");
+  const d = diagnostico.diagnosticar(r, { ambiente: {} });
+  assert.equal(d.pronto, false);
+  assert.ok(d.verificacoes.some((v) => v.id === "config" && v.estado === "erro"));
+  assert.doesNotMatch(JSON.stringify(d), /conteudo-privado/);
+});
+
+test("MCP local responde sem modelo, conta, logs ou alteração do registro", () => {
+  const r = raiz();
+  const antes = readdirSync(join(r, "config"));
+  const res = diagnostico.verificarMcp(r, "ana");
+  assert.equal(res.estado, "ok");
+  assert.ok(res.tools.includes("registrar_falha"));
+  assert.deepEqual(readdirSync(join(r, "config")), antes);
+});
+
+test("CLI funciona sem .env e sai com pendências, sem vazar o ambiente", () => {
+  const r = raiz();
+  const res = spawnSync(process.execPath, [join(import.meta.dirname, "diagnostico.mjs"), "--json", "--mcp", "--raiz", r], { env: { PATH: process.env.PATH, SEGREDO_FICTICIO: "nao-expor-esta-string" }, encoding: "utf8" });
+  assert.equal(res.status, 2, res.stderr);
+  const d = JSON.parse(res.stdout);
+  assert.ok(d.verificacoes.some((v) => v.id === "mcp:ana" && v.estado === "ok"));
+  assert.doesNotMatch(res.stdout + res.stderr, /nao-expor-esta-string/);
+});

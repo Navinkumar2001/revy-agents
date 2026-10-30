@@ -1,0 +1,692 @@
+import { createServer } from 'node:http';
+import { isIP } from 'node:net';
+import { timingSafeEqual, createHash, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { listarSkill, removerSkill, resumirSkills, salvarSkill, erro } from './skills.mjs';
+import { estadoDosScripts, revogarScript } from '../../ops/skills/scripts.mjs';
+import { criarAgente } from './agente.mjs';
+import { exemplosDaPessoa } from './exemplos.mjs';
+import { contextoDaTela } from './tela.mjs';
+import { criarWhatsapp } from './whatsapp.mjs';
+import { execFile } from 'node:child_process';
+import { pendentes, aprovar, recusar, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
+import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
+import { lerCrons, removerCron } from '../../ops/aprovacao/crons.mjs';
+import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { snapshot } from './estado.mjs';
+import { lerContasSalvas, listarContas, salvarContas, baixarMarcas, pastaMarcas } from '../../ops/conexoes/composio.mjs';
+import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
+import { lerPassos } from '../../ops/agente/passos.mjs';
+import { retomarNoWhatsapp } from './retomar.mjs';
+import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDoAgente, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
+import { criarFontes } from './fontes.mjs';
+import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
+import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
+import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, removerFoto, salvarNome } from './perfil.mjs';
+import { base64 } from '../../ops/empresa/projetos.mjs';
+import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
+import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
+import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, imagemDoProjeto, LIMITE_ARQUIVO_PROJETO, LIMITE_IMAGEM_PROJETO, projetoDe, rotinasDe } from './projetos.mjs';
+import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
+import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
+import { criarConversas } from '../../ops/empresa/conversas.mjs';
+import { criarPush } from '../../ops/operacao/push.mjs';
+import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
+import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
+import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
+import { PADRAO_CONVERSA, ehClaude, escolhaDaConversa, opcoesDaConversa } from '../../ops/agente/modelo.mjs';
+import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
+import { adicionarPessoa, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
+import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
+import { criarSessoes } from './sessoes.mjs';
+
+const PASTA = dirname(fileURLToPath(import.meta.url));
+const PUBLICA = resolve(PASTA, '../publico');
+const COMUM = resolve(PASTA, '../../ops/comum');
+// Páginas html: rota -> arquivo em site/publico/. Passam por pagina(), que encaixa o trilho.
+const PAGINAS = {
+  '/': 'index.html', '/perfil': 'perfil.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
+  '/skill': 'skill.html', '/conversa': 'conversa.html', '/whatsapp': 'whatsapp.html',
+};
+// Os dois módulos de navegador que ficam em ops/comum porque o backend também os importa.
+const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
+// Todo o resto de site/publico/ sai por extensão, com sessão. Html só pela tabela PAGINAS.
+const TIPOS = {
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf',
+};
+// Caminho de um arquivo estático em site/publico/, ou null. Barra `..`, nomes que começam com _ ou .,
+// testes e qualquer coisa que saia da pasta.
+function arquivoPublico(caminho) {
+  let decodificado;
+  try { decodificado = decodeURIComponent(caminho); } catch { return null; }
+  if (decodificado.includes('\0') || decodificado.includes('\\')) return null;
+  const partes = decodificado.split('/').slice(1);
+  if (!partes.length || partes.some(p => !p || p.startsWith('.') || p.startsWith('_'))) return null;
+  const nome = partes.at(-1), ponto = nome.lastIndexOf('.');
+  const tipo = ponto > 0 ? TIPOS[nome.slice(ponto).toLowerCase()] : undefined;
+  if (!tipo || nome.includes('.test.')) return null;
+  const arquivo = resolve(PUBLICA, ...partes);
+  if (!arquivo.startsWith(PUBLICA + sep)) return null;
+  return { arquivo, tipo };
+}
+// O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
+// acendendo o item da página pedida.
+const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/whatsapp': 'whatsapp', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil' };
+async function pagina(arquivo, caminho) {
+  const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
+  if (!html.includes('<!--trilho-->')) return html;
+  const trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8'), ativo = TRILHO_ATIVO[caminho];
+  return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
+}
+// O manifest e os ícones são buscados sem cookie pelo navegador, e a página de entrar usa a fonte e a malha; o service worker precisa da raiz
+// para valer no painel todo. Nada aqui tem dado.
+const PUBLICOS = {
+  '/entrar': ['entrar.html', 'text/html; charset=utf-8'],
+  '/entrar.css': ['entrar.css', 'text/css; charset=utf-8'],
+  '/fundo.svg': ['fundo.svg', 'image/svg+xml'],
+  '/fonts/manrope.ttf': ['fonts/manrope.ttf', 'font/ttf'],
+  '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+  '/icone-192.png': ['icone-192.png', 'image/png'],
+  '/icone-512.png': ['icone-512.png', 'image/png'],
+  '/icone-mascara.png': ['icone-mascara.png', 'image/png'],
+  '/icone-apple.png': ['icone-apple.png', 'image/png'],
+};
+// Base64 ocupa 4/3 do áudio, mais a moldura do JSON.
+const LIMITE_CORPO_AUDIO = Math.ceil(MAX_AUDIO_BYTES * 4 / 3) + 1024;
+// Uma conversa inteira vai a cada gravação: 100 mensagens com passos passam de 256 KB.
+const LIMITE_CONVERSA = 2 * 1048576;
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const COOKIE = 'painel_sessao';
+const SESSAO_MS = 7 * 24 * 3600000, TENTATIVAS = 5, BLOQUEIO_MS = 60000;
+// Um IP pode errar mais que um usuário (escritório com vários donos atrás do mesmo IP), mas não sem limite.
+const TENTATIVAS_IP = 20;
+// Erros do ops/empresa/brain.mjs são frases curtas sem status: o painel dá o status pela frase.
+function erroDaFila(falha) {
+  if (falha.status) return falha;
+  if (/o arquivo mudou desde a proposta/.test(falha.message)) return erro(409, 'O arquivo mudou desde a proposta. Recuse e peça de novo.');
+  if (/não está pendente/.test(falha.message)) return erro(404, 'Essa proposta não está mais pendente.');
+  return erro(400, falha.message);
+}
+const sha = valor => createHash('sha256').update(valor).digest('hex');
+const digest = valor => createHash('sha256').update(valor).digest();
+
+function cookieSessao(cabecalho) {
+  for (const parte of typeof cabecalho === 'string' ? cabecalho.split(';') : []) {
+    const [nome, valor] = parte.trim().split('=');
+    if (nome === COOKIE) return valor || '';
+  }
+  return '';
+}
+
+// `dominio` é o endereço público do túnel (PAINEL_DOMINIO): atrás do Cloudflare o Origin é ele, por https.
+function origemPermitida(pedido, dominio = null) {
+  if (!pedido.headers.origin) return true;
+  // Com Referrer-Policy no-referrer o navegador envia Origin: null nos formulários da própria página.
+  if (pedido.headers.origin === 'null') return pedido.headers['sec-fetch-site'] === 'same-origin';
+  let origem;
+  try { origem = new URL(pedido.headers.origin); } catch { return false; }
+  if (dominio && origem.protocol === 'https:' && origem.host === dominio) return true;
+  return ['http:','https:'].includes(origem.protocol) && origem.host === pedido.headers.host;
+}
+
+async function corpo(pedido, limite) {
+  let tamanho=0; const partes=[];
+  for await (const parte of pedido.iterator({destroyOnReturn:false})) { tamanho+=parte.length; if(tamanho>limite) {pedido.resume();throw erro(413,'Pedido acima do limite.');} partes.push(parte); }
+  return Buffer.concat(partes).toString('utf8');
+}
+
+function proteger(resposta) {
+  resposta.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  resposta.setHeader('Cache-Control', 'no-store');
+  resposta.setHeader('X-Content-Type-Options', 'nosniff');
+  resposta.setHeader('Referrer-Policy', 'no-referrer');
+  resposta.setHeader('Content-Security-Policy', CSP);
+}
+
+// O git pode levar segundos (push sem rede, rebase): roda o git-sync num processo à parte para o painel seguir respondendo.
+export function sincronizarEmFilho({ raiz, autor, apenas }) {
+  return new Promise((ok, falha) => execFile(process.execPath, [resolve(PASTA, '../../ops/empresa/git-sync.mjs'), '--raiz', raiz, '--autor', autor, '--apenas', apenas.join(',')], { timeout: 150000 }, (problema, saida) => {
+    // O script sai com 2 quando há alerta, mas o resultado continua na saída.
+    try { ok(JSON.parse(saida)); } catch { falha(problema ?? new Error('git-sync sem resultado')); }
+  }));
+}
+
+export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, buscar, whatsapp = criarWhatsapp({ raiz, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoWhatsapp(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+  // Estado do WhatsApp para o bloco Saúde. Ler custa um processo e alguns segundos, então fica
+  // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
+  const canal = { estado: undefined, quando: -Infinity, lendo: false };
+  const renovarCanal = () => {
+    if (!conferirWhatsapp || canal.lendo || agora() - canal.quando < 60_000) return;
+    canal.lendo = true;
+    whatsapp.estado().then(r => { canal.estado = r?.estado; }, () => { canal.estado = undefined; }).finally(() => { canal.quando = agora(); canal.lendo = false; });
+  };
+  // Contas conectadas na Composio: só mudam quando a pessoa pede pelo botão; nunca se consulta por conta própria.
+  // A lista fica em disco para sobreviver ao reinício do painel.
+  const contas = { lista: lerContasSalvas(raiz), lendo: null };
+  const atualizarContas = () => contas.lendo ??= listarContas({ raiz, env: env ?? process.env, buscar: buscarContas }).then(async l => { await baixarMarcas({ raiz, slugs: l.map(c => c.toolkit), buscar: buscarMarcas }); return (contas.lista = salvarContas(raiz, l)); }, () => { throw erro(502, 'Não foi possível consultar a Composio agora. Tente de novo em instantes.'); }).finally(() => { contas.lendo = null; });
+  // Login por pessoa (ops/pessoas/senha.mjs): usuário é o slug do perfil dono. Enquanto não houver estado/conexoes/senhas.json,
+  // vale o PAINEL_SENHA antigo com o usuário `dono`, que entra no perfil do único dono (ou PAINEL_DONO).
+  const senhaAntiga = typeof senha === 'string' && senha.trim() ? digest('dono:' + senha) : null;
+  const temSenhas = () => Object.keys(lerSenhas(raiz)).length > 0;
+  if (!senhaAntiga && !temSenhas()) throw new Error('painel: senha obrigatória');
+  const csrf = randomBytes(32).toString('base64url');
+  // Painel publicado pelo Cloudflare Tunnel (Resources/painel-publico.md). O cloudflared roda nesta máquina e
+  // fala com o painel por 127.0.0.1; só então o IP de quem acessa vem de CF-Connecting-IP. Sem PAINEL_DOMINIO
+  // o cabeçalho é ignorado: qualquer um poderia mandá-lo para fugir do bloqueio por IP.
+  const dominio = String((env ?? process.env).PAINEL_DOMINIO ?? '').trim().toLowerCase() || null;
+  const doTunel = pedido => Boolean(dominio) && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(pedido.socket.remoteAddress) && typeof pedido.headers['cf-connecting-ip'] === 'string';
+  const ipDe = pedido => doTunel(pedido) ? pedido.headers['cf-connecting-ip'].trim().slice(0, 64) : pedido.socket.remoteAddress ?? '';
+  const permitida = pedido => origemPermitida(pedido, dominio);
+  // Sinais de aprendizado (ops/empresa/sinais.mjs): gravar nunca atrapalha a resposta.
+  const sinalizar = sinal => { sinais.registrar(sinal).catch(() => {}); };
+  const reformulou = detectorDeReformulacao();
+  // Teto do Claude da pessoa (config/tetos.json); arquivo ilegível vale o padrão.
+  const tetosDe = pessoa => { let t; try { t = lerTetos(raiz); } catch { t = validarTetos({}); } return tetoDe(t, pessoa); };
+  const tetoDoClaude = pessoa => tetosDe(pessoa).claudeUsdPorMes;
+  const tetoDoDia = pessoa => tetosDe(pessoa).usdPorDia;
+  // Modelo da conversa. O Claude tem teto por pessoa no mês; bateu, ou o banco não deixa conferir, volta ao padrão e avisa.
+  const escolhaComTeto = async (dados, quem) => {
+    const escolha = escolhaDaConversa(dados, env ?? process.env);
+    if (!ehClaude(escolha.modelo)) return { escolha, aviso: null };
+    let claudeMes = null;
+    try { claudeMes = (await gastos.resumo(quem,{agora:agora()})).claudeMes; } catch { /* banco fora */ }
+    const teto = tetoDoClaude(quem);
+    if (claudeMes === null) return { escolha: {...PADRAO_CONVERSA}, aviso: 'Não consegui conferir o gasto do Claude (banco fora do ar). Esta resposta veio do DeepSeek.' };
+    if (claudeMes >= teto) return { escolha: {...PADRAO_CONVERSA}, aviso: `O Claude chegou ao teto de US$ ${teto} deste mês. A conversa voltou para o DeepSeek.` };
+    return { escolha, aviso: null };
+  };
+  // A conversa é de quem a gravou no banco. Ainda não gravada (primeira mensagem) ou com o banco fora,
+  // vale a pessoa que a usou primeiro neste processo. Os passos ao vivo de uma conversa só voltam para ela.
+  const donoDaConversa = new Map();
+  const daPessoa = async (conversa, pessoa) => {
+    let dona = null;
+    try { dona = await conversas.donaDe(conversa); } catch { /* banco fora: segue o mapa deste processo */ }
+    if (dona) return dona === pessoa;
+    if (!donoDaConversa.has(conversa)) donoDaConversa.set(conversa, pessoa);
+    return donoDaConversa.get(conversa) === pessoa;
+  };
+  // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
+  const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora);
+  // 'u:<usuário>' e 'ip:<endereço>' -> horários das tentativas erradas no último minuto.
+  const falhas = new Map();
+  const errosRecentes = chave => (falhas.get(chave) ?? []).filter(quando => quando > agora() - BLOQUEIO_MS);
+  function entrar(usuario, tentativa) {
+    if (temSenhas()) return { pessoa: quemEntra(raiz, usuario, tentativa) };
+    if (senhaAntiga && timingSafeEqual(digest(`${usuario}:${tentativa}`), senhaAntiga)) return { pessoa: null, ok: true };
+    return { pessoa: null };
+  }
+
+  return createServer(async (pedido, resposta) => {
+    proteger(resposta);
+    const terminar = (status, texto) => {
+      resposta.statusCode = status;
+      resposta.end(pedido.method === 'HEAD' ? undefined : texto);
+    };
+
+    let caminho;
+    try {
+      caminho = new URL(pedido.url, 'http://localhost').pathname;
+    } catch {
+      return terminar(400, 'Caminho inválido.');
+    }
+
+    const json = (status, valor) => { resposta.setHeader('Content-Type', 'application/json; charset=utf-8'); return terminar(status, JSON.stringify(valor)); };
+    const ir = (status, destino) => { resposta.setHeader('Location', destino); return terminar(status, ''); };
+    const leitura = ['GET','HEAD'].includes(pedido.method);
+    const token = cookieSessao(pedido.headers.cookie);
+    const sessaoAtual = sessoes.get(token);
+    const aberta = sessaoAtual?.validade > agora();
+    try {
+      if (caminho === '/entrar') {
+        const pagina = async (status, aviso) => {
+          resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
+          const html = await readFile(resolve(PUBLICA, PUBLICOS[caminho][0]), 'utf8');
+          return terminar(status, html.replace('<!--erro-->', aviso ? `<p class="login-error" role="alert">${aviso}</p>` : ''));
+        };
+        if (leitura) return aberta ? ir(302, '/') : pagina(200);
+        if (pedido.method !== 'POST') { resposta.setHeader('Allow','GET, HEAD, POST'); return terminar(405, 'Método não permitido.'); }
+        if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
+        const campos = new URLSearchParams(await corpo(pedido, 4096));
+        const usuario = (campos.get('usuario') ?? '').trim().toLowerCase().slice(0, 64);
+        const chaves = [`u:${usuario}`, `ip:${ipDe(pedido)}`];
+        if (errosRecentes(chaves[0]).length >= TENTATIVAS || errosRecentes(chaves[1]).length >= TENTATIVAS_IP) return pagina(429, 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+        let quem;
+        try { quem = entrar(usuario, campos.get('senha') ?? ''); } catch { return pagina(500, 'O arquivo de senhas do painel está ilegível. Avise quem cuida do painel.'); }
+        if (!quem.pessoa && !quem.ok) {
+          for (const c of chaves) falhas.set(c, [...errosRecentes(c), agora()]);
+          return pagina(401, 'Usuário ou senha incorretos.');
+        }
+        for (const c of chaves) falhas.delete(c);
+        const nova = randomBytes(32).toString('base64url');
+        sessoes.set(nova, { pessoa: quem.pessoa, validade: agora() + SESSAO_MS });
+        // Atrás do túnel o pedido chega por https: aí o cookie só trafega em conexão segura.
+        // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
+        const publico = doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
+        resposta.setHeader('Set-Cookie', `${COOKIE}=${nova}; HttpOnly; SameSite=${publico ? 'Strict' : 'Lax'}; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`);
+        return ir(303, '/');
+      }
+      if (PUBLICOS[caminho] && leitura) {
+        resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
+        return terminar(200, await readFile(resolve(PUBLICA, PUBLICOS[caminho][0])));
+      }
+      if (!aberta) return caminho.startsWith('/api/') ? json(401,{erro:'Sessão encerrada. Entre novamente no painel.'}) : ir(302, '/entrar');
+      if (caminho === '/sair') {
+        if (pedido.method !== 'POST') { resposta.setHeader('Allow','POST'); return terminar(405, 'Método não permitido.'); }
+        if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
+        sessoes.delete(token);
+        whatsapp.encerrarSessao(token);
+        resposta.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+        return ir(303, '/entrar');
+      }
+      if (/^\/api\/(skills|empresa|agente|aprovacoes|fila|whatsapp|composio|fontes|arquivos|projetos|conversas|push|rotinas|pessoas|perfil|consumo)(\/|$)/.test(caminho)) {
+        // O dono edita a pasta da empresa direto: não passa pela fila, mas o git acompanha como nas aprovações.
+        // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
+        const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
+        // Modelo e esforço são do dono: de colaborador a lista vai vazia e a escolha na mensagem é ignorada (vale o padrão).
+        const ehDono = () => lerPessoas(raiz)[sessaoAtual.pessoa ?? estadoDoAgente().dono]?.dono === true;
+        const escolhaPermitida = d => ehDono() ? d : {...d,modelo:undefined,esforco:undefined};
+        const quemGrava = estadoDoAgente().dono, autor = `${quemGrava ? '@' + quemGrava : 'dono'} via painel`;
+        const gravarNoGit = async apenas => {
+          try { let s; for (let i = 0; i < 5; i++) { if (i) await new Promise(ok => setTimeout(ok,pausaSync)); s = await sincronizar({raiz,autor,apenas}); if (s.status !== 'ocupado') break; } return s.status; } catch { return 'falhou'; }
+        };
+        const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
+        if (['GET','HEAD'].includes(pedido.method)) {
+          // O link da linha "Fonte:" da conversa: arquivo .md da pasta da empresa, nas regras do brain__ler (podeVer, sem travessia).
+          if (caminho === '/api/empresa') {
+            const alvo = new URL(pedido.url,'http://localhost').searchParams.get('caminho') ?? '';
+            let texto;
+            try { if (!/\.md$/i.test(alvo)) throw new Error('não é .md'); texto = lerDaEmpresa(raiz,dono(),alvo); } catch (falha) { if (falha.status) throw falha; throw erro(404,'Arquivo não encontrado.'); }
+            resposta.setHeader('Content-Type','text/plain; charset=utf-8');
+            resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+            return terminar(200,texto);
+          }
+          if (caminho === '/api/skills/lista') { resposta.setHeader('Cache-Control','no-store'); return json(200,{skills:resumirSkills(raiz)}); }
+          if (caminho === '/api/skills') {
+            const skill = new URL(pedido.url,'http://localhost').searchParams.get('skill');
+            return json(200,{skill,arquivos:listarSkill(raiz,skill),scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),csrf});
+          }
+          if (caminho === '/api/fontes/retorno') {
+            dono();
+            const q = new URL(pedido.url,'http://localhost').searchParams;
+            try { return ir(302,'/?fonte=' + await fontes.retorno({code:q.get('code'),state:q.get('state')})); } catch { return ir(302,'/?fonte_erro=1'); }
+          }
+          if (caminho.startsWith('/api/arquivos/')) {
+            let nome; try { nome = decodeURIComponent(caminho.slice(14)); } catch { nome = ''; }
+            const q = new URL(pedido.url,'http://localhost').searchParams;
+            const a = localizarArquivo(raiz,dono(),nome);
+            if (!a) return json(404,{erro:'Arquivo não encontrado.'});
+            if (q.get('info') === '1') return json(200,{nome:a.nome,bytes:a.bytes,formato:a.formato});
+            const aberto = q.get('ver') === '1' && INLINE.has(a.formato);
+            resposta.setHeader('Content-Type',FORMATOS[a.formato]);
+            resposta.setHeader('Content-Disposition',`${aberto ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nome)}`);
+            resposta.setHeader('Content-Security-Policy',aberto ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'self'" : "default-src 'none'; sandbox");
+            return terminar(200,await readFile(a.caminho));
+          }
+          // A ficha da tarefa agendada: o pedido e os destinos não vão no /api/estado, só aqui, para o dono logado.
+          if (caminho.startsWith('/api/rotinas/')) {
+            dono();
+            const cron = lerCrons(raiz).find(c => c.id === decodeURIComponent(caminho.slice(13)));
+            if (!cron) throw erro(404,'Rotina não encontrada.');
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,detalheDaRotina(cron));
+          }
+          // Tela Pessoas: papel, marca e exceções (config/pessoas.json) e o registro de uso do banco. Só o dono.
+          if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora()),csrf}); }
+          if (caminho === '/api/pessoas/uso') {
+            dono();
+            const pessoa = pessoaValida(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa'));
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,{uso:await uso.listar({pessoa,limite:50})});
+          }
+          // Meu perfil: quem está na sessão (o login antigo cai no dono). A foto de qualquer pessoa vale para o avatar.
+          if (caminho === '/api/perfil') {
+            const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
+            if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
+            const registro = lerPessoas(raiz)[eu] ?? {};
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,{...lerPerfil(raiz,eu),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,csrf});
+          }
+          if (caminho === '/api/perfil/uso') {
+            const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,{mes:await gastos.porModelo(eu,{agora:agora()})});
+          }
+          if (caminho === '/api/perfil/foto') {
+            const f = fotoDe(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa') ?? '');
+            if (!f) return json(404,{erro:'Sem foto.'});
+            resposta.setHeader('Content-Type',f.tipo);
+            resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+            return terminar(200,await readFile(f.caminho));
+          }
+          if (caminho === '/api/projetos') return json(200,{...estadoProjetos(raiz),csrf});
+          if (caminho === '/api/projetos/colheita') return json(200,{...colheitaDe(raiz),csrf});
+          if (caminho.startsWith('/api/projetos/')) {
+            const [slug, sub, ...nomeParte] = caminho.slice(14).split('/');
+            if (!sub) return json(200,{...projetoDe(raiz,slug),csrf});
+            if (sub === 'rotinas') return json(200,{rotinas:rotinasDe(raiz,slug),csrf});
+            if (sub === 'imagem' && !nomeParte.length) {
+              const im = imagemDoProjeto(raiz,slug);
+              if (!im) return json(404,{erro:'Imagem não encontrada.'});
+              resposta.setHeader('Content-Type',im.tipo);
+              resposta.setHeader('Cache-Control','private, no-cache');
+              resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+              return terminar(200,await readFile(im.caminho));
+            }
+            let nome; try { nome = decodeURIComponent(nomeParte.join('/')); } catch { nome = ''; }
+            const a = sub === 'arquivo' && arquivoDeConhecimento(raiz,slug,nome);
+            if (!a) return json(404,{erro:'Arquivo não encontrado.'});
+            const aberto = new URL(pedido.url,'http://localhost').searchParams.get('ver') === '1' && INLINE.has(a.formato);
+            resposta.setHeader('Content-Type',FORMATOS[a.formato] ?? 'application/octet-stream');
+            resposta.setHeader('Content-Disposition',`${aberto ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nome)}`);
+            resposta.setHeader('Content-Security-Policy',aberto ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'self'" : "default-src 'none'; sandbox");
+            return terminar(200,await readFile(a.caminho));
+          }
+          // Passos do turno (ops/agente/passos.mjs): o navegador pergunta de tempos em tempos desde o byte `desde`.
+          if (caminho === '/api/agente/passos') {
+            const quem = dono();
+            const q = new URL(pedido.url,'http://localhost').searchParams, conversa = q.get('conversa');
+            if (!/^[0-9a-f-]{36}$/i.test(conversa ?? '')) return json(400,{erro:'Conversa inválida.'});
+            if (!(await daPessoa(conversa.toLowerCase(), quem))) return json(404,{erro:'Conversa não encontrada.'});
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,lerPassos(estadoOpenClaw ?? estadoDoOpenClaw(),conversa,Number(q.get('desde') ?? -1)));
+          }
+          // Pedidos de aprovação desta conversa (ops/aprovacao/aprovacao.mjs): o cartão pergunta o estado ao abrir e ao esperar.
+          if (caminho === '/api/aprovacoes') {
+            const quem = dono(), conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
+            if (!/^[0-9a-f-]{36}$/i.test(conversa ?? '')) return json(400,{erro:'Conversa inválida.'});
+            // Conversa do WhatsApp: o pedido guarda a sessão do OpenClaw, não o id desta conversa; vale a janela dela.
+            let janela = null;
+            try { janela = await conversas.janelaDoZap(quem,conversa.toLowerCase()); } catch { /* banco fora: trata como conversa do painel */ }
+            if (janela) return json(200,{aprovacoes:daConversaDoZap(await todasDoAgente(aprovacoes,quem),quem,janela).map(publica)});
+            return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === quem).map(publica)});
+          }
+          // O sino: o que espera o "sim" do dono em qualquer conversa.
+          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDoAgente(aprovacoes,dono())).map(publica)});
+          // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e WhatsApp. Banco fora vira 503 com a frase fixa.
+          if (caminho === '/api/conversas') return json(200,{conversas:await conversas.listar(dono())});
+          // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
+          if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:agente.andamento(sessaoAtual.pessoa ?? undefined)}); }
+          // A chave pública VAPID, para o navegador se inscrever no push.
+          if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
+          // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS) : [],padrao:PADRAO_CONVERSA,csrf});
+          // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo WhatsApp.
+          if (caminho === '/api/fila/colheita') {
+            dono();
+            const c = await colherTudo(raiz,{agora:agora(),sinais,pendentes:() => pendentes(raiz)});
+            return json(200,{texto:formatar(c),itens:c.candidatos.length});
+          }
+          // Gasto do mês da pessoa e da conversa aberta, para o seletor. Banco fora vira 503.
+          if (caminho === '/api/agente/gasto') {
+            const quem = dono(), conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
+            const r = await gastos.resumo(quem,{conversa:/^[0-9a-f-]{36}$/i.test(conversa ?? '') ? conversa.toLowerCase() : null,agora:agora()});
+            // Régua da barra do mês: o teto diário vezes os dias do mês. O dono não é barrado por ele, só medido.
+            const hoje = new Date(agora()), dias = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
+            return json(200,{...r,tetoClaude:tetoDoClaude(quem),tetoMes:Math.round(tetoDoDia(quem) * dias * 100) / 100});
+          }
+          if (caminho === '/api/whatsapp') return json(200,{...await whatsapp.estado(),csrf});
+          if (caminho === '/api/whatsapp/qr') {
+            // A imagem sai da memória do painel, só para a sessão que pediu o QR. Toda resposta do painel já vai com no-store.
+            const png = whatsapp.qr(token);
+            if (!png) return json(404,{erro:'Não há código para mostrar.'});
+            resposta.setHeader('Content-Type','image/png');
+            return terminar(200,png);
+          }
+          if (caminho === '/api/fila') {
+            const donoAtual = estadoDoAgente().dono;
+            const lista = (await pendentes(raiz)).map(p => {
+              if (p.tipo !== 'edicao') return p;
+              try { const atual = lerDaEmpresa(raiz,donoAtual,p.caminho); return {...p,atual,mudou:sha(atual) !== p.base}; }
+              catch { return {...p,atual:null,mudou:true}; }
+            });
+            return json(200,{pendentes:lista});
+          }
+        }
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/whatsapp/conectar','/api/whatsapp/esperar','/api/whatsapp/desconectar','/api/composio/atualizar','/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
+        if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
+        if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
+        if (!permitida(pedido)) return json(403,{erro:'Origem não permitida.'});
+        if (pedido.headers['content-type']?.split(';')[0] !== 'application/json') return json(400,{erro:'Envie JSON.'});
+        // O áudio vem em base64 dentro do JSON: só essa rota aceita corpo grande.
+        const texto = await corpo(pedido, caminho === '/api/agente/audio' ? LIMITE_CORPO_AUDIO : caminho === '/api/arquivos/enviar' ? Math.ceil(MAX_ANEXO*4/3)+4096 : caminho === '/api/projetos/arquivo' ? LIMITE_ARQUIVO_PROJETO : caminho === '/api/projetos/imagem' ? LIMITE_IMAGEM_PROJETO : caminho === '/api/perfil/foto' ? LIMITE_FOTO : caminho === '/api/conversas/salvar' ? LIMITE_CONVERSA : 262144);
+        let dados;
+        try {dados=JSON.parse(texto);} catch {throw erro(400,'JSON inválido.');}
+        if (!dados || typeof dados!=='object' || Array.isArray(dados)) throw erro(400,'Pedido inválido.');
+        if (caminho.startsWith('/api/fontes/')) {
+          const quem = dono();
+          const acao = caminho.slice(12);
+          if (acao === 'entrar') {
+            if (!/^(localhost|127\.0\.0\.1):\d+$/.test(pedido.headers.host ?? '')) throw erro(400,'Abra o painel por localhost ou 127.0.0.1.');
+            return json(200,await fontes.entrar(dados,`http://${pedido.headers.host}/api/fontes/retorno`));
+          }
+          if (acao === 'remover') { const r = await fontes.remover(dados, contas.lista, quem); if (dados.tipo === 'composio') contas.lista = salvarContas(raiz, contas.lista.filter(c => c.toolkit !== r.id)); return json(200, r); }
+          if (acao === 'navegador') return json(200, await fontes.guardarNavegador(dados, quem));
+          if (acao === 'ligar') { const r = await fontes.ligar(dados); return json(200, { ...r, commit: await gravarNoGit([relativo.integracoes]) }); }
+          return json(200,await ({buscar:fontes.procurar,token:fontes.guardarToken,ferramentas:fontes.ferramentas,confirmar:fontes.confirmar,descartar:fontes.descartar,remover:fontes.remover})[acao](dados));
+        }
+        // "Melhorar com IA": sessão nova e descartável no modelo padrão da conversa; não grava conversa.
+        // O texto volta para a pessoa aceitar ou descartar; nada é salvo aqui.
+        if (caminho === '/api/projetos/melhorar') {
+          const desistiu = new AbortController();
+          resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
+          const quem = dono(), escolha = {...PADRAO_CONVERSA};
+          const r = await agente.melhorar({texto:dados.texto,escolha,sinal:desistiu.signal,pessoa:sessaoAtual.pessoa ?? undefined});
+          try { await gastos.registrar({pessoa:quem,conversa:null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica de fora */ }
+          resposta.setHeader('Cache-Control','no-store');
+          return json(200,{texto:r.texto});
+        }
+        if (caminho.startsWith('/api/projetos/')) {
+          const r = acaoProjeto(raiz,caminho.slice(14),dados), commit = await gravarNoGit(r.mexidos), { mexidos, ...resto } = r;
+          return json(200,{...resto,commit});
+        }
+        // O botão "Liberar" do painel: tira o "sim" da ação arriscada depois de cinco execuções aprovadas.
+        if (caminho === '/api/rotinas/liberar') {
+          const por = dono(), pessoas = lerPessoas(raiz);
+          try { liberarArriscada(raiz,String(dados.id ?? ''),String(dados.tool ?? ''),{por,ehDono:p => pessoas[p]?.dono === true}); }
+          catch (falha) { throw erro(409, falha.message); }
+          return json(200,{commit:await gravarNoGit([relativo.crons])});
+        }
+        // A config do agente acompanha na próxima rodada do timer (ops/operacao/timer.mjs, passo permissoes).
+        if (caminho.startsWith('/api/perfil/')) {
+          const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
+          if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
+          if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
+          if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
+          if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));
+          // Trocar a senha pede a atual. No login antigo (sem estado/conexoes/senhas.json) a atual é o PAINEL_SENHA,
+          // e depois da troca o usuário passa a ser o da pessoa.
+          const atual = String(dados.atual ?? ''), certa = temSenhas() ? quemEntra(raiz,eu,atual) === eu : Boolean(senhaAntiga) && timingSafeEqual(digest('dono:' + atual),senhaAntiga);
+          if (!certa) throw erro(400,'A senha atual não confere.');
+          try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
+          return json(200,{ok:true,usuario:eu});
+        }
+        // Liberar mais no Consumo: só o dono. "hoje" vale até a meia-noite; "teto" muda o teto do dia de vez.
+        if (caminho === '/api/consumo/liberar') {
+          dono(); const pessoa = pessoaValida(raiz,dados.pessoa);
+          let teto; try { teto = liberarMais(raiz,pessoa,{modo:dados.modo,usd:Number(dados.usd)},agora()); } catch (e) { throw erro(400,'Valor inválido: use um número entre 0,01 e 1000.'); }
+          return json(200,{teto,commit:await gravarNoGit([relativo.tetos])});
+        }
+        if (caminho === '/api/pessoas/adicionar') { dono(); const r = adicionarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
+        if (caminho === '/api/pessoas/salvar') { dono(); const r = salvarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit([relativo.pessoas])}); }
+        if (caminho === '/api/conversas/salvar') return json(200,await conversas.salvar(dono(),dados));
+        if (caminho === '/api/push/inscrever') return json(200,await push.inscrever(dono(),dados));
+        if (caminho === '/api/push/remover') return json(200,await push.remover(dono(),dados.endpoint));
+        if (caminho === '/api/push/presenca') { await push.marcarPresenca(dono(),dados.endpoint,agora()); return json(200,{ok:true}); }
+        if (caminho === '/api/conversas/ocultar') return json(200,await conversas.ocultar(dono(),dados.ids));
+        if (caminho === '/api/composio/atualizar') return json(200,{contas:await atualizarContas()});
+        if (caminho === '/api/skills/salvar') return json(200,salvarSkill(raiz,dados));
+        // Apagar skill ou rotina: só o dono, pela confirmação da ficha. Grava direto e o git acompanha.
+        if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
+        // Revogar script de nível 3: só o dono. Volta a rodar só com nova proposta aprovada.
+        if (caminho === '/api/skills/revogar-script') {
+          const por = sessaoAtual.pessoa ?? dono(), pessoas = lerPessoas(raiz);
+          let rel;
+          try { rel = revogarScript(raiz,String(dados.skill ?? ''),String(dados.acao ?? ''),{por,ehDono:p => pessoas[p]?.dono === true,agora:agora()}); }
+          catch (falha) { throw erro(409, falha.message); }
+          return json(200,{scripts:estadoDosScripts(raiz,dados.skill),commit:await gravarNoGit([rel])});
+        }
+        if (caminho === '/api/rotinas/remover') {
+          dono();
+          if (typeof dados.id !== 'string' || !lerCrons(raiz).some(c => c.id === dados.id)) throw erro(404,'Rotina não encontrada.');
+          removerCron(raiz,dados.id);
+          return json(200,{id:dados.id,commit:await gravarNoGit([relativo.crons])});
+        }
+        // Devolve só o texto: quem envia ao agente é a pessoa, depois de conferir a transcrição.
+        if (caminho === '/api/agente/audio') { resposta.setHeader('Cache-Control','no-store'); return json(200,{texto:await audio.transcrever({base64:dados.audio,tipo:dados.tipo})}); }
+        if (caminho === '/api/arquivos/enviar') { resposta.setHeader('Cache-Control','no-store'); return json(200,salvarAnexo(raiz,dono(),dados)); }
+        // Aceitar ou Recusar no cartão: só o dono do painel, e só pedido feito no perfil dele.
+        if (caminho === '/api/aprovacoes/decidir') {
+          const r = await decidir(aprovacoes,{id:dados.id,agente:dono(),decisao:dados.decisao});
+          if (r.erro) return json(409,{erro:r.erro,...(r.aprovacao && {aprovacao:publica(r.aprovacao)})});
+          if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:r.aprovacao.agente,tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
+          // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.
+          if (r.aprovacao.estado === 'aceito' && r.aprovacao.tipo === 'liberar') { liberarAcao(raiz,r.aprovacao.cron,r.aprovacao.tool); await gravarNoGit([relativo.crons]); }
+          // Pedido do WhatsApp: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.
+          if (caminhoDaDecisao(r.aprovacao) === 'whatsapp') Promise.resolve().then(() => retomar(r.aprovacao,dados.decisao)).catch(() => console.error('Painel: o agente não retomou a conversa do WhatsApp.'));
+          return json(200,{aprovacao:publica(r.aprovacao)});
+        }
+        // "Resumir e continuar em conversa nova": o resumo sai da sessão da conversa, no modelo dela.
+        if (caminho === '/api/agente/resumir') {
+          const desistiu = new AbortController();
+          resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
+          if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
+          const quem = dono(), { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
+          const r = await agente.resumir({conversa:dados.conversa,escolha,sinal:desistiu.signal,pessoa:sessaoAtual.pessoa ?? undefined});
+          try { await gastos.registrar({pessoa:quem,conversa:dados.conversa.toLowerCase(),modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
+          resposta.setHeader('Cache-Control','no-store');
+          return json(200,{...r,escolha,...(aviso && {aviso})});
+        }
+        // Botão de parar: o único jeito de cortar um turno. Fechar a aba ou ir para outra tela não para o agente.
+        if (caminho === '/api/agente/cancelar') {
+          if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
+          return json(200,{cancelado:agente.cancelar({conversa:dados.conversa,pessoa:sessaoAtual.pessoa ?? undefined})});
+        }
+        if (caminho === '/api/agente/mensagem') {
+          // O agente segue mesmo com a aba fechada: a troca vai para o banco e o push avisa. Quem para é /api/agente/cancelar.
+          if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
+          // "Meu navegador" só vale para quem está na máquina do gateway; pelo túnel vira o PC do escritório.
+          const naMaquina = !doTunel(pedido) && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(pedido.socket.remoteAddress);
+          const navegador = dados.navegador === 'meu' && !naMaquina ? 'escritorio' : dados.navegador;
+          const quem = dono();
+          const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
+          const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
+          const refeita = typeof dados.texto === 'string' ? reformulou(quem, dados.texto, agora()) : null;
+          if (refeita) sinalizar({pessoa:quem,tipo:'reformulada',conversa:conversaDoSinal,detalhe:refeita});
+          let r;
+          try { r = await agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined}); }
+          catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
+          try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
+          // A troca vai para o histórico já aqui: o celular com a tela apagada não chega a salvar. O salvar do navegador, se vier, regrava com passos e prints.
+          const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.map(nome => ({nome}))})};
+          const fala = {role:'assistant',texto:r.mensagem,...(Number.isFinite(r.custo) && {custo:r.custo}),...(r.modelo && {modelo:r.modelo}),...(r.uso && {uso:r.uso})};
+          try { await conversas.registrar(quem,{id:dados.conversa,projeto:dados.projeto ?? null,modelo:escolha.modelo ?? null,esforco:escolha.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+          // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
+          if (typeof dados.conversa === 'string') push.avisar(quem,{titulo:'Resposta pronta',corpo:'O agente respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+          return json(200,{...r,escolha,...(aviso && {aviso})});
+        }
+        if (caminho.startsWith('/api/whatsapp/')) {
+          // O QR fica preso à sessão do painel que pediu; o perfil do dono, quando há um, só marca o registro de erros.
+          const quem = { sessao: token, pessoa: estadoDoAgente().dono ?? null };
+          if (caminho === '/api/whatsapp/conectar') return json(200,await whatsapp.iniciar(quem));
+          if (caminho === '/api/whatsapp/desconectar') return json(200,await whatsapp.desconectar(quem));
+          const desistiu = new AbortController();
+          resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
+          return json(200,await whatsapp.esperar({...quem,sinal:desistiu.signal}));
+        }
+        const por = dono();
+        try {
+          if (caminho === '/api/fila/recusar') return json(200,await recusar(raiz,dados.id,{por,motivo:typeof dados.motivo === 'string' ? dados.motivo : ''}));
+          const p = await aprovar(raiz,dados.id,{por,peloPainel:true});
+          let commit;
+          try {
+            // O timer pode estar com a trava do git-sync: tenta de novo, sem parar o painel enquanto espera.
+            let r;
+            for (let i = 0; i < 5; i++) {
+              if (i) await new Promise(ok => setTimeout(ok,pausaSync));
+              r = await sincronizar({raiz,autor:`agente via @${p.pessoa}`,apenas:p.mexidos});
+              if (r.status !== 'ocupado') break;
+            }
+            commit = r.status;
+          } catch { commit = 'falhou'; }
+          return json(200,{proposta:p,commit});
+        } catch (falha) { throw erroDaFila(falha); }
+      }
+      if (!['GET','HEAD'].includes(pedido.method)) { resposta.setHeader('Allow','GET, HEAD'); return terminar(405,'Painel somente leitura.'); }
+      if (caminho === '/api/estado') {
+        resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
+        renovarCanal();
+        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, whatsapp: canal.estado, estadoOpenClaw, contasComposio: contas.lista });
+        return terminar(200, JSON.stringify(estado));
+      }
+      const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);
+      if (marca) {
+        const svg = await readFile(resolve(pastaMarcas(raiz), marca[1] + '.svg')).catch(() => null);
+        if (!svg) return terminar(404, 'Página não encontrada.');
+        resposta.setHeader('Content-Type', 'image/svg+xml');
+        resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+        return terminar(200, svg);
+      }
+      const fonte = /^\/marcas\/fontes\/([a-z][a-z0-9_]{0,40})\.(svg|png|ico)$/.exec(caminho);
+      if (fonte) {
+        const img = await readFile(resolve(pastaFontes(raiz), `${fonte[1]}.${fonte[2]}`)).catch(() => null);
+        if (!img) return terminar(404, 'Página não encontrada.');
+        resposta.setHeader('Content-Type', { svg: 'image/svg+xml', png: 'image/png', ico: 'image/x-icon' }[fonte[2]]);
+        resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+        return terminar(200, img);
+      }
+      if (PAGINAS[caminho]) {
+        resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return terminar(200, await pagina(PAGINAS[caminho], caminho));
+      }
+      const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
+      if (!estatico) return terminar(404, 'Página não encontrada.');
+      let conteudo;
+      try { conteudo = await readFile(estatico.arquivo); } catch (falha) { if (falha.code === 'ENOENT' || falha.code === 'EISDIR') return terminar(404, 'Página não encontrada.'); throw falha; }
+      resposta.setHeader('Content-Type', estatico.tipo);
+      terminar(200, conteudo);
+    } catch (falha) {
+      if (caminho.startsWith('/api/')) return json(falha.status || (falha.code === 'ENOENT' ? 404 : 500),{erro:falha.status ? falha.message : caminho.startsWith('/api/skills') ? 'Não foi possível abrir a skill.' : 'Não foi possível concluir. Tente atualizar.'});
+      terminar(falha.status || 500, falha.status ? falha.message : 'Não foi possível ler o estado local. Tente atualizar.');
+    }
+  });
+}
+
+// Onde o painel escuta. Padrão loopback; PAINEL_HOST=0.0.0.0 (ou o IP da rede de casa) abre para a rede local.
+// Fora do loopback o acesso é http puro: o cookie fica sem Secure e o CSRF aceita só o Origin igual ao Host do pedido.
+export function hospedeDoPainel(env = process.env) {
+  const host = String(env.PAINEL_HOST ?? '').trim();
+  if (!host) return '127.0.0.1';
+  if (!isIP(host)) throw new Error('PAINEL_HOST inválido');
+  return host;
+}
+
+function iniciar() {
+  try {
+    const porta = Number(process.env.PAINEL_PORT || 8787);
+    if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
+    const servidor = criarServidor({
+      raiz: resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..')),
+      senha: process.env.PAINEL_SENHA,
+      conferirWhatsapp: true,
+      // De onde sai o uso por pessoa do bloco "consumo": a pasta de estado do OpenClaw deste perfil.
+      estadoOpenClaw: estadoDoOpenClaw(),
+    });
+    servidor.on('error', () => {
+      console.error('Painel: não foi possível abrir a porta local.');
+      process.exitCode = 1;
+    });
+    const host = hospedeDoPainel();
+    servidor.listen(porta, host, () => console.log(`Painel local em http://${host}:${porta}`));
+  } catch {
+    console.error('Painel: crie a senha com "node ops/pessoas/senha.mjs definir <pessoa>" (ou defina PAINEL_SENHA) e use uma PAINEL_PORT válida e, se definir, um PAINEL_HOST que seja um IP (0.0.0.0 para a rede de casa).');
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) iniciar();

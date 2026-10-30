@@ -1,0 +1,71 @@
+// Tabela GFM de pipes, sem DOM: o painel monta os nós, os testes só olham os dados.
+const SEPARADOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const NUMERO = /^[-+(]?\s*(R\$|US\$|\$|€)?\s*[-+]?\d[\d.,\s]*\s*(%|h|min|k|mi|M)?\)?$/i;
+
+export function celulas(linha) {
+  let t = linha.trim();
+  if (t.startsWith('|')) t = t.slice(1);
+  if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
+  return t.split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim());
+}
+export const ehNumero = c => NUMERO.test(c.trim());
+
+// Lê uma tabela que começa em linhas[i]: cabeçalho, separador e linhas até a primeira sem pipe.
+// Devolve { cab, alinhos, corpo, proximo } ou null. Alinha à direita se o separador pede (---:) ou se a coluna é só número.
+export function lerTabela(linhas, i) {
+  const cabecalho = linhas[i], sep = linhas[i + 1];
+  if (cabecalho === undefined || sep === undefined || !cabecalho.includes('|') || !sep.includes('-') || !SEPARADOR.test(sep)) return null;
+  const cab = celulas(cabecalho), marcas = celulas(sep);
+  if (cab.length !== marcas.length) return null;
+  const corpo = []; let k = i + 2;
+  for (; k < linhas.length && linhas[k].includes('|') && linhas[k].trim(); k++) {
+    const linha = celulas(linhas[k]);
+    while (linha.length < cab.length) linha.push('');
+    corpo.push(linha.slice(0, cab.length));
+  }
+  const alinhos = marcas.map((m, c) => {
+    const esq = m.startsWith(':'), dir = m.endsWith(':');
+    if (dir && !esq) return 'right';
+    if (dir && esq) return 'center';
+    if (esq) return 'left';
+    const col = corpo.map(l => l[c]).filter(Boolean);
+    return col.length && col.every(ehNumero) ? 'right' : 'left';
+  });
+  return { cab, alinhos, corpo, proximo: k };
+}
+
+// Linha `MEDIA:<caminho>` sozinha (até 3 espaços antes, caminho entre aspas ou não), fora de cerca de código.
+// Devolve o texto sem essas linhas e os caminhos achados.
+export function extrairMedia(texto) {
+  const saida = [], midias = []; let cerca = null;
+  for (const linha of String(texto).split('\n')) {
+    const c = linha.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (cerca) { if (c && c[1][0] === cerca[0] && c[1].length >= cerca.length) cerca = null; saida.push(linha); continue; }
+    if (c) { cerca = c[1]; saida.push(linha); continue; }
+    const m = linha.match(/^ {0,3}MEDIA:\s*(?:"([^"]+)"|(\S.*?))\s*$/);
+    if (m) midias.push((m[1] ?? m[2]).trim()); else saida.push(linha);
+  }
+  return { texto: saida.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd(), midias };
+}
+// Linha "Fonte: Spaces/acme/MEMORY.md · github (repos.lista)" (regra 8 do RULES.md).
+// Devolve os pedaços, com `caminho` nos que são arquivo .md da pasta da empresa, ou null se a linha não é de fonte.
+// O caminho é só relativo e sem ponto na frente de nenhum trecho; quem decide se a pessoa pode ver é o servidor.
+const CAMINHO_FONTE = /^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*(\/[\p{L}\p{N}_-][\p{L}\p{N}_. -]*)*\.md$/u;
+export function partesDaFonte(linha) {
+  const m = String(linha).match(/^\s*(Fonte:\s*)(\S.*)$/);
+  if (!m) return null;
+  const partes = [{ texto: m[1] }];
+  m[2].split(' · ').forEach((p, i) => {
+    if (i) partes.push({ texto: ' · ' });
+    const t = p.trim();
+    const arquivo = CAMINHO_FONTE.test(t) && !t.split('/').some(s => s.startsWith('.') || s.includes('..'));
+    partes.push(arquivo ? { texto: t, caminho: t } : { texto: p });
+  });
+  return partes;
+}
+// Só o que está em /privado/<pessoa>/arquivos/<nome> vira rota do painel (o nome é o último trecho).
+// No Windows o caminho vem com barra invertida.
+export function nomeNoPainel(caminho) {
+  const m = String(caminho).replaceAll('\\', '/').match(/\/privado\/[^/]+\/arquivos\/((?:prints\/)?[^/]+)$/);
+  return m && !m[1].split('/').includes('..') ? m[1] : null;
+}

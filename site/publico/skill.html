@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d17">
+  <title>Editor de skill · gustavo-revy-agent</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icone-apple.png">
+  <link rel="stylesheet" href="/editor.css">
+  <link rel="stylesheet" href="/casca.css">
+  <script type="module" src="/editor.js"></script>
+</head>
+<body class="editor-page">
+  <a class="skip" href="#documento">Ir para o documento</a>
+  <!--trilho-->
+  <header class="editor-header">
+    <div class="editor-heading"><span>Skills /</span><h1 id="nome-skill">Abrindo skill…</h1></div>
+    <div class="save-actions"><span id="estado-rascunho">Lendo arquivo</span><button id="salvar" class="primary-button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/><path d="M7 3v6h9V3M7 21v-8h10v8"/></svg>Salvar alterações</button></div>
+  </header>
+  <p id="mensagem-status" class="editor-status" role="status" hidden></p>
+  <section id="conflito" class="conflict-bar" hidden>
+    <p>Este arquivo mudou no disco. Seu rascunho continua aqui.</p>
+    <button id="comparar-atual">Comparar com a versão atual</button>
+  </section>
+  <section id="scripts" class="scripts-bar" aria-labelledby="titulo-scripts" hidden>
+    <h2 id="titulo-scripts">Scripts</h2>
+    <ul id="lista-scripts"></ul>
+  </section>
+  <main class="editor-workspace">
+    <section id="documento" class="document-pane" aria-label="Documento da skill">
+      <div class="file-bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><nav id="arquivos" aria-label="Arquivos Markdown"></nav></div>
+      <div class="document-toolbar">
+        <div class="view-switch" aria-label="Visualização do documento">
+          <button id="ver-markdown" aria-pressed="true">Markdown</button>
+          <button id="ver-diff" aria-pressed="false">Alterações</button>
+          <button id="ver-editar" aria-pressed="false">Editar</button>
+        </div>
+        <div id="contagem-diff" class="diff-count" aria-label="Nenhuma alteração"><span class="added">+0</span><span class="removed">−0</span></div>
+      </div>
+      <div id="leitura" class="document-content"><pre id="markdown">Carregando o Markdown…</pre></div>
+      <div id="comparacao" class="document-content" hidden>
+        <p id="diff-vazio" class="diff-empty">Nenhuma alteração.</p>
+        <table class="diff-table" aria-label="Comparação entre arquivo salvo e rascunho"><thead><tr><th scope="col">Antes</th><th scope="col">Depois</th><th scope="col">Mudança</th><th scope="col">Linha</th></tr></thead><tbody id="linhas-diff"></tbody></table>
+        <button id="mais-linhas" class="more-lines" hidden>Carregar mais linhas</button>
+      </div>
+      <div id="edicao" class="document-content edit-content" hidden><label class="visually-hidden" for="texto-md">Editar Markdown do arquivo selecionado</label><textarea id="texto-md" spellcheck="false" autocomplete="off" autocapitalize="off" disabled></textarea></div>
+      <div class="document-footer"><span id="arquivo-caminho">Skills/</span><div><span id="tamanho-md"></span></div></div>
+    </section>
+  </main>
+</body>
+</html>

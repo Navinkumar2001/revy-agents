@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { criarFila, filaEmMemoria } from "./fila.mjs";
+
+const proposta = (id, criadaEm) => ({ id, pessoa: "gustavo", caminho: "MEMORY.md", linha: "- x", existentes: [], criadaEm, estado: "pendente" });
+
+async function conferir(fila) {
+  await fila.inserir(proposta("b", "2026-10-19T10:00:01Z"));
+  await fila.inserir(proposta("a", "2026-10-19T10:00:00Z"));
+  assert.deepEqual((await fila.pendentes()).map((p) => p.id), ["a", "b"]);
+  assert.equal((await fila.carregar("b")).linha, "- x");
+  // `fazer` que lança desfaz tudo: continua pendente.
+  await assert.rejects(fila.resolver("a", () => { throw new Error("o arquivo mudou desde a proposta"); }), /mudou/);
+  assert.equal((await fila.carregar("a")).estado, "pendente");
+  const r = await fila.resolver("a", () => ({ estado: "recusada", motivo: "repetido", resolvidaPor: "gustavo", resolvidaEm: "2026-10-19T11:00:00Z" }));
+  assert.equal(r.motivo, "repetido");
+  await assert.rejects(fila.resolver("a", () => ({ estado: "aprovada" })), /não está pendente/);
+  await assert.rejects(fila.carregar("a"), /não está pendente/);
+  assert.deepEqual((await fila.pendentes()).map((p) => p.id), ["b"]);
+  assert.deepEqual((await fila.resolvidas()).map((p) => [p.id, p.estado, p.motivo]), [["a", "recusada", "repetido"]]);
+}
+
+test("fila em memória: ordem, resolver que falha e histórico", () => conferir(filaEmMemoria()));
+
+test("fila no Postgres: mesmas regras e dois \"sim\" ao mesmo tempo aplicam uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const fila = criarFila(async () => banco);
+  await conferir(fila);
+  let aplicou = 0;
+  const sim = () => fila.resolver("b", async () => { aplicou++; await new Promise((ok) => setTimeout(ok, 50)); return { estado: "aprovada", resolvidaEm: "2026-10-19T12:00:00Z" }; });
+  const resultados = await Promise.allSettled([sim(), sim()]);
+  assert.equal(aplicou, 1);
+  assert.deepEqual(resultados.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+});
+
+// Aviso e expiração: marcar avisada não duplica a proposta; descartar a tira da fila.
+async function conferirAvisoEExpiracao(fila) {
+  await fila.inserir(proposta("sem", "2026-10-19T10:00:00Z"));
+  await fila.inserir(proposta("velha", "2026-10-19T10:00:01Z"));
+  const avisada = await fila.marcarAvisada("sem", "2026-10-19T12:00:00.000Z");
+  assert.equal(avisada.avisadaEm, "2026-10-19T12:00:00.000Z");
+  await fila.marcarAvisada("sem", "2026-10-19T13:00:00.000Z");
+  const lista = await fila.pendentes();
+  assert.equal(lista.filter((p) => p.id === "sem").length, 1);
+  assert.equal(lista.find((p) => p.id === "sem").avisadaEm, "2026-10-19T13:00:00.000Z");
+
+  const expirada = await fila.descartar("velha", { motivo: "sem resposta", resolvidaEm: "2026-10-19T14:00:00.000Z" });
+  assert.equal(expirada.estado, "expirada");
+  assert.equal(expirada.motivo, "sem resposta");
+  assert.deepEqual((await fila.pendentes()).map((p) => p.id), ["sem"]);
+  await assert.rejects(fila.carregar("velha"), /não está pendente/);
+  assert.equal((await fila.resolvidas()).find((p) => p.id === "velha").estado, "expirada");
+}
+
+test("fila em memória: aviso e expiração", () => conferirAvisoEExpiracao(filaEmMemoria()));
+
+test("fila no Postgres: aviso e expiração", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await conferirAvisoEExpiracao(criarFila(async () => banco));
+});

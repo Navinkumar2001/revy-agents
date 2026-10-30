@@ -1,0 +1,45 @@
+// Onde mora cada dado do brain. Todo código lê e grava por aqui, nunca montando "ops/..." à mão.
+// config/ é versionado; estado/ fica fora do git inteiro.
+// Toda função recebe `raiz` para os testes usarem pasta temporária.
+import { join } from "node:path";
+
+// Caminhos relativos à raiz, com barra normal: servem a git add, mensagens e leitores que já recebem `raiz`.
+export const relativo = {
+  pessoas: "config/pessoas.json",
+  crons: "config/crons.json",
+  integracoes: "config/integracoes.json",
+  modelo: "config/modelo.json",
+  tetos: "config/tetos.json",
+  perfis: "config/perfis",
+  conexoes: "estado/conexoes",
+  cronsLog: "estado/crons.log",
+  leituras: "estado/leituras.json",
+  scriptsSim: "estado/scripts-sim.json",
+  colheitaEstado: "estado/colheita-estado.json",
+  whatsappSessoes: "estado/whatsapp-sessoes.json",
+  backups: "estado/backups",
+};
+export const relErros = (mes) => `estado/erros-${mes}.log`;
+export const relConexao = (nome) => `${relativo.conexoes}/${nome}.json`;
+
+// Pastas da raiz que são do sistema: o agente nunca lê, lista, busca nem propõe nelas, e a limpeza as ignora.
+export const PASTAS_INTERNAS = ["ops", "config", "estado"];
+
+const em = (chave) => (raiz) => join(raiz, relativo[chave]);
+
+export const arquivoPessoas = em("pessoas");
+export const arquivoCrons = em("crons");
+export const arquivoIntegracoes = em("integracoes");
+export const arquivoModelo = em("modelo");
+export const arquivoTetos = em("tetos");
+export const pastaPerfis = em("perfis");
+export const pastaConexoes = em("conexoes");
+export const arquivoCronsLog = em("cronsLog");
+export const arquivoLeituras = em("leituras");
+export const arquivoScriptsSim = em("scriptsSim");
+export const arquivoColheitaEstado = em("colheitaEstado");
+export const arquivoWhatsappSessoes = em("whatsappSessoes");
+export const pastaBackups = em("backups");
+export const arquivoErros = (raiz, mes) => join(raiz, relErros(mes));
+// Tokens e caches de conexão: <pastaConexoes>/<nome>.json (composio-contas, senhas, vapid, navegador, tokens OAuth...).
+export const arquivoConexao = (raiz, nome) => join(pastaConexoes(raiz), nome + ".json");

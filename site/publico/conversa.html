@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d17">
+  <title>Conversa com o agente · gustavo-revy-agent</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icone-apple.png">
+  <link rel="stylesheet" href="/editor.css">
+  <link rel="stylesheet" href="/conversa.css">
+  <link rel="stylesheet" href="/casca.css">
+  <script type="module" src="/conversa.js"></script>
+</head>
+<body class="editor-page">
+  <a class="skip" href="#pedido">Ir para a mensagem</a>
+  <!--trilho-->
+  <p id="mensagem-status" class="editor-status problem" role="status" hidden></p>
+  <main class="conversa-workspace" id="workspace">
+    <aside class="cv-lado" id="trilha" aria-label="Histórico de conversas">
+      <div class="cv-lado-in">
+        <div class="cv-lado-topo">
+          <button id="nova-conversa" class="cv-nova" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova conversa</button>
+          <button id="fechar-hist" class="cv-icone cv-so-movel" type="button" aria-label="Fechar histórico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+        <ul id="historico" class="hist-lista"></ul>
+        <button id="hist-limpar" class="text-button" type="button" title="Apagar tudo, menos a conversa atual" hidden>Apagar histórico</button>
+        <span id="hist-conta" class="visually-hidden"></span>
+      </div>
+    </aside>
+    <div id="cv-fundo" class="cv-fundo" hidden></div>
+    <section class="cv-pane" id="painel-chat" aria-labelledby="chat-titulo">
+      <header class="cv-topo">
+        <button id="alternar-hist" class="cv-icone" type="button" aria-expanded="true" aria-controls="trilha" aria-label="Ocultar histórico" title="Histórico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+        <h1 id="chat-titulo">Conversa</h1>
+        <span id="canal-zap" class="cv-canal" role="img" aria-label="Conversa do WhatsApp, só leitura" title="WhatsApp" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.4L3 21z"/><path d="M9.2 8.6c0 3.3 2.9 6.2 6.2 6.2l1-1.5-2.1-1-.9.8c-.9-.4-1.8-1.3-2.2-2.2l.8-.9-1-2.1-1.8.7z"/></svg></span>
+        <span id="nome-agente" class="cv-perfil">Conferindo conexão</span>
+        <div id="orcamento" class="cv-orcamento" aria-label="Gasto do mês" hidden>
+          <div id="gasto-mes" class="cv-medida" hidden><span class="cv-medida-nome">Mês</span><span class="cv-medida-valor"></span><span class="cv-barra" aria-hidden="true"><i></i></span></div>
+          <div id="gasto-claude" class="cv-medida" hidden><span class="cv-medida-nome">Claude</span><span class="cv-medida-valor"></span><span class="cv-barra" aria-hidden="true"><i></i></span></div>
+        </div>
+      </header>
+      <p id="agente-motivo" class="agente-motivo" hidden></p>
+      <div id="conversa" class="cv-rolagem" role="log" aria-label="Conversa com o agente" aria-live="polite" aria-relevant="additions">
+        <div id="chat-inicio" class="cv-inicio">
+          <span class="cv-marca cv-marca-grande" aria-hidden="true"><svg viewBox="2 2 44 44" stroke-width="1.2" stroke-linejoin="round"><polygon points="21.8,7.05 21.8,21.8 7.05,21.8" fill="#edf1fc" stroke="#edf1fc"/><polygon points="26.2,7.05 40.95,21.8 26.2,21.8" fill="#3b82ff" stroke="#3b82ff"/><polygon points="26.2,26.2 40.95,26.2 26.2,40.95" fill="#edf1fc" stroke="#edf1fc"/><polygon points="21.8,26.2 21.8,40.95 7.05,26.2" fill="#edf1fc" stroke="#edf1fc"/></svg></span>
+          <h2>No que posso ajudar?</h2>
+          <div class="cv-sugestoes">
+            <button type="button" data-texto="Resuma as horas lançadas esta semana por pessoa.">Resumir as horas da semana</button>
+            <button type="button" data-texto="Quero criar uma skill nova. Vou explicar o passo a passo: ">Criar uma skill</button>
+            <button type="button" data-texto="Quero criar uma rotina que ">Criar uma rotina</button>
+            <button type="button" data-texto="O que existe na pasta da empresa sobre ">Buscar na pasta da empresa</button>
+          </div>
+        </div>
+        <div id="criar" class="criar" role="group" aria-labelledby="criar-titulo" hidden>
+          <h3 id="criar-titulo"></h3>
+          <div class="criar-campos">
+            <label class="campo campo-nome" for="criar-nome"><span>Nome</span><input id="criar-nome" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-describedby="criar-nota"></label>
+            <label class="campo" id="campo-hora" for="criar-hora"><span>Horário</span><input id="criar-hora" type="time" value="08:00" required></label>
+            <label class="campo" id="campo-dias" for="criar-dias"><span>Dias</span><select id="criar-dias"></select></label>
+          </div>
+          <p id="criar-nota" class="criar-nota"></p>
+          <p id="criar-passo" class="criar-passo"></p>
+        </div>
+      </div>
+      <div class="cv-rodape">
+        <button id="rolar-fim" class="cv-rolar-fim" type="button" aria-label="Ir para a última mensagem" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+        <div id="chat-erro" class="chat-error" role="alert" hidden></div>
+        <section id="troca-modelo" class="cv-troca" role="alertdialog" aria-labelledby="troca-texto" tabindex="-1" hidden>
+          <p id="troca-texto"></p>
+          <div class="cv-troca-acoes"><button id="troca-sim" class="primary-button" type="button">Trocar</button><button id="troca-nao" type="button">Cancelar</button></div>
+        </section>
+        <div class="cv-seletores">
+          <button id="selo-tela" class="cv-proj-botao ligado" type="button" hidden></button>
+          <div class="cv-proj-escolha">
+            <button id="escolher-projeto" class="cv-proj-botao" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="lista-projetos" title="Usar o contexto de um projeto">Projetos</button>
+            <ul id="lista-projetos" class="cv-proj-menu" role="listbox" aria-label="Projetos" hidden></ul>
+          </div>
+          <label class="cv-modelo"><span class="visually-hidden">Modelo</span><select id="escolher-modelo" class="cv-proj-botao" title="Modelo desta conversa"></select></label>
+          <label class="cv-modelo"><span class="visually-hidden">Esforço</span><select id="escolher-esforco" class="cv-proj-botao" title="Esforço de raciocínio"></select></label>
+          <div id="contexto" class="cv-contexto" hidden>
+            <span id="contexto-medidor" class="cv-barra" aria-hidden="true"><i id="contexto-cheio"></i></span>
+            <span id="contexto-texto" class="cv-contexto-texto"></span>
+          </div>
+          <button id="resumir" class="cv-proj-botao cv-resumir" type="button" hidden>Resumir e continuar em conversa nova</button>
+        </div>
+        <form id="chat-form" class="cv-composer">
+          <ul id="anexos" class="cv-anexos-previa" aria-label="Anexos" hidden></ul>
+          <ul id="slash" class="slash" role="listbox" aria-label="Skills" hidden></ul>
+          <label class="visually-hidden" for="pedido">Sua mensagem para o agente</label>
+          <span id="chip-skill" class="cv-chip cv-chip-skill" hidden><span></span><button type="button" aria-label="Remover skill" title="Remover skill">×</button></span>
+          <textarea id="pedido" role="combobox" aria-autocomplete="list" aria-controls="slash" aria-expanded="false" rows="1" maxlength="4000" placeholder="Escreva sua mensagem…" disabled></textarea>
+          <div class="cv-botoes">
+            <input id="arquivo" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.pdf,.docx,.xlsx,.pptx,.csv">
+            <button id="anexar" class="cv-icone" type="button" aria-label="Anexar arquivo" title="Anexar prints ou PDFs" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.6 8.6a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 4.8 4.8L9.2 17.4a1.7 1.7 0 0 1-2.4-2.4L15 6.8"/></svg></button>
+            <button id="gravar" class="cv-icone cv-mic" type="button" aria-label="Gravar áudio" title="Gravar áudio" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="cv-mic-t"></span></button>
+            <button id="enviar" class="cv-enviar" type="submit" aria-label="Enviar mensagem" title="Enviar (Enter)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+            <button id="cancelar" class="cv-enviar cv-parar" type="button" aria-label="Parar" title="Parar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+  <dialog id="lightbox" class="cv-lightbox" aria-label="Imagem anexada"><button id="lightbox-fechar" class="cv-lightbox-x" type="button" aria-label="Fechar">×</button><img id="lightbox-img" alt=""></dialog>
+</body>
+</html>

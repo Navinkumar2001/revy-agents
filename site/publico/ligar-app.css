@@ -1,0 +1,84 @@
+/* Buscar e ligar um app novo (site/publico/ligar-app.mjs). Em repouso é um convite tracejado; com foco vira campo
+   sólido. A espera tem uma faixa correndo na base; o app achado entra como cartão com a marca grande. */
+.ligar{margin-top:10px;container-type:inline-size}
+/* Botões próprios, de especificidade baixa: a tela que usa o componente pode trocar. */
+.ligar button{font-family:inherit;cursor:pointer}
+.ligar :where(.primary-button){min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--acao);background:var(--acao);color:#fff;font-size:14px;font-weight:700}
+.ligar :where(.primary-button):hover:not(:disabled){background:#3172f0;border-color:#3172f0}
+.ligar :where(.text-button){min-height:40px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font-size:13px;font-weight:650}
+.ligar :where(.text-button):hover{color:var(--ink)}
+.ligar button:disabled{opacity:.55;cursor:default}
+.ligar button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.ligar-busca{position:relative;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 6px 0 16px;border:1.5px dashed #34405c;border-radius:12px;background:transparent;overflow:hidden;transition:border-color .2s,background .2s}
+.ligar-busca:hover{border-color:#2c4c8c}
+.ligar-busca:focus-within{border-style:solid;border-color:var(--claro);background:#111c33}
+.ligar-busca>svg{flex:none;width:18px;height:18px;fill:none;stroke:var(--claro);stroke-width:2;stroke-linecap:round}
+.ligar-busca input{flex:1;min-width:0;min-height:48px;border:0;padding:0;background:none;color:var(--ink);font:inherit;font-size:15px;font-weight:600;outline:0}
+.ligar-busca input::placeholder{color:var(--ink);opacity:.82;font-weight:650}
+.ligar-busca:focus-within input::placeholder{color:var(--muted);opacity:1;font-weight:500}
+.ligar-busca input::-webkit-search-cancel-button{-webkit-appearance:none}
+.ligar-busca input:disabled{opacity:.7}
+.ligar .ligar-ir{flex:none;min-height:40px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--raised);color:var(--ink);font-size:14px;font-weight:650}
+.ligar-busca:focus-within .ligar-ir{background:var(--acao);border-color:var(--acao);color:#fff}
+.ligar-busca.buscando::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:40%;background:linear-gradient(90deg,transparent,var(--claro),var(--cyan),transparent);animation:ligar-varre 1.1s linear infinite}
+@keyframes ligar-varre{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+
+.ligar-atalhos{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--muted)}
+.ligar-atalhos[hidden]{display:none}
+.ligar-atalhos span{margin-right:2px}
+.ligar .ligar-atalho{min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--poco);color:var(--ink);font-size:13px;font-weight:600}
+.ligar .ligar-atalho:hover{border-color:#2c4c8c;background:#14213b}
+
+.ligar-palco:empty{display:none}
+.ligar-cartao{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 16px;margin-top:12px;padding:16px;border-radius:14px;background:linear-gradient(180deg,#14213b,var(--poco) 70%);border:1px solid #2c4c8c;animation:ligar-entra .32s var(--mola)}
+@keyframes ligar-entra{from{opacity:0;transform:translateY(8px) scale(.98)}}
+.ligar-cartao>.ligar-marca{grid-row:span 2;animation:ligar-marca .45s var(--mola)}
+@keyframes ligar-marca{from{transform:scale(.6);opacity:0}}
+.ligar-marca{display:grid;place-items:center;width:56px;height:56px;border-radius:14px;background:var(--raised);border:1px solid var(--line);font-size:22px;font-weight:750;color:var(--ink)}
+.ligar-marca img{width:32px;height:32px;object-fit:contain}
+.ligar-txt{display:grid;gap:3px;min-width:0}
+.ligar-txt strong{font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+.ligar-selo{justify-self:start;font-size:12px;font-weight:650;color:var(--muted);padding:2px 9px;border-radius:999px;border:1px solid var(--line)}
+.ligar-selo.oficial{color:var(--green);border-color:#2f5a4a}
+.ligar-acoes{display:flex;align-items:center;gap:8px;grid-row:span 2}
+.ligar-entrar{white-space:nowrap}
+.ligar-nota{grid-column:2/-1;margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
+.ligar-cartao>.ligar-nota{margin-top:6px}
+
+.ligar-cartao.vazio{display:block;background:var(--poco);border-color:var(--line);border-style:dashed}
+.ligar-cartao.vazio strong{display:block;font-size:15px;margin-bottom:4px}
+.ligar-cartao.vazio>.text-button{margin-top:8px;padding-left:0}
+.ligar-manual{margin-top:12px}
+.ligar-manual summary{cursor:pointer;font-size:14px;font-weight:650;color:var(--claro);width:max-content;max-width:100%}
+.ligar-linha{display:flex;gap:8px;margin-top:10px}
+.ligar-linha input{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:0 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:14px;outline:0}
+.ligar-linha input:focus{border-color:var(--gelo)}
+.ligar-cartao>.ligar-linha,.ligar-cartao>.ligar-perms{grid-column:1/-1}
+
+.ligar-cartao.espera .ligar-marca{position:relative}
+.ligar-cartao.espera .ligar-marca::after{content:"";position:absolute;inset:-4px;border-radius:17px;border:2px solid var(--claro);opacity:0;animation:ligar-pulso 1.6s ease-out infinite}
+@keyframes ligar-pulso{0%{opacity:.7;transform:scale(.94)}100%{opacity:0;transform:scale(1.12)}}
+.ligar-cartao.ok{border-color:#2f5a4a;background:linear-gradient(180deg,#132a24,var(--poco) 70%)}
+.ligar-cartao.ok strong{color:var(--green)}
+
+.ligar-perms{list-style:none;margin:8px 0 4px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.ligar-perms li{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--raised);border:1px solid var(--line);color:var(--ink)}
+.ligar-perms li.mais{color:var(--muted);background:none}
+.ligar-cartao>.ligar-acoes:last-child{grid-column:1/-1;grid-row:auto;justify-content:flex-start;margin-top:8px}
+
+.ligar-msg{margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.ligar-msg:empty{display:none}
+.ligar-msg.erro{color:var(--red)}
+
+/* Pela largura do componente, não da tela: na aba Conexões ele mora num painel estreito. */
+@container (max-width:520px){
+  .ligar-cartao{grid-template-columns:auto minmax(0,1fr)}
+  .ligar-acoes{grid-column:1/-1;grid-row:auto;flex-wrap:wrap}
+  .ligar-acoes .primary-button{flex:1}
+  .ligar-nota{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){
+  .ligar-cartao,.ligar-cartao>.ligar-marca{animation:none}
+  .ligar-busca.buscando::after{animation-duration:3s}
+  .ligar-cartao.espera .ligar-marca::after{animation:none;opacity:.5}
+}

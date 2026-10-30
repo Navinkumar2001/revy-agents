@@ -1,0 +1,517 @@
+import { readFileSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { casa, descreverHorario, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
+import { prontasParaLiberar } from '../../ops/aprovacao/rotinas.mjs';
+import { verificar } from '../../ops/operacao/vigia.mjs';
+import { configDoAlerta } from '../../ops/operacao/alerta.mjs';
+import { validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
+import { lerModelo } from '../../ops/agente/modelo.mjs';
+import { lerErros } from '../../ops/comum/erros.mjs';
+import { lerTetos, tetoDe, usoDoDia, validarTetos } from '../../ops/operacao/consumo.mjs';
+import { temMarca, nomeToolkit } from '../../ops/conexoes/composio.mjs';
+import { marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
+import { temConexao } from '../../ops/conexoes/mcp-login.mjs';
+import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
+import { arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
+import { provedoresDaConfig, situacaoDosProvedores } from '../../ops/agente/provedor.mjs';
+import { relativo, relErros } from "../../ops/comum/caminhos.mjs";
+
+const FUSO = 'America/Sao_Paulo';
+const JANELA_ERROS = 7 * 86400000;
+const MAX_GRUPOS_ERRO = 20;
+const HORIZONTE_MINUTOS = 7 * 24 * 60;
+const FONTES = [
+  ['brain', 'Pasta da empresa'],
+  ['whatsapp', 'WhatsApp'],
+  ['modelo', 'Modelo'],
+  ['email', 'Email'],
+  ['drive', 'Drive'],
+  ['plaud', 'Plaud'],
+  ['rd-station', 'RD Station'],
+  ['composio', 'Composio'],
+  ['moodle', 'Moodle'],
+  ['pluggy', 'Pluggy'],
+];
+// Fontes locais: lidas por scripts das skills, sem Composio nem login. Configurada = a variável existe no
+// ambiente; não prova que o feed ou a API respondem (Evidence Rule, site/DESIGN.md).
+const FONTES_LOCAIS = { moodle: ['MOODLE_ICAL_URL', 'Fonte local · iCal'], pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
+const IDS_FONTES = new Set(FONTES.map(([id]) => id));
+// Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
+const FONTE_DO_TOOLKIT = { gmail: 'email', googledrive: 'drive', custom_plaud: 'plaud', custom_rd_station_crm: 'rd-station' };
+const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente']);
+const CATEGORIAS = new Set([
+  'ler', 'listar', 'propor', 'propor_skill', 'propor_edicao', 'propor_cron', 'crons',
+  'registrar_falha', 'nao-atendido', 'sincronizar', 'pessoas', 'git',
+  'segredo', 'conflito', 'sem-push', 'teto-dia', 'teto-tools',
+]);
+const slug = valor => typeof valor === 'string' && /^[a-z][a-z0-9-]{0,79}$/.test(valor);
+const objeto = valor => valor !== null && typeof valor === 'object' && !Array.isArray(valor);
+
+function nomeDoArquivo(caminho) {
+  if (caminho.includes('crons')) return 'crons';
+  if (caminho.includes('integracoes')) return 'integrações';
+  if (caminho.includes('pessoas')) return 'pessoas';
+  return 'leitura';
+}
+
+function leitores(raiz, avisos) {
+  async function texto(caminho) {
+    try {
+      return await readFile(join(raiz, caminho), 'utf8');
+    } catch (erro) {
+      if (erro.code !== 'ENOENT') avisos.push(`${nomeDoArquivo(caminho)}: indisponível`);
+      return '';
+    }
+  }
+
+  async function json(caminho, validar, vazio) {
+    const conteudo = await texto(caminho);
+    if (!conteudo) return vazio;
+    try {
+      const valor = JSON.parse(conteudo);
+      if (validar(valor)) return valor;
+    } catch {
+      // A interface informa somente que o arquivo é inválido.
+    }
+    avisos.push(`${nomeDoArquivo(caminho)}: arquivo inválido`);
+    return vazio;
+  }
+
+  return { texto, json };
+}
+
+function projetarPessoas(registro) {
+  return Object.entries(registro)
+    .filter(([id, perfil]) => slug(id) && objeto(perfil))
+    .map(([id, perfil]) => ({
+      id,
+      nome: id.split('-').map(parte => parte[0].toUpperCase() + parte.slice(1)).join(' '),
+      papel: perfil.dono === true ? 'dono' : 'colaborador',
+      whatsapp: typeof perfil.numero === 'string' && /^\+[1-9]\d{7,14}$/.test(perfil.numero),
+    }));
+}
+
+function proximaExecucao(horario, agora) {
+  for (let minuto = 1; minuto <= HORIZONTE_MINUTOS; minuto++) {
+    const instante = (Math.floor(agora / 60000) + minuto) * 60000;
+    if (casa(horario, new Date(instante))) return new Date(instante).toISOString();
+  }
+  return null;
+}
+
+function resultadoDaExecucao(eventos) {
+  const resultados = new Set(eventos.map(evento => evento.status));
+  if (resultados.has('entregue') && resultados.size > 1) return 'entrega parcial';
+  if (resultados.has('falha')) return 'falha';
+  if (resultados.has('entregue')) return 'entregue';
+  return resultados.has('sem entrega') ? 'sem entrega' : 'sem registro';
+}
+
+const CONTROLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+function projetarCron(cron, agora, atividade) {
+  let horario = null;
+  let proxima = null;
+  let status = 'agendado';
+  try {
+    horario = validarHorario(cron.horario);
+    proxima = proximaExecucao(horario, agora);
+    if (!proxima) status = 'fora do horizonte';
+  } catch {
+    status = 'horário inválido';
+  }
+  const ultima = atividade.find(evento => evento.cronId === cron.id);
+  const ultimaExecucao = ultima
+    ? atividade.filter(evento => evento.cronId === cron.id && evento.quando === ultima.quando)
+    : [];
+  // O nome é o único texto livre do cron que chega à tela; o pedido e os destinos não saem daqui.
+  const nome = typeof cron.nome === 'string' ? cron.nome.trim() : '';
+  return {
+    id: cron.id,
+    pessoa: cron.pessoa,
+    ...(nome && nome.length <= 60 && !CONTROLE.test(nome) ? { nome } : {}),
+    horario,
+    quando: descreverHorario(cron.horario),
+    proxima,
+    status,
+    ultima: ultima?.quando ?? null,
+    resultado: resultadoDaExecucao(ultimaExecucao),
+    // Ações arriscadas com cinco execuções aprovadas: o dono pode tirar o "sim" pelo painel.
+    liberar: prontasParaLiberar(cron),
+  };
+}
+
+function projetarSkills(indice) {
+  return indice.split('\n').flatMap(linha => {
+    const campos = /^\|\s*`([a-z][a-z0-9-]*)`\s*\|\s*([^|]+)\|/.exec(linha);
+    return campos ? [{ id: campos[1], descricao: campos[2].trim().slice(0, 240) }] : [];
+  });
+}
+
+function projetarEvento(registro, origemArquivo, agora) {
+  if (!objeto(registro)) return null;
+  const instante = Date.parse(registro.quando);
+  if (!Number.isFinite(instante) || instante > agora) return null;
+  if (registro.pessoa !== null && !slug(registro.pessoa)) return null;
+
+  const origem = origemArquivo === 'cron'
+    ? 'cron'
+    : ORIGENS.has(registro.origem) ? registro.origem : 'agente';
+  const fonte = IDS_FONTES.has(registro.tipo)
+    ? registro.tipo
+    : origem === 'tool' ? 'brain' : null;
+  const categoria = CATEGORIAS.has(registro.tipo) ? registro.tipo : 'outro';
+  const status = origemArquivo === 'erro' || Object.hasOwn(registro, 'erro')
+    ? 'falha'
+    : registro.entregue === true ? 'entregue' : 'sem entrega';
+
+  return {
+    quando: new Date(instante).toISOString(),
+    pessoa: registro.pessoa,
+    origem,
+    tipo: origemArquivo === 'cron' ? 'cron' : fonte || 'outro',
+    fonte,
+    categoria,
+    status,
+    ...(origemArquivo === 'cron' && slug(registro.id) ? { cronId: registro.id } : {}),
+  };
+}
+
+async function lerAtividade(ler, agora) {
+  const mes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: FUSO, year: 'numeric', month: '2-digit',
+  }).format(new Date(agora));
+  const arquivos = [[relativo.cronsLog, 'cron'], [relErros(mes), 'erro']];
+  const atividade = [];
+
+  for (const [caminho, origem] of arquivos) {
+    for (const linha of (await ler.texto(caminho)).split('\n').slice(-201)) {
+      try {
+        const evento = projetarEvento(JSON.parse(linha), origem, agora);
+        if (evento) atividade.push(evento);
+      } catch {
+        // Uma linha incompleta não invalida as demais.
+      }
+    }
+  }
+  return atividade.sort((a, b) => b.quando.localeCompare(a.quando));
+}
+
+const mesDe = instante => new Intl.DateTimeFormat('en-CA', {
+  timeZone: FUSO, year: 'numeric', month: '2-digit',
+}).format(new Date(instante));
+
+// Agrupa por origem e tipo; a frase do registro é lida mas nunca entra no grupo.
+function agruparErros(raiz, agora, avisos) {
+  const inicio = agora - JANELA_ERROS;
+  const meses = [...new Set([mesDe(inicio), mesDe(agora)])];
+  const grupos = new Map();
+  try {
+    for (const mes of meses) {
+      for (const erro of lerErros(raiz, { mes })) {
+        const instante = Date.parse(erro.quando);
+        if (instante < inicio || instante > agora) continue;
+        const chave = `${erro.origem}\n${erro.tipo}`;
+        const grupo = grupos.get(chave) ?? {
+          origem: erro.origem, tipo: erro.tipo, total: 0, porPessoa: {}, primeira: instante, ultima: instante,
+        };
+        grupo.total++;
+        if (erro.pessoa) grupo.porPessoa[erro.pessoa] = (Object.hasOwn(grupo.porPessoa, erro.pessoa) ? grupo.porPessoa[erro.pessoa] : 0) + 1;
+        grupo.primeira = Math.min(grupo.primeira, instante);
+        grupo.ultima = Math.max(grupo.ultima, instante);
+        grupos.set(chave, grupo);
+      }
+    }
+  } catch {
+    avisos.push('erros: indisponível');
+  }
+  return [...grupos.values()]
+    .sort((a, b) => b.total - a.total || b.ultima - a.ultima)
+    .slice(0, MAX_GRUPOS_ERRO)
+    .map(grupo => ({
+      origem: grupo.origem,
+      tipo: grupo.tipo,
+      total: grupo.total,
+      pessoas: Object.keys(grupo.porPessoa).sort(),
+      porPessoa: grupo.porPessoa,
+      primeira: new Date(grupo.primeira).toISOString(),
+      ultima: new Date(grupo.ultima).toISOString(),
+    }));
+}
+
+function modeloConfigurado(raiz, avisos) {
+  try {
+    const modelo = lerModelo(raiz).primary;
+    if (typeof modelo === 'string' && /^[a-z0-9._/-]{1,120}$/i.test(modelo)) return modelo;
+  } catch {
+    avisos.push('modelo: configuração indisponível');
+  }
+  return null;
+}
+
+// Navegador do dono que usa o painel (o único, ou PAINEL_DONO entre vários, como em site/servidor/agente.mjs).
+// O token não sai daqui: só o estado e de onde ele vem.
+// O gateway já usa o navegador quando a config gerada na última subida tem o servidor e é mais nova que o token.
+function navegadorNoGateway(estadoOpenClaw, desde) {
+  if (!estadoOpenClaw) return false;
+  try {
+    const arquivo = join(estadoOpenClaw, 'openclaw.json');
+    return Boolean(JSON.parse(readFileSync(arquivo, 'utf8'))?.mcp?.servers?.playwright) && statSync(arquivo).mtimeMs >= desde;
+  } catch { return false; }
+}
+
+function projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }) {
+  const donos = Object.keys(registro).filter(id => slug(id) && registro[id]?.dono === true).sort();
+  if (!donos.length) return [];
+  const dono = donos.length === 1 ? donos[0] : donos.includes(ambiente.PAINEL_DONO) ? ambiente.PAINEL_DONO : donos[0];
+  let origem;
+  try { origem = navegadoresConfigurados(raiz, registro, ambiente)[dono]; } catch { origem = undefined; }
+  let salvo = 0;
+  if (origem === 'painel') try { salvo = statSync(arquivoConexao(raiz, 'navegador')).mtimeMs; } catch { salvo = 0; }
+  return [{
+    id: 'navegador', nome: 'Navegador', navegador: true, medicao: 'sem medição',
+    estado: origem ? 'configurado' : 'sem token',
+    ...(origem && { ativo: navegadorNoGateway(estadoOpenClaw, salvo) }),
+    ...(salvo && { salvoEm: new Date(salvo).toISOString() }),
+    nota: origem === 'env' ? 'Chrome do dono · token no .env' : 'Chrome do dono · Playwright',
+    ...(origem === 'painel' && { removivel: true, remocao: { tipo: 'navegador', id: 'navegador' } }),
+  }];
+}
+
+function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, atividade, modelo, agora, avisos, ambiente = {}, estadoOpenClaw }) {
+  const temDono = Object.entries(registro).some(([id, perfil]) => slug(id) && perfil?.dono === true);
+  let externas = {};
+  try {
+    externas = validarIntegracoes(manifesto);
+  } catch {
+    avisos.push('integrações: configuração inválida');
+  }
+  const integrada = id => temDono && Object.hasOwn(externas, id);
+  const configurado = {
+    composio: integrada('composio'),
+    plaud: integrada('plaud'),
+    'rd-station': integrada('rd_station'),
+    brain: pessoas.length > 0,
+    whatsapp: pessoas.some(pessoa => pessoa.whatsapp),
+    modelo: !!modelo,
+    ...Object.fromEntries(Object.entries(FONTES_LOCAIS).map(([id, [variavel]]) => [id, !!String(ambiente[variavel] ?? '').trim()])),
+  };
+
+  const ativas = configurado.composio ? contas : [];
+  const nota = c => `via Composio${c.conta ? ` · ${c.conta}` : ''}`;
+  const contaDe = id => ativas.find(c => FONTE_DO_TOOLKIT[c.toolkit] === id);
+  const extras = ativas.filter(c => !FONTE_DO_TOOLKIT[c.toolkit]).map(c => ({
+    id: c.toolkit.replaceAll('_', '-'), nome: nomeToolkit(c.toolkit), estado: 'configurado', medicao: 'sem medição', nota: nota(c), removivel: true, remocao: { tipo: 'composio', id: c.toolkit },
+    ...(temMarca(raiz, c.toolkit) && { marca: `/marcas/composio/${c.toolkit}.svg` }),
+  })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
+
+  const proprias = !temDono ? [] : Object.entries(externas).filter(([, i]) => i.login === 'oauth').map(([n, i]) => ({
+    id: n.replaceAll('_', '-'), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n },
+    ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
+  })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
+
+  return [...FONTES.map(([id, nome]) => {
+    const falha = atividade.some(evento => evento.fonte === id
+      && evento.status === 'falha' && agora - Date.parse(evento.quando) < 86400000);
+    const viaComposio = configurado.composio && ['email', 'drive'].includes(id);
+    const conta = contaDe(id);
+    const estado = falha ? 'falha recente'
+      : configurado[id] || conta ? 'configurado'
+      : viaComposio ? 'sem medição' : 'não configurado';
+    const chave = { composio: 'composio', plaud: 'plaud', 'rd-station': 'rd_station' }[id];
+    const remocao = conta ? { tipo: 'composio', id: conta.toolkit } : chave && configurado[id] && estado !== 'não configurado' ? { tipo: 'integracao', id: chave } : null;
+    return {
+      id,
+      nome,
+      estado,
+      ...(remocao && { removivel: true, remocao }),
+      medicao: 'sem medição',
+      ...(FONTES_LOCAIS[id] ? { nota: `${FONTES_LOCAIS[id][1]}${estado === 'configurado' ? ' · configurada, sem medição' : ''}` } : {}),
+      ...(conta ? { nota: nota(conta) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
+      ...(id === 'modelo' ? { modelo } : {}),
+    };
+  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...extras, ...proprias];
+}
+
+const arredondar = (valor, casas) => Math.round(valor * 10 ** casas) / 10 ** casas;
+
+// O bloco "consumo": modelo em uso, situação de cada provedor e o gasto de hoje por pessoa
+// contra o teto dela. Só números e ids de perfil; nada de conversa. O painel nunca chama o
+// provedor: lê o que a rodada do vigia mediu (ops/agente/provedor.mjs) e o que o OpenClaw gravou.
+async function projetarConsumo({ raiz, registro, agora, avisos, estadoOpenClaw }) {
+  let modelos = [];
+  let provedores = [];
+  try {
+    modelos = provedoresDaConfig(raiz);
+    provedores = situacaoDosProvedores(raiz);
+  } catch {
+    avisos.push('consumo: provedores indisponíveis');
+  }
+  let tetos;
+  try {
+    tetos = lerTetos(raiz);
+  } catch {
+    avisos.push('tetos: arquivo inválido');
+    tetos = validarTetos({});
+  }
+  const ids = Object.entries(registro).filter(([id, perfil]) => slug(id) && objeto(perfil)).map(([id]) => id);
+  // Sem a pasta do OpenClaw não há de onde ler o uso: quem sobe o painel é que informa.
+  let uso = { quando: null, motivo: 'uso sem leitura', pessoas: {}, ultimo: null, falhas: ids };
+  if (estadoOpenClaw) {
+    uso = await usoDoDia({ raiz, estado: estadoOpenClaw, pessoas: ids, agora });
+    if (uso.falhas.length) avisos.push('consumo: uso indisponível');
+  }
+  const papelDe = ref => modelos.find(m => m.ref === ref)?.papel ?? 'outro';
+  const pessoas = ids.map(id => {
+    const dono = registro[id].dono === true;
+    const teto = tetoDe(tetos, id, agora);
+    const u = !uso.falhas.includes(id) && Object.hasOwn(uso.pessoas, id) ? uso.pessoas[id] : null;
+    const hoje = u && {
+      usd: arredondar(u.custoUsd, 6),
+      tokensEntrada: u.tokensEntrada,
+      tokensSaida: u.tokensSaida,
+      tokensCache: u.tokensCache,
+      chamadasTool: u.chamadasTool,
+      chamadasModelo: u.chamadasModelo,
+      turnos: u.turnos,
+      // Respostas de modelo sem preço conhecido: o custo acima não as inclui.
+      semPreco: u.semPreco,
+      porModelo: Object.entries(u.porModelo ?? {}).map(([modelo, v]) => ({ modelo, usd: arredondar(v.usd, 6), respostas: v.respostas })).sort((a, b) => b.usd - a.usd || b.respostas - a.respostas),
+    };
+    return {
+      id,
+      dono,
+      hoje,
+      // O dono é contado mas não bloqueado no gasto do dia; o teto por turno vale para todos.
+      teto: { usdPorDia: teto.usdPorDia, toolsPorTurno: teto.toolsPorTurno, bloqueia: !dono, extraHoje: teto.extraHoje ?? 0 },
+      fracao: hoje ? arredondar(hoje.usd / teto.usdPorDia, 4) : null,
+      estourou: !!hoje && hoje.usd >= teto.usdPorDia,
+    };
+  });
+  const medidos = pessoas.filter(p => p.hoje);
+  const somar = campo => medidos.reduce((total, p) => total + p.hoje[campo], 0);
+  return {
+    dia: new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(agora)),
+    moeda: 'USD',
+    // Custo calculado por tokens e tabela de preço, não a fatura do provedor.
+    estimativa: true,
+    modelo: {
+      principal: modelos.find(m => m.papel === 'principal')?.ref ?? null,
+      reserva: modelos.find(m => m.papel === 'reserva')?.ref ?? null,
+      ultimo: uso.ultimo ? { modelo: uso.ultimo.modelo, papel: papelDe(uso.ultimo.modelo), quando: new Date(uso.ultimo.quando).toISOString() } : null,
+    },
+    provedores,
+    uso: { quando: uso.quando ? new Date(uso.quando).toISOString() : null, motivo: uso.motivo },
+    total: medidos.length ? {
+      usd: arredondar(somar('usd'), 6),
+      tokensEntrada: somar('tokensEntrada'),
+      tokensSaida: somar('tokensSaida'),
+      tokensCache: somar('tokensCache'),
+      chamadasTool: somar('chamadasTool'),
+      chamadasModelo: somar('chamadasModelo'),
+      turnos: somar('turnos'),
+    } : null,
+    pessoas,
+  };
+}
+
+const dataHora = ms => new Intl.DateTimeFormat('pt-BR', {
+  timeZone: FUSO, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+}).format(new Date(ms));
+
+// O bloco "Saúde" é lido pelo dono, que não é técnico: só sai daqui texto fixo em
+// linguagem comum. As chaves e o `detalhe` do vigia decidem o estado e ficam aqui dentro.
+async function projetarSaude({ raiz, agora, buscar, ambiente, whatsapp: canal }) {
+  let chaves;
+  let batida = null;
+  let email = false;
+  try {
+    chaves = (await verificar({ raiz, agora, ...(buscar ? { buscar } : {}) })).map(p => p.chave);
+  } catch {
+    chaves = ['gateway', 'timer'];
+  }
+  try { batida = ultimaRodada(raiz); } catch { /* sem leitura: tratado como nunca rodou */ }
+  try { email = configDoAlerta(ambiente) !== null; } catch { /* sem leitura: não configurado */ }
+
+  const foraDoAr = chaves.includes('gateway');
+  const whatsappFalhando = chaves.includes('gateway:whatsapp');
+  const instavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:whatsapp');
+
+  const agente = foraDoAr ? ['problema', 'Fora do ar. Avise o Gustavo.']
+    : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, avise o Gustavo.']
+    : ['ok', 'Respondendo'];
+  // A consulta só lista o que está falhando: sem falha não prova conexão viva, por isso o texto não diz "Conectado".
+  // Com o agente fora do ar ou instável, nem isso dá para dizer.
+  const whatsapp = foraDoAr ? ['sem-informacao', 'Sem informação']
+    : whatsappFalhando ? ['problema', 'Desconectado. É preciso ler o QR code de novo.']
+    : instavel ? ['sem-informacao', 'Sem informação']
+    // `canal` é o estado lido do próprio WhatsApp (site/servidor/whatsapp.mjs), quando o painel o conferiu:
+    // aí dá para afirmar. Sem ele, vale só a ausência de falha.
+    : canal === 'conectado' ? ['ok', 'Conectado']
+    : canal === 'desconectado' ? ['problema', 'Desconectado. É preciso ler o QR code.']
+    : canal === 'reconectando' ? ['atencao', 'Sem conexão agora. Se continuar, avise o Gustavo.']
+    : canal === 'indisponivel' ? ['atencao', 'Ainda não instalado. Avise o Gustavo.']
+    : ['ok', 'Sem falha detectada'];
+  const minutos = batida === null ? 0 : Math.floor((agora - batida) / 60000);
+  const rotinas = batida === null ? ['atencao', 'Ainda não foram ligadas.']
+    : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Avise o Gustavo.`]
+    : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
+  const avisos = email ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
+
+  const itens = [
+    ['agente', 'Agente', agente],
+    ['whatsapp', 'WhatsApp', whatsapp],
+    ['rotinas', 'Rotinas automáticas', rotinas],
+    ['email', 'Avisos por email', avisos],
+  ].map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));
+  const pendentes = itens.filter(i => i.estado === 'problema' || i.estado === 'atencao').length;
+  return {
+    estado: itens.some(i => i.estado === 'problema') ? 'problema' : pendentes ? 'atencao' : 'ok',
+    resumo: pendentes ? `Atenção: ${pendentes} ${pendentes === 1 ? 'problema' : 'problemas'}` : 'Tudo funcionando',
+    itens,
+  };
+}
+
+export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, whatsapp, estadoOpenClaw, contasComposio }) {
+  const avisos = [];
+  // A consulta ao agente pode levar até 5 s: corre junto com a leitura dos arquivos.
+  const saude = projetarSaude({ raiz, agora, buscar, ambiente, whatsapp });
+  const ler = leitores(raiz, avisos);
+  const registro = await ler.json(relativo.pessoas, objeto, {});
+  const pessoas = projetarPessoas(registro);
+  const atividade = await lerAtividade(ler, agora);
+  const lista = await ler.json(relativo.crons, Array.isArray, []);
+  const crons = lista
+    .filter(cron => objeto(cron) && slug(cron.id) && slug(cron.pessoa))
+    .map(cron => projetarCron(cron, agora, atividade));
+  const skills = projetarSkills(await ler.texto('SKILLS.md'));
+  const manifesto = await ler.json(relativo.integracoes, objeto, {});
+  const conexoes = projetarConexoes({
+    raiz,
+    contas: contasComposio, pessoas, registro, manifesto, atividade, agora, avisos, ambiente, estadoOpenClaw, modelo: modeloConfigurado(raiz, avisos),
+  });
+  const consumo = await projetarConsumo({ raiz, registro, agora, avisos, estadoOpenClaw });
+  for (const pessoa of pessoas) {
+    const eventos = atividade.filter(evento => evento.pessoa === pessoa.id);
+    pessoa.ultimaAtividade = eventos[0]?.quando ?? null;
+    pessoa.eventosRecentes = eventos.length;
+    pessoa.falhasRecentes = eventos.filter(evento => evento.status === 'falha'
+      && agora - Date.parse(evento.quando) < 86400000).length;
+    pessoa.crons = crons.filter(cron => cron.pessoa === pessoa.id).length;
+  }
+
+  return {
+    atualizadoEm: new Date(agora).toISOString(),
+    fuso: FUSO,
+    horizonteDias: 7,
+    saude: await saude,
+    pessoas,
+    crons,
+    skills,
+    conexoes,
+    consumo,
+    atividade: atividade.slice(0, 30),
+    errosRepetidos: agruparErros(raiz, agora, avisos),
+    avisos,
+  };
+}

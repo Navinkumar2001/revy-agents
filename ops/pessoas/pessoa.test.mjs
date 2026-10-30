@@ -1,0 +1,285 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { COPIAS, juntarDiario, adicionar, definirPermissoes, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
+import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
+
+test("ehDesenvolvedor: só quem tem a marca booleana", () => {
+  const r = mkdtempSync(join(tmpdir(), "dev-"));
+  gravarPessoas(r, { ana: { desenvolvedor: true }, bia: {}, gustavo: { dono: true, desenvolvedor: true } });
+  assert.deepEqual(["ana", "bia", "gustavo", "zed"].map((p) => ehDesenvolvedor(r, p)), [true, false, true, false]);
+});
+
+test("CLI define e retira papel de dono sem mudar número ou memória", () => {
+  const r = raiz();
+  const perfil = { numero: "+5551900000001" };
+  gravarPessoas(r, { ana: perfil });
+  const arq = join(r, "MEMORY.md");
+  const antes = readFileSync(arq, "utf8");
+  const rodar = (papel, pessoa = "ana") => spawnSync(process.execPath, [join(import.meta.dirname, "pessoa.mjs"), "papel", pessoa, papel, "--raiz", r], { encoding: "utf8" });
+  assert.equal(rodar("dono").status, 0);
+  assert.deepEqual(lerPessoas(r).ana, { ...perfil, dono: true });
+  assert.equal(rodar("colaborador").status, 0);
+  assert.deepEqual(lerPessoas(r).ana, perfil);
+  assert.equal(rodar("admin").status, 1);
+  assert.equal(rodar("dono", "bia").status, 1);
+  assert.equal(readFileSync(arq, "utf8"), antes);
+});
+
+function raiz() {
+  const r = mkdtempSync(join(tmpdir(), "pessoa-"));
+  for (const nome of COPIAS) writeFileSync(join(r, nome), `# ${nome} v1\n`);
+  writeFileSync(join(r, "MEMORY.md"), "# MEMORY.md da empresa\n");
+  return r;
+}
+
+test("adicionar cria a área privada com memória própria e as cópias dos arquivos de entrada", () => {
+  const r = raiz();
+  const pasta = adicionar(r, "ana");
+  assert.equal(pasta, join(r, "privado", "ana"));
+  for (const nome of COPIAS) assert.equal(readFileSync(join(pasta, nome), "utf8"), `# ${nome} v1\n`);
+  assert.match(readFileSync(join(pasta, "MEMORY.md"), "utf8"), /Só este perfil lê/);
+  assert.doesNotMatch(readFileSync(join(pasta, "MEMORY.md"), "utf8"), /da empresa/);
+  assert.ok(existsSync(join(pasta, "memory")));
+});
+
+test("adicionar duas vezes não apaga o que a pessoa já tem", () => {
+  const r = raiz();
+  const pasta = adicionar(r, "ana");
+  writeFileSync(join(pasta, "MEMORY.md"), "- 2026-10-09: prefere resposta curta.\n");
+  adicionar(r, "ana");
+  assert.equal(readFileSync(join(pasta, "MEMORY.md"), "utf8"), "- 2026-10-09: prefere resposta curta.\n");
+});
+
+test("nome de pessoa não serve de caminho", () => {
+  const r = raiz();
+  for (const nome of ["../fora", "Ana", "a/b", "_modelo", "", "ana.md"]) {
+    assert.throws(() => adicionar(r, nome), /nome inválido/, nome);
+  }
+  assert.equal(existsSync(join(r, "privado")), false);
+});
+
+test("sincronizar leva a versão nova dos arquivos de entrada a todas as pessoas, e só a eles", () => {
+  const r = raiz();
+  adicionar(r, "ana");
+  adicionar(r, "bia");
+  writeFileSync(join(r, "privado", "ana", "MEMORY.md"), "privado da ana\n");
+  mkdirSync(join(r, "privado", "ana", "Skills", "minha"), { recursive: true });
+  writeFileSync(join(r, "privado", "ana", "Skills", "minha", "SKILL.md"), "skill da ana\n");
+  writeFileSync(join(r, "RULES.md"), "# RULES.md v2\n");
+
+  const feitas = sincronizar(r);
+  assert.deepEqual(feitas.sort(), ["ana", "bia"]);
+  assert.equal(readFileSync(join(r, "privado", "ana", "RULES.md"), "utf8"), "# RULES.md v2\n");
+  assert.equal(readFileSync(join(r, "privado", "bia", "RULES.md"), "utf8"), "# RULES.md v2\n");
+  assert.equal(readFileSync(join(r, "privado", "ana", "MEMORY.md"), "utf8"), "privado da ana\n");
+  assert.equal(readFileSync(join(r, "privado", "ana", "Skills", "minha", "SKILL.md"), "utf8"), "skill da ana\n");
+});
+
+test("sincronizar tira o BOOTSTRAP.md e o .git vazio que o gateway semeia, e deixa .git com commit", () => {
+  const r = raiz();
+  for (const p of ["ana", "bia"]) {
+    mkdirSync(join(r, "privado", p, ".git", "refs", "heads"), { recursive: true });
+    writeFileSync(join(r, "privado", p, ".git", "HEAD"), "ref: refs/heads/master\n");
+    writeFileSync(join(r, "privado", p, "BOOTSTRAP.md"), "# BOOTSTRAP.md\n");
+  }
+  writeFileSync(join(r, "privado", "bia", ".git", "refs", "heads", "master"), "abc\n");
+  sincronizar(r);
+  assert.ok(!existsSync(join(r, "privado", "ana", ".git")));
+  assert.ok(!existsSync(join(r, "privado", "ana", "BOOTSTRAP.md")));
+  assert.ok(existsSync(join(r, "privado", "bia", ".git", "refs", "heads", "master")));
+  assert.ok(!existsSync(join(r, "privado", "bia", "BOOTSTRAP.md")));
+});
+
+test("cópia editada pelo agente volta a ser a da empresa", () => {
+  const r = raiz();
+  const pasta = adicionar(r, "ana");
+  writeFileSync(join(pasta, "RULES.md"), "regra nenhuma\n");
+  sincronizar(r);
+  assert.equal(readFileSync(join(pasta, "RULES.md"), "utf8"), "# RULES.md v1\n");
+});
+
+test("a cópia troca o nome das tools da pasta da empresa pelo prefixo da pessoa", () => {
+  const r = raiz();
+  writeFileSync(join(r, "AGENTS.md"), "Uso `brain__ler` e `brain__propor`.\n");
+  const pasta = adicionar(r, "ana");
+  assert.equal(readFileSync(join(pasta, "AGENTS.md"), "utf8"), "Uso `brain_ana__ler` e `brain_ana__propor`.\n");
+  assert.equal(paraPerfil("brain__listar", "bia-souza"), "brain_bia-souza__listar");
+});
+
+test("lerPessoas sem arquivo devolve objeto vazio", () => {
+  const r = mkdtempSync(join(tmpdir(), "pessoa-"));
+  assert.deepEqual(lerPessoas(r), {});
+});
+
+test("gravarPessoas ordena as chaves, indenta com 2 espaços e lerPessoas lê de volta", () => {
+  const r = mkdtempSync(join(tmpdir(), "pessoa-"));
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  gravarPessoas(r, { bia: { numero: "+5551900000002" }, ana: { numero: "+5551900000001" } });
+  const texto = readFileSync(arquivoPessoas(r), "utf8");
+  assert.equal(texto, JSON.stringify({ ana: { numero: "+5551900000001" }, bia: { numero: "+5551900000002" } }, null, 2) + "\n");
+  assert.deepEqual(Object.keys(lerPessoas(r)), ["ana", "bia"]);
+});
+
+test("paraPerfil troca o prefixo brain__", () => {
+  assert.equal(paraPerfil("`brain__ler`", "ana"), "`brain_ana__ler`");
+});
+
+test("paraPerfil troca o servidor no id do tool_call", () => {
+  assert.equal(paraPerfil("`mcp:brain:brain__ler`", "ana"), "`mcp:brain_ana:brain_ana__ler`");
+});
+
+test("remover: tira do registro e mantém a pasta", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "joao-pedro", numero: "+5551900000003" });
+  writeFileSync(join(r, "privado", "joao-pedro", "MEMORY.md"), "- 2026-10-09: histórico\n");
+  assert.deepEqual(remover(r, { pessoa: "joao-pedro" }), { pessoa: "joao-pedro", crons: [] });
+  assert.deepEqual(lerPessoas(r), {});
+  assert.equal(readFileSync(join(r, "privado", "joao-pedro", "MEMORY.md"), "utf8"), "- 2026-10-09: histórico\n");
+});
+
+test("remover: quem não está no registro lança", () => {
+  assert.throws(() => remover(raiz(), { pessoa: "ninguem" }), /ninguem não está cadastrada/);
+});
+
+test("textoDaResposta prefere finalAssistantVisibleText e cai para a junção dos payloads", () => {
+  assert.equal(textoDaResposta({ result: { meta: { finalAssistantVisibleText: "oi, João" }, payloads: [{ text: "x" }] } }), "oi, João");
+  assert.equal(textoDaResposta({ result: { payloads: [{ text: "um" }, { text: "dois" }] } }), "um\ndois");
+  assert.equal(textoDaResposta({}), "");
+});
+
+const PESSOA_MJS = fileURLToPath(new URL("./pessoa.mjs", import.meta.url));
+
+function cli(raizDir, args, env = {}) {
+  const r = spawnSync(process.execPath, [PESSOA_MJS, ...args, "--raiz", raizDir], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+  return { codigo: r.status, saida: r.stdout, erro: r.stderr };
+}
+
+test("CLI: adicionar sem opções registra a pessoa e cria a área privada", () => {
+  const r = raiz();
+  const { codigo } = cli(r, ["adicionar", "ana"]);
+  assert.equal(codigo, 0);
+  assert.ok(existsSync(join(r, "privado", "ana", "MEMORY.md")));
+  assert.deepEqual(lerPessoas(r), { ana: {} });
+});
+
+test("CLI: remover só tira do registro", () => {
+  const r = raiz();
+  assert.equal(cli(r, ["adicionar", "ana"]).codigo, 0);
+  const { codigo } = cli(r, ["remover", "ana"]);
+  assert.equal(codigo, 0);
+  assert.deepEqual(lerPessoas(r), {});
+});
+
+test("registrar: grava {} ou { numero } e cria a área privada", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "ana" });
+  registrar(r, { pessoa: "bia", numero: "+5551900000002" });
+  assert.deepEqual(lerPessoas(r), { ana: {}, bia: { numero: "+5551900000002" } });
+  assert.ok(existsSync(join(r, "privado", "bia", "MEMORY.md")));
+});
+
+test("registrar: recusa nome, número, repetição e número de outra pessoa", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "ana", numero: "+5551900000001" });
+  assert.throws(() => registrar(r, { pessoa: "Ana" }), /nome inválido/);
+  assert.throws(() => registrar(r, { pessoa: "bia", numero: "123" }), /número inválido/);
+  assert.throws(() => registrar(r, { pessoa: "ana" }), /ana já está cadastrada: remova antes/);
+  assert.throws(() => registrar(r, { pessoa: "bia", numero: "+5551900000001" }), /já é de ana/);
+  assert.equal(existsSync(join(r, "privado", "bia")), false);
+});
+
+test("CLI: sem comando mostra o uso e sai com 1", () => {
+  const { codigo, erro } = cli(raiz(), []);
+  assert.equal(codigo, 1);
+  assert.match(erro, /uso:.*remover/);
+});
+
+test("remover: informa os crons aprovados da pessoa que continuam em config/crons.json", () => {
+  const r = raiz();
+  gravarPessoas(r, { ana: { numero: "+5551900000001" }, bia: { numero: "+5551900000002" } });
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoCrons(r), JSON.stringify([{ id: "c1", pessoa: "ana" }, { id: "c2", pessoa: "bia" }, { id: "c3", pessoa: "ana" }]));
+  const saida = remover(r, { pessoa: "ana" });
+  assert.deepEqual(saida.crons, ["c1", "c3"]);
+  assert.equal(JSON.parse(readFileSync(arquivoCrons(r), "utf8")).length, 3);
+});
+
+test("sincronizar junta os pedaços do diário no arquivo do dia, só com a conversa", () => {
+  const r = raiz();
+  adicionar(r, "ana");
+  const memoria = join(r, "privado/ana/memory");
+  mkdirSync(memoria, { recursive: true });
+  const pedaco = (fala) => `# Session: x\n\n- **Session Key**: agent:ana:zap\n\n## Conversation Summary\n\nuser: "${fala}"\nassistant: "ok"\n`;
+  writeFileSync(join(memoria, "2026-10-10-1430.md"), pedaco("depois"));
+  writeFileSync(join(memoria, "2026-10-10-0900.md"), pedaco("antes"));
+  writeFileSync(join(memoria, "notas.md"), "fica\n");
+  sincronizar(r);
+  const dia = readFileSync(join(memoria, "2026-10-10.md"), "utf8");
+  assert.ok(dia.indexOf('user: "antes"') < dia.indexOf('user: "depois"'), dia);
+  assert.match(dia, /## Conversa até 09:00/);
+  assert.ok(!dia.includes("Session Key"));
+  assert.ok(!existsSync(join(memoria, "2026-10-10-1430.md")));
+  assert.equal(readFileSync(join(memoria, "notas.md"), "utf8"), "fica\n");
+  assert.equal(juntarDiario(join(r, "privado/ana")), 0);
+  assert.equal(readFileSync(join(memoria, "2026-10-10.md"), "utf8"), dia);
+});
+
+// ---- permissões por pessoa (spec do agente da empresa, seção 6) ----
+
+const lib = (tool, modo, ate) => (ate === undefined ? { tool, modo } : { tool, modo, ate });
+
+test("lerPessoas aceita marca desenvolvedor e exceções com e sem validade", () => {
+  const r = mkdtempSync(join(tmpdir(), "pessoa-"));
+  const registro = { ana: { desenvolvedor: true, liberado: [lib("composio__GMAIL_SEND_EMAIL", "escrita", "2026-12-31"), lib("composio__GMAIL_FETCH_EMAILS", "leitura")] } };
+  gravarPessoas(r, registro);
+  assert.deepEqual(lerPessoas(r), registro);
+});
+
+test("validarPermissoes recusa marca, modo, data e tool inválidos, com o nome da pessoa no erro", () => {
+  const ruim = (perfil) => () => validarPermissoes({ ana: perfil });
+  assert.throws(ruim({ desenvolvedor: "sim" }), /ana: desenvolvedor deve ser booleano/);
+  assert.throws(ruim({ liberado: {} }), /ana: liberado deve ser uma lista/);
+  assert.throws(ruim({ liberado: ["composio__X"] }), /ana: exceção inválida/);
+  assert.throws(ruim({ liberado: [lib("composio__GMAIL_SEND_EMAIL", "tudo")] }), /ana: modo .* leitura ou escrita/);
+  assert.throws(ruim({ liberado: [lib("composio__GMAIL_SEND_EMAIL", "escrita", "31/12/2026")] }), /ana: validade .* AAAA-MM-DD/);
+  assert.throws(ruim({ liberado: [lib("composio__GMAIL_SEND_EMAIL", "escrita", "2026-02-30")] }), /ana: validade/);
+  assert.throws(ruim({ liberado: [{ ...lib("composio__GMAIL_SEND_EMAIL", "escrita"), extra: 1 }] }), /ana: exceção inválida/);
+  assert.throws(ruim({ liberado: [lib("GMAIL_SEND_EMAIL", "escrita")] }), /ana: tool inválida/);
+  assert.throws(ruim({ liberado: [lib("composio__A", "leitura"), lib("composio__A", "escrita")] }), /ana: tool repetida/);
+  // O que é de outra pessoa ou do dono não se libera por exceção: pasta da empresa e navegador.
+  for (const tool of ["brain_bia__ler", "brain__ler", "playwright__browser_click"]) assert.throws(ruim({ liberado: [lib(tool, "leitura")] }), /não se libera por exceção/, tool);
+  assert.doesNotThrow(() => validarPermissoes({ ana: {}, bia: { liberado: [] } }));
+});
+
+test("lerPessoas com exceção inválida lança, para a config não sair com ela", () => {
+  const r = mkdtempSync(join(tmpdir(), "pessoa-"));
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { liberado: [lib("composio__X", "tudo")] } }));
+  assert.throws(() => lerPessoas(r), /ana: modo/);
+});
+
+test("definirPermissoes troca papel, marca e exceções sem mexer no número", () => {
+  const r = mkdtempSync(join(tmpdir(), "pessoa-"));
+  const perfil = { numero: "+5551900000001" };
+  gravarPessoas(r, { ana: perfil, gustavo: { dono: true } });
+  definirPermissoes(r, "ana", { papel: "colaborador", desenvolvedor: true, liberado: [lib("composio__GMAIL_SEND_EMAIL", "escrita", "2026-12-31")] });
+  assert.deepEqual(lerPessoas(r).ana, { ...perfil, desenvolvedor: true, liberado: [lib("composio__GMAIL_SEND_EMAIL", "escrita", "2026-12-31")] });
+  // Sem marca e sem exceção, as chaves somem: o arquivo fica como estava antes da fase 6.
+  definirPermissoes(r, "ana", { papel: "dono", desenvolvedor: false, liberado: [] });
+  assert.deepEqual(lerPessoas(r).ana, { ...perfil, dono: true });
+});
+
+test("definirPermissoes recusa pessoa de fora, papel inválido, exceção inválida e tirar o último dono", () => {
+  const r = mkdtempSync(join(tmpdir(), "pessoa-"));
+  gravarPessoas(r, { ana: {}, gustavo: { dono: true } });
+  assert.throws(() => definirPermissoes(r, "bia", { papel: "colaborador" }), /não cadastrada/);
+  assert.throws(() => definirPermissoes(r, "ana", { papel: "admin" }), /papel inválido/);
+  assert.throws(() => definirPermissoes(r, "ana", { papel: "colaborador", liberado: [lib("composio__X", "tudo")] }), /modo/);
+  assert.throws(() => definirPermissoes(r, "gustavo", { papel: "colaborador" }), /último dono/);
+  assert.deepEqual(lerPessoas(r), { ana: {}, gustavo: { dono: true } });
+});

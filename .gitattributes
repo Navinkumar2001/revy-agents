@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+# Arquivos em que só se acrescenta linha: dois acréscimos próximos ficam os dois,
+# em vez de virar conflito no rebase do git automático.
+MEMORY.md merge=union
+**/MEMORY.md merge=union
+**/_indice.md merge=union
+**/decisoes.md merge=union
+privado/** merge=union

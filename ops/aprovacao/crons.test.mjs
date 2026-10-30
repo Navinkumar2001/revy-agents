@@ -1,0 +1,422 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { lerErros } from "../comum/erros.mjs";
+import { PREAMBULO, casa, eGrupoWhatsApp, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, validarHorario } from "./crons.mjs";
+import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
+const ERRO = /horário inválido: use os 5 campos do cron, por exemplo "0 8 \* \* 1-5"/;
+const MIN = 60 * 1000;
+const SIM = () => true;
+
+// Um repositório git vazio: o estado da rodada mora no git-dir dele.
+function repo() {
+  const r = mkdtempSync(join(tmpdir(), "crons-"));
+  execFileSync("git", ["init", "-q", r]);
+  return r;
+}
+
+function gravar(r, lista) {
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoCrons(r), JSON.stringify(lista));
+}
+
+const cron = (extra = {}) => ({ id: "c1", pessoa: "ana", horario: "0 8 * * *", pedido: "resumir as horas", enviaPara: [], ...extra });
+const log = (r) => readFileSync(arquivoCronsLog(r), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+
+test("validarHorario normaliza e aceita lista, faixa e passo", () => {
+  assert.equal(validarHorario("  0   8 * *  1-5 "), "0 8 * * 1-5");
+  assert.doesNotThrow(() => validarHorario("*/15 8,12 1-7 * 1"));
+  assert.doesNotThrow(() => validarHorario("1-10/2 0 31 12 7"));
+});
+
+test("validarHorario recusa fora da faixa, passo 0, faixa invertida e lixo", () => {
+  for (const h of ["60 8 * * *", "0 24 * * *", "0 8 0 * *", "0 8 32 * *", "0 8 * 13 *", "0 8 * * 8", "*/0 8 * * *", "5-1 8 * * *", "0 8 * *", "a 8 * * *", "1,,2 8 * * *", "5/2 8 * * *", "", undefined, "99 99 99 99 99"]) {
+    assert.throws(() => validarHorario(h), ERRO, String(h));
+  }
+});
+
+test("casa avalia no fuso de São Paulo", () => {
+  const segunda8 = new Date("2026-10-12T11:00:00Z");
+  assert.equal(casa("0 8 * * 1", segunda8), true);
+  assert.equal(casa("0 11 * * 1", segunda8), false);
+  assert.equal(casa("1 8 * * 1", segunda8), false);
+});
+
+test("casa: lista, faixa e passo", () => {
+  const d = new Date("2026-10-12T11:30:00Z"); // 08:30
+  assert.equal(casa("0,30 8 * * *", d), true);
+  assert.equal(casa("25-35 8 * * *", d), true);
+  assert.equal(casa("*/15 8 * * *", d), true);
+  assert.equal(casa("*/20 8 * * *", d), false);
+  assert.equal(casa("10-40/20 8 * * *", d), true); // 10 e 30
+});
+
+test("casa: domingo é 0 e 7", () => {
+  const domingo = new Date("2026-10-11T11:00:00Z");
+  assert.equal(casa("0 8 * * 0", domingo), true);
+  assert.equal(casa("0 8 * * 7", domingo), true);
+  assert.equal(casa("0 8 * * 1-6", domingo), false);
+});
+
+test("casa: dia do mês e dia da semana restritos, basta um", () => {
+  const segunda12 = new Date("2026-10-12T11:00:00Z");
+  assert.equal(casa("0 8 12 * 3", segunda12), true); // dia casa, semana não
+  assert.equal(casa("0 8 5 * 1", segunda12), true); // semana casa, dia não
+  assert.equal(casa("0 8 5 * 3", segunda12), false);
+  assert.equal(casa("0 8 12 * *", segunda12), true);
+  assert.equal(casa("0 8 5 * *", segunda12), false);
+});
+
+test("devidos: dentro e fora da janela, cada cron uma vez só", () => {
+  const a = cron({ id: "a", horario: "0 8 * * *" });
+  const b = cron({ id: "b", horario: "* * * * *" });
+  const desde = Date.parse("2026-10-12T10:58:00Z");
+  const ate = Date.parse("2026-10-12T11:02:00Z");
+  assert.deepEqual(devidos([a, b], desde, ate).map((c) => c.id), ["a", "b"]);
+  // (desde, ate]: o minuto de desde não conta, o de ate conta
+  assert.deepEqual(devidos([a], Date.parse("2026-10-12T11:00:00Z"), ate), []);
+  assert.deepEqual(devidos([a], desde, Date.parse("2026-10-12T11:00:00Z")).map((c) => c.id), ["a"]);
+  assert.deepEqual(devidos([a], Date.parse("2026-10-12T11:00:30Z"), ate), []);
+});
+
+test("devidos: só os últimos 60 minutos contam", () => {
+  const a = cron({ horario: "0 8 * * *" });
+  const ate = Date.parse("2026-10-12T12:30:00Z"); // 09:30; as 08:00 foi há 90 min
+  assert.deepEqual(devidos([a], ate - 3 * 60 * MIN, ate), []);
+  const b = cron({ horario: "45 8 * * *" }); // 11:45Z, dentro dos 60 min
+  assert.equal(devidos([b], ate - 3 * 60 * MIN, ate).length, 1);
+});
+
+test("lerCrons: ausente é lista vazia, corrompido lança", () => {
+  const r = repo();
+  assert.deepEqual(lerCrons(r), []);
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoCrons(r), "{ quebrado");
+  assert.throws(() => lerCrons(r), /config\/crons\.json corrompido/);
+  writeFileSync(arquivoCrons(r), '{"a":1}');
+  assert.throws(() => lerCrons(r), /config\/crons\.json corrompido/);
+});
+
+test("removerCron tira o item e lança se não existe", () => {
+  const r = repo();
+  gravar(r, [cron({ id: "a" }), cron({ id: "b" })]);
+  removerCron(r, "a");
+  assert.deepEqual(lerCrons(r).map((c) => c.id), ["b"]);
+  assert.throws(() => removerCron(r, "a"), /não existe/);
+});
+
+const T0 = Date.parse("2026-10-12T10:30:00Z");
+const T1 = Date.parse("2026-10-12T11:00:00Z"); // 08:00 em São Paulo
+
+test("rodarDevidos: primeira rodada só grava o instante", async () => {
+  const r = repo();
+  gravar(r, [cron()]);
+  let chamadas = 0;
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => { chamadas++; return "x"; } });
+  assert.equal(chamadas, 0);
+  assert.deepEqual(res, { rodados: [], falhas: [], adiados: 0 });
+  const estado = join(r, ".git/brain-crons-estado.json");
+  assert.equal(JSON.parse(readFileSync(estado, "utf8")).ultimaRodada, T1);
+});
+
+test("rodarDevidos: cron devido roda como a pessoa e entrega a ela por padrão", async () => {
+  const r = repo();
+  gravar(r, [cron({ pessoa: "bia" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const perguntas = [];
+  const envios = [];
+  const res = await rodarDevidos({
+    raiz: r,
+    cadastrada: SIM,
+    agora: T1,
+    perguntar: async (pessoa, pedido) => { perguntas.push([pessoa, pedido.replace(PREAMBULO, "")]); assert.ok(pedido.startsWith(PREAMBULO)); return "  42 horas  "; },
+    enviar: async (destino, texto) => { envios.push([destino, texto]); },
+  });
+  assert.deepEqual(perguntas, [["bia", "resumir as horas"]]);
+  assert.deepEqual(envios, [["bia", "  42 horas  "]]);
+  assert.equal(res.rodados.length, 1);
+  assert.equal(JSON.parse(readFileSync(join(r, ".git/brain-crons-estado.json"), "utf8")).ultimaRodada, T1);
+  // sem repetir na rodada seguinte
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + MIN, perguntar: async () => { throw new Error("repetiu"); }, enviar: async () => {} });
+});
+
+test("rodarDevidos: enviaPara substitui o destino padrão", async () => {
+  const r = repo();
+  gravar(r, [cron({ enviaPara: ["carla", "grupo Financeiro"] })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const envios = [];
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "oi", enviar: async (d) => { envios.push(d); } });
+  assert.deepEqual(envios, ["carla", "grupo Financeiro"]);
+});
+
+test("rodarDevidos: NADA A ENVIAR não entrega", async () => {
+  const r = repo();
+  gravar(r, [cron()]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const envios = [];
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "  NADA A ENVIAR \n", enviar: async (d) => { envios.push(d); } });
+  assert.deepEqual(envios, []);
+  assert.equal(res.rodados.length, 1);
+  assert.equal(log(r).some((l) => l.entregue === true), false);
+});
+
+test("rodarDevidos: sem enviar registra não entregue e o log não tem o texto", async () => {
+  const r = repo();
+  gravar(r, [cron()]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "salário de Fulano: 9999" });
+  const [linha] = log(r);
+  assert.equal(linha.id, "c1");
+  assert.equal(linha.pessoa, "ana");
+  assert.equal(linha.destino, "ana");
+  assert.equal(linha.entregue, false);
+  assert.equal(linha.motivo, "sem canal de entrega");
+  assert.ok(linha.quando);
+  assert.doesNotMatch(readFileSync(arquivoCronsLog(r), "utf8"), /9999/);
+});
+
+test("rodarDevidos: cron que lança não impede os outros e vai para o log", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "ruim" }), cron({ id: "bom", pessoa: "bia" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const envios = [];
+  const res = await rodarDevidos({
+    raiz: r,
+    cadastrada: SIM,
+    agora: T1,
+    perguntar: async (pessoa) => { if (pessoa === "ana") throw new Error("gateway caiu"); return "ok"; },
+    enviar: async (d) => { envios.push(d); },
+  });
+  assert.deepEqual(envios, ["bia"]);
+  assert.deepEqual(res.rodados.map((x) => x.id), ["bom"]);
+  assert.equal(res.falhas.length, 1);
+  assert.equal(res.falhas[0].id, "ruim");
+  assert.match(res.falhas[0].erro, /gateway caiu/);
+  assert.ok(log(r).some((l) => l.id === "ruim" && /consulta ao gateway falhou/.test(l.erro)));
+});
+
+test("rodarDevidos: enviar que lança vira falha e linha com erro", async () => {
+  const r = repo();
+  gravar(r, [cron({ enviaPara: ["x", "y"] })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "oi", enviar: async (d) => { if (d === "x") throw new Error("sem chip"); } });
+  assert.equal(res.falhas.length, 1);
+  const linhas = log(r);
+  assert.ok(linhas.some((l) => l.destino === "x" && /entrega falhou/.test(l.erro)));
+  assert.ok(linhas.some((l) => l.destino === "y" && l.entregue === true));
+});
+
+test("rodarDevidos: cron com horário inválido vai para falhas e o log, os outros rodam", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "quebrado", horario: "99 x" }), cron({ id: "bom" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const envios = [];
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "oi", enviar: async (d) => { envios.push(d); } });
+  assert.deepEqual(envios, ["ana"]);
+  assert.deepEqual(res.rodados.map((x) => x.id), ["bom"]);
+  assert.equal(res.falhas.length, 1);
+  assert.equal(res.falhas[0].id, "quebrado");
+  assert.match(res.falhas[0].erro, /horário inválido/);
+  assert.ok(log(r).some((l) => l.id === "quebrado" && /horário inválido/.test(l.erro)));
+});
+
+test("CLI: listar, log e remover", () => {
+  const r = repo();
+  gravar(r, [cron({ id: "a", enviaPara: ["bia"] })]);
+  const rodar = (...args) => spawnSync("node", [SCRIPT, ...args, "--raiz", r], { encoding: "utf8" });
+  const l = rodar("listar");
+  assert.equal(l.status, 0, l.stderr);
+  assert.match(l.stdout, /a\s+0 8 \* \* \*\s+ana\s+bia\s+resumir as horas/);
+  assert.equal(rodar("log").stdout, "");
+  assert.equal(rodar("remover", "a").status, 0);
+  assert.equal(rodar("remover", "a").status, 1);
+  assert.equal(existsSync(arquivoCronsLog(r)), false);
+});
+
+test("rodarDevidos: pessoa não cadastrada não roda, vai para o log e para falhas; a cadastrada roda", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "fora", pessoa: "ex" }), cron({ id: "dentro", pessoa: "bia" })]);
+  await rodarDevidos({ raiz: r, agora: T0, cadastrada: (p) => p === "bia", perguntar: async () => "" });
+  const perguntas = [];
+  const res = await rodarDevidos({ raiz: r, agora: T1, cadastrada: (p) => p === "bia", perguntar: async (p) => { perguntas.push(p); return "NADA A ENVIAR"; } });
+  assert.deepEqual(perguntas, ["bia"]);
+  assert.deepEqual(res.rodados.map((x) => x.id), ["dentro"]);
+  assert.deepEqual(res.falhas, [{ id: "fora", erro: "pessoa não cadastrada", causa: "pessoa removida" }]);
+  assert.ok(log(r).some((l) => l.id === "fora" && l.erro === "pessoa não cadastrada"));
+});
+
+test("rodarDevidos: estado truncado conta como primeira rodada", async () => {
+  const r = repo();
+  gravar(r, [cron()]);
+  const estado = join(r, ".git/brain-crons-estado.json");
+  writeFileSync(estado, '{"ultimaRod');
+  const res = await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => { throw new Error("não devia"); } });
+  assert.deepEqual(res, { rodados: [], falhas: [], adiados: 0 });
+  assert.equal(JSON.parse(readFileSync(estado, "utf8")).ultimaRodada, T1);
+  assert.equal(existsSync(estado + ".tmp"), false);
+});
+
+test("rodarDevidos: rodadas sem crons mantêm o estado; cron aprovado depois roda e o de minuto anterior à aprovação não dispara", async () => {
+  const r = repo();
+  const nunca = async () => { throw new Error("não devia"); };
+  await rodarDevidos({ raiz: r, agora: T0, perguntar: nunca });
+  await rodarDevidos({ raiz: r, agora: T0 + 20 * MIN, perguntar: nunca });
+  // aprovados às 08:10 locais (11:10Z): "5 8" é de antes da aprovação, "15 8" é de depois
+  gravar(r, [cron({ id: "antes", horario: "5 8 * * *", aprovadoEm: "2026-10-12T11:10:00.000Z" }), cron({ id: "depois", horario: "15 8 * * *", aprovadoEm: "2026-10-12T11:10:00.000Z" })]);
+  const res = await rodarDevidos({ raiz: r, agora: Date.parse("2026-10-12T11:20:00Z"), cadastrada: SIM, perguntar: async () => "NADA A ENVIAR" });
+  assert.deepEqual(res.rodados.map((x) => x.id), ["depois"]);
+});
+
+for (const [nome, resposta] of [["ponto final", "NADA A ENVIAR."], ["crase", "`NADA A ENVIAR`"], ["minúsculas", "nada a enviar"], ["asteriscos e aspas", '**"Nada a enviar"**']]) {
+  test(`rodarDevidos: sentinela tolerante (${nome}) não entrega`, async () => {
+    const r = repo();
+    gravar(r, [cron()]);
+    await rodarDevidos({ raiz: r, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+    const envios = [];
+    await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => resposta, enviar: async (d) => { envios.push(d); } });
+    assert.deepEqual(envios, []);
+    assert.equal(log(r)[0].motivo, "nada a enviar");
+  });
+}
+
+test("rodarDevidos: resposta vazia não entrega e frase que contém a sentinela entrega", async () => {
+  const r = repo();
+  gravar(r, [cron()]);
+  await rodarDevidos({ raiz: r, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+  const envios = [];
+  await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => " \n ", enviar: async (d) => { envios.push(d); } });
+  assert.deepEqual(envios, []);
+  assert.equal(log(r)[0].entregue, false);
+  assert.equal(log(r)[0].motivo, "resposta vazia");
+  await rodarDevidos({ raiz: r, agora: T1 + 24 * 60 * MIN, cadastrada: SIM, perguntar: async () => "Não há NADA A ENVIAR hoje, mas veja isto", enviar: async (d) => { envios.push(d); } });
+  assert.deepEqual(envios, ["ana"]);
+});
+
+test("lerCrons ignora entrada que não é objeto", () => {
+  const r = repo();
+  gravar(r, [null, 3, cron({ id: "a" })]);
+  assert.deepEqual(lerCrons(r).map((c) => c.id), ["a"]);
+});
+
+// Um projeto mínimo no disco, como ops/empresa/projetos.mjs espera achar em Projects/<slug>/.
+function projeto(r, extra = {}) {
+  mkdirSync(join(r, "Projects/obra-alfa"), { recursive: true });
+  writeFileSync(join(r, "Projects/obra-alfa/projeto.json"), JSON.stringify({ nome: "Obra Alfa", obra: null, colaboradores: [], skills: [], ...extra }));
+}
+
+test("rodarDevidos: cron de projeto prefixa a nota do projeto ao pedido", async () => {
+  const r = repo();
+  gravar(r, [cron({ projeto: "obra-alfa" })]);
+  projeto(r, { skills: ["resumo-obra"] });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const pedidos = [];
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async (_, pedido) => { pedidos.push(pedido); return "NADA A ENVIAR"; } });
+  assert.equal(pedidos.length, 1);
+  assert.equal(pedidos[0].slice(PREAMBULO.length), `[Rotina do projeto "Obra Alfa" (Projects/obra-alfa/). Leia Projects/obra-alfa/INSTRUCOES.md e use os arquivos em Projects/obra-alfa/arquivos/. Skills do projeto: \`resumo-obra\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa. Fatos novos vão por brain__propor para Projects/obra-alfa/MEMORY.md.]\nresumir as horas`);
+});
+
+test("rodarDevidos: cron de projeto sem obra nem skills não inventa essas partes", async () => {
+  const r = repo();
+  gravar(r, [cron({ projeto: "obra-alfa" })]);
+  projeto(r);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const pedidos = [];
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async (_, pedido) => { pedidos.push(pedido); return "NADA A ENVIAR"; } });
+  assert.equal(pedidos[0].slice(PREAMBULO.length), `[Rotina do projeto "Obra Alfa" (Projects/obra-alfa/). Leia Projects/obra-alfa/INSTRUCOES.md e use os arquivos em Projects/obra-alfa/arquivos/. Fatos novos vão por brain__propor para Projects/obra-alfa/MEMORY.md.]\nresumir as horas`);
+});
+
+test("rodarDevidos: projeto que sumiu vira falha de causa fixa e o cron não roda", async () => {
+  const r = repo();
+  gravar(r, [cron({ projeto: "sumiu" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  let chamou = false;
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => { chamou = true; return "oi"; } });
+  assert.equal(chamou, false);
+  assert.deepEqual(res.falhas, [{ id: "c1", erro: "projeto não encontrado", causa: "projeto não encontrado" }]);
+  assert.ok(log(r).some((l) => l.id === "c1" && l.erro === "projeto não encontrado"));
+  assert.deepEqual(lerErros(r, { mes: "2026-10" }).map((e) => e.frase), ["projeto não encontrado"]);
+});
+
+test("removerCron não deixa temporário para trás", () => {
+  const r = repo();
+  gravar(r, [cron({ id: "a" })]);
+  removerCron(r, "a");
+  assert.equal(existsSync((arquivoCrons(r) + ".tmp")), false);
+});
+
+test("rodarDevidos: cada falha vira linha no registro de erros; nada a enviar e sem canal não", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "lanca" }), cron({ id: "fora", pessoa: "ex" }), cron({ id: "quebrado", horario: "99 x", pessoa: "bia" }), cron({ id: "nada", pessoa: "cai" }), cron({ id: "semcanal", pessoa: "dai" })]);
+  const cadastrada = (p) => p !== "ex";
+  await rodarDevidos({ raiz: r, cadastrada, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, cadastrada, agora: T1, perguntar: async (p) => { if (p === "ana") throw new Error("gateway caiu"); return p === "cai" ? "NADA A ENVIAR" : "oi"; } });
+  const erros = lerErros(r, { mes: "2026-10" });
+  assert.deepEqual(erros.map((e) => [e.pessoa, e.origem, e.tipo, e.frase]).sort(), [
+    ["ana", "cron", "cron", "consulta ao gateway falhou"],
+    ["bia", "cron", "cron", "horário inválido"],
+    ["ex", "cron", "cron", "pessoa removida"],
+  ].sort());
+});
+
+ test("cron não copia resposta ou erro arbitrário para nenhum log", async () => {
+  const r = repo(); gravar(r, [cron()]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "resposta privada salário 987654", enviar: async (_, texto) => { throw new Error(texto); } });
+  assert.doesNotMatch(readFileSync(arquivoCronsLog(r), "utf8"), /987654|resposta privada/);
+  assert.deepEqual(lerErros(r, { mes: "2026-10" }).map(e => e.frase), ["entrega falhou"]);
+ });
+
+test("consulta ao gateway não grava mensagem arbitrária da exceção", async () => {
+  const r = repo(); gravar(r, [cron()]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const resultado = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => { throw new Error("salário fictício 987654 resposta privada"); } });
+  assert.match(resultado.falhas[0].erro, /987654/);
+  assert.doesNotMatch(readFileSync(arquivoCronsLog(r), "utf8"), /987654|resposta privada/);
+  assert.deepEqual(lerErros(r, { mes: "2026-10" }).map(e => e.frase), ["consulta ao gateway falhou"]);
+});
+
+test("rodarDevidos com rotinas: marca a sessão antes de perguntar, passa a mesma sessão e encerra depois", async () => {
+  const raiz = mkdtempSync(join(tmpdir(), "crons-rotinas-"));
+  execFileSync("git", ["init", "-q", raiz]);
+  mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
+  writeFileSync(arquivoCrons(raiz), JSON.stringify([{ id: "c1", pessoa: "gustavo", horario: "* * * * *", pedido: "oi", enviaPara: [], aprovadoEm: "2026-01-01T00:00:00Z" }]));
+  const ordem = [];
+  const rotinas = { marcar: async (s, c) => ordem.push(["marcar", s, c.id]), encerrar: async (s, c) => ordem.push(["encerrar", s, c.id]) };
+  const perguntar = async (p, texto, s) => { ordem.push(["perguntar", s]); return "NADA A ENVIAR"; };
+  const agora = Date.parse("2026-10-19T12:00:00Z");
+  await rodarDevidos({ raiz, agora: agora - 60_000, perguntar, cadastrada: () => true, rotinas });
+  await rodarDevidos({ raiz, agora, perguntar, cadastrada: () => true, rotinas });
+  assert.deepEqual(ordem.map((o) => o[0]), ["marcar", "perguntar", "encerrar"]);
+  assert.ok(ordem.every((o) => o[1] === ordem[0][1]));
+});
+
+test("horário em português para o painel; o que não cabe numa frase volta cru", () => {
+  const casos = {
+    "0 3 1 1 *": "Dia 1º de janeiro, às 03:00",
+    "0 8 * * 1-5": "De segunda a sexta, às 08:00",
+    "30 9 * * 1": "Toda segunda, às 09:30",
+    "0 10 * * 6": "Todo sábado, às 10:00",
+    "0 7 * * 7": "Todo domingo, às 07:00",
+    "0 8,12,18 * * *": "Todo dia, às 08:00, 12:00 e 18:00",
+    "*/15 * * * *": "Todo dia, a cada 15 minutos",
+    "0 * * * *": "Todo dia, de hora em hora",
+    "0 9 1,15 * *": "Dias 1º e 15 de todo mês, às 09:00",
+    "0 9 * * 1,3,5": "Segunda, quarta e sexta, às 09:00",
+    "0 9 1 * 1": "Dia 1º de todo mês e toda segunda, às 09:00",
+    "0 8 */2 * *": "0 8 */2 * *",
+    "0 */2 * * *": "0 */2 * * *",
+    "nunca": "Horário inválido",
+  };
+  for (const [horario, texto] of Object.entries(casos)) assert.equal(descreverHorario(horario), texto, horario);
+});
+
+test("eGrupoWhatsApp: aceita JID de grupo e rejeita o resto", () => {
+  for (const ok of ["120363000000000099@g.us", "5551999990000-1600000000@g.us", " 120363000000000099@g.us "]) assert.equal(eGrupoWhatsApp(ok), true, ok);
+  for (const ruim of ["", "grupo Brain", "120363000000000099", "120363000000000099@s.whatsapp.net", "abc@g.us", "1203@g.us", "120363000000000099@g.us; rm -rf", "-120363000000000099@g.us", "+5551999990000", null]) assert.equal(eGrupoWhatsApp(ruim), false, String(ruim));
+});

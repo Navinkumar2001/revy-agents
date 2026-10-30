@@ -1,0 +1,1289 @@
+import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
+import { MAX_PRINTS, PRINT, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
+import { arquivar } from './historico.mjs';
+import { caiuNoCaminho, semJson } from './resposta.mjs';
+import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
+import { inscreverPush } from './push.js';
+import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
+
+const $ = id => document.getElementById(id);
+let conversa = null, csrf, agente;
+// Conversas esperando o agente: id -> {abortar, pendente, passos}. Cada conversa responde uma vez por vez (o servidor
+// trava igual), mas várias andam juntas. `pendente` é a bolha "digitando", que segue viva fora da tela.
+const emCurso = new Map();
+// Resposta que chegou com a pessoa em outra conversa (ponto na lista) e envio que falhou lá (volta ao campo ao abrir).
+const prontas = new Set(), falhas = new Map();
+const ocupada = () => emCurso.has(conversa);
+// Skill chamada com `/`: skills do projeto, a escolhida (chip) e o item destacado no popover.
+let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
+let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
+const MAX_GRAVACAO_S = 120;
+// Histórico no banco (/api/conversas): até 20 {id,titulo,quando,projeto,canal,mensagens}, 100 mensagens cada.
+// Só o ponteiro da conversa aberta fica no aparelho: `vb:conversa-atual:<dono>`. A lista antiga do navegador
+// (`vb:conversas:<dono>`) é apagada sem importar. Conversa do WhatsApp abre só para leitura.
+const MAX_HIST = 20, MAX_MSGS = 100;
+let atuais = [], somenteLeitura = false;
+// Pedidos do WhatsApp mostrados na conversa aberta: só em memória, a cópia local do zap vem do banco e não guarda cartão.
+let aprovZap = [];
+// As gravações vão uma de cada vez, na ordem: a última vence no banco.
+let gravando = Promise.resolve();
+// Anexos ainda não enviados: {id, nome, bytes, formato, estado: 'enviando'|'ok'|'erro', pct, salvo, previa, erro}.
+let pend = [];
+const MAX_ANEXOS = 10, MAX_ANEXO = 20 * 1048576;
+const EXT_ANEXO = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf', 'docx', 'xlsx', 'pptx', 'csv'];
+const EXT_IMAGEM = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+// Modo de criação (/conversa?criar=rotina|skill): 'rotina', 'skill' ou null. Vale até a primeira mensagem ser entregue.
+let criando = null;
+let hist = { ativa: null, itens: [] };
+// Projeto da conversa aberta (slug ou null) e os projetos ativos {slug: {nome, icone, cor}}. Projeto arquivado some do mapa.
+let projetoAtual = null, projetos = {};
+// Tela de onde veio o Conversar: {de, skill|pessoa, selo, chips}. Sai com o clique no selo.
+let telaAtual = null, exemplosGerais = null;
+// Navegador das mensagens: sempre 'meu' (a pessoa vê no próprio Chrome). O botão "PC do escritório" saiu em
+// 22 out 2026 até o painel ir para lá; pelo túnel o servidor troca 'meu' por 'escritorio' e o painel mostra os prints.
+const navegador = 'meu';
+// Modelo e esforço da conversa (/api/agente traz a lista com chave e o padrão: DeepSeek no esforço máximo).
+let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null;
+const nomeCurtoModelo = ref => (modelos.find(m => m.ref === ref)?.nome ?? String(ref ?? '').split('/').pop()).replace(/^Claude /, '');
+const ESFORCOS = { off: 'sem raciocínio', minimal: 'mínimo', low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' };
+const movimento = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+function elemento(tag, texto, classe) {
+  const n = document.createElement(tag);
+  if (texto !== undefined) n.textContent = texto;
+  if (classe) n.className = classe;
+  return n;
+}
+function avisar(texto) { $('mensagem-status').textContent = texto; $('mensagem-status').hidden = !texto; }
+function expirou(texto) { location.href = '/entrar'; avisar(texto); }
+function ajustar() {
+  const campo = $('pedido');
+  campo.style.height = 'auto';
+  campo.style.height = `${Math.min(campo.scrollHeight, 208)}px`;
+}
+function controles() {
+  const livre = !ocupada() && agente?.disponivel && !somenteLeitura;
+  $('pedido').disabled = !livre;
+  const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
+  $('enviar').disabled = !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
+  $('anexar').disabled = !livre || pend.length >= MAX_ANEXOS;
+  for (const id of ['criar-nome', 'criar-hora', 'criar-dias']) $(id).disabled = ocupada();
+  $('cancelar').hidden = !ocupada();
+  $('enviar').hidden = ocupada();
+  $('escolher-projeto').disabled = ocupada();
+  $('resumir').disabled = ocupada();
+  $('resumir').textContent = emCurso.get(conversa)?.resumindo ? 'Resumindo…' : 'Resumir e continuar em conversa nova';
+  for (const b of document.querySelectorAll('.cv-sugestoes button')) b.disabled = !livre;
+  $('gravar').hidden = !audioLigado;
+  $('chat-form').title = !audioLigado ? audioMotivo : '';
+  $('gravar').disabled = !gravador && (!livre || transcrevendo);
+  $('gravar').classList.toggle('gravando', Boolean(gravador));
+  const rotulo = gravador ? 'Parar gravação' : transcrevendo ? 'Transcrevendo áudio…' : 'Gravar áudio';
+  $('gravar').setAttribute('aria-label', rotulo); $('gravar').title = rotulo;
+  if (!gravador) $('gravar').querySelector('.cv-mic-t').textContent = transcrevendo ? '…' : '';
+  ajustar();
+}
+// Chip `/nome` no compositor: a skill que vai junto da próxima mensagem.
+function escolher(nome) {
+  skillEscolhida = nome;
+  $('chip-skill').hidden = !nome;
+  $('chip-skill').querySelector('span').textContent = nome ? `/${nome}` : '';
+  fecharSlash(); controles();
+}
+function fecharSlash() { achadas = []; $('slash').hidden = true; $('pedido').setAttribute('aria-expanded', 'false'); $('pedido').removeAttribute('aria-activedescendant'); }
+function pintarSlash() {
+  const lista = $('slash');
+  lista.replaceChildren();
+  achadas.forEach((sk, k) => {
+    const li = elemento('li', undefined, `slash-item${k === destaque ? ' ativo' : ''}`);
+    li.id = `slash-${k}`; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(k === destaque));
+    li.append(elemento('strong', `/${sk.nome}`), elemento('span', sk.descricao));
+    li.addEventListener('mousedown', e => { e.preventDefault(); escolher(sk.nome); $('pedido').value = ''; controles(); $('pedido').focus(); });
+    lista.append(li);
+  });
+  lista.hidden = !achadas.length;
+  $('pedido').setAttribute('aria-expanded', String(achadas.length > 0));
+  if (achadas.length) { $('pedido').setAttribute('aria-activedescendant', `slash-${destaque}`); lista.children[destaque].scrollIntoView({ block: 'nearest' }); }
+}
+// `/` no começo e sem espaço: filtra as skills pelo que foi digitado.
+function atualizarSlash() {
+  const m = $('pedido').value.match(/^\/([a-z0-9-]*)$/i);
+  if (!m || skillEscolhida || !agente?.disponivel || criando) return fecharSlash();
+  const q = m[1].toLowerCase();
+  achadas = skills.filter(sk => sk.nome.includes(q));
+  destaque = 0; pintarSlash();
+}
+// O que o formulário de criação manda junto da primeira mensagem, ou null se falta algo.
+function criacao() {
+  if (criando === 'skill') { const nome = slugDeSkill($('criar-nome').value); return nome ? { tipo: 'skill', nome } : null; }
+  const nome = $('criar-nome').value.trim(), horario = horarioCron($('criar-hora').value, $('criar-dias').value);
+  return nome && horario ? { tipo: 'rotina', nome, horario } : null;
+}
+function notaDaCriacao() {
+  const nota = $('criar-nota'), dados = criacao();
+  nota.classList.toggle('falta', !dados && Boolean($('criar-nome').value.trim()));
+  if (criando === 'skill') nota.textContent = dados ? `Será salva em Skills/${dados.nome}/SKILL.md.` : 'Use um nome com letras. Ele vira o nome da pasta da skill.';
+  else nota.textContent = dados ? `${DIAS.find(([v]) => v === $('criar-dias').value)[1]}, às ${$('criar-hora').value}, no horário de São Paulo.` : 'Escolha um nome e um horário.';
+}
+// A tela vazia mostra a apresentação ou, no modo de criação, o formulário.
+function inicio() {
+  const vazia = atuais.length === 0;
+  $('chat-inicio').hidden = !vazia || Boolean(criando);
+  $('criar').hidden = !vazia || !criando;
+  $('pedido').placeholder = somenteLeitura ? 'Conversa do WhatsApp: aqui é só leitura. Responda pelo WhatsApp.' : !criando ? 'Escreva sua mensagem…' : criando === 'skill' ? 'Explique quando usar a skill e o passo a passo…' : 'Explique o que a rotina deve fazer e quem recebe o resultado…';
+}
+function abrirCriacao(tipo) {
+  criando = tipo;
+  $('criar-titulo').textContent = tipo === 'skill' ? 'Nova skill' : 'Nova rotina';
+  $('criar-passo').textContent = tipo === 'skill'
+    ? 'Agora explique ao agente, na conversa abaixo, quando a skill deve ser usada e como ela funciona. Ele monta a proposta e ela chega nas notificações (sino) do painel para você aprovar.'
+    : 'Agora explique ao agente, na conversa abaixo, o que a rotina deve fazer. Ele monta a proposta e ela chega nas notificações (sino) do painel para você aprovar.';
+  $('campo-hora').hidden = $('campo-dias').hidden = tipo === 'skill';
+  $('criar-nome').maxLength = tipo === 'skill' ? 64 : 60;
+  $('criar-nome').placeholder = tipo === 'skill' ? 'ata-de-reuniao' : 'Resumo da manhã';
+  $('criar-nome').value = '';
+  inicio(); notaDaCriacao(); controles();
+  if (agente?.disponivel) $('criar-nome').focus();
+}
+function fecharCriacao() {
+  if (!criando) return;
+  criando = null;
+  history.replaceState(null, '', location.pathname);
+  inicio();
+}
+function chaves() {
+  const dono = agente?.dono || 'geral';
+  return { antiga: `vb:conversas:${dono}`, atual: `vb:conversa-atual:${dono}` };
+}
+// A lista vem do banco; banco fora deixa a lista vazia e o aviso na tela.
+async function lerHist() {
+  let ativa = null;
+  try { const { antiga, atual } = chaves(); localStorage.removeItem(antiga); ativa = localStorage.getItem(atual) || null; } catch { /* sem armazenamento: abre conversa nova */ }
+  try {
+    const { conversas } = await pedir('/api/conversas');
+    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
+    return { ativa, itens };
+  } catch (e) { avisar(e.message); return { ativa, itens: [] }; }
+}
+function gravarHist() {
+  try {
+    const { atual } = chaves();
+    if (hist.ativa) localStorage.setItem(atual, hist.ativa);
+    else localStorage.removeItem(atual);
+  } catch { /* sem armazenamento: o ponteiro fica só na memória */ }
+}
+function enfileirar(url, dados) {
+  gravando = gravando.then(() => pedir(url, dados)).then(() => avisar(''), e => avisar(`Histórico não salvo: ${e.message}`));
+  return gravando;
+}
+function tituloDe(msgs) {
+  const primeira = msgs.find(m => m.role === 'user');
+  const texto = (primeira?.texto || '').replace(/\s+/g, ' ').trim();
+  return texto ? texto.slice(0, 40) + (texto.length > 40 ? '…' : '') : msgs.some(m => m.resumo) ? 'Continuação' : 'Conversa';
+}
+function quandoRelativo(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const agora = new Date();
+  const mesmoDia = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (mesmoDia(d, agora)) return `hoje, ${hora}`;
+  const ontem = new Date(agora);
+  ontem.setDate(agora.getDate() - 1);
+  if (mesmoDia(d, ontem)) return `ontem, ${hora}`;
+  return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, ${hora}`;
+}
+// Arquiva a conversa atual na lista (só quando já tem mensagem do usuário, ou o resumo de uma
+// conversa anterior) e salva tudo.
+function persistir() {
+  if (!conversa) return;
+  hist.ativa = conversa;
+  if (atuais.some(m => m.role === 'user' || m.resumo)) {
+    const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
+    const i = hist.itens.findIndex(e => e.id === conversa);
+    if (i >= 0 && hist.itens[i].canal === 'whatsapp') { gravarHist(); renderHist(); return; }
+    salvarEntrada(entrada);
+  }
+  gravarHist(); renderHist();
+}
+function salvarEntrada(entrada) {
+  const r = arquivar(hist.itens, entrada, { maxItens: MAX_HIST, maxMsgs: MAX_MSGS });
+  hist.itens = r.itens;
+  // A pergunta ainda sem resposta fica fora do banco: o servidor a grava junto com a resposta (conversas.registrar
+  // acrescenta no fim), e gravá-la antes a deixaria duplicada.
+  const mensagens = emCurso.has(entrada.id) && entrada.mensagens.at(-1)?.role === 'user' ? entrada.mensagens.slice(0, -1) : entrada.mensagens;
+  if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, mensagens });
+}
+// Resposta (ou resumo) de uma conversa que não está na tela: entra na cópia dela da lista e vai para o banco.
+function anexarFora(id, mensagem) {
+  const e = hist.itens.find(x => x.id === id);
+  if (!e) return;
+  const mensagens = [...e.mensagens, mensagem].slice(-MAX_MSGS);
+  salvarEntrada({ ...e, titulo: tituloDe(mensagens), quando: new Date().toISOString(), mensagens });
+  prontas.add(id); renderHist();
+}
+// Ícone do WhatsApp: decorativo, o nome acessível fica no item (ou no span do topo).
+function iconeZap() {
+  const i = elemento('span', undefined, 'icone-zap');
+  i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.4L3 21z"/><path d="M9.2 8.6c0 3.3 2.9 6.2 6.2 6.2l1-1.5-2.1-1-.9.8c-.9-.4-1.8-1.3-2.2-2.2l.8-.9-1-2.1-1.8.7z"/></svg>';
+  return i;
+}
+function renderHist() {
+  const lista = $('historico');
+  lista.replaceChildren();
+  $('hist-limpar').hidden = !hist.itens.some(e => e.id !== conversa);
+  $('hist-conta').textContent = hist.itens.length ? String(hist.itens.length) : '';
+  const grupos = new Map([[null, []]]);
+  for (const e of hist.itens) {
+    const chave = e.projeto ?? null;
+    if (!grupos.has(chave)) grupos.set(chave, []);
+    grupos.get(chave).push(e);
+  }
+  for (const [slug, itens] of grupos) {
+    if (!itens.length) continue;
+    if (slug !== null) {
+      const p = projetos[slug];
+      const cab = elemento('li', undefined, `hist-grupo${p ? '' : ' arquivado'}`);
+      cab.append(elemento('span', p?.icone || '·', 'hist-grupo-icone'), elemento('span', p?.nome || slug, 'hist-grupo-nome'));
+      if (p) cab.style.setProperty('--cor', p.cor);
+      lista.append(cab);
+    }
+    for (const e of itens) {
+      const li = elemento('li', undefined, `hist-item${e.id === conversa ? ' atual' : ''}${emCurso.has(e.id) ? ' respondendo' : prontas.has(e.id) ? ' pronta' : ''}`);
+      const abrir = elemento('button', undefined, 'hist-abrir');
+      abrir.type = 'button';
+      if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
+      const zap = e.canal === 'whatsapp', meta = elemento('span', undefined, 'hist-meta');
+      if (zap) { meta.append(iconeZap(), elemento('span', quandoRelativo(e.quando))); abrir.setAttribute('aria-label', `${e.titulo}, WhatsApp, ${quandoRelativo(e.quando)}`); }
+      else meta.textContent = quandoRelativo(e.quando);
+      if (emCurso.has(e.id)) meta.append(elemento('span', ' · respondendo…'));
+      else if (prontas.has(e.id)) meta.append(elemento('span', ' · resposta nova'));
+      else if (falhas.has(e.id)) meta.append(elemento('span', ' · não enviada'));
+      abrir.append(elemento('span', e.titulo, 'hist-titulo'), meta);
+      abrir.addEventListener('click', () => retomar(e.id));
+      const apagar = elemento('button', undefined, 'hist-apagar');
+      apagar.type = 'button';
+      apagar.title = 'Apagar conversa';
+      apagar.setAttribute('aria-label', `Apagar a conversa ${e.titulo}`);
+      apagar.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+      apagar.addEventListener('click', () => apagarConversa(e.id));
+      apagar.hidden = emCurso.has(e.id);
+      li.append(abrir, apagar);
+      lista.append(li);
+    }
+  }
+}
+function pintarModelo() {
+  const sm = $('escolher-modelo'), se = $('escolher-esforco');
+  sm.replaceChildren(...modelos.map(m => new Option(m.nome, m.ref, false, m.ref === modeloAtual)));
+  const m = modelos.find(x => x.ref === modeloAtual);
+  se.replaceChildren(...(m?.esforcos ?? []).map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
+  sm.parentElement.hidden = se.parentElement.hidden = !modelos.length; se.disabled = (m?.esforcos.length ?? 0) < 2;
+}
+// Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
+function usarModelo(modelo, esforco) {
+  const m = modelos.find(x => x.ref === modelo) ?? modelos.find(x => x.ref === padraoModelo.modelo) ?? modelos[0];
+  modeloAtual = m?.ref ?? null;
+  esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
+  pintarModelo();
+}
+// Troca de modelo com contexto em cache: o aviso aparece na tela e o seletor só muda no "Trocar".
+let trocaPendente = null;
+function pedirTroca(ref) {
+  const novo = modelos.find(m => m.ref === ref);
+  const texto = novo && ref !== modeloAtual ? avisoDeTroca(atuais, novo) : null;
+  if (!texto) { usarModelo(ref, esforcoAtual); persistir(); return; }
+  trocaPendente = ref; pintarModelo();
+  $('troca-texto').textContent = texto; $('troca-sim').textContent = `Trocar para ${novo.nome}`;
+  $('troca-modelo').hidden = false; $('troca-modelo').focus();
+}
+function fecharTroca(confirmar = false) {
+  const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
+  if (confirmar && ref) { usarModelo(ref, esforcoAtual); persistir(); }
+  if (ref) $('escolher-modelo').focus();
+}
+// Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
+// O número vai em destaque e o resto apagado; o leitor de tela recebe a frase inteira.
+function pintarContexto() {
+  const b = barraDeContexto(atuais), caixa = $('contexto');
+  caixa.hidden = !b;
+  $('resumir').hidden = !b?.resumir || somenteLeitura;
+  if (!b) return;
+  caixa.dataset.nivel = b.nivel ?? '';
+  caixa.title = b.texto;
+  $('contexto-texto').replaceChildren(...b.partes.map(p => { const item = elemento('span', undefined, 'cv-contexto-parte'); item.dataset.tipo = p.tipo; item.append(elemento('b', p.valor), elemento('span', ` ${p.resto}`, 'cv-contexto-resto')); return item; }));
+  $('contexto-texto').setAttribute('aria-label', b.texto);
+  $('contexto-medidor').hidden = b.fracao === null;
+  $('contexto-cheio').style.width = `${Math.min(100, Math.round((b.fracao ?? 0) * 100))}%`;
+  acomodarContexto();
+}
+// Na mesma linha das pílulas quando cabe; quando o flex quebra, o contexto desce inteiro e alinha à esquerda.
+function acomodarContexto() {
+  const caixa = $('contexto');
+  if (caixa.hidden) return;
+  caixa.classList.remove('quebrou');
+  const primeira = caixa.parentElement.firstElementChild;
+  if (caixa.offsetTop > primeira.offsetTop + primeira.offsetHeight / 2) caixa.classList.add('quebrou');
+}
+// A linha muda de largura com a janela, e cada pílula com o nome do modelo ou do projeto.
+const observarLinha = new ResizeObserver(() => requestAnimationFrame(acomodarContexto));
+for (const el of [document.querySelector('.cv-seletores'), $('escolher-projeto'), $('escolher-modelo'), $('escolher-esforco')]) observarLinha.observe(el);
+// Gasto do mês no topo: uma barra por teto, com a mesma régua de cor do contexto. O Claude só aparece quando gastou.
+function pintarMedida(id, valor, teto, mostrar) {
+  const caixa = $(id), m = medidor(valor, teto);
+  caixa.hidden = !mostrar || !m;
+  if (caixa.hidden) return false;
+  caixa.dataset.nivel = m.nivel;
+  caixa.querySelector('.cv-medida-valor').replaceChildren(elemento('b', usd(valor)), elemento('span', ` de ${usd(teto)}`, 'cv-medida-teto'));
+  caixa.querySelector('.cv-barra>i').style.width = `${Math.round(m.fracao * 100)}%`;
+  caixa.title = `${caixa.querySelector('.cv-medida-nome').textContent}: ${usd(valor)} de ${usd(teto)} (${Math.round(valor / teto * 100)}%)`;
+  return true;
+}
+async function pintarGasto() {
+  let g = null;
+  try { g = await pedir(`/api/agente/gasto?conversa=${conversa}`); } catch { /* sem banco: o topo fica sem o gasto */ }
+  const mes = pintarMedida('gasto-mes', g?.mes, g?.tetoMes, Boolean(g));
+  const claude = pintarMedida('gasto-claude', g?.claudeMes, g?.tetoClaude, g?.claudeMes > 0);
+  $('orcamento').hidden = !mes && !claude;
+}
+// Botão "Projetos" acima da caixa de texto: vira a etiqueta do projeto quando a conversa tem um.
+function pintarProjeto() {
+  const botao = $('escolher-projeto');
+  botao.classList.toggle('ligado', Boolean(projetoAtual));
+  botao.style.removeProperty('--cor');
+  if (!projetoAtual) { botao.classList.remove('arquivado'); botao.replaceChildren('Projetos'); return; }
+  const p = projetos[projetoAtual];
+  botao.classList.toggle('arquivado', !p);
+  botao.replaceChildren(elemento('span', p?.icone || '·', 'cv-projeto-icone'), elemento('span', p ? p.nome : `${projetoAtual} (arquivado)`, 'cv-projeto-nome'));
+  if (p) botao.style.setProperty('--cor', p.cor);
+}
+// Botão "Projetos" do topo: liga a conversa aberta a um projeto (ou a nenhum). O contexto entra a partir da próxima mensagem.
+function pintarMenuProjetos() {
+  const ul = $('lista-projetos');
+  ul.replaceChildren();
+  for (const [slug, p] of [[null, { nome: 'Sem projeto', icone: '–' }], ...Object.entries(projetos)]) {
+    const li = elemento('li', undefined, `cv-proj-item${slug === projetoAtual ? ' atual' : ''}`);
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', String(slug === projetoAtual));
+    li.append(elemento('span', p.icone || '·', 'cv-projeto-icone'), elemento('span', p.nome, 'cv-projeto-nome'));
+    if (p.cor) li.style.setProperty('--cor', p.cor);
+    li.addEventListener('click', () => escolherProjeto(slug));
+    ul.append(li);
+  }
+  if (!Object.keys(projetos).length) {
+    const vazio = elemento('li', 'Nenhum projeto ainda.', 'cv-proj-vazio');
+    vazio.setAttribute('role', 'presentation');
+    ul.append(vazio);
+  }
+}
+function abrirMenuProjetos() {
+  if (ocupada()) return;
+  pintarMenuProjetos();
+  $('lista-projetos').hidden = false;
+  $('escolher-projeto').setAttribute('aria-expanded', 'true');
+}
+function fecharMenuProjetos() {
+  $('lista-projetos').hidden = true;
+  $('escolher-projeto').setAttribute('aria-expanded', 'false');
+}
+function escolherProjeto(slug) {
+  fecharMenuProjetos();
+  if (ocupada() || slug === projetoAtual) return;
+  projetoAtual = slug;
+  pintarProjeto(); persistir(); $('pedido').focus();
+}
+let grudado = true;
+const pertoDoFim = () => { const c = $('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
+function rolar(forcar = false) {
+  const c = $('conversa');
+  if (forcar) grudado = true;
+  if (grudado) c.scrollTo({ top: c.scrollHeight, behavior: movimento() });
+  else $('rolar-fim').hidden = false;
+}
+// Texto simples para DOM seguro: parágrafos, listas, blocos de código, **negrito** e `código`. Nunca innerHTML.
+function inline(pai, texto) {
+  for (const parte of texto.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+    if (!parte) continue;
+    if (parte.startsWith('**') && parte.length > 4) pai.append(elemento('strong', parte.slice(2, -2)));
+    else if (parte.startsWith('`') && parte.length > 2) pai.append(elemento('code', parte.slice(1, -1)));
+    else pai.append(parte);
+  }
+}
+function tabela(alvo, t) {
+  const caixa = elemento('div', undefined, 'cv-tabela'), tab = elemento('table'), cab = elemento('thead'), tr = elemento('tr');
+  t.cab.forEach((c, k) => { const th = elemento('th'); inline(th, c); th.className = t.alinhos[k]; th.scope = 'col'; tr.append(th); });
+  cab.append(tr); tab.append(cab);
+  const corpo = elemento('tbody');
+  for (const l of t.corpo) {
+    const linha = elemento('tr');
+    l.forEach((c, k) => { const td = elemento('td'); inline(td, c); td.className = t.alinhos[k]; linha.append(td); });
+    corpo.append(linha);
+  }
+  tab.append(corpo); caixa.append(tab); alvo.append(caixa);
+  const dica = () => { const m = caixa.scrollWidth - caixa.clientWidth; caixa.classList.toggle('mais-esq', caixa.scrollLeft > 2); caixa.classList.toggle('mais-dir', caixa.scrollLeft < m - 2); };
+  caixa.addEventListener('scroll', dica, { passive: true });
+  new ResizeObserver(dica).observe(caixa); new ResizeObserver(dica).observe(tab);
+}
+// "Fonte: Spaces/acme/MEMORY.md · github (...)": o caminho abre o arquivo (o servidor confere o acesso); o resto é texto.
+function linhaDeFonte(partes) {
+  const p = elemento('p', undefined, 'cv-fonte');
+  for (const parte of partes) {
+    if (!parte.caminho) { p.append(parte.texto); continue; }
+    const a = elemento('a', parte.texto);
+    a.href = `/api/empresa?caminho=${encodeURIComponent(parte.caminho)}`; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    p.append(a);
+  }
+  return p;
+}
+function renderTexto(alvo, texto) {
+  const blocos = texto.split(/```[^\n]*\n?/);
+  blocos.forEach((bloco, k) => {
+    if (k % 2) { const pre = elemento('pre'); pre.append(elemento('code', bloco.replace(/\n$/, ''))); alvo.append(pre); return; }
+    let lista = null;
+    const linhas = bloco.split('\n');
+    for (let i = 0; i < linhas.length; i++) {
+      const linha = linhas[i];
+      const t = lerTabela(linhas, i);
+      if (t) { lista = null; tabela(alvo, t); i = t.proximo - 1; continue; }
+      const item = linha.match(/^\s*(?:[-*]|(\d+)[.)])\s+(.*)/);
+      if (item) {
+        const tipo = item[1] ? 'ol' : 'ul';
+        if (!lista || lista.localName !== tipo) { lista = elemento(tipo); alvo.append(lista); }
+        const li = elemento('li'); inline(li, item[2]); lista.append(li);
+        continue;
+      }
+      lista = null;
+      if (!linha.trim()) continue;
+      const fonte = partesDaFonte(linha);
+      if (fonte) { alvo.append(linhaDeFonte(fonte)); continue; }
+      const titulo = linha.match(/^(#{1,4})\s+(.*)/);
+      const n = elemento(titulo ? (titulo[1].length <= 2 ? 'h3' : 'h4') : 'p'); inline(n, titulo ? titulo[2] : linha); alvo.append(n);
+    }
+  });
+}
+const ICONE_COPIAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+function botaoCopiar(texto) {
+  const b = elemento('button', undefined, 'cv-icone');
+  b.type = 'button'; b.title = 'Copiar'; b.setAttribute('aria-label', 'Copiar resposta');
+  b.insertAdjacentHTML('beforeend', ICONE_COPIAR); // markup fixo, sem texto de terceiros
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(texto); b.title = 'Copiado'; b.setAttribute('aria-label', 'Copiado'); }
+    catch { b.title = 'Não foi possível copiar'; }
+    setTimeout(() => { b.title = 'Copiar'; b.setAttribute('aria-label', 'Copiar resposta'); }, 1600);
+  });
+  return b;
+}
+const COR_FORMATO = { pdf: '#ff98a8', docx: '#69d5e5', xlsx: '#87d8b5', csv: '#87d8b5', pptx: '#efc17b', html: '#7aa9ff', png: '#7aa9ff', jpg: '#7aa9ff', jpeg: '#7aa9ff', webp: '#7aa9ff' };
+const tamanho = b => b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1).replace('.', ',')} MB`;
+const rotaArquivo = nome => `/api/arquivos/${encodeURIComponent(nome)}`;
+// Cartão do arquivo gerado pelo agente: selo do formato, nome, tamanho, Baixar e, para PDF e imagem, prévia recolhida.
+function cartao(caminho, rotulo) {
+  const nome = nomeNoPainel(caminho), c = elemento('div', undefined, 'cv-arquivo');
+  const formato = (nome || caminho).split('.').pop().toLowerCase().slice(0, 4);
+  const selo = elemento('span', formato.toUpperCase(), 'cv-selo'); selo.style.setProperty('--formato', COR_FORMATO[formato] || 'var(--muted)');
+  const dados = elemento('div', undefined, 'cv-arquivo-dados'), nm = elemento('span', rotulo || nome || caminho.split('/').pop(), 'cv-arquivo-nome'), meta = elemento('span', nome ? '' : 'arquivo indisponível no painel', 'cv-arquivo-meta');
+  dados.append(nm, meta);
+  const topo = elemento('div', undefined, 'cv-arquivo-topo'); topo.append(selo, dados); c.append(topo);
+  if (!nome) { c.classList.add('indisponivel'); return c; }
+  const acoes = elemento('div', undefined, 'cv-arquivo-acoes'), baixar = elemento('a', 'Baixar', 'cv-baixar');
+  baixar.href = rotaArquivo(nome); baixar.setAttribute('download', nome); acoes.append(baixar); topo.append(acoes);
+  fetch(`${rotaArquivo(nome)}?info=1`).then(r => r.ok ? r.json() : Promise.reject()).then(i => {
+    meta.textContent = tamanho(i.bytes);
+    if (!['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(i.formato)) return;
+    const ver = elemento('button', 'Prévia', 'cv-previa-botao'); ver.type = 'button'; ver.setAttribute('aria-expanded', 'false');
+    let previa = null;
+    ver.addEventListener('click', () => {
+      if (!previa) {
+        previa = i.formato === 'pdf' ? elemento('iframe', undefined, 'cv-previa') : elemento('img', undefined, 'cv-previa');
+        previa.hidden = true; previa.src = `${rotaArquivo(nome)}?ver=1`; previa.title = previa.alt = `Prévia de ${nome}`; c.append(previa);
+      }
+      previa.hidden = !previa.hidden; ver.setAttribute('aria-expanded', String(!previa.hidden)); ver.textContent = previa.hidden ? 'Prévia' : 'Fechar';
+    });
+    acoes.prepend(ver);
+  }).catch(() => { meta.textContent = 'arquivo indisponível no painel'; c.classList.add('indisponivel'); acoes.remove(); });
+  return c;
+}
+// ---- Anexos: prints e PDFs no compositor e na mensagem ----
+const extDe = nome => (nome.split('.').pop() || '').toLowerCase();
+const nomeAmigavel = nome => nome.replace(/^recebido-\d{4}-\d\d-\d\d-/, '');
+function anexosValidos(lista) {
+  if (!Array.isArray(lista)) return undefined;
+  const ok = lista.filter(a => a && typeof a.nome === 'string' && /^recebido-\d{4}-\d\d-\d\d-[\w-]{1,60}\.[a-z0-9]{2,5}$/i.test(a.nome)).map(a => ({ nome: a.nome, formato: extDe(a.nome), bytes: Number(a.bytes) || 0 }));
+  return ok.length ? ok : undefined;
+}
+function miniatura(a) {
+  const b = elemento('button', undefined, 'cv-miniatura'), img = elemento('img');
+  b.type = 'button'; b.title = b.ariaLabel = `Abrir ${nomeAmigavel(a.nome)}`;
+  img.src = `${rotaArquivo(a.nome)}?ver=1`; img.alt = nomeAmigavel(a.nome); img.loading = 'lazy';
+  b.append(img); b.addEventListener('click', () => ampliar(img.src, img.alt));
+  return b;
+}
+function ampliar(src, alt) {
+  $('lightbox-img').src = src; $('lightbox-img').alt = alt;
+  if (!$('lightbox').open) $('lightbox').showModal();
+}
+function seloDe(formato) {
+  const selo = elemento('span', formato.toUpperCase().slice(0, 4), 'cv-selo'); selo.style.setProperty('--formato', COR_FORMATO[formato] || 'var(--muted)');
+  return selo;
+}
+function pintarAnexos() {
+  const ul = $('anexos'); ul.replaceChildren(); ul.hidden = !pend.length;
+  for (const a of pend) {
+    const imagem = EXT_IMAGEM.includes(a.formato) && a.estado !== 'erro'; // imagem que falhou vira chip com o motivo
+    const li = elemento('li', undefined, `cv-anexo ${imagem ? 'cv-anexo-img' : 'cv-anexo-chip'} ${a.estado}`);
+    if (imagem) {
+      const img = elemento('img'); img.src = a.previa || `${rotaArquivo(a.salvo)}?ver=1`; img.alt = a.nome; li.append(img);
+      li.title = a.estado === 'erro' ? `${a.nome}: ${a.erro}` : `${a.nome} · ${tamanho(a.bytes)}`;
+    } else {
+      const dados = elemento('div', undefined, 'cv-arquivo-dados');
+      dados.append(elemento('span', a.nome, 'cv-arquivo-nome'), elemento('span', a.estado === 'erro' ? a.erro : a.estado === 'enviando' ? `Enviando ${a.pct}%` : tamanho(a.bytes), 'cv-arquivo-meta'));
+      if (a.estado === 'erro') li.title = `${a.nome}: ${a.erro}`;
+      if (a.estado === 'erro') li.title = `${a.nome}: ${a.erro}`;
+      li.append(seloDe(a.formato), dados);
+    }
+    if (a.estado === 'enviando') { const barra = elemento('span', undefined, 'cv-anexo-barra'), i = elemento('i'); barra.append(i); barra.style.setProperty('--pct', `${a.pct}%`); li.append(barra); }
+    const x = elemento('button', '×', 'cv-anexo-x'); x.type = 'button'; x.ariaLabel = x.title = `Remover ${a.nome}`;
+    x.addEventListener('click', () => { if (a.previa) URL.revokeObjectURL(a.previa); a.cancelado = true; a.xhr?.abort(); pend = pend.filter(p => p !== a); pintarAnexos(); controles(); });
+    li.append(x); ul.append(li);
+  }
+}
+function limparAnexos() { for (const a of pend) { a.cancelado = true; a.xhr?.abort(); if (a.previa) URL.revokeObjectURL(a.previa); } pend = []; pintarAnexos(); }
+function subirAnexo(a, arquivo) {
+  return emBase64(arquivo).then(base64 => new Promise((ok, falha) => {
+    const xhr = new XMLHttpRequest(); a.xhr = xhr;
+    xhr.open('POST', '/api/arquivos/enviar'); xhr.setRequestHeader('Content-Type', 'application/json'); xhr.setRequestHeader('X-Painel-CSRF', csrf);
+    xhr.upload.onprogress = e => { if (e.lengthComputable) { a.pct = Math.round(e.loaded / e.total * 100); pintarAnexos(); } };
+    xhr.onerror = () => falha(new Error('Sem conexão com o painel.'));
+    xhr.onload = () => {
+      let r = {}; try { r = JSON.parse(xhr.responseText); } catch { /* resposta sem JSON */ }
+      if (xhr.status === 401) { location.href = '/entrar'; return falha(new Error('Sessão encerrada.')); }
+      xhr.status === 200 ? ok(r) : falha(new Error(r.erro || 'Não foi possível enviar.'));
+    };
+    xhr.send(JSON.stringify({ nome: a.nome, base64 }));
+  })).then(r => { a.salvo = r.nome; a.bytes = r.bytes; a.estado = 'ok'; a.pct = 100; })
+    .catch(e => { if (a.cancelado) return; a.estado = 'erro'; a.erro = e.message; })
+    .finally(() => { if (!a.cancelado) { pintarAnexos(); controles(); } });
+}
+function adicionarArquivos(lista) {
+  $('chat-erro').hidden = true;
+  const problemas = [];
+  for (const arquivo of lista) {
+    const formato = extDe(arquivo.name), generico = /^image\.\w+$/i.test(arquivo.name);
+    const nome = generico ? `print-${new Date().toTimeString().slice(0, 8).replaceAll(':', '')}.${arquivo.type.split('/')[1] || 'png'}` : arquivo.name;
+    if (pend.length >= MAX_ANEXOS) { problemas.push(`Máximo de ${MAX_ANEXOS} arquivos por mensagem.`); break; }
+    if (!EXT_ANEXO.includes(extDe(nome))) { problemas.push(`${arquivo.name}: tipo não aceito (use imagem, PDF, Word, Excel, PowerPoint ou CSV).`); continue; }
+    if (arquivo.size > MAX_ANEXO) { problemas.push(`${arquivo.name}: maior que 20 MB.`); continue; }
+    if (!arquivo.size) { problemas.push(`${arquivo.name}: arquivo vazio.`); continue; }
+    const f = extDe(nome), a = { id: crypto.randomUUID(), nome, bytes: arquivo.size, formato: f, estado: 'enviando', pct: 0, previa: EXT_IMAGEM.includes(f) ? URL.createObjectURL(arquivo) : '' };
+    pend.push(a); subirAnexo(a, arquivo);
+  }
+  pintarAnexos(); controles();
+  if (problemas.length) erroDoChat(problemas.join(' '));
+}
+function marca() {
+  const m = elemento('span', undefined, 'cv-marca');
+  m.setAttribute('aria-hidden', 'true');
+  // O losango do revyagent, igual ao de entrar.html e de conversa.html.
+  m.innerHTML = '<svg viewBox="2 2 44 44" stroke-width="1.2" stroke-linejoin="round"><polygon points="21.8,7.05 21.8,21.8 7.05,21.8" fill="#edf1fc" stroke="#edf1fc"/><polygon points="26.2,7.05 40.95,21.8 26.2,21.8" fill="#3b82ff" stroke="#3b82ff"/><polygon points="26.2,26.2 40.95,26.2 26.2,40.95" fill="#edf1fc" stroke="#edf1fc"/><polygon points="21.8,26.2 21.8,40.95 7.05,26.2" fill="#edf1fc" stroke="#edf1fc"/></svg>';
+  return m;
+}
+function desenhar(role, texto, pendente = false, skill = null, anexos = [], custo = null) {
+  const div = elemento('div', undefined, `cv-msg ${role}${pendente ? ' pending' : ''}`);
+  const corpo = elemento('div', undefined, 'cv-corpo');
+  if (role === 'user') {
+    if (skill) corpo.append(elemento('span', `/${skill}`, 'cv-chip'));
+    corpo.append(texto);
+    if (anexos?.length) {
+      const coluna = elemento('div', undefined, 'cv-user-col'), lista = elemento('div', undefined, `cv-anexos${anexos.length === 1 ? ' um' : ''}`);
+      for (const a of anexos) lista.append(EXT_IMAGEM.includes(a.formato) ? miniatura(a) : cartao(`/privado/_/arquivos/${a.nome}`, nomeAmigavel(a.nome)));
+      coluna.append(lista); if (texto) coluna.append(corpo); div.append(coluna);
+    } else div.append(corpo);
+  }
+  else {
+    const { texto: limpo, midias } = extrairMedia(texto);
+    const p = lerPergunta(limpo);
+    renderTexto(corpo, p ? p.antes : limpo); for (const m of midias) corpo.append(cartao(m));
+    if (p) { corpo.append(cartaoDePergunta(p)); if (p.depois) { const d = elemento('div'); renderTexto(d, p.depois); corpo.append(...d.childNodes); } }
+    div.append(marca(), corpo, elemento('div', undefined, 'cv-acoes')); div.querySelector('.cv-acoes').append(botaoCopiar(limpo));
+    if (custo && Number.isFinite(custo.valor)) div.querySelector('.cv-acoes').append(elemento('span', `${usd(custo.valor)}${custo.modelo ? ` · ${nomeCurtoModelo(custo.modelo)}` : ''}`, 'cv-custo'));
+  }
+  $('conversa').append(div);
+  travarPerguntas();
+  rolar(role === 'user');
+  return div;
+}
+// Resposta dada pelo cartão: vai pelo envio normal. O controles() reavalia o botão de enviar, que segue o campo.
+function responder(texto) {
+  if (ocupada() || !texto.trim()) return;
+  $('pedido').value = texto; controles(); $('chat-form').requestSubmit();
+}
+// Pergunta com opções (pergunta.mjs): cada opção responde com um clique; embaixo, o campo para responder com texto.
+function cartaoDePergunta(p) {
+  const card = elemento('section', undefined, 'cv-perg');
+  card.setAttribute('aria-label', p.pergunta);
+  const lista = elemento('div', undefined, 'cv-perg-opcoes');
+  p.opcoes.forEach((o, i) => {
+    const b = elemento('button', undefined, 'cv-perg-opcao'); b.type = 'button';
+    b.append(elemento('span', String(i + 1), 'cv-perg-n'), elemento('span', o, 'cv-perg-txt'));
+    b.addEventListener('click', () => responder(`${i + 1}. ${o}`));
+    lista.append(b);
+  });
+  const livre = elemento('form', undefined, 'cv-perg-livre');
+  const campo = elemento('input'); campo.type = 'text'; campo.maxLength = 4000; campo.placeholder = 'Outra resposta…'; campo.setAttribute('aria-label', 'Responder com texto');
+  const ir = elemento('button', '↑', 'cv-perg-ir'); ir.type = 'submit'; ir.setAttribute('aria-label', 'Enviar resposta'); ir.disabled = true;
+  campo.addEventListener('input', () => { ir.disabled = !campo.value.trim(); });
+  livre.addEventListener('submit', e => { e.preventDefault(); responder(campo.value); });
+  livre.append(campo, ir);
+  card.append(elemento('div', p.pergunta, 'cv-perg-q'), lista, livre);
+  card._opcoes = p.opcoes;
+  return card;
+}
+// Só a pergunta da última fala fica aberta; as respondidas mostram a escolha.
+function travarPerguntas() {
+  for (const card of $('conversa').querySelectorAll('.cv-perg')) {
+    const msg = card.closest('.cv-msg');
+    let prox = msg.nextElementSibling;
+    while (prox && !prox.classList.contains('cv-msg')) prox = prox.nextElementSibling;
+    if (!prox) continue;
+    card.classList.add('respondida');
+    const resposta = prox.classList.contains('user') ? prox.querySelector('.cv-corpo')?.textContent ?? '' : '';
+    const i = opcaoEscolhida(card._opcoes, resposta.replace(/^\/\S+/, ''));
+    card.querySelectorAll('.cv-perg-opcao').forEach((b, k) => { b.disabled = true; b.classList.toggle('escolhida', k === i); if (k === i) b.setAttribute('aria-current', 'true'); });
+    card.querySelector('.cv-perg-livre').hidden = true;
+  }
+}
+function digitando(naTela = true) {
+  const div = elemento('div', undefined, 'cv-msg assistant digitando');
+  const corpo = elemento('div', undefined, 'cv-corpo');
+  const bolhas = elemento('span', undefined, 'typing-dots');
+  for (let i = 0; i < 3; i++) { const b = document.createElement('span'); b.setAttribute('aria-hidden', 'true'); bolhas.append(b); }
+  bolhas.append(elemento('span', 'O agente está digitando…', 'visually-hidden'));
+  const vivo = elemento('div', undefined, 'cv-vivo'); vivo.setAttribute('aria-live', 'polite');
+  corpo.append(vivo, bolhas);
+  div.append(marca(), corpo);
+  if (naTela) { $('conversa').append(div); rolar(); }
+  return div;
+}
+
+// Passos e pensamento do turno (ops/agente/passos.mjs): ao vivo na mensagem pendente, recolhidos na final.
+function passosValidos(m) {
+  const passos = Array.isArray(m.passos) ? m.passos.filter(p => p && typeof p.rotulo === 'string').slice(0, 60).map(p => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false })) : [];
+  const pensamento = typeof m.pensamento === 'string' ? m.pensamento.slice(0, 8000) : '';
+  const aprovacoes = Array.isArray(m.aprovacoes) ? m.aprovacoes.map(aprovacaoValida).filter(Boolean).slice(-10) : [];
+  const prints = Array.isArray(m.prints) ? m.prints.filter(n => typeof n === 'string' && PRINT.test(n)).slice(-MAX_PRINTS) : [];
+  return { ...(passos.length && { passos }), ...(pensamento && { pensamento }), ...(aprovacoes.length && { aprovacoes }), ...(prints.length && { prints }) };
+}
+// Cartão de aprovação (ops/aprovacao/aprovacao.mjs), abaixo da fala do agente. Pendente pulsa e conta o tempo;
+// Aceitar/Recusar decidem no painel e mandam a mensagem visível para o agente retomar.
+function cartaoDeAprovacao(a) {
+  const card = elemento('section', undefined, 'cv-aprov');
+  card.dataset.id = a.id; card.setAttribute('aria-label', `Pedido de aprovação: ${a.titulo}`);
+  const topo = elemento('div', undefined, 'cv-aprov-topo'); topo.append(elemento('span', undefined, 'cv-aprov-pulso'), elemento('span', undefined, 'cv-aprov-selo'));
+  const linhas = elemento('dl', undefined, 'cv-aprov-linhas');
+  for (const [r, v] of [...a.detalhes, ...(a.onde ? [['Onde', a.onde]] : [])]) linhas.append(elemento('dt', r), elemento('dd', v));
+  const pe = elemento('div', undefined, 'cv-aprov-pe');
+  const aceitar = elemento('button', 'Aceitar', 'cv-aprov-sim'), recusar = elemento('button', 'Recusar', 'cv-aprov-nao');
+  aceitar.type = recusar.type = 'button';
+  aceitar.addEventListener('click', () => decidirAprovacao(a.id, 'aceitar'));
+  recusar.addEventListener('click', () => decidirAprovacao(a.id, 'recusar'));
+  pe.append(aceitar, recusar, elemento('span', undefined, 'cv-aprov-tempo'));
+  card.append(topo, elemento('div', a.titulo, 'cv-aprov-acao'));
+  if (linhas.children.length) card.append(linhas);
+  card.append(pe);
+  if (a.caminho === 'whatsapp') { card.classList.add('cv-aprov-zap'); const aviso = elemento('p', undefined, 'cv-aprov-aviso'); aviso.setAttribute('role', 'status'); card.append(aviso); }
+  pintarAprovacao(card, a);
+  return card;
+}
+function pintarAprovacao(card, a) {
+  const s = situacaoDaAprovacao(a, Date.now());
+  card.classList.toggle('pendente', s.pendente);
+  card.classList.toggle('recusado', a.estado === 'recusado');
+  card.querySelector('.cv-aprov-selo').textContent = s.pendente ? 'Precisa da sua aprovação' : 'Pedido de aprovação';
+  card.querySelector('.cv-aprov-tempo').textContent = s.texto;
+  for (const b of card.querySelectorAll('button')) b.hidden = !s.pendente;
+}
+function anexarAprovacoes(div, aprovacoes) {
+  if (!aprovacoes?.length) return;
+  let antes = div;
+  for (const a of aprovacoes) { const card = cartaoDeAprovacao(a); antes.after(card); antes = card; }
+  vigiarAprovacoes();
+}
+// Onde está o pedido no histórico desta conversa: a mensagem do agente que o trouxe.
+function aprovacaoEm(id) {
+  for (const m of atuais) { const a = m.aprovacoes?.find(x => x.id === id); if (a) return a; }
+  return aprovZap.find(x => x.id === id) ?? null;
+}
+// Cartões do zap: cada um entra logo depois da fala do agente que vem após o pedido (regra em ancoraDaAprovacao); sem horário nas mensagens, no fim.
+async function carregarAprovacoesDoZap(id, divs) {
+  let r;
+  try { r = await pedir(`/api/aprovacoes?conversa=${id}`); } catch { return; }
+  if (id !== conversa) return;
+  aprovZap = r.aprovacoes.map(aprovacaoValida).filter(Boolean).sort((x, y) => (x.criado ?? 0) - (y.criado ?? 0));
+  const ultimo = new Map();
+  for (const a of aprovZap) {
+    const i = ancoraDaAprovacao(atuais, a.criado);
+    const card = cartaoDeAprovacao(a), sem = !atuais.some(m => Number.isFinite(m.quando));
+    if (sem || !Number.isFinite(a.criado)) $('conversa').append(card);
+    else if (i < 0) divs[0] ? divs[0].before(card) : $('conversa').append(card);
+    else (ultimo.get(i) ?? divs[i]).after(card);
+    if (i >= 0) ultimo.set(i, card);
+  }
+  if (aprovZap.length) vigiarAprovacoes();
+}
+function atualizarAprovacao(nova) {
+  const a = aprovacaoEm(nova.id), valida = aprovacaoValida(nova);
+  if (!a || !valida) return;
+  Object.assign(a, valida);
+  if (!aprovZap.includes(a)) persistir();
+  const card = $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`);
+  if (card) pintarAprovacao(card, a);
+}
+async function decidirAprovacao(id, decisao) {
+  const a = aprovacaoEm(id), card = $('conversa').querySelector(`.cv-aprov[data-id="${id}"]`);
+  if (!a || !card) return;
+  for (const b of card.querySelectorAll('button')) b.disabled = true;
+  try {
+    const r = await pedir('/api/aprovacoes/decidir', { id, decisao });
+    atualizarAprovacao(r.aprovacao);
+    // Pedido do WhatsApp: o servidor acorda o agente no zap; aqui não se manda mensagem nenhuma.
+    if (a.caminho === 'whatsapp' || somenteLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? 'O agente continua pelo WhatsApp.' : 'Recusado.'; return; }
+    // A mensagem visível é o que faz o agente retomar: ele refaz a chamada ou pergunta o que mudar.
+    $('pedido').value = decisao === 'aceitar' ? `Aprovado: ${a.titulo}. Pode fazer.` : `Recusei: ${a.titulo}.`;
+    controles();
+    if (!ocupada()) $('chat-form').requestSubmit();
+  } catch (e) {
+    erroDoChat(e.message);
+    // 409 traz o estado real (expirou, já respondido): o cartão passa a mostrá-lo.
+    try { const r = await pedir(`/api/aprovacoes?conversa=${conversa}`); for (const x of r.aprovacoes) atualizarAprovacao(x); } catch { /* fica como está */ }
+  } finally { for (const b of card.querySelectorAll('button')) b.disabled = false; pintarAprovacao(card, a); }
+}
+// Um relógio só para todos os cartões: a contagem a cada 1 s e o estado do servidor a cada 15 s,
+// enquanto houver pendente na tela (o "sim" pode ter vindo do WhatsApp).
+let relogioAprov = null, ultimaSincronia = 0;
+function vigiarAprovacoes() {
+  if (relogioAprov) return;
+  relogioAprov = setInterval(async () => {
+    const cards = [...$('conversa').querySelectorAll('.cv-aprov.pendente')];
+    for (const card of cards) { const a = aprovacaoEm(card.dataset.id); if (a) pintarAprovacao(card, a); }
+    if (!$('conversa').querySelector('.cv-aprov.pendente')) { clearInterval(relogioAprov); relogioAprov = null; return; }
+    if (Date.now() - ultimaSincronia < 15000) return;
+    ultimaSincronia = Date.now();
+    try { const r = await pedir(`/api/aprovacoes?conversa=${conversa}`); for (const x of r.aprovacoes) atualizarAprovacao(x); } catch { /* tenta no próximo ciclo */ }
+  }, 1000);
+}
+// Pedido novo: som curto e, com a aba escondida, notificação do navegador. A permissão é pedida no primeiro cartão.
+function chamarAtencao(a) {
+  try {
+    const ctx = new AudioContext(), osc = ctx.createOscillator(), vol = ctx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(880, ctx.currentTime); osc.frequency.setValueAtTime(660, ctx.currentTime + 0.12);
+    vol.gain.setValueAtTime(0.0001, ctx.currentTime); vol.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.02); vol.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.3);
+    osc.connect(vol).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.32); osc.onended = () => ctx.close();
+  } catch { /* sem áudio */ }
+  if (!('Notification' in window)) return;
+  // O primeiro cartão pede a permissão e já inscreve o push: o próximo pedido chega mesmo com a aba fechada.
+  if (Notification.permission === 'default') { inscreverPush({ csrf: async () => csrf, pedirPermissao: true }).catch(() => {}); return; }
+  if (Notification.permission === 'granted' && document.hidden) {
+    const n = new Notification('Precisa da sua aprovação', { body: `${a.titulo}${a.onde ? ` · ${a.onde}` : ''}`, tag: `aprov-${a.id}` });
+    n.onclick = () => { window.focus(); n.close(); };
+  }
+}
+function listaDePassos(passos, rodando) {
+  const ul = elemento('ul', undefined, 'cv-passos-lista');
+  for (const p of passos) {
+    const feito = p.ok !== undefined;
+    const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
+    li.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'));
+    if (feito && p.ms != null) li.append(elemento('span', duracao(p.ms), 'cv-passo-tempo'));
+    ul.append(li);
+  }
+  return ul;
+}
+// Print do navegador, servido pela rota de arquivos da pessoa.
+const urlDoPrint = nome => `/api/arquivos/${encodeURIComponent(nome)}?ver=1`;
+function quadro(nome, rotulo) {
+  const img = elemento('img', undefined, 'cv-quadro-img'); img.src = urlDoPrint(nome); img.alt = rotulo; img.loading = 'lazy';
+  img.addEventListener('click', () => ampliar(img.src, rotulo));
+  return img;
+}
+function anexarPassos(div, { passos, pensamento, prints }) {
+  const corpo = div.querySelector('.cv-corpo'), blocos = [];
+  if (prints?.length) {
+    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', `Prints do navegador (${prints.length})`));
+    const faixa = elemento('div', undefined, 'cv-prints'); for (const n of prints) faixa.append(quadro(n, 'Print do navegador'));
+    d.append(faixa); blocos.push(d);
+  }
+  if (pensamento) {
+    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', 'Pensamento')); d.append(elemento('div', pensamento, 'cv-pensamento'));
+    blocos.push(d);
+  }
+  if (passos?.length) {
+    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', `Passos (${passos.length})`)); d.append(listaDePassos(passos.map(p => ({ ...p, ok: p.ok !== false }))));
+    blocos.push(d);
+  }
+  corpo.prepend(...blocos);
+}
+// Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
+function acompanhar(pendente, id) {
+  const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo');
+  let pos = 0, parado = false, ocupado = false;
+  // Ao vivo: o print mais novo do navegador fica no alto, como um quadro da tela, e os passos embaixo.
+  const desenharVivo = () => {
+    vivo.replaceChildren();
+    const ultimo = estado.prints.at(-1);
+    if (ultimo) { const q = elemento('figure', undefined, 'cv-quadro'); q.append(quadro(ultimo, 'Tela do navegador agora'), elemento('figcaption', 'Navegador, último print')); vivo.append(q); }
+    if (estado.passos.length) vivo.append(listaDePassos(estado.passos));
+    if (pendente.isConnected) rolar();
+  };
+  const puxar = async () => {
+    if (ocupado) return; ocupado = true;
+    try {
+      const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
+      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos); desenharVivo(); }
+    } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
+  };
+  const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=-1`).then(r => { pos = r.pos; }, () => { pos = 0; });
+  const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, 700);
+  return {
+    estado,
+    async parar() { parado = true; clearInterval(timer); await pronto; ocupado = false; await puxar(); return estado; },
+  };
+}
+async function pedir(url, dados, signal) {
+  const resposta = await fetch(url, dados ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(dados), signal,
+  } : { cache: 'no-store' });
+  let resultado;
+  try { resultado = await resposta.json(); } catch { throw Object.assign(new Error(semJson(resposta.status)), { caminho: caiuNoCaminho(resposta.status) }); }
+  if (resposta.status === 401) { location.href = '/entrar'; throw new Error(resultado.erro || 'Sessão encerrada.'); }
+  if (!resposta.ok) throw new Error(resultado.erro || 'Não foi possível concluir. Tente novamente.');
+  return resultado;
+}
+// Estado vazio: os pedidos de exemplo vêm do servidor (skills que a pessoa vê); sem eles ficam os fixos do HTML.
+function pintarTela() {
+  const b = $('selo-tela'); b.hidden = !telaAtual;
+  if (telaAtual) b.replaceChildren(elemento('span', telaAtual.selo, 'cv-projeto-nome'), elemento('span', '×'));
+  if (telaAtual) b.setAttribute('aria-label', `Contexto: ${telaAtual.selo}. Tirar`);
+  pintarExemplos(telaAtual ? telaAtual.chips.map(texto => ({ texto })) : exemplosGerais);
+}
+function pintarExemplos(exemplos) {
+  const lista = (Array.isArray(exemplos) ? exemplos : []).filter(e => e && typeof e.texto === 'string' && e.texto);
+  if (!lista.length) return;
+  document.querySelector('.cv-sugestoes').replaceChildren(...lista.map(e => {
+    const b = elemento('button', e.texto); b.type = 'button'; b.dataset.texto = e.texto; return b;
+  }));
+}
+async function abrir() {
+  try {
+    const dados = await pedir('/api/agente' + (new URLSearchParams(location.search).get('de') ? location.search : ''));
+    csrf = dados.csrf; agente = dados.agente;
+    exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
+    modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null);
+    // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
+    const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+    audioLigado = Boolean(dados.audio && microfone);
+    // Sem botão, a tela diz por quê: senão parece que o áudio não foi feito.
+    audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: falta a chave de transcrição (GROQ_API_KEY) no .env do painel.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
+    $('nome-agente').textContent = agente.disponivel ? `Agente · perfil ${agente.dono}` : 'Agente · indisponível';
+    $('agente-motivo').hidden = agente.disponivel;
+    $('agente-motivo').textContent = agente.motivo || 'O agente não está disponível.';
+    // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
+    try { skills = (await pedir('/api/skills/lista')).skills; } catch { /* sem skills: o `/` não abre a lista */ }
+    hist = await lerHist();
+    await adotarAndamento();
+    const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
+    if (anterior) mostrar(anterior);
+    else {
+      conversa = hist.ativa || crypto.randomUUID();
+      atuais = [];
+    }
+    hist.ativa = conversa;
+    try { projetos = Object.fromEntries((await pedir('/api/projetos')).projetos.map(p => [p.slug, { nome: p.nome, icone: p.icone, cor: p.cor }])); } catch { /* sem projetos: tudo vira "sem projeto" no envio */ }
+    gravarHist(); renderHist(); pintarProjeto();
+    // Criação começa sempre em conversa nova: a que estava aberta vai para o histórico.
+    const tipo = tipoDeCriacao(location.search), deTela = new URLSearchParams(location.search).get('de');
+    const slug = new URLSearchParams(location.search).get('projeto'), abrirId = new URLSearchParams(location.search).get('abrir');
+    // Vindo do sino (?abrir=<conversa>): abre a conversa do pedido de aprovação, se ela estiver no histórico.
+    if (abrirId) {
+      // O sino também manda ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão (uma vez só).
+      const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
+      history.replaceState(null, '', location.pathname);
+      if (abrirId !== conversa && hist.itens.some(e => e.id === abrirId)) retomar(abrirId); inicio();
+      if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && $('conversa').querySelector(`.cv-aprov.pendente[data-id="${CSS.escape(aprov)}"]`)) decidirAprovacao(aprov, decisao);
+    }
+    else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
+      // Veio de uma tela: conversa nova com o contexto dela e os pedidos de exemplo daquela tela.
+      nova(); const t = dados.tela; history.replaceState(null, '', location.pathname);
+      if (t.de === 'projeto') { projetoAtual = t.projeto; pintarProjeto(); exemplosGerais = t.chips.map(texto => ({ texto })); pintarExemplos(exemplosGerais); }
+      else { telaAtual = { de: t.de, skill: t.skill, pessoa: t.pessoa, selo: t.selo, chips: t.chips }; pintarTela(); }
+      inicio(); renderHist();
+    } else if (slug && projetos[slug]) {
+      // Conversa nova já no projeto; a URL volta ao normal para recarregar não abrir outra.
+      nova(); projetoAtual = slug; history.replaceState(null, '', location.pathname); inicio(); renderHist(); pintarProjeto();
+    } else inicio();
+    rolar(true);
+    pintarGasto();
+  } catch (e) { avisar(e.message); }
+  controles();
+}
+async function enviar(evento) {
+  evento.preventDefault();
+  const texto = $('pedido').value.trim();
+  if (ocupada() || !agente?.disponivel || (!texto && !pend.length) || $('enviar').disabled) return;
+  const criar = criando ? criacao() : undefined;
+  if (criando && !criar) { $('criar-nome').focus(); return; }
+  // A resposta volta para esta conversa mesmo que a pessoa abra outra no meio.
+  const id = conversa, abortar = new AbortController();
+  $('chat-erro').hidden = true; falhas.delete(id);
+  const skill = skillEscolhida;
+  const anexos = pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = pend; pend = []; pintarAnexos();
+  // Conversa que continua outra: o primeiro envio leva o resumo, que o agente desta sessão nova não viu.
+  const resumo = atuais.some(m => m.role === 'user') ? undefined : atuais.find(m => m.resumo)?.texto;
+  atuais.push({ role: 'user', texto, skill: skill ?? undefined, anexos: anexos.length ? anexos : undefined }); inicio(); $('pedido').value = ''; escolher(null);
+  if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
+  const usuario = desenhar('user', texto, false, skill, anexos), pendente = digitando(), passos = acompanhar(pendente, id);
+  emCurso.set(id, { abortar, pendente, passos }); controles(); persistir();
+  try {
+    const r = await pedir('/api/agente/mensagem', { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
+    const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok }) => ({ rotulo, ms, ok })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
+    pendente.remove();
+    const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
+    const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
+    const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
+    if (conversa !== id) { emCurso.delete(id); anexarFora(id, mensagem); pintarGasto(); if (pedindo) chamarAtencao(pedindo); return; }
+    fecharCriacao();
+    const fala = desenhar('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
+    anexarPassos(fala, extra);
+    // Teto do Claude batido (ou banco fora): o servidor respondeu com o padrão; o seletor acompanha e avisa.
+    if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
+    atuais.push(mensagem);
+    if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
+    emCurso.delete(id); persistir(); pintarContexto();
+    anexarAprovacoes(fala, extra.aprovacoes); rolar(); pintarGasto();
+    if (pedindo) chamarAtencao(pedindo);
+  } catch (e) {
+    // Rede caiu (celular com a tela apagada) ou o túnel cortou o pedido longo: o agente segue no servidor. A página passa a perguntar por ele.
+    if ((e instanceof TypeError || e.caminho) && emCurso.has(id)) { emCurso.get(id).remoto = true; vigiarRemotos(); return; }
+    passos.parar(); pendente.remove(); emCurso.delete(id);
+    const motivo = e.name === 'AbortError' ? 'Pedido cancelado.' : e.message;
+    // A pergunta sai da cópia da lista (o banco nunca a recebeu: salvarEntrada a deixa de fora).
+    hist.itens = hist.itens.map(x => x.id === id && x.mensagens.at(-1)?.role === 'user' ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
+    let tinha;
+    if (conversa === id) {
+      // Quem saiu e voltou tem a pergunta redesenhada: a div guardada no envio já não está na tela.
+      atuais.pop(); (usuario.isConnected ? usuario : [...$('conversa').querySelectorAll('.cv-msg.user')].at(-1))?.remove();
+      $('pedido').value = texto; escolher(skill); inicio(); pend = guardados; pintarAnexos();
+      erroDoChat(motivo); tinha = atuais.length;
+    } else {
+      // Em outra conversa: a pergunta volta ao campo quando a pessoa abrir esta.
+      falhas.set(id, { texto, skill, guardados, motivo }); tinha = hist.itens.find(x => x.id === id)?.mensagens.length ?? 0;
+    }
+    if (e.name !== 'AbortError') recuperar(id, tinha, texto);
+  } finally { renderHist(); controles(); if (conversa === id) focarSemTeclado(); }
+}
+// A resposta pode ter se perdido no caminho (celular com a tela apagada) depois que o servidor já
+// gravou a troca no histórico. Se o banco tem mais do que a tela, a tela adota a versão de lá; sem isso,
+// o próximo salvar regravaria a conversa sem a troca.
+async function recuperar(id, tinha, texto) {
+  const { itens } = await lerHist();
+  const salva = itens.find(e => e.id === id);
+  if (!salva || salva.mensagens.length <= tinha || emCurso.has(id)) return;
+  // Troca só esta: as outras da lista podem ter pergunta em andamento que o banco ainda não tem.
+  hist.itens = hist.itens.some(e => e.id === id) ? hist.itens.map(e => e.id === id ? salva : e) : [salva, ...hist.itens];
+  falhas.delete(id);
+  if (conversa !== id) { prontas.add(id); renderHist(); return; }
+  mostrar(salva); renderHist(); rolar(true);
+  $('chat-erro').hidden = true;
+  if ($('pedido').value.trim() === texto) { $('pedido').value = ''; ajustar(); pend = []; pintarAnexos(); }
+}
+function erroDoChat(texto) { $('chat-erro').textContent = texto; $('chat-erro').hidden = false; }
+function emBase64(blob) {
+  return new Promise((ok, falha) => {
+    const leitor = new FileReader();
+    leitor.onload = () => ok(String(leitor.result).split(',')[1] ?? '');
+    leitor.onerror = () => falha(new Error('Não foi possível ler o arquivo.'));
+    leitor.readAsDataURL(blob);
+  });
+}
+async function transcreverGravacao(pedacos, tipo) {
+  transcrevendo = true; controles();
+  try {
+    const r = await pedir('/api/agente/audio', { audio: await emBase64(new Blob(pedacos, { type: tipo })), tipo });
+    // O texto vai para o campo, não para o agente: a pessoa confere e envia.
+    const campo = $('pedido');
+    campo.value = (campo.value.trim() ? campo.value.trimEnd() + ' ' : '') + r.texto; ajustar();
+  } catch (e) { erroDoChat(e.message); }
+  finally { transcrevendo = false; controles(); $('pedido').focus(); }
+}
+async function gravar() {
+  if (gravador) { gravador.stop(); return; }
+  if (ocupada() || transcrevendo) return;
+  $('chat-erro').hidden = true;
+  let fluxo;
+  try { fluxo = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { erroDoChat('Não foi possível usar o microfone. Libere o acesso no navegador ou escreva a mensagem.'); return; }
+  const pedacos = [];
+  try { gravador = new MediaRecorder(fluxo, { audioBitsPerSecond: 24000 }); }
+  catch { fluxo.getTracks().forEach(t => t.stop()); erroDoChat('Este navegador não grava áudio. Escreva a mensagem.'); return; }
+  const atual = gravador, inicio = Date.now();
+  atual.addEventListener('dataavailable', e => { if (e.data.size) pedacos.push(e.data); });
+  atual.addEventListener('stop', () => {
+    clearInterval(relogio); gravador = null;
+    fluxo.getTracks().forEach(t => t.stop());
+    controles();
+    if (pedacos.length) transcreverGravacao(pedacos, atual.mimeType || 'audio/webm');
+  });
+  const marcar = () => {
+    const s = Math.floor((Date.now() - inicio) / 1000);
+    $('gravar').querySelector('.cv-mic-t').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if (s >= MAX_GRAVACAO_S && atual.state === 'recording') atual.stop();
+  };
+  atual.start(); controles(); marcar(); relogio = setInterval(marcar, 500);
+}
+// Turnos que seguem no servidor sem pedido aberto nesta página (ela foi recarregada, ou a rede caiu no meio).
+// A pergunta volta para o fim da conversa e a bolha mostra os passos ao vivo até o servidor largar o turno.
+async function adotarAndamento() {
+  let andamento;
+  try { ({ andamento } = await pedir('/api/agente/andamento')); } catch { return; }
+  for (const t of andamento) {
+    const id = t.conversa;
+    if (typeof id !== 'string' || typeof t.texto !== 'string' || emCurso.has(id)) continue;
+    const pergunta = { role: 'user', texto: t.texto, skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
+    let entrada = hist.itens.find(e => e.id === id);
+    if (!entrada) { entrada = { id, titulo: tituloDe([pergunta]), quando: new Date().toISOString(), mensagens: [] }; hist.itens = [entrada, ...hist.itens]; }
+    if (entrada.mensagens.at(-1)?.role !== 'user') entrada.mensagens = [...entrada.mensagens, pergunta];
+    const pendente = digitando(false);
+    emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id), remoto: true });
+  }
+  vigiarRemotos();
+}
+let relogioRemoto = null;
+function vigiarRemotos() {
+  if (relogioRemoto || ![...emCurso.values()].some(t => t.remoto)) return;
+  relogioRemoto = setInterval(async () => {
+    const remotos = [...emCurso].filter(([, t]) => t.remoto);
+    if (!remotos.length) { clearInterval(relogioRemoto); relogioRemoto = null; return; }
+    let vivos;
+    try { vivos = new Set((await pedir('/api/agente/andamento')).andamento.map(a => a.conversa)); } catch { return; }
+    for (const [id, t] of remotos) if (!vivos.has(id.toLowerCase())) terminarRemoto(id, t);
+  }, 2000);
+}
+// O servidor largou o turno: com resposta, ela já está no banco (conversas.registrar); sem, foi cancelado ou falhou.
+async function terminarRemoto(id, t) {
+  if (emCurso.get(id) !== t) return;
+  emCurso.delete(id);
+  const e = await t.passos.parar(); t.pendente.remove();
+  const local = hist.itens.find(x => x.id === id), pergunta = local?.mensagens.at(-1)?.role === 'user' ? local.mensagens.at(-1) : null;
+  let salva = null;
+  try { await gravando; salva = (await lerHist()).itens.find(x => x.id === id) ?? null; } catch { /* sem banco: trata como sem resposta */ }
+  const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
+  if (respondeu) {
+    // Os passos vistos ao vivo vão junto da fala, como no envio normal.
+    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok }) => ({ rotulo, ms, ok })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
+    const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
+    const entrada = { ...salva, mensagens };
+    hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
+    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, mensagens });
+    if (conversa === id) { mostrar(entrada); inicio(); rolar(true); } else prontas.add(id);
+    const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
+    if (pedindo) chamarAtencao(pedindo);
+    pintarGasto();
+  } else {
+    const motivo = t.cancelado ? 'Pedido cancelado.' : 'O agente não conseguiu responder. Tente novamente.';
+    if (local && pergunta) hist.itens = hist.itens.map(x => x.id === id ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
+    if (conversa === id) {
+      if (atuais.at(-1)?.role === 'user') { atuais.pop(); [...$('conversa').querySelectorAll('.cv-msg.user')].at(-1)?.remove(); }
+      if (pergunta && !$('pedido').value.trim()) { $('pedido').value = pergunta.texto; escolher(pergunta.skill ?? null); }
+      erroDoChat(motivo); inicio();
+    } else if (pergunta) falhas.set(id, { texto: pergunta.texto, skill: pergunta.skill ?? null, guardados: [], motivo });
+  }
+  renderHist(); controles();
+}
+function nova() {
+  persistir();
+  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; aprovZap = []; $('canal-zap').hidden = true; pintarProjeto(); usarModelo(null, null); pintarGasto();
+  atuais = []; fecharTroca(); pintarContexto();
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove()); limparAnexos();
+  fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
+  hist.ativa = conversa; gravarHist(); renderHist();
+  controles(); focarSemTeclado();
+}
+// No celular, focar a caixa abre o teclado e cobre a conversa: lá ela só ganha foco quando a pessoa toca.
+function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('pedido').focus(); }
+// Desenha uma conversa do histórico na tela, trocando a que estava.
+function mostrar(entrada) {
+  if (telaAtual) { telaAtual = null; pintarTela(); }
+  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'whatsapp'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto();
+  atuais = entrada.mensagens
+    .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
+    .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }) }));
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove());
+  const divs = [];
+  for (const m of atuais) { const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null); if (m.resumo) marcarResumo(d); if (m.role === 'assistant') { anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); } divs.push(d); }
+  if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);
+  // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta.
+  const andamento = emCurso.get(entrada.id);
+  if (andamento?.pendente) $('conversa').append(andamento.pendente);
+  fecharTroca();
+  if (modelos.length) usarModelo(entrada.modelo, entrada.esforco);
+  pintarContexto();
+}
+// O resumo que abre uma conversa continuada: etiqueta acima do texto, para não parecer resposta.
+function marcarResumo(div) {
+  div.classList.add('cv-resumo');
+  div.querySelector('.cv-corpo').prepend(elemento('span', 'Resumo da conversa anterior', 'cv-resumo-rotulo'));
+}
+// A partir de 85% do contexto: o agente resume na sessão atual (cache) e a conversa nova abre com o resumo.
+async function resumirEContinuar() {
+  if (ocupada() || somenteLeitura || !agente?.disponivel) return;
+  const id = conversa, abortar = new AbortController(), anterior = { projeto: projetoAtual, modelo: modeloAtual, esforco: esforcoAtual };
+  emCurso.set(id, { abortar, resumindo: true }); controles(); renderHist(); $('chat-erro').hidden = true;
+  let r;
+  try { r = await pedir('/api/agente/resumir', { conversa: id, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal); }
+  catch (e) { if (conversa === id) erroDoChat(e.name === 'AbortError' ? 'Pedido cancelado.' : e.message); return; }
+  finally { emCurso.delete(id); controles(); renderHist(); }
+  // O custo do resumo fica nele; o uso não, porque é o da sessão antiga.
+  const item = { role: 'assistant', texto: r.resumo, resumo: true, ...custoValido(r) };
+  const modelo = r.escolha?.modelo ?? anterior.modelo, esforco = r.escolha?.esforco ?? anterior.esforco;
+  // A pessoa foi para outra conversa: a continuação entra na lista sem tirá-la de onde está.
+  if (conversa !== id) { const novoId = crypto.randomUUID(); salvarEntrada({ id: novoId, titulo: tituloDe([item]), quando: new Date().toISOString(), projeto: anterior.projeto ?? undefined, modelo: modelo ?? undefined, esforco: esforco ?? undefined, mensagens: [item] }); prontas.add(novoId); renderHist(); pintarGasto(); return; }
+  nova();
+  projetoAtual = anterior.projeto; pintarProjeto();
+  usarModelo(modelo, esforco);
+  atuais.push(item);
+  marcarResumo(desenhar('assistant', item.texto, false, null, [], item.custo != null ? { valor: item.custo, modelo: item.modelo } : null));
+  if (r.aviso) erroDoChat(r.aviso);
+  inicio(); persistir(); pintarContexto(); pintarGasto(); rolar(true);
+}
+const custoValido = m => ({ ...(Number.isFinite(m.custo) && { custo: m.custo }), ...(typeof m.modelo === 'string' && /^[a-z0-9./-]{1,80}$/i.test(m.modelo) && { modelo: m.modelo }) });
+function retomar(id) {
+  if (id === conversa) return;
+  const entrada = hist.itens.find(e => e.id === id);
+  if (!entrada) return;
+  persistir();
+  mostrar(entrada);
+  fecharCriacao(); limparAnexos(); escolher(null);
+  $('chat-erro').hidden = true; $('pedido').value = '';
+  prontas.delete(id);
+  const falha = falhas.get(id);
+  if (falha) { falhas.delete(id); $('pedido').value = falha.texto; escolher(falha.skill); pend = falha.guardados; pintarAnexos(); erroDoChat(falha.motivo); }
+  inicio();
+  hist.ativa = id; gravarHist(); renderHist();
+  fecharGaveta(); controles(); rolar(true); focarSemTeclado();
+}
+// Lixeira de cada item: esconde aquela conversa no banco. Se for a aberta, a tela vai para uma conversa nova antes.
+function apagarConversa(id) {
+  if (emCurso.has(id)) return;
+  falhas.delete(id); prontas.delete(id);
+  if (id === conversa) nova();
+  hist.itens = hist.itens.filter(e => e.id !== id);
+  enfileirar('/api/conversas/ocultar', { ids: [id] });
+  gravarHist(); renderHist();
+}
+// "Apagar" só esconde no banco: a linha fica.
+function limparHistorico() {
+  const fica = e => e.id === conversa || emCurso.has(e.id);
+  const ids = hist.itens.filter(e => !fica(e)).map(e => e.id);
+  hist.itens = hist.itens.filter(fica);
+  if (ids.length) enfileirar('/api/conversas/ocultar', { ids });
+  gravarHist(); renderHist();
+}
+// De volta à aba: outro aparelho pode ter gravado depois. Recarrega a lista e, se a conversa aberta mudou lá, redesenha.
+async function recarregar() {
+  // Com pergunta em andamento o banco ainda não tem a pergunta: trocar a lista agora a apagaria da tela.
+  if (document.hidden || emCurso.size || !agente) return;
+  await gravando;
+  const novo = await lerHist();
+  if (emCurso.size) return;
+  hist.itens = novo.itens;
+  const aberta = hist.itens.find(e => e.id === conversa);
+  const daqui = JSON.stringify(atuais.map(({ role, texto }) => [role, texto]));
+  if (aberta && JSON.stringify(aberta.mensagens.map(({ role, texto }) => [role, texto])) !== daqui) { mostrar(aberta); inicio(); controles(); rolar(true); }
+  renderHist();
+}
+const movel = matchMedia('(max-width:760px)');
+function sincronizarTrilha() {
+  const ws = $('workspace');
+  const aberta = movel.matches ? ws.classList.contains('drawer') : !ws.classList.contains('trilha-fechada');
+  $('alternar-hist').setAttribute('aria-expanded', String(aberta));
+  $('alternar-hist').setAttribute('aria-label', aberta ? 'Ocultar histórico' : 'Mostrar histórico');
+  $('trilha').inert = !aberta;
+  $('cv-fundo').hidden = !(movel.matches && aberta);
+}
+function fecharGaveta() { $('workspace').classList.remove('drawer'); sincronizarTrilha(); }
+function alternarTrilha() {
+  $('workspace').classList.toggle(movel.matches ? 'drawer' : 'trilha-fechada');
+  sincronizarTrilha();
+}
+$('chat-form').addEventListener('submit', enviar);
+$('pedido').addEventListener('input', () => { controles(); atualizarSlash(); });
+$('chip-skill').querySelector('button').addEventListener('click', () => { escolher(null); $('pedido').focus(); });
+for (const [valor, rotulo] of DIAS) $('criar-dias').append(new Option(rotulo, valor));
+for (const id of ['criar-nome', 'criar-hora', 'criar-dias']) $(id).addEventListener('input', () => { notaDaCriacao(); controles(); });
+$('criar-nome').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('pedido').focus(); } });
+$('pedido').addEventListener('keydown', e => {
+  if (achadas.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); destaque = (destaque + (e.key === 'ArrowDown' ? 1 : achadas.length - 1)) % achadas.length; return pintarSlash(); }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); const nome = achadas[destaque].nome; $('pedido').value = ''; escolher(nome); return; }
+    if (e.key === 'Escape') { e.preventDefault(); return fecharSlash(); }
+  }
+  if (e.key === 'Backspace' && skillEscolhida && !$('pedido').value) { e.preventDefault(); return escolher(null); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('chat-form').requestSubmit(); }
+});
+$('pedido').addEventListener('blur', fecharSlash);
+// Parar avisa o servidor (é o único jeito de cortar o agente) e solta o pedido desta página, se houver.
+$('cancelar').addEventListener('click', () => {
+  const t = emCurso.get(conversa);
+  if (!t) return;
+  t.cancelado = true;
+  if (!t.resumindo) pedir('/api/agente/cancelar', { conversa }).catch(e => erroDoChat(e.message));
+  t.abortar?.abort();
+});
+$('nova-conversa').addEventListener('click', nova);
+$('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidden ? abrirMenuProjetos() : fecharMenuProjetos()));
+document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });
+$('alternar-hist').addEventListener('click', alternarTrilha);
+$('escolher-modelo').addEventListener('change', e => pedirTroca(e.target.value));
+$('troca-sim').addEventListener('click', () => fecharTroca(true));
+$('resumir').addEventListener('click', resumirEContinuar);
+$('troca-nao').addEventListener('click', () => fecharTroca(false));
+$('troca-modelo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharTroca(false); } });
+$('escolher-esforco').addEventListener('change', e => { esforcoAtual = e.target.value; persistir(); });
+$('hist-limpar').addEventListener('click', limparHistorico);
+$('gravar').addEventListener('click', gravar);
+$('fechar-hist').addEventListener('click', fecharGaveta);
+$('cv-fundo').addEventListener('click', fecharGaveta);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && movel.matches && $('workspace').classList.contains('drawer')) { fecharGaveta(); $('alternar-hist').focus(); } });
+movel.addEventListener('change', sincronizarTrilha);
+$('conversa').addEventListener('scroll', () => { grudado = pertoDoFim(); $('rolar-fim').hidden = grudado; }, { passive: true });
+$('rolar-fim').addEventListener('click', () => { rolar(true); $('rolar-fim').hidden = true; });
+document.querySelector('.cv-sugestoes').addEventListener('click', e => {
+  const b = e.target.closest('button[data-texto]');
+  if (!b || b.disabled) return;
+  $('pedido').value = b.dataset.texto; controles(); $('pedido').focus();
+});
+$('selo-tela').addEventListener('click', () => { telaAtual = null; pintarTela(); });
+$('anexar').addEventListener('click', () => $('arquivo').click());
+$('arquivo').addEventListener('change', () => { adicionarArquivos([...$('arquivo').files]); $('arquivo').value = ''; });
+$('pedido').addEventListener('paste', e => {
+  const arquivos = [...(e.clipboardData?.files ?? [])];
+  if (!arquivos.length || e.clipboardData.getData('text/plain')) return;
+  e.preventDefault(); if (!$('anexar').disabled) adicionarArquivos(arquivos);
+});
+{
+  const pane = $('painel-chat'), aviso = elemento('div', 'Solte para anexar', 'cv-soltar'); aviso.hidden = true; pane.append(aviso);
+  let fundo = 0;
+  const comArquivo = e => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  pane.addEventListener('dragenter', e => { if (comArquivo(e)) { e.preventDefault(); fundo++; aviso.hidden = false; } });
+  pane.addEventListener('dragover', e => { if (comArquivo(e)) e.preventDefault(); });
+  pane.addEventListener('dragleave', () => { fundo = Math.max(0, fundo - 1); if (!fundo) aviso.hidden = true; });
+  pane.addEventListener('drop', e => { if (!comArquivo(e)) return; e.preventDefault(); fundo = 0; aviso.hidden = true; if (!$('anexar').disabled) adicionarArquivos([...e.dataTransfer.files]); });
+  window.addEventListener('dragover', e => { if (comArquivo(e)) e.preventDefault(); });
+  window.addEventListener('drop', e => { if (comArquivo(e)) e.preventDefault(); });
+}
+$('lightbox-fechar').addEventListener('click', () => $('lightbox').close());
+$('lightbox').addEventListener('click', e => { if (e.target === $('lightbox') || e.target === $('lightbox-img')) $('lightbox').close(); });
+document.addEventListener('visibilitychange', recarregar);
+sincronizarTrilha();
+abrir();

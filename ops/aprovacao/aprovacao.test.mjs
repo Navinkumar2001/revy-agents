@@ -1,0 +1,213 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto } from "./aprovacao.mjs";
+
+const estado = () => registroEmMemoria();
+const nav = (acao) => `playwright__browser_${acao}`;
+
+test("navegador: ler, navegar, digitar, Enter e tirar print passam; clique em Enviar e afins pedem sim", async () => {
+  for (const [acao, params] of [["navigate", { url: "https://x" }], ["snapshot", {}], ["take_screenshot", {}], ["click", { element: "link Ver detalhes", ref: "e1" }], ["type", { element: "busca", text: "oi" }], ["type", { element: "busca", text: "obra X", submit: true }], ["press_key", { key: "ArrowDown" }], ["press_key", { key: "Enter" }], ["fill_form", { fields: [{ name: "Nome" }] }], ["handle_dialog", { accept: false }]])
+    assert.equal(precisaDeSim(nav(acao), params), null, acao);
+  for (const element of ["botão Enviar", "Send", "Comprar agora", "Publicar", "Excluir conversa", "Confirmar pagamento", "Aceitar termos", "Assinar", "Place order"])
+    assert.deepEqual(precisaDeSim(nav("click"), { element, ref: "e9" }), { titulo: `Clicar em "${element}"`, onde: "Navegador · seu Chrome", detalhes: [] }, element);
+  assert.equal(precisaDeSim(nav("click"), { element: 'botão "Enviar" do formulário', ref: "e2" }).titulo, 'Clicar em "botão Enviar do formulário"');
+  assert.ok(precisaDeSim(nav("evaluate"), { function: "() => 1" }));
+  assert.ok(precisaDeSim(nav("run_code"), { code: "await page.click('x')" }));
+  assert.deepEqual(precisaDeSim(nav("file_upload"), { paths: ["C:\\a\\b\\nota.pdf"] }).detalhes, [["Arquivos", "nota.pdf"]]);
+  assert.ok(precisaDeSim(nav("handle_dialog"), { accept: true }));
+});
+
+test("MCP externo: verbo de escrita no nome pede sim, leitura e tools do brain passam", async () => {
+  for (const t of ["composio__GMAIL_FETCH_EMAILS", "composio__GOOGLEDRIVE_FIND_FILE", "brain_gustavo__propor", "brain_gustavo__gerar_arquivo", "web_search", "read"])
+    assert.equal(precisaDeSim(t, {}), null, t);
+  const email = precisaDeSim("composio__GMAIL_SEND_EMAIL", { recipient_email: "joao@x.com", subject: "Orçamento", body: "segue", api_key: "SEGREDO" });
+  assert.deepEqual(email, { titulo: "Você quer mandar um e-mail para joao@x.com?", onde: "Gmail", detalhes: [["Para", "joao@x.com"], ["Assunto", "Orçamento"], ["Conteúdo", "segue"]] });
+  assert.equal(precisaDeSim("composio__GOOGLECALENDAR_CREATE_EVENT", { summary: "Reunião" }).onde, "Google Agenda");
+  assert.ok(!JSON.stringify(precisaDeSim("notion__create_page", { token: "SEGREDO", title: "x" })).includes("SEGREDO"));
+});
+
+test("hash: mesma chamada com chaves em outra ordem dá o mesmo; parâmetro diferente, outro", async () => {
+  assert.equal(hashDaChamada("t", { a: 1, b: { c: 2, d: 3 } }), hashDaChamada("t", { b: { d: 3, c: 2 }, a: 1 }));
+  assert.notEqual(hashDaChamada("t", { a: 1 }), hashDaChamada("t", { a: 2 }));
+  assert.notEqual(hashDaChamada("t", { a: 1 }), hashDaChamada("u", { a: 1 }));
+});
+
+test("conferir aceita o cartão pronto (script de nível 3): a tool sem verbo de escrita pede sim, e o aceite vale uma vez", async (t) => {
+  const e = estado(t), agora = 2_000_000;
+  const sim = { titulo: "Rodar o script demo/mexe direto na máquina", onde: "Script de nível 3", detalhes: [["Skill", "demo"]] };
+  const chamada = { agente: "ana", chave: "k1", sessao: "s1", toolName: "brain__rodar", params: { skill: "demo", acao: "mexe", entrada: {} } };
+  assert.deepEqual(await conferir(e, chamada, agora), { passa: true }, "sem cartão, brain__rodar passa como as outras tools do brain");
+  const a = await conferir(e, { ...chamada, sim }, agora);
+  assert.equal(a.passa, false);
+  assert.equal(a.aprovacao.titulo, sim.titulo);
+  assert.equal(a.aprovacao.onde, "Script de nível 3");
+  await decidir(e, { id: a.aprovacao.id, agente: "ana", decisao: "aceitar" }, agora + 1000);
+  assert.deepEqual(await conferir(e, { ...chamada, sim }, agora + 2000), { passa: true, id: a.aprovacao.id });
+  assert.equal((await conferir(e, { ...chamada, sim }, agora + 3000)).passa, false, "o aceite vale uma vez só");
+});
+
+test("fluxo: barra e abre pedido, repetir não duplica, aceito passa uma vez só", async (t) => {
+  const e = estado(t), agora = 1_000_000;
+  const chamada = { agente: "gustavo", chave: "k1", sessao: "s1", toolName: nav("click"), params: { element: "Enviar", ref: "e3" } };
+  assert.deepEqual(await conferir(e, { ...chamada, toolName: nav("snapshot"), params: {} }, agora), { passa: true });
+  const a = await conferir(e, chamada, agora);
+  assert.equal(a.passa, false); assert.equal(a.nova, true); assert.equal(a.aprovacao.estado, "pendente"); assert.equal(a.aprovacao.expira, agora + VALIDADE_MS);
+  const b = await conferir(e, chamada, agora + 1000);
+  assert.equal(b.nova, false); assert.equal(b.aprovacao.id, a.aprovacao.id);
+  assert.equal((await pendentesDaConversa(e, "gustavo", "k1", agora)).length, 1);
+  assert.equal((await decidir(e, { id: a.aprovacao.id, agente: "ana", decisao: "aceitar" }, agora)).erro, "Pedido não encontrado.");
+  assert.equal((await decidir(e, { id: a.aprovacao.id, agente: "gustavo", decisao: "talvez" }, agora)).erro, "Decisão inválida.");
+  assert.equal((await decidir(e, { id: a.aprovacao.id, agente: "gustavo", decisao: "aceitar" }, agora + 2000)).aprovacao.estado, "aceito");
+  assert.equal((await decidir(e, { id: a.aprovacao.id, agente: "gustavo", decisao: "recusar" }, agora + 2500)).erro, "O pedido já foi respondido.");
+  // Outra conversa ou outro parâmetro não aproveitam o "sim".
+  assert.equal((await conferir(e, { ...chamada, chave: "k2" }, agora + 3000)).passa, false);
+  assert.equal((await conferir(e, { ...chamada, params: { element: "Enviar", ref: "e4" } }, agora + 3000)).passa, false);
+  assert.deepEqual(await conferir(e, { ...chamada, params: { ref: "e3", element: "Enviar" } }, agora + 3000), { passa: true, id: a.aprovacao.id });
+  const de_novo = await conferir(e, chamada, agora + 4000);
+  assert.equal(de_novo.passa, false); assert.notEqual(de_novo.aprovacao.id, a.aprovacao.id);
+});
+
+test("recusado barra e abre pedido novo; aceito que passou do prazo de uso não vale", async (t) => {
+  const e = estado(t), agora = 5_000_000;
+  const chamada = { agente: "gustavo", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" } };
+  const a = (await conferir(e, chamada, agora)).aprovacao;
+  await decidir(e, { id: a.id, agente: "gustavo", decisao: "recusar" }, agora);
+  const b = await conferir(e, chamada, agora + 1);
+  assert.equal(b.passa, false); assert.equal(b.nova, true);
+  await decidir(e, { id: b.aprovacao.id, agente: "gustavo", decisao: "aceitar" }, agora + 2);
+  assert.equal((await conferir(e, chamada, agora + 3 + USO_MS)).passa, false);
+});
+
+test("expira em 30 min sem resposta, e registro de mais de uma semana some", async (t) => {
+  const e = estado(t), agora = 9_000_000;
+  const a = (await conferir(e, { agente: "gustavo", chave: "k", sessao: "s", toolName: nav("evaluate"), params: { function: "() => 1" } }, agora)).aprovacao;
+  assert.equal((await daSessao(e, "s", agora + VALIDADE_MS - 1))[0].estado, "pendente");
+  assert.equal((await daSessao(e, "s", agora + VALIDADE_MS))[0].estado, "expirado");
+  assert.equal((await decidir(e, { id: a.id, agente: "gustavo", decisao: "aceitar" }, agora + VALIDADE_MS + 1)).erro, "O pedido expirou.");
+  assert.deepEqual(await daSessao(e, "s", agora + GUARDA_MS + 1), []);
+});
+
+test("o painel recebe só o necessário: sem hash nem destino do WhatsApp", async (t) => {
+  const e = estado(t);
+  const a = (await conferir(e, { agente: "ana", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" }, canal: "whatsapp", destino: { chat: "+5551999" } }, 1)).aprovacao;
+  const p = publica(a);
+  assert.deepEqual(Object.keys(p).sort(), ["caminho", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
+  assert.ok(!JSON.stringify(p).includes("5551999"));
+});
+
+test("WhatsApp: sim e não com variações; o resto não decide", async () => {
+  for (const s of ["sim", "Sim!", " SIM ", "s", "pode", "Pode sim.", "ok", "👍"]) assert.equal(respostaDeTexto(s), "aceitar", s);
+  for (const s of ["não", "Nao", "n", "NÃO!", "cancela", "👎"]) assert.equal(respostaDeTexto(s), "recusar", s);
+  for (const s of ["sim, mas manda para o Pedro", "talvez", "", undefined, "simples"]) assert.equal(respostaDeTexto(s), null, String(s));
+});
+
+test("textos: o motivo diz o id e manda refazer igual; a pergunta traz o resumo", async () => {
+  const a = { id: "0123456789abcdef", expira: Date.UTC(2026, 9, 19, 1, 30), titulo: "Gmail send email", onde: "Gmail", detalhes: [["Para", "joao@x.com"]] };
+  const m = motivoDoBloqueio({ aprovacao: a, nova: true });
+  assert.match(m, /0123456789abcdef/); assert.match(m, /22:30/); assert.match(m, /mesma chamada/);
+  assert.equal(perguntaDoWhatsApp(a), "Posso fazer isto? *Gmail send email* (Gmail)\nPara: joao@x.com\nResponda sim ou não. Vale por 30 min.");
+});
+
+test("no banco: o mesmo fluxo, e dois pedidos juntos com o mesmo sim passam uma vez só", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const e = registroNoBanco(async () => banco), agora = 2_000_000;
+  const chamada = { agente: "gustavo", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" } };
+  const a = (await conferir(e, chamada, agora)).aprovacao;
+  assert.equal((await conferir(e, chamada, agora + 1)).aprovacao.id, a.id);
+  assert.equal((await decidir(e, { id: a.id, agente: "gustavo", decisao: "aceitar" }, agora + 2)).aprovacao.estado, "aceito");
+  const juntos = await Promise.all([conferir(e, chamada, agora + 3), conferir(e, chamada, agora + 3)]);
+  assert.deepEqual(juntos.map((r) => r.passa).sort(), [false, true]);
+  assert.equal((await daSessao(e, "s", agora + 4)).find((r) => r.id === a.id).estado, "usado");
+  assert.deepEqual(await daSessao(e, "s", agora + GUARDA_MS + 10), []);
+});
+
+test("sim do WhatsApp sem pedido na conversa vai para o pedido de rotina mais recente da pessoa", async () => {
+  const e = registroEmMemoria(), agora = 3_000_000;
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora), null);
+  const daRotina = (await conferir(e, { agente: "gustavo", chave: "rotina-s", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x" }, cron: "c1" }, agora)).aprovacao;
+  await conferir(e, { agente: "gustavo", chave: "outra", sessao: "o", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "y" } }, agora);
+  assert.equal((await alvoDoSim(e, "gustavo", "dm", agora)).id, daRotina.id);
+  assert.equal(publica(daRotina).rotina, true);
+  const naConversa = (await conferir(e, { agente: "gustavo", chave: "dm", sessao: "d", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "z" } }, agora)).aprovacao;
+  assert.equal((await alvoDoSim(e, "gustavo", "dm", agora)).id, naConversa.id);
+});
+
+test("Composio: toda escrita pede sim, com a pergunta em português; leitura passa", () => {
+  assert.equal(precisaDeSim("composio__GMAIL_LIST_MESSAGES", {}), null);
+  assert.equal(precisaDeSim("composio__GMAIL_SEND_EMAIL", { recipient_email: "ana@x.com", subject: "Oi", body: "Segue" }).titulo, "Você quer mandar um e-mail para ana@x.com?");
+  assert.equal(precisaDeSim("composio__GOOGLECALENDAR_CREATE_EVENT", { summary: "Obra" }).titulo, 'Você quer criar o evento "Obra" na agenda?');
+  // Sem verbo de ESCRITA no nome, mas não é leitura: pede igual.
+  const ganho = precisaDeSim("composio__CUSTOM_RD_STATION_CRM_MARK_DEAL_WON", {});
+  assert.equal(ganho.titulo, "Você quer fazer isto no RD Station CRM: mark deal won?");
+  assert.equal(ganho.onde, "RD Station CRM");
+});
+
+test("ehEscritaComposio: tool do app que não é leitura; executor e meta da Composio nunca", () => {
+  assert.equal(ehEscritaComposio("GMAIL_SEND_EMAIL", "gmail"), true);
+  assert.equal(ehEscritaComposio("GMAIL_LIST_MESSAGES", "gmail"), false);
+  assert.equal(ehEscritaComposio("GMAIL_SEND_EMAIL", "googledrive"), false);
+  for (const t of ["COMPOSIO_REMOTE_BASH_TOOL", "COMPOSIO_MULTI_EXECUTE_TOOL", "GOOGLESHEETS_EXECUTE_SQL", "FIGMA_RUN_SCRIPT"]) assert.equal(ehEscritaComposio(t), false, t);
+});
+
+test("perguntaDoWhatsApp e acaoDoTitulo com o título em forma de pergunta", () => {
+  const a = { id: "0123456789abcdef", expira: Date.UTC(2026, 9, 19, 1, 30), titulo: "Você quer mandar um e-mail para joao@x.com?", onde: "Gmail", detalhes: [] };
+  assert.match(perguntaDoWhatsApp(a), /^\*Você quer mandar um e-mail para joao@x\.com\?\* \(Gmail\)/);
+  assert.equal(acaoDoTitulo(a.titulo), "mandar um e-mail para joao@x.com");
+  // Com o destinatário nas linhas de baixo, o título não repete o endereço.
+  const comPara = { ...a, detalhes: [["Para", "joao@x.com"], ["Assunto", "oi"]] };
+  assert.equal(perguntaDoWhatsApp(comPara), "*Você quer mandar um e-mail?* (Gmail)\nPara: joao@x.com\nAssunto: oi\nResponda sim ou não. Vale por 30 min.");
+  const compartilhar = { ...a, titulo: "Você quer compartilhar o arquivo com ana@x.com?", onde: "Google Drive", detalhes: [["Com", "ana@x.com"]] };
+  assert.match(perguntaDoWhatsApp(compartilhar), /^\*Você quer compartilhar o arquivo\?\* \(Google Drive\)\nCom: ana@x\.com/);
+});
+
+test("nível de risco e destinatários", async () => {
+  const { destinatariosDe, nivelDeRisco } = await import("./aprovacao.mjs");
+  assert.deepEqual(destinatariosDe({ to: "B@x.com, a@x.com", attendees: [{ email: "c@x.com" }, "a@x.com"], subject: "oi" }), ["a@x.com", "b@x.com", "c@x.com"]);
+  assert.deepEqual(destinatariosDe({}), []);
+  assert.equal(nivelDeRisco("composio__GMAIL_SEND_EMAIL", { to: "a@x.com" }), "alto");
+  assert.equal(nivelDeRisco("composio__GOOGLEDRIVE_DELETE_FILE", { file_id: "1" }), "alto");
+  assert.equal(nivelDeRisco("composio__GOOGLECALENDAR_CREATE_EVENT", { summary: "foco" }), "medio");
+  assert.equal(nivelDeRisco("composio__GOOGLECALENDAR_CREATE_EVENT", { summary: "x", attendees: ["a@x.com"] }), "alto");
+  assert.equal(nivelDeRisco("composio__GMAIL_CREATE_EMAIL_DRAFT", { to: "a@x.com" }), "medio");
+  assert.equal(nivelDeRisco("composio__GMAIL_FETCH_EMAILS", {}), "baixo");
+});
+
+test("vencerDaConversa vence só os pendentes daquela conversa e agente", async () => {
+  const { vencerDaConversa } = await import("./aprovacao.mjs");
+  const e = estado(), agora = 1_000_000;
+  const pedir = (agente, chave, to) => conferir(e, { agente, chave, sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to } }, agora);
+  await pedir("gustavo", "k1", "a@x.com");
+  await pedir("gustavo", "k2", "b@x.com");
+  await pedir("ana", "k1", "c@x.com");
+  assert.equal(await vencerDaConversa(e, "gustavo", "k1", agora + 10), 1);
+  assert.equal((await pendentesDaConversa(e, "gustavo", "k1", agora + 10)).length, 0);
+  assert.equal((await pendentesDaConversa(e, "gustavo", "k2", agora + 10)).length, 1);
+  assert.equal((await pendentesDaConversa(e, "ana", "k1", agora + 10)).length, 1);
+  assert.equal(await vencerDaConversa(e, "gustavo", "k1", agora + 20), 0);
+});
+
+test("caminho da decisão: rotina, WhatsApp com chave válida, painel ou nenhum", () => {
+  const chave = "agent:ana:whatsapp:direct:+5551999990000";
+  assert.equal(caminhoDaDecisao({ cron: "c1", canal: "whatsapp", chave }), "rotina");
+  assert.equal(caminhoDaDecisao({ tipo: "liberar", sessao: "s" }), "rotina");
+  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave, sessao: "s" }), "whatsapp");
+  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave: "agent:ana:whatsapp:direct:+123", sessao: "s" }), "painel");
+  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave: "agent:ana:main", sessao: null }), "nenhum");
+  assert.equal(caminhoDaDecisao({ canal: null, chave, sessao: "s" }), "painel");
+  assert.equal(caminhoDaDecisao({ canal: null, chave: "k", sessao: null }), "nenhum");
+});
+
+test("texto da retomada igual ao que o cartão do painel manda", () => {
+  const r = { titulo: "Você quer mandar um e-mail para x?" };
+  assert.equal(textoDaRetomada(r, "aceitar"), "Aprovado: mandar um e-mail para x. Pode fazer.");
+  assert.equal(textoDaRetomada(r, "recusar"), "Recusei: mandar um e-mail para x.");
+});
+
+test("daConversaDoZap: pedidos do zap do agente entre 60 s antes da conversa e a próxima conversa", () => {
+  const p = (id, criado, extra = {}) => ({ id, agente: "ana", canal: "whatsapp", criado, ...extra });
+  const lista = [p("antes", 1000), p("folga", 10_000_000 - 59_000), p("longe", 10_000_000 - 61_000), p("a", 10_000_000), p("b", 19_999_999), p("depois", 20_000_000), p("painel", 12_000_000, { canal: null }), p("alheio", 12_000_000, { agente: "bia" })];
+  const ids = (x) => x.map((r) => r.id);
+  assert.deepEqual(ids(daConversaDoZap(lista, "ana", { criada: 10_000_000, proxima: 20_000_000 })), ["folga", "a", "b"]);
+  assert.deepEqual(ids(daConversaDoZap(lista, "ana", { criada: 10_000_000, proxima: null })), ["folga", "a", "b", "depois"]);
+});

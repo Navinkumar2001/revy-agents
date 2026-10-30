@@ -1,0 +1,436 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { filaDe, proporEdicao, pendentes, usarFila } from '../../ops/empresa/brain.mjs';
+import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
+import { lerErros } from '../../ops/comum/erros.mjs';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
+
+const NOTA = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
+const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
+async function fixture(t, { pessoas = { ana: { dono: true }, bia: {} } } = {}) {
+ const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await mkdir(join(raiz, 'Skills/anotar'), { recursive: true });
+ await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas));
+ await writeFile(join(raiz, 'SKILLS.md'), '| Skill | Quando |\n|---|---|\n| `anotar` | anotar |\n');
+ await writeFile(join(raiz, 'Skills/anotar/SKILL.md'), '# Anotar\n');
+ await writeFile(join(raiz, 'MEMORY.md'), '# Fatos\n');
+ usarFila(raiz, filaEmMemoria());
+ return raiz;
+}
+async function subir(t, raiz, opcoes = {}) {
+ const chamadas = [], sync = [];
+ const perguntar = opcoes.perguntar ?? (async (...a) => { chamadas.push(a); return 'Oi, dono.'; });
+ const sincronizar = opcoes.sincronizar ?? ((a) => { sync.push(a); return { status: 'ok' }; });
+ const s = criarServidor({ raiz, senha: 'x', agente: opcoes.agente ?? (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env: opcoes.env ?? {} }), sincronizar, pausaSync: 0 });
+ await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+ const url = `http://127.0.0.1:${s.address().port}`;
+ const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) });
+ const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
+ const csrf = (await (await fetch(url + '/api/agente', { headers: auth })).json()).csrf;
+ const post = (rota, corpo, h = { 'x-painel-csrf': csrf }) => fetch(url + rota, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', ...h }, body: JSON.stringify(corpo) });
+ const get = rota => fetch(url + rota, { headers: auth });
+ return { url, auth, csrf, post, get, chamadas, sync, perguntar };
+}
+
+test('rotas novas recusam sem sessão, sem CSRF e com origem de fora', async t => {
+ const raiz = await fixture(t); const { url, post, get } = await subir(t, raiz);
+ for (const r of ['/api/agente', '/api/fila']) assert.equal((await fetch(url + r)).status, 401);
+ for (const r of ['/api/agente/mensagem', '/api/fila/aprovar', '/api/fila/recusar']) {
+  const semSessao = await fetch(url + r, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(semSessao.status, 401, r);
+  assert.equal((await post(r, {}, {})).status, 403, r);
+  assert.equal((await post(r, {}, { 'x-painel-csrf': (await (await get('/api/agente')).json()).csrf, origin: 'https://evil.invalid' })).status, 403, r);
+ }
+});
+
+test('mensagem chega ao agente com perfil do dono, conversa e prefixo de skill', async t => {
+ const raiz = await fixture(t); const { post, get, chamadas } = await subir(t, raiz);
+ const estado = await (await get('/api/agente')).json();
+ assert.deepEqual(estado.agente, { disponivel: true, dono: 'ana', motivo: null });
+ const r = await post('/api/agente/mensagem', { texto: 'Olá', conversa: CONVERSA });
+ assert.equal(r.status, 200); const corpo = await r.json(); assert.equal(corpo.mensagem, 'Oi, dono.'); assert.deepEqual(corpo.escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+ assert.deepEqual(chamadas[0].slice(0, 3), ['ana', `${NOTA}\nOlá`, CONVERSA]); assert.ok(chamadas[0][3] instanceof AbortSignal);
+ await post('/api/agente/mensagem', { texto: 'Melhore', conversa: CONVERSA, skill: 'anotar' });
+ assert.equal(chamadas[1][1], `${NOTA}\n[Painel: o dono está com a skill \`anotar\` aberta, arquivo Skills/anotar/SKILL.md.]\n\nMelhore`);
+ await post('/api/agente/mensagem', { texto: 'Anote isto', conversa: CONVERSA, skill: 'anotar', chamada: true });
+ assert.equal(chamadas[2][1], `${NOTA}\n[Painel: o dono chamou a skill \`anotar\`. Siga Skills/anotar/SKILL.md.]\n\nAnote isto`);
+});
+
+test('/api/skills/lista traz nome e descrição de cada skill do índice', async t => {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, 'Skills/anotar/SKILL.md'), '---\nname: anotar\ndescription: Anota preferência da pessoa.\n---\n# Anotar\n');
+ const { get } = await subir(t, raiz);
+ const r = await get('/api/skills/lista');
+ assert.equal(r.status, 200); assert.deepEqual((await r.json()).skills, [{ nome: 'anotar', descricao: 'Anota preferência da pessoa.' }]);
+});
+
+test('criação pelo painel: o agente recebe nome, horário e a tool a usar', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ const r = await post('/api/agente/mensagem', { texto: 'Resuma as horas', conversa: CONVERSA, criar: { tipo: 'rotina', nome: ' Resumo da semana ', horario: '0  17 * * 5' } });
+ assert.equal(r.status, 200);
+ assert.match(chamadas[0][1], /^\[Painel: pode usar markdown[^\n]*\n\[Painel: o dono quer criar a rotina "Resumo da semana", no horário cron `0 17 \* \* 5`.*propor_cron.*\]\n\nResuma as horas$/s);
+ await post('/api/agente/mensagem', { texto: 'Serve para atas', conversa: CONVERSA, criar: { tipo: 'skill', nome: 'ata-de-reuniao' } });
+ assert.match(chamadas[1][1], /^\[Painel: pode usar markdown[^\n]*\n\[Painel: o dono quer criar a skill `ata-de-reuniao`.*propor_skill.*\]\n\nServe para atas$/s);
+});
+
+test('criação inválida volta 400 e não chama o agente', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ const rotina = { tipo: 'rotina', nome: 'Resumo', horario: '0 8 * * 1-5' };
+ for (const criar of ['rotina', [], { tipo: 'outra', nome: 'x' }, { ...rotina, nome: ' ' }, { ...rotina, nome: 'x'.repeat(61) }, { ...rotina, nome: 'um\ndois' }, { ...rotina, nome: 'a"b' }, { ...rotina, horario: '0 8 * *' }, { ...rotina, horario: undefined },
+  { tipo: 'skill', nome: 'Com Espaço' }, { tipo: 'skill', nome: '../x' }, { tipo: 'skill', nome: 'a'.repeat(65) }, { tipo: 'skill', nome: 'anotar' }]) {
+  const r = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, criar }); assert.equal(r.status, 400, JSON.stringify(criar).slice(0, 60));
+ }
+ assert.equal(chamadas.length, 0);
+});
+
+test('mensagem inválida volta 400', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ for (const c of [{ texto: '', conversa: CONVERSA }, { texto: 'a'.repeat(4001), conversa: CONVERSA }, { texto: 5, conversa: CONVERSA }, { texto: 'sk-' + 'a'.repeat(30), conversa: CONVERSA },
+  { texto: 'oi', conversa: 'x' }, { texto: 'oi', conversa: CONVERSA, skill: '../x' }, { texto: 'oi', conversa: CONVERSA, skill: 'inexistente' }]) {
+  const r = await post('/api/agente/mensagem', c); assert.equal(r.status, 400, JSON.stringify(c).slice(0, 60));
+ }
+ assert.equal(chamadas.length, 0);
+});
+
+test('duas mensagens ao mesmo tempo na mesma conversa: uma recebe 503', async t => {
+ const raiz = await fixture(t); let liberar; const espera = new Promise(r => { liberar = r; });
+ const { post } = await subir(t, raiz, { perguntar: async () => { await espera; return 'ok'; } });
+ const a = post('/api/agente/mensagem', { texto: 'um', conversa: CONVERSA });
+ await new Promise(r => setTimeout(r, 50));
+ const b = await post('/api/agente/mensagem', { texto: 'dois', conversa: CONVERSA.toUpperCase() });
+ assert.equal(b.status, 503); assert.equal((await b.json()).erro, 'Esta conversa ainda está respondendo. Aguarde ou abra outra.');
+ liberar(); assert.equal((await a).status, 200);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'tres', conversa: CONVERSA })).status, 200);
+});
+
+test('conversas diferentes respondem ao mesmo tempo', async t => {
+ const raiz = await fixture(t); let liberar; const espera = new Promise(r => { liberar = r; }); const abertas = [];
+ const { post } = await subir(t, raiz, { perguntar: async (pessoa, texto, conversa) => { abertas.push(conversa); await espera; return `ok ${conversa}`; } });
+ const ids = [CONVERSA, randomUUID(), randomUUID()];
+ const pedidos = ids.map(conversa => post('/api/agente/mensagem', { texto: 'oi', conversa }));
+ for (let i = 0; i < 100 && abertas.length < ids.length; i++) await new Promise(r => setTimeout(r, 20));
+ assert.equal(abertas.length, ids.length);
+ liberar();
+ const respostas = await Promise.all(pedidos);
+ assert.deepEqual(respostas.map(r => r.status), [200, 200, 200]);
+ assert.deepEqual(await Promise.all(respostas.map(async r => (await r.json()).mensagem)), ids.map(id => `ok ${id}`));
+});
+
+test('gateway falho: 502 sem vazar texto nem erro, e registra erro fixo', async t => {
+ const raiz = await fixture(t);
+ for (const perguntar of [async () => { throw new Error('SEGREDO_GATEWAY'); }, async () => '  ']) {
+  const { post } = await subir(t, raiz, { perguntar });
+  const r = await post('/api/agente/mensagem', { texto: 'MINHA_FRASE', conversa: CONVERSA }); const corpo = await r.text();
+  assert.equal(r.status, 502); assert.ok(corpo.includes('O agente não conseguiu responder. Tente novamente.'));
+  assert.ok(!corpo.includes('SEGREDO_GATEWAY') && !corpo.includes('MINHA_FRASE'));
+ }
+ const log = JSON.stringify(lerErros(raiz, {})); assert.ok(log.length > 2); assert.ok(!log.includes('SEGREDO_GATEWAY') && !log.includes('MINHA_FRASE'));
+});
+
+test('gateway subindo ou parado: 503 dizendo que o agente está iniciando', async t => {
+ const raiz = await fixture(t);
+ for (const msg of ['Gateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED).', 'Gateway not reachable at ws://127.0.0.1:18789 (ETIMEDOUT).', 'Gateway is still starting (phase: waiting for Gateway health and identity).']) {
+  const { post } = await subir(t, raiz, { perguntar: async () => { throw new Error(msg); } });
+  const r = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA });
+  assert.equal(r.status, 503); assert.match((await r.json()).erro, /O agente está iniciando/);
+ }
+});
+
+test('sem dono marcado: agente indisponível e aprovar devolve 503', async t => {
+ const raiz = await fixture(t, { pessoas: { ana: {}, bia: {} } }); const { get, post } = await subir(t, raiz);
+ const e = (await (await get('/api/agente')).json()).agente;
+ assert.equal(e.disponivel, false); assert.equal(e.dono, null); assert.match(e.motivo, /dono/);
+ assert.equal((await post('/api/fila/aprovar', { id: 'x' })).status, 503);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 503);
+});
+
+test('PAINEL_DONO escolhe entre vários; sem .env fica indisponível', async t => {
+ const raiz = await fixture(t, { pessoas: { ana: { dono: true }, bia: { dono: true } } });
+ const { criarAgente } = await import('./agente.mjs');
+ assert.equal(criarAgente({ raiz, perguntar: async () => 'x', env: {} }).estado().disponivel, false);
+ assert.match(criarAgente({ raiz, perguntar: async () => 'x', env: {} }).estado().motivo, /PAINEL_DONO/);
+ assert.equal(criarAgente({ raiz, perguntar: async () => 'x', env: { PAINEL_DONO: 'bia' } }).estado().dono, 'bia');
+ assert.equal(criarAgente({ raiz, perguntar: async () => 'x', env: { PAINEL_DONO: 'zed' } }).estado().disponivel, false);
+ const unico = await fixture(t);
+ assert.match(criarAgente({ raiz: unico, env: {} }).estado().motivo, /\.env/);
+ await writeFile(join(unico, '.env'), 'X=1'); assert.equal(criarAgente({ raiz: unico, env: {} }).estado().disponivel, true);
+});
+
+test('fila mostra atual/mudou, aprova edição, recusa, e detecta arquivo mudado', async t => {
+ const raiz = await fixture(t); const { get, post, sync } = await subir(t, raiz);
+ const p = await proporEdicao(raiz, { pessoa: 'ana', caminho: 'MEMORY.md', conteudo: '# Fatos\n- novo\n' });
+ const primeira = await (await get('/api/fila')).json();
+ let fila = primeira.pendentes;
+ assert.equal(fila[0].atual, '# Fatos\n'); assert.equal(fila[0].mudou, false); assert.equal(fila[0].conteudo, '# Fatos\n- novo\n');
+ const r = await post('/api/fila/aprovar', { id: p.id }); assert.equal(r.status, 200);
+ const corpo = await r.json(); assert.equal(corpo.proposta.estado, 'aprovada'); assert.equal(corpo.commit, 'ok');
+ assert.equal(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), '# Fatos\n- novo\n');
+ assert.equal(sync[0].autor, 'agente via @ana'); assert.deepEqual(sync[0].apenas, ['MEMORY.md']); assert.equal(sync[0].raiz, raiz);
+ const q = await proporEdicao(raiz, { pessoa: 'bia', caminho: 'MEMORY.md', conteudo: '# Outro\n' });
+ await writeFile(join(raiz, 'MEMORY.md'), 'mexido\n');
+ fila = (await (await get('/api/fila')).json()).pendentes; assert.equal(fila[0].mudou, true);
+ const c = await post('/api/fila/aprovar', { id: q.id }); assert.equal(c.status, 409);
+ assert.equal((await pendentes(raiz)).length, 1); assert.equal(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), 'mexido\n');
+ assert.equal((await post('/api/fila/aprovar', { id: 'inexistente' })).status, 404);
+ const z = await post('/api/fila/recusar', { id: q.id, motivo: 'não' }); assert.equal(z.status, 200);
+ assert.equal((await z.json()).estado, 'recusada');
+ assert.equal(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), 'mexido\n'); assert.equal((await pendentes(raiz)).length, 0);
+});
+
+test('sync que lança não desfaz a aprovação', async t => {
+ const raiz = await fixture(t); const { post } = await subir(t, raiz, { sincronizar: () => { throw new Error('boom'); } });
+ const p = await proporEdicao(raiz, { pessoa: 'bia', caminho: 'MEMORY.md', conteudo: '# Z\n' });
+ const r = await post('/api/fila/aprovar', { id: p.id }); assert.equal(r.status, 200); assert.equal((await r.json()).commit, 'falhou');
+ assert.equal(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), '# Z\n');
+});
+
+test('/api/skills/chat não existe mais', async t => {
+ const raiz = await fixture(t); const { post } = await subir(t, raiz);
+ assert.equal((await post('/api/skills/chat', { skill: 'anotar' })).status, 404);
+});
+
+test('fechar a aba não para o agente; o botão de parar para e não vira falha registrada', async t => {
+ const raiz = await fixture(t); const sinais = []; let liberar; const espera = new Promise(r => { liberar = r; });
+ const perguntar = (pessoa, texto, conversa, sinal) => texto.endsWith('demora') ? new Promise((ok, falha) => { sinais.push(sinal); sinal.addEventListener('abort', () => falha(new Error('abortado'))); if (texto.endsWith('isso demora')) espera.then(() => ok('Feito.')); }) : Promise.resolve('Pronto.');
+ const { url, auth, csrf, post, get } = await subir(t, raiz, { perguntar });
+ const lenta = (texto, signal) => fetch(url + '/api/agente/mensagem', { method: 'POST', signal, headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ texto, conversa: CONVERSA }) });
+ // A aba fecha no meio: o turno segue, aparece em andamento com a pergunta e termina sozinho.
+ const fechou = new AbortController();
+ const primeira = lenta('isso demora', fechou.signal).catch(e => e.name);
+ for (let i = 0; i < 100 && !sinais.length; i++) await new Promise(r => setTimeout(r, 20));
+ fechou.abort(); assert.equal(await primeira, 'AbortError');
+ await new Promise(r => setTimeout(r, 50));
+ assert.equal(sinais[0].aborted, false);
+ const { andamento } = await (await get('/api/agente/andamento')).json();
+ assert.deepEqual(andamento.map(a => [a.conversa, a.texto]), [[CONVERSA, 'isso demora']]);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 503);
+ liberar();
+ for (let i = 0; i < 100 && (await (await get('/api/agente/andamento')).json()).andamento.length; i++) await new Promise(r => setTimeout(r, 20));
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 200);
+ // O botão de parar corta o turno: a página recebe 499 e o agente fica livre.
+ const segunda = lenta('outra demora');
+ for (let i = 0; i < 100 && sinais.length < 2; i++) await new Promise(r => setTimeout(r, 20));
+ assert.deepEqual(await (await post('/api/agente/cancelar', { conversa: CONVERSA })).json(), { cancelado: true });
+ assert.equal((await segunda).status, 499); assert.equal(sinais[1].aborted, true);
+ assert.deepEqual(await (await post('/api/agente/cancelar', { conversa: CONVERSA })).json(), { cancelado: false });
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 200);
+ assert.deepEqual(readdirSync(join(raiz, 'estado')).filter(n => n.startsWith('erros-')), []);
+});
+
+test('aprovação espera o sync assíncrono e tenta de novo enquanto a trava está ocupada', async t => {
+ const raiz = await fixture(t); let chamadas = 0;
+ const sincronizar = async () => { chamadas++; await new Promise(r => setTimeout(r, 5)); return { status: chamadas < 3 ? 'ocupado' : 'ok' }; };
+ const { post } = await subir(t, raiz, { sincronizar });
+ const p = await proporEdicao(raiz, { pessoa: 'bia', caminho: 'MEMORY.md', conteudo: '# Fatos\n- novo\n' });
+ const r = await post('/api/fila/aprovar', { id: p.id }); assert.equal(r.status, 200);
+ assert.equal((await r.json()).commit, 'ok'); assert.equal(chamadas, 3);
+});
+
+test('conversa de projeto: a nota do projeto entra antes do pedido, com a obra quando há', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ await mkdir(join(raiz, 'Projects/casa-lima'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/casa-lima/projeto.json'), JSON.stringify({ nome: 'Casa Lima', descricao: '', icone: 'C', cor: '#112233', obra: 'Obra Lima', colaboradores: [], criado: '2026-10-18' }));
+ await mkdir(join(raiz, 'Projects/sem-obra'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/sem-obra/projeto.json'), JSON.stringify({ nome: 'Sem Obra', descricao: '', icone: 'S', cor: '#112233', obra: null, colaboradores: [], criado: '2026-10-18' }));
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'casa-lima' })).status, 200);
+ assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles. Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
+ await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'sem-obra' });
+ assert.ok(chamadas[1][1].includes('tocar neles. Fatos novos'));
+ });
+
+test('conversa de projeto com skills: a nota lista os nomes e manda abrir o SKILL.md', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ await mkdir(join(raiz, 'Projects/casa-lima'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/casa-lima/projeto.json'), JSON.stringify({ nome: 'Casa Lima', descricao: '', icone: 'C', cor: '#112233', obra: null, colaboradores: [], skills: ['anotar', 'resumo-manha'], criado: '2026-10-18' }));
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'casa-lima' })).status, 200);
+ assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles. Skills do projeto: \`anotar\`, \`resumo-manha\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa. Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
+ const [nota] = chamadas[0][1].split('\n').filter(l => l.startsWith('[Painel: esta conversa'));
+ assert.ok(nota.endsWith(']'), 'nota do projeto em uma linha só');
+});
+
+test('conversa de projeto com fontes: a nota lista tipo e url e manda consultar', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ await mkdir(join(raiz, 'Projects/casa-lima'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/casa-lima/projeto.json'), JSON.stringify({ nome: 'Casa Lima', descricao: '', icone: 'C', cor: '#112233', obra: null, colaboradores: [], fontes: [{ tipo: 'notion', url: 'https://www.notion.so/casa' }, { tipo: 'whatsapp', url: 'Casa Lima' }], criado: '2026-10-18' }));
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'casa-lima' })).status, 200);
+ assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles. Fontes do projeto: notion: https://www.notion.so/casa, whatsapp: Casa Lima. Consulte quando o pedido tocar nelas. Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
+ const [nota] = chamadas[0][1].split('\n').filter(l => l.startsWith('[Painel: esta conversa'));
+ assert.ok(nota.endsWith(']'), 'nota do projeto em uma linha só');
+});
+
+test('projeto sem fontes: a nota fica idêntica à de hoje', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ await mkdir(join(raiz, 'Projects/casa-lima'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/casa-lima/projeto.json'), JSON.stringify({ nome: 'Casa Lima', descricao: '', icone: 'C', cor: '#112233', obra: null, colaboradores: [], criado: '2026-10-18' }));
+ await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'casa-lima' });
+ assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles. Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
+});
+
+test('fontes demais ou longas: o trecho corta em ~500 caracteres e no máximo 5 fontes', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ await mkdir(join(raiz, 'Projects/muitas'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/muitas/projeto.json'), JSON.stringify({ nome: 'Muitas', descricao: '', icone: 'M', cor: '#112233', obra: null, colaboradores: [], fontes: Array.from({ length: 8 }, (_, i) => ({ tipo: 'web', url: `https://curta${i}.com` })), criado: '2026-10-18' }));
+ await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'muitas' });
+ assert.ok(chamadas[0][1].includes('web: https://curta4.com'), 'a quinta entra');
+ assert.ok(!chamadas[0][1].includes('curta5'), 'a sexta não entra');
+ const longa = i => 'https://' + i + 'x'.repeat(291);
+ await mkdir(join(raiz, 'Projects/longas'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/longas/projeto.json'), JSON.stringify({ nome: 'Longas', descricao: '', icone: 'L', cor: '#112233', obra: null, colaboradores: [], fontes: [0, 1, 2].map(i => ({ tipo: 'web', url: longa(i) })), criado: '2026-10-18' }));
+ await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'longas' });
+ assert.ok(chamadas[1][1].includes(longa(0)), 'a primeira entra');
+ assert.ok(!chamadas[1][1].includes(longa(1)), 'a segunda já estoura o teto');
+ assert.ok(chamadas[1][1].split(' Fontes do projeto: ')[1].split('. Consulte')[0].length <= 500);
+});
+
+test('projeto que não existe volta 400 e não chama o agente', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ for (const projeto of ['nao-existe', '../x', 5, '']) assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto })).status, 400);
+ assert.equal(chamadas.length, 0);
+});
+
+test('criação de rotina dentro de projeto pede propor_cron com o projeto', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ await mkdir(join(raiz, 'Projects/casa-lima'), { recursive: true });
+ await writeFile(join(raiz, 'Projects/casa-lima/projeto.json'), JSON.stringify({ nome: 'Casa Lima', descricao: '', icone: 'C', cor: '#112233', obra: null, colaboradores: [], criado: '2026-10-18' }));
+ const r = await post('/api/agente/mensagem', { texto: 'Resuma a obra', conversa: CONVERSA, criar: { tipo: 'rotina', nome: 'Resumo da obra', horario: '0 17 * * 5' }, projeto: 'casa-lima' });
+ assert.equal(r.status, 200);
+ const pedido = chamadas[0][1];
+ assert.match(pedido, /propor_cron[^\n]*projeto: "casa-lima"/);
+ assert.ok(pedido.indexOf('[Painel: esta conversa é do projeto') < pedido.indexOf('[Painel: o dono quer criar a rotina'));
+ await post('/api/agente/mensagem', { texto: 'Fora de projeto', conversa: CONVERSA, criar: { tipo: 'rotina', nome: 'Resumo', horario: '0 8 * * 1-5' } });
+ assert.doesNotMatch(chamadas[1][1], /projeto:/);
+});
+
+test('pessoa da sessão: estado do perfil dela, que precisa ser dono; uma resposta por vez para cada pessoa', async t => {
+ const raiz = await fixture(t, { pessoas: { ana: { dono: true }, bia: { dono: true }, caio: {} } });
+ const { criarAgente } = await import('./agente.mjs');
+ const soltar = {}; const perguntar = (pessoa) => new Promise(ok => { soltar[pessoa] = () => ok(`oi, ${pessoa}`); });
+ const agente = criarAgente({ raiz, perguntar, env: {} });
+ assert.equal(agente.estado('bia').dono, 'bia');
+ assert.equal(agente.estado('caio').disponivel, false); assert.match(agente.estado('caio').motivo, /caio não é dono/);
+ const daAna = agente.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+ await assert.rejects(agente.enviar({ texto: 'de novo', conversa: CONVERSA, pessoa: 'ana' }), /respondendo/);
+ const daBia = agente.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'bia' });
+ await new Promise(r => setImmediate(r)); soltar.ana(); soltar.bia();
+ assert.equal((await daAna).mensagem, 'oi, ana'); assert.equal((await daBia).mensagem, 'oi, bia');
+});
+
+test('botão de navegador: a nota vai junto; "meu" pelo túnel vira o PC do escritório; valor estranho é 400', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ const { post, chamadas } = await subir(t, raiz);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'abre o site', conversa: CONVERSA, navegador: 'escritorio' })).status, 200);
+ assert.match(chamadas.at(-1)[1], /\[Navegador: se usar o navegador, quem pediu acompanha só pelo painel\./);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'abre', conversa: CONVERSA, navegador: 'meu' })).status, 200);
+ assert.match(chamadas.at(-1)[1], /\[Navegador: quem pediu está diante do Chrome/);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'abre', conversa: CONVERSA, navegador: 'outro' })).status, 400);
+});
+
+test('modelo da conversa: vai ao gateway; Claude no teto do mês volta ao DeepSeek e avisa; modelo sem chave é 400', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ const env = { ANTHROPIC_API_KEY: 'k', OPENCODE_API_KEY: 'k' }, chamadas = [], registros = [];
+ let claudeMes = 0;
+ const perguntar = async (...a) => { chamadas.push(a); return { texto: 'ok', custo: 0.002, modelo: a[4]?.modelo }; };
+ const gastos = { resumo: async () => ({ mes: claudeMes, claudeMes, conversa: 0 }), registrar: async r => registros.push(r) };
+ const s = criarServidor({ raiz, senha: 'x', env, gastos, agente: (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env }) });
+ await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+ const url = `http://127.0.0.1:${s.address().port}`;
+ const cookie = (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) })).headers.get('set-cookie').split(';')[0];
+ const estado = await (await fetch(url + '/api/agente', { headers: { cookie } })).json();
+ assert.ok(estado.modelos.some(m => m.ref === 'anthropic/claude-haiku-5-5')); assert.deepEqual(estado.padrao, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+ const post = corpo => fetch(url + '/api/agente/mensagem', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': estado.csrf }, body: JSON.stringify({ texto: 'oi', conversa: CONVERSA, ...corpo }) });
+ const r1 = await (await post({ modelo: 'anthropic/claude-haiku-5-5', esforco: 'low' })).json();
+ assert.deepEqual(chamadas.at(-1)[4], { modelo: 'anthropic/claude-haiku-5-5', esforco: 'low' }); assert.equal(r1.custo, 0.002); assert.equal(r1.aviso, undefined);
+ assert.deepEqual(registros.at(-1), { pessoa: 'ana', conversa: CONVERSA, modelo: 'anthropic/claude-haiku-5-5', custo: 0.002 });
+ claudeMes = 100;
+ const r2 = await (await post({ modelo: 'anthropic/claude-haiku-5-5', esforco: 'low' })).json();
+ assert.deepEqual(chamadas.at(-1)[4], { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' }); assert.match(r2.aviso, /teto de US\$ 100/);
+ assert.equal((await post({ modelo: 'anthropic/claude-nada' })).status, 400);
+});
+
+test('sinais: pergunta refeita logo depois e turno cortado viram sinal; recusar no cartão também', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ const gravados = [];
+ const perguntar = async (p, texto, c, sinal) => { if (texto.includes('demora')) await new Promise((ok, falha) => sinal.addEventListener('abort', () => falha(new Error('x')))); return 'ok'; };
+ const s = criarServidor({ raiz, senha: 'x', sinais: { registrar: async x => gravados.push(x) }, agente: (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env: {} }) });
+ await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+ const url = `http://127.0.0.1:${s.address().port}`;
+ const cookie = (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) })).headers.get('set-cookie').split(';')[0];
+ const { csrf } = await (await fetch(url + '/api/agente', { headers: { cookie } })).json();
+ const post = (texto, sinal) => fetch(url + '/api/agente/mensagem', { method: 'POST', signal: sinal, headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ texto, conversa: CONVERSA }) });
+ await post('quantas horas a Carla fez na obra Moinhos?');
+ await post('quantas horas a carla fez na moinhos');
+ assert.equal(gravados[0].tipo, 'reformulada'); assert.equal(gravados[0].pessoa, 'ana');
+ const pedido = post('isso demora muito');
+ await new Promise(r => setTimeout(r, 150));
+ await fetch(url + '/api/agente/cancelar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ conversa: CONVERSA }) });
+ assert.equal((await pedido).status, 499);
+ assert.ok(gravados.some(g => g.tipo === 'cortado'));
+});
+
+test('/api/empresa abre arquivo .md da pasta da empresa e recusa o resto', async t => {
+ const raiz = await fixture(t);
+ const { get, url } = await subir(t, raiz);
+ const ok = await get('/api/empresa?caminho=' + encodeURIComponent('MEMORY.md'));
+ assert.equal(ok.status, 200);
+ assert.match(ok.headers.get('content-type'), /^text\/plain/);
+ assert.equal(await ok.text(), '# Fatos\n');
+ assert.equal((await get('/api/empresa?caminho=Skills/anotar/SKILL.md')).status, 200);
+ for (const ruim of ['../config/pessoas.json', relativo.pessoas, '../MEMORY.md', 'Skills/../../x.md', '/etc/passwd', 'ops/pessoas.md', 'nao-existe.md', '']) {
+  assert.equal((await get('/api/empresa?caminho=' + encodeURIComponent(ruim))).status, 404, ruim);
+ }
+ assert.equal((await fetch(url + '/api/empresa?caminho=MEMORY.md')).status, 401);
+});
+
+test('/api/agente devolve exemplos de pedido das skills que a pessoa vê', async t => {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, 'Skills/anotar/SKILL.md'), '---\nname: anotar\n---\n\n## Exemplos de pedido\n- "Anota que o Silva prefere manhã."\n\n## Aprendizados\n');
+ const { get } = await subir(t, raiz);
+ const corpo = await (await get('/api/agente')).json();
+ assert.deepEqual(corpo.exemplos, [{ skill: 'anotar', texto: 'Anota que o Silva prefere manhã.' }]);
+});
+
+test('números do turno para a barra de contexto: lidos do JSON do gateway e devolvidos na resposta', async t => {
+ const { usoDoTurno, criarAgente } = await import('./agente.mjs');
+ const json = { result: { meta: { agentMeta: { promptTokens: 42000, costUsd: 0.03, lastCallUsage: { input: 5000, cacheRead: 37000, cacheWrite: 0 }, contextBudgetStatus: { contextTokenBudget: 400000 }, contextTokens: 999 } } } };
+ assert.deepEqual(usoDoTurno(json), { contexto: 42000, janela: 400000, cache: 37000 / 42000 });
+ // Sem orçamento, a janela vem de contextTokens; campo ausente ou estranho vira null.
+ assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: 10, contextTokens: 200000 } } } }), { contexto: 10, janela: 200000, cache: null });
+ assert.deepEqual(usoDoTurno({}), { contexto: null, janela: null, cache: null });
+ assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: -1, lastCallUsage: { cacheRead: 'x' } } } } }), { contexto: null, janela: null, cache: null });
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ const uso = { contexto: 42000, janela: 400000, cache: 0.88 };
+ const agente = criarAgente({ raiz, perguntar: async () => ({ texto: 'ok', custo: 0.01, modelo: 'opencode-go/deepseek-v4.1-flash', uso }), env: {} });
+ assert.deepEqual((await agente.enviar({ texto: 'oi', conversa: CONVERSA })).uso, uso);
+ // O falso que devolve só texto não tem números.
+ assert.equal((await criarAgente({ raiz, perguntar: async () => 'ok', env: {} }).enviar({ texto: 'oi', conversa: CONVERSA })).uso, null);
+});
+
+test('resumir: pede o resumo na mesma sessão e devolve o texto com custo e uso', async t => {
+ const raiz = await fixture(t);
+ const uso = { contexto: 360000, janela: 400000, cache: 0.9 }, chamadas = [];
+ const perguntar = async (...a) => { chamadas.push(a); return { texto: '  Objetivo: fechar a folha.  ', custo: 0.004, modelo: 'opencode-go/deepseek-v4.1-flash', uso }; };
+ const { post } = await subir(t, raiz, { perguntar });
+ const r = await post('/api/agente/resumir', { conversa: CONVERSA });
+ assert.equal(r.status, 200);
+ const corpo = await r.json();
+ assert.equal(corpo.resumo, 'Objetivo: fechar a folha.'); assert.equal(corpo.custo, 0.004); assert.deepEqual(corpo.uso, uso);
+ assert.equal(chamadas[0][0], 'ana'); assert.equal(chamadas[0][2], CONVERSA);
+ assert.match(chamadas[0][1], /resumo/i); assert.match(chamadas[0][1], /Não use ferramentas/);
+ assert.deepEqual(chamadas[0][4], { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+ assert.equal((await post('/api/agente/resumir', { conversa: 'x' })).status, 400);
+ assert.equal((await post('/api/agente/resumir', { conversa: CONVERSA }, {})).status, 403);
+});
+
+test('conversa que continua outra: o primeiro envio leva o resumo como nota; resumo grande ou com segredo é 400', async t => {
+ const raiz = await fixture(t); const { post, chamadas } = await subir(t, raiz);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'e agora?', conversa: CONVERSA, resumo: 'Objetivo: fechar a folha.' })).status, 200);
+ assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa continua outra. Resumo: Objetivo: fechar a folha.]\n\ne agora?`);
+ for (const resumo of ['a'.repeat(8001), 'sk-' + 'a'.repeat(30), 5, '  ']) assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, resumo })).status, 400, String(resumo).slice(0, 20));
+ assert.equal(chamadas.length, 1);
+});

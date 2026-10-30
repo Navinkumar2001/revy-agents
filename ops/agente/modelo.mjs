@@ -1,0 +1,83 @@
+// Escolha do operador, sem credenciais. O launcher relê a cada geração da config.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gravarAtomico } from '../comum/util.mjs';
+import { arquivoModelo } from "../comum/caminhos.mjs";
+
+// Perfis confirmados pelo RPC models.list do OpenClaw em 13/10/2026.
+// Haiku 5.5 requer OpenClaw >= 2026.10.3 para envio nativo de adaptive/effort.
+// Sonnet/Haiku 5.5: platform.claude.com/docs/en/models/{sonnet,haiku}-5-5/overview.
+const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
+// `contexto` é a janela declarada ao OpenClaw: ele compacta perto dela (menos a reserva de 16 mil da
+// compactação). Spec do agente da empresa, seção 1: DeepSeek 400 mil, Claude 200 mil.
+export const MODELOS = [
+  { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
+  { ref: 'anthropic/claude-opus-5-5', nome: 'Claude Opus 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
+  { ref: 'anthropic/claude-sonnet-5-5', nome: 'Claude Sonnet 5.5', esforcos: claude, padrao: 'high', contexto: 200000 },
+  { ref: 'anthropic/claude-haiku-5-5', nome: 'Claude Haiku 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
+  { ref: 'opencode-go/muse-spark-1.3-contributor', nome: 'Muse Spark 1.3 Contributor', esforcos: ['minimal', 'low', 'medium', 'high', 'xhigh'], padrao: 'medium', contexto: 256000 },
+  { ref: 'opencode-go/mimo-v2.6-flash', nome: 'MiMo V2.6 Flash', esforcos: ['off'], padrao: 'off', fixo: 'Raciocínio sempre ativo. Este modelo não permite ajustar o esforço.', contexto: 256000 },
+];
+export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: ['deepseek/deepseek-v4.1-flash'] };
+export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY' };
+
+// Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
+// usa o painel (os donos); o WhatsApp não passa por aqui e fica sempre no modelo do gateway.
+export const PADRAO_CONVERSA = { modelo: MODELOS[0].ref, esforco: 'max' };
+export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
+// O modelo só é oferecido com a chave do provedor no ambiente do painel (veio da página Modelos, que saiu).
+export const temChave = (ref, env = process.env) => Boolean(env[CHAVES_MODELO[String(ref).split('/')[0]]]?.trim() || ehClaude(ref) && env.CLAUDE_API_KEY?.trim());
+// `entrada` (US$ por milhão de tokens) serve ao aviso antes de trocar de modelo; null quando não há preço.
+// A tabela vem de quem chama (PRECOS de consumo.mjs): importar daqui fecha um ciclo com crons.mjs.
+export const opcoesDaConversa = (env = process.env, precos = {}) => MODELOS.filter((m) => temChave(m.ref, env)).map(({ ref, nome, esforcos, padrao, contexto }) => ({ ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null }));
+// Escolha que veio do navegador: modelo da lista, com chave, e esforço que ele aceita. Sem escolha, o padrão.
+export function escolhaDaConversa({ modelo, esforco } = {}, env = process.env) {
+  if (modelo === undefined || modelo === null) return { ...PADRAO_CONVERSA };
+  const m = MODELOS.find((x) => x.ref === modelo);
+  if (!m || !temChave(m.ref, env)) throw Object.assign(new Error('Modelo indisponível.'), { status: 400 });
+  const e = esforco ?? m.padrao;
+  if (!m.esforcos.includes(e)) throw Object.assign(new Error('Esforço indisponível para esse modelo.'), { status: 400 });
+  return { modelo: m.ref, esforco: e };
+}
+
+export function validarModelo(valor, { legado = false } = {}) {
+  const permitido = ref => MODELOS.some(m => m.ref === ref) || legado && ref === 'deepseek/deepseek-v4.1-flash';
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor) || Object.keys(valor).some(k => !['primary', 'fallbacks', 'thinking'].includes(k)) || !permitido(valor.primary) || !Array.isArray(valor.fallbacks) || valor.fallbacks.length > 2 || valor.fallbacks.some(r => !permitido(r) || r === valor.primary) || new Set(valor.fallbacks).size !== valor.fallbacks.length) throw new Error('configuração de modelo inválida');
+  if (valor.thinking !== undefined && (!valor.thinking || typeof valor.thinking !== 'object' || Array.isArray(valor.thinking) || Object.entries(valor.thinking).some(([ref, esforco]) => ![valor.primary, ...valor.fallbacks].includes(ref) || !MODELOS.find(m => m.ref === ref)?.esforcos.includes(esforco)))) throw new Error('esforço de modelo inválido');
+  return { primary: valor.primary, fallbacks: [...valor.fallbacks], ...(valor.thinking ? { thinking: { ...valor.thinking } } : {}) };
+}
+
+// Config nativa: effort pertence a models[ref].params, fora de model.primary/fallbacks.
+export function defaultsModelo(valor) {
+  const { primary, fallbacks, thinking = {} } = validarModelo(valor, { legado: true });
+  return { model: { primary, fallbacks }, models: Object.fromEntries(MODELOS.map(m => [m.ref, { params: { thinking: thinking[m.ref] ?? m.padrao } }])) };
+}
+
+const modelosDe = (provedor, extra) => MODELOS.filter(m => m.ref.startsWith(provedor + '/')).map(m => ({ id: m.ref.split('/')[1], name: m.nome, reasoning: true, ...extra(m) }));
+// opencode-go: sobreposição do provider embutido (sem chave: a auth segue por OPENCODE_API_KEY).
+// Declarar os modelos evita o "Unknown model" enquanto o catálogo remoto (limite de 5 s) não chega.
+export const CATALOGO_MODELOS = {
+  providers: {
+    anthropic: { models: modelosDe('anthropic', m => ({
+      input: ['text', 'image'], contextWindow: m.contexto, maxTokens: 128000,
+      thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
+    })) },
+    // O plugin opencode-go tira os níveis de pensamento de compat.supportedReasoningEfforts. Sem ele, trata o
+    // modelo como raciocínio fixo (só "off"): o esforço do painel vira off e o reasoning_content é descartado.
+    'opencode-go': { baseUrl: 'https://opencode.ai/zen/go/v1', api: 'openai-completions', models: modelosDe('opencode-go', m => ({
+      input: ['text'], contextWindow: m.contexto, maxTokens: m.ref.includes('deepseek') ? 384000 : 64000,
+      ...(!m.fixo && { compat: { supportsReasoningEffort: true, supportedReasoningEfforts: m.esforcos.filter(e => e !== 'off') } }),
+    })) },
+  },
+};
+
+export function lerModelo(raiz) {
+  try { return validarModelo(JSON.parse(readFileSync(arquivoModelo(raiz), 'utf8')), { legado: true }); }
+  catch (e) { if (e.code === 'ENOENT') return validarModelo(MODELO_PADRAO, { legado: true }); throw new Error('configuração de modelo inválida'); }
+}
+
+export function salvarModelo(raiz, valor) {
+  const modelo = validarModelo(valor);
+  gravarAtomico(arquivoModelo(raiz), JSON.stringify(modelo, null, 2) + '\n');
+  return modelo;
+}

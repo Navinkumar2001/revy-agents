@@ -1,0 +1,50 @@
+// Config dos evals do modelo barato (#7). Um perfil só ("dono") com a pasta do
+// brain. Mesma política de tools de ops/agente/config.mjs.
+//
+//   node ops/evals/rodar.mjs
+{
+  gateway: {
+    mode: "local",
+    bind: "loopback",
+    port: 18792,
+    auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
+  },
+
+  mcp: {
+    servers: {
+      brain_dono: {
+        command: "node",
+        args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+        env: { BRAIN_PESSOA: "dono", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+      },
+    },
+  },
+
+  tools: { toolSearch: false, loopDetection: { enabled: true } },
+
+  agents: {
+    ownership: "explicit",
+    defaults: {
+      // Nenhuma skill do OpenClaw (clima, GitHub, Notion...): as da empresa o
+      // agente lê pela tool brain. Skill privada, quando existir, entra por perfil.
+      skills: [],
+      model: { primary: "opencode-go/deepseek-v4.1-flash" },
+      timeoutSeconds: 120,
+      heartbeat: { every: "0m" },
+    },
+    entries: {
+      dono: {
+        workspace: "${BRAIN_WORKSPACE}/privado/dono",
+        tools: {
+          allow: ["read", "write", "edit", "brain_dono__*"],
+          deny: ["exec", "process", "code_execution"],
+          fs: { workspaceOnly: true },
+        },
+      },
+    },
+  },
+
+  plugins: {
+    entries: { "memory-core": { config: { dreaming: { enabled: false } } } },
+  },
+}

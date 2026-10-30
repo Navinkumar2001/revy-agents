@@ -1,0 +1,144 @@
+// Composio: contas ligadas (painel), descoberta de tools de leitura/escrita de um app e logos oficiais.
+// Fundido de composio-contas, composio-descoberta e composio-marcas. O servidor MCP fica em composio-mcp.mjs.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
+import { clienteComposio, expandir } from './composio-mcp.mjs';
+import { arquivoConexao } from "../comum/caminhos.mjs";
+
+// ---- contas ----
+// Contas ligadas na Composio, só para o painel mostrar. Não há listagem global: pergunta-se por um catálogo de apps.
+
+const NOMES = {
+  gmail: 'Gmail', googledrive: 'Google Drive', googlesheets: 'Google Sheets', googlecalendar: 'Google Calendar',
+  googledocs: 'Google Docs', googleslides: 'Google Slides', googlemeet: 'Google Meet', googletasks: 'Google Tasks',
+  excel: 'Excel', one_drive: 'OneDrive', outlook: 'Outlook', microsoft_teams: 'Microsoft Teams', share_point: 'SharePoint',
+  notion: 'Notion', slack: 'Slack', trello: 'Trello', asana: 'Asana', clickup: 'ClickUp', hubspot: 'HubSpot',
+  pipedrive: 'Pipedrive', dropbox: 'Dropbox', box: 'Box', calendly: 'Calendly', zoom: 'Zoom', instagram: 'Instagram',
+  facebook: 'Facebook', linkedin: 'LinkedIn', airtable: 'Airtable', jira: 'Jira', github: 'GitHub', canva: 'Canva',
+  figma: 'Figma', typeform: 'Typeform', docusign: 'DocuSign', discord: 'Discord', twitter: 'X (Twitter)',
+  custom_plaud: 'Plaud', custom_rd_station_crm: 'RD Station CRM',
+  youtube: 'YouTube', salesforce: 'Salesforce', shopify: 'Shopify', stripe: 'Stripe', mailchimp: 'Mailchimp',
+  monday: 'Monday', linear: 'Linear', miro: 'Miro', googleads: 'Google Ads', facebookads: 'Facebook Ads',
+};
+export const CATALOGO = Object.keys(NOMES);
+export const nomeToolkit = slug => NOMES[slug] ?? slug;
+
+const resultados = r => {
+  const texto = r?.structuredContent ?? r?.content?.find(c => c.type === 'text')?.text;
+  return (typeof texto === 'string' ? JSON.parse(texto) : texto)?.data?.results;
+};
+
+// Desconecta um app na Composio: lista as contas ativas dele e remove cada uma. Só mexe neste toolkit; recusa da Composio vira erro.
+export async function removerToolkit(chamar, toolkit) {
+  if (!CATALOGO.includes(toolkit)) throw new Error('App desconhecido');
+  const l = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: toolkit, action: 'list' }] });
+  if (l?.isError) throw new Error('Composio recusou a listagem');
+  const contas = resultados(l)?.[toolkit]?.accounts ?? [];
+  const ids = contas.filter(a => a?.status === 'active').map(a => a.id ?? a.account_id ?? a.connected_account_id).filter(i => typeof i === 'string' && i);
+  if (!ids.length) return [];
+  const r = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: ids.map(account_id => ({ name: toolkit, action: 'remove', account_id })) });
+  if (r?.isError) throw new Error('Composio recusou a remoção');
+  return ids;
+}
+
+export async function contasAtivas(chamar) {
+  const r = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: CATALOGO.map(name => ({ name, action: 'list' })) });
+  if (r?.isError) throw new Error('Composio recusou a listagem');
+  const achados = resultados(r);
+  if (!achados || typeof achados !== 'object') throw new Error('Composio sem resultados');
+  return Object.entries(achados).flatMap(([toolkit, v]) => {
+    if (!CATALOGO.includes(toolkit) || v?.status !== 'active') return [];
+    const conta = (v.accounts ?? []).find(a => a?.status === 'active');
+    return conta ? [{ toolkit, conta: conta.user_info?.email ?? (/@/.test(conta.user_info?.summary ?? '') ? conta.user_info.summary : '') }] : [];
+  });
+}
+
+export function chamarComposio({ raiz, env = process.env, buscar }) {
+  const i = validarIntegracoes(lerIntegracoes(raiz)).composio;
+  if (!i || i.modo !== 'leitura') return null;
+  const cabecalhos = Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v, env)]));
+  return clienteComposio({ url: expandir(i.url, env), headers: cabecalhos, buscar });
+}
+
+export async function listarContas({ raiz, env = process.env, buscar }) {
+  const chamar = chamarComposio({ raiz, env, buscar });
+  return chamar ? contasAtivas(chamar) : [];
+}
+
+// A última lista lida fica em disco: reiniciar o painel não pode apagar as contas até o próximo clique no botão.
+const arquivoContas = raiz => arquivoConexao(raiz, 'composio-contas');
+export function lerContasSalvas(raiz) {
+  try {
+    const l = JSON.parse(readFileSync(arquivoContas(raiz), 'utf8'));
+    return Array.isArray(l) ? l.filter(c => typeof c?.toolkit === 'string' && CATALOGO.includes(c.toolkit)).map(c => ({ toolkit: c.toolkit, conta: typeof c.conta === 'string' ? c.conta : '' })) : [];
+  } catch { return []; }
+}
+export function salvarContas(raiz, lista) {
+  mkdirSync(dirname(arquivoContas(raiz)), { recursive: true });
+  writeFileSync(arquivoContas(raiz), JSON.stringify(lista, null, 2) + '\n');
+  return lista;
+}
+
+// ---- descoberta ----
+// Descobre as tools de leitura e de escrita de um app (toolkit) na Composio. Não há listagem completa: a busca
+// COMPOSIO_SEARCH_TOOLS devolve as tools mais próximas de cada pedido, então perguntamos por vários verbos
+// e juntamos. A regra de leitura (ops/conexoes/integracoes.mjs) decide o que vale; readOnlyHint, quando vem, só restringe.
+
+const PEDIDOS = ['list', 'get', 'fetch', 'search', 'find', 'read', 'retrieve', 'query', 'describe', 'lookup', 'count', 'view details',
+  'list all items', 'get by id', 'list notes', 'list contacts', 'list events', 'list files', 'list users', 'get profile', 'get metadata', 'list history'];
+
+const PEDIDOS_ESCRITA = ['send', 'reply', 'forward', 'create', 'add', 'insert', 'update', 'edit', 'delete', 'remove', 'move', 'share', 'upload', 'post',
+  'create draft', 'create event', 'update event', 'add row', 'update row', 'create deal', 'update deal', 'create contact', 'create task', 'add comment', 'create folder'];
+
+const dados = r => { const t = r?.structuredContent ?? r?.content?.find(c => c.type === 'text')?.text; return (typeof t === 'string' ? JSON.parse(t) : t)?.data; };
+
+export const descobrirLeituras = (o) => descobrir({ pedidos: PEDIDOS, ...o, vale: ehLeituraComposio, leitura: true });
+export const descobrirEscritas = (o) => descobrir({ pedidos: PEDIDOS_ESCRITA, ...o, vale: ehEscritaComposio, leitura: false });
+
+async function descobrir({ chamar, toolkit, pedidos, vale, leitura }) {
+  const achadas = new Map();
+  for (let i = 0; i < pedidos.length; i += 5) {
+    const lote = pedidos.slice(i, i + 5);
+    let d;
+    try { d = dados(await chamar('COMPOSIO_SEARCH_TOOLS', { queries: lote.map(u => ({ use_case: `${u} ${toolkit.replaceAll('_', ' ')}`, known_fields: `toolkit: ${toolkit}` })), session: { generate_id: true } })); } catch { continue; }
+    for (const [slug, t] of Object.entries(d?.tool_schemas ?? {})) {
+      if (String(t?.toolkit ?? '').toLowerCase() !== toolkit || !vale(slug, toolkit)) continue;
+      if (leitura && t.annotations?.readOnlyHint === false) continue;
+      achadas.set(slug, { slug, descricao: String(t.description ?? '').split('\n')[0].slice(0, 200), ...(leitura ? {} : { escrita: true }) });
+    }
+  }
+  return [...achadas.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+// Catálogo local (ignorado pelo git, como composio-contas.json): o que a descoberta achou, para a tela não refazer a busca.
+const arquivo = raiz => arquivoConexao(raiz, 'composio-tools');
+export function lerCatalogo(raiz) {
+  try { const c = JSON.parse(readFileSync(arquivo(raiz), 'utf8')); return c && typeof c === 'object' && !Array.isArray(c) ? c : {}; } catch { return {}; }
+}
+export function salvarCatalogo(raiz, catalogo) {
+  mkdirSync(dirname(arquivo(raiz)), { recursive: true });
+  writeFileSync(arquivo(raiz), JSON.stringify(catalogo, null, 2) + '\n');
+  return catalogo;
+}
+
+// ---- marcas ----
+// Logos oficiais das contas da Composio: baixadas só a pedido do botão e guardadas em disco.
+
+const SLUG = /^[a-z0-9_]+$/, MAX = 200_000;
+export const pastaMarcas = raiz => join(raiz, 'site/publico/marcas/composio');
+export const temMarca = (raiz, slug) => SLUG.test(slug) && existsSync(join(pastaMarcas(raiz), slug + '.svg'));
+
+export async function baixarMarcas({ raiz, slugs, buscar = fetch }) {
+  const dir = pastaMarcas(raiz);
+  await mkdir(dir, { recursive: true });
+  await Promise.all(slugs.filter(s => SLUG.test(s) && !temMarca(raiz, s)).map(async slug => {
+    try {
+      const r = await buscar(`https://logos.composio.dev/api/${slug}`, { signal: AbortSignal.timeout(5000) });
+      if (!r.ok || !/^image\/svg\+xml/.test(r.headers.get('content-type') ?? '')) return;
+      const svg = Buffer.from(await r.arrayBuffer());
+      if (svg.length && svg.length <= MAX) await writeFile(join(dir, slug + '.svg'), svg);
+    } catch {}
+  }));
+}

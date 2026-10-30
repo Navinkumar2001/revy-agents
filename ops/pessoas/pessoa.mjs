@@ -1,0 +1,263 @@
+// Área privada de cada pessoa: privado/<pessoa>/ é o workspace do perfil dela no
+// gateway. O sandbox prende o perfil a essa pasta, então nenhum outro lê o que
+// está ali.
+//
+// O gateway carrega AGENTS.md e companhia da raiz do workspace do perfil. Por
+// isso cada área privada tem uma CÓPIA desses arquivos, refeita por sincronizar.
+// A cópia não é versionada (.gitignore) e não é editável de verdade: o que o
+// agente mudar nela é desfeito na rodada seguinte.
+//
+// registrar cadastra uma pessoa (registro e área privada). remover tira do registro, menos a
+// pasta: é o histórico dela.
+//
+//   node ops/pessoas/pessoa.mjs adicionar <pessoa> [--numero +55...]   registro e área privada
+//   node ops/pessoas/pessoa.mjs remover <pessoa>
+//   node ops/pessoas/pessoa.mjs papel <pessoa> dono|colaborador
+//   node ops/pessoas/pessoa.mjs sincronizar
+//   (todos aceitam --raiz <dir>)
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { PERFIL_REFLEXAO } from "./pessoa-base.mjs";
+import { lerCrons } from "../aprovacao/crons.mjs";
+import { arquivoPessoas } from "../comum/caminhos.mjs";
+
+// Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
+// não tem WhatsApp nem navegador, e vê a pasta da empresa como um dono. O nome fica reservado.
+export { PERFIL_REFLEXAO };
+export const COPIAS = ["AGENTS.md", "RULES.md", "SOUL.md", "IDENTITY.md", "USER.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md", "HEARTBEAT.md"];
+
+const MEMORIA_INICIAL = `# MEMORY.md
+
+O que esta pessoa me pediu para lembrar. Só este perfil lê. Um fato por linha, com data: \`- AAAA-MM-DD: fato\`.
+
+`;
+
+// O gateway não tem credencial de MCP por agente: há uma entrada de MCP por
+// pessoa, e o nome da tool leva o nome da entrada (brain_ana__ler). Os textos da
+// empresa dizem brain__ler; aqui eles ganham o prefixo de quem vai ler.
+export function paraPerfil(texto, pessoa) {
+  return texto.replaceAll("brain__", `brain_${pessoa}__`).replaceAll("mcp:brain:", `mcp:brain_${pessoa}:`);
+}
+
+// Quem existe: config/pessoas.json, slug -> { numero?, dono?, desenvolvedor?, liberado? }.
+
+export function lerPessoas(raiz) {
+  const arquivo = arquivoPessoas(raiz);
+  return validarPermissoes(existsSync(arquivo) ? JSON.parse(readFileSync(arquivo, "utf8")) : {});
+}
+
+// Permissões por pessoa (Projects/2026-10-19-spec-agente-da-empresa.md, seção 6). Além do papel
+// (dono ou colaborador), cada perfil pode ter:
+//   desenvolvedor: true      marca à parte do papel; aprova script de nível 3 (fase 7)
+//   liberado: [{ tool, modo, ate? }]
+//                            exceção por tool de integração: modo leitura ou escrita, validade
+//                            opcional (AAAA-MM-DD, vale até o fim do dia). Quem aplica é ops/aprovacao/permissoes.mjs.
+// A pasta da empresa e o navegador não entram por exceção: são da própria pessoa ou do dono.
+const TOOL_DE_INTEGRACAO = /^[a-z0-9][a-z0-9_-]*__[A-Za-z0-9_-]+$/;
+const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__/i;
+const DATA = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function dataValida(texto) {
+  const m = DATA.exec(texto);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+
+export function validarPermissoes(pessoas) {
+  for (const [pessoa, perfil] of Object.entries(pessoas ?? {})) {
+    if (!perfil || typeof perfil !== "object") continue; // o resto do perfil é conferido em ops/agente/config.mjs
+    if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
+    if (perfil.liberado === undefined) continue;
+    if (!Array.isArray(perfil.liberado)) throw new Error(`${pessoa}: liberado deve ser uma lista`);
+    const vistas = new Set();
+    for (const l of perfil.liberado) {
+      if (!l || typeof l !== "object" || Array.isArray(l) || Object.keys(l).some((k) => !["tool", "modo", "ate"].includes(k)) || typeof l.tool !== "string") throw new Error(`${pessoa}: exceção inválida (use { tool, modo, ate? })`);
+      if (!TOOL_DE_INTEGRACAO.test(l.tool)) throw new Error(`${pessoa}: tool inválida: ${l.tool} (use servidor__TOOL)`);
+      if (NAO_LIBERAVEL.test(l.tool)) throw new Error(`${pessoa}: ${l.tool} não se libera por exceção`);
+      if (!["leitura", "escrita"].includes(l.modo)) throw new Error(`${pessoa}: modo de ${l.tool} deve ser leitura ou escrita`);
+      if (l.ate !== undefined && (typeof l.ate !== "string" || !dataValida(l.ate))) throw new Error(`${pessoa}: validade de ${l.tool} deve ser uma data AAAA-MM-DD`);
+      const chave = l.tool.toLowerCase();
+      if (vistas.has(chave)) throw new Error(`${pessoa}: tool repetida: ${l.tool}`);
+      vistas.add(chave);
+    }
+  }
+  return pessoas;
+}
+
+// Papel, marca e exceções de uma vez (tela Pessoas do painel). Número fica.
+// Sem marca e sem exceção, as chaves saem do arquivo. Não deixa o registro sem dono: o painel e as
+// integrações dependem de um.
+export function definirPermissoes(raiz, pessoa, { papel, desenvolvedor = false, liberado = [] } = {}) {
+  if (!["dono", "colaborador"].includes(papel)) throw new Error("papel inválido: use dono ou colaborador");
+  const pessoas = lerPessoas(raiz);
+  if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
+  if (papel !== "dono" && pessoas[pessoa].dono === true && !Object.entries(pessoas).some(([p, perfil]) => p !== pessoa && perfil.dono === true)) throw new Error("não dá para tirar o último dono");
+  const { dono, desenvolvedor: _d, liberado: _l, ...resto } = pessoas[pessoa];
+  const novo = { ...resto, ...(papel === "dono" ? { dono: true } : {}), ...(desenvolvedor === true ? { desenvolvedor: true } : {}), ...(Array.isArray(liberado) && liberado.length ? { liberado } : {}) };
+  if (desenvolvedor !== true && desenvolvedor !== false) throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
+  validarPermissoes({ [pessoa]: { ...novo, liberado } });
+  gravarPessoas(raiz, { ...pessoas, [pessoa]: novo });
+}
+
+export function gravarPessoas(raiz, pessoas) {
+  validarPermissoes(pessoas);
+  const ordenado = Object.fromEntries(Object.entries(pessoas).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify(ordenado, null, 2) + "\n");
+}
+
+// Marca à parte do papel: quem aprova, com o dono, os scripts de nível 3.
+export function ehDesenvolvedor(raiz, pessoa) {
+  try {
+    const registro = lerPessoas(raiz);
+    return Object.hasOwn(registro, pessoa) && registro[pessoa]?.desenvolvedor === true;
+  } catch {
+    return false;
+  }
+}
+
+// Papel da empresa escolhido pelo operador. Não vem do texto do agente.
+export function definirPapel(raiz, pessoa, papel) {
+  if (!["dono", "colaborador"].includes(papel)) throw new Error("papel inválido: use dono ou colaborador");
+  const pessoas = lerPessoas(raiz);
+  if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
+  const { dono, ...perfil } = pessoas[pessoa];
+  pessoas[pessoa] = papel === "dono" ? { ...perfil, dono: true } : perfil;
+  gravarPessoas(raiz, pessoas);
+}
+
+function copiar(raiz, pasta, pessoa) {
+  for (const nome of COPIAS) {
+    if (!existsSync(join(raiz, nome))) continue;
+    writeFileSync(join(pasta, nome), paraPerfil(readFileSync(join(raiz, nome), "utf8"), pessoa));
+  }
+  tirarSemeado(pasta);
+}
+
+// Área que o gateway criou antes de nós vem com o BOOTSTRAP.md do OpenClaw ("como você quer me chamar?")
+// e um .git vazio, que faz o git do brain tratar a pasta como outro repositório e derruba o sync.
+// .git com algum commit não é semente: fica.
+export function tirarSemeado(pasta) {
+  rmSync(join(pasta, "BOOTSTRAP.md"), { force: true });
+  const git = join(pasta, ".git");
+  const heads = join(git, "refs", "heads");
+  const temCommit = existsSync(join(git, "packed-refs")) || (existsSync(heads) && readdirSync(heads).length > 0);
+  if (existsSync(git) && !temCommit) rmSync(git, { recursive: true, force: true });
+}
+
+export function adicionar(raiz, pessoa) {
+  if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa)) throw new Error("nome inválido: use minúsculas, números e hífen");
+  const pasta = join(raiz, "privado", pessoa);
+  mkdirSync(join(pasta, "memory"), { recursive: true });
+  if (!existsSync(join(pasta, "MEMORY.md"))) writeFileSync(join(pasta, "MEMORY.md"), MEMORIA_INICIAL);
+  copiar(raiz, pasta, pessoa);
+  return pasta;
+}
+
+// O gateway grava um pedaço por reset (memory/AAAA-MM-DD-HHMM.md) e o agente procura o arquivo
+// do dia (memory/AAAA-MM-DD.md). Junta os pedaços nele, só com a hora e a conversa.
+export function juntarDiario(pasta) {
+  const memoria = join(pasta, "memory");
+  if (!existsSync(memoria)) return 0;
+  const pedacos = readdirSync(memoria).map((n) => n.match(/^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})\.md$/)).filter(Boolean).sort();
+  for (const [nome, dia, hora, minuto] of pedacos) {
+    const conversa = readFileSync(join(memoria, nome), "utf8").split("\n").filter((l) => /^(user|assistant): /.test(l)).join("\n");
+    if (conversa) appendFileSync(join(memoria, `${dia}.md`), `## Conversa até ${hora}:${minuto}\n\n${conversa}\n\n`);
+    unlinkSync(join(memoria, nome));
+  }
+  return pedacos.length;
+}
+
+export function sincronizar(raiz) {
+  const base = join(raiz, "privado");
+  if (!existsSync(base)) return [];
+  const pessoas = readdirSync(base).filter((n) => /^[a-z][a-z0-9-]*$/.test(n) && statSync(join(base, n)).isDirectory());
+  lerPessoas(raiz); // registro quebrado falha aqui, antes de copiar
+  for (const pessoa of pessoas) {
+    copiar(raiz, join(base, pessoa), pessoa);
+    juntarDiario(join(base, pessoa));
+  }
+  return pessoas;
+}
+
+// ---- cadastro de ponta a ponta ----
+
+const SLUG = /^[a-z][a-z0-9-]*$/;
+const NUMERO = /^\+[1-9]\d{7,14}$/;
+
+// Confere nome, número e repetição contra o registro; devolve o registro lido.
+// numero undefined: pessoa sem número, nada a conferir nele.
+function conferirNovaPessoa(raiz, pessoa, numero) {
+  if (typeof pessoa !== "string" || !SLUG.test(pessoa)) throw new Error("nome inválido: use minúsculas, números e hífen");
+  if (pessoa === PERFIL_REFLEXAO) throw new Error(`nome reservado: ${pessoa} (é o perfil da reflexão noturna)`);
+  if (numero !== undefined && (typeof numero !== "string" || !NUMERO.test(numero))) throw new Error(`número inválido: ${numero} (use +55... com DDD)`);
+  const registro = lerPessoas(raiz);
+  if (registro[pessoa]) throw new Error(`${pessoa} já está cadastrada: remova antes`);
+  const dono = numero === undefined ? undefined : Object.keys(registro).find((p) => registro[p].numero === numero);
+  if (dono) throw new Error(`${numero} já é de ${dono}`);
+  return registro;
+}
+
+// Entra no registro (com ou sem número) e ganha a área privada.
+export function registrar(raiz, { pessoa, numero }) {
+  const registro = conferirNovaPessoa(raiz, pessoa, numero);
+  gravarPessoas(raiz, { ...registro, [pessoa]: numero === undefined ? {} : { numero } });
+  adicionar(raiz, pessoa);
+  return { pessoa, numero };
+}
+
+// Tira a pessoa do registro. A pasta privado/<pessoa>/ fica.
+export function remover(raiz, { pessoa }) {
+  const registro = lerPessoas(raiz);
+  if (!registro[pessoa]) throw new Error(`${pessoa} não está cadastrada`);
+  const { [pessoa]: _, ...resto } = registro;
+  gravarPessoas(raiz, resto);
+  // Não apaga: quem tira o cron é o operador. Fica a lista para o CLI avisar.
+  const crons = lerCrons(raiz).filter((c) => c.pessoa === pessoa).map((c) => c.id);
+  return { pessoa, crons };
+}
+
+// Texto da resposta de `gateway.sh agent --json`, do mesmo jeito que ops/evals/rodar.mjs.
+export function textoDaResposta(saida) {
+  const meta = saida?.result?.meta ?? {};
+  return meta.finalAssistantVisibleText ?? (saida?.result?.payloads ?? []).map((p) => p.text).join("\n");
+}
+
+// ---- CLI ----
+
+const USO = "uso: pessoa.mjs adicionar <pessoa> [--numero +55...] | remover <pessoa> | papel <pessoa> dono|colaborador | sincronizar";
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  const opcao = (nome) => {
+    const i = args.indexOf(nome);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  const raiz = resolve(opcao("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const [comando, pessoa] = args;
+  const numero = opcao("--numero");
+  try {
+    if (comando === "adicionar") {
+      registrar(raiz, { pessoa, numero });
+      console.log(join(raiz, "privado", pessoa));
+      console.log("reinicie o gateway para a config nova valer");
+    } else if (comando === "remover" && pessoa) {
+      const feito = remover(raiz, { pessoa });
+      console.log(`${feito.pessoa} removida; a pasta privado/${feito.pessoa}/ ficou`);
+      if (feito.crons.length) console.log(`ainda há crons aprovados de ${feito.pessoa} (${feito.crons.join(", ")}): tire cada um com node ops/aprovacao/crons.mjs remover <id>`);
+      console.log("reinicie o gateway para a config nova valer");
+    } else if (comando === "papel" && pessoa) {
+      definirPapel(raiz, pessoa, args[2]);
+      console.log("papel atualizado; reinicie o gateway para a config nova valer");
+    } else if (comando === "sincronizar") console.log(sincronizar(raiz).join("\n"));
+    else {
+      console.error(USO);
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+}

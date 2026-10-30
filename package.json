@@ -1,0 +1,23 @@
+{
+  "name": "gustavo-revy-agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "lint": "node Skills/lint/scripts/lint.mjs",
+    "skills:teste": "node ops/skills/skills-qualidade.mjs --estatico",
+    "skills:teste:comportamental": "node ops/skills/skills-qualidade.mjs --comportamental",
+    "painel": "node --env-file=.env site/servidor/server.mjs",
+    "diagnostico": "node ops/operacao/diagnostico.mjs"
+  },
+  "dependencies": {
+    "@playwright/mcp": "0.0.83",
+    "docx": "9.12.0",
+    "exceljs": "4.4.0",
+    "fflate": "0.8.3",
+    "pdfjs-dist": "5.4.149",
+    "pg": "8.23.1",
+    "pptxgenjs": "4.0.1",
+    "web-push": "3.6.7"
+  }
+}

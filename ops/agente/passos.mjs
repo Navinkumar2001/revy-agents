@@ -1,0 +1,119 @@
+// Passos do agente: o que o plugin (ops/agente/plugin) escreve a cada tool e o painel lê. Aqui fica a
+// regra; o plugin só liga aos ganchos do gateway. No WhatsApp não há aviso de tarefa longa: só o agente
+// manda mensagem (o aviso saía pelo CLI e chegava depois da resposta, teste de 24 out 2026).
+//
+// Eventos vão para <estado>/passos/<sessão>.jsonl, uma linha cada. Nunca levam argumentos nem
+// resultado de tool (podem ter segredo): só rótulo, nome, duração e ok/erro. O pensamento do
+// modelo vai inteiro, mas o painel é a única tela que lê esses arquivos. O pedido de aprovação
+// (ops/aprovacao/aprovacao.mjs) leva o resumo do cartão, como para quem e assunto, e nunca campo de segredo.
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, truncateSync } from "node:fs";
+import { join } from "node:path";
+
+export const MAX_ARQUIVO = 256 * 1024;
+export const MAX_PENSAMENTO = 8000;
+
+// [padrão do nome da tool, rótulo no gerúndio]. A primeira que casar vale.
+const ROTULOS = [
+  [/^tool_(search|describe)$/i, "Procurando a ferramenta"],
+  [/(gerar|criar|exportar).*(pdf|docx|xlsx|pptx|html|arquivo|relatorio)|^(pdf|docx|xlsx|pptx)/i, "Gerando o arquivo"],
+  [/brain__listar|brain__ler|^read$|^memory/i, "Lendo documentos"],
+  [/propor_?skill/i, "Propondo uma skill"],
+  [/brain__propor|propor_/i, "Propondo uma alteração"],
+  [/brain__|^write$|^edit$|^apply_patch$/i, "Mexendo nos arquivos"],
+  [/web_search/i, "Pesquisando na web"],
+  [/web_fetch/i, "Lendo uma página da web"],
+  [/gmail.*(send|reply)/i, "Mandando o e-mail"],
+  [/gmail/i, "Consultando o e-mail"],
+  [/drive|docs|sheets|slides/i, "Consultando o Drive"],
+  [/calendar/i, "Consultando a agenda"],
+  [/composio/i, "Consultando uma conta conectada"],
+  [/^exec$|^bash$|^process$/i, "Rodando um comando"],
+  [/browser|playwright/i, "Usando o navegador"],
+];
+
+const nomeCurto = (nome) => String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60) || "tool";
+
+export function rotuloDaTool(nome) {
+  const n = String(nome ?? "");
+  for (const [padrao, rotulo] of ROTULOS) if (padrao.test(n)) return rotulo;
+  return `Usando ${nomeCurto(n)}`;
+}
+
+const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
+
+// Grava uma linha. Falha de disco nunca pode derrubar o turno do agente.
+export function registrarPasso(estado, sessao, evento, { agora = Date.now() } = {}) {
+  if (!sessao) return;
+  try {
+    const arquivo = arquivoDe(estado, sessao);
+    mkdirSync(join(estado, "passos"), { recursive: true });
+    if (evento.tipo === "inicio") { try { if (statSync(arquivo).size > MAX_ARQUIVO) truncateSync(arquivo, 0); } catch { /* ainda não existe */ } }
+    appendFileSync(arquivo, JSON.stringify({ t: agora, ...evento }) + "\n");
+  } catch { /* sem passos, o painel só mostra "digitando" */ }
+}
+
+// Só o nome da skill, nunca o caminho nem o conteúdo lido. Serve para o painel
+// mostrar "Usando a skill <nome>" e para o runner provar o roteamento.
+function skillLida(toolName, params) {
+  if (!/^(brain(_[a-z0-9-]+)?__ler|read)$/i.test(String(toolName ?? ""))) return null;
+  return String(params?.caminho ?? params?.path ?? "").match(/^Skills\/([a-z0-9-]+)\/SKILL\.md$/)?.[1] ?? null;
+}
+
+export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params }) {
+  const skill = skillLida(toolName, params);
+  // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
+  const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
+  const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(dentro || toolName), ...(skill ? { skill } : {}) };
+  return fase === "inicio" ? base : { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error };
+}
+
+// O texto de raciocínio que o modelo devolveu, se devolveu: blocos "thinking" da última resposta.
+export function pensamentoDe(ultima) {
+  const blocos = Array.isArray(ultima?.content) ? ultima.content : [];
+  const texto = blocos.filter((b) => b && (b.type === "thinking" || b.type === "reasoning") && typeof (b.thinking ?? b.text) === "string").map((b) => (b.thinking ?? b.text).trim()).filter(Boolean).join("\n\n");
+  return texto.slice(0, MAX_PENSAMENTO);
+}
+
+// Print e PDF do navegador: com nome, o Playwright grava na pasta de arquivos de quem pediu
+// (o cwd em ops/conexoes/navegador-mcp.mjs). Sem nome, cairia na pasta temporária dos snapshots, que o
+// painel não mostra: ganha um nome com data. Um nome com pasta (".openclaw/tmp/x.png") cairia numa
+// subpasta que o painel não mostra: fica só o nome.
+export function arquivoDoNavegador({ toolName, params } = {}, agora = new Date()) {
+  const tool = /^playwright__browser_(take_screenshot|pdf_save)$/.exec(String(toolName ?? ""));
+  if (!tool) return undefined;
+  const pedido = params?.filename;
+  if (typeof pedido !== "string" || !pedido.trim()) {
+    const quando = agora.toISOString().slice(0, 23).replace(/[:.]/g, "-");
+    // Print sem nome é o print de acompanhamento (depois de uma ação com efeito): vai para arquivos/prints/.
+    const nome = tool[1] === "pdf_save" ? `pagina-${quando}.pdf` : `prints/print-${quando}.${params?.type === "jpeg" ? "jpeg" : "png"}`;
+    return { params: { ...params, filename: nome } };
+  }
+  const nome = pedido.split(/[\\/]/).pop().trim();
+  return nome && nome !== pedido ? { params: { ...params, filename: nome } } : undefined;
+}
+
+// Print de acompanhamento que terminou bem: o painel mostra o mais novo como quadro ao vivo e guarda no histórico.
+export function eventoDePrint({ toolName, params, error } = {}) {
+  const nome = params?.filename;
+  if (error || toolName !== "playwright__browser_take_screenshot" || typeof nome !== "string" || !/^prints\/print-[\w-]+\.(png|jpeg)$/.test(nome)) return null;
+  return { tipo: "print", nome };
+}
+
+// Lê as linhas novas desde o byte `desde` (-1 = só diz onde o arquivo termina). Só linhas completas.
+export function lerPassos(estado, sessao, desde) {
+  const arquivo = arquivoDe(estado, sessao);
+  let tamanho;
+  try { tamanho = statSync(arquivo).size; } catch { return { pos: 0, eventos: [] }; }
+  if (!Number.isInteger(desde) || desde < 0) return { pos: tamanho, eventos: [] };
+  if (desde > tamanho) desde = 0;
+  const buf = Buffer.alloc(Math.min(tamanho - desde, MAX_ARQUIVO));
+  const fd = openSync(arquivo, "r");
+  try { readSync(fd, buf, 0, buf.length, desde); } finally { closeSync(fd); }
+  const fim = buf.lastIndexOf(10);
+  if (fim < 0) return { pos: desde, eventos: [] };
+  const eventos = [];
+  for (const linha of buf.subarray(0, fim).toString("utf8").split("\n")) {
+    try { const e = JSON.parse(linha); if (e && typeof e === "object") eventos.push(e); } catch { /* linha torta */ }
+  }
+  return { pos: desde + fim + 1, eventos };
+}

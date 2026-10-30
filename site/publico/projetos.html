@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Projetos · gustavo-revy-agent</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/projetos.css">
+<script type="module" src="/projetos.js"></script>
+</head>
+<body class="editor-page">
+<a class="skip" href="#titulo-projetos">Ir para os projetos</a>
+<!--trilho-->
+<main class="projetos vidro">
+<header id="cabeca-lista"><h1 id="titulo-projetos">Projetos</h1></header>
+<p id="proj-erro" role="alert" hidden></p>
+<p id="proj-msg" role="status" hidden></p>
+<section id="lista-tela">
+<div class="acoes"><button id="novo" class="primary-button" type="button" disabled>Novo projeto</button></div>
+<ul id="cartoes" class="cartoes"></ul>
+<section id="importar" hidden>
+<h2>Importar do claude.ai</h2>
+<div class="acoes"><button id="buscar-colheita" type="button">Buscar projetos do claude.ai</button></div>
+<ul id="colheita" class="refs"></ul>
+</section>
+</section>
+<section id="form-tela" hidden>
+<div class="topo-proj">
+<nav class="trilha-proj" aria-label="Caminho"><button id="voltar" class="text-button" type="button">Projetos</button><span aria-hidden="true">/</span><span id="form-titulo" aria-current="location">Novo projeto</span></nav>
+<div class="mais-proj" id="mais-proj-caixa" hidden><button id="mais-proj" class="mais-botao" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="mais-menu" aria-label="Mais opções do projeto" title="Mais opções"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+<div class="mais-menu vidro" id="mais-menu" role="menu" hidden><button id="arquivar" role="menuitem" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v3H4zM5 10v9h14v-9M10 14h4"/></svg>Arquivar projeto</button></div></div>
+</div>
+<section id="confirma-arquivar" class="confirma-arquivar" role="alertdialog" aria-labelledby="arquivar-titulo" aria-describedby="arquivar-efeitos" tabindex="-1" hidden>
+<h3 id="arquivar-titulo"></h3>
+<ul id="arquivar-efeitos" class="efeitos"></ul>
+<div class="acoes"><button id="arquivar-sim" class="perigo cheio" type="button">Arquivar projeto</button><button id="arquivar-nao" type="button">Cancelar</button></div>
+</section>
+
+<form id="form-proj">
+<div class="cracha">
+<button id="cracha-ico" class="cracha-ico" type="button" aria-label="Pôr uma imagem no projeto" title="Clique ou arraste uma imagem"><span class="cracha-letra" id="cracha-letra"></span><span class="cracha-troca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><circle cx="12" cy="12.5" r="3.5"/></svg></span></button>
+<input id="p-imagem" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+<div class="cracha-texto">
+<label class="visually-hidden" for="p-nome">Nome do projeto</label><input id="p-nome" class="cracha-nome" maxlength="80" required autocomplete="off" placeholder="Nome do projeto">
+<label class="visually-hidden" for="p-desc">Descrição</label><input id="p-desc" class="cracha-desc" maxlength="300" autocomplete="off" placeholder="Uma linha sobre o projeto, para a lista e o agente">
+</div>
+<div class="cracha-aparencia">
+<fieldset class="cores"><legend>Cor</legend><div id="amostras" class="amostras"></div>
+<div class="cor"><input type="color" id="p-cor" aria-label="Outra cor"><label class="visually-hidden" for="p-cor-hex">Cor em hexadecimal</label><input type="text" id="p-cor-hex" maxlength="7" pattern="#[0-9A-Fa-f]{6}" autocomplete="off" spellcheck="false"></div>
+</fieldset>
+<button id="remover-imagem" class="text-button tirar-imagem" type="button" hidden>Tirar imagem</button>
+</div>
+</div>
+<div class="colunas">
+<div class="col-principal">
+<div class="instr-cabeca"><label class="titulo-campo" for="p-instr">Instruções</label><button id="melhorar" class="melhorar" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2 6 7 3-7 2-2 7-3-7-6-2 6-3Z"/></svg><span>Melhorar com IA</span></button></div>
+<textarea id="p-instr" maxlength="20000" rows="18" aria-describedby="instr-conta" placeholder="Ex.: Reforma da casa da família Moinhos. O cliente prefere resumo curto às sextas…"></textarea>
+<div class="instr-pe"><span id="instr-conta" class="conta">0 / 20.000</span></div>
+<p id="melhorar-msg" class="melhorar-msg" role="status" hidden></p>
+<section id="sugestao" class="sugestao" aria-labelledby="sugestao-titulo" hidden>
+<div class="sugestao-cabeca"><h3 id="sugestao-titulo">Sugestão da IA</h3></div>
+<div id="sugestao-texto" class="sugestao-texto" tabindex="0" role="region" aria-label="Texto sugerido"></div>
+<div class="sugestao-acoes"><button id="sugestao-usar" class="primary-button" type="button">Usar este texto</button><button id="sugestao-descartar" type="button">Descartar</button></div>
+</section>
+</div>
+<div class="col-lado">
+<fieldset><legend>Quem mais vê</legend><div id="colabs" class="pilulas"></div></fieldset>
+<fieldset><legend>Skills do projeto</legend><div id="skills-proj" class="pilulas"></div></fieldset>
+</div>
+</div>
+<section id="extras" class="bloco arquivos-proj" hidden>
+<h2>Arquivos de conhecimento</h2>
+<div id="soltar" class="soltar"><input id="arq" type="file" accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg" aria-label="Enviar arquivo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span>Arraste arquivos para cá ou</span><button id="enviar-arq" type="button">escolha no computador</button></div>
+<ul id="arquivos" class="refs"></ul>
+</section>
+<div class="barra-salvar"><button id="salvar" class="primary-button" type="submit">Criar projeto</button></div>
+</form>
+</section>
+</main>
+</body>
+</html>
