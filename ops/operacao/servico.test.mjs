@@ -125,7 +125,7 @@ test("sem o config.yml do cloudflared o túnel fica de fora", () => {
 });
 
 test("acha o cloudflared do instalador ou do PATH", () => {
-  const ambiente = { "ProgramFiles(x86)": "C:\\x86", ProgramFiles: "C:\\pf", PATH: ["C:\\bin", "C:\\outro"].join(delimiter) };
+  const ambiente = { "ProgramFiles(x86)": "C:\\x86", ProgramFiles: "C:\\pf", PATH: ["C:\\bin", "C:\\outro"].join(";") };
   const msi = join("C:\\x86", "cloudflared", "cloudflared.exe");
   assert.equal(acharCloudflared({ ambiente, existe: (p) => p === msi, plataforma: "win32" }), msi);
   const solto = join("C:\\outro", "cloudflared.exe");

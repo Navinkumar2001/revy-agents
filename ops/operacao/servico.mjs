@@ -87,7 +87,7 @@ export function acharCloudflared({ ambiente = process.env, existe = existsSync, 
   const exe = plataforma === "win32" ? "cloudflared.exe" : "cloudflared";
   const chave = Object.keys(ambiente).find((k) => k.toUpperCase() === "PATH");
   const candidatos = [ambiente["ProgramFiles(x86)"], ambiente.ProgramFiles].filter(Boolean).map((p) => join(p, "cloudflared", exe));
-  for (const pasta of (chave ? ambiente[chave] : "").split(delimiter).filter(Boolean)) candidatos.push(join(pasta, exe));
+  for (const pasta of (chave ? ambiente[chave] : "").split(";").filter(Boolean)) candidatos.push(join(pasta, exe));
   return candidatos.find((c) => existe(c)) ?? null;
 }
 
