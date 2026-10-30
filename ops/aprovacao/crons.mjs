@@ -21,6 +21,10 @@ const NADA = "NADA A ENVIAR";
 // Vai na frente de todo pedido agendado. Sem isto o modelo responde "já apontou, sem lembrete"
 // em vez da sentinela, e a pessoa receberia mensagem todo dia (medido em 10 out 2026).
 export const PREAMBULO = `[Execução agendada, sem ninguém do outro lado. Se existir skill para este pedido no SKILLS.md, abra e siga. Se não houver nada a avisar, responda exatamente ${NADA}. Não faça perguntas nem ofertas.]\n`;
+// JID de grupo do WhatsApp (`<dígitos>@g.us` ou `<dígitos>-<dígitos>@g.us`): vale como destino do `enviaPara` e
+// vai como alvo do `openclaw message send` do jeito que está. Regex estrita: nada além do JID passa.
+export const JID_GRUPO = /^\d{8,20}(?:-\d{8,20})?@g\.us$/;
+export const eGrupoWhatsApp = (destino) => JID_GRUPO.test(String(destino ?? "").trim());
 // Quanto uma rodada gasta com a chamada ao gateway antes de parar de iniciar crons: o resto fica para a seguinte.
 export const ORCAMENTO_PADRAO_MS = 5 * 60 * 1000;
 const ERRO_HORARIO = 'horário inválido: use os 5 campos do cron, por exemplo "0 8 * * 1-5"';

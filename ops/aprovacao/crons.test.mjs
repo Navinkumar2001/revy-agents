@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
-import { PREAMBULO, casa, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, validarHorario } from "./crons.mjs";
+import { PREAMBULO, casa, eGrupoWhatsApp, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
@@ -414,4 +414,9 @@ test("horário em português para o painel; o que não cabe numa frase volta cru
     "nunca": "Horário inválido",
   };
   for (const [horario, texto] of Object.entries(casos)) assert.equal(descreverHorario(horario), texto, horario);
+});
+
+test("eGrupoWhatsApp: aceita JID de grupo e rejeita o resto", () => {
+  for (const ok of ["120363000000000099@g.us", "5551999990000-1600000000@g.us", " 120363000000000099@g.us "]) assert.equal(eGrupoWhatsApp(ok), true, ok);
+  for (const ruim of ["", "grupo Brain", "120363000000000099", "120363000000000099@s.whatsapp.net", "abc@g.us", "1203@g.us", "120363000000000099@g.us; rm -rf", "-120363000000000099@g.us", "+5551999990000", null]) assert.equal(eGrupoWhatsApp(ruim), false, String(ruim));
 });

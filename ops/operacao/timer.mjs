@@ -40,7 +40,7 @@ import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
 import { sinaisNoBanco } from "../empresa/sinais.mjs";
 import { expirar, temFila } from "../empresa/brain.mjs";
-import { marcarLenta, rodarDevidos } from "../aprovacao/crons.mjs";
+import { eGrupoWhatsApp, marcarLenta, rodarDevidos } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
@@ -75,9 +75,10 @@ export function numeroDoDestino(pessoas, destino) {
 // como não feita. Assim nenhuma rotina começa a mandar mensagem de verdade sem o dono ligar.
 export function entregarPeloWhatsApp(raiz) {
   return async (destino, texto) => {
-    const numero = numeroDoDestino(lerPessoas(raiz), destino);
-    if (!numero) throw new Error("destino sem número de WhatsApp");
-    const r = spawnSync("bash", ["ops/agente/gateway.sh", "message", "send", "--channel", "whatsapp", "--target", numeroParaEnvio(estadoDoOpenClaw(), numero), "--message", texto], { cwd: raiz, encoding: "utf8", timeout: 60_000 });
+    // Grupo (JID `...@g.us`) vai como alvo direto; pessoa vira número.
+    const alvo = eGrupoWhatsApp(destino) ? String(destino).trim() : numeroDoDestino(lerPessoas(raiz), destino);
+    if (!alvo) throw new Error("destino sem número de WhatsApp");
+    const r = spawnSync("bash", ["ops/agente/gateway.sh", "message", "send", "--channel", "whatsapp", "--target", eGrupoWhatsApp(alvo) ? alvo : numeroParaEnvio(estadoDoOpenClaw(), alvo), "--message", texto], { cwd: raiz, encoding: "utf8", timeout: 60_000 });
     if (r.status !== 0) throw new Error("o gateway não entregou");
   };
 }
