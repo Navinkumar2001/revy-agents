@@ -44,7 +44,7 @@ test("modo da tool: verbo de escrita, propor do brain, write e edit e clique arr
 test("dono passa em tudo; tools próprias e as do OpenClaw passam para todos", () => {
   assert.equal(decidir("gustavo", "composio__GMAIL_SEND_EMAIL").passa, true);
   assert.equal(decidir("gustavo", "playwright__browser_click", { element: "Enviar" }).passa, true);
-  for (const tool of ["read", "write", "web_search", "brain_bia__ler", "brain_bia__propor", "timesheet_bia__lancar_horas"]) assert.equal(decidir("bia", tool).passa, true, tool);
+  for (const tool of ["read", "write", "web_search", "brain_bia__ler", "brain_bia__propor"]) assert.equal(decidir("bia", tool).passa, true, tool);
 });
 
 test("perfil fora do registro (reflexão, testes) passa: quem limita é a config", () => {

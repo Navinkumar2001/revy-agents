@@ -97,7 +97,6 @@ function validar(d, pessoas) {
   const icone = texto(d.icone ?? '', 'icone', 0, 16);
   if ([...icone].length > 4) throw erro(400, 'icone: até 4 caracteres.');
   if (typeof d.cor !== 'string' || !COR.test(d.cor)) throw erro(400, 'cor: use #RRGGBB.');
-  const obra = d.obra == null || d.obra === '' ? null : texto(d.obra, 'obra', 1, 120);
   if (!Array.isArray(d.colaboradores ?? [])) throw erro(400, 'colaboradores: lista de perfis.');
   const colaboradores = [...new Set(d.colaboradores ?? [])];
   for (const c of colaboradores) if (typeof c !== 'string' || !Object.hasOwn(pessoas, c)) throw erro(400, `colaboradores: perfil desconhecido (${c}).`);
@@ -106,7 +105,7 @@ function validar(d, pessoas) {
   if (skills.length > MAX_SKILLS) throw erro(400, `skills: até ${MAX_SKILLS} nomes.`);
   for (const s of skills) if (typeof s !== 'string' || !NOME_SKILL.test(s)) throw erro(400, `skills: nome inválido (${s}).`);
   const fontes = validarFontes(d.fontes);
-  return { nome, descricao, icone, cor: d.cor, obra, colaboradores, skills, fontes };
+  return { nome, descricao, icone, cor: d.cor, colaboradores, skills, fontes };
 }
 
 function instrucoesValidas(t) {
@@ -357,7 +356,6 @@ export function importarDoClaude(raiz, nome) {
     descricao: descricaoDaColheita(raiz, n),
     icone: '',
     cor: COR_PADRAO,
-    obra: null,
     colaboradores: [],
     instrucoes: arqInstrucoes ? readFileSync(arqInstrucoes, 'utf8') : '',
   }, new Date());

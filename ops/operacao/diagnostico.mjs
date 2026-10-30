@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { configDoAlerta } from "./alerta.mjs";
 import { configDaNuvem } from "./nuvem.mjs";
 import { abrir, saude, urlDoBanco } from "../comum/banco.mjs";
-import { montarConfig, variavelDoToken } from "../agente/config.mjs";
+import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerModelo, CHAVES_MODELO } from "../agente/modelo.mjs";
@@ -61,7 +61,6 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {})
     anotar("pessoas", nomes.length ? "ok" : "pendente", `${nomes.length} perfil(is) cadastrado(s)`);
     anotar("dono", nomes.some((p) => pessoas[p].dono === true) ? "ok" : "pendente", "necessário para integrações externas; escolha pelo comando pessoa.mjs papel");
     for (const p of nomes) {
-      if (pessoas[p].timesheet) exigir(variavelDoToken(p));
       if (mcp) {
         const res = verificarMcp(raiz, p);
         anotar(`mcp:${p}`, res.estado, res.estado === "ok" ? `${res.tools.length} tools; stdio sem modelo` : "brain não respondeu a initialize/tools/list");

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { formasDoNumero, montarConfig, variavelDoToken } from "./config.mjs";
+import { formasDoNumero, montarConfig } from "./config.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
 const ana = { numero: "+5551300000001" };
@@ -123,30 +123,6 @@ test("a ordem não depende da ordem do registro", () => {
   assert.deepEqual(config.bindings.map((b) => b.agentId), ["ana", "bia"]);
 });
 
-test("quem tem timesheet ganha a entrada de MCP, o allow e o deny nas outras", () => {
-  const timesheet = { usuario: "joao", id: 7, tokenId: 9 };
-  const config = montarConfig({ ana, "joao-pedro": { numero: "+5551300000003", timesheet }, bia: { timesheet } });
-  assert.deepEqual(config.mcp.servers["timesheet_joao-pedro"], {
-    url: "${TS_MCP_URL}",
-    transport: "streamable-http",
-    headers: { Authorization: "Bearer ${TS_TOKEN_JOAO_PEDRO}" },
-  });
-  assert.deepEqual(config.mcp.servers.timesheet_bia.headers, { Authorization: "Bearer ${TS_TOKEN_BIA}" });
-  assert.equal(config.mcp.servers.timesheet_ana, undefined);
-  assert.deepEqual(config.agents.entries["joao-pedro"].tools.allow, ["read", "write", "edit", "web_search", "web_fetch", "brain_joao-pedro__*", "timesheet_joao-pedro__*"]);
-  assert.deepEqual(config.agents.entries.ana.tools.allow, ["read", "write", "edit", "web_search", "web_fetch", "brain_ana__*"]);
-  assert.deepEqual(config.agents.entries.ana.tools.deny, [
-    "exec", "process", "code_execution", "browser", "playwright__*",
-    "brain_bia__*", "timesheet_bia__*",
-    "brain_joao-pedro__*", "timesheet_joao-pedro__*",
-  ]);
-  assert.deepEqual(config.agents.entries.bia.tools.deny, [
-    "exec", "process", "code_execution", "browser", "playwright__*",
-    "brain_ana__*",
-    "brain_joao-pedro__*", "timesheet_joao-pedro__*",
-  ]);
-});
-
 test("o navegador (Playwright) é do dono com token; sem token não entra, e os outros seguem negados", () => {
   assert.equal(montarConfig({ ana, bia }).mcp.servers.playwright, undefined);
   // Dono sem token: nada de servidor nem de placeholder vazio, que deixaria a config inválida.
@@ -210,11 +186,6 @@ test("o WhatsApp só aceita os números do registro e nenhum grupo", () => {
 test("sem ninguém com número, a config não declara o canal", () => {
   assert.equal("channels" in montarConfig({ ana: {}, gustavo: { dono: true } }), false);
   assert.equal("channels" in montarConfig({}), false);
-});
-
-test("variavelDoToken troca hífen por sublinhado e põe em maiúsculas", () => {
-  assert.equal(variavelDoToken("joao-pedro"), "TS_TOKEN_JOAO_PEDRO");
-  assert.equal(variavelDoToken("ana"), "TS_TOKEN_ANA");
 });
 
 test("número inválido, número repetido e slug inválido lançam", () => {
@@ -281,14 +252,12 @@ test("BRAVE_API_KEY no ambiente troca a pesquisa para Brave; browser fica negado
 
 test("perfil reflexao: só com dono, lê e propõe pela própria entrada do brain, sem web, navegador, integração nem WhatsApp", () => {
   assert.equal(montarConfig({ ana, bia }).agents.entries.reflexao, undefined);
-  const config = montarConfig({ ana, gustavo: { dono: true, timesheet: { usuario: "g" } } }, {}, undefined, { gustavo: "painel" });
+  const config = montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, { gustavo: "painel" });
   assert.deepEqual(config.mcp.servers.brain_reflexao.env, { BRAIN_PESSOA: "reflexao", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" });
   const r = config.agents.entries.reflexao;
   assert.equal(r.workspace, "${BRAIN_WORKSPACE}/privado/reflexao");
-  // O timesheet do dono é a única exceção: a reflexão confere a memória contra ele (spec do agente da empresa, seção 5).
-  assert.deepEqual(r.tools.allow, ["read", "brain_reflexao__*", "timesheet_gustavo__*"]);
+  assert.deepEqual(r.tools.allow, ["read", "brain_reflexao__*"]);
   for (const negada of ["write", "edit", "web_fetch", "playwright__*", "brain_gustavo__*", "brain_ana__*"]) assert.ok(r.tools.deny.includes(negada), negada);
-  assert.ok(!r.tools.deny.includes("timesheet_gustavo__*"));
   assert.deepEqual(montarConfig({ ana, gustavo: { dono: true } }).agents.entries.reflexao.tools.allow, ["read", "brain_reflexao__*"]);
   assert.ok(!config.bindings.some((b) => b.agentId === "reflexao"));
   assert.throws(() => montarConfig({ reflexao: { dono: true } }), /nome reservado/);

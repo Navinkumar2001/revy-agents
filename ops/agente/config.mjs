@@ -6,14 +6,14 @@
 // gateway. O agente não edita esta config (regra 10 do RULES.md).
 //
 // Uma pessoa vira, em ordem alfabética: uma entrada em mcp.servers para a pasta
-// da empresa (e outra para o timesheet, se ela tem), uma em agents.entries e,
+// da empresa, uma em agents.entries e,
 // se tem número, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
 //
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
-import { PERFIL_REFLEXAO, variavelDoToken } from "../pessoas/pessoa-base.mjs";
+import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
 import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
@@ -32,9 +32,6 @@ export function formasDoNumero(numero) {
   const m = /^\+55(\d{2})9(\d{8})$/.exec(numero);
   return m ? [numero, `+55${m[1]}${m[2]}`] : [numero];
 }
-
-// variavelDoToken mora em pessoa-base.mjs (quebra o ciclo com pessoa.mjs); re-exportada para quem importa daqui.
-export { variavelDoToken };
 
 function validar(pessoas) {
   const numeros = new Map();
@@ -60,8 +57,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   if (Object.keys(externas).length && !nomes.some((p) => pessoas[p].dono === true)) throw new Error("integração ativa exige um perfil escolhido como dono");
 
   // O gateway não tem credencial de MCP por agente (spike #3). Então a pasta da
-  // empresa é uma entrada de MCP por pessoa: BRAIN_PESSOA diz de quem é. O
-  // timesheet idem, cada um com o token da pessoa.
+  // empresa é uma entrada de MCP por pessoa: BRAIN_PESSOA diz de quem é.
   const servers = {};
   const dono = nomes.find((p) => pessoas[p].dono === true);
   // A revisão automática de skill e script (ops/skills/scripts-checagem.mjs) roda no brain com a chave do
@@ -73,13 +69,6 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
       env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor },
     };
-    if (pessoas[p].timesheet) {
-      servers[`timesheet_${p}`] = {
-        url: "${TS_MCP_URL}",
-        transport: "streamable-http",
-        headers: { Authorization: `Bearer \${${variavelDoToken(p)}}` },
-      };
-    }
   }
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) servers[nome] = modo === 'leitura'
     // O OpenClaw não passa o próprio ambiente ao MCP de stdio: as variáveis da URL e dos cabeçalhos
@@ -100,13 +89,12 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 
   // O workspace de cada perfil é a área privada da pessoa, e o sandbox prende o
-  // perfil a ela. A pasta da empresa e o timesheet só chegam pelas tools da
+  // perfil a ela. A pasta da empresa só chega pelas tools da
   // própria pessoa; as das outras ficam negadas.
   // Sem exec: o agente não tem shell.
   const entries = {};
   for (const p of nomes) {
     const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`];
-    if (pessoas[p].timesheet) allow.push(`timesheet_${p}__*`);
     const deny = ["exec", "process", "code_execution", "browser"];
     // O navegador é só do dono (spec de 18 out): os outros perfis seguem negados.
     if (pessoas[p].dono !== true) deny.push("playwright__*"); else if (navegar) allow.push("playwright__*");
@@ -122,7 +110,6 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     }
     for (const outra of nomes.filter((n) => n !== p)) {
       deny.push(`brain_${outra}__*`);
-      if (pessoas[outra].timesheet) deny.push(`timesheet_${outra}__*`);
     }
     entries[p] = {
       workspace: `\${BRAIN_WORKSPACE}/privado/${p}`,
@@ -142,11 +129,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     entries[PERFIL_REFLEXAO] = {
       workspace: `\${BRAIN_WORKSPACE}/privado/${PERFIL_REFLEXAO}`,
       tools: {
-        // O timesheet do dono (se ele tem) entra só para a reflexão conferir a memória contra ele.
-        allow: ["read", `brain_${PERFIL_REFLEXAO}__*`, ...(pessoas[dono].timesheet ? [`timesheet_${dono}__*`] : [])],
+        allow: ["read", `brain_${PERFIL_REFLEXAO}__*`],
         deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*",
           ...Object.keys(externas).map((nome) => `${nome}__*`),
-          ...nomes.flatMap((p) => [`brain_${p}__*`, ...(pessoas[p].timesheet && p !== dono ? [`timesheet_${p}__*`] : [])])],
+          ...nomes.map((p) => `brain_${p}__*`)],
         fs: { workspaceOnly: true },
       },
     };
@@ -175,7 +161,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     models: CATALOGO_MODELOS,
 
     // Tool Search no modo directory: as tools do próprio OpenClaw ficam à vista; as de MCP
-    // (brain, timesheet, Composio) o modelo busca, descreve e chama, sem nem a lista de
+    // (brain, Composio) o modelo busca, descreve e chama, sem nem a lista de
     // nomes (só entra fonte "openclaw", tool-search-*.mjs). Entregar tudo direto
     // (toolSearch: false, de 10 out) deixou de servir quando a Composio passou de 200 tools:
     // 411 mil caracteres de schema, uns 160 mil tokens em toda chamada (medido em 24 out

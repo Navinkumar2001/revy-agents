@@ -81,7 +81,7 @@ test("acharSegredos acha token, chave privada e endereço iCal, com a linha e se
 });
 
 test("acharSegredos não acusa texto comum sobre segredo", () => {
-  const texto = "Segredo nunca vai para arquivo. Senha, token, chave: recuso.\nO token: vem do timesheet.\n- 2026-10-09: fato.";
+  const texto = "Segredo nunca vai para arquivo. Senha, token, chave: recuso.\nO token: vem do cofre.\n- 2026-10-09: fato.";
   assert.deepEqual(acharSegredos(texto), []);
 });
 

@@ -72,7 +72,7 @@ test("copia só o WhatsApp, sem tool, e na passada seguinte só o que é novo", 
   const banco = await bancoDeTeste(t, { migrado: true });
   const { estado, evento } = perfil(t, "gustavo");
   evento("wa-1", 1000, { role: "user", content: [{ type: "text", text: "quantas horas hoje?" }] });
-  evento("wa-1", 1001, { role: "assistant", content: [{ type: "toolCall", name: "timesheet" }] });
+  evento("wa-1", 1001, { role: "assistant", content: [{ type: "toolCall", name: "composio" }] });
   evento("wa-1", 1002, { role: "toolResult", content: [{ type: "text", text: "SEGREDO_TOOL" }] });
   evento("wa-1", 1003, { role: "assistant", content: [{ type: "text", text: "6 horas." }] });
   evento("painel-1", 1004, { role: "user", content: "do painel" });
@@ -94,7 +94,7 @@ test("resposta do WhatsApp leva custo do turno e uso da última chamada, para a 
   const ds = { provider: "opencode-go", model: "deepseek-v4.1-flash" };
   evento("wa-1", 1000, { role: "user", content: "quantas horas hoje?" });
   // Chamada com tool e chamada final: o custo soma as duas; o contexto é o da última.
-  evento("wa-1", 1001, { role: "assistant", ...ds, content: [{ type: "toolCall", name: "timesheet" }], usage: { input: 2000, output: 50, cacheRead: 30000, cacheWrite: 0, cost: { total: 0.001 } } });
+  evento("wa-1", 1001, { role: "assistant", ...ds, content: [{ type: "toolCall", name: "composio" }], usage: { input: 2000, output: 50, cacheRead: 30000, cacheWrite: 0, cost: { total: 0.001 } } });
   evento("wa-1", 1002, { role: "toolResult", content: [{ type: "text", text: "x" }] });
   evento("wa-1", 1003, { role: "assistant", ...ds, content: [{ type: "text", text: "6 horas." }], usage: { input: 4000, output: 20, cacheRead: 36000, cacheWrite: 2000, cost: { total: 0.002 } } });
   // Sem custo gravado, a tabela de preços; modelo fora do catálogo fica sem janela.

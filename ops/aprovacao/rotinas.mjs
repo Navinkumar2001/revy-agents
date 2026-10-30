@@ -30,7 +30,7 @@ export const MAX_ACOES = 20;
 export const VALIDADE_LIBERAR_MS = 72 * 60 * 60 * 1000;
 const NOME_DE_TOOL = /^[A-Za-z][A-Za-z0-9_-]{0,80}$/;
 
-// No gateway cada perfil vê o servidor com o próprio nome (timesheet_gustavo__x); a lista guarda o nome comum.
+// No gateway cada perfil vê o servidor com o próprio nome (composio_gustavo__x); a lista guarda o nome comum.
 export const nomeComum = (tool) => String(tool ?? "").replace(/^([a-z0-9]+)_[a-z0-9-]+__/i, "$1__");
 
 export function validarAcoes(acoes) {

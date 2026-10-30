@@ -19,12 +19,11 @@ test("navegador: ler, navegar, digitar, Enter e tirar print passam; clique em En
 });
 
 test("MCP externo: verbo de escrita no nome pede sim, leitura e tools do brain passam", async () => {
-  for (const t of ["composio__GMAIL_FETCH_EMAILS", "composio__GOOGLEDRIVE_FIND_FILE", "timesheet_gustavo__horas_por_obra", "brain_gustavo__propor", "brain_gustavo__gerar_arquivo", "web_search", "read"])
+  for (const t of ["composio__GMAIL_FETCH_EMAILS", "composio__GOOGLEDRIVE_FIND_FILE", "brain_gustavo__propor", "brain_gustavo__gerar_arquivo", "web_search", "read"])
     assert.equal(precisaDeSim(t, {}), null, t);
   const email = precisaDeSim("composio__GMAIL_SEND_EMAIL", { recipient_email: "joao@x.com", subject: "Orçamento", body: "segue", api_key: "SEGREDO" });
   assert.deepEqual(email, { titulo: "Você quer mandar um e-mail para joao@x.com?", onde: "Gmail", detalhes: [["Para", "joao@x.com"], ["Assunto", "Orçamento"], ["Conteúdo", "segue"]] });
   assert.equal(precisaDeSim("composio__GOOGLECALENDAR_CREATE_EVENT", { summary: "Reunião" }).onde, "Google Agenda");
-  assert.equal(precisaDeSim("timesheet_ana__lancar_horas", { obra: "Moinhos", horas: 3 }).onde, "Timesheet");
   assert.ok(!JSON.stringify(precisaDeSim("notion__create_page", { token: "SEGREDO", title: "x" })).includes("SEGREDO"));
 });
 

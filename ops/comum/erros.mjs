@@ -2,7 +2,7 @@
 // O registro de erros do agente: um arquivo por mês, estado/erros-AAAA-MM.log, uma
 // linha JSON por erro. Fica fora do git (*.log) e fora do alcance dos agentes
 // (ops/ não está na lista do que ops/empresa/brain.mjs deixa ler). Não guarda o texto
-// de resposta nem dado do timesheet: frases controladas nas fontes de produção.
+// de resposta nem dado de integração: frases controladas nas fontes de produção.
 // Importa só node:* e git-sync.mjs: brain, pessoa e crons é que importam este.
 //
 // Uso:

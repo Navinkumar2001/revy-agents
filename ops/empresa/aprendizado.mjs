@@ -78,14 +78,10 @@ export async function conversasDoDia(banco, desde, ate) {
   return conversas.map((c) => ({ ...c, mensagens: mensagens.filter((m) => m.conversa === c.id).map((m) => ({ papel: m.papel, texto: m.texto.slice(0, MAX_TEXTO_MSG) })) }));
 }
 
-// Desvio da memória (spec do agente da empresa, seção 5): só leitura, uma consulta curta ao timesheet.
-const DESVIO_DA_MEMORIA = "Desvio: se houver tool de timesheet, compare MEMORY.md (empresa, Spaces/, Projects/) com ele, só lendo (sem valor-hora, salário ou custo): pessoa que o MEMORY.md diz ativa numa obra e não aponta nela há 30 dias, obra encerrada no timesheet e ativa na pasta. Proponha a correção com brain__propor_edicao (a linha corrigida ou sem a linha) e cite o que viu no timesheet. Sem tool de timesheet, ignore esta etapa.";
-
 export function pedidoDaReflexao({ dia, conversas, sinais }) {
   const linhas = [
     `${PREAMBULO}[Reflexão noturna de ${dia}. Você lê as conversas do dia da equipe (painel e WhatsApp) e os sinais de uso, e propõe o que o agente deve aprender. A equipe sabe que as conversas são lidas.`,
     `Procure: correção que a pessoa fez (vira aprendizado de skill: brain__propor em Skills/<nome>/SKILL.md), passo a passo ensinado (skill nova: brain__propor_skill), o mesmo pedido repetido (rotina: brain__propor_cron), fato novo da empresa ou de cliente (brain__propor no MEMORY.md certo).`,
-    DESVIO_DA_MEMORIA,
     `No máximo ${MAX_CANDIDATOS} propostas, só as que têm evidência abaixo. Em cada correção, ponha em \`prova\` a pergunta que deu errado e um trecho curto da resposta errada. Nada de segredo, valor-hora, salário ou dado pessoal sensível. Não fale com ninguém. No fim, responda em até 5 linhas o que propôs e por quê, ou ${"NADA A ENVIAR"}.]`,
     "",
     "Sinais do dia:",
@@ -108,7 +104,6 @@ export async function refletir({ raiz, banco, sinais, perguntar, agora = Date.no
   if (!perfil) return { feito: false, motivo: "sem dono" };
   const desde = agora - DIA_MS;
   const [conversas, lidos] = await Promise.all([conversasDoDia(banco, desde, agora), sinais.desde(desde, agora)]);
-  // Dia sem conversa nem sinal também roda: o desvio da memória contra o timesheet não depende de conversa.
   const resposta = String(await perguntar(perfil, pedidoDaReflexao({ dia: diaDe(agora), conversas, sinais: lidos }), randomUUID()));
   await sinais.registrar({ pessoa: perfil, tipo: "reflexao", detalhe: { dia: diaDe(agora), conversas: conversas.length, sinais: lidos.length, resumo: resposta.slice(0, 800) } });
   return { feito: true, resposta };

@@ -16,7 +16,7 @@ function fixture(t) {
   writeFileSync(join(raiz, 'Projects', 'solto.md'), 'x');
   return raiz;
 }
-const dados = { nome: 'Obra São João', descricao: 'Casa na praia', icone: 'S', cor: '#aabbcc', obra: null, colaboradores: ['ana'] };
+const dados = { nome: 'Obra São João', descricao: 'Casa na praia', icone: 'S', cor: '#aabbcc', colaboradores: ['ana'] };
 const hoje = new Date('2026-10-18T12:00:00Z');
 const rejeita = (fn, status) => assert.throws(fn, e => e.status === status);
 
@@ -52,7 +52,6 @@ test('criar valida o formato', t => {
   rejeita(() => criarProjeto(raiz, { ...dados, nome: 'a\nb' }), 400);
   rejeita(() => criarProjeto(raiz, { ...dados, icone: 'abcde' }), 400);
   rejeita(() => criarProjeto(raiz, { ...dados, descricao: 'x'.repeat(301) }), 400);
-  rejeita(() => criarProjeto(raiz, { ...dados, obra: 'x'.repeat(121) }), 400);
   rejeita(() => criarProjeto(raiz, { ...dados, instrucoes: 'x'.repeat(20001) }), 400);
   rejeita(() => criarProjeto(raiz, { ...dados, nome: '!' }), 400);
   assert.deepEqual(listarProjetos(raiz), []);
@@ -70,7 +69,7 @@ test('skills: criar e salvar guardam a lista, e ler sem o campo devolve []', t =
   salvarProjeto(raiz, slug, { skills: [] });
   assert.deepEqual(lerProjeto(raiz, slug).skills, []);
   mkdirSync(join(raiz, 'Projects', 'antigo'), { recursive: true });
-  writeFileSync(join(raiz, 'Projects', 'antigo', 'projeto.json'), JSON.stringify({ nome: 'Antigo', descricao: '', icone: 'A', cor: '#aabbcc', obra: null, colaboradores: [] }));
+  writeFileSync(join(raiz, 'Projects', 'antigo', 'projeto.json'), JSON.stringify({ nome: 'Antigo', descricao: '', icone: 'A', cor: '#aabbcc', colaboradores: [] }));
   assert.deepEqual(lerProjeto(raiz, 'antigo').skills, []);
 });
 
@@ -102,9 +101,9 @@ test('fontes: criar e salvar guardam a lista, e ler sem o campo devolve []', t =
   salvarProjeto(raiz, slug, { fontes: [] });
   assert.deepEqual(lerProjeto(raiz, slug).fontes, []);
   mkdirSync(join(raiz, 'Projects', 'antigo'), { recursive: true });
-  writeFileSync(join(raiz, 'Projects', 'antigo', 'projeto.json'), JSON.stringify({ nome: 'Antigo', descricao: '', icone: 'A', cor: '#aabbcc', obra: null, colaboradores: [] }));
+  writeFileSync(join(raiz, 'Projects', 'antigo', 'projeto.json'), JSON.stringify({ nome: 'Antigo', descricao: '', icone: 'A', cor: '#aabbcc', colaboradores: [] }));
   assert.deepEqual(lerProjeto(raiz, 'antigo').fontes, [], 'projeto antigo sem o campo');
-  writeFileSync(join(raiz, 'Projects', 'antigo', 'projeto.json'), JSON.stringify({ nome: 'Antigo', descricao: '', icone: 'A', cor: '#aabbcc', obra: null, colaboradores: [], fontes: 'https://x.com' }));
+  writeFileSync(join(raiz, 'Projects', 'antigo', 'projeto.json'), JSON.stringify({ nome: 'Antigo', descricao: '', icone: 'A', cor: '#aabbcc', colaboradores: [], fontes: 'https://x.com' }));
   assert.deepEqual(lerProjeto(raiz, 'antigo').fontes, [], 'campo fora do formato');
 });
 
@@ -340,7 +339,7 @@ test('importarDoClaude vira projeto com instruções, arquivos e linha no índic
   assert.ok(r.mexidos.includes('Projects/obra-sao-joao/_indice.md') && r.mexidos.includes('Projects/obra-sao-joao/arquivos/_indice.md'));
   const p = lerProjeto(raiz, r.slug);
   assert.equal(p.nome, 'Obra São João'); assert.equal(p.descricao, 'Casa na praia');
-  assert.equal(p.icone, ''); assert.equal(p.cor, '#7C5CFF'); assert.equal(p.obra, null);
+  assert.equal(p.icone, ''); assert.equal(p.cor, '#7C5CFF');
   assert.deepEqual(p.colaboradores, []); assert.equal(p.instrucoes, 'Seja breve.');
   assert.deepEqual(p.arquivos.map(a => a.nome), ['Planta-Baixa.pdf', 'nota.txt']);
   assert.match(readFileSync(join(raiz, 'Projects', '_indice.md'), 'utf8'), /- \[Obra São João\]\(obra-sao-joao\/INSTRUCOES\.md\): Casa na praia/);

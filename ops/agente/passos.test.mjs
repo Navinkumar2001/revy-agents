@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português, desconhecida com o nome", () => {
-  assert.equal(rotuloDaTool("timesheet_horas"), "Consultando o timesheet");
   assert.equal(rotuloDaTool("brain__listar"), "Lendo documentos");
   assert.equal(rotuloDaTool("brain__propor"), "Propondo uma alteração");
   assert.equal(rotuloDaTool("brain_gustavo__propor_skill"), "Propondo uma skill");
@@ -25,7 +24,6 @@ test("rótulos: tools conhecidas em português, desconhecida com o nome", () => 
 
 test("tool_call ganha o rótulo da tool que ele chama, e sem id fica com o próprio nome", () => {
   assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "c", params: { id: "mcp:composio:composio__GMAIL_SEND_EMAIL", args: { subject: "x" } } }).rotulo, "Mandando o e-mail");
-  assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "c", params: { id: "mcp:timesheet_gustavo:timesheet_gustavo__eu" } }).rotulo, "Consultando o timesheet");
   const sem = eventoDeTool("fim", { toolName: "tool_call", toolCallId: "c", durationMs: 5, error: "x" });
   assert.equal(sem.rotulo, "Usando tool_call"); assert.equal(sem.tool, "tool_call");
 });

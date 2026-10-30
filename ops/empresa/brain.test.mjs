@@ -672,7 +672,7 @@ test("rascunho de skill indenta o conteúdo: nenhuma linha dele começa na colun
 // ---------------------------------------------------------------------------
 // Proposta de cron
 // ---------------------------------------------------------------------------
-const CRON = { pessoa: "ana", horario: "0 8 * * 1-5", pedido: "resumir as horas da semana no timesheet", enviaPara: ["bia", "grupo Financeiro"], agora: T0 };
+const CRON = { pessoa: "ana", horario: "0 8 * * 1-5", pedido: "resumir as horas da semana", enviaPara: ["bia", "grupo Financeiro"], agora: T0 };
 
 test("proporCron cria a pendência do tipo cron e não cria config/crons.json", async () => {
   const r = raiz();
@@ -774,7 +774,7 @@ test("rascunho de cron mostra quem pediu, o horário, o que roda e para quem env
   const texto = rascunho(await proporCron(r, CRON));
   assert.match(texto, /^\S+  @ana/);
   assert.match(texto, /Cron: 0 8 \* \* 1-5/);
-  assert.match(texto, /Roda: resumir as horas da semana no timesheet/);
+  assert.match(texto, /Roda: resumir as horas da semana/);
   assert.match(texto, /Envia mensagem para: bia, grupo Financeiro/);
   assert.doesNotMatch(texto, /Resultado só para/);
 });
@@ -848,7 +848,7 @@ test("config/crons.json continua fora do alcance de leitura do agente", async ()
 // Um projeto mínimo no disco, como criarProjeto deixa: projeto.json com nome e listas.
 function projetoDeTeste(r, slug = "obra-alfa", extra = {}) {
   mkdirSync(join(r, "Projects", slug), { recursive: true });
-  writeFileSync(join(r, "Projects", slug, "projeto.json"), JSON.stringify({ nome: "Obra Alfa", descricao: "", icone: "A", cor: "#112233", obra: null, colaboradores: [], ...extra }));
+  writeFileSync(join(r, "Projects", slug, "projeto.json"), JSON.stringify({ nome: "Obra Alfa", descricao: "", icone: "A", cor: "#112233", colaboradores: [], ...extra }));
 }
 
 test("proporCron com projeto guarda o projeto, mostra no rascunho e a aprovação o grava", async () => {
@@ -1329,7 +1329,7 @@ test("aprovar: quem tem papel de dono aprova o próprio pedido; colaborador regi
 // Acesso por projeto
 // ---------------------------------------------------------------------------
 function raizComProjetos() {
-  const proj = (colaboradores) => JSON.stringify({ nome: "P", descricao: "", icone: "P", cor: "#112233", obra: null, colaboradores, criado: "2026-10-18" });
+  const proj = (colaboradores) => JSON.stringify({ nome: "P", descricao: "", icone: "P", cor: "#112233", colaboradores, criado: "2026-10-18" });
   const r = raiz({
     [relativo.pessoas]: JSON.stringify({ gustavo: { dono: true }, ana: {}, bia: {} }),
     "Projects/_indice.md": "# Projects\n\n- [Alfa](alfa/INSTRUCOES.md): do time\n- [Beta](beta/INSTRUCOES.md): sigiloso\n",
@@ -1448,9 +1448,9 @@ test("MCP: banco fora do ar, propor responde que não guardou e nada cai para ar
 
 test("proporCron com acoes: nome comum, mostra no rascunho e grava na aprovação com a versão", async () => {
   const r = raiz();
-  const p = await proporCron(r, { ...CRON, acoes: ["composio__GMAIL_SEND_EMAIL", "timesheet_ana__lancar_horas", "composio__GMAIL_SEND_EMAIL"] });
-  assert.deepEqual(p.acoes, ["composio__GMAIL_SEND_EMAIL", "timesheet__lancar_horas"]);
-  assert.match(rascunho(p), /Ações com efeito que você aprova junto: composio__GMAIL_SEND_EMAIL, timesheet__lancar_horas/);
+  const p = await proporCron(r, { ...CRON, acoes: ["composio__GMAIL_SEND_EMAIL", "composio_ana__GMAIL_FETCH_EMAILS", "composio__GMAIL_SEND_EMAIL"] });
+  assert.deepEqual(p.acoes, ["composio__GMAIL_SEND_EMAIL", "composio__GMAIL_FETCH_EMAILS"]);
+  assert.match(rascunho(p), /Ações com efeito que você aprova junto: composio__GMAIL_SEND_EMAIL, composio__GMAIL_FETCH_EMAILS/);
   await assert.rejects(proporCron(r, { ...CRON, acoes: ["x; rm -rf"] }), /acoes: lista/);
   await assert.rejects(proporCron(r, { ...CRON, acoes: "composio__X" }), /acoes: lista/);
   await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });

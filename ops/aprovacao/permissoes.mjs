@@ -6,8 +6,8 @@
 //   ops/agente/plugin          o gancho before_tool_call barra o que passar sem liberação (decidirPermissao),
 //                             inclusive a exceção que venceu antes de a config ser gerada de novo
 //
-// Papel é a base: o dono usa toda integração e o navegador; o colaborador, só a pasta da empresa, o
-// timesheet dele e as tools do OpenClaw. Exceção acrescenta uma tool de integração ao colaborador.
+// Papel é a base: o dono usa toda integração e o navegador; o colaborador, só a pasta da empresa e
+// as tools do OpenClaw. Exceção acrescenta uma tool de integração ao colaborador.
 // Escrita liberada continua pedindo o "sim" de ação com efeito (ops/aprovacao/aprovacao.mjs).
 import { precisaDeSim } from "./aprovacao.mjs";
 import { deveRegistrar } from "../operacao/uso.mjs";
@@ -18,7 +18,7 @@ export const hojeEmSaoPaulo = (agora = Date.now()) => DIA.format(new Date(agora)
 // `ate` é o último dia que vale, no fuso de São Paulo.
 export const vigente = (liberacao, agora = Date.now()) => !liberacao?.ate || liberacao.ate >= hojeEmSaoPaulo(agora);
 
-const PROPRIA = /^(brain|timesheet)(_[a-z0-9-]+)?__/i;
+const PROPRIA = /^brain(_[a-z0-9-]+)?__/i;
 const NAVEGADOR = /^playwright(_[a-z0-9-]+)?__/i;
 const ESCRITA_DO_BRAIN = /__(propor|registrar_falha|anotar_log)/i;
 
@@ -27,11 +27,9 @@ const ESCRITA_DO_BRAIN = /__(propor|registrar_falha|anotar_log)/i;
 export function modoDaTool(toolName, params = {}) {
   const nome = String(toolName ?? "");
   if (["write", "edit", "apply_patch"].includes(nome)) return "escrita";
-  if (PROPRIA.test(nome)) return /^brain/i.test(nome) ? (ESCRITA_DO_BRAIN.test(nome) ? "escrita" : "leitura") : precisaDeSimNoTimesheet(nome);
+  if (PROPRIA.test(nome)) return ESCRITA_DO_BRAIN.test(nome) ? "escrita" : "leitura";
   return precisaDeSim(nome, params) ? "escrita" : "leitura";
 }
-// precisaDeSim trata o timesheet como MCP de fora: verbo de escrita no nome.
-const precisaDeSimNoTimesheet = (nome) => (precisaDeSim(nome.replace(/^timesheet(_[a-z0-9-]+)?__/i, "timesheet__"), {}) ? "escrita" : "leitura");
 
 const formatarData = (ate) => ate.split("-").reverse().join("/");
 const daTool = (perfil, nome) => (perfil?.liberado ?? []).find((l) => l.tool.toLowerCase() === nome.toLowerCase());

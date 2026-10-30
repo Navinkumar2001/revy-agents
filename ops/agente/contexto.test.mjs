@@ -14,12 +14,12 @@ function pasta(t, arquivos) {
 
 test("o OpenClaw não injeta RULES, WORKSPACE, TOOLS e SKILLS: o contexto extra leva os quatro, nessa ordem", (t) => {
   assert.deepEqual(ARQUIVOS_DO_CONTEXTO, ["RULES.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md"]);
-  const p = pasta(t, { "SKILLS.md": "| `fonte` | fato |\n", "RULES.md": "8. Não invento, e cito.\n", "WORKSPACE.md": "Spaces/ por cliente\n", "TOOLS.md": "`mcp:timesheet:timesheet__eu`\n" });
+  const p = pasta(t, { "SKILLS.md": "| `fonte` | fato |\n", "RULES.md": "8. Não invento, e cito.\n", "WORKSPACE.md": "Spaces/ por cliente\n", "TOOLS.md": "`mcp:brain:brain__ler`\n" });
   const texto = contextoExtra(p);
   assert.ok(texto.indexOf("## RULES.md") < texto.indexOf("## WORKSPACE.md"));
   assert.ok(texto.indexOf("## WORKSPACE.md") < texto.indexOf("## TOOLS.md"));
   assert.ok(texto.indexOf("## TOOLS.md") < texto.indexOf("## SKILLS.md"));
-  assert.match(texto, /mcp:timesheet:timesheet__eu/);
+  assert.match(texto, /mcp:brain:brain__ler/);
   assert.match(texto, /Não invento, e cito/);
   assert.match(texto, /Skills\/<nome>\/SKILL\.md/);
   // Em 26 out o "o que você pode fazer" abriu os 15 SKILL.md e gastou o teto do turno.

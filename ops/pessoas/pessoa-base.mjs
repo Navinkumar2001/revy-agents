@@ -3,8 +3,3 @@
 
 // Perfil reservado da reflexão noturna; nenhuma pessoa pode ter esse nome.
 export const PERFIL_REFLEXAO = "reflexao";
-
-// Variável do .env com o token do timesheet da pessoa: joao-pedro -> TS_TOKEN_JOAO_PEDRO.
-export function variavelDoToken(pessoa) {
-  return "TS_TOKEN_" + pessoa.toUpperCase().replaceAll("-", "_");
-}

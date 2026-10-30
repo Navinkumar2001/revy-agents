@@ -15,7 +15,6 @@ export const MAX_PENSAMENTO = 8000;
 // [padrão do nome da tool, rótulo no gerúndio]. A primeira que casar vale.
 const ROTULOS = [
   [/^tool_(search|describe)$/i, "Procurando a ferramenta"],
-  [/timesheet/i, "Consultando o timesheet"],
   [/(gerar|criar|exportar).*(pdf|docx|xlsx|pptx|html|arquivo|relatorio)|^(pdf|docx|xlsx|pptx)/i, "Gerando o arquivo"],
   [/brain__listar|brain__ler|^read$|^memory/i, "Lendo documentos"],
   [/propor_?skill/i, "Propondo uma skill"],

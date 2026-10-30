@@ -34,17 +34,12 @@ test("o pedido da reflexão traz sinais e conversas, limita as propostas e pede 
   assert.match(p, /@vanusa recusa_fila \{"motivo":"é às 17h"\}/); assert.match(p, /Pessoa: que horas fecha\?/);
 });
 
-test("pedido da reflexão traz o desvio da memória contra o timesheet, só leitura", () => {
-  const p = pedidoDaReflexao({ dia: "2026-10-19", sinais: [], conversas: [] });
-  assert.match(p, /Desvio: se houver tool de timesheet/); assert.match(p, /30 dias/); assert.match(p, /obra encerrada/); assert.match(p, /brain__propor_edicao/);
-});
-
-test("reflexão roda também em dia sem conversa nem sinal (o desvio não depende deles); com eles, chama no perfil reflexao e registra", async () => {
+test("reflexão roda também em dia sem conversa nem sinal; com eles, chama no perfil reflexao e registra", async () => {
   const r = raiz(), perguntas = [], gravados = [];
   const sinais = { desde: async () => [], registrar: async (s) => gravados.push(s) };
   const banco = { consultar: async () => ({ rows: [] }) };
   await refletir({ raiz: r, banco, sinais, perguntar: async (p, texto) => { perguntas.push([p, texto]); return "NADA A ENVIAR"; } });
-  assert.equal(perguntas.length, 1); assert.match(perguntas[0][1], /Desvio:/);
+  assert.equal(perguntas.length, 1);
   perguntas.length = 0; gravados.length = 0;
   mkdirSync(join(r, "privado/reflexao/.git"), { recursive: true });
   writeFileSync(join(r, "privado/reflexao/BOOTSTRAP.md"), "# BOOTSTRAP.md - Birth Sequence\n");

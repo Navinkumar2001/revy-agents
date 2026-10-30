@@ -17,7 +17,7 @@ test("o hash não depende da ordem das chaves e não contém os argumentos", () 
 });
 
 test("registra tool de MCP e de web; as de arquivo da área privada não", () => {
-  for (const t of ["composio__GMAIL_SEND_EMAIL", "brain_ana__ler", "timesheet_ana__horas", "web_search", "web_fetch"]) assert.equal(deveRegistrar(t), true, t);
+  for (const t of ["composio__GMAIL_SEND_EMAIL", "brain_ana__ler", "composio_ana__horas", "web_search", "web_fetch"]) assert.equal(deveRegistrar(t), true, t);
   for (const t of ["read", "write", "edit", "", undefined]) assert.equal(deveRegistrar(t), false, String(t));
 });
 

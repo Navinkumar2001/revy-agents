@@ -217,10 +217,10 @@ test("teto de tool por turno: o tool_call não conta, só a tool que ele chama",
   const chamar = (toolName) => guarda.antesDaTool({ agentId: "ana", runId: "t1", toolName });
   for (let i = 0; i < 2; i++) {
     assert.equal(chamar("tool_call"), undefined);
-    assert.equal(chamar("timesheet_ana__eu"), undefined);
+    assert.equal(chamar("composio_ana__eu"), undefined);
   }
   assert.equal(chamar("tool_call"), undefined);
-  assert.equal(chamar("timesheet_ana__eu").block, true);
+  assert.equal(chamar("composio_ana__eu").block, true);
 });
 
 test("tetos.json inválido não desliga a guarda: vale o padrão", () => {

@@ -105,7 +105,7 @@ export default {
       let p;
       try { p = await porteiro; } catch {
         const nome = String(ev.toolName ?? "");
-        return /__/.test(nome) && !/^(brain|timesheet)(_[a-z0-9-]+)?__/i.test(nome) ? { block: true, blockReason: "Não consegui conferir as permissões desta pessoa, então a ação não foi feita." } : undefined;
+        return /__/.test(nome) && !/^brain(_[a-z0-9-]+)?__/i.test(nome) ? { block: true, blockReason: "Não consegui conferir as permissões desta pessoa, então a ação não foi feita." } : undefined;
       }
       return p.antes({ agente: ctx.agentId, toolName: ev.toolName, params: ev.params });
     });

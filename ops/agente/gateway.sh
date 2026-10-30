@@ -23,7 +23,7 @@ if [ -f "$TOOLS/node-atual.txt" ]; then
 fi
 
 [ -f "$RAIZ/.env" ] || { echo "falta $RAIZ/.env (veja .env.example)" >&2; exit 1; }
-# O que já veio do ambiente vale mais que o .env: uma linha vazia lá (TS_MCP_URL=)
+# O que já veio do ambiente vale mais que o .env: uma linha vazia lá (COMPOSIO_MCP_URL=)
 # apagaria o valor que os evals passam.
 AMBIENTE="$(export -p)"
 set -a

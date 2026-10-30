@@ -15,12 +15,12 @@ function raiz(pessoas = { ana: {} }) {
 }
 
 test("diagnóstico offline informa pré-condições sem credenciais ou dados privados", () => {
-  const r = raiz({ ana: { numero: "+5551900000001", timesheet: { usuario: "email-ficticio", id: 1 } } });
-  const d = diagnostico.diagnosticar(r, { ambiente: { TS_TOKEN_ANA: "ficticio", OPENCLAW_GATEWAY_TOKEN: "ficticio", OPENCODE_API_KEY: "ficticio", TS_MCP_URL: "https://endpoint-ficticio.invalid", BRAIN_DB_URL: "postgres://ficticio" } });
+  const r = raiz({ ana: { numero: "+5551900000001" } });
+  const d = diagnostico.diagnosticar(r, { ambiente: { OPENCLAW_GATEWAY_TOKEN: "ficticio", OPENCODE_API_KEY: "ficticio", BRAIN_DB_URL: "postgres://ficticio" } });
   assert.equal(d.pronto, true);
   assert.ok(d.verificacoes.some((v) => v.id === "dono" && v.estado === "pendente"));
-  assert.doesNotMatch(JSON.stringify(d), /email-ficticio|5551900000001|endpoint-ficticio|https:|ficticio|postgres:/);
-  assert.equal(diagnostico.diagnosticar(r, { ambiente: { TS_TOKEN_ANA: "x", OPENCLAW_GATEWAY_TOKEN: "x", OPENCODE_API_KEY: "x", TS_MCP_URL: "x" } }).pronto, false);
+  assert.doesNotMatch(JSON.stringify(d), /5551900000001|https:|ficticio|postgres:/);
+  assert.equal(diagnostico.diagnosticar(r, { ambiente: { OPENCLAW_GATEWAY_TOKEN: "x", OPENCODE_API_KEY: "x" } }).pronto, false);
 });
 
 test("diagnóstico distingue integração sem credencial e não executa serviço", () => {

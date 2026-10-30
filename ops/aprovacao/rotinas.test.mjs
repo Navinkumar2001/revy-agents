@@ -10,7 +10,7 @@ import { rotinasDoTimer } from "../operacao/timer.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 
 const base = { id: "c1", pessoa: "gustavo", nome: "Resumo", horario: "0 8 * * 1-5", pedido: "resumir e mandar", enviaPara: [] };
-const aprovado = (extra = {}) => ({ ...base, acoes: ["composio__GMAIL_SEND_EMAIL", "timesheet__lancar_horas"], versao: versaoDaRotina(base), arriscadas: {}, liberadas: [], ...extra });
+const aprovado = (extra = {}) => ({ ...base, acoes: ["composio__GMAIL_SEND_EMAIL", "composio__GMAIL_FETCH_EMAILS"], versao: versaoDaRotina(base), arriscadas: {}, liberadas: [], ...extra });
 const EMAIL = "composio__GMAIL_SEND_EMAIL";
 
 function raizCom(crons) {
@@ -22,7 +22,7 @@ function raizCom(crons) {
 const lerCron = (r) => JSON.parse(readFileSync(arquivoCrons(r), "utf8"))[0];
 
 test("nome comum e validação da lista", () => {
-  assert.equal(nomeComum("timesheet_gustavo__lancar_horas"), "timesheet__lancar_horas");
+  assert.equal(nomeComum("composio_gustavo__GMAIL_FETCH_EMAILS"), "composio__GMAIL_FETCH_EMAILS");
   assert.equal(nomeComum("playwright__browser_click"), "playwright__browser_click");
   assert.deepEqual(validarAcoes(undefined), []);
   assert.throws(() => validarAcoes(["a b"]), /acoes/);
@@ -30,7 +30,7 @@ test("nome comum e validação da lista", () => {
 });
 
 test("na lista passa, fora dela pula; arriscada pede sim nas cinco primeiras e depois de liberada passa", () => {
-  assert.equal(decidirNaRotina(aprovado(), "timesheet_gustavo__lancar_horas", { horas: 2 }), "passa");
+  assert.equal(decidirNaRotina(aprovado(), "composio_gustavo__GMAIL_FETCH_EMAILS", { horas: 2 }), "passa");
   assert.equal(decidirNaRotina(aprovado(), "composio__GOOGLECALENDAR_CREATE_EVENT", {}), "pular");
   assert.equal(decidirNaRotina(aprovado(), EMAIL, { to: "x@y" }), "pedir");
   assert.equal(decidirNaRotina(aprovado({ arriscadas: { [EMAIL]: EXECUCOES_COM_SIM - 1 } }), EMAIL, {}), "pedir");
@@ -43,7 +43,7 @@ test("na lista passa, fora dela pula; arriscada pede sim nas cinco primeiras e d
 test("editar horário, pedido, enviaPara ou projeto zera a lista, a contagem e a liberação", () => {
   const c = aprovado({ arriscadas: { [EMAIL]: 9 }, liberadas: [EMAIL] });
   for (const mudanca of [{ horario: "0 9 * * 1-5" }, { pedido: "outro" }, { enviaPara: ["vanusa"] }, { projeto: "obra-x" }]) {
-    assert.equal(decidirNaRotina({ ...c, ...mudanca }, "timesheet__lancar_horas", {}), "pular", JSON.stringify(mudanca));
+    assert.equal(decidirNaRotina({ ...c, ...mudanca }, "composio__GMAIL_FETCH_EMAILS", {}), "pular", JSON.stringify(mudanca));
   }
   assert.equal(decidirNaRotina({ ...c, nome: "outro nome" }, EMAIL, {}), "passa");
 });
@@ -131,7 +131,7 @@ test("contar guarda os destinatários aprovados; mudar a rotina esquece", () => 
   assert.equal(decidirNaRotina(lerCron(r), EMAIL, { to: "cai@x.com" }), "pedir");
   contarArriscada(r, "c1", EMAIL, { to: "cai@x.com" });
   assert.equal(decidirNaRotina(lerCron(r), EMAIL, { to: "cai@x.com" }), "passa");
-  liberarAcao(r, "c1", "timesheet__outra");
+  liberarAcao(r, "c1", "composio__outra");
   assert.deepEqual(lerCron(r).destinatarios[EMAIL], ["ana@x.com", "bia@x.com", "cai@x.com"]);
   assert.equal(decidirNaRotina({ ...lerCron(r), pedido: "outro pedido" }, EMAIL, { to: "ana@x.com" }), "pular");
 });
@@ -155,5 +155,5 @@ test("o nome da tool vem em minúsculas do gateway e casa com a lista aprovada",
   assert.deepEqual(lerCron(r).arriscadas, { [EMAIL]: 1 });
   assert.deepEqual(lerCron(r).destinatarios, { [EMAIL]: ["a@x.com"] });
   liberarAcao(r, "c1", "composio__gmail_send_email");
-  assert.deepEqual(lerCron(r).acoes, [EMAIL, "timesheet__lancar_horas"]);
+  assert.deepEqual(lerCron(r).acoes, [EMAIL, "composio__GMAIL_FETCH_EMAILS"]);
 });

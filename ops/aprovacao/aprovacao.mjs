@@ -23,7 +23,7 @@ export const ID_APROVACAO = /^[a-f0-9]{16}$/;
 
 // Palavras do botão ou do campo que indicam efeito fora daqui. Na dúvida, pede "sim".
 const ARRISCADO = /\b(envi|send|submit|subm|compr|buy|purchas|checkout|pag(ar|ue|ament)|pay|finaliz|conclu|public|publish|post|apag|exclu|delet|remov|trash|lixeira|confirm|aceit|accept|agree|concord|assin|sign|transfer|place order|pedido|cancel|unsubscribe|descadastr)/i;
-// Verbo de escrita no nome da tool de um MCP externo (Composio, conexões, timesheet).
+// Verbo de escrita no nome da tool de um MCP externo (Composio, conexões).
 export const ESCRITA = /(^|_)(send|create|delete|update|insert|move|upload|reply|forward|patch|remove|trash|share|add|edit|post|publish|write|copy|rename|archive|modify|set|replace|batch|import|lancar|lançar|criar|editar|apagar|registrar|atualizar|excluir|enviar)(_|$)/i;
 // Regra de leitura da Composio, offline e determinística: o slug tem verbo de leitura e nenhum de escrita
 // (ESCRITA acima, mais os verbos abaixo). Na dúvida, recusa.
@@ -64,7 +64,6 @@ function ondeDoMcp(servidor, tool) {
   if (/plaud/i.test(t)) return "Plaud";
   if (/rd_station/i.test(t)) return "RD Station CRM";
   if (/drive|docs|sheets|slides/i.test(t)) return "Google Drive";
-  if (/timesheet/i.test(servidor)) return "Timesheet";
   if (/notion/i.test(t)) return "Notion";
   return corta(servidor, 40);
 }
