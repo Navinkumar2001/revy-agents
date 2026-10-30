@@ -291,6 +291,7 @@ const SERVICOS_MAC = {
   timer: { rodar: "timer", intervalo: 60 },
   vigia: { rodar: "vigia", intervalo: 300 },
   "vigia-resumo": { rodar: "resumo", diarioAs: "21:00" },
+  backup: { rodar: "backup", diarioAs: "02:30" },
 };
 const ANTIGO_MAC = "ai.openclaw.gateway";
 

@@ -337,10 +337,10 @@ test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gat
   const raiz = mkdtempSync(join(tmpdir(), "brain-plists-"));
   const feitos = gerarPlists({ raiz, node: "/n/node" });
   assert.deepEqual(readdirSync(join(raiz, "estado", "launchd")).sort(), feitos.map((f) => `${f.label}.plist`).sort());
-  assert.equal(feitos.length, 5);
+  assert.equal(feitos.length, 6);
   assert.match(readFileSync(feitos[0].arquivo, "utf8"), /dev\.gustavo-brain\.gateway/);
   const cmds = comandosLaunchd(feitos, { uid: 501 });
   assert.equal(cmds[0], "launchctl bootout gui/501/ai.openclaw.gateway");
-  assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 5);
+  assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 6);
   assert.ok(cmds.includes("launchctl bootout gui/501/dev.gustavo-brain.painel"));
 });
