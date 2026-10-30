@@ -14,7 +14,7 @@ function cenario() {
   const base = mkdtempSync(join(tmpdir(), "backup-"));
   const raiz = join(base, "repo");
   execFileSync("git", ["init", "-q", raiz]);
-  const estado = join(base, ".openclaw-vanusa");
+  const estado = join(base, ".openclaw");
   for (const pasta of ["credentials", "agents", "cache", "tmp", "npm"]) mkdirSync(join(estado, pasta), { recursive: true });
   writeFileSync(join(estado, "credentials", "creds.json"), "SEGREDO-DO-WHATSAPP");
   writeFileSync(join(estado, "openclaw.json"), "{}");
@@ -41,9 +41,9 @@ test("grava um arquivo com a data do dia e deixa cache, tmp e npm de fora", () =
   const c = cenario();
   const tar = tarFalso();
   const r = fazerBackup({ ...c, agora: AGORA, executar: tar.executar });
-  assert.equal(r.arquivo, join(c.destino, "openclaw-vanusa-2026-10-10.tgz"));
+  assert.equal(r.arquivo, join(c.destino, "openclaw-2026-10-10.tgz"));
   assert.equal(r.entradas, 2);
-  assert.deepEqual(readdirSync(c.destino), ["openclaw-vanusa-2026-10-10.tgz"]);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
   const [criar, conferir] = tar.chamadas;
   assert.deepEqual(criar.slice(0, 4), ["-czf", r.arquivo + ".parcial", "-C", c.estado]);
   assert.deepEqual(criar.slice(4).sort(), ["./agents", "./credentials", "./openclaw.json"]);
@@ -52,35 +52,35 @@ test("grava um arquivo com a data do dia e deixa cache, tmp e npm de fora", () =
 
 test("tar que falha não deixa arquivo com o nome final nem pela metade, e o backup anterior fica", () => {
   const c = cenario();
-  writeFileSync(join(c.destino, "openclaw-vanusa-2026-10-09.tgz"), "ontem");
+  writeFileSync(join(c.destino, "openclaw-2026-10-09.tgz"), "ontem");
   assert.throws(() => fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ criar: 1 }).executar }), /^Error: tar saiu com código 1$/);
-  assert.deepEqual(readdirSync(c.destino), ["openclaw-vanusa-2026-10-09.tgz"]);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-09.tgz"]);
   assert.throws(() => fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ listar: 1 }).executar }), /o arquivo gerado não abre/);
   assert.throws(() => fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ entradas: "" }).executar }), /o arquivo gerado não abre/);
-  assert.deepEqual(readdirSync(c.destino), ["openclaw-vanusa-2026-10-09.tgz"]);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-09.tgz"]);
 });
 
 test("rodar duas vezes no mesmo dia troca o arquivo do dia", () => {
   const c = cenario();
   fazerBackup({ ...c, agora: AGORA, executar: tarFalso().executar });
   fazerBackup({ ...c, agora: AGORA + 60_000, executar: tarFalso().executar });
-  assert.deepEqual(readdirSync(c.destino), ["openclaw-vanusa-2026-10-10.tgz"]);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
 });
 
 test("guarda só as noites pedidas e não mexe no que não é backup deste perfil", () => {
   const c = cenario();
-  for (let d = 1; d <= 9; d++) writeFileSync(join(c.destino, `openclaw-vanusa-2026-10-0${d}.tgz`), "x");
+  for (let d = 1; d <= 9; d++) writeFileSync(join(c.destino, `openclaw-2026-10-0${d}.tgz`), "x");
   writeFileSync(join(c.destino, "openclaw-outro-2026-01-01.tgz"), "x");
   writeFileSync(join(c.destino, "fotos.zip"), "x");
   const r = fazerBackup({ ...c, manter: 3, agora: AGORA, executar: tarFalso().executar });
   assert.equal(r.removidos, 7);
-  assert.deepEqual(readdirSync(c.destino).sort(), ["fotos.zip", "openclaw-outro-2026-01-01.tgz", "openclaw-vanusa-2026-10-08.tgz", "openclaw-vanusa-2026-10-09.tgz", "openclaw-vanusa-2026-10-10.tgz"]);
-  assert.deepEqual(listarBackups(c.destino, "vanusa")[0], "openclaw-vanusa-2026-10-10.tgz");
+  assert.deepEqual(readdirSync(c.destino).sort(), ["fotos.zip", "openclaw-2026-10-08.tgz", "openclaw-2026-10-09.tgz", "openclaw-2026-10-10.tgz", "openclaw-outro-2026-01-01.tgz"]);
+  assert.deepEqual(listarBackups(c.destino, "")[0], "openclaw-2026-10-10.tgz");
 });
 
 test("backup que falha não apaga os antigos", () => {
   const c = cenario();
-  for (let d = 1; d <= 5; d++) writeFileSync(join(c.destino, `openclaw-vanusa-2026-10-0${d}.tgz`), "x");
+  for (let d = 1; d <= 5; d++) writeFileSync(join(c.destino, `openclaw-2026-10-0${d}.tgz`), "x");
   assert.throws(() => fazerBackup({ ...c, manter: 2, agora: AGORA, executar: tarFalso({ criar: 2 }).executar }));
   assert.equal(readdirSync(c.destino).length, 5);
 });
@@ -98,9 +98,13 @@ test("recusa destino que não existe, dentro do repositório ou dentro do estado
   assert.deepEqual(tar.chamadas, []);
 });
 
-test("config vem do ambiente: sem destino é null, retenção inválida volta ao padrão", () => {
+test("config vem do ambiente: sem destino é null, sem perfil é ~/.openclaw, retenção inválida volta ao padrão", () => {
   assert.equal(configDoBackup({}, "/casa"), null);
   assert.equal(configDoBackup({ BACKUP_DESTINO: "  " }, "/casa"), null);
+  const padrao = configDoBackup({ BACKUP_DESTINO: "/mnt/nuvem" }, "/casa");
+  assert.equal(padrao.perfil, "");
+  assert.equal(padrao.estado, join("/casa", ".openclaw"));
+  assert.equal(configDoBackup({ BACKUP_DESTINO: "/mnt/nuvem", BRAIN_PERFIL: "  " }, "/casa").estado, join("/casa", ".openclaw"));
   const cfg = configDoBackup({ BACKUP_DESTINO: "/mnt/nuvem", BRAIN_PERFIL: "teste", BACKUP_MANTER: "7" }, "/casa");
   assert.equal(cfg.perfil, "teste");
   assert.equal(cfg.manter, 7);
@@ -109,14 +113,24 @@ test("config vem do ambiente: sem destino é null, retenção inválida volta ao
   assert.equal(configDoBackup({ BACKUP_DESTINO: "/mnt/nuvem", BACKUP_MANTER: "0" }, "/casa").manter, 14);
 });
 
+test("com BRAIN_PERFIL, a pasta e o nome do arquivo levam o perfil e não pegam os backups do padrão", () => {
+  const c = cenario();
+  writeFileSync(join(c.destino, "openclaw-2026-10-09.tgz"), "padrao");
+  const r = fazerBackup({ ...c, perfil: "teste", agora: AGORA, executar: tarFalso().executar });
+  assert.equal(r.arquivo, join(c.destino, "openclaw-teste-2026-10-10.tgz"));
+  assert.deepEqual(listarBackups(c.destino, "teste"), ["openclaw-teste-2026-10-10.tgz"]);
+  assert.deepEqual(listarBackups(c.destino, ""), ["openclaw-2026-10-09.tgz"]);
+  assert.equal(configDoBackup({ BACKUP_DESTINO: c.destino, BRAIN_PERFIL: "teste" }, "/casa").estado, join("/casa", ".openclaw-teste"));
+});
+
 test("ultimoBackup devolve a hora do arquivo mais novo, ou null", () => {
   const c = cenario();
-  assert.equal(ultimoBackup(c.destino, "vanusa"), null);
-  writeFileSync(join(c.destino, "openclaw-vanusa-2026-10-08.tgz"), "x");
-  writeFileSync(join(c.destino, "openclaw-vanusa-2026-10-09.tgz"), "x");
-  utimesSync(join(c.destino, "openclaw-vanusa-2026-10-09.tgz"), new Date(AGORA - DIA), new Date(AGORA - DIA));
-  assert.equal(ultimoBackup(c.destino, "vanusa"), AGORA - DIA);
-  assert.throws(() => ultimoBackup(join(c.base, "sumiu"), "vanusa"));
+  assert.equal(ultimoBackup(c.destino, ""), null);
+  writeFileSync(join(c.destino, "openclaw-2026-10-08.tgz"), "x");
+  writeFileSync(join(c.destino, "openclaw-2026-10-09.tgz"), "x");
+  utimesSync(join(c.destino, "openclaw-2026-10-09.tgz"), new Date(AGORA - DIA), new Date(AGORA - DIA));
+  assert.equal(ultimoBackup(c.destino, ""), AGORA - DIA);
+  assert.throws(() => ultimoBackup(join(c.base, "sumiu"), ""));
 });
 
 test("a rodada avisa por email quando falha, uma vez por dia, sem caminho nem saída do tar", async () => {
@@ -127,7 +141,7 @@ test("a rodada avisa por email quando falha, uma vez por dia, sem caminho nem sa
   const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA, executar: tarFalso({ criar: 1 }).executar, enviar });
   assert.deepEqual(r, { status: "falhou", causa: "tar saiu com código 1", email: "enviado" });
   assert.equal(emails[0].assunto, "[brain] backup noturno falhou: tar saiu com código 1");
-  assert.doesNotMatch(emails[0].texto, /SEGREDO|destino[\\/]|openclaw-vanusa/);
+  assert.doesNotMatch(emails[0].texto, /SEGREDO|destino[\\/]|openclaw-\d{4}-/);
   const de_novo = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA + 60_000, executar: tarFalso({ criar: 1 }).executar, enviar });
   assert.equal(de_novo.email, "repetido");
   assert.equal(emails.length, 1);
@@ -158,14 +172,14 @@ test("com BACKUP_S3_* a rodada sobe o arquivo; nuvem que recusa vira email próp
   const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA, executar: tarFalso().executar, enviar, buscar });
   assert.equal(r.status, "ok");
   assert.equal(r.nuvem, "enviado");
-  assert.deepEqual([...subidos.keys()], ["openclaw-vanusa-2026-10-10.tgz"]);
+  assert.deepEqual([...subidos.keys()], ["openclaw-2026-10-10.tgz"]);
   assert.deepEqual(emails, []);
 
   const recusa = async () => new Response("<Error><Message>SEGREDO-S3</Message></Error>", { status: 403 });
   const f = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA, executar: tarFalso().executar, enviar, buscar: recusa });
   assert.equal(f.status, "ok");
   assert.deepEqual([f.nuvem, f.causaNuvem, f.emailNuvem], ["falhou", "envio para a nuvem recusado (HTTP 403)", "enviado"]);
-  assert.ok(existsSync(join(c.destino, "openclaw-vanusa-2026-10-10.tgz")));
+  assert.ok(existsSync(join(c.destino, "openclaw-2026-10-10.tgz")));
   assert.equal(emails[0].assunto, "[brain] cópia do backup na nuvem falhou: envio para a nuvem recusado (HTTP 403)");
   assert.doesNotMatch(emails[0].texto, /SEGREDO/);
 });
@@ -174,9 +188,9 @@ test("com o tar do sistema: o arquivo abre e traz a credencial, sem cache", () =
   const c = cenario();
   writeFileSync(join(c.estado, "cache", "grande.bin"), "lixo");
   const r = fazerBackup({ ...c, agora: AGORA });
-  assert.equal(r.arquivo, join(c.destino, "openclaw-vanusa-2026-10-10.tgz"));
+  assert.equal(r.arquivo, join(c.destino, "openclaw-2026-10-10.tgz"));
   assert.ok(r.bytes > 0);
-  assert.deepEqual(readdirSync(c.destino), ["openclaw-vanusa-2026-10-10.tgz"]);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
   // Abre com o mesmo tar que gravou e confere o conteúdo de volta.
   const volta = join(c.base, "volta");
   mkdirSync(volta);
@@ -197,5 +211,5 @@ test("com o banco, o dump entra no mesmo arquivo e a pasta temporária some; dum
   assert.equal(existsSync(pasta), false);
   const ruim = () => despejarBanco({ rodar: () => ({ status: 1, stdout: Buffer.alloc(0) }) });
   assert.throws(() => fazerBackup({ ...c, agora: AGORA + DIA, executar: tar.executar, despejar: ruim }), /^Error: pg_dump do banco saiu com código 1$/);
-  assert.deepEqual(readdirSync(c.destino), ["openclaw-vanusa-2026-10-10.tgz"]);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
 });

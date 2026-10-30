@@ -276,7 +276,7 @@ test("reiniciar com nomes: só esses; nome desconhecido dá erro antes de matar 
 
 test("reiniciar o gateway mata também o órfão do perfil, e só o dele", () => {
   const s = comProcessos();
-  const r = reiniciar(["gateway"], { plataforma: "win32", ambiente: {}, executar: s.executar, pidProprio: 1 });
+  const r = reiniciar(["gateway"], { plataforma: "win32", ambiente: { BRAIN_PERFIL: "vanusa" }, executar: s.executar, pidProprio: 1 });
   assert.deepEqual(r[0].mortos, [20, 21]);
   const outro = comProcessos();
   const r2 = reiniciar(["gateway"], { plataforma: "win32", ambiente: { BRAIN_PERFIL: "vanusa-teste-x" }, executar: outro.executar, pidProprio: 1 });
@@ -288,6 +288,9 @@ test("o casamento do perfil e do serviço não vaza para nomes parecidos", () =>
   assert.equal(ehGatewayOrfao("vanusa", "node openclaw.mjs --profile vanusa gateway"), true);
   assert.equal(ehGatewayOrfao("vanusa", "node openclaw.mjs --profile vanusa status"), false);
   assert.equal(ehGatewayOrfao("vanusa", "node outra.mjs --profile vanusa gateway"), false);
+  // Perfil vazio é o padrão do OpenClaw: gateway sem --profile vale; com --profile de outro perfil, não.
+  assert.equal(ehGatewayOrfao("", "node openclaw.mjs gateway"), true);
+  assert.equal(ehGatewayOrfao("", "node openclaw.mjs --profile vanusa gateway"), false);
   assert.equal(ehDoServico("painel", "servico.mjs rodar painel2"), false);
   assert.equal(ehDoServico("painel", "servico.mjs rodar painel"), true);
 });

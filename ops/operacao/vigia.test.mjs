@@ -112,7 +112,7 @@ test("resumo traz só contagens das últimas 24 horas", () => {
 function destinoComBackup(haHoras) {
   const d = mkdtempSync(join(tmpdir(), "vigia-backup-"));
   if (haHoras !== null) {
-    const arquivo = join(d, "openclaw-vanusa-2026-10-09.tgz");
+    const arquivo = join(d, "openclaw-2026-10-09.tgz");
     writeFileSync(arquivo, "x");
     const quando = new Date(AGORA - haHoras * 60 * MIN);
     utimesSync(arquivo, quando, quando);

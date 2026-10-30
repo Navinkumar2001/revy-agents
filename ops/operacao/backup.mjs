@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Backup noturno da pasta de estado do OpenClaw (~/.openclaw-<perfil>): sessão do
-// WhatsApp, credenciais e conversas dos perfis. Nada disso está no git; sem a cópia,
+// Backup noturno da pasta de estado do OpenClaw (~/.openclaw, ou ~/.openclaw-<perfil> com
+// BRAIN_PERFIL): sessão do WhatsApp, credenciais e conversas. Nada disso está no git; sem a cópia,
 // perder o disco é reconectar o chip e recomeçar. Com BRAIN_DB_URL no ambiente, o mesmo
 // arquivo leva um pg_dump do banco do brain (brain-banco.dump, formato custom), tirado
-// de dentro do container (BRAIN_DB_CONTAINER, padrão brain-banco-banco-1).
+// de dentro do container (BRAIN_DB_CONTAINER, padrão gustavo-banco-banco-1).
 //
 // O ARQUIVO GERADO CONTÉM CREDENCIAIS. O destino precisa ser privado: pasta de nuvem
 // de uma conta só do dono ou disco externo guardado. Nunca pasta compartilhada com a
@@ -12,9 +12,9 @@
 // Config pelo ambiente (o .env):
 //   BACKUP_DESTINO   pasta que já existe, fora da máquina (nuvem sincronizada ou disco externo)
 //   BACKUP_MANTER    opcional, quantas noites ficam (padrão 14)
-//   BRAIN_PERFIL     opcional, o mesmo de ops/agente/gateway.sh (padrão vanusa)
+//   BRAIN_PERFIL     opcional, o mesmo de ops/agente/gateway.sh (vazio: ~/.openclaw, sem perfil)
 //
-// Um .tgz por noite (openclaw-<perfil>-AAAA-MM-DD.tgz), gravado com outro nome e só
+// Um .tgz por noite (openclaw[-<perfil>]-AAAA-MM-DD.tgz), gravado com outro nome e só
 // renomeado depois de conferido. As pastas cache/, tmp/ e npm/ ficam de fora: o OpenClaw as
 // refaz (npm/ são os pacotes dos plugins, que ele reinstala; restaurar pede internet).
 // Falha vira email (ops/operacao/alerta.mjs); backup atrasado quem percebe é ops/operacao/vigia.mjs.
@@ -27,8 +27,8 @@
 //   node --env-file=.env ops/operacao/backup.mjs [--raiz <dir>]    sai com 2 se falhou, 1 sem BACKUP_DESTINO,
 //                                                                  3 se só a cópia na nuvem falhou
 //
-// Restaurar, com o gateway parado: tar -xzf <arquivo> -C ~/.openclaw-<perfil>
-// O banco: docker exec -i brain-banco-banco-1 pg_restore -U brain -d brain --clean < brain-banco.dump
+// Restaurar, com o gateway parado: tar -xzf <arquivo> -C ~/.openclaw[-<perfil>]
+// O banco: docker exec -i gustavo-banco-banco-1 pg_restore -U brain -d brain --clean < brain-banco.dump
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -44,15 +44,18 @@ const FORA = ["cache", "tmp", "npm"];
 const TEMPO_MS = 30 * 60 * 1000;
 
 // Só a pasta e os números: quem chama decide o que mostrar. Sem BACKUP_DESTINO devolve null.
+// Perfil vazio é o padrão do OpenClaw: ~/.openclaw, e os arquivos se chamam openclaw-AAAA-MM-DD.tgz.
 export function configDoBackup(ambiente = process.env, casa = homedir()) {
   const destino = ambiente.BACKUP_DESTINO?.trim();
   if (!destino) return null;
-  const perfil = ambiente.BRAIN_PERFIL?.trim() || "vanusa";
+  const perfil = ambiente.BRAIN_PERFIL?.trim() || "";
   const manter = Number(ambiente.BACKUP_MANTER?.trim() || MANTER_PADRAO);
-  return { destino: resolve(destino), perfil, estado: join(casa, `.openclaw-${perfil}`), manter: Number.isInteger(manter) && manter > 0 ? manter : MANTER_PADRAO };
+  return { destino: resolve(destino), perfil, estado: join(casa, `.openclaw${sufixoDo(perfil)}`), manter: Number.isInteger(manter) && manter > 0 ? manter : MANTER_PADRAO };
 }
 
-const padraoDe = (perfil) => new RegExp(`^openclaw-${perfil.replace(/[^A-Za-z0-9_-]/g, "")}-\\d{4}-\\d{2}-\\d{2}\\.tgz$`);
+// "" para o perfil padrão, "-<perfil>" para os outros: o mesmo nome na pasta de estado e no arquivo.
+const sufixoDo = (perfil) => (perfil ? `-${perfil}` : "");
+const padraoDe = (perfil) => new RegExp(`^openclaw${sufixoDo(perfil.replace(/[^A-Za-z0-9_-]/g, ""))}-\\d{4}-\\d{2}-\\d{2}\\.tgz$`);
 
 // Os backups do destino, do mais novo para o mais velho (a data está no nome). Lança se a pasta não abre.
 export function listarBackups(destino, perfil) {
@@ -80,7 +83,7 @@ export const NOME_DUMP = "brain-banco.dump";
 
 // pg_dump do database brain para uma pasta temporária. Devolve a pasta (quem chama apaga); lança com causa fixa.
 // `rodar(args)` roda o docker e devolve { status, stdout: Buffer }. Nada da saída é impresso.
-export function despejarBanco({ container = "brain-banco-banco-1", rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
+export function despejarBanco({ container = "gustavo-banco-banco-1", rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
   const r = rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", "--format=custom"]);
   if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (docker ausente ou tempo esgotado)"}`);
   const pasta = mkdtempSync(join(tmpdir(), "brain-dump-"));
@@ -98,7 +101,7 @@ const dentroDe = (pasta, caminho) => {
 // Um backup. Devolve { arquivo, bytes, entradas, removidos }; lança com causa fixa se algo falhar,
 // sem deixar arquivo pela metade com o nome final. `executar(args)` roda o tar e devolve { status, stdout }.
 // `despejar`, quando vem, devolve a pasta com o dump do banco, que entra no mesmo .tgz.
-export function fazerBackup({ raiz, estado, destino, perfil = "vanusa", manter = MANTER_PADRAO, agora = Date.now(), executar = executarTar, despejar = null }) {
+export function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = executarTar, despejar = null }) {
   if (!existsSync(estado) || !statSync(estado).isDirectory()) throw falha("pasta de estado do OpenClaw não existe");
   // Destino que sumiu é disco desligado ou nuvem desmontada: criar a pasta esconderia isso.
   if (!existsSync(destino) || !statSync(destino).isDirectory()) throw falha("destino do backup não existe ou não é pasta");
@@ -107,7 +110,7 @@ export function fazerBackup({ raiz, estado, destino, perfil = "vanusa", manter =
 
   const entradas = readdirSync(estado).filter((n) => !FORA.includes(n)).map((n) => `./${n}`);
   if (!entradas.length) throw falha("pasta de estado do OpenClaw está vazia");
-  const final = join(destino, `openclaw-${perfil}-${diaDe(agora)}.tgz`);
+  const final = join(destino, `openclaw${sufixoDo(perfil)}-${diaDe(agora)}.tgz`);
   const parcial = final + ".parcial";
   let dump = null;
   try {

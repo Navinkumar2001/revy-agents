@@ -294,7 +294,12 @@ function listarProcessos(executar) {
 // A linha do processo que a tarefa agendada executa para este serviço.
 export const ehDoServico = (nome, linha) => new RegExp(`servico\\.mjs"?\\s+rodar\\s+${escapar(nome)}(\\s|$)`).test(linha);
 // O gateway do OpenClaw órfão do perfil. `--profile vanusa` não casa com `--profile vanusa-teste`.
-export const ehGatewayOrfao = (perfil, linha) => /openclaw/i.test(linha) && new RegExp(`--profile[\\s=]+"?${escapar(perfil)}"?(\\s|$)`).test(linha) && /(^|[\s"\\/])gateway"?(\s|$)/.test(linha);
+// Perfil vazio é o padrão do OpenClaw: vale o gateway que não traz nenhum `--profile`.
+export const ehGatewayOrfao = (perfil, linha) => {
+  if (!/openclaw/i.test(linha) || !/(^|[\s"\\/])gateway"?(\s|$)/.test(linha)) return false;
+  if (!perfil) return !/--profile[\s=]/.test(linha);
+  return new RegExp(`--profile[\\s=]+"?${escapar(perfil)}"?(\\s|$)`).test(linha);
+};
 
 // Mata a árvore de cada serviço e roda a tarefa de novo: o /End do agendador não mata os filhos, e com
 // "ignorar a nova" o /Run seguinte não faria nada. Devolve uma linha por serviço.
@@ -303,7 +308,7 @@ export function reiniciar(nomes = [], { plataforma = process.platform, ambiente 
   const alvos = nomes.length ? nomes : LONGA_DURACAO;
   const invalidos = alvos.filter((n) => !SERVICOS[n]);
   if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
-  const perfil = ambiente.BRAIN_PERFIL || "vanusa";
+  const perfil = ambiente.BRAIN_PERFIL || "";
   const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
   return alvos.map((nome) => {
     const mortos = [];

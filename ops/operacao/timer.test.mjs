@@ -9,7 +9,7 @@ import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
 import { filaEmMemoria } from "../empresa/fila.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { avisarPorEmail, conferirPermissoes, numeroDoDestino, rodada } from "./timer.mjs";
+import { avisarPorEmail, conferirPermissoes, entregarPeloWhatsApp, numeroDoDestino, rodada } from "./timer.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -301,6 +301,32 @@ test("entrega: destino é o slug de uma pessoa cadastrada ou um número +55; o r
   assert.equal(numeroDoDestino(pessoas, " Ana "), "+5551999990000");
   assert.equal(numeroDoDestino(pessoas, "+5511988887777"), "+5511988887777");
   for (const d of ["bia", "caio", "zed", "grupo da obra", "", "+55"]) assert.equal(numeroDoDestino(pessoas, d), null, d);
+});
+
+test("entrega pelo WhatsApp: JID de grupo vai como alvo direto, slug de pessoa vira número; o gateway é um falso que grava os argumentos", async () => {
+  const { base, pc } = montar();
+  const saida = join(base, "argumentos.txt");
+  // Falso no lugar do gateway.sh: grava um argumento por linha e sai com 0. Nenhum openclaw de verdade.
+  escrever(pc, "ops/agente/gateway.sh", `printf '%s\\n' "$@" > '${saida}'\n`);
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: { numero: "+5551999990000" } }));
+  const casaAntes = process.env.HOME;
+  // Sem ~/.openclaw-* na casa falsa, o mapa de números do OpenClaw fica vazio e o número da pessoa passa como está.
+  process.env.HOME = join(base, "casa");
+  try {
+    const entregar = entregarPeloWhatsApp(pc);
+    const enviado = () => readFileSync(saida, "utf8").split("\n").filter(Boolean);
+
+    await entregar("120363000000000099@g.us", "oi, grupo");
+    assert.deepEqual(enviado(), ["message", "send", "--channel", "whatsapp", "--target", "120363000000000099@g.us", "--message", "oi, grupo"]);
+
+    await entregar("ana", "oi, ana");
+    assert.deepEqual(enviado(), ["message", "send", "--channel", "whatsapp", "--target", "+5551999990000", "--message", "oi, ana"]);
+
+    await assert.rejects(entregar("bia", "oi"), /destino sem número de WhatsApp/);
+  } finally {
+    if (casaAntes === undefined) delete process.env.HOME;
+    else process.env.HOME = casaAntes;
+  }
 });
 
 test("rodada entrega a resposta do cron pelo enviar recebido, para enviaPara ou para quem pediu", async () => {

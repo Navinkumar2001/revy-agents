@@ -19,7 +19,7 @@ const SEM_CANAL = { ts: 1, channelOrder: [], channelLabels: {}, channelMeta: [],
 const canal = (resumo) => ({ ...SEM_CANAL, channelOrder: ['whatsapp'], channels: { whatsapp: { configured: true, running: true, lastError: null, ...resumo } }, channelAccounts: { whatsapp: [{ accountId: 'default', ...resumo }] }, channelDefaultAccountId: { whatsapp: 'default' } });
 const DESLIGADO = canal({ linked: false, connected: false, self: { e164: null, jid: null, lid: null } });
 const LIGADO = canal({ linked: true, connected: true, self: { e164: '+5551988887654', jid: '5551988887654@s.whatsapp.net', lid: null } });
-const fora = () => Object.assign(new Error('Gateway not reachable at ws://127.0.0.1:18790 (ECONNREFUSED).'), { tipo: 'fora' });
+const fora = () => Object.assign(new Error('Gateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED).'), { tipo: 'fora' });
 const recusa = (mensagem) => Object.assign(new Error(mensagem), { tipo: 'pedido' });
 
 async function subir(t, respostas = {}, { relogio = () => Date.now() } = {}) {
@@ -126,7 +126,7 @@ test('agente fora do ar: a tela diz para avisar o Gustavo e o registro guarda s�
   assert.equal((await post('/api/whatsapp/desconectar')).dados.estado, 'fora-do-ar');
   const erros = lerErros(raiz);
   assert.deepEqual(erros.map(({ pessoa, origem, tipo, frase }) => ({ pessoa, origem, tipo, frase })), Array(2).fill({ pessoa: 'ana', origem: 'agente', tipo: 'whatsapp', frase: 'agente fora do ar no painel do WhatsApp' }));
-  for (const proibido of ['ECONNREFUSED', '18790', 'ws://', 'Gateway']) assert.ok(!corpos.join('\n').includes(proibido), proibido);
+  for (const proibido of ['ECONNREFUSED', '18789', 'ws://', 'Gateway']) assert.ok(!corpos.join('\n').includes(proibido), proibido);
 });
 
 test('resposta malformada do agente vira erro genérico, sem detalhe técnico', async t => {

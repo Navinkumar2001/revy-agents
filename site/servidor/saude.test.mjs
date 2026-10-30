@@ -23,7 +23,7 @@ function raiz(t, haMin = 3) {
 
 const pronto = async () => ({ json: async () => ({ ready: true, failing: [] }) });
 const falhando = (...nomes) => async () => ({ json: async () => ({ ready: false, failing: nomes }) });
-const caido = async () => { throw new Error('ECONNREFUSED 127.0.0.1:18790'); };
+const caido = async () => { throw new Error('ECONNREFUSED 127.0.0.1:18789'); };
 
 async function saude(t, { haMin, buscar = pronto, ambiente = EMAIL } = {}) {
   return (await snapshot({ raiz: raiz(t, haMin), agora: AGORA, buscar, ambiente })).saude;
@@ -137,7 +137,7 @@ test('saúde: nenhum termo técnico chega à tela, em nenhum estado', async t =>
   for (const cenario of cenarios) {
     const s = await saude(t, cenario);
     const texto = JSON.stringify(s).toLowerCase();
-    for (const termo of ['readyz', 'gateway', 'sidecar', 'timer', '127.0.0.1', 'alerta_', 'cron', 'smtp', 'http', '18790', 'econnrefused', 'exemplo.com', 'segredo', 'detalhe', '.json', '.git'])
+    for (const termo of ['readyz', 'gateway', 'sidecar', 'timer', '127.0.0.1', 'alerta_', 'cron', 'smtp', 'http', '18789', 'econnrefused', 'exemplo.com', 'segredo', 'detalhe', '.json', '.git'])
       assert.ok(!texto.includes(termo), `${termo} em ${texto}`);
     assert.equal(s.itens.length, 4);
     for (const i of s.itens) {

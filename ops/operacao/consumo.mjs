@@ -55,7 +55,8 @@ const marcaDeCron = () => PREAMBULO.slice(0, PREAMBULO.indexOf(","));
 
 // Onde o OpenClaw guarda o estado do perfil: o mesmo caminho que ops/agente/gateway.sh monta.
 export function estadoDoOpenClaw(ambiente = process.env) {
-  return join(homedir(), `.openclaw-${ambiente.BRAIN_PERFIL || "vanusa"}`);
+  const perfil = ambiente.BRAIN_PERFIL || "";
+  return join(homedir(), perfil ? `.openclaw-${perfil}` : ".openclaw");
 }
 
 const inteiro = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;

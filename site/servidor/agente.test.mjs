@@ -135,7 +135,7 @@ test('gateway falho: 502 sem vazar texto nem erro, e registra erro fixo', async 
 
 test('gateway subindo ou parado: 503 dizendo que o agente está iniciando', async t => {
  const raiz = await fixture(t);
- for (const msg of ['Gateway not reachable at ws://127.0.0.1:18790 (ECONNREFUSED).', 'Gateway not reachable at ws://127.0.0.1:18790 (ETIMEDOUT).', 'Gateway is still starting (phase: waiting for Gateway health and identity).']) {
+ for (const msg of ['Gateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED).', 'Gateway not reachable at ws://127.0.0.1:18789 (ETIMEDOUT).', 'Gateway is still starting (phase: waiting for Gateway health and identity).']) {
   const { post } = await subir(t, raiz, { perguntar: async () => { throw new Error(msg); } });
   const r = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA });
   assert.equal(r.status, 503); assert.match((await r.json()).erro, /O agente está iniciando/);
