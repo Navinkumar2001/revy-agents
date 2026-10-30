@@ -319,3 +319,19 @@ test("celular brasileiro vale com e sem o nono dígito, no binding e na allowlis
   assert.deepEqual(config.channels.whatsapp.allowFrom, ["+5551900000099", "+5551900000099"]);
   assert.deepEqual(config.bindings.map((b) => [b.agentId, b.match.peer?.id ?? "canal"]), [["gustavo", "+5551900000099"], ["gustavo", "+5551900000099"], ["gustavo", "canal"]]);
 });
+
+test("github_escrita: só entra com token e só para o dono; os outros e a reflexão ficam negados", () => {
+  const ag = (g) => montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, {}, Date.now(), g);
+  assert.equal(ag(false).mcp.servers.github_escrita, undefined);
+  assert.ok(!JSON.stringify(ag(false)).includes("github_escrita"));
+  const c = ag(true);
+  assert.deepEqual(c.mcp.servers.github_escrita, {
+    command: "node",
+    args: ["${BRAIN_WORKSPACE}/ops/conexoes/github-mcp.mjs"],
+    env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
+  });
+  assert.ok(c.agents.entries.gustavo.tools.allow.includes("github_escrita__*"));
+  assert.ok(c.agents.entries.ana.tools.deny.includes("github_escrita__*"));
+  assert.ok(c.agents.entries.reflexao.tools.deny.includes("github_escrita__*"));
+  assert.equal(montarConfig({ ana }, {}, undefined, {}, Date.now(), true).mcp.servers.github_escrita, undefined);
+});

@@ -30,7 +30,12 @@ const FONTES = [
   ['plaud', 'Plaud'],
   ['rd-station', 'RD Station'],
   ['composio', 'Composio'],
+  ['moodle', 'Moodle'],
+  ['pluggy', 'Pluggy'],
 ];
+// Fontes locais: lidas por scripts das skills, sem Composio nem login. Configurada = a variável existe no
+// ambiente; não prova que o feed ou a API respondem (Evidence Rule, site/DESIGN.md).
+const FONTES_LOCAIS = { moodle: ['MOODLE_ICAL_URL', 'Fonte local · iCal'], pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
 const IDS_FONTES = new Set(FONTES.map(([id]) => id));
 // Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
 const FONTE_DO_TOOLKIT = { gmail: 'email', googledrive: 'drive', custom_plaud: 'plaud', custom_rd_station_crm: 'rd-station' };
@@ -289,6 +294,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     brain: pessoas.length > 0,
     whatsapp: pessoas.some(pessoa => pessoa.whatsapp),
     modelo: !!modelo,
+    ...Object.fromEntries(Object.entries(FONTES_LOCAIS).map(([id, [variavel]]) => [id, !!String(ambiente[variavel] ?? '').trim()])),
   };
 
   const ativas = configurado.composio ? contas : [];
@@ -320,6 +326,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       estado,
       ...(remocao && { removivel: true, remocao }),
       medicao: 'sem medição',
+      ...(FONTES_LOCAIS[id] ? { nota: `${FONTES_LOCAIS[id][1]}${estado === 'configurado' ? ' · configurada, sem medição' : ''}` } : {}),
       ...(conta ? { nota: nota(conta) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
       ...(id === 'modelo' ? { modelo } : {}),
     };

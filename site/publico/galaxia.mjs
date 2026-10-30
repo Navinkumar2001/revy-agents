@@ -8,6 +8,8 @@ const ICONES = {
   plaud: '<path d="M4 9v6m4-10v14m4-16v18m4-16v14m4-10v6"/>',
   'rd-station': '<path d="M4 20V4m0 16h16M8 15l4-5 4 3 5-8m-5 0h5v5"/>',
   composio: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  moodle: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z"/><path d="M8 10l4 2.3 4-2.3M12 12.3V17"/>',
+  pluggy: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9Z"/><path d="M9.5 15.5v-7h3a2 2 0 0 1 0 4h-3"/>',
   navegador: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/>',
   web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/>',
   skill: '<path d="m9 5-7 7 7 7m6-14 7 7-7 7m-2-16-2 18"/>',

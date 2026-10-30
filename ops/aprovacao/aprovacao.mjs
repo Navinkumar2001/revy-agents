@@ -128,7 +128,9 @@ export function precisaDeSim(toolName, params = {}) {
   const [, servidor, tool] = mcp;
   // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
   const composio = /^composio(_|$)/i.test(servidor);
-  if (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool)) return null;
+  // github_escrita (ops/conexoes/github-mcp.mjs) só expõe escritas, sem verbo reconhecível no nome (gravar_arquivo, abrir_pr_draft).
+  const soEscrita = /^github_escrita$/i.test(servidor);
+  if (!soEscrita && (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool))) return null;
   const onde = ondeDoMcp(servidor, tool);
   return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(p) };
 }

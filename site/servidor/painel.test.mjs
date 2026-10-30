@@ -272,7 +272,7 @@ test('conexões somam as contas ativas da Composio, sem tocar a rede', async t =
  assert.equal(c.find(f=>f.id==='drive').nota,'Sem conta ligada na Composio');
  assert.equal(c.find(f=>f.id==='googlesheets').nome,'Google Sheets');
  assert.equal(c.find(f=>f.id==='one-drive').nome,'OneDrive'); assert.equal(c.find(f=>f.id==='one-drive').nota,'via Composio');
- await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,8);
+ await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,10);
  const corpo={successful:true,data:{results:{gmail:{status:'active',accounts:[{status:'active',user_info:{email:'a@x.com'}}]},excel:{status:'initiated',accounts:[]},notion:{status:'active',accounts:[]},slack:{status:'active',accounts:[{status:'active'}]}}}};
  const chamar=async()=>({content:[{type:'text',text:JSON.stringify(corpo)}]});
  assert.deepEqual(await contasAtivas(chamar),[{toolkit:'gmail',conta:'a@x.com'},{toolkit:'slack',conta:''}]);
