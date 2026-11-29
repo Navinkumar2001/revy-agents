@@ -1,51 +1,16 @@
-// A forma do número que o WhatsApp usa para cada pessoa. Conta antiga de celular brasileiro segue
-// identificada sem o nono dígito (+55 51 900000099), e o envio para a forma com 9 é aceito e não
-// chega a ninguém (medido em 24 out 2026). O WhatsApp não diz qual forma existe, então o plugin
-// anota a que chegou numa mensagem e o envio usa essa. Mora no estado do perfil, fora do repo.
-
-// Copia as conversas do WhatsApp para o histórico do banco (spec do banco, seção 2).
+// Copia as conversas do Telegram para o histórico do banco (spec do banco, seção 2).
 // O gateway grava cada turno em <estado>/agents/<pessoa>/agent/openclaw-agent.sqlite, tabela
 // transcript_events; session_windows diz o canal de cada sessão. Painel (explicit:<uuid>) e rotinas
 // (cron:) ficam de fora: o painel grava a própria conversa, e rotina não é conversa.
 // O timer chama a cada rodada. O OpenClaw compacta e apaga transcrição, então o ponto até onde já
-// copiou fica no banco (whatsapp_copiado) e só anda para a frente. Na mesma passada, pergunta refeita
+// copiou fica no banco (historico_copiado) e só anda para a frente. Na mesma passada, pergunta refeita
 // vira o sinal `reformulada`, como no painel (ops/empresa/sinais.mjs).
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { gravarAtomico } from "../comum/util.mjs";
-import { formasDoNumero } from "../agente/config.mjs";
 import { refeita } from "../empresa/sinais.mjs";
 import { custoDaChamada } from "../operacao/consumo.mjs";
 import { MODELOS } from "../agente/modelo.mjs";
-
-// ---- Forma do número ----
-
-const arquivoDe = (estado) => join(estado, "whatsapp-numeros.json");
-
-function ler(estado) {
-  try { const d = JSON.parse(readFileSync(arquivoDe(estado), "utf8")); return d && typeof d === "object" ? d : {}; } catch { return {}; }
-}
-
-// Anota a forma de `remetente` se ela é uma das formas do número de alguém do cadastro. Devolve se mudou.
-export function anotarNumero(estado, pessoas, remetente) {
-  const r = String(remetente ?? "");
-  if (!/^\+\d{10,15}$/.test(r)) return false;
-  const numero = Object.values(pessoas ?? {}).map((p) => p?.numero).find((n) => typeof n === "string" && formasDoNumero(n).includes(r));
-  if (!numero) return false;
-  const atual = ler(estado);
-  if ((atual[numero] ?? numero) === r) return false;
-  const novo = { ...atual };
-  if (r === numero) delete novo[numero]; else novo[numero] = r;
-  gravarAtomico(arquivoDe(estado), JSON.stringify(novo, null, 2) + "\n");
-  return true;
-}
-
-export function numeroParaEnvio(estado, numero) {
-  return ler(estado)[numero] ?? numero;
-}
-
-// ---- Cópia do histórico ----
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NOME_DE_MODELO = /^[a-z0-9._-]{1,60}$/i;
@@ -67,7 +32,7 @@ export function usoDaChamada(provedor, modelo, u) {
 // O OpenClaw reaproveita o session_id depois de um reset (inatividade, 4h, /new); `trecho` é o created_at
 // do último reset e separa o que veio depois. Trecho 0 (sem reset) mantém o id das conversas já copiadas.
 export function idDaConversa(pessoa, sessao, trecho = 0) {
-  const h = createHash("sha1").update(`whatsapp:${pessoa}:${sessao}${trecho > 0 ? `:${trecho}` : ""}`).digest("hex");
+  const h = createHash("sha1").update(`telegram:${pessoa}:${sessao}${trecho > 0 ? `:${trecho}` : ""}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
@@ -98,13 +63,13 @@ function resetAnterior(db, sessao, desde, descomprimir) {
   return achado;
 }
 
-// Turnos novos de um perfil, por sessão do WhatsApp (e `trecho`, o início depois do último reset), a partir de `desde` (exclusivo).
+// Turnos novos de um perfil, por sessão do Telegram (e `trecho`, o início depois do último reset), a partir de `desde` (exclusivo).
 export function lerTurnos(arquivo, desde, { abrir, descomprimir }) {
   const db = abrir(arquivo);
   try {
     const linhas = db.prepare(
       `select e.session_id, e.event_json, e.event_zstd, e.created_at from transcript_events e
-       where e.created_at > ? and e.session_id in (select session_id from session_windows where channel = 'whatsapp' or session_key like 'agent:%:whatsapp:%')
+       where e.created_at > ? and e.session_id in (select session_id from session_windows where session_key like 'agent:%:telegram:%')
        order by e.created_at, e.seq`,
     ).all(desde);
     // Início do trecho atual de cada sessão: o último reset já copiado, depois cada reset desta passada.
@@ -150,7 +115,7 @@ export function lerTurnos(arquivo, desde, { abrir, descomprimir }) {
 // Grava os turnos de uma pessoa e o novo ponto na mesma transação: se falhar, a próxima rodada refaz.
 export async function gravarTurnos(banco, pessoa, { turnos, ate }) {
   return banco.transacao(async (q) => {
-    const { rows } = await q("select ate from whatsapp_copiado where pessoa = $1 for update", [pessoa]);
+    const { rows } = await q("select ate from historico_copiado where pessoa = $1 for update", [pessoa]);
     // Outra rodada já passou daqui: nada a fazer.
     if (rows[0] && Number(rows[0].ate) >= ate) return 0;
     const porTrecho = new Map();
@@ -160,9 +125,9 @@ export async function gravarTurnos(banco, pessoa, { turnos, ate }) {
     }
     for (const lista of porTrecho.values()) {
       const id = idDaConversa(pessoa, lista[0].sessao, lista[0].trecho ?? 0);
-      const titulo = (lista.find((t) => t.papel === "user")?.texto ?? "WhatsApp").replace(/\s+/g, " ").slice(0, 80);
+      const titulo = (lista.find((t) => t.papel === "user")?.texto ?? "Telegram").replace(/\s+/g, " ").slice(0, 80);
       await q(
-        `insert into conversas (id, pessoa, canal, titulo, criada, atualizada) values ($1, $2, 'whatsapp', $3, to_timestamp($4 / 1000.0), to_timestamp($5 / 1000.0))
+        `insert into conversas (id, pessoa, canal, titulo, criada, atualizada) values ($1, $2, 'telegram', $3, to_timestamp($4 / 1000.0), to_timestamp($5 / 1000.0))
          on conflict (id) do update set atualizada = excluded.atualizada, oculta = false`,
         [id, pessoa, titulo, lista[0].quando, lista.at(-1).quando],
       );
@@ -173,7 +138,7 @@ export async function gravarTurnos(banco, pessoa, { turnos, ate }) {
         [id, proxima, JSON.stringify(lista.map(({ papel, texto, quando, custo, modelo, uso }, i) => ({ i, papel, texto, dados: { quando, ...(custo !== undefined && { custo }), ...(modelo && { modelo }), ...(uso && { uso }) } })))],
       );
     }
-    await q("insert into whatsapp_copiado (pessoa, ate) values ($1, $2) on conflict (pessoa) do update set ate = excluded.ate", [pessoa, ate]);
+    await q("insert into historico_copiado (pessoa, ate) values ($1, $2) on conflict (pessoa) do update set ate = excluded.ate", [pessoa, ate]);
     return turnos.length;
   });
 }
@@ -185,7 +150,7 @@ export function reformuladas(turnos, anterior = null) {
   for (const t of turnos) {
     if (t.papel !== "user") continue;
     const r = refeita(antes, t.texto, t.quando);
-    if (r) achadas.push({ sessao: t.sessao, trecho: t.trecho ?? 0, detalhe: { ...r, canal: "whatsapp" } });
+    if (r) achadas.push({ sessao: t.sessao, trecho: t.trecho ?? 0, detalhe: { ...r, canal: "telegram" } });
     antes = { texto: t.texto, quando: t.quando };
   }
   return achadas;
@@ -194,7 +159,7 @@ export function reformuladas(turnos, anterior = null) {
 async function ultimaPergunta(banco, pessoa) {
   const { rows } = await banco.consultar(
     `select m.texto, (m.dados->>'quando')::bigint as quando from mensagens m join conversas c on c.id = m.conversa
-     where c.pessoa = $1 and c.canal = 'whatsapp' and m.papel = 'user' and m.dados ? 'quando'
+     where c.pessoa = $1 and c.canal = 'telegram' and m.papel = 'user' and m.dados ? 'quando'
      order by (m.dados->>'quando')::bigint desc limit 1`,
     [pessoa],
   );
@@ -204,7 +169,7 @@ async function ultimaPergunta(banco, pessoa) {
 // Uma passada por todas as pessoas. Perfil sem banco do OpenClaw ainda não conversou: pula.
 // Devolve quantos turnos copiou por pessoa; falha de leitura de um perfil não para os outros.
 // `sinais` (ops/empresa/sinais.mjs) é opcional: sem ele a cópia não procura pergunta refeita.
-export async function copiarWhatsapp({ banco, estado, pessoas, sinais = null }) {
+export async function copiarHistorico({ banco, estado, pessoas, sinais = null }) {
   const sqlite = await import("node:sqlite");
   const zlib = await import("node:zlib");
   const opcoes = { abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync };
@@ -212,7 +177,7 @@ export async function copiarWhatsapp({ banco, estado, pessoas, sinais = null }) 
   for (const pessoa of pessoas.filter((p) => SLUG.test(p))) {
     const arquivo = join(estado, "agents", pessoa, "agent", "openclaw-agent.sqlite");
     if (!existsSync(arquivo)) continue;
-    const { rows } = await banco.consultar("select ate from whatsapp_copiado where pessoa = $1", [pessoa]);
+    const { rows } = await banco.consultar("select ate from historico_copiado where pessoa = $1", [pessoa]);
     let lido;
     try { lido = lerTurnos(arquivo, Number(rows[0]?.ate ?? 0), opcoes); } catch { falhas.push(pessoa); continue; }
     if (lido.ate <= Number(rows[0]?.ate ?? 0)) continue;

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { formasDoNumero, montarConfig } from "./config.mjs";
+import { montarConfig } from "./config.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
 const ana = { telegram: { id: 1000000001 } };
@@ -338,12 +338,6 @@ test("exceção vigente dá a tool ao colaborador e tira o deny do servidor; ven
   // Um dia depois do fim, a de ana sai na próxima geração.
   const depois = montarConfig(pessoas, conexao, undefined, {}, Date.parse("2027-01-01T15:00:00Z")).agents.entries;
   assert.ok(depois.ana.tools.deny.includes("linear__*"));
-});
-
-test("formasDoNumero (ainda usada por ops/whatsapp) aceita o celular com e sem o nono dígito", () => {
-  assert.deepEqual(formasDoNumero("+5551900000099"), ["+5551900000099", "+5551900000099"]);
-  assert.deepEqual(formasDoNumero("+551130000001"), ["+551130000001"]);
-  assert.deepEqual(formasDoNumero("+14155550100"), ["+14155550100"]);
 });
 
 test("github_escrita: só entra com token e só para o dono; os outros e a reflexão ficam negados", () => {

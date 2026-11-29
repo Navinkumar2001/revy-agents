@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // O que roda de tempos em tempos no PC do brain: refaz as cópias dos arquivos de
 // entrada de cada perfil (sincronizar), gera de novo a config do gateway quando uma exceção de
-// permissão venceu ou mudou (permissoes), copia as conversas do WhatsApp para o banco
+// permissão venceu ou mudou (permissoes), copia as conversas do Telegram para o banco
 // (historico), limpa a conversa parada há 2 h e compacta a de mais de 150 mil tokens
 // (sessoes), expira as propostas sem resposta há 72 h
 // (expirar), commita e empurra o que estiver pendente (git-sync) e roda os crons
@@ -29,8 +29,8 @@ import { alertar } from "./alerta.mjs";
 import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../comum/banco.mjs";
 import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
-import { copiarWhatsapp, numeroParaEnvio } from "../whatsapp/whatsapp.mjs";
-import { cuidarDasSessoes } from "../whatsapp/sessoes.mjs";
+import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
+import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
@@ -77,13 +77,12 @@ export function entregarPeloTelegram(raiz, { ambiente = process.env, buscar } = 
 }
 
 // Conversa parada há 2 h limpa na hora (com aviso) e conversa de mais de 150 mil tokens compacta
-// (ops/whatsapp/sessoes.mjs). O aviso é da própria conversa da pessoa, então não depende de BRAIN_ENTREGA.
-export function cuidarDasSessoesPeloGateway(raiz) {
+// (ops/canal/sessoes.mjs). O aviso é da própria conversa do dono, então não depende de BRAIN_ENTREGA: sai direto pelo Telegram.
+export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, buscar } = {}) {
   return async (agora) => {
     const sqlite = await import("node:sqlite");
     const zlib = await import("node:zlib");
     const gateway = (...args) => {
-      // O CLI leva ~40 s para subir e mandar (medido em 24 out 2026): com 60 s o aviso logo depois do reset estourava.
       const r = spawnSync("bash", ["ops/agente/gateway.sh", ...args], { cwd: raiz, encoding: "utf8", timeout: 180_000 });
       if (r.status !== 0) throw new Error(`gateway ${args[0]} ${args[1]} falhou${r.signal ? ` (${r.signal}, tempo esgotado)` : ""}`);
     };
@@ -91,7 +90,7 @@ export function cuidarDasSessoesPeloGateway(raiz) {
       raiz, agora, pessoas: Object.keys(lerPessoas(raiz)), estado: estadoDoOpenClaw(),
       abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync,
       chamar: async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json"),
-      enviar: async (numero, texto) => gateway("message", "send", "--channel", "whatsapp", "--target", numeroParaEnvio(estadoDoOpenClaw(), numero), "--message", texto),
+      enviar: ({ para, texto }) => entregarPeloTelegram(raiz, { ambiente, buscar })(para, texto),
       registro: registroNoBanco(bancoPreguicoso({ raiz })),
     });
     // O que deu certo já foi feito; a falha vira alerta do passo (uma vez por dia), senão some no retorno.
@@ -100,7 +99,7 @@ export function cuidarDasSessoesPeloGateway(raiz) {
   };
 }
 
-// Conversas do WhatsApp para o banco. Sem BRAIN_DB_URL o passo não roda (o diagnóstico aponta a falta);
+// Conversas do Telegram para o banco. Sem BRAIN_DB_URL o passo não roda (o diagnóstico aponta a falta);
 // com ela e o banco fora, lança e vira alerta.
 export function copiarHistorico(raiz) {
   return async () => {
@@ -109,7 +108,7 @@ export function copiarHistorico(raiz) {
     const banco = abrir(url);
     try {
       await migrar(banco);
-      return await copiarWhatsapp({ banco, estado: estadoDoOpenClaw(), pessoas: Object.keys(lerPessoas(raiz)), sinais: sinaisNoBanco(async () => banco) });
+      return await copiarConversas({ banco, estado: estadoDoOpenClaw(), pessoas: Object.keys(lerPessoas(raiz)), sinais: sinaisNoBanco(async () => banco) });
     } finally {
       await banco.fechar().catch(() => {});
     }
@@ -138,7 +137,7 @@ export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ ra
   const vinculos = vinculosNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), push = criarPush({ raiz, abrirBanco });
   return {
     marcar: (sessao, c) => vinculos.marcar(sessao, c),
-    // O que foi pulado vira um pedido "quer liberar?" por tool (sino do painel) e uma mensagem no WhatsApp.
+    // O que foi pulado vira um pedido "quer liberar?" por tool (sino do painel) e uma mensagem no Telegram.
     async encerrar(sessao, c) {
       const v = await vinculos.encerrar(sessao);
       const puladas = Array.isArray(v?.puladas) ? v.puladas : [];
@@ -256,7 +255,7 @@ function avisarPropostas(raiz) {
 // Cada passo tem o próprio try/catch: um que lança vira alerta e não impede o seguinte.
 // `parte` divide a rodada em duas (decisão de 24 out 2026): "rapida", a cada minuto, só o que alguém
 // espera (rotina no horário, rotina retomada depois do "sim", aviso de proposta nova) e a cópia das
-// conversas do WhatsApp para o painel (decisão de 24 out 2026, à noite: aparecer em até 1 min) e o cuidado delas
+// conversas do Telegram para o painel (decisão de 24 out 2026, à noite: aparecer em até 1 min) e o cuidado delas
 // (limpar a parada há 2 h, compactar a grande); "lenta",
 // a cada 15 minutos, o resto. "tudo" faz as duas, na ordem de sempre.
 export const PARTES = ["tudo", "rapida", "lenta"];

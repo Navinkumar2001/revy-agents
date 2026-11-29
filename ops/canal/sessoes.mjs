@@ -1,9 +1,9 @@
-// Cuida das conversas do WhatsApp sem esperar a próxima mensagem (passo do timer rápido):
+// Cuida das conversas do Telegram sem esperar a próxima mensagem (passo do timer rápido):
 // limpa a parada há mais de 2 h (e avisa a pessoa) e compacta a que passou de 150 mil tokens.
 // Lê o SQLite do OpenClaw só leitura; quem limpa e compacta é o gateway.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { arquivoWhatsappSessoes } from "../comum/caminhos.mjs";
+import { arquivoSessoesGuarda } from "../comum/caminhos.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
 
@@ -11,17 +11,17 @@ export const PARADA_MS = 2 * 3_600_000;
 export const LIMITE_TOKENS = 150_000;
 export const AVISO = "Nossa conversa ficou parada por 2 horas, então comecei uma nova. Para começar do zero a qualquer hora, mande /new.";
 export const AVISO_APROVACAO = 'O pedido que esperava o seu "sim" venceu; se ainda quiser, é só pedir de novo.';
-const CHAVE_ZAP = /^agent:([a-z0-9_-]+):whatsapp:direct:(\+\d{10,15})$/;
+const CHAVE_TELEGRAM = /^agent:([a-z0-9_-]+):telegram:direct:(\d+)$/;
 
 // Pura: o que fazer com cada conversa. Limpar ganha de compactar. A guarda impede repetir a ação
 // enquanto o lastInteractionAt for o mesmo (o totalTokens só muda na próxima chamada do modelo).
 export function decidir({ sessoes, guarda, agora }) {
   const saida = [];
   for (const s of sessoes) {
-    const m = CHAVE_ZAP.exec(s.chave);
+    const m = CHAVE_TELEGRAM.exec(s.chave);
     if (!m || !Number.isFinite(s.lastInteractionAt)) continue;
     const feito = guarda[s.chave] ?? {};
-    const base = { chave: s.chave, pessoa: m[1], numero: m[2], sessionId: s.sessionId, lastInteractionAt: s.lastInteractionAt };
+    const base = { chave: s.chave, pessoa: m[1], chat: m[2], sessionId: s.sessionId, lastInteractionAt: s.lastInteractionAt };
     if (agora - s.lastInteractionAt > PARADA_MS) {
       if (s.temMensagemDepoisDoReset && feito.limpaEm !== s.lastInteractionAt) {
         const hora = new Date(agora).getHours();
@@ -34,14 +34,14 @@ export function decidir({ sessoes, guarda, agora }) {
   return saida;
 }
 
-// As conversas do zap de uma pessoa. `temMensagemDepoisDoReset`: há mensagem user depois do último
+// As conversas do Telegram de uma pessoa. `temMensagemDepoisDoReset`: há mensagem user depois do último
 // evento reset da sessão atual (sessão vazia depois de reset ou /new não tem o que limpar).
 // A transcrição só cresce (o OpenClaw reaproveita o id da sessão a cada reset), então ela só é lida
 // para a conversa candidata a limpar: parada há mais de 2 h e ainda não limpa nesse lastInteractionAt.
 export function lerSessoes(arquivoSqlite, { abrir, descomprimir, guarda = {}, agora = Date.now() }) {
   const db = abrir(arquivoSqlite);
   try {
-    const nos = db.prepare("select session_key, current_session_id, entry_json, last_interaction_at from session_nodes where session_key like 'agent:%:whatsapp:direct:%'").all();
+    const nos = db.prepare("select session_key, current_session_id, entry_json, last_interaction_at from session_nodes where session_key like 'agent:%:telegram:direct:%'").all();
     const eventos = db.prepare("select event_json, event_zstd from transcript_events where session_id = ? order by seq");
     const saida = [];
     for (const n of nos) {
@@ -66,9 +66,10 @@ export function lerSessoes(arquivoSqlite, { abrir, descomprimir, guarda = {}, ag
 }
 
 // Lê, decide e executa. Falha numa conversa vai para `falhas` e não para as outras.
+// `enviar({ para, texto })` tem a forma de enviarTelegram (ops/canal/telegram.mjs): o aviso vai ao privado do dono.
 // Limpeza: reset primeiro (se falhar, nada mais), depois vence os pedidos, avisa e grava a guarda.
 export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, estado, abrir, descomprimir, chamar, enviar, registro, lerSessoes: ler = lerSessoes }) {
-  const arquivo = arquivoWhatsappSessoes(raiz);
+  const arquivo = arquivoSessoesGuarda(raiz);
   const guarda = lerJson(arquivo, {}) ?? {};
   const limpas = [], compactadas = [], falhas = [];
   const sessoes = [];
@@ -91,7 +92,7 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
         guarda[d.chave] = { ...guarda[d.chave], limpaEm: d.lastInteractionAt };
         const vencidos = registro ? await vencerDaConversa(registro, d.pessoa, d.chave, agora).catch(() => 0) : 0;
         if (d.avisar) {
-          await enviar(d.numero, vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
+          await enviar({ para: "dono", texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
         }
       }
     } catch (err) {

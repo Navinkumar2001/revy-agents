@@ -52,9 +52,9 @@ test("ocultar some da lista só para a dona; salvar de novo traz de volta", { sk
 test("conversa do WhatsApp é só leitura no painel", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const id = randomUUID();
-  await banco.consultar("insert into conversas (id, pessoa, canal, titulo) values ($1, 'gustavo', 'whatsapp', 'zap')", [id]);
+  await banco.consultar("insert into conversas (id, pessoa, canal, titulo) values ($1, 'gustavo', 'telegram', 'zap')", [id]);
   await assert.rejects(salvar(banco, "gustavo", { id, titulo: "x", mensagens: [] }), (e) => e.status === 404);
-  assert.equal((await listar(banco, "gustavo"))[0].canal, "whatsapp");
+  assert.equal((await listar(banco, "gustavo"))[0].canal, "telegram");
 });
 
 test("registrar: o servidor grava a troca sem o navegador, e o salvar do painel depois vence", { skip: semBanco }, async (t) => {
@@ -83,7 +83,7 @@ test("registrar: o servidor grava a troca sem o navegador, e o salvar do painel 
 test("registrar não toca conversa alheia nem do WhatsApp", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const zap = randomUUID(), dela = randomUUID();
-  await banco.consultar("insert into conversas (id, pessoa, canal, titulo) values ($1, 'gustavo', 'whatsapp', 'zap')", [zap]);
+  await banco.consultar("insert into conversas (id, pessoa, canal, titulo) values ($1, 'gustavo', 'telegram', 'zap')", [zap]);
   await salvar(banco, "vanusa", { id: dela, titulo: "dela", mensagens: msgs });
   assert.equal(await registrar(banco, "gustavo", { id: zap, mensagens: msgs }), null);
   assert.equal(await registrar(banco, "gustavo", { id: dela, mensagens: msgs }), null);
@@ -94,7 +94,7 @@ test("registrar não toca conversa alheia nem do WhatsApp", { skip: semBanco }, 
 test("janelaDoZap: abertura da conversa do zap e da próxima do mesmo número; painel e alheia dão null", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const a = randomUUID(), b = randomUUID(), p = randomUUID();
-  for (const [id, pessoa, canal, ms] of [[a, "ana", "whatsapp", 1_000_000], [b, "ana", "whatsapp", 5_000_000], [p, "ana", "painel", 2_000_000]])
+  for (const [id, pessoa, canal, ms] of [[a, "ana", "telegram", 1_000_000], [b, "ana", "telegram", 5_000_000], [p, "ana", "painel", 2_000_000]])
     await banco.consultar("insert into conversas (id, pessoa, canal, criada) values ($1, $2, $3, to_timestamp($4 / 1000.0))", [id, pessoa, canal, ms]);
   assert.deepEqual(await janelaDoZap(banco, "ana", a), { criada: 1_000_000, proxima: 5_000_000 });
   assert.deepEqual(await janelaDoZap(banco, "ana", b), { criada: 5_000_000, proxima: null });

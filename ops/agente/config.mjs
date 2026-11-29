@@ -28,14 +28,6 @@ const ehInteiro = (n) => Number.isSafeInteger(n);
 const variaveisDe = ({ url, headers }) => Object.fromEntries([url, ...Object.values(headers ?? {})]
   .flatMap((t) => [...String(t ?? "").matchAll(/\$\{([A-Z][A-Z0-9_]*)\}/g)].map((m) => [m[1], `\${${m[1]}}`])));
 
-// Ainda importado por ops/whatsapp (sai na limpeza da Task 13); a config do Telegram não usa.
-// Celular brasileiro chega do WhatsApp sem o nono dígito em contas antigas (+55 51 900000099 para
-// +55 51 900000099): o remetente não casava com a allowlist e a mensagem sumia calada. As duas formas valem.
-export function formasDoNumero(numero) {
-  const m = /^\+55(\d{2})9(\d{8})$/.exec(numero);
-  return m ? [numero, `+55${m[1]}${m[2]}`] : [numero];
-}
-
 function validar(pessoas) {
   const numeros = new Map();
   const ids = new Map();

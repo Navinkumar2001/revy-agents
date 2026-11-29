@@ -90,7 +90,7 @@ test("expira em 30 min sem resposta, e registro de mais de uma semana some", asy
 
 test("o painel recebe só o necessário: sem hash nem destino do WhatsApp", async (t) => {
   const e = estado(t);
-  const a = (await conferir(e, { agente: "ana", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" }, canal: "whatsapp", destino: { chat: "+5551999" } }, 1)).aprovacao;
+  const a = (await conferir(e, { agente: "ana", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" }, canal: "telegram", destino: { chat: "123456" } }, 1)).aprovacao;
   const p = publica(a);
   assert.deepEqual(Object.keys(p).sort(), ["caminho", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
   assert.ok(!JSON.stringify(p).includes("5551999"));
@@ -188,12 +188,12 @@ test("vencerDaConversa vence só os pendentes daquela conversa e agente", async 
 });
 
 test("caminho da decisão: rotina, WhatsApp com chave válida, painel ou nenhum", () => {
-  const chave = "agent:ana:whatsapp:direct:+5551999990000";
-  assert.equal(caminhoDaDecisao({ cron: "c1", canal: "whatsapp", chave }), "rotina");
+  const chave = "agent:ana:telegram:direct:123456";
+  assert.equal(caminhoDaDecisao({ cron: "c1", canal: "telegram", chave }), "rotina");
   assert.equal(caminhoDaDecisao({ tipo: "liberar", sessao: "s" }), "rotina");
-  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave, sessao: "s" }), "whatsapp");
-  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave: "agent:ana:whatsapp:direct:+123", sessao: "s" }), "painel");
-  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave: "agent:ana:main", sessao: null }), "nenhum");
+  assert.equal(caminhoDaDecisao({ canal: "telegram", chave, sessao: "s" }), "whatsapp");
+  assert.equal(caminhoDaDecisao({ canal: "telegram", chave: "agent:ana:telegram:direct:abc", sessao: "s" }), "painel");
+  assert.equal(caminhoDaDecisao({ canal: "telegram", chave: "agent:ana:main", sessao: null }), "nenhum");
   assert.equal(caminhoDaDecisao({ canal: null, chave, sessao: "s" }), "painel");
   assert.equal(caminhoDaDecisao({ canal: null, chave: "k", sessao: null }), "nenhum");
 });
@@ -205,7 +205,7 @@ test("texto da retomada igual ao que o cartão do painel manda", () => {
 });
 
 test("daConversaDoZap: pedidos do zap do agente entre 60 s antes da conversa e a próxima conversa", () => {
-  const p = (id, criado, extra = {}) => ({ id, agente: "ana", canal: "whatsapp", criado, ...extra });
+  const p = (id, criado, extra = {}) => ({ id, agente: "ana", canal: "telegram", criado, ...extra });
   const lista = [p("antes", 1000), p("folga", 10_000_000 - 59_000), p("longe", 10_000_000 - 61_000), p("a", 10_000_000), p("b", 19_999_999), p("depois", 20_000_000), p("painel", 12_000_000, { canal: null }), p("alheio", 12_000_000, { agente: "bia" })];
   const ids = (x) => x.map((r) => r.id);
   assert.deepEqual(ids(daConversaDoZap(lista, "ana", { criada: 10_000_000, proxima: 20_000_000 })), ["folga", "a", "b"]);

@@ -1,6 +1,6 @@
 // Histórico das conversas no banco (spec do banco, seção 2): cada pessoa vê só as dela.
 // O painel manda a conversa inteira a cada mudança e a última gravação vence. Conversa do WhatsApp
-// entra pelo timer (canal 'whatsapp') e no painel é só leitura. "Apagar" só esconde.
+// entra pelo timer (canal 'telegram') e no painel é só leitura. "Apagar" só esconde.
 export const MAX_HIST = 20, MAX_MSGS = 100;
 const MAX_TEXTO = 200_000, MAX_DADOS = 64_000, MAX_TITULO = 80;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -115,8 +115,8 @@ export async function janelaDoZap(banco, pessoa, id) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   const { rows } = await banco.consultar(
     `select (extract(epoch from criada) * 1000)::bigint as criada,
-            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = 'whatsapp' and o.criada > c.criada) as proxima
-     from conversas c where c.id = $1 and c.pessoa = $2 and c.canal = 'whatsapp'`,
+            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = 'telegram' and o.criada > c.criada) as proxima
+     from conversas c where c.id = $1 and c.pessoa = $2 and c.canal = 'telegram'`,
     [id.toLowerCase(), pessoa],
   );
   return rows[0] ? { criada: Number(rows[0].criada), proxima: rows[0].proxima === null ? null : Number(rows[0].proxima) } : null;

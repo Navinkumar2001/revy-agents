@@ -368,7 +368,7 @@ test('aprovações: só o dono logado vê e decide os pedidos do perfil dele; o 
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
  const c1='11111111-2222-3333-4444-555555555555', c2='66666666-7777-8888-9999-000000000000', clique={toolName:'playwright__browser_click',params:{element:'Enviar',ref:'e1'}};
- const daAna=(await conferir(estado,{agente:'ana',chave:'k1',sessao:c1,canal:'whatsapp',destino:{chat:'+5551999'},...clique})).aprovacao;
+ const daAna=(await conferir(estado,{agente:'ana',chave:'k1',sessao:c1,canal:'telegram',destino:{chat:'123456'},...clique})).aprovacao;
  await conferir(estado,{agente:'ana',chave:'k2',sessao:c2,...clique,params:{element:'Comprar',ref:'e2'}});
  const daBia=(await conferir(estado,{agente:'bia',chave:'k3',sessao:c1,...clique})).aprovacao;
  const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado}); const headers=await sessao();
@@ -392,17 +392,17 @@ test('aprovações: só o dono logado vê e decide os pedidos do perfil dele; o 
 test('aprovações: decidir pedido do WhatsApp retoma o agente uma vez; painel e rotina não', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
- const clique=n=>({toolName:'playwright__browser_click',params:{element:'Enviar '+n,ref:'e'+n}}), chave='agent:ana:whatsapp:direct:+5551999990000';
- const zap=(await conferir(estado,{agente:'ana',chave,sessao:null,canal:'whatsapp',destino:{chat:'+5551999990000'},...clique(1)})).aprovacao;
- const zap2=(await conferir(estado,{agente:'ana',chave,sessao:null,canal:'whatsapp',destino:{chat:'+5551999990000'},...clique(4)})).aprovacao;
+ const clique=n=>({toolName:'playwright__browser_click',params:{element:'Enviar '+n,ref:'e'+n}}), chave='agent:ana:telegram:direct:123456';
+ const zap=(await conferir(estado,{agente:'ana',chave,sessao:null,canal:'telegram',destino:{chat:'123456'},...clique(1)})).aprovacao;
+ const zap2=(await conferir(estado,{agente:'ana',chave,sessao:null,canal:'telegram',destino:{chat:'123456'},...clique(4)})).aprovacao;
  const painel=(await conferir(estado,{agente:'ana',chave:'k2',sessao:'11111111-2222-3333-4444-555555555555',...clique(2)})).aprovacao;
- const rotina=(await conferir(estado,{agente:'ana',chave:'k3',sessao:null,canal:'whatsapp',cron:'c1',...clique(3)})).aprovacao;
+ const rotina=(await conferir(estado,{agente:'ana',chave:'k3',sessao:null,canal:'telegram',cron:'c1',...clique(3)})).aprovacao;
  const chamadas=[]; const retomar=async(r,d)=>{chamadas.push([r.id,d]);};
  const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado,retomar}); const headers=await sessao();
  const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
  const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
  const sino=await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json();
- assert.deepEqual(sino.aprovacoes.map(a=>a.caminho).sort(),['painel','rotina','whatsapp','whatsapp']); assert.ok(!JSON.stringify(sino).includes('5551999990000'));
+ assert.deepEqual(sino.aprovacoes.map(a=>a.caminho).sort(),['painel','rotina','whatsapp','whatsapp']); assert.ok(!JSON.stringify(sino).includes('123456'));
  assert.equal((await decidir({id:painel.id,decisao:'aceitar'})).status,200);
  assert.equal((await decidir({id:rotina.id,decisao:'recusar'})).status,200);
  assert.deepEqual(chamadas,[]);
@@ -417,13 +417,13 @@ test('aprovações: a conversa do WhatsApp mostra os pedidos do zap do dono dent
  const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
  const z1='aaaaaaaa-2222-3333-4444-555555555555', z2='bbbbbbbb-2222-3333-4444-555555555555', p1='cccccccc-2222-3333-4444-555555555555', clique={toolName:'playwright__browser_click',params:{element:'Enviar',ref:'e1'}};
  const t0=Date.now(), conversas=await conversasFalsas();
- conversas.linhas.set(z1,{id:z1,pessoa:'ana',canal:'whatsapp',criada:t0-3600_000,mensagens:[]});
- conversas.linhas.set(z2,{id:z2,pessoa:'ana',canal:'whatsapp',criada:t0-1800_000,mensagens:[]});
+ conversas.linhas.set(z1,{id:z1,pessoa:'ana',canal:'telegram',criada:t0-3600_000,mensagens:[]});
+ conversas.linhas.set(z2,{id:z2,pessoa:'ana',canal:'telegram',criada:t0-1800_000,mensagens:[]});
  conversas.linhas.set(p1,{id:p1,pessoa:'ana',canal:'painel',criada:t0-3600_000,mensagens:[]});
  // Cada pedido nasce "agora"; o relógio do registro anda para ele cair na janela de cada conversa.
- const velho=(await conferir(estado,{agente:'ana',chave:'agent:ana:whatsapp:direct:+5551999990001',sessao:'sessao-do-zap',canal:'whatsapp',destino:{chat:'+5551999990001'},...clique},t0-2400_000)).aprovacao;
- const novo=(await conferir(estado,{agente:'ana',chave:'agent:ana:whatsapp:direct:+5551999990001',sessao:'sessao-do-zap',canal:'whatsapp',destino:{chat:'+5551999990001'},...clique,params:{element:'Comprar',ref:'e2'}},t0-600_000)).aprovacao;
- await conferir(estado,{agente:'bia',chave:'agent:bia:whatsapp:direct:+5552999990002',sessao:'s2',canal:'whatsapp',destino:{chat:'+5552999990002'},...clique},t0-2400_000);
+ const velho=(await conferir(estado,{agente:'ana',chave:'agent:ana:telegram:direct:123457',sessao:'sessao-do-zap',canal:'telegram',destino:{chat:'123457'},...clique},t0-2400_000)).aprovacao;
+ const novo=(await conferir(estado,{agente:'ana',chave:'agent:ana:telegram:direct:123457',sessao:'sessao-do-zap',canal:'telegram',destino:{chat:'123457'},...clique,params:{element:'Comprar',ref:'e2'}},t0-600_000)).aprovacao;
+ await conferir(estado,{agente:'bia',chave:'agent:bia:telegram:direct:123458',sessao:'s2',canal:'telegram',destino:{chat:'123458'},...clique},t0-2400_000);
  const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado,conversas}); const headers=await sessao();
  const ids=async c=>(await (await fetch(`${url}/api/aprovacoes?conversa=${c}`,{headers})).json()).aprovacoes;
  assert.deepEqual((await ids(z1)).map(a=>a.id),[velho.id]);
@@ -513,7 +513,7 @@ async function conversasFalsas() {
   registrar:async(p,e)=>{const c=validar(e),antes=linhas.get(c.id); if(antes&&(antes.pessoa!==p||antes.canal!=='painel')) return null; const m=c.linhas.map(l=>({...l.dados,role:l.papel,texto:l.texto})); if(antes){antes.oculta=false;antes.mensagens.push(...m);} else linhas.set(c.id,{id:c.id,pessoa:p,canal:'painel',titulo:c.linhas[0]?.texto??'',projeto:c.projeto,oculta:false,mensagens:m}); return {id:c.id};},
   ocultar:async(p,ids)=>{let n=0; for(const id of ids) {const c=linhas.get(id); if(c?.pessoa===p){c.oculta=true;n++;}} return {ocultas:n};},
   donaDe:async id=>linhas.get(id)?.pessoa??null,
-  janelaDoZap:async(p,id)=>{const c=linhas.get(id); if(c?.pessoa!==p||c.canal!=='whatsapp') return null; const depois=[...linhas.values()].filter(x=>x.pessoa===p&&x.canal==='whatsapp'&&x.criada>c.criada).map(x=>x.criada); return {criada:c.criada,proxima:depois.length?Math.min(...depois):null};}};
+  janelaDoZap:async(p,id)=>{const c=linhas.get(id); if(c?.pessoa!==p||c.canal!=='telegram') return null; const depois=[...linhas.values()].filter(x=>x.pessoa===p&&x.canal==='telegram'&&x.criada>c.criada).map(x=>x.criada); return {criada:c.criada,proxima:depois.length?Math.min(...depois):null};}};
 }
 
 test('conversas: cada pessoa lista, grava e esconde só as dela; a dona no banco vale para passos e mensagem', async t => {

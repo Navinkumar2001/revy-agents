@@ -242,10 +242,10 @@ async function vencer(registro, r, agora) {
 
 // Por onde o pedido é decidido e o agente retoma: "rotina" (sem conversa, o sino decide), "whatsapp" (o servidor
 // manda a retomada), "painel" (a conversa aberta no navegador decide e manda a mensagem) ou "nenhum".
-const CHAVE_WHATSAPP = /^agent:[a-z0-9_-]+:whatsapp:direct:\+\d{10,15}$/;
+const CHAVE_TELEGRAM = /^agent:[a-z0-9_-]+:telegram:direct:\d+$/;
 export function caminhoDaDecisao(r) {
   if (r.cron || r.tipo === "liberar") return "rotina";
-  if (r.canal === "whatsapp" && CHAVE_WHATSAPP.test(String(r.chave ?? ""))) return "whatsapp";
+  if (r.canal === "telegram" && CHAVE_TELEGRAM.test(String(r.chave ?? ""))) return "whatsapp";
   return r.sessao ? "painel" : "nenhum";
 }
 
@@ -292,7 +292,7 @@ export const todasDoAgente = async (registro, agente, agora = Date.now()) => (aw
 // Conversa do zap no painel: o pedido não traz o id dela (a sessão é a do OpenClaw), então vale a janela.
 // Vai de 60 s antes da conversa até o começo da próxima do mesmo número (sem próxima, não tem fim).
 export const daConversaDoZap = (pedidos, agente, { criada, proxima = null }) =>
-  pedidos.filter((r) => r.agente === agente && r.canal === "whatsapp" && r.criado >= criada - 60_000 && (proxima === null || r.criado < proxima));
+  pedidos.filter((r) => r.agente === agente && r.canal === "telegram" && r.criado >= criada - 60_000 && (proxima === null || r.criado < proxima));
 export const daSessao = async (registro, sessao, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.sessao === sessao);
 // O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
 export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
