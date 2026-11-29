@@ -133,6 +133,11 @@ test("acha o cloudflared do instalador ou do PATH", () => {
   assert.equal(acharCloudflared({ ambiente, existe: () => false, plataforma: "win32" }), null);
 });
 
+test("acharCloudflared no linux divide o PATH por ':'", () => {
+  const achado = acharCloudflared({ plataforma: "linux", ambiente: { PATH: "/usr/bin:/opt/cf" }, existe: (c) => c === "/opt/cf/cloudflared" });
+  assert.equal(achado, "/opt/cf/cloudflared");
+});
+
 test("schtasks que recusa uma tarefa para a instalação e diz qual", () => {
   const pasta = mkdtempSync(join(tmpdir(), "servico-"));
   const s = sistema((comando, args) => (args.includes("brain-timer") ? { status: 1, stderr: "Acesso negado.\r\n" } : {}));
@@ -314,7 +319,7 @@ test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de
   const raiz = "/Users/g/brain";
   const node = "/Users/g/.nvm/v24/bin/node";
   const p = (n, o) => plistDoServico(n, { raiz, node, ...o });
-  for (const [nome, rodarNome] of [["gateway", "gateway"], ["painel", "painel"], ["timer", "timer"], ["vigia", "vigia"], ["vigia-resumo", "resumo"]]) {
+  for (const [nome, rodarNome] of [["gateway", "gateway"], ["painel", "painel"], ["timer", "timer"], ["timer-lento", "timer-lento"], ["vigia", "vigia"], ["vigia-resumo", "resumo"]]) {
     const x = p(nome);
     assert.match(x, new RegExp(`<string>dev\\.gustavo-brain\\.${nome}</string>`));
     assert.match(x, new RegExp(`<string>${node}</string>\\s*<string>--env-file=${raiz}/\\.env</string>\\s*<string>${raiz}/ops/operacao/servico\\.mjs</string>\\s*<string>rodar</string>\\s*<string>${rodarNome}</string>`));
@@ -326,6 +331,8 @@ test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de
   assert.match(p("painel"), /<key>KeepAlive<\/key>\s*<true\/>/);
   assert.match(p("timer"), /<key>StartInterval<\/key>\s*<integer>60<\/integer>/);
   assert.doesNotMatch(p("timer"), /KeepAlive/);
+  assert.match(p("timer-lento"), /<key>StartInterval<\/key>\s*<integer>900<\/integer>/);
+  assert.doesNotMatch(p("timer-lento"), /KeepAlive/);
   assert.match(p("vigia"), /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
   assert.match(p("vigia-resumo"), /<key>Hour<\/key>\s*<integer>21<\/integer>\s*<key>Minute<\/key>\s*<integer>0<\/integer>/);
   assert.match(p("vigia-resumo", { diarioAs: "08:30" }), /<integer>8<\/integer>\s*<key>Minute<\/key>\s*<integer>30<\/integer>/);
@@ -337,10 +344,10 @@ test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gat
   const raiz = mkdtempSync(join(tmpdir(), "brain-plists-"));
   const feitos = gerarPlists({ raiz, node: "/n/node" });
   assert.deepEqual(readdirSync(join(raiz, "estado", "launchd")).sort(), feitos.map((f) => `${f.label}.plist`).sort());
-  assert.equal(feitos.length, 6);
+  assert.equal(feitos.length, 7);
   assert.match(readFileSync(feitos[0].arquivo, "utf8"), /dev\.gustavo-brain\.gateway/);
   const cmds = comandosLaunchd(feitos, { uid: 501 });
   assert.equal(cmds[0], "launchctl bootout gui/501/ai.openclaw.gateway");
-  assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 6);
+  assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 7);
   assert.ok(cmds.includes("launchctl bootout gui/501/dev.gustavo-brain.painel"));
 });

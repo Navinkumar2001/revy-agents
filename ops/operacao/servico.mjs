@@ -87,9 +87,10 @@ export function acharBash({ ambiente = process.env, existe = existsSync, platafo
 // O cloudflared do instalador (winget/MSI) ou o do PATH.
 export function acharCloudflared({ ambiente = process.env, existe = existsSync, plataforma = process.platform } = {}) {
   const exe = plataforma === "win32" ? "cloudflared.exe" : "cloudflared";
+  const separador = plataforma === "win32" ? ";" : ":";
   const chave = Object.keys(ambiente).find((k) => k.toUpperCase() === "PATH");
   const candidatos = [ambiente["ProgramFiles(x86)"], ambiente.ProgramFiles].filter(Boolean).map((p) => join(p, "cloudflared", exe));
-  for (const pasta of (chave ? ambiente[chave] : "").split(";").filter(Boolean)) candidatos.push(join(pasta, exe));
+  for (const pasta of (chave ? ambiente[chave] : "").split(separador).filter(Boolean)) candidatos.push(join(pasta, exe));
   return candidatos.find((c) => existe(c)) ?? null;
 }
 
@@ -289,6 +290,8 @@ const SERVICOS_MAC = {
   painel: { rodar: "painel", keepAlive: true },
   // a rodada rápida sai ao terminar: KeepAlive a religaria a cada 10 s; o certo é a cada minuto
   timer: { rodar: "timer", intervalo: 60 },
+  // a rodada lenta (sincronizar, expirar, git-sync, busca) a cada 15 minutos, como no Windows
+  "timer-lento": { rodar: "timer-lento", intervalo: 900 },
   vigia: { rodar: "vigia", intervalo: 300 },
   "vigia-resumo": { rodar: "resumo", diarioAs: "21:00" },
   backup: { rodar: "backup", diarioAs: "02:30" },
