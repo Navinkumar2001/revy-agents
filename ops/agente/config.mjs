@@ -172,7 +172,11 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
     },
 
-    mcp: { servers },
+    // Cada conversa do painel é uma sessão, e sem isto os MCP dela (brain, Composio, navegador, Playwright)
+    // ficam vivos até o gateway reiniciar: 7 conversas, 35 processos e 2 GB (9 nov 2026). Saem depois de
+    // 60 min sem uso: subir os servidores de novo custa 6 a 10 s no gateway, e com 15 min a primeira pergunta
+    // depois de uma pausa pagava isso.
+    mcp: { sessionIdleTtlMs: 60 * 60_000, servers },
     models: CATALOGO_MODELOS,
 
     // Tool Search no modo directory: as tools do próprio OpenClaw ficam à vista; as de MCP
@@ -218,8 +222,11 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         // Teto de tempo por turno. Uma resposta normal sai em 10 a 20 segundos, mas
         // nos evals uma pergunta de duas chamadas levou 89 com o provedor lento. Com 120 o fim da
         // entrevista caía (28 out 2026): escrever a skill, propor de novo e o parecer, que chama o
-        // modelo dentro da tool (até 120 s), não cabiam no turno.
-        timeoutSeconds: 300,
+        // modelo dentro da tool (até 120 s), não cabiam no turno. Com 300 um resumo semanal de todos os projetos
+        // (Haiku, esforço máximo, 12 chamadas e contexto de 82 mil tokens) foi cortado em 8 nov 2026.
+        timeoutSeconds: 600,
+        // Fuso do "Current date" e dos envelopes do OpenClaw. Sem isto vale o do computador onde o gateway roda.
+        userTimezone: "America/Sao_Paulo",
         // Desligado: os crons cobrem o que tem hora marcada.
         heartbeat: { every: "0m" },
         // Com vários agentes o `openclaw message send` (aviso e pergunta do plugin, entrega do timer)

@@ -44,7 +44,7 @@ const medir = (r, net, extra = {}) => medirProvedores({ raiz: r, ambiente: CHAVE
 const de = (r, id) => situacaoDosProvedores(r).find((p) => p.id === id);
 
 test("principal e reserva saem da config do gateway", () => {
-  assert.deepEqual(provedoresDaConfig().map((p) => [p.id, p.papel, p.ref]), [["opencode-go", "principal", "opencode-go/deepseek-v4.1-flash"], ["deepseek", "reserva", "deepseek/deepseek-v4.1-flash"]]);
+  assert.deepEqual(provedoresDaConfig().map((p) => [p.id, p.papel, p.ref]), [["opencode-go", "principal", "opencode-go/deepseek-v4.1-flash"], ["deepseek", "reserva", "deepseek/deepseek-flash"]]);
 });
 
 test("antes da primeira medição nada é afirmado e nada é problema", () => {
@@ -57,7 +57,7 @@ test("DeepSeek: lê o saldo no formato da doc; OpenCode Go: chamada de 1 token e
   const r = raiz();
   const net = rede();
   await medir(r, net);
-  assert.deepEqual(de(r, "deepseek"), { id: "deepseek", papel: "reserva", modelo: "deepseek/deepseek-v4.1-flash", estado: "ok", falha: null, saldo: { valor: 12.5, moeda: "USD" }, motivo: null, quando: new Date(AGORA).toISOString(), piso: 2, abaixoDoPiso: false });
+  assert.deepEqual(de(r, "deepseek"), { id: "deepseek", papel: "reserva", modelo: "deepseek/deepseek-flash", estado: "ok", falha: null, saldo: { valor: 12.5, moeda: "USD" }, motivo: null, quando: new Date(AGORA).toISOString(), piso: 2, abaixoDoPiso: false });
   assert.deepEqual(de(r, "opencode-go"), { id: "opencode-go", papel: "principal", modelo: "opencode-go/deepseek-v4.1-flash", estado: "ok", falha: null, saldo: null, motivo: SEM_SALDO, quando: new Date(AGORA).toISOString(), piso: null, abaixoDoPiso: false });
   const [go] = net.para("opencode.ai");
   assert.equal(go.url, "https://opencode.ai/zen/go/v1/chat/completions");

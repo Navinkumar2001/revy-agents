@@ -51,7 +51,7 @@ const INTERVALO_MINIMO_S = 30;
 // Roda o pedido no perfil da pessoa, pelo gateway. Custa dinheiro: os testes injetam um falso.
 function perguntarAoGateway(raiz) {
   return async (pessoa, pedido, sessao = randomUUID()) => {
-    const r = spawnSync("bash", ["ops/agente/gateway.sh", "agent", "--agent", pessoa, "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, encoding: "utf8", timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
+    const r = spawnSync("bash", ["ops/agente/gateway.sh", "agent", "--agent", pessoa, "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, encoding: "utf8", timeout: 660_000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) {
       // A última linha do stderr é só "Help: ..."; a causa vem na linha "Reason:".
       const linhas = (r.stderr || "").trim().split("\n");

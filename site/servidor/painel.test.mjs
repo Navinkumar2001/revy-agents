@@ -231,7 +231,7 @@ const respostaDoModelo=(custo,run)=>({role:'assistant',content:[{type:'text',tex
 const resultadoDeTool={role:'toolResult',toolName:'read',content:[{type:'text',text:'SEGREDO_TOOL'}]};
 test('consumo sem leitura do uso: modelos, provedores sem medição e tetos padrão, sem aviso', async t => {
  const {snapshot}=await import('./estado.mjs'); const {raiz}=await fixture(t); const e=await snapshot({raiz,agora,buscar}); const c=e.consumo;
- assert.deepEqual(c.modelo,{principal:'opencode-go/deepseek-v4.1-flash',reserva:'deepseek/deepseek-v4.1-flash',ultimo:null});
+ assert.deepEqual(c.modelo,{principal:'opencode-go/deepseek-v4.1-flash',reserva:'deepseek/deepseek-flash',ultimo:null});
  assert.deepEqual(c.provedores.map(p=>[p.id,p.papel,p.estado,p.saldo,p.motivo,p.quando]),[['opencode-go','principal','sem-medicao',null,'ainda não medido',null],['deepseek','reserva','sem-medicao',null,'ainda não medido',null]]);
  assert.deepEqual(c.uso,{quando:null,motivo:'uso sem leitura'}); assert.equal(c.total,null); assert.equal(c.dia,'2026-10-09'); assert.equal(c.moeda,'USD'); assert.equal(c.estimativa,true);
  assert.deepEqual(c.pessoas,[{id:'ana',dono:false,hoje:null,teto:{usdPorDia:0.5,toolsPorTurno:20,bloqueia:true,extraHoje:0},fracao:null,estourou:false}]);
@@ -260,7 +260,7 @@ test('consumo mostra o que o vigia mediu do provedor: saldo, piso e falha, sem c
  await writeFile(join(raiz,'.git/brain-provedor.json'),JSON.stringify({'opencode-go':{estado:'chave-recusada',quando:agora-60000,saldo:null,chave:'SEGREDO_CHAVE'},deepseek:{estado:'ok',quando:agora-120000,saldo:{valor:1.5,moeda:'USD'}}}));
  const pedidos=[]; const e=await snapshot({raiz,agora,buscar:async url=>{pedidos.push(url);return buscar();}}); const [go,ds]=e.consumo.provedores;
  assert.deepEqual(go,{id:'opencode-go',papel:'principal',modelo:'opencode-go/deepseek-v4.1-flash',estado:'falha',falha:'chave recusada',saldo:null,motivo:'chave recusada',quando:new Date(agora-60000).toISOString(),piso:null,abaixoDoPiso:false});
- assert.deepEqual(ds,{id:'deepseek',papel:'reserva',modelo:'deepseek/deepseek-v4.1-flash',estado:'ok',falha:null,saldo:{valor:1.5,moeda:'USD'},motivo:null,quando:new Date(agora-120000).toISOString(),piso:2,abaixoDoPiso:true});
+ assert.deepEqual(ds,{id:'deepseek',papel:'reserva',modelo:'deepseek/deepseek-flash',estado:'ok',falha:null,saldo:{valor:1.5,moeda:'USD'},motivo:null,quando:new Date(agora-120000).toISOString(),piso:2,abaixoDoPiso:true});
  assert.ok(pedidos.every(url=>url.includes('127.0.0.1'))); assert.ok(!JSON.stringify(e).includes('SEGREDO'));
 });
 test('conexões somam as contas ativas da Composio, sem tocar a rede', async t => {

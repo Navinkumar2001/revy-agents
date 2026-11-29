@@ -26,7 +26,9 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       port: 18789,
       auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
     },
-    models: { providers: { anthropic: { models: [
+    models: { providers: { deepseek: { baseUrl: 'https://api.deepseek.com', api: 'openai-completions', models: [
+      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash (direto)', reasoning: true, input: ['text'], contextWindow: 400000, maxTokens: 384000, compat: { supportsUsageInStreaming: true, supportsReasoningEffort: true, maxTokensField: 'max_tokens' } },
+    ] }, anthropic: { models: [
       { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
       { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
       { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
@@ -35,7 +37,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       { id: 'muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', reasoning: true, input: ['text'], contextWindow: 256000, maxTokens: 64000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] } },
       { id: 'mimo-v2.6-flash', name: 'MiMo V2.6 Flash', reasoning: true, input: ['text'], contextWindow: 256000, maxTokens: 64000 },
     ] } } },
-    mcp: { servers: { brain_ana: servidorBrain("ana"), brain_bia: servidorBrain("bia") } },
+    mcp: { sessionIdleTtlMs: 3_600_000, servers: { brain_ana: servidorBrain("ana"), brain_bia: servidorBrain("bia") } },
     tools: {
       toolSearch: { enabled: true, mode: "directory" },
       loopDetection: { enabled: true },
@@ -54,17 +56,19 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
         skills: [],
         model: {
           primary: "opencode-go/deepseek-v4.1-flash",
-          fallbacks: ["deepseek/deepseek-v4.1-flash"],
+          fallbacks: ["deepseek/deepseek-flash"],
         },
         models: {
           'opencode-go/deepseek-v4.1-flash': { params: { thinking: 'max' } },
+          'deepseek/deepseek-flash': { params: { thinking: 'max' } },
           'anthropic/claude-opus-5-5': { params: { thinking: 'medium' } },
           'anthropic/claude-sonnet-5-5': { params: { thinking: 'high' } },
           'anthropic/claude-haiku-5-5': { params: { thinking: 'medium' } },
           'opencode-go/muse-spark-1.3-contributor': { params: { thinking: 'medium' } },
           'opencode-go/mimo-v2.6-flash': { params: { thinking: 'off' } },
         },
-        timeoutSeconds: 300,
+        timeoutSeconds: 600,
+        userTimezone: "America/Sao_Paulo",
         heartbeat: { every: "0m" },
       },
       entries: {
@@ -334,4 +338,16 @@ test("github_escrita: só entra com token e só para o dono; os outros e a refle
   assert.ok(c.agents.entries.ana.tools.deny.includes("github_escrita__*"));
   assert.ok(c.agents.entries.reflexao.tools.deny.includes("github_escrita__*"));
   assert.equal(montarConfig({ ana }, {}, undefined, {}, Date.now(), true).mcp.servers.github_escrita, undefined);
+});
+
+// Teto do turno: a chave que o OpenClaw lê é agents.defaults.timeoutSeconds.
+const tetoDoTurno = (config) => config.agents.defaults.timeoutSeconds;
+
+test("userTimezone é SP", () => assert.equal(montarConfig({ ana, bia }).agents.defaults.userTimezone, "America/Sao_Paulo"));
+test("MCP parado fecha em 60 min", () => assert.equal(montarConfig({ ana, bia }).mcp.sessionIdleTtlMs, 3_600_000));
+test("teto do turno 600 s", () => assert.equal(tetoDoTurno(montarConfig({ ana, bia })), 600));
+test("a reserva é o DeepSeek direto, com o id que a API dele aceita", () => {
+  const { model, models } = montarConfig({ ana, bia }).agents.defaults;
+  assert.deepEqual(model.fallbacks, ["deepseek/deepseek-flash"]);
+  assert.ok(models["deepseek/deepseek-flash"]);
 });

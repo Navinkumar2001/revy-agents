@@ -82,8 +82,8 @@ function recadoDeCriacao(raiz, criar, projeto) {
 // `escolha` ({ modelo, esforco }) vira --model e --thinking, que valem só para esta chamada (medido em 19 out:
 // o Haiku e o DeepSeek aceitaram --thinking max). Devolve o texto, o custo (agentMeta.costUsd) e o modelo que respondeu.
 // O bash é o do Git: o do PATH, no Windows, costuma ser o WSL, e lá o ops/agente/gateway.sh não roda.
-// O CLI leva ~40 s para subir (timer.mjs): o teto do turno (timeoutSeconds, 300 s) mais folga, para quem corta ser o gateway.
-const TEMPO_DO_CLI = 360_000;
+// O CLI leva ~40 s para subir (timer.mjs): o teto do turno (timeoutSeconds, 600 s) mais folga, para quem corta ser o gateway.
+const TEMPO_DO_CLI = 660_000;
 function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
   return (pessoa, texto, conversa, sinal, escolha) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];

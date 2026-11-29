@@ -10,15 +10,18 @@ import { arquivoModelo } from "../comum/caminhos.mjs";
 const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
 // `contexto` é a janela declarada ao OpenClaw: ele compacta perto dela (menos a reserva de 16 mil da
 // compactação). Spec do agente da empresa, seção 1: DeepSeek 400 mil, Claude 200 mil.
+// O primeiro é o padrão (opencode-go). O segundo é o mesmo modelo pelo DeepSeek direto (plugin @openclaw/deepseek-provider),
+// a reserva: lá o id é `deepseek-flash`, o nome antigo deepseek-v4.1-flash volta 400 (medido em 11 nov 2026).
 export const MODELOS = [
   { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
+  { ref: 'deepseek/deepseek-flash', nome: 'DeepSeek V4.1 Flash (direto)', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
   { ref: 'anthropic/claude-opus-5-5', nome: 'Claude Opus 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
   { ref: 'anthropic/claude-sonnet-5-5', nome: 'Claude Sonnet 5.5', esforcos: claude, padrao: 'high', contexto: 200000 },
   { ref: 'anthropic/claude-haiku-5-5', nome: 'Claude Haiku 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
   { ref: 'opencode-go/muse-spark-1.3-contributor', nome: 'Muse Spark 1.3 Contributor', esforcos: ['minimal', 'low', 'medium', 'high', 'xhigh'], padrao: 'medium', contexto: 256000 },
   { ref: 'opencode-go/mimo-v2.6-flash', nome: 'MiMo V2.6 Flash', esforcos: ['off'], padrao: 'off', fixo: 'Raciocínio sempre ativo. Este modelo não permite ajustar o esforço.', contexto: 256000 },
 ];
-export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: ['deepseek/deepseek-v4.1-flash'] };
+export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: [MODELOS[1].ref] };
 export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY' };
 
 // Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
@@ -58,6 +61,12 @@ const modelosDe = (provedor, extra) => MODELOS.filter(m => m.ref.startsWith(prov
 // Declarar os modelos evita o "Unknown model" enquanto o catálogo remoto (limite de 5 s) não chega.
 export const CATALOGO_MODELOS = {
   providers: {
+    // Mesma base e compat do catálogo do plugin; a janela declarada é 400 mil (a API aceita 1 milhão) para a
+    // compactação cair no mesmo ponto do opencode-go. O replay do reasoning_content é do plugin, pelo id.
+    deepseek: { baseUrl: 'https://api.deepseek.com', api: 'openai-completions', models: modelosDe('deepseek', m => ({
+      input: ['text'], contextWindow: m.contexto, maxTokens: 384000,
+      compat: { supportsUsageInStreaming: true, supportsReasoningEffort: true, maxTokensField: 'max_tokens' },
+    })) },
     anthropic: { models: modelosDe('anthropic', m => ({
       input: ['text', 'image'], contextWindow: m.contexto, maxTokens: 128000,
       thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
