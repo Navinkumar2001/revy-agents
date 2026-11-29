@@ -689,6 +689,33 @@ test("proporCron cria a pendência do tipo cron e não cria config/crons.json", 
   assert.deepEqual(await pendentes(r), [p]);
 });
 
+test("proporCron com id de rotina existente troca a entrada na aprovação, com o mesmo id e sem duplicar", async () => {
+  const r = raiz();
+  const velha = await proporCron(r, CRON);
+  await aprovar(r, velha.id, { por: "dono", agora: T0 + 5 });
+  const outra = await proporCron(r, { ...CRON, pessoa: "bia", agora: T0 + 6 });
+  await aprovar(r, outra.id, { por: "dono", agora: T0 + 7 });
+  const nova = await proporCron(r, { ...CRON, id: velha.id, horario: "33 9 * * *", agora: T0 + 10 });
+  assert.match(rascunho(nova), new RegExp(`pede para mudar a rotina ${velha.id}`));
+  assert.equal(JSON.parse(readFileSync(arquivoCrons(r), "utf8")).length, 2, "nada muda antes do sim");
+  await aprovar(r, nova.id, { por: "dono", agora: T0 + 20 });
+  const lista = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal(lista.length, 2);
+  const mudada = lista.find((c) => c.id === velha.id);
+  assert.equal(mudada.horario, "33 9 * * *");
+  assert.equal(mudada.pessoa, "ana");
+  assert.equal(lista.filter((c) => c.id === nova.id).length, 0);
+  assert.ok(lista.some((c) => c.id === outra.id), "a rotina de outra pessoa fica");
+});
+
+test("proporCron com id que não é rotina da pessoa recusa", async () => {
+  const r = raiz();
+  const dela = await proporCron(r, { ...CRON, pessoa: "bia" });
+  await aprovar(r, dela.id, { por: "dono", agora: T0 + 5 });
+  await assert.rejects(async () => proporCron(r, { ...CRON, id: "nao-existe" }), /não existe entre as suas.*brain__crons/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, id: dela.id }), /não existe entre as suas/);
+});
+
 test("proporCron sem enviaPara guarda lista vazia", async () => {
   const r = raiz();
   const { enviaPara, ...sem } = CRON;

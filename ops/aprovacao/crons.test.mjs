@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
-import { PREAMBULO, casa, eGrupoWhatsApp, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, validarHorario } from "./crons.mjs";
+import { PREAMBULO, casa, eGrupoWhatsApp, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, ultimasExecucoes, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
@@ -284,6 +284,54 @@ for (const [nome, resposta] of [["ponto final", "NADA A ENVIAR."], ["crase", "`N
     assert.equal(log(r)[0].motivo, "nada a enviar");
   });
 }
+
+test("rodarDevidos: lembrete com resposta vazia ou NADA A ENVIAR ainda entrega o texto do lembrete", async () => {
+  const r = repo();
+  gravar(r, [cron({ pedido: "Lembrete: ligar pro dentista" })]);
+  await rodarDevidos({ raiz: r, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+  const envios = [];
+  const enviar = async (d, t) => { envios.push([d, t]); };
+  await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => " \n ", enviar });
+  await rodarDevidos({ raiz: r, agora: T1 + 24 * 60 * MIN, cadastrada: SIM, perguntar: async () => "NADA A ENVIAR", enviar });
+  assert.deepEqual(envios, [["ana", "Lembrete: ligar pro dentista"], ["ana", "Lembrete: ligar pro dentista"]]);
+  assert.equal(log(r)[0].entregue, true);
+});
+
+test("rodarDevidos: o modelo escreveu o lembrete, vale o texto dele", async () => {
+  const r = repo();
+  gravar(r, [cron({ pedido: "Lembrete: ligar pro dentista" })]);
+  await rodarDevidos({ raiz: r, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+  const envios = [];
+  await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => "Hora de ligar pro dentista!", enviar: async (d, t) => { envios.push(t); } });
+  assert.deepEqual(envios, ["Hora de ligar pro dentista!"]);
+});
+
+test("PREAMBULO: pedido de mandar ou lembrar é a mensagem; NADA A ENVIAR só para conferência", () => {
+  assert.match(PREAMBULO, /aprovada pelo dono/);
+  assert.match(PREAMBULO, /mandar, lembrar ou perguntar algo a alguém, a sua resposta é essa mensagem.*nunca NADA A ENVIAR/);
+  assert.match(PREAMBULO, /Só quando o pedido é conferir algo e não há nada a avisar, responda exatamente NADA A ENVIAR/);
+});
+
+test("ultimasExecucoes: a última linha de cada cron do crons.log, em palavras", () => {
+  const r = repo();
+  mkdirSync(dirname(arquivoCronsLog(r)), { recursive: true });
+  const linhas = [
+    { quando: "2026-11-11T12:00:00.000Z", id: "a", entregue: false, motivo: "nada a enviar" },
+    { quando: "2026-11-11T12:33:00.000Z", id: "a", entregue: true },
+    { quando: "2026-11-11T12:33:00.000Z", id: "b", entregue: false, motivo: "nada a enviar" },
+    { quando: "2026-11-11T12:34:00.000Z", id: "c", erro: "entrega falhou" },
+    { quando: "2026-11-11T12:35:00.000Z", id: "d", entregue: false, motivo: "resposta vazia" },
+    { quando: "2026-11-11T12:35:00.000Z", adiados: ["e"] },
+  ];
+  writeFileSync(arquivoCronsLog(r), linhas.map((l) => JSON.stringify(l)).join("\n") + "\nlixo\n");
+  const u = ultimasExecucoes(r);
+  assert.equal(u.a, "11/11, 09:33, mensagem entregue");
+  assert.match(u.b, /09:33, rodou, mas não mandou nada/);
+  assert.match(u.c, /09:34, falhou \(entrega falhou\)/);
+  assert.match(u.d, /nada entregue \(resposta vazia\)/);
+  assert.equal(u.e, undefined);
+  assert.deepEqual(ultimasExecucoes(repo()), {});
+});
 
 test("rodarDevidos: resposta vazia não entrega e frase que contém a sentinela entrega", async () => {
   const r = repo();

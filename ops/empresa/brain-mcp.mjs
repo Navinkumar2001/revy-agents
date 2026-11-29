@@ -11,6 +11,7 @@ import { gerarArquivo } from "../arquivos/arquivos.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
+import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
 import { cronsDe, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
@@ -160,22 +161,24 @@ const TOOLS = [
         nome: texto("opcional: como a rotina aparece na lista do painel, até 60 caracteres"),
         projeto: texto("opcional: slug do projeto dono desta rotina, por exemplo vagas"),
         acoes: { type: "array", items: { type: "string" }, maxItems: 20, description: "tools com efeito que a rotina vai usar, pelo nome, por exemplo composio__GMAIL_SEND_EMAIL; omita se ela só lê" },
+        id: texto("opcional: id de uma rotina sua (veja crons) que esta proposta muda, quando a pessoa pede para mudar horário ou pedido; com o sim, a entrada dela é trocada e mantém o id, sem rotina nova ao lado"),
       },
       required: ["horario", "pedido"],
     },
     rodar: async (a) => {
-      const p = await proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes });
+      const p = await proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id });
       return `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`;
     },
   },
   {
     name: "crons",
-    description: "Lista as tarefas agendadas (crons) ativas que você mesmo pediu: id, horário, pedido e quem recebe. Mostra só os seus, nunca os de outra pessoa.",
+    description: "Lista as tarefas agendadas (crons) ativas que você mesmo pediu: id, horário, pedido, quem recebe e a última execução. Mostra só os seus, nunca os de outra pessoa.",
     inputSchema: { type: "object", properties: {} },
     rodar: () => {
       const lista = cronsDe(RAIZ, PESSOA);
       if (!lista.length) return "Você não tem nenhum cron ativo.";
-      return lista.map((c) => `${c.id}  ${c.nome ? `${c.nome}  ` : ""}${c.horario}  ${c.pedido}  (envia para: ${c.enviaPara?.length ? c.enviaPara.join(", ") : "só você"})`).join("\n");
+      const ultimas = ultimasExecucoes(RAIZ);
+      return lista.map((c) => `${c.id}  ${c.nome ? `${c.nome}  ` : ""}${descreverHorario(c.horario)}  ${c.pedido}  (envia para: ${c.enviaPara?.length ? c.enviaPara.join(", ") : "só você"}; última execução: ${ultimas[c.id] ?? "ainda não rodou"})`).join("\n");
     },
   },
   {

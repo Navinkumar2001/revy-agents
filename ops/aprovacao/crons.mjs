@@ -20,7 +20,27 @@ const JANELA_MAX_MS = 60 * 60 * 1000;
 const NADA = "NADA A ENVIAR";
 // Vai na frente de todo pedido agendado. Sem isto o modelo responde "já apontou, sem lembrete"
 // em vez da sentinela, e a pessoa receberia mensagem todo dia (medido em 10 out 2026).
-export const PREAMBULO = `[Execução agendada, sem ninguém do outro lado. Se existir skill para este pedido no SKILLS.md, abra e siga. Se não houver nada a avisar, responda exatamente ${NADA}. Não faça perguntas nem ofertas.]\n`;
+// Mas lembrete e mensagem fixa não são conferência: em 11 nov 2026 "mandar mensagem ao Gustavo pedindo o
+// relatório X de exemplo" virou NADA A ENVIAR porque o modelo achou o "X de exemplo" um marcador. A rotina já
+// foi aprovada pelo dono: pedido de mandar, lembrar ou perguntar algo é a mensagem, sempre.
+export const PREAMBULO = `[Execução agendada, aprovada pelo dono, sem ninguém do outro lado. Se existir skill para este pedido no SKILLS.md, abra e siga. Se o pedido é mandar, lembrar ou perguntar algo a alguém, a sua resposta é essa mensagem, escrita para quem vai ler, mesmo que o texto pareça um exemplo ou teste; nunca ${NADA}. Só quando o pedido é conferir algo e não há nada a avisar, responda exatamente ${NADA}. Não faça perguntas nem ofertas.]\n`;
+// A skill lembretes grava o pedido como "Lembrete: <o quê>". Se mesmo assim o modelo calar ou responder a
+// sentinela, o lembrete sai com o texto do pedido: lembrete que não chega não serve para nada.
+const eLembrete = (pedido) => /^lembrete\b/i.test(String(pedido).trim());
+// A última execução de cada cron, em palavras, pelo crons.log. Sem isto o agente dizia "não rodou" de uma rotina
+// que rodou e respondeu NADA A ENVIAR (11 nov 2026), e propunha outra no lugar.
+export function ultimasExecucoes(raiz) {
+  const arq = arquivoCronsLog(raiz);
+  if (!existsSync(arq)) return {};
+  const ultimas = {};
+  for (const l of readFileSync(arq, "utf8").split("\n").slice(-500)) {
+    let x; try { x = JSON.parse(l); } catch { continue; }
+    if (x?.id) ultimas[x.id] = x;
+  }
+  const hora = (iso) => new Date(iso).toLocaleString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return Object.fromEntries(Object.entries(ultimas).map(([id, x]) => [id,
+    `${hora(x.quando)}, ${x.entregue ? "mensagem entregue" : x.erro ? `falhou (${x.erro})` : x.motivo === "nada a enviar" ? "rodou, mas não mandou nada (achou que não havia o que avisar)" : `nada entregue (${x.motivo ?? "sem motivo"})`}`]));
+}
 // JID de grupo do WhatsApp (`<dígitos>@g.us` ou `<dígitos>-<dígitos>@g.us`): vale como destino do `enviaPara` e
 // vai como alvo do `openclaw message send` do jeito que está. Regex estrita: nada além do JID passa.
 export const JID_GRUPO = /^\d{8,20}(?:-\d{8,20})?@g\.us$/;
@@ -263,7 +283,8 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     const sessao = randomUUID();
     try {
       await rotinas?.marcar(sessao, c);
-      const texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao));
+      let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao));
+      if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
       const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
       const entregas = [];
       if (!texto.trim()) {
