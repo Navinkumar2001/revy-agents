@@ -360,7 +360,7 @@ function listarProcessos(executar) {
 
 // A linha do processo que a tarefa agendada executa para este serviço.
 export const ehDoServico = (nome, linha) => new RegExp(`servico\\.mjs"?\\s+rodar\\s+${escapar(nome)}(\\s|$)`).test(linha);
-// O gateway do OpenClaw órfão do perfil. `--profile vanusa` não casa com `--profile vanusa-teste`.
+// O gateway do OpenClaw órfão do perfil. `--profile gustavo` não casa com `--profile gustavo-teste`.
 // Perfil vazio é o padrão do OpenClaw: vale o gateway que não traz nenhum `--profile`.
 export const ehGatewayOrfao = (perfil, linha) => {
   if (!/openclaw/i.test(linha) || !/(^|[\s"\\/])gateway"?(\s|$)/.test(linha)) return false;

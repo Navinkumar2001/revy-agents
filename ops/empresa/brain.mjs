@@ -1,4 +1,4 @@
-// A pasta da empresa vista por um agente: leitura do que é compartilhado e uma
+// A pasta do brain vista por um agente: leitura do que é compartilhado e uma
 // fila de propostas no lugar da escrita. O agente não tem write nesta pasta; o
 // que ele propõe só entra no arquivo depois do "sim" do dono (aprovar).
 // A fila mora no banco (ops/empresa/fila.mjs): propor, aprovar, recusar e expirar são assíncronos.
@@ -90,7 +90,7 @@ function resolver(raiz, pessoa, caminho) {
   return { rel, abs };
 }
 
-// Caminho absoluto de um arquivo da pasta da empresa, com as mesmas regras do `ler`.
+// Caminho absoluto de um arquivo da pasta do brain, com as mesmas regras do `ler`.
 export function caminhoDaEmpresa(raiz, pessoa, caminho) {
   const { rel, abs } = resolver(raiz, pessoa, caminho);
   if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`não existe: ${rel}`);

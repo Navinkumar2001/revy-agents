@@ -318,7 +318,7 @@ test("rodarDevidos: cron de projeto prefixa a nota do projeto ao pedido", async 
   const pedidos = [];
   await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async (_, pedido) => { pedidos.push(pedido); return "NADA A ENVIAR"; } });
   assert.equal(pedidos.length, 1);
-  assert.equal(pedidos[0].slice(PREAMBULO.length), `[Rotina do projeto "Obra Alfa" (Projects/obra-alfa/). Leia Projects/obra-alfa/INSTRUCOES.md e use os arquivos em Projects/obra-alfa/arquivos/. Skills do projeto: \`resumo-obra\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa. Fatos novos vão por brain__propor para Projects/obra-alfa/MEMORY.md.]\nresumir as horas`);
+  assert.equal(pedidos[0].slice(PREAMBULO.length), `[Rotina do projeto "Obra Alfa" (Projects/obra-alfa/). Leia Projects/obra-alfa/INSTRUCOES.md e use os arquivos em Projects/obra-alfa/arquivos/. Skills do projeto: \`resumo-obra\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain. Fatos novos vão por brain__propor para Projects/obra-alfa/MEMORY.md.]\nresumir as horas`);
 });
 
 test("rodarDevidos: cron de projeto sem obra nem skills não inventa essas partes", async () => {

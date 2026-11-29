@@ -101,7 +101,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 
   // O workspace de cada perfil é a área privada da pessoa, e o sandbox prende o
-  // perfil a ela. A pasta da empresa só chega pelas tools da
+  // perfil a ela. A pasta do brain só chega pelas tools da
   // própria pessoa; as das outras ficam negadas.
   // Sem exec: o agente não tem shell.
   const entries = {};
@@ -131,7 +131,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
-  // pasta da empresa e propõe pela fila, sem escrever na própria área, sem web, navegador,
+  // pasta do brain e propõe pela fila, sem escrever na própria área, sem web, navegador,
   // integração nem WhatsApp. Só existe com um dono para aprovar o que ela propõe.
   if (dono) {
     servers[`brain_${PERFIL_REFLEXAO}`] = {

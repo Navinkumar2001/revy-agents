@@ -47,8 +47,8 @@ export function extrairMedia(texto) {
   }
   return { texto: saida.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd(), midias };
 }
-// Linha "Fonte: Spaces/acme/MEMORY.md · github (repos.lista)" (regra 8 do RULES.md).
-// Devolve os pedaços, com `caminho` nos que são arquivo .md da pasta da empresa, ou null se a linha não é de fonte.
+// Linha "Fonte: Spaces/revy/MEMORY.md · github (repos.lista)" (regra 8 do RULES.md).
+// Devolve os pedaços, com `caminho` nos que são arquivo .md da pasta do brain, ou null se a linha não é de fonte.
 // O caminho é só relativo e sem ponto na frente de nenhum trecho; quem decide se a pessoa pode ver é o servidor.
 const CAMINHO_FONTE = /^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*(\/[\p{L}\p{N}_-][\p{L}\p{N}_. -]*)*\.md$/u;
 export function partesDaFonte(linha) {

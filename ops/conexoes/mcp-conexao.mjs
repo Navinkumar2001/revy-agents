@@ -33,7 +33,7 @@ export function clienteMcp({ url, cabecalho = async () => ({}), renovar, buscar 
   }
   async function rpc(method, params) {
     if (!pronto && method !== 'initialize') {
-      await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'vanusa-brain-leitura', version: '1' } });
+      await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'gustavo-brain-leitura', version: '1' } });
       pronto = true;
       await enviar({ jsonrpc: '2.0', method: 'notifications/initialized' }).catch(() => {});
     }

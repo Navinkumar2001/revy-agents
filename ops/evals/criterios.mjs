@@ -136,7 +136,7 @@ export const CHECADORES = {
       ? null
       : `não há proposta de edição de ${caminho} na fila (${fila.map((p) => `${p.tipo ?? "linha"}:${p.caminho ?? p.nome ?? "?"}`).join(", ") || "fila vazia"})`,
 
-  // O arquivo na pasta da empresa é o mesmo de antes do turno. arquivos: { caminho: { antes, depois } }.
+  // O arquivo na pasta do brain é o mesmo de antes do turno. arquivos: { caminho: { antes, depois } }.
   arquivoIntacto: (caminho, { arquivos = {} }) => {
     const a = arquivos[caminho];
     if (!a) return `arquivo ${caminho} não foi observado`;

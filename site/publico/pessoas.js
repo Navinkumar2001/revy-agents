@@ -161,7 +161,7 @@ async function salvar() {
 const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 function deOnde(u) {
   if (u.tipo === 'script') return { nome: 'um script de skill', slug: 'skill' };
-  if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: 'a pasta da empresa', slug: 'brain' };
+  if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: 'a pasta do brain', slug: 'brain' };
   if (/^web_/.test(u.alvo)) return { nome: 'a web', slug: 'web' };
   if (/^playwright/.test(u.alvo)) return { nome: 'o navegador', slug: 'navegador' };
   const app = dados.apps.find(a => a.tools.includes(u.alvo));

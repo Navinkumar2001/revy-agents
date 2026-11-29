@@ -73,7 +73,7 @@ export const TETO_RASCUNHO_NAVEGADOR = 20 * 1024 * 1024;
 export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(raiz, 'node_modules/@playwright/mcp/cli.js'), stdio = 'inherit', temporaria = tmpdir() }) {
   const token = lerTokenNavegador(raiz, pessoa) ?? env[VARIAVEL_NAVEGADOR]?.trim();
   // O OpenClaw não manda "roots" ao MCP: o Playwright resolve arquivo com nome pelo cwd. Na pasta de arquivos
-  // de quem pediu, o print cai onde o painel mostra, e não na raiz do repositório (a pasta da empresa).
+  // de quem pediu, o print cai onde o painel mostra, e não na raiz do repositório (a pasta do brain).
   // O plugin brain-tetos dá nome a todo print e PDF (arquivoDoNavegador, ops/agente/passos.mjs).
   // O que sai sem nome é o snapshot de cada página (page-*.yml): vai para a pasta temporária, fora do
   // repositório e com teto, senão lota a pasta da pessoa a cada uso.

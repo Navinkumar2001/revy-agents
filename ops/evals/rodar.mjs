@@ -11,7 +11,7 @@
 // Antes de rodar: gateway no ar, com as variáveis do .env.evals (se houver) no ambiente:
 //   BRAIN_PERFIL=gustavo-evals BRAIN_CONFIG=ops/evals/openclaw.evals.json5 ops/agente/gateway.sh
 //
-// Casos com `arquivo` também olham a pasta da empresa (a raiz do repositório): a
+// Casos com `arquivo` também olham a pasta do brain (a raiz do repositório): a
 // fila de propostas do perfil e o conteúdo do arquivo antes e depois do turno.
 // As propostas dos perfis de eval saem da fila (marcadas expiradas) ao fim de cada caso.
 // Pare o timer (ops/operacao/timer.mjs) durante a rodada: o git-sync commitaria a proposta de teste.

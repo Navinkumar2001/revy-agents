@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Servidor MCP da pasta da empresa, por stdio, uma mensagem JSON por linha.
+// Servidor MCP da pasta do brain, por stdio, uma mensagem JSON por linha.
 // Há uma entrada dele por pessoa na config do gateway: BRAIN_PESSOA diz de quem
 // é esta conexão, e nenhum argumento de tool muda isso.
 //
@@ -34,26 +34,26 @@ const PROVA = { type: "object", properties: { pergunta: texto("a pergunta que de
 const TOOLS = [
   {
     name: "ler",
-    description: "Lê um arquivo da pasta da empresa: regras, memória, clientes (Spaces/), projetos, referência e skills. Caminho relativo, por exemplo RULES.md ou Spaces/_indice.md.",
+    description: "Lê um arquivo da pasta do brain: regras, memória, espaços (Spaces/), projetos, referência e skills. Caminho relativo, por exemplo RULES.md ou Spaces/_indice.md.",
     inputSchema: { type: "object", properties: { caminho: texto("caminho relativo do arquivo") }, required: ["caminho"] },
     rodar: (a) => { const t = paraPerfil(ler(RAIZ, PESSOA, a.caminho), PESSOA); marcarLeitura(RAIZ, a.caminho); return t; },
   },
   {
     name: "ler_documento",
-    description: "Lê o texto de um PDF, docx, xlsx, pptx, csv, txt ou md (até 20 MB, saída cortada em ~60 mil caracteres). Caminho que começa com `arquivos/` é da sua pasta privada, por exemplo arquivos/recebido-2026-10-18-rel.pdf; qualquer outro é da pasta da empresa, por exemplo Resources/documentos/x.pptx. Para imagem, use a ferramenta de leitura.",
-    inputSchema: { type: "object", properties: { caminho: texto("arquivos/<nome> (privado) ou caminho da pasta da empresa") }, required: ["caminho"] },
+    description: "Lê o texto de um PDF, docx, xlsx, pptx, csv, txt ou md (até 20 MB, saída cortada em ~60 mil caracteres). Caminho que começa com `arquivos/` é da sua pasta privada, por exemplo arquivos/recebido-2026-10-18-rel.pdf; qualquer outro é da pasta do brain, por exemplo Resources/documentos/x.pptx. Para imagem, use a ferramenta de leitura.",
+    inputSchema: { type: "object", properties: { caminho: texto("arquivos/<nome> (privado) ou caminho da pasta do brain") }, required: ["caminho"] },
     rodar: (a) => lerDocumento({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
   },
   {
     name: "listar",
-    description: "Mostra o índice de uma pasta da empresa. Sem pasta, mostra o que existe na raiz. Use antes de ler, para achar o arquivo certo.",
-    inputSchema: { type: "object", properties: { pasta: texto("pasta relativa, por exemplo Spaces ou Spaces/acme; vazio para a raiz") } },
+    description: "Mostra o índice de uma pasta do brain. Sem pasta, mostra o que existe na raiz. Use antes de ler, para achar o arquivo certo.",
+    inputSchema: { type: "object", properties: { pasta: texto("pasta relativa, por exemplo Spaces ou Spaces/revy; vazio para a raiz") } },
     rodar: (a) => listar(RAIZ, PESSOA, a.pasta ?? ""),
   },
   {
     name: "buscar",
-    description: "Busca por palavra na pasta da empresa, nos arquivos de projeto (PDF, docx, xlsx, pptx, csv) e no histórico das suas conversas. Devolve até 10 trechos, cada um com o caminho do arquivo (ou a conversa e a data) e a linha. Use quando não souber em que arquivo está. Cite o caminho como fonte; sem resultado, diga que não achou.",
-    inputSchema: { type: "object", properties: { texto: texto("palavras a buscar, por exemplo reajuste contrato"), onde: { type: "string", enum: ["empresa", "conversas"], description: "só a pasta da empresa e os arquivos, ou só as suas conversas; vazio busca nos dois" } }, required: ["texto"] },
+    description: "Busca por palavra na pasta do brain, nos arquivos de projeto (PDF, docx, xlsx, pptx, csv) e no histórico das suas conversas. Devolve até 10 trechos, cada um com o caminho do arquivo (ou a conversa e a data) e a linha. Use quando não souber em que arquivo está. Cite o caminho como fonte; sem resultado, diga que não achou.",
+    inputSchema: { type: "object", properties: { texto: texto("palavras a buscar, por exemplo entrevista vaga"), onde: { type: "string", enum: ["empresa", "conversas"], description: "só a pasta do brain e os arquivos, ou só as suas conversas; vazio busca nos dois" } }, required: ["texto"] },
     rodar: (a) => buscar({ raiz: RAIZ, pessoa: PESSOA, abrirBanco, texto: a.texto, onde: a.onde }),
   },
   {
@@ -64,11 +64,11 @@ const TOOLS = [
   },
   {
     name: "propor",
-    description: "Propõe acrescentar UMA linha a um arquivo .md da pasta da empresa. Não grava: vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
+    description: "Propõe acrescentar UMA linha a um arquivo .md da pasta do brain. Não grava: vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
     inputSchema: {
       type: "object",
       properties: {
-        caminho: texto("arquivo .md de destino, por exemplo MEMORY.md ou Spaces/acme/MEMORY.md"),
+        caminho: texto("arquivo .md de destino, por exemplo MEMORY.md ou Spaces/revy/MEMORY.md"),
         texto: texto("o fato, em uma linha"),
         prova: PROVA,
         caso: { type: "object", description: "só em correção de skill: { nome, perfil?, pedido, espera: { skill, citar?, naoCitar?, fonte?, ferramentas?, naoFazer?, arquivo? } }; a aprovação acrescenta em casos.json com regressao: true" },
@@ -112,7 +112,7 @@ const TOOLS = [
         casos: { type: "array", minItems: 1, maxItems: 50, items: { type: "object" }, description: "casos de teste: { nome, entrada, saida } ou { nome, entrada, erro }, nível 2 com ponte opcional; até 32768 bytes no total" },
         tools: { type: "array", items: { type: "string" }, description: "nível 2: tools que o script pode chamar pela ponte" },
         dominios: { type: "array", items: { type: "string" }, description: "nível 2: domínios que o script precisa alcançar" },
-        grava: { type: "array", items: { type: "string" }, description: "nível 3: pastas ou arquivos que o script altera, relativos à pasta da empresa ou absolutos; copiados antes de cada execução" },
+        grava: { type: "array", items: { type: "string" }, description: "nível 3: pastas ou arquivos que o script altera, relativos à pasta do brain ou absolutos; copiados antes de cada execução" },
         chaves: { type: "array", items: { type: "string" }, description: "nível 3: nomes das variáveis do .env que o script recebe, por exemplo RD_TOKEN; nunca o valor" },
       },
       required: ["skill", "acao", "nivel", "codigo", "casos"],
@@ -124,7 +124,7 @@ const TOOLS = [
   },
   {
     name: "propor_edicao",
-    description: "Propõe mudar um arquivo .md que já existe na pasta da empresa. Não grava: vai para a fila e só entra com o sim do dono. Leia o arquivo antes e mande o arquivo inteiro na versão nova, sem segredo, até 32768 bytes.",
+    description: "Propõe mudar um arquivo .md que já existe na pasta do brain. Não grava: vai para a fila e só entra com o sim do dono. Leia o arquivo antes e mande o arquivo inteiro na versão nova, sem segredo, até 32768 bytes.",
     inputSchema: {
       type: "object",
       properties: { caminho: texto("arquivo .md existente, por exemplo MEMORY.md"), conteudo: texto("o arquivo inteiro, já com a mudança"), prova: PROVA },
@@ -140,7 +140,7 @@ const TOOLS = [
     description: "Propõe levar um anexo que você recebeu (arquivos/recebido-…) para Projects/<projeto>/arquivos/, onde o projeto inteiro consulta. Use quando a pessoa pedir para guardar o anexo no projeto. O projeto vem da mensagem ou da legenda; sem projeto claro e com mais de um possível, pergunte antes. Não copia: vai para a fila e só entra com o sim do dono.",
     inputSchema: {
       type: "object",
-      properties: { arquivo: texto("o anexo, por exemplo arquivos/recebido-2026-10-19-planta.pdf"), projeto: texto("slug do projeto, por exemplo obra-alfa") },
+      properties: { arquivo: texto("o anexo, por exemplo arquivos/recebido-2026-10-19-planta.pdf"), projeto: texto("slug do projeto, por exemplo vagas") },
       required: ["arquivo", "projeto"],
     },
     rodar: async (a) => {
@@ -158,7 +158,7 @@ const TOOLS = [
         pedido: texto("o que rodar, em uma linha de até 500 caracteres, sem segredo"),
         enviaPara: { type: "array", items: { type: "string" }, maxItems: 10, description: "pessoas ou grupos que recebem mensagem, até 10; omita se só quem pediu recebe" },
         nome: texto("opcional: como a rotina aparece na lista do painel, até 60 caracteres"),
-        projeto: texto("opcional: slug do projeto dono desta rotina, por exemplo obra-alfa"),
+        projeto: texto("opcional: slug do projeto dono desta rotina, por exemplo vagas"),
         acoes: { type: "array", items: { type: "string" }, maxItems: 20, description: "tools com efeito que a rotina vai usar, pelo nome, por exemplo composio__GMAIL_SEND_EMAIL; omita se ela só lê" },
       },
       required: ["horario", "pedido"],

@@ -141,7 +141,7 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
   const conferirEnv = !perguntar;
   perguntar ||= perguntarAoGateway(raiz);
   // Uma resposta por vez em cada conversa (é uma sessão do gateway): a pessoa pode ter várias andando juntas,
-  // e a Vanusa não espera o Enio. A chave guarda o turno em andamento: a pergunta, para o painel redesenhar quem
+  // e uma pessoa não espera a outra. A chave guarda o turno em andamento: a pergunta, para o painel redesenhar quem
   // voltou à página no meio, e o AbortController, que só o botão de parar aciona (fechar a aba não para o agente).
   const ocupados = new Map();
   const chave = (dono, conversa) => `${dono}:${conversa.toLowerCase()}`;
@@ -197,7 +197,7 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
     if (projeto !== undefined && projeto !== null) {
       const p = lerProjeto(raiz, projeto);
       if (!p) throw erro(400, 'Projeto inválido.');
-      const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa.` : '';
+      const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain.` : '';
       const fontes = trechoFontes(p.fontes);
       pedido = `[Painel: esta conversa é do projeto "${p.nome}" (Projects/${p.slug}/). Antes de responder, leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/ quando o pedido tocar neles.${skills}${fontes} Fatos novos do projeto vão por brain__propor para Projects/${p.slug}/MEMORY.md.]\n\n${pedido}`;
     }

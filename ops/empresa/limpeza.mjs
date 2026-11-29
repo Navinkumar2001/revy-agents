@@ -1,4 +1,4 @@
-// Limpeza semanal da pasta da empresa: acha o que propor, não mexe em nada (quem propõe é
+// Limpeza semanal da pasta do brain: acha o que propor, não mexe em nada (quem propõe é
 // proporLimpeza em ops/empresa/brain.mjs, na colheita de segunda).
 //   repetidas   linha de MEMORY.md ou LEARNINGS.md que repete outra do mesmo arquivo (data, autor e
 //               confirmação não contam); a proposta tira as repetidas e mantém a primeira
@@ -11,7 +11,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { relativo, arquivoLeituras } from "../comum/caminhos.mjs";
 
 // ---- Registro de leituras ----
-// Última leitura de cada arquivo da pasta da empresa pelo agente (brain__ler), para a limpeza semanal
+// Última leitura de cada arquivo da pasta do brain pelo agente (brain__ler), para a limpeza semanal
 // (abaixo) saber o que ninguém abre. Fica em estado/leituras.json, fora do git: muda a cada leitura.
 // `desde` marca o começo do registro; antes de 90 dias dele, "nunca lido" não quer dizer nada.
 // Vários processos (um MCP por pessoa) gravam o mesmo arquivo; perder uma data numa corrida não importa.

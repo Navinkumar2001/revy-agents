@@ -284,7 +284,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
         return ir(303, '/entrar');
       }
       if (/^\/api\/(skills|empresa|agente|aprovacoes|fila|whatsapp|composio|fontes|arquivos|projetos|conversas|push|rotinas|pessoas|perfil|consumo)(\/|$)/.test(caminho)) {
-        // O dono edita a pasta da empresa direto: não passa pela fila, mas o git acompanha como nas aprovações.
+        // O dono edita a pasta do brain direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
         // Modelo e esforço são do dono: de colaborador a lista vai vazia e a escolha na mensagem é ignorada (vale o padrão).
@@ -296,7 +296,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
         };
         const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
         if (['GET','HEAD'].includes(pedido.method)) {
-          // O link da linha "Fonte:" da conversa: arquivo .md da pasta da empresa, nas regras do brain__ler (podeVer, sem travessia).
+          // O link da linha "Fonte:" da conversa: arquivo .md da pasta do brain, nas regras do brain__ler (podeVer, sem travessia).
           if (caminho === '/api/empresa') {
             const alvo = new URL(pedido.url,'http://localhost').searchParams.get('caminho') ?? '';
             let texto;

@@ -1,4 +1,4 @@
-// Busca por palavra (spec do agente da empresa, seção 4): a pasta da empresa, o texto dos arquivos de
+// Busca por palavra (spec do agente da empresa, seção 4): a pasta do brain, o texto dos arquivos de
 // projeto (PDF, docx, xlsx, pptx, csv) e o histórico de conversas. É `tsvector` em português no Postgres,
 // o mesmo critério do índice de `mensagens`. O índice da pasta é refeito pelo timer quando o HEAD do git muda.
 import { spawnSync } from "node:child_process";

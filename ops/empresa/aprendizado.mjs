@@ -112,7 +112,7 @@ export async function refletir({ raiz, banco, sinais, perguntar, agora = Date.no
 export async function promoverMemorias({ raiz, perguntar }) {
   const perfil = perfilDaReflexao(raiz);
   if (!perfil) return { feito: false, motivo: "sem dono" };
-  const pedido = `${PREAMBULO}[Promoção mensal. Siga Skills/promover/SKILL.md sobre o MEMORY.md da empresa, os dos clientes em Spaces/ e os dos projetos em Projects/. Você não apaga nada: cada promoção vai por brain__propor_edicao (o destino com a regra e o MEMORY.md sem a linha), para o dono aprovar. No fim, liste em até 5 linhas o que propôs, ou NADA A ENVIAR.]`;
+  const pedido = `${PREAMBULO}[Promoção mensal. Siga Skills/promover/SKILL.md sobre o MEMORY.md da raiz, os dos espaços em Spaces/ e os dos projetos em Projects/. Você não apaga nada: cada promoção vai por brain__propor_edicao (o destino com a regra e o MEMORY.md sem a linha), para o dono aprovar. No fim, liste em até 5 linhas o que propôs, ou NADA A ENVIAR.]`;
   return { feito: true, resposta: String(await perguntar(perfil, pedido, randomUUID())) };
 }
 

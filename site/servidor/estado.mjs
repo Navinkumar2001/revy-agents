@@ -22,7 +22,7 @@ const JANELA_ERROS = 7 * 86400000;
 const MAX_GRUPOS_ERRO = 20;
 const HORIZONTE_MINUTOS = 7 * 24 * 60;
 const FONTES = [
-  ['brain', 'Pasta da empresa'],
+  ['brain', 'Pasta do brain'],
   ['whatsapp', 'WhatsApp'],
   ['modelo', 'Modelo'],
   ['email', 'Email'],

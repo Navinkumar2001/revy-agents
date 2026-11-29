@@ -6,7 +6,7 @@
 //   ops/agente/plugin          o gancho before_tool_call barra o que passar sem liberação (decidirPermissao),
 //                             inclusive a exceção que venceu antes de a config ser gerada de novo
 //
-// Papel é a base: o dono usa toda integração e o navegador; o colaborador, só a pasta da empresa e
+// Papel é a base: o dono usa toda integração e o navegador; o colaborador, só a pasta do brain e
 // as tools do OpenClaw. Exceção acrescenta uma tool de integração ao colaborador.
 // Escrita liberada continua pedindo o "sim" de ação com efeito (ops/aprovacao/aprovacao.mjs).
 import { precisaDeSim } from "./aprovacao.mjs";
@@ -23,7 +23,7 @@ const NAVEGADOR = /^playwright(_[a-z0-9-]+)?__/i;
 const ESCRITA_DO_BRAIN = /__(propor|registrar_falha|anotar_log)/i;
 
 // Leitura ou escrita, para a exceção e para o registro de uso. A regra de escrita das integrações e do
-// navegador é a mesma do "sim" (precisaDeSim); a pasta da empresa escreve só pela fila (propor).
+// navegador é a mesma do "sim" (precisaDeSim); a pasta do brain escreve só pela fila (propor).
 export function modoDaTool(toolName, params = {}) {
   const nome = String(toolName ?? "");
   if (["write", "edit", "apply_patch"].includes(nome)) return "escrita";
