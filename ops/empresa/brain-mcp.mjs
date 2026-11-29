@@ -151,13 +151,13 @@ const TOOLS = [
   },
   {
     name: "propor_cron",
-    description: "Propõe uma tarefa agendada (cron). Não agenda nada: vai para o dono e só vale com o sim dele. `enviaPara` precisa listar toda pessoa ou grupo que vai receber mensagem; vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: o dono aprova junto, e na execução só elas passam. Ação fora da lista é pulada.",
+    description: "Propõe uma tarefa agendada (cron). Não agenda nada: vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: o dono aprova junto, e na execução só elas passam. Ação fora da lista é pulada.",
     inputSchema: {
       type: "object",
       properties: {
         horario: texto('os 5 campos do cron separados por espaço, por exemplo "0 8 * * 1-5"'),
         pedido: texto("o que rodar, em uma linha de até 500 caracteres, sem segredo"),
-        enviaPara: { type: "array", items: { type: "string" }, maxItems: 10, description: "pessoas ou grupos que recebem mensagem, até 10; omita se só quem pediu recebe" },
+        enviaPara: { type: "array", items: { type: "string" }, maxItems: 10, description: "quem recebe mensagem, até 10: rotinas, alertas, dono ou o slug do dono; omita se só quem pediu recebe" },
         nome: texto("opcional: como a rotina aparece na lista do painel, até 60 caracteres"),
         projeto: texto("opcional: slug do projeto dono desta rotina, por exemplo vagas"),
         acoes: { type: "array", items: { type: "string" }, maxItems: 20, description: "tools com efeito que a rotina vai usar, pelo nome, por exemplo composio__GMAIL_SEND_EMAIL; omita se ela só lê" },

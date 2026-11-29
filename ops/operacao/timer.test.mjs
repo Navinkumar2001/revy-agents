@@ -9,7 +9,7 @@ import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
 import { filaEmMemoria } from "../empresa/fila.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { avisarPorEmail, conferirPermissoes, entregarPeloWhatsApp, numeroDoDestino, rodada } from "./timer.mjs";
+import { avisarPorEmail, conferirPermissoes, entregarPeloTelegram, rodada } from "./timer.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -295,37 +295,84 @@ test("alerta da rodada vai por email uma vez por dia, com chave que não depende
   assert.deepEqual(await avisarPorEmail(pc, r1, { agora, ambiente: {} }), ["sem-canal", "sem-canal"]);
 });
 
-test("entrega: destino é o slug de uma pessoa cadastrada ou um número +55; o resto não tem para onde ir", () => {
-  const pessoas = { ana: { numero: "+5551999990000" }, bia: {}, caio: { numero: "51 9999" } };
-  assert.equal(numeroDoDestino(pessoas, "ana"), "+5551999990000");
-  assert.equal(numeroDoDestino(pessoas, " Ana "), "+5551999990000");
-  assert.equal(numeroDoDestino(pessoas, "+5511988887777"), "+5511988887777");
-  for (const d of ["bia", "caio", "zed", "grupo da obra", "", "+55"]) assert.equal(numeroDoDestino(pessoas, d), null, d);
+const PESSOAS_TG = { gustavo: { dono: true, telegram: { id: 111, grupo: -1002, topicos: { rotinas: 7, alertas: 9 } } } };
+
+// O `buscar` falso grava cada chamada à Bot API; nenhuma rede de verdade.
+function telegramFalso(pc, { token = "T0KEN", pessoas = PESSOAS_TG } = {}) {
+  escrever(pc, relativo.pessoas, JSON.stringify(pessoas));
+  const chamadas = [];
+  const buscar = async (url, init) => { chamadas.push({ url, corpo: JSON.parse(init.body) }); return { ok: true, json: async () => ({ result: { message_id: chamadas.length } }) }; };
+  const ambiente = token ? { TELEGRAM_BOT_TOKEN: token } : {};
+  return { chamadas, entregar: entregarPeloTelegram(pc, { ambiente, buscar }) };
+}
+
+test("entrega pelo Telegram: rotinas e alertas vão ao tópico, dono e o slug do dono vão ao privado", async () => {
+  const { pc } = montar();
+  const { chamadas, entregar } = telegramFalso(pc);
+  await entregar("rotinas", "resumo");
+  await entregar("alertas", "caiu");
+  await entregar("dono", "oi");
+  await entregar("gustavo", "oi de novo");
+  assert.deepEqual(chamadas.map((c) => c.corpo), [
+    { chat_id: -1002, message_thread_id: 7, text: "resumo" },
+    { chat_id: -1002, message_thread_id: 9, text: "caiu" },
+    { chat_id: 111, text: "oi" },
+    { chat_id: 111, text: "oi de novo" },
+  ]);
+  assert.match(chamadas[0].url, /\/botT0KEN\/sendMessage$/);
 });
 
-test("entrega pelo WhatsApp: JID de grupo vai como alvo direto, slug de pessoa vira número; o gateway é um falso que grava os argumentos", async () => {
-  const { base, pc } = montar();
-  const saida = join(base, "argumentos.txt");
-  // Falso no lugar do gateway.sh: grava um argumento por linha e sai com 0. Nenhum openclaw de verdade.
-  escrever(pc, "ops/agente/gateway.sh", `printf '%s\\n' "$@" > '${saida}'\n`);
-  escrever(pc, relativo.pessoas, JSON.stringify({ ana: { numero: "+5551999990000" } }));
-  const casaAntes = process.env.HOME;
-  // Sem ~/.openclaw-* na casa falsa, o mapa de números do OpenClaw fica vazio e o número da pessoa passa como está.
-  process.env.HOME = join(base, "casa");
+test("entrega pelo Telegram: JID de grupo, número e pessoa desconhecida são recusados sem chamar a API", async () => {
+  const { pc } = montar();
+  const { chamadas, entregar } = telegramFalso(pc);
+  await assert.rejects(entregar("120363000000000099@g.us", "oi"), /WhatsApp saiu/);
+  await assert.rejects(entregar("+5551999990000", "oi"), /WhatsApp saiu/);
+  await assert.rejects(entregar("bia", "oi"), /desconhecido/);
+  assert.deepEqual(chamadas, []);
+});
+
+test("entrega pelo Telegram: sem token ou sem telegram do dono, falha com 'Telegram não configurado'", async () => {
+  const { pc } = montar();
+  const { entregar: semToken } = telegramFalso(pc, { token: "" });
+  await assert.rejects(semToken("rotinas", "oi"), /Telegram não configurado/);
+  const { entregar: semTelegram } = telegramFalso(pc, { pessoas: { gustavo: { dono: true, telegram: null } } });
+  await assert.rejects(semTelegram("rotinas", "oi"), /Telegram não configurado/);
+});
+
+test("rodada: entrega do cron sem Telegram configurado vira falha 'entrega falhou' do cron, sem derrubar a rodada", async () => {
+  const { pc } = montar();
+  const { entregar } = telegramFalso(pc, { token: "", pessoas: { gustavo: { dono: true, telegram: null } } });
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", pessoa: "gustavo", horario: "0 8 * * *", pedido: "resumo", enviaPara: ["rotinas"] }]));
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar: async () => "x", enviar: entregar });
+  const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar: async () => "resumo pronto", enviar: entregar });
+  assert.deepEqual(r.crons.falhas, [{ id: "c1", destino: "rotinas", erro: "Telegram não configurado", causa: "entrega falhou" }]);
+});
+
+test("rodada: só BRAIN_ENTREGA=telegram liga a entrega; =whatsapp não liga mais nada", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify(PESSOAS_TG));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", pessoa: "gustavo", horario: "0 8 * * *", pedido: "resumo", enviaPara: ["rotinas"] }]));
+  const antes = process.env.BRAIN_ENTREGA;
+  const antesToken = process.env.TELEGRAM_BOT_TOKEN;
+  const buscaAntes = globalThis.fetch;
+  const chamadas = [];
+  globalThis.fetch = async (url, init) => { chamadas.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ result: { message_id: 1 } }) }; };
+  process.env.TELEGRAM_BOT_TOKEN = "T0KEN";
   try {
-    const entregar = entregarPeloWhatsApp(pc);
-    const enviado = () => readFileSync(saida, "utf8").split("\n").filter(Boolean);
+    process.env.BRAIN_ENTREGA = "whatsapp";
+    await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar: async () => "x" });
+    await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar: async () => "resumo pronto" });
+    assert.deepEqual(chamadas, []);
 
-    await entregar("120363000000000099@g.us", "oi, grupo");
-    assert.deepEqual(enviado(), ["message", "send", "--channel", "whatsapp", "--target", "120363000000000099@g.us", "--message", "oi, grupo"]);
-
-    await entregar("ana", "oi, ana");
-    assert.deepEqual(enviado(), ["message", "send", "--channel", "whatsapp", "--target", "+5551999990000", "--message", "oi, ana"]);
-
-    await assert.rejects(entregar("bia", "oi"), /destino sem número de WhatsApp/);
+    process.env.BRAIN_ENTREGA = "telegram";
+    escrever(pc, relativo.crons, JSON.stringify([{ id: "c2", pessoa: "gustavo", horario: "0 9 * * *", pedido: "resumo", enviaPara: ["rotinas"], aprovadoEm: "2026-10-12T00:00:00Z" }]));
+    await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:30:00Z"), perguntar: async () => "x" });
+    const r = await rodada({ raiz: pc, agora: Date.parse("2026-10-12T12:00:00Z"), perguntar: async () => "resumo pronto" });
+    assert.deepEqual(r.crons.rodados, [{ id: "c2", pessoa: "gustavo", entregues: ["rotinas"] }]);
+    assert.deepEqual(chamadas, [{ chat_id: -1002, message_thread_id: 7, text: "resumo pronto" }]);
   } finally {
-    if (casaAntes === undefined) delete process.env.HOME;
-    else process.env.HOME = casaAntes;
+    globalThis.fetch = buscaAntes;
+    for (const [k, v] of [["BRAIN_ENTREGA", antes], ["TELEGRAM_BOT_TOKEN", antesToken]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
 

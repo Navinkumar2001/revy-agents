@@ -41,10 +41,23 @@ export function ultimasExecucoes(raiz) {
   return Object.fromEntries(Object.entries(ultimas).map(([id, x]) => [id,
     `${hora(x.quando)}, ${x.entregue ? "mensagem entregue" : x.erro ? `falhou (${x.erro})` : x.motivo === "nada a enviar" ? "rodou, mas não mandou nada (achou que não havia o que avisar)" : `nada entregue (${x.motivo ?? "sem motivo"})`}`]));
 }
-// JID de grupo do WhatsApp (`<dígitos>@g.us` ou `<dígitos>-<dígitos>@g.us`): vale como destino do `enviaPara` e
-// vai como alvo do `openclaw message send` do jeito que está. Regex estrita: nada além do JID passa.
-export const JID_GRUPO = /^\d{8,20}(?:-\d{8,20})?@g\.us$/;
-export const eGrupoWhatsApp = (destino) => JID_GRUPO.test(String(destino ?? "").trim());
+// Destinos do `enviaPara`: "rotinas" e "alertas" (tópicos do grupo no Telegram), "dono" (o privado do Gustavo) ou o slug
+// da pessoa dona, que vira "dono". O WhatsApp saiu: JID de grupo (`...@g.us`) e número de telefone não valem mais.
+const ERRO_WHATSAPP = 'destino de WhatsApp não vale: o WhatsApp saiu, use "rotinas", "alertas", "dono" ou o slug de uma pessoa';
+export const eDestinoWhatsApp = (destino) => /@g\.us$/i.test(String(destino ?? "").trim()) || /^[+(]?\d[\d\s().-]{6,}$/.test(String(destino ?? "").trim());
+export function exigirSemWhatsApp(destino) {
+  if (eDestinoWhatsApp(destino)) throw new Error(ERRO_WHATSAPP);
+}
+// Devolve o destino que o Telegram entende ("rotinas" | "alertas" | "dono") ou lança com a causa.
+export function validarDestino(destino, pessoas = {}) {
+  exigirSemWhatsApp(destino);
+  const d = String(destino ?? "").trim().toLowerCase();
+  if (d === "rotinas" || d === "alertas" || d === "dono") return d;
+  const pessoa = d ? pessoas?.[d] : undefined;
+  if (!pessoa) throw new Error(`destino "${String(destino ?? "").trim()}" desconhecido: use "rotinas", "alertas", "dono" ou o slug de uma pessoa cadastrada`);
+  if (pessoa.dono) return "dono";
+  throw new Error(`destino "${d}": o Telegram só entrega ao dono, "${d}" não é o dono`);
+}
 // Quanto uma rodada gasta com a chamada ao gateway antes de parar de iniciar crons: o resto fica para a seguinte.
 export const ORCAMENTO_PADRAO_MS = 5 * 60 * 1000;
 const ERRO_HORARIO = 'horário inválido: use os 5 campos do cron, por exemplo "0 8 * * 1-5"';

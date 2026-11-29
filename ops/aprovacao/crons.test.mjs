@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
-import { PREAMBULO, casa, eGrupoWhatsApp, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, ultimasExecucoes, validarHorario } from "./crons.mjs";
+import { PREAMBULO, casa, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, ultimasExecucoes, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
@@ -464,7 +464,24 @@ test("horário em português para o painel; o que não cabe numa frase volta cru
   for (const [horario, texto] of Object.entries(casos)) assert.equal(descreverHorario(horario), texto, horario);
 });
 
-test("eGrupoWhatsApp: aceita JID de grupo e rejeita o resto", () => {
-  for (const ok of ["120363000000000099@g.us", "5551999990000-1600000000@g.us", " 120363000000000099@g.us "]) assert.equal(eGrupoWhatsApp(ok), true, ok);
-  for (const ruim of ["", "grupo Brain", "120363000000000099", "120363000000000099@s.whatsapp.net", "abc@g.us", "1203@g.us", "120363000000000099@g.us; rm -rf", "-120363000000000099@g.us", "+5551999990000", null]) assert.equal(eGrupoWhatsApp(ruim), false, String(ruim));
+test("validarDestino: aceita rotinas, alertas, dono e slug de pessoa; o dono vira \"dono\"", () => {
+  const pessoas = { gustavo: { dono: true }, ana: {} };
+  assert.equal(validarDestino("rotinas", pessoas), "rotinas");
+  assert.equal(validarDestino(" Alertas ", pessoas), "alertas");
+  assert.equal(validarDestino("dono", pessoas), "dono");
+  assert.equal(validarDestino("gustavo", pessoas), "dono");
+  assert.equal(validarDestino("GUSTAVO", pessoas), "dono");
+});
+
+test("validarDestino: JID de grupo e número de telefone são recusados com mensagem clara", () => {
+  const pessoas = { gustavo: { dono: true } };
+  for (const ruim of ["120363000000000099@g.us", "5551999990000-1600000000@g.us", " 120363000000000099@g.us ", "+5551999990000", "5551999990000", "(51) 99999-0000"]) {
+    assert.throws(() => validarDestino(ruim, pessoas), /WhatsApp saiu.*rotinas/, ruim);
+  }
+});
+
+test("validarDestino: pessoa desconhecida, pessoa que não é o dono e texto livre são recusados", () => {
+  const pessoas = { gustavo: { dono: true }, ana: {} };
+  assert.throws(() => validarDestino("ana", pessoas), /só entrega ao dono/);
+  for (const ruim of ["bia", "grupo Brain", "", null, undefined]) assert.throws(() => validarDestino(ruim, pessoas), /destino .* desconhecido/, String(ruim));
 });

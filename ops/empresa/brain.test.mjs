@@ -760,6 +760,12 @@ test("proporCron recusa pedido vazio, de duas linhas, longo demais ou com segred
   await assert.doesNotReject(async () => proporCron(r, { ...CRON, pedido: "x".repeat(500) }));
 });
 
+test("proporCron recusa enviaPara com JID de grupo ou número de WhatsApp, e aceita rotinas, alertas e dono", async () => {
+  const r = raiz();
+  for (const d of ["120363000000000099@g.us", "+5551999990000"]) await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["bia", d] }), /WhatsApp saiu/, d);
+  await assert.doesNotReject(async () => proporCron(r, { ...CRON, enviaPara: ["rotinas", "alertas", "dono"] }));
+});
+
 test("proporCron recusa enviaPara com mais de 10 itens, item vazio, longo, de duas linhas ou com segredo", async () => {
   const r = raiz();
   const muitos = Array.from({ length: 11 }, (_, i) => `pessoa${i}`);

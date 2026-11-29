@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
-import { lerCrons, validarHorario } from "../aprovacao/crons.mjs";
+import { exigirSemWhatsApp, lerCrons, validarHorario } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
@@ -454,7 +454,7 @@ export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = []
   if (destinos.some((d) => !d || d.length > MAX_DESTINO)) {
     throw new Error(`enviaPara: cada item é uma linha de até ${MAX_DESTINO} caracteres, sem vazio e sem caracteres de controle`);
   }
-  for (const d of destinos) exigirSemControle(d, "enviaPara");
+  for (const d of destinos) { exigirSemControle(d, "enviaPara"); exigirSemWhatsApp(d); }
   const comEfeito = validarAcoes(acoes);
   exigirSemSegredo(p, ...destinos, ...(rotulo ? [rotulo] : []));
   await exigirVaga(raiz, pessoa);
