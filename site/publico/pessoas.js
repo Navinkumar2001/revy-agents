@@ -21,7 +21,7 @@ const doRascunho = p => ({ papel: p.papel, desenvolvedor: p.desenvolvedor, liber
 const sujo = () => rascunho && JSON.stringify(rascunho) !== original;
 
 // ---- marcas ----
-const APELIDO = { gmail: 'email', googledrive: 'drive', whatsapp: 'whatsapp', notion: 'notion' };
+const APELIDO = { gmail: 'email', googledrive: 'drive', telegram: 'telegram', notion: 'notion' };
 function chip(marca, slug, nome) {
   const c = el('span', 'brand-chip'); c.setAttribute('aria-hidden', 'true');
   if (marca) { const i = el('img'); i.src = marca; i.alt = ''; c.append(i); return c; }
@@ -71,7 +71,7 @@ function ficha() {
   $('ficha-av').replaceWith(Object.assign(avatar({ ...p, ...rascunho }, 'grande'), { id: 'ficha-av' }));
   $('ficha-nome').textContent = p.nome;
   const lig = (sim, texto) => el('span', sim ? 'sim' : '', texto);
-  $('ficha-ligacoes').replaceChildren(lig(p.whatsapp, p.whatsapp ? 'WhatsApp ligado' : 'Sem WhatsApp'));
+  $('ficha-ligacoes').replaceChildren(lig(p.telegram, p.telegram ? 'Telegram ligado' : 'Sem Telegram'));
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
@@ -206,7 +206,7 @@ $('novo').addEventListener('submit', async e => {
     abrirNovo(false);
     if (sujo()) { rascunho = JSON.parse(original); }
     escolher(d.pessoa.id, true);
-    $('salvo').textContent = `Pronto: ${d.pessoa.nome} já pode falar com o agente pelo WhatsApp.`;
+    $('salvo').textContent = `Pronto: ${d.pessoa.nome} já pode falar com o agente.`;
   } catch (err) { $('novo-msg').textContent = err.message; $('novo-msg').classList.add('erro'); }
   botao.disabled = false;
 });

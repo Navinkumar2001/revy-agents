@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Backup noturno da pasta de estado do OpenClaw (~/.openclaw, ou ~/.openclaw-<perfil> com
-// BRAIN_PERFIL): sessão do WhatsApp, credenciais e conversas. Nada disso está no git; sem a cópia,
-// perder o disco é reconectar o chip e recomeçar. Com BRAIN_DB_URL no ambiente, o mesmo
+// BRAIN_PERFIL): sessões, credenciais e conversas. Nada disso está no git; sem a cópia,
+// perder o disco é reconfigurar tudo e recomeçar. Com BRAIN_DB_URL no ambiente, o mesmo
 // arquivo leva um pg_dump do banco do brain (brain-banco.dump, formato custom), tirado
 // de dentro do container (BRAIN_DB_CONTAINER, padrão gustavo-banco-banco-1).
 //

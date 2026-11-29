@@ -325,8 +325,8 @@ test("entrega pelo Telegram: rotinas e alertas vão ao tópico, dono e o slug do
 test("entrega pelo Telegram: JID de grupo, número e pessoa desconhecida são recusados sem chamar a API", async () => {
   const { pc } = montar();
   const { chamadas, entregar } = telegramFalso(pc);
-  await assert.rejects(entregar("120363000000000099@g.us", "oi"), /WhatsApp saiu/);
-  await assert.rejects(entregar("+5551999990000", "oi"), /WhatsApp saiu/);
+  await assert.rejects(entregar("120363000000000099@g.us", "oi"), /número de telefone/);
+  await assert.rejects(entregar("+5551999990000", "oi"), /número de telefone/);
   await assert.rejects(entregar("bia", "oi"), /desconhecido/);
   assert.deepEqual(chamadas, []);
 });

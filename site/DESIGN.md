@@ -115,9 +115,9 @@ Três tamanhos: título de painel e de página (17px, peso 650), nomes e control
 
 O mapa ocupa a janela inteira. Por cima dele: trilho de seções fixo à esquerda (76px, afastado 12px das bordas), barra do mapa no topo (vistas, busca, nomes, movimento, hora da leitura, Atualizar), painel da seção à direita (390px) e ficha do nó no canto inferior esquerdo (330px). Com o painel aberto, o centro do mapa desliza para a esquerda para o grafo não ficar atrás dele.
 
-Seções do trilho, nesta ordem: Mapa, Saúde, Consumo, Pessoas, Rotinas, Skills, Conexões, Erros, Atividade; depois Conversa, WhatsApp e Sair. Abrir Pessoas, Rotinas, Skills ou Conexões acende só aquele tipo no mapa.
+Seções do trilho, nesta ordem: Mapa, Saúde, Consumo, Pessoas, Rotinas, Skills, Conexões, Erros, Atividade; depois Conversa e Sair. Abrir Pessoas, Rotinas, Skills ou Conexões acende só aquele tipo no mapa.
 
-Conversa, WhatsApp e o editor de skill usam a mesma casca: trilho, malha de hexágonos e painéis de vidro com intervalo de (12px), ocupando a altura da janela.
+Conversa e o editor de skill usam a mesma casca: trilho, malha de hexágonos e painéis de vidro com intervalo de (12px), ocupando a altura da janela.
 
 Até (760px) o trilho vira faixa horizontal no rodapé, com o item aceso primeiro; o painel da seção vira folha inferior (58vh) e o mapa sobe para continuar visível; nas outras páginas os painéis empilham e a página rola.
 
@@ -155,7 +155,7 @@ Movimento reduzido elimina interpolação, deriva, tracinhos e giro; o botão de
 
 ### Health
 
-Seção do trilho, lida pelo dono: o resumo no cabeçalho, na cor do estado, e até quatro itens com ponto, nome e frase em linguagem comum, sem termo técnico. Verde, âmbar e rosa marcam ok, atenção e problema; "sem informação" fica em texto secundário. WhatsApp com problema traz o link para a tela de conexão.
+Seção do trilho, lida pelo dono: o resumo no cabeçalho, na cor do estado, e até quatro itens com ponto, nome e frase em linguagem comum, sem termo técnico. Verde, âmbar e rosa marcam ok, atenção e problema; "sem informação" fica em texto secundário. O cartão do Telegram usa o mesmo item da lista: ligado com o último aviso enviado, ou o problema em linguagem comum.
 
 ### Consumption
 

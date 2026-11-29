@@ -165,7 +165,7 @@ export default {
         try { const p = await passos; gravar(p, ctx, { tipo: "aprovacao", ...a.publica(r.aprovacao) }); } catch { /* sem passos: o pedido segue no registro */ }
         if (r.nova) avisarPorPush(a, ctx.agentId, r.aprovacao);
         // Pedido novo ou ainda aberto: a mensagem do agente vira a pergunta nos dois casos.
-        if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, a.perguntaDoWhatsApp(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
+        if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, a.perguntaDoTelegram(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
         if (r.nova && destino?.chat) {
           const id = r.aprovacao.id;
           setTimeout(async () => {
@@ -199,7 +199,7 @@ export default {
       if (r.passa) { a.rotinas.contarArriscada(RAIZ, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);
       if (r.nova) avisarPorPush(a, cron.pessoa, r.aprovacao);
-      if (r.nova && destino) enviarAoDono(a.perguntaDoWhatsApp(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no Telegram falhou: ${e?.message}`));
+      if (r.nova && destino) enviarAoDono(a.perguntaDoTelegram(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no Telegram falhou: ${e?.message}`));
       marcarBarrado(ctx, ev);
       return { block: true, blockReason: `Ação arriscada desta rotina espera o "sim" de @${cron.pessoa} (pedido ${r.aprovacao.id}). Pare aqui e diga em uma linha o que ia fazer; depois do "sim" a rotina continua.` };
     }

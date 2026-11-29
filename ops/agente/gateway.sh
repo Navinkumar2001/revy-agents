@@ -13,7 +13,7 @@
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# Sem BRAIN_PERFIL: perfil padrão do OpenClaw, estado em ~/.openclaw (mantém sessão do WhatsApp e credenciais).
+# Sem BRAIN_PERFIL: perfil padrão do OpenClaw, estado em ~/.openclaw (mantém sessões e credenciais).
 PERFIL="${BRAIN_PERFIL:-}"
 PERFIL_ARGS=()
 [ -n "$PERFIL" ] && PERFIL_ARGS=(--profile "$PERFIL")
@@ -76,7 +76,7 @@ fi
 if [ $# -eq 0 ]; then
   # Só na subida do gateway, para não sujar o stderr de cada comando.
   # A reserva não impede a subida, mas sem a chave ela não existe: provedor fora do ar = agente mudo.
-  [ -n "${GROQ_API_KEY:-}" ] || echo "aviso: GROQ_API_KEY vazia no .env, áudio do WhatsApp não será transcrito" >&2
+  [ -n "${GROQ_API_KEY:-}" ] || echo "aviso: GROQ_API_KEY vazia no .env, áudio não será transcrito" >&2
   [ -n "${DEEPSEEK_API_KEY:-}" ] || echo "aviso: DEEPSEEK_API_KEY vazia no .env, o gateway sobe sem reserva de modelo" >&2
   # Reinstalar o OpenClaw desfaz o remendo do deepseek-v4.1-flash; reaplica antes de subir.
   OPENCLAW_BIN="$(command -v openclaw || true)"

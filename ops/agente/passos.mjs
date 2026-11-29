@@ -1,5 +1,5 @@
 // Passos do agente: o que o plugin (ops/agente/plugin) escreve a cada tool e o painel lê. Aqui fica a
-// regra; o plugin só liga aos ganchos do gateway. No WhatsApp não há aviso de tarefa longa: só o agente
+// regra; o plugin só liga aos ganchos do gateway. No Telegram não há aviso de tarefa longa: só o agente
 // manda mensagem (o aviso saía pelo CLI e chegava depois da resposta, teste de 24 out 2026).
 //
 // Eventos vão para <estado>/passos/<sessão>.jsonl, uma linha cada. Nunca levam argumentos nem

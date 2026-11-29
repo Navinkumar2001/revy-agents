@@ -17,7 +17,7 @@ const LIMITE_TEXTO = 4000;
 // Nota do projeto: as fontes listadas cabem no trecho, com teto de itens e de tamanho.
 const MAX_FONTES_NOTA = 5;
 const LIMITE_TRECHO_FONTES = 500;
-// O agente também atende pelo WhatsApp: só o painel avisa que markdown rende.
+// O agente também atende pelo Telegram: só o painel avisa que markdown rende.
 const NOTA_PAINEL = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
 // O botão de navegador da conversa (spec do banco, seção 5). No PC do escritório a pessoa não vê a tela:
 // o print depois de cada ação com efeito é o que o painel mostra ao vivo (arquivos/prints/).
@@ -124,7 +124,7 @@ function motivoDaFalha(saida, erros) {
   return erros.trim().split('\n').pop() ?? '';
 }
 
-// Trecho com as fontes próprias do projeto (notion/drive/web/whatsapp) para a nota da conversa.
+// Trecho com as fontes próprias do projeto (notion/drive/web) para a nota da conversa.
 // Corta por tamanho: entram as primeiras fontes que couberem no teto, no máximo MAX_FONTES_NOTA.
 function trechoFontes(fontes) {
   const abre = ' Fontes do projeto: ', fecha = '. Consulte quando o pedido tocar nelas.';

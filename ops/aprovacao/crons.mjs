@@ -42,15 +42,15 @@ export function ultimasExecucoes(raiz) {
     `${hora(x.quando)}, ${x.entregue ? "mensagem entregue" : x.erro ? `falhou (${x.erro})` : x.motivo === "nada a enviar" ? "rodou, mas não mandou nada (achou que não havia o que avisar)" : `nada entregue (${x.motivo ?? "sem motivo"})`}`]));
 }
 // Destinos do `enviaPara`: "rotinas" e "alertas" (tópicos do grupo no Telegram), "dono" (o privado do Gustavo) ou o slug
-// da pessoa dona, que vira "dono". O WhatsApp saiu: JID de grupo (`...@g.us`) e número de telefone não valem mais.
-const ERRO_WHATSAPP = 'destino de WhatsApp não vale: o WhatsApp saiu, use "rotinas", "alertas", "dono" ou o slug de uma pessoa';
-export const eDestinoWhatsApp = (destino) => /@g\.us$/i.test(String(destino ?? "").trim()) || /^[+(]?\d[\d\s().-]{6,}$/.test(String(destino ?? "").trim());
-export function exigirSemWhatsApp(destino) {
-  if (eDestinoWhatsApp(destino)) throw new Error(ERRO_WHATSAPP);
+// da pessoa dona, que vira "dono". Número de telefone e JID de grupo (`...@g.us`) não são destino: o canal é o Telegram.
+const ERRO_TELEFONE = 'destino de número de telefone ou de grupo não vale: use "rotinas", "alertas", "dono" ou o slug de uma pessoa';
+export const eDestinoDeTelefone = (destino) => /@g\.us$/i.test(String(destino ?? "").trim()) || /^[+(]?\d[\d\s().-]{6,}$/.test(String(destino ?? "").trim());
+export function exigirSemTelefone(destino) {
+  if (eDestinoDeTelefone(destino)) throw new Error(ERRO_TELEFONE);
 }
 // Devolve o destino que o Telegram entende ("rotinas" | "alertas" | "dono") ou lança com a causa.
 export function validarDestino(destino, pessoas = {}) {
-  exigirSemWhatsApp(destino);
+  exigirSemTelefone(destino);
   const d = String(destino ?? "").trim().toLowerCase();
   if (d === "rotinas" || d === "alertas" || d === "dono") return d;
   const pessoa = d ? pessoas?.[d] : undefined;

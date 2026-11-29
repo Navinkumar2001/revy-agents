@@ -4,7 +4,7 @@
 // este arquivo que percebe. Não chama modelo e não lê conversa.
 //
 // Confere:
-//   - o gateway responde em /readyz e nada está na lista `failing` (WhatsApp deslogado aparece ali);
+//   - o gateway responde em /readyz e nada está na lista `failing` (canal de mensagens caído aparece ali);
 //   - o timer passou pelos crons há menos de --timer-max-min minutos (padrão 20), e a rodada lenta há menos de 45;
 //   - com BACKUP_DESTINO no ambiente, o último backup (ops/operacao/backup.mjs) tem menos de 36 horas;
 //   - com BRAIN_DB_URL (ambiente ou .env), o banco do brain responde.

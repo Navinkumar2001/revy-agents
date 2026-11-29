@@ -23,6 +23,17 @@ test("diagnóstico offline informa pré-condições sem credenciais ou dados pri
   assert.equal(diagnostico.diagnosticar(r, { ambiente: { OPENCLAW_GATEWAY_TOKEN: "x", OPENCODE_API_KEY: "x" } }).pronto, false);
 });
 
+test("diagnóstico informa o Telegram (token e id do dono) sem exibir valores", () => {
+  const achar = (d, id) => d.verificacoes.find((v) => v.id === id)?.estado;
+  const sem = diagnostico.diagnosticar(raiz({ gustavo: { dono: true, telegram: null } }), { ambiente: {} });
+  assert.equal(achar(sem, "TELEGRAM_BOT_TOKEN"), "pendente");
+  assert.equal(achar(sem, "telegram-dono"), "pendente");
+  const com = diagnostico.diagnosticar(raiz({ gustavo: { dono: true, telegram: { id: 1000000009 } } }), { ambiente: { TELEGRAM_BOT_TOKEN: "123:segredo-ficticio" } });
+  assert.equal(achar(com, "TELEGRAM_BOT_TOKEN"), "ok");
+  assert.equal(achar(com, "telegram-dono"), "ok");
+  assert.doesNotMatch(JSON.stringify(com), /segredo-ficticio|1000000009/);
+});
+
 test("diagnóstico distingue integração sem credencial e não executa serviço", () => {
   const r = raiz({ ana: { dono: true } });
   writeFileSync(arquivoIntegracoes(r), JSON.stringify({ plaud: { url: "${PLAUD_MCP_URL}", tools: ["listar_gravacoes"] } }));

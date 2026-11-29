@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { configDoTelegram, enviarTelegram, partirTexto } from "./telegram.mjs";
+import { configDoTelegram, consultarBot, enviarTelegram, partirTexto } from "./telegram.mjs";
 
 const pessoas = {
   gustavo: { dono: true, telegram: { id: 555, grupo: -100123, topicos: { rotinas: 7, alertas: 9 } } },
@@ -136,4 +136,19 @@ test("pedido que não responde vira tempo esgotado, sem token nem URL", async ()
 test("2xx sem result.message_id vira resposta inesperada, não TypeError", async () => {
   const buscar = async () => ({ ok: true, json: async () => ({ ok: true }) });
   await assert.rejects(enviarTelegram(cfg, { para: "dono", texto: "x" }, { buscar }), (e) => e.message === "Telegram: resposta inesperada");
+});
+
+test("consultarBot: getMe ok devolve conectado e o usuário do bot", async () => {
+  const pedidos = [];
+  const buscar = async (url, init) => { pedidos.push({ url, ...init }); return { ok: true, status: 200, json: async () => ({ ok: true, result: { username: "gustavo_brain_bot" } }) }; };
+  assert.deepEqual(await consultarBot("123:SEGREDO", { buscar }), { conectado: true, bot: "gustavo_brain_bot" });
+  assert.equal(pedidos[0].url, "https://api.telegram.org/bot123:SEGREDO/getMe");
+});
+
+test("consultarBot: token inválido, rede fora e tempo esgotado viram conectado:false sem lançar", async () => {
+  assert.deepEqual(await consultarBot(undefined, { buscar: async () => assert.fail("sem token não há pedido") }), { conectado: false, bot: null });
+  assert.deepEqual(await consultarBot("123:SEGREDO", { buscar: async () => ({ ok: false, status: 401, json: async () => ({ ok: false }) }) }), { conectado: false, bot: null });
+  assert.deepEqual(await consultarBot("123:SEGREDO", { buscar: async () => { throw new Error("ECONNREFUSED 123:SEGREDO"); } }), { conectado: false, bot: null });
+  const pendurado = (url, init) => new Promise((_, rejeita) => init.signal.addEventListener("abort", () => rejeita(init.signal.reason)));
+  assert.deepEqual(await consultarBot("123:SEGREDO", { buscar: pendurado, tempoMs: 20 }), { conectado: false, bot: null });
 });

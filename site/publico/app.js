@@ -67,7 +67,7 @@ function desenharDetalhe(item,tipo) {
     d.append(elemento('p',item.papel==='dono'?'Perfil do dono do escritório.':'Perfil de colaborador do escritório.'),campos([
       ['Última atividade',hora(item.ultimaAtividade)],['Eventos recentes',item.eventosRecentes],
       ['Falhas em 24h',item.falhasRecentes],['Crons',item.crons],
-      ['WhatsApp',item.whatsapp?'Configurado; sem medição':'Não configurado'],
+      ['Telegram',item.telegram?'Configurado; sem medição':'Não configurado'],
     ]),elemento('p','Contagens dos registros disponíveis. Sem medição de presença online.'));
   }
   if(tipo==='fonte'&&item.navegador)d.append((formNavegador??=criarNavegador()).atualizar(item));
@@ -354,8 +354,6 @@ const SECOES={
     c.append(lista(saude.itens.map(i=>{
       const p=elemento('i',undefined,'ponto');p.style.setProperty('--c',COR_ESTADO[i.estado]||'var(--muted)');
       const partes=[elemento('strong',i.nome),elemento('small',i.texto)];
-      // WhatsApp desconectado se resolve na tela de conexão: o dono lê o QR ali.
-      if(i.id==='whatsapp'&&i.estado==='problema'){const a=elemento('a','Conectar o WhatsApp','acao');a.href='/whatsapp';partes.push(a);}
       const li=fixa(partes);li.firstChild.prepend(p);return li;
     })));
     return {resumo:saude.resumo,estado:saude.estado};
@@ -483,7 +481,7 @@ async function atualizar() {
 $('atualizar').addEventListener('click',atualizar);
 $('limpar').addEventListener('click',()=>limparSelecao());
 $('fechar-painel').addEventListener('click',()=>abrirSecao(null));
-// No trilho as seções são links (/#skills): aqui abrem sem sair da página; Conversa e WhatsApp navegam.
+// No trilho as seções são links (/#skills): aqui abrem sem sair da página; Conversa navega.
 for(const a of document.querySelectorAll('#trilho [data-s],#abas [data-s]'))if(a.dataset.s==='mapa'||Object.hasOwn(SECOES,a.dataset.s))a.addEventListener('click',e=>{e.preventDefault();if(estado)abrirSecao(a.dataset.s);});
 // Organização do mapa: um botão que mostra a vista atual e abre as quatro num menu pequeno.
 const abrirVistas=(aberto,foco)=>{$('vistas').hidden=!aberto;$('vista-botao').setAttribute('aria-expanded',String(aberto));if(aberto&&foco)$('vistas').querySelector('[aria-checked=true]').focus();if(!aberto&&foco)$('vista-botao').focus();};

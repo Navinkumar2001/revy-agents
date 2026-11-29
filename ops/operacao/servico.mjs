@@ -9,7 +9,7 @@
 //   tunel     igual ao gateway; só entra com o cloudflared e o ~/.cloudflared/config.yml
 //             (Resources/painel-publico.md)
 //   timer     rodada rápida a cada minuto: rotinas no horário, retomada depois do "sim", aviso de proposta,
-//             cópia das conversas do WhatsApp para o painel, limpeza da conversa parada há 2 h e compactação da grande
+//             cópia das conversas do Telegram para o painel, limpeza da conversa parada há 2 h e compactação da grande
 //   timer-lento  rodada lenta a cada 15 minutos: sincronizar, permissões, expirar, git, busca
 //   vigia     a cada 5 minutos
 //   resumo    uma vez por dia (padrão 08:00)

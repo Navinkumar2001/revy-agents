@@ -1,14 +1,14 @@
 // Os laços de aprendizado que rodam sozinhos (spec do banco, seção 8), chamados pelo timer:
 //   reflexão noturna   todo dia depois das 22h: o modelo padrão lê as conversas do dia (painel e
-//                      WhatsApp) e os sinais, e manda candidatos para a fila pelas tools de proposta;
+//                      Telegram) e os sinais, e manda candidatos para a fila pelas tools de proposta;
 //   colheita semanal   segunda depois das 8h: a lista numerada (ops/empresa/colheita.mjs) vai ao dono pelo
-//                      WhatsApp, quando a entrega está ligada; o painel mostra a mesma lista no sino;
+//                      Telegram, quando a entrega está ligada; o painel mostra a mesma lista no sino;
 //   promoção mensal    dia 1 depois das 9h: a skill promover roda sobre os MEMORY.md e propõe.
 // Reflexão e promoção rodam no perfil `reflexao` (ops/agente/config.mjs), numa sessão nova, sem ninguém do
 // outro lado: as propostas aparecem na fila como de @reflexao. A colheita vai ao primeiro dono. O que fica
 // guardado entre rodadas: o dia em que cada laço rodou (<git-dir>/brain-aprendizado.json) e a
 // numeração da última colheita entregue (<git-dir>/brain-colheita-entregue.json), que o "1, 3"
-// do dono no WhatsApp usa para aprovar.
+// do dono no Telegram usa para aprovar.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,7 +80,7 @@ export async function conversasDoDia(banco, desde, ate) {
 
 export function pedidoDaReflexao({ dia, conversas, sinais }) {
   const linhas = [
-    `${PREAMBULO}[Reflexão noturna de ${dia}. Você lê as conversas do dia da equipe (painel e WhatsApp) e os sinais de uso, e propõe o que o agente deve aprender. A equipe sabe que as conversas são lidas.`,
+    `${PREAMBULO}[Reflexão noturna de ${dia}. Você lê as conversas do dia da equipe (painel e Telegram) e os sinais de uso, e propõe o que o agente deve aprender. A equipe sabe que as conversas são lidas.`,
     `Procure: correção que a pessoa fez (vira aprendizado de skill: brain__propor em Skills/<nome>/SKILL.md), passo a passo ensinado (skill nova: brain__propor_skill), o mesmo pedido repetido (rotina: brain__propor_cron), fato novo da empresa ou de cliente (brain__propor no MEMORY.md certo).`,
     `No máximo ${MAX_CANDIDATOS} propostas, só as que têm evidência abaixo. Em cada correção, ponha em \`prova\` a pergunta que deu errado e um trecho curto da resposta errada. Nada de segredo, valor-hora, salário ou dado pessoal sensível. Não fale com ninguém. No fim, responda em até 5 linhas o que propôs e por quê, ou ${"NADA A ENVIAR"}.]`,
     "",

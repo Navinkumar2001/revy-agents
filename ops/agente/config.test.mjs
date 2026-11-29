@@ -296,7 +296,7 @@ test("BRAVE_API_KEY no ambiente troca a pesquisa para Brave; browser fica negado
   } finally { if (antes === undefined) delete process.env.BRAVE_API_KEY; else process.env.BRAVE_API_KEY = antes; }
 });
 
-test("perfil reflexao: só com dono, lê e propõe pela própria entrada do brain, sem web, navegador, integração nem WhatsApp", () => {
+test("perfil reflexao: só com dono, lê e propõe pela própria entrada do brain, sem web, navegador, integração nem Telegram", () => {
   assert.equal(montarConfig({ ana, bia }).agents.entries.reflexao, undefined);
   const config = montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, { gustavo: "painel" });
   assert.deepEqual(config.mcp.servers.brain_reflexao.env, { BRAIN_PESSOA: "reflexao", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" });

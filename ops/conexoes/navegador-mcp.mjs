@@ -56,7 +56,7 @@ export function apagarTokenNavegador(raiz, pessoa) {
 }
 
 // { dono: 'painel' | 'env' } para cada dono com token. Dono sem token fica de fora: sem token a
-// extensão pede aprovação no Chrome a cada conexão, e pelo WhatsApp ninguém está lá para aprovar.
+// extensão pede aprovação no Chrome a cada conexão, e pelo Telegram ninguém está lá para aprovar.
 export function navegadoresConfigurados(raiz, pessoas, env = process.env) {
   const donos = Object.keys(pessoas).sort().filter(p => pessoas[p]?.dono === true);
   const saida = {};

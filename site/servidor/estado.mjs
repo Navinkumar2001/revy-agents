@@ -23,7 +23,7 @@ const MAX_GRUPOS_ERRO = 20;
 const HORIZONTE_MINUTOS = 7 * 24 * 60;
 const FONTES = [
   ['brain', 'Pasta do brain'],
-  ['whatsapp', 'WhatsApp'],
+  ['telegram', 'Telegram'],
   ['modelo', 'Modelo'],
   ['email', 'Email'],
   ['drive', 'Drive'],
@@ -88,7 +88,7 @@ function projetarPessoas(registro) {
       id,
       nome: id.split('-').map(parte => parte[0].toUpperCase() + parte.slice(1)).join(' '),
       papel: perfil.dono === true ? 'dono' : 'colaborador',
-      whatsapp: typeof perfil.numero === 'string' && /^\+[1-9]\d{7,14}$/.test(perfil.numero),
+      telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
     }));
 }
 
@@ -292,7 +292,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     plaud: integrada('plaud'),
     'rd-station': integrada('rd_station'),
     brain: pessoas.length > 0,
-    whatsapp: pessoas.some(pessoa => pessoa.whatsapp),
+    telegram: pessoas.some(pessoa => pessoa.telegram),
     modelo: !!modelo,
     ...Object.fromEntries(Object.entries(FONTES_LOCAIS).map(([id, [variavel]]) => [id, !!String(ambiente[variavel] ?? '').trim()])),
   };
@@ -421,7 +421,7 @@ const dataHora = ms => new Intl.DateTimeFormat('pt-BR', {
 
 // O bloco "Saúde" é lido pelo dono, que não é técnico: só sai daqui texto fixo em
 // linguagem comum. As chaves e o `detalhe` do vigia decidem o estado e ficam aqui dentro.
-async function projetarSaude({ raiz, agora, buscar, ambiente, whatsapp: canal }) {
+async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal }) {
   let chaves;
   let batida = null;
   let email = false;
@@ -434,23 +434,22 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, whatsapp: canal })
   try { email = configDoAlerta(ambiente) !== null; } catch { /* sem leitura: não configurado */ }
 
   const foraDoAr = chaves.includes('gateway');
-  const whatsappFalhando = chaves.includes('gateway:whatsapp');
-  const instavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:whatsapp');
+  const telegramFalhando = chaves.includes('gateway:telegram');
+  const instavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:telegram');
 
   const agente = foraDoAr ? ['problema', 'Fora do ar. Avise o Gustavo.']
     : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, avise o Gustavo.']
     : ['ok', 'Respondendo'];
   // A consulta só lista o que está falhando: sem falha não prova conexão viva, por isso o texto não diz "Conectado".
   // Com o agente fora do ar ou instável, nem isso dá para dizer.
-  const whatsapp = foraDoAr ? ['sem-informacao', 'Sem informação']
-    : whatsappFalhando ? ['problema', 'Desconectado. É preciso ler o QR code de novo.']
+  const telegram = !String(ambiente.TELEGRAM_BOT_TOKEN ?? '').trim() ? ['atencao', 'Ainda não configurado. Avise o Gustavo.']
+    : foraDoAr ? ['sem-informacao', 'Sem informação']
+    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Avise o Gustavo.']
     : instavel ? ['sem-informacao', 'Sem informação']
-    // `canal` é o estado lido do próprio WhatsApp (site/servidor/whatsapp.mjs), quando o painel o conferiu:
+    // `canal` é o que o painel leu do próprio Telegram (site/servidor/telegram.mjs), quando o conferiu:
     // aí dá para afirmar. Sem ele, vale só a ausência de falha.
-    : canal === 'conectado' ? ['ok', 'Conectado']
-    : canal === 'desconectado' ? ['problema', 'Desconectado. É preciso ler o QR code.']
-    : canal === 'reconectando' ? ['atencao', 'Sem conexão agora. Se continuar, avise o Gustavo.']
-    : canal === 'indisponivel' ? ['atencao', 'Ainda não instalado. Avise o Gustavo.']
+    : canal?.conectado === true ? ['ok', canal.ultimoEnvio ? `Conectado. Último aviso enviado em ${dataHora(Date.parse(canal.ultimoEnvio))}` : 'Conectado']
+    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Avise o Gustavo.']
     : ['ok', 'Sem falha detectada'];
   const minutos = batida === null ? 0 : Math.floor((agora - batida) / 60000);
   const rotinas = batida === null ? ['atencao', 'Ainda não foram ligadas.']
@@ -460,7 +459,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, whatsapp: canal })
 
   const itens = [
     ['agente', 'Agente', agente],
-    ['whatsapp', 'WhatsApp', whatsapp],
+    ['telegram', 'Telegram', telegram],
     ['rotinas', 'Rotinas automáticas', rotinas],
     ['email', 'Avisos por email', avisos],
   ].map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));
@@ -472,10 +471,10 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, whatsapp: canal })
   };
 }
 
-export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, whatsapp, estadoOpenClaw, contasComposio }) {
+export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, estadoOpenClaw, contasComposio }) {
   const avisos = [];
   // A consulta ao agente pode levar até 5 s: corre junto com a leitura dos arquivos.
-  const saude = projetarSaude({ raiz, agora, buscar, ambiente, whatsapp });
+  const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram });
   const ler = leitores(raiz, avisos);
   const registro = await ler.json(relativo.pessoas, objeto, {});
   const pessoas = projetarPessoas(registro);

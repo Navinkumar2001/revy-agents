@@ -21,7 +21,6 @@ import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
-const GRUPO = /^\d+@g\.us$/;
 const ehInteiro = (n) => Number.isSafeInteger(n);
 
 // ${VAR} citadas na URL e nos cabeçalhos de uma integração, como { VAR: "${VAR}" }.
@@ -37,8 +36,6 @@ function validar(pessoas) {
     if (!perfil || typeof perfil !== "object" || Array.isArray(perfil)) throw new Error("perfil inválido");
     if (perfil.dono !== undefined && typeof perfil.dono !== "boolean") throw new Error("dono deve ser booleano");
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error("desenvolvedor deve ser booleano");
-    if (perfil.grupos !== undefined && (!Array.isArray(perfil.grupos) || !perfil.grupos.every((g) => typeof g === "string" && GRUPO.test(g)))) throw new Error(`grupos inválidos em ${pessoa} (lista de JIDs 123@g.us)`);
-    if (perfil.grupos?.length && perfil.dono !== true) throw new Error(`grupos só para o dono: ${pessoa}`);
     const tg = perfil.telegram;
     if (tg !== undefined && tg !== null) {
       if (typeof tg !== "object" || Array.isArray(tg) || !ehInteiro(tg.id) || tg.id <= 0) throw new Error(`telegram inválido em ${pessoa}: id deve ser o número do usuário`);

@@ -25,7 +25,7 @@ export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: [MODELOS[1].r
 export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY' };
 
 // Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
-// usa o painel (os donos); o WhatsApp não passa por aqui e fica sempre no modelo do gateway.
+// usa o painel (os donos); o Telegram não passa por aqui e fica sempre no modelo do gateway.
 export const PADRAO_CONVERSA = { modelo: MODELOS[0].ref, esforco: 'max' };
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
 // O modelo só é oferecido com a chave do provedor no ambiente do painel (veio da página Modelos, que saiu).

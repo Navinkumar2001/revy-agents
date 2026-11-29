@@ -90,7 +90,7 @@ test('skills valida formato: repetida some, inválida e demais voltam 400', t =>
 
 test('fontes: criar e salvar guardam a lista, e ler sem o campo devolve []', t => {
   const raiz = fixture(t);
-  const lista = [{ tipo: 'notion', url: 'https://www.notion.so/obra' }, { tipo: 'whatsapp', url: 'Obra São João', nome: 'Grupo do cliente' }];
+  const lista = [{ tipo: 'notion', url: 'https://www.notion.so/obra' }, { tipo: 'web', url: 'https://obra.example.com', nome: 'Site da obra' }];
   const { slug } = criarProjeto(raiz, { ...dados, fontes: lista }, hoje);
   assert.deepEqual(lerProjeto(raiz, slug).fontes, lista);
   assert.deepEqual(JSON.parse(readFileSync(join(raiz, 'Projects', slug, 'projeto.json'), 'utf8')).fontes, lista);
@@ -117,7 +117,7 @@ test('fontes valida formato: tipo, http, limites, controles e duplicadas somem',
   rejeita(() => criarProjeto(raiz, { ...base, fontes: [{ tipo: 'web', url: '' }] }), 400);
   rejeita(() => criarProjeto(raiz, { ...base, fontes: [{ tipo: 'web', url: 'https://' + 'x'.repeat(293) }] }), 400);
   rejeita(() => criarProjeto(raiz, { ...base, fontes: [{ tipo: 'web', url: 'https://x\u0000' }] }), 400);
-  rejeita(() => criarProjeto(raiz, { ...base, fontes: [{ tipo: 'whatsapp', url: 'g'.repeat(81) }] }), 400);
+  rejeita(() => criarProjeto(raiz, { ...base, fontes: [{ tipo: 'web', url: 'Grupo do cliente' }] }), 400, 'nome de grupo sem http não vale');
   rejeita(() => criarProjeto(raiz, { ...base, fontes: [{ tipo: 'notion', url: 'https://x.com', nome: 'n'.repeat(81) }] }), 400);
   rejeita(() => criarProjeto(raiz, { ...base, fontes: [{ tipo: 'notion', url: 'https://x.com', nome: 'a\nb' }] }), 400);
   rejeita(() => criarProjeto(raiz, { ...base, fontes: [5] }), 400);
@@ -127,12 +127,12 @@ test('fontes valida formato: tipo, http, limites, controles e duplicadas somem',
   const { slug } = criarProjeto(raiz, { ...base, fontes: [
     { tipo: 'web', url: 'https://x.com' },
     { tipo: 'web', url: 'https://x.com' },
-    { tipo: 'whatsapp', url: 'w'.repeat(80) },
+    { tipo: 'drive', url: 'https://' + 'w'.repeat(72) },
     { tipo: 'notion', url: 'https://' + 'n'.repeat(292), nome: ' Página ' },
   ] }, hoje);
   assert.deepEqual(lerProjeto(raiz, slug).fontes, [
     { tipo: 'web', url: 'https://x.com' },
-    { tipo: 'whatsapp', url: 'w'.repeat(80) },
+    { tipo: 'drive', url: 'https://' + 'w'.repeat(72) },
     { tipo: 'notion', url: 'https://' + 'n'.repeat(292), nome: 'Página' },
   ]);
   rejeita(() => salvarProjeto(raiz, slug, { fontes: [{ tipo: 'web', url: 'sem http' }] }), 400);

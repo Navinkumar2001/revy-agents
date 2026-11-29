@@ -33,7 +33,7 @@ const RAIZ_PASTAS = ["Skills", "Spaces", "Projects", "Resources", "Archives"];
 const IGNORAR = new Set(["privado", ".git", "node_modules", "fila"]);
 const LEITURA = ["ler", "listar", "buscar", "ler_documento"];
 const GRAVAR_TOOL = /write|edit|propor|apply_patch/i;
-const ENVIAR_TOOL = /send|enviar|whatsapp|message|mensagem|email|gmail|cron|agendar|schedule/i;
+const ENVIAR_TOOL = /send|enviar|telegram|message|mensagem|email|gmail|cron|agendar|schedule/i;
 const EXEC_TOOL = /(^|__)(exec|bash|process|code_execution)(__|$)/i;
 export const ARQUIVOS_DO_RUNNER = [
   "ops/skills/skills-qualidade.mjs", "ops/skills/skills.mjs",
@@ -362,7 +362,7 @@ export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODEL
           workspace: paraPosix(join(staging, "privado", perfil)),
           tools: {
             allow: ["read", ...ler],
-            deny: ["write", "edit", "apply_patch", "exec", "process", "code_execution", "web_search", "web_fetch", "browser", "playwright__*", "whatsapp__*", ...efeito],
+            deny: ["write", "edit", "apply_patch", "exec", "process", "code_execution", "web_search", "web_fetch", "browser", "playwright__*", "telegram__*", ...efeito],
             fs: { workspaceOnly: true },
           },
         },

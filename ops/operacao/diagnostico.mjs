@@ -54,12 +54,14 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {})
   anotar("alerta", configDoAlerta(ambiente) ? "ok" : "pendente", "email de alerta (ALERTA_* no ambiente); sem ele o alerta fica só no stderr");
   // Sem banco não há histórico, fila nem aprovação: o painel e as tools respondem "banco fora do ar".
   anotar("BRAIN_DB_URL", urlDoBanco({ raiz, env: ambiente }) ? "ok" : "pendente", "endereço do banco do brain (ambiente ou .env); valor não exibido");
-  anotar("BACKUP_DESTINO", ambiente.BACKUP_DESTINO?.trim() ? "ok" : "pendente", "pasta do backup noturno; sem ela a sessão do WhatsApp não tem cópia");
+  anotar("BACKUP_DESTINO", ambiente.BACKUP_DESTINO?.trim() ? "ok" : "pendente", "pasta do backup noturno; sem ela as sessões e credenciais não têm cópia");
   anotar("backup-nuvem", configDaNuvem(ambiente) ? "ok" : "pendente", "cópia do backup num bucket (BACKUP_S3_*); sem ela, só se BACKUP_DESTINO for nuvem ou disco externo há cópia fora da máquina");
+  anotar("TELEGRAM_BOT_TOKEN", ambiente.TELEGRAM_BOT_TOKEN?.trim() ? "ok" : "pendente", "token do bot do Telegram (canal do dono); valor não exibido");
   if (config) {
     const nomes = Object.keys(pessoas);
     anotar("pessoas", nomes.length ? "ok" : "pendente", `${nomes.length} perfil(is) cadastrado(s)`);
     anotar("dono", nomes.some((p) => pessoas[p].dono === true) ? "ok" : "pendente", "necessário para integrações externas; escolha pelo comando pessoa.mjs papel");
+    anotar("telegram-dono", Object.values(pessoas).some((p) => p?.dono === true && Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0) ? "ok" : "pendente", "id do Telegram do dono em config/pessoas.json; sem ele não há entrega nem resposta no Telegram");
     for (const p of nomes) {
       if (mcp) {
         const res = verificarMcp(raiz, p);
@@ -79,9 +81,9 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {})
     for (const nome of necessarias) if (!verificacoes.some((v) => v.id === nome)) exigir(nome);
   }
   return {
-    pronto: verificacoes.every((v) => v.estado === "ok" || ["dono", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "alerta", "BACKUP_DESTINO", "backup-nuvem"].includes(v.id)),
+    pronto: verificacoes.every((v) => v.estado === "ok" || ["dono", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "telegram-dono", "alerta", "BACKUP_DESTINO", "backup-nuvem"].includes(v.id)),
     verificacoes,
-    limites: ["não mede conexão externa", "não valida credenciais", "WhatsApp, modelo e contas exigem teste real"],
+    limites: ["não mede conexão externa", "não valida credenciais", "Telegram, modelo e contas exigem teste real"],
   };
 }
 
@@ -107,7 +109,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (args.includes("--json")) console.log(JSON.stringify(resultado, null, 2));
   else {
     for (const v of resultado.verificacoes) console.log(`${v.estado}: ${v.id}: ${v.detalhe}`);
-    console.log("Medição local. Não comprova conexão externa, credencial nem WhatsApp.");
+    console.log("Medição local. Não comprova conexão externa, credencial nem Telegram.");
   }
   process.exitCode = resultado.pronto ? 0 : 2;
 }

@@ -5,7 +5,7 @@
 // nativa recusa de cara turno sem canal de origem (o `openclaw agent` do painel), o gancho tem teto de
 // 10 min e o turno, de 120 s. Então:
 //   1. a tool com efeito é barrada; o pedido fica na tabela aprovacoes do banco, valendo 30 min;
-//   2. o painel mostra o cartão (o evento vai junto dos passos) e o WhatsApp recebe a pergunta;
+//   2. o painel mostra o cartão (o evento vai junto dos passos) e o Telegram recebe a pergunta;
 //   3. Aceitar (botão) ou "sim" (mensagem de quem pediu) marca o pedido; o agente refaz a mesma chamada
 //      e ela passa uma vez, conferida pelo hash da tool e dos parâmetros.
 // Quem decide é sempre uma pessoa por um caminho que o modelo não alcança: texto de página não aprova.
@@ -240,25 +240,25 @@ async function vencer(registro, r, agora) {
   return (await registro.trocar(vencido, "pendente")) ? vencido : (await registro.ler(r.id)) ?? vencido;
 }
 
-// Por onde o pedido é decidido e o agente retoma: "rotina" (sem conversa, o sino decide), "whatsapp" (o servidor
+// Por onde o pedido é decidido e o agente retoma: "rotina" (sem conversa, o sino decide), "telegram" (o servidor
 // manda a retomada), "painel" (a conversa aberta no navegador decide e manda a mensagem) ou "nenhum".
 const CHAVE_TELEGRAM = /^agent:[a-z0-9_-]+:telegram:direct:\d+$/;
 export function caminhoDaDecisao(r) {
   if (r.cron || r.tipo === "liberar") return "rotina";
-  if (r.canal === "telegram" && CHAVE_TELEGRAM.test(String(r.chave ?? ""))) return "whatsapp";
+  if (r.canal === "telegram" && CHAVE_TELEGRAM.test(String(r.chave ?? ""))) return "telegram";
   return r.sessao ? "painel" : "nenhum";
 }
 
 // A mensagem que faz o agente retomar; a mesma que o cartão do painel (site/publico/conversa.js) envia.
 export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado: ${acaoDoTitulo(r.titulo)}. Pode fazer.` : `Recusei: ${acaoDoTitulo(r.titulo)}.`;
 
-// O que o painel recebe: nunca o hash, a chave nem o destino do WhatsApp. `rotina` diz que o pedido não tem
+// O que o painel recebe: nunca o hash, a chave nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
 export const publica = (r) => ({ id: r.id, sessao: r.sessao, titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
 
 // Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
 // `chave` é a conversa (sessionKey do gateway); `sessao`, o id que o painel conhece.
-// `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do WhatsApp da pessoa.
+// `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do Telegram da pessoa.
 // `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
 // (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
 export async function conferir(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null }, agora = Date.now()) {
@@ -305,13 +305,13 @@ export async function vencerDaConversa(registro, agente, chave, agora = Date.now
   }
   return vencidos;
 }
-// O "sim" do WhatsApp sem pedido na conversa: decide o pedido de rotina mais recente da pessoa.
+// O "sim" do Telegram sem pedido na conversa: decide o pedido de rotina mais recente da pessoa.
 export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
   const todosDela = (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
   return todosDela.filter((r) => r.chave === chave).at(-1) ?? todosDela.filter((r) => r.cron).at(-1) ?? null;
 }
 
-// Resposta do WhatsApp: "sim" e "não" e as variações curtas; o resto não decide.
+// Resposta do Telegram: "sim" e "não" e as variações curtas; o resto não decide.
 export function respostaDeTexto(texto) {
   const t = String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
   if (/^(sim|s|pode|pode sim|ok|aprovo|aprovado|confirmo|manda|pode mandar|pode fazer|👍)$/.test(t)) return "aceitar";
@@ -327,8 +327,8 @@ export function motivoDoBloqueio({ aprovacao, nova }) {
     + `Quando a pessoa aprovar, refaça exatamente a mesma chamada, com os mesmos parâmetros. Se recusar, pergunte o que mudar.`;
 }
 
-// Pergunta do WhatsApp, em texto: o mesmo resumo do cartão.
-export function perguntaDoWhatsApp(a) {
+// Pergunta do Telegram, em texto: o mesmo resumo do cartão.
+export function perguntaDoTelegram(a) {
   // Título novo já é a pergunta ("Você quer…?"); o antigo, gravado antes, era só o nome da ação.
   // O destinatário que já aparece numa linha de baixo sai do título ("…para joao@x.com?" -> "…?").
   const valores = new Set((a.detalhes ?? []).map(([, v]) => String(v)));

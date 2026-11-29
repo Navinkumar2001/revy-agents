@@ -1,4 +1,4 @@
-// Envio pela Bot API do Telegram (o canal que substitui o WhatsApp nas rotinas, alertas e perguntas).
+// Envio pela Bot API do Telegram (rotinas, alertas e perguntas de aprovação do dono).
 // Pura: sem rede própria, o `buscar` (fetch) entra por injeção. O token nunca aparece em erro.
 const API = "https://api.telegram.org";
 export const LIMITE_TELEGRAM = 4096;
@@ -63,4 +63,18 @@ export async function enviarTelegram(cfg, { para, texto }, { buscar = fetch, tem
     ids.push(id);
   }
   return { ids };
+}
+
+// Pergunta ao Telegram quem é o bot (getMe): prova que o token vale e a API responde. Nunca lança; o token
+// não sai daqui em nenhum caso. `bot` é o @usuário sem o arroba.
+export async function consultarBot(token, { buscar = fetch, tempoMs = 5_000 } = {}) {
+  if (!token) return { conectado: false, bot: null };
+  try {
+    const resposta = await buscar(`${API}/bot${token}/getMe`, { signal: AbortSignal.timeout(tempoMs) });
+    const corpo = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || corpo.ok !== true) return { conectado: false, bot: null };
+    return { conectado: true, bot: typeof corpo.result?.username === "string" ? corpo.result.username : null };
+  } catch {
+    return { conectado: false, bot: null };
+  }
 }

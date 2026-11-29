@@ -6,7 +6,7 @@ const URL_GROQ = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const MODELO = 'whisper-large-v3-turbo';
 // O que o MediaRecorder dos navegadores grava, e a extensão que o Groq espera no nome do arquivo.
 const TIPOS = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' };
-// 2 minutos de Opus ficam bem abaixo disto; o gateway usa 1024 bytes como piso para o WhatsApp.
+// 2 minutos de Opus ficam bem abaixo disto; o gateway usa 1024 bytes como piso para áudio de mensagem.
 export const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 const MIN_AUDIO_BYTES = 1024;
 const MAX_TEXTO = 4000;

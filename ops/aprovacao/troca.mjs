@@ -1,4 +1,4 @@
-// Na conversa pelo WhatsApp só o agente manda mensagem: quando uma ação pede "sim", o plugin
+// Na conversa pelo Telegram só o agente manda mensagem: quando uma ação pede "sim", o plugin
 // (ops/agente/plugin) guarda aqui a pergunta pronta e troca por ela o texto da resposta final do agente.
 // Sem troca, sai o texto do agente como veio; nunca uma segunda mensagem.
 //
@@ -8,7 +8,7 @@
 
 export const VALIDADE_TROCA_MS = 120_000;
 
-// Últimos 8 dígitos: iguais com ou sem o nono dígito e em JID ("5551900000099@s.whatsapp.net").
+// Últimos 8 dígitos: o mesmo chat vale com ou sem prefixo, em id puro ou dentro de uma chave de sessão.
 const final8 = (v) => String(v ?? "").replace(/\D/g, "").slice(-8);
 
 export function criarTroca({ agora = Date.now } = {}) {

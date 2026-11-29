@@ -11,7 +11,7 @@ const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) }
 async function fixture(t) {
  const raiz = await mkdtemp(join(tmpdir(), 'painel-')); t.after(() => rm(raiz,{recursive:true,force:true})); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
  const gravar = (p,v) => writeFile(join(raiz,p),typeof v==='string'?v:JSON.stringify(v));
- await gravar(relativo.pessoas,{ana:{numero:'+5511999999999',github:{usuario:'SECRETO_EMAIL',tokenId:'SECRETO_TOKEN'}}});
+ await gravar(relativo.pessoas,{ana:{numero:'+5511999999999',telegram:{id:700700700},github:{usuario:'SECRETO_EMAIL',tokenId:'SECRETO_TOKEN'}}});
  await gravar(relativo.crons,[{id:'cron-1',pessoa:'ana',horario:'0 8 * * *',pedido:'SEGREDO_PEDIDO',enviaPara:['SEGREDO_DESTINO']},{id:'invalido',pessoa:'ana',horario:'nunca'}]);
  await gravar(relativo.cronsLog,JSON.stringify({quando:'2026-10-09T09:00:00Z',pessoa:'ana',id:'cron-1',entregue:true,resposta:'SEGREDO_RESPOSTA',custo:'SEGREDO_CUSTO'})+'\nquebrado\n');
  await gravar(relErros('2026-10'),JSON.stringify({quando:'2026-10-09T09:10:00Z',pessoa:'ana',origem:'tool',tipo:'modelo',frase:'SEGREDO_FRASE'})+'\n');
@@ -27,7 +27,7 @@ test('snapshot leva o nome do cron quando é uma linha curta, e só então', asy
 test('snapshot projeta metadados, cron São Paulo, mudanças e readonly', async t => {
  const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t); const antes=await readFile(arquivoCrons(raiz),'utf8');
  const e=await snapshot({raiz,agora,buscar}); assert.equal(e.pessoas[0].id,'ana'); assert.equal(e.crons[0].proxima,'2026-10-09T11:00:00.000Z'); assert.equal(e.crons[1].status,'horário inválido');
- assert.equal(e.conexoes.find(c=>c.id==='modelo').estado,'falha recente'); assert.equal(e.conexoes.find(c=>c.id==='whatsapp').estado,'configurado');
+ assert.equal(e.conexoes.find(c=>c.id==='modelo').estado,'falha recente'); assert.equal(e.conexoes.find(c=>c.id==='telegram').estado,'configurado');
  assert.equal(e.skills[0].id,'anotar'); const texto=JSON.stringify(e); for(const segredo of ['SEGREDO','SECRETO','+5511','usuario','tokenId','pedido','enviaPara','frase','resposta','custo']) assert.ok(!texto.includes(segredo),segredo);
  assert.equal(await readFile(arquivoCrons(raiz),'utf8'),antes);
  await gravar('SKILLS.md','| `nova` | Nova rotina |'); assert.equal((await snapshot({raiz,agora,buscar})).skills[0].id,'nova');
@@ -122,14 +122,14 @@ test('cron possui última execução e resultado próprios; eventos de sistema e
 });
 test('mapa liga só o que o estado sustenta: skill ao agente, cron à pessoa, pessoa à fonte configurada',async()=>{
  const {ligacoes}=await import('../publico/mapa.mjs');
- const estado={pessoas:[{id:'ana',whatsapp:true},{id:'bia',whatsapp:false}],crons:[{id:'a',pessoa:'ana'},{id:'orfao',pessoa:'saiu'}],skills:[{id:'anotar'}],conexoes:[{id:'brain'},{id:'whatsapp'}]};
+ const estado={pessoas:[{id:'ana',telegram:true},{id:'bia',telegram:false}],crons:[{id:'a',pessoa:'ana'},{id:'orfao',pessoa:'saiu'}],skills:[{id:'anotar'}],conexoes:[{id:'brain'},{id:'telegram'}]};
  const pares=ligacoes(estado).map(p=>p.join(' > '));
- assert.deepEqual(pares,['agente:agente > pessoa:ana','pessoa:ana > fonte:whatsapp','agente:agente > pessoa:bia','pessoa:ana > cron:a','agente:agente > cron:orfao','agente:agente > skill:anotar','agente:agente > fonte:brain','agente:agente > fonte:whatsapp']);
+ assert.deepEqual(pares,['agente:agente > pessoa:ana','pessoa:ana > fonte:telegram','agente:agente > pessoa:bia','pessoa:ana > cron:a','agente:agente > cron:orfao','agente:agente > skill:anotar','agente:agente > fonte:brain','agente:agente > fonte:telegram']);
  assert.ok(!pares.some(p=>p.includes('skill')&&p.includes('pessoa')));
 });
 test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item da página',async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
- for(const [caminho,ativo] of [['/','mapa'],['/conversa','conversa'],['/whatsapp','whatsapp'],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
+ for(const [caminho,ativo] of [['/','mapa'],['/conversa','conversa'],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
   const html=await (await fetch(url+caminho,{headers})).text();
   assert.ok(!html.includes('<!--trilho-->'),caminho);assert.ok(html.includes('id="notif-botao"')&&html.includes('/notificacoes.js'),caminho);assert.equal(html.split('class="trilho').length,2,caminho);
   assert.equal(html.split('aria-current="page"').length,2,caminho);assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
@@ -389,7 +389,7 @@ test('aprovações: só o dono logado vê e decide os pedidos do perfil dele; o 
  assert.equal((await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json()).aprovacoes.length,1);
 });
 
-test('aprovações: decidir pedido do WhatsApp retoma o agente uma vez; painel e rotina não', async t => {
+test('aprovações: decidir pedido do Telegram retoma o agente uma vez; painel e rotina não', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
  const clique=n=>({toolName:'playwright__browser_click',params:{element:'Enviar '+n,ref:'e'+n}}), chave='agent:ana:telegram:direct:123456';
@@ -402,7 +402,7 @@ test('aprovações: decidir pedido do WhatsApp retoma o agente uma vez; painel e
  const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
  const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
  const sino=await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json();
- assert.deepEqual(sino.aprovacoes.map(a=>a.caminho).sort(),['painel','rotina','whatsapp','whatsapp']); assert.ok(!JSON.stringify(sino).includes('123456'));
+ assert.deepEqual(sino.aprovacoes.map(a=>a.caminho).sort(),['painel','rotina','telegram','telegram']); assert.ok(!JSON.stringify(sino).includes('123456'));
  assert.equal((await decidir({id:painel.id,decisao:'aceitar'})).status,200);
  assert.equal((await decidir({id:rotina.id,decisao:'recusar'})).status,200);
  assert.deepEqual(chamadas,[]);
@@ -412,7 +412,7 @@ test('aprovações: decidir pedido do WhatsApp retoma o agente uma vez; painel e
  assert.deepEqual(chamadas,[[zap.id,'aceitar'],[zap2.id,'recusar']]);
 });
 
-test('aprovações: a conversa do WhatsApp mostra os pedidos do zap do dono dentro da janela dela, e só eles', async t => {
+test('aprovações: a conversa do Telegram mostra os pedidos do zap do dono dentro da janela dela, e só eles', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
  const z1='aaaaaaaa-2222-3333-4444-555555555555', z2='bbbbbbbb-2222-3333-4444-555555555555', p1='cccccccc-2222-3333-4444-555555555555', clique={toolName:'playwright__browser_click',params:{element:'Enviar',ref:'e1'}};
@@ -428,7 +428,7 @@ test('aprovações: a conversa do WhatsApp mostra os pedidos do zap do dono dent
  const ids=async c=>(await (await fetch(`${url}/api/aprovacoes?conversa=${c}`,{headers})).json()).aprovacoes;
  assert.deepEqual((await ids(z1)).map(a=>a.id),[velho.id]);
  assert.deepEqual((await ids(z2)).map(a=>a.id),[novo.id]);
- assert.equal((await ids(z2))[0].caminho,'whatsapp');
+ assert.equal((await ids(z2))[0].caminho,'telegram');
  assert.deepEqual(await ids(p1),[]);
 });
 
@@ -596,4 +596,29 @@ test('rede de casa: PAINEL_HOST valida o IP e o login por IP da LAN funciona em 
  const biscoito=ok.headers['set-cookie'][0]; assert.doesNotMatch(biscoito,/Secure/); assert.match(biscoito,/HttpOnly; SameSite=Lax/);
  assert.equal((await post({host:lan,origin:'http://192.168.0.99:8787'})).statusCode,403);
  assert.equal((await post({host:lan,origin:'https://evil.invalid'})).statusCode,403);
+});
+test('WhatsApp saiu do painel: /whatsapp e /api/whatsapp dão 404, mesmo com sessão', async t => {
+ const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
+ for(const caminho of ['/whatsapp','/whatsapp.js','/whatsapp.html','/whatsapp.css','/api/whatsapp','/api/whatsapp/qr']) assert.equal((await fetch(url+caminho,{headers})).status,404,caminho);
+ assert.ok(!(await (await fetch(url+'/',{headers})).text()).includes('data-s="whatsapp"'));
+});
+test('/api/telegram: só o dono; conectado vem do getMe injetado, em cache, sem token na resposta', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true,telegram:{id:700700700}}}); await writeFile(join(raiz,'.env'),'x');
+ const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'ana','senha-da-ana-123');
+ await writeFile(join(raiz,relativo.cronsLog),JSON.stringify({quando:'2026-10-09T09:00:00.000Z',id:'a',entregue:true})+'\n');
+ const pedidos=[]; const buscarTelegram=async url=>{pedidos.push(url); return {ok:true,status:200,json:async()=>({ok:true,result:{username:'gustavo_bot'}})};};
+ const {url,entrar}=await subir(t,raiz,undefined,undefined,{env:{TELEGRAM_BOT_TOKEN:'1:SEGREDO_TG'},buscarTelegram});
+ const cabecalho={cookie:(await entrar('ana','senha-da-ana-123')).headers.get('set-cookie').split(';')[0]};
+ assert.equal((await fetch(url+'/api/telegram')).status,401);
+ const dona=await fetch(url+'/api/telegram',{headers:cabecalho});
+ assert.equal(dona.status,200);
+ const corpo=await dona.text(); assert.ok(!corpo.includes('SEGREDO_TG'));
+ assert.deepEqual(JSON.parse(corpo),{conectado:true,bot:'gustavo_bot',ultimoEnvio:'2026-10-09T09:00:00.000Z'});
+ await fetch(url+'/api/telegram',{headers:cabecalho});
+ assert.equal(pedidos.length,1,'getMe fica em cache');
+ // Quem deixou de ser dono depois de entrar não vê mais o canal.
+ await gravar(relativo.pessoas,{ana:{telegram:{id:700700700}}});
+ const colaboradora=await fetch(url+'/api/telegram',{headers:cabecalho});
+ assert.equal(colaboradora.status,403);
+ assert.ok(!(await colaboradora.text()).includes('gustavo_bot'));
 });

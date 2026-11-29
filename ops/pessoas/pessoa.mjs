@@ -23,7 +23,7 @@ import { lerCrons } from "../aprovacao/crons.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
-// não tem WhatsApp nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
+// não tem Telegram nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
 export { PERFIL_REFLEXAO };
 export const COPIAS = ["AGENTS.md", "RULES.md", "SOUL.md", "IDENTITY.md", "USER.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md", "HEARTBEAT.md"];
 
