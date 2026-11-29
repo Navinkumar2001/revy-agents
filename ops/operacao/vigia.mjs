@@ -8,8 +8,8 @@
 //   - o timer passou pelos crons há menos de --timer-max-min minutos (padrão 20), e a rodada lenta há menos de 45;
 //   - com BACKUP_DESTINO no ambiente, o último backup (ops/operacao/backup.mjs) tem menos de 36 horas;
 //   - com BRAIN_DB_URL (ambiente ou .env), o banco do brain responde.
-// Um problema só vira email na segunda rodada seguida: o gateway fica "não pronto"
-// por alguns segundos ao subir. Enquanto durar, um email por dia; quando some, um de "voltou".
+// Um problema só vira alerta na segunda rodada seguida: o gateway fica "não pronto"
+// por alguns segundos ao subir. Enquanto durar, um aviso por dia; quando some, um de "voltou".
 //
 // Uso:
 //   node --env-file=.env ops/operacao/vigia.mjs           uma conferência; sai com 2 se há problema
@@ -53,7 +53,7 @@ export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url 
     const res = await buscar(`${url}/readyz`, { signal: AbortSignal.timeout(5000) });
     const corpo = await res.json();
     if (corpo.ready !== true) {
-      // Só nomes simples saem daqui: o resto da resposta não vai para email.
+      // Só nomes simples saem daqui: o resto da resposta não vai para o alerta.
       const nomes = (Array.isArray(corpo.failing) ? corpo.failing : []).filter((n) => typeof n === "string" && /^[a-z0-9_-]{1,40}$/i.test(n));
       for (const n of nomes) problemas.push({ chave: `gateway:${n}`, detalhe: `gateway de pé, mas "${n}" está falhando` });
       if (!nomes.length) problemas.push({ chave: "gateway:nao-pronto", detalhe: "gateway de pé, mas não está pronto" });
@@ -75,7 +75,7 @@ export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url 
       if (ultimo === null) problemas.push({ chave: "backup", detalhe: "backup: nenhum arquivo na pasta de destino" });
       else if (agora - ultimo > BACKUP_MAX_MS) problemas.push({ chave: "backup", detalhe: `backup atrasado: último em ${hora(ultimo)}` });
     } catch {
-      // Disco externo desligado ou pasta de nuvem desmontada. O caminho não vai para o email.
+      // Disco externo desligado ou pasta de nuvem desmontada. O caminho não vai para o alerta.
       problemas.push({ chave: "backup", detalhe: "backup: a pasta de destino não abre" });
     }
   }
@@ -110,7 +110,7 @@ export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente
     seguidas[p.chave] = (estado.seguidas[p.chave] ?? 0) + 1;
     if (seguidas[p.chave] < SEGUIDAS_PARA_ALERTAR) continue;
     estado.abertos[p.chave] ??= new Date(agora).toISOString();
-    const r = await alertar(raiz, { chave: `vigia:${p.chave}`, assunto: p.detalhe, linhas: [p.detalhe, `Desde ${hora(Date.parse(estado.abertos[p.chave]))}.`, "Um email por dia enquanto durar."], agora, enviar, ambiente });
+    const r = await alertar(raiz, { chave: `vigia:${p.chave}`, assunto: p.detalhe, linhas: [p.detalhe, `Desde ${hora(Date.parse(estado.abertos[p.chave]))}.`, "Um aviso por dia enquanto durar."], agora, enviar, ambiente });
     emails.push({ chave: p.chave, resultado: r });
   }
   for (const chave of Object.keys(estado.abertos)) {
@@ -118,7 +118,7 @@ export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente
     const desde = estado.abertos[chave];
     const r = await alertar(raiz, { chave: `vigia:${chave}:voltou:${desde}`, assunto: `voltou: ${chave}`, linhas: [`${chave} voltou ao normal.`, `Estava com problema desde ${hora(Date.parse(desde))}.`], agora, enviar, ambiente });
     emails.push({ chave, resultado: r, voltou: true });
-    // Se o email falhou, o aviso de volta fica para a rodada seguinte.
+    // Se o alerta falhou, o aviso de volta fica para a rodada seguinte.
     if (r !== "falhou") delete estado.abertos[chave];
   }
   gravarAtomico(arquivoDeEstado(raiz), JSON.stringify({ seguidas, abertos: estado.abertos }));
@@ -174,7 +174,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const linhas = montarResumo({ raiz, problemas });
     const r = await alertar(raiz, { chave: "resumo", assunto: problemas.length ? `resumo do dia: ${problemas.length} problema(s)` : "resumo do dia: tudo de pé", linhas });
     console.log(linhas.join("\n"));
-    console.error(`email: ${r}`);
+    console.error(`alerta: ${r}`);
     process.exit(r === "enviado" || r === "repetido" ? 0 : 2);
   }
   // Antes da conferência: cada provedor tem o seu intervalo, então quase toda rodada não chama ninguém.
@@ -182,6 +182,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const r = await rodadaDoVigia(opcoes);
   console.log(JSON.stringify(r));
   for (const p of r.problemas) console.error(`ALERTA vigia: ${p.detalhe}`);
-  if (r.emails.some((e) => e.resultado === "sem-canal")) console.error("ALERTA vigia: email não configurado (ALERTA_* no .env), o alerta ficou só aqui");
+  if (r.emails.some((e) => e.resultado === "sem-canal")) console.error("ALERTA vigia: nenhum canal de alerta configurado (TELEGRAM_* ou ALERTA_* no .env), o alerta ficou só aqui");
   process.exit(r.problemas.length ? 2 : 0);
 }

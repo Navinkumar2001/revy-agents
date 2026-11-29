@@ -158,3 +158,13 @@ test("banco configurado que não responde vira o problema \"banco fora do ar\"; 
   const caido = await verificar({ raiz, buscar, ambiente: { BRAIN_DB_URL: "postgres://brain:x@127.0.0.1:1/brain" } });
   assert.ok(caido.some((p) => p.chave === "banco"));
 });
+
+test("o texto do alerta não cita email nem WhatsApp", async () => {
+  const r = raiz();
+  const textos = [];
+  const enviar = async (m) => textos.push(m.texto);
+  await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: caido, enviar });
+  await rodadaDoVigia({ raiz: r, agora: AGORA + 5 * MIN, buscar: caido, enviar });
+  assert.match(textos[0], /Um aviso por dia enquanto durar\./);
+  assert.doesNotMatch(textos[0], /email|whatsapp/i);
+});

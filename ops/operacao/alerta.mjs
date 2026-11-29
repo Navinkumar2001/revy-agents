@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// O alerta que chega ao Gustavo: email por SMTP, sem dependência. Quem chama é o
-// timer (alerta de rodada) e o vigia (gateway ou timer parado, resumo do dia).
-// Não usa o WhatsApp de propósito: é ele que mais cai.
+// O alerta que chega ao Gustavo. Quem chama é o timer (alerta de rodada) e o vigia
+// (gateway ou timer parado, resumo do dia).
 //
-// Config pelo ambiente (o .env, fora do git). Sem ela nada é enviado e quem chamou
-// fica sabendo ("sem-canal"):
+// Canal: o tópico "Alertas" do grupo no Telegram (TELEGRAM_BOT_TOKEN no .env e grupo com tópico
+// `alertas` em config/pessoas.json); sem isso, email por SMTP, sem dependência. Sem nenhum dos
+// dois nada é enviado e quem chamou fica sabendo ("sem-canal"). Telegram que falha não cai no
+// email na mesma chamada: devolve "falhou" e a rodada seguinte tenta de novo.
+//
+// Config do email pelo ambiente (o .env, fora do git):
 //   ALERTA_PARA           quem recebe
 //   ALERTA_SMTP_HOST      servidor, com TLS direto (porta 465; STARTTLS na 587 não é suportado)
 //   ALERTA_SMTP_USUARIO   login; no Gmail, o endereço
@@ -13,7 +16,7 @@
 //   ALERTA_DE             opcional, padrão o usuário
 //
 // Uso:
-//   node --env-file=.env ops/operacao/alerta.mjs teste     manda um email de teste
+//   node --env-file=.env ops/operacao/alerta.mjs teste     manda um alerta de teste pelo canal ativo
 import { existsSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -22,6 +25,8 @@ import { pathToFileURL } from "node:url";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, limparFrase } from "../comum/erros.mjs";
+import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
+import { lerPessoas } from "../pessoas/pessoa.mjs";
 
 const ENDERECO = /^[^\s<>@]+@[^\s<>@]+$/;
 const TEMPO_MS = 20_000;
@@ -139,30 +144,50 @@ export async function enviarEmail(cfg, mensagem, { conectar = (c) => conectarTls
 
 const arquivoDeEstado = (raiz) => join(pastaDeEstado(raiz), "brain-alertas-estado.json");
 
-// Manda no máximo um email por chave por dia (dia de São Paulo). Devolve "enviado",
+// Canal ativo: Telegram (precisa de grupo com tópico alertas), senão email, senão null.
+export function canalDoAlerta(raiz, ambiente = process.env) {
+  let pessoas = {};
+  try {
+    pessoas = lerPessoas(raiz);
+  } catch {
+    // pessoas.json ilegível: sem Telegram, cai para o email
+  }
+  const telegram = configDoTelegram(ambiente, pessoas);
+  if (telegram && telegram.grupo != null && telegram.topicos?.alertas != null) return { tipo: "telegram", cfg: telegram };
+  const email = configDoAlerta(ambiente);
+  return email ? { tipo: "email", cfg: email } : null;
+}
+
+const enviarPeloCanal = (canal, mensagem, buscar) =>
+  canal.tipo === "telegram"
+    ? enviarTelegram(canal.cfg, { para: "alertas", texto: `${mensagem.assunto}\n${mensagem.texto}`.trimEnd() }, { buscar })
+    : enviarEmail(canal.cfg, mensagem);
+
+// Manda no máximo um alerta por chave por dia (dia de São Paulo). Devolve "enviado",
 // "repetido", "sem-canal" ou "falhou"; nunca lança. Só marca a chave quando o envio deu certo,
 // então a rodada seguinte tenta de novo. O texto passa pelo mesmo filtro do registro de erros.
-export async function alertar(raiz, { chave, assunto, linhas, agora = Date.now(), ambiente = process.env, enviar }) {
+// `enviar` (teste) troca o canal; `buscar` troca o fetch do Telegram.
+export async function alertar(raiz, { chave, assunto, linhas, agora = Date.now(), ambiente = process.env, enviar, buscar }) {
   try {
-    const cfg = enviar ? {} : configDoAlerta(ambiente);
-    if (!cfg) return "sem-canal";
+    const canal = enviar ? {} : canalDoAlerta(raiz, ambiente);
+    if (!canal) return "sem-canal";
     const hoje = diaDe(agora);
     const arquivo = arquivoDeEstado(raiz);
     let enviados = {};
     try {
       if (existsSync(arquivo)) enviados = JSON.parse(readFileSync(arquivo, "utf8"));
     } catch {
-      // truncado: vale como vazio, no pior caso um email repetido
+      // truncado: vale como vazio, no pior caso um alerta repetido
     }
     if (enviados[chave] === hoje) return "repetido";
     const mensagem = { assunto: `[brain] ${limparFrase(assunto)}`, texto: linhas.map(limparFrase).join("\n") + "\n", agora };
-    await (enviar ?? ((m) => enviarEmail(cfg, m)))(mensagem);
+    await (enviar ?? ((m) => enviarPeloCanal(canal, m, buscar)))(mensagem);
     // Só as chaves de hoje ficam: o arquivo não cresce.
     const deHoje = Object.fromEntries(Object.entries(enviados).filter(([, dia]) => dia === hoje));
     gravarAtomico(arquivo, JSON.stringify({ ...deHoje, [chave]: hoje }));
     return "enviado";
   } catch (err) {
-    console.error(`ALERTA erro: email não saiu: ${limparFrase(err.message)}`);
+    console.error(`ALERTA erro: alerta não saiu: ${limparFrase(err.message)}`);
     return "falhou";
   }
 }
@@ -172,14 +197,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error("uso: node --env-file=.env ops/operacao/alerta.mjs teste");
     process.exit(1);
   }
-  const cfg = configDoAlerta();
-  if (!cfg) {
-    console.error("alerta não configurado: preencha ALERTA_PARA, ALERTA_SMTP_HOST, ALERTA_SMTP_USUARIO e ALERTA_SMTP_SENHA no .env");
+  const raiz = resolve(dirname(process.argv[1]), "..", "..");
+  const canal = canalDoAlerta(raiz);
+  if (!canal) {
+    console.error("alerta não configurado: TELEGRAM_BOT_TOKEN com grupo e tópico alertas em config/pessoas.json, ou ALERTA_PARA, ALERTA_SMTP_HOST, ALERTA_SMTP_USUARIO e ALERTA_SMTP_SENHA no .env");
     process.exit(2);
   }
   try {
-    await enviarEmail(cfg, { assunto: "[brain] teste de alerta", texto: `Teste enviado de ${dirname(resolve(process.argv[1]))}.\nSe chegou, o alerta do brain está ligado.\n` });
-    console.log("enviado");
+    await enviarPeloCanal(canal, { assunto: "[brain] teste de alerta", texto: `Teste enviado de ${raiz}.\nSe chegou, o alerta do brain está ligado.\n` });
+    console.log(`enviado (${canal.tipo})`);
   } catch (err) {
     console.error(err.message);
     process.exit(2);

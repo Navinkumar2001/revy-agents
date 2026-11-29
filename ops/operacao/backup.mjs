@@ -18,7 +18,7 @@
 // renomeado depois de conferido. As pastas cache/, tmp/ e npm/ ficam de fora, e em qualquer pasta
 // node_modules, as cópias *.pre-startup-migration-*.bak e .openclaw-install-backups: o OpenClaw as
 // refaz (npm/ são os pacotes dos plugins, que ele reinstala; restaurar pede internet).
-// Falha vira email (ops/operacao/alerta.mjs); backup atrasado quem percebe é ops/operacao/vigia.mjs.
+// Falha vira alerta (ops/operacao/alerta.mjs); backup atrasado quem percebe é ops/operacao/vigia.mjs.
 // Este arquivo não imprime nome nem conteúdo do que copia, só contagem e tamanho.
 //
 // Com BACKUP_S3_* no .env, o arquivo da noite também sobe para um bucket (ops/operacao/nuvem.mjs).
@@ -96,7 +96,7 @@ export function despejarBanco({ container = "gustavo-banco-banco-1", rodar = (ar
   return pasta;
 }
 
-// Causa em texto fixo: é ela que vai para o email. O resto do erro (caminho, saída do tar) não sai daqui.
+// Causa em texto fixo: é ela que vai para o alerta. O resto do erro (caminho, saída do tar) não sai daqui.
 const falha = (causa) => Object.assign(new Error(causa), { causaFixa: true });
 const dentroDe = (pasta, caminho) => {
   const r = relative(pasta, caminho);
@@ -142,7 +142,7 @@ export function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTE
 }
 
 // Depois do backup local, a cópia no bucket (ops/operacao/nuvem.mjs) com a mesma retenção.
-// Falha aqui não desfaz o local: vira email próprio e `nuvem: "falhou"` no resultado.
+// Falha aqui não desfaz o local: vira alerta próprio e `nuvem: "falhou"` no resultado.
 async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, buscar }) {
   const nuvem = configDaNuvem(ambiente);
   if (!nuvem) return { nuvem: "desligada" };
@@ -157,7 +157,7 @@ async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, bu
   }
 }
 
-// O que o agendador chama: faz o backup e, se falhar, manda o email. Nunca lança.
+// O que o agendador chama: faz o backup e, se falhar, manda o alerta. Nunca lança.
 export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora = Date.now(), executar, enviar, despejar, buscar }) {
   const cfg = configDoBackup(ambiente, casa);
   if (!cfg) return { status: "sem-destino" };
@@ -167,7 +167,7 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
     return { status: "ok", ...r, ...(await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar })) };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";
-    const email = await alertar(raiz, { chave: "backup", assunto: `backup noturno falhou: ${causa}`, linhas: [`Backup noturno falhou: ${causa}.`, "A pasta de estado do OpenClaw (sessão do WhatsApp) ficou sem a cópia desta noite.", "Rodar à mão: node --env-file=.env ops/operacao/backup.mjs"], agora, ambiente, enviar });
+    const email = await alertar(raiz, { chave: "backup", assunto: `backup noturno falhou: ${causa}`, linhas: [`Backup noturno falhou: ${causa}.`, "A pasta de estado do OpenClaw (sessão e credenciais) ficou sem a cópia desta noite.", "Rodar à mão: node --env-file=.env ops/operacao/backup.mjs"], agora, ambiente, enviar });
     return { status: "falhou", causa, email };
   }
 }
@@ -181,14 +181,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     process.exit(1);
   }
   if (r.status === "falhou") {
-    console.error(`ALERTA backup: ${r.causa} (email: ${r.email})`);
+    console.error(`ALERTA backup: ${r.causa} (alerta: ${r.email})`);
     process.exit(2);
   }
   console.log(`backup feito: ${r.entradas} entradas, ${(r.bytes / 1024 / 1024).toFixed(1)} MB, ${r.removidos} antigo(s) removido(s)`);
   if (r.nuvem === "enviado") console.log(`nuvem: enviado, ${r.removidosNuvem} antigo(s) removido(s) do bucket`);
   else if (r.nuvem === "desligada") console.log("nuvem: desligada (sem BACKUP_S3_* no .env)");
   else {
-    console.error(`ALERTA backup na nuvem: ${r.causaNuvem} (email: ${r.emailNuvem})`);
+    console.error(`ALERTA backup na nuvem: ${r.causaNuvem} (alerta: ${r.emailNuvem})`);
     process.exit(3);
   }
 }
