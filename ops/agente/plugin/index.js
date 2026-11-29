@@ -17,17 +17,18 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { pastaDoEstado, perfilDoEstado } from "./estado.js";
 
 const RAIZ = resolve(process.env.BRAIN_WORKSPACE || resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."));
 
-const ESTADO = () => process.env.OPENCLAW_STATE_DIR || join(homedir(), `.openclaw-${process.env.BRAIN_PERFIL || "vanusa"}`);
+const ESTADO = () => pastaDoEstado(process.env, homedir());
 
 // Mensagem fora de conversa (pergunta de rotina, "Não fiz" depois de 30 min) vai pelo CLI do mesmo
 // perfil, por ops/agente/gateway.sh como o timer: no Windows o execFile não
 // acha o openclaw.cmd sem shell ("spawn openclaw ENOENT", 24 out 2026). BRAIN_CONFIG_GERAR=0 não
 // reescreve a config com o gateway de pé.
 function enviarPeloCli({ chat, conta }, texto) {
-  const perfil = (ESTADO().split(/[\\/]/).pop() || "").replace(/^\.openclaw-/, "") || "vanusa";
+  const perfil = perfilDoEstado(ESTADO());
   const args = [join(RAIZ, "ops", "agente", "gateway.sh"), "message", "send", "--channel", "whatsapp", "--target", chat, "--message", texto, ...(conta ? ["--account", conta] : [])];
   const env = { ...process.env, BRAIN_PERFIL: perfil, BRAIN_CONFIG_GERAR: "0" };
   return new Promise((ok, falha) => execFile("bash", args, { cwd: RAIZ, env, timeout: 180_000 }, (e) => (e ? falha(e) : ok())));
