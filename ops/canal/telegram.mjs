@@ -40,7 +40,8 @@ function destino(cfg, para) {
 }
 
 // Envia em sequência; devolve os message_id. O erro leva só o código HTTP e a description do Telegram.
-export async function enviarTelegram(cfg, { para, texto }, { buscar = fetch } = {}) {
+// Cada parte tem `tempoMs` para responder: api.telegram.org pendurado não prende o alerta nem a entrega.
+export async function enviarTelegram(cfg, { para, texto }, { buscar = fetch, tempoMs = 20_000 } = {}) {
   const base = destino(cfg, para);
   const ids = [];
   for (const parte of partirTexto(texto)) {
@@ -50,13 +51,16 @@ export async function enviarTelegram(cfg, { para, texto }, { buscar = fetch } = 
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...base, text: parte }),
+        signal: AbortSignal.timeout(tempoMs),
       });
-    } catch {
-      throw new Error("Telegram: falha de rede");
+    } catch (err) {
+      throw new Error(err?.name === "TimeoutError" || err?.name === "AbortError" ? "Telegram: tempo esgotado" : "Telegram: falha de rede");
     }
     const corpo = await resposta.json().catch(() => ({}));
     if (!resposta.ok) throw new Error(`Telegram ${resposta.status}: ${corpo.description ?? "sem descrição"}`);
-    ids.push(corpo.result.message_id);
+    const id = corpo.result?.message_id;
+    if (id == null) throw new Error("Telegram: resposta inesperada");
+    ids.push(id);
   }
   return { ids };
 }

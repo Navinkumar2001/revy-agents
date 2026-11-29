@@ -124,3 +124,16 @@ test("dono sem telegram (ausente ou null) devolve null", () => {
   assert.equal(configDoTelegram(env, { gustavo: { dono: true, telegram: null } }), null);
   assert.equal(configDoTelegram(env, { outro: { telegram: { id: 1 } } }), null);
 });
+
+test("pedido que não responde vira tempo esgotado, sem token nem URL", async () => {
+  const buscar = (url, init) => new Promise((_, rejeita) => init.signal.addEventListener("abort", () => rejeita(init.signal.reason)));
+  await assert.rejects(
+    enviarTelegram(cfg, { para: "dono", texto: "x" }, { buscar, tempoMs: 20 }),
+    (e) => e.message === "Telegram: tempo esgotado",
+  );
+});
+
+test("2xx sem result.message_id vira resposta inesperada, não TypeError", async () => {
+  const buscar = async () => ({ ok: true, json: async () => ({ ok: true }) });
+  await assert.rejects(enviarTelegram(cfg, { para: "dono", texto: "x" }, { buscar }), (e) => e.message === "Telegram: resposta inesperada");
+});
