@@ -15,7 +15,8 @@
 //   BRAIN_PERFIL     opcional, o mesmo de ops/agente/gateway.sh (vazio: ~/.openclaw, sem perfil)
 //
 // Um .tgz por noite (openclaw[-<perfil>]-AAAA-MM-DD.tgz), gravado com outro nome e só
-// renomeado depois de conferido. As pastas cache/, tmp/ e npm/ ficam de fora: o OpenClaw as
+// renomeado depois de conferido. As pastas cache/, tmp/ e npm/ ficam de fora, e em qualquer pasta
+// node_modules, as cópias *.pre-startup-migration-*.bak e .openclaw-install-backups: o OpenClaw as
 // refaz (npm/ são os pacotes dos plugins, que ele reinstala; restaurar pede internet).
 // Falha vira email (ops/operacao/alerta.mjs); backup atrasado quem percebe é ops/operacao/vigia.mjs.
 // Este arquivo não imprime nome nem conteúdo do que copia, só contagem e tamanho.
@@ -41,6 +42,10 @@ import { diaDe } from "../comum/erros.mjs";
 const MANTER_PADRAO = 14;
 // npm/ são os pacotes dos plugins: 1,2 GB e 92 mil arquivos nesta máquina (medido em 10 out 2026), tudo reinstalável.
 const FORA = ["cache", "tmp", "npm"];
+// Dentro das pastas que vão: node_modules de plugin (extensions/<plugin>/node_modules chegou a 51 mil entradas
+// na madrugada de 9 nov 2026, depois do `plugins update`), cópias de segurança que o OpenClaw cria ao atualizar
+// e pasta de instalações antigas. Tudo reinstalável. Bancos, credentials/ (inclui creds.json.bak), agents/ e config ficam.
+const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak"];
 const TEMPO_MS = 30 * 60 * 1000;
 
 // Só a pasta e os números: quem chama decide o que mostrar. Sem BACKUP_DESTINO devolve null.
@@ -117,7 +122,7 @@ export function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTE
     // Banco sem dump também é falha: o backup da noite sairia sem o histórico.
     if (despejar) dump = despejar();
     // Qualquer aviso do tar (arquivo que não abriu) conta como falha: backup sem a credencial não serve.
-    const feito = executar(["-czf", parcial, "-C", estado, ...entradas, ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
+    const feito = executar(["-czf", parcial, "-C", estado, ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...entradas, ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
     if (feito.status !== 0) throw falha(`tar saiu com código ${feito.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
     const lido = executar(["-tzf", parcial]);
     const quantas = lido.stdout.split("\n").filter(Boolean).length;

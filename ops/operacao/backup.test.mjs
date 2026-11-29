@@ -46,7 +46,7 @@ test("grava um arquivo com a data do dia e deixa cache, tmp e npm de fora", () =
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
   const [criar, conferir] = tar.chamadas;
   assert.deepEqual(criar.slice(0, 4), ["-czf", r.arquivo + ".parcial", "-C", c.estado]);
-  assert.deepEqual(criar.slice(4).sort(), ["./agents", "./credentials", "./openclaw.json"]);
+  assert.deepEqual(criar.slice(4).filter((a) => !a.startsWith("--exclude=")).sort(), ["./agents", "./credentials", "./openclaw.json"]);
   assert.deepEqual(conferir, ["-tzf", r.arquivo + ".parcial"]);
 });
 
@@ -199,6 +199,38 @@ test("com o tar do sistema: o arquivo abre e traz a credencial, sem cache", () =
   assert.equal(readFileSync(join(volta, "credentials", "creds.json"), "utf8"), "SEGREDO-DO-WHATSAPP");
   assert.equal(existsSync(join(volta, "cache")), false);
   assert.equal(existsSync(join(volta, "npm")), false);
+});
+
+test("node_modules de plugin e cópias de atualização ficam de fora; bancos, credenciais e creds.json.bak entram", () => {
+  const c = cenario();
+  const ext = join(c.estado, "extensions", "diagnostics-otel");
+  mkdirSync(join(ext, "node_modules", "pkg"), { recursive: true });
+  writeFileSync(join(ext, "node_modules", "pkg", "index.js"), "x");
+  writeFileSync(join(ext, "package.json"), "{}");
+  mkdirSync(join(c.estado, "extensions", ".openclaw-install-backups"));
+  writeFileSync(join(c.estado, "extensions", ".openclaw-install-backups", "velho.txt"), "x");
+  mkdirSync(join(c.estado, "state"));
+  writeFileSync(join(c.estado, "state", "openclaw.sqlite"), "BANCO");
+  writeFileSync(join(c.estado, "state", "openclaw.sqlite.pre-startup-migration-abc.bak"), "COPIA");
+  mkdirSync(join(c.estado, "agents", "gustavo"), { recursive: true });
+  writeFileSync(join(c.estado, "agents", "gustavo", "openclaw-agent.sqlite"), "AGENTE");
+  writeFileSync(join(c.estado, "agents", "gustavo", "openclaw-agent.sqlite.pre-startup-migration-abc.bak"), "COPIA");
+  mkdirSync(join(c.estado, "credentials", "whatsapp"), { recursive: true });
+  writeFileSync(join(c.estado, "credentials", "whatsapp", "creds.json.bak"), "CREDBAK");
+  const r = fazerBackup({ ...c, agora: AGORA });
+  const volta = join(c.base, "volta");
+  mkdirSync(volta);
+  const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  execFileSync(tar, ["-xzf", r.arquivo, "-C", volta]);
+  assert.equal(existsSync(join(volta, "extensions", "diagnostics-otel", "node_modules")), false);
+  assert.equal(readFileSync(join(volta, "extensions", "diagnostics-otel", "package.json"), "utf8"), "{}");
+  assert.equal(existsSync(join(volta, "extensions", ".openclaw-install-backups")), false);
+  assert.equal(existsSync(join(volta, "state", "openclaw.sqlite.pre-startup-migration-abc.bak")), false);
+  assert.equal(existsSync(join(volta, "agents", "gustavo", "openclaw-agent.sqlite.pre-startup-migration-abc.bak")), false);
+  assert.equal(readFileSync(join(volta, "state", "openclaw.sqlite"), "utf8"), "BANCO");
+  assert.equal(readFileSync(join(volta, "agents", "gustavo", "openclaw-agent.sqlite"), "utf8"), "AGENTE");
+  assert.equal(readFileSync(join(volta, "credentials", "whatsapp", "creds.json.bak"), "utf8"), "CREDBAK");
+  assert.equal(readFileSync(join(volta, "credentials", "creds.json"), "utf8"), "SEGREDO-DO-WHATSAPP");
 });
 
 test("com o banco, o dump entra no mesmo arquivo e a pasta temporária some; dump que falha vira falha do backup", () => {
