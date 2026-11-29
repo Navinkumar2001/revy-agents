@@ -7,8 +7,10 @@ import { dirname, join } from "node:path";
 import { formasDoNumero, montarConfig } from "./config.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
-const ana = { numero: "+5551300000001" };
-const bia = { numero: "+5551300000002" };
+const ana = { telegram: { id: 1000000001 } };
+const bia = { telegram: { id: 1000000002 } };
+const GRUPO_BRAIN = -1001234567890;
+const gustavo = { dono: true, telegram: { id: 1000000009, grupo: GRUPO_BRAIN, topicos: { rotinas: 2, alertas: 3 } } };
 
 function servidorBrain(pessoa) {
   return {
@@ -91,21 +93,23 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       },
     },
     bindings: [
-      { agentId: "ana", match: { channel: "whatsapp", peer: { kind: "direct", id: "+5551300000001" } } },
-      { agentId: "bia", match: { channel: "whatsapp", peer: { kind: "direct", id: "+5551300000002" } } },
+      { agentId: "ana", match: { channel: "telegram", peer: { kind: "direct", id: "1000000001" } } },
+      { agentId: "bia", match: { channel: "telegram", peer: { kind: "direct", id: "1000000002" } } },
     ],
     channels: {
-      whatsapp: {
+      telegram: {
+        enabled: true,
+        botToken: "${TELEGRAM_BOT_TOKEN}",
         dmPolicy: "allowlist",
-        allowFrom: ["+5551300000001", "+5551300000002"],
+        allowFrom: ["1000000001", "1000000002"],
         groupPolicy: "allowlist",
-        mediaMaxMb: 50,
+        streaming: { mode: "progress" },
       },
     },
     session: {
       dmScope: "per-channel-peer",
       reset: { mode: "none" },
-      resetByChannel: { whatsapp: { mode: "daily", atHour: 4, idleMinutes: 120 } },
+      resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } },
     },
     hooks: { internal: { enabled: true, entries: { "session-memory": { enabled: true, messages: 15 } } } },
     skills: { workshop: { autonomous: { mode: "off" } } },
@@ -115,7 +119,6 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
         "memory-core": { config: { dreaming: { enabled: false } } },
         groq: { enabled: true },
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
-        whatsapp: { enabled: true },
       },
     },
   });
@@ -166,54 +169,76 @@ test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na
   assert.ok(!JSON.stringify(saida).includes("SEGREDO"));
 });
 
-test("com dono, o canal do WhatsApp inteiro tem dono e o número casa antes", () => {
-  const config = montarConfig({ ana: { ...ana, dono: true }, bia: { numero: "+5511888888888" } });
+test("com dono, o canal do Telegram inteiro tem dono e o id casa antes", () => {
+  const config = montarConfig({ ana: { ...ana, dono: true }, bia });
   assert.deepEqual(config.bindings.map((b) => b.agentId), ["ana", "bia", "ana"]);
-  assert.deepEqual(config.bindings.at(-1).match, { channel: "whatsapp", accountId: "default" });
+  assert.deepEqual(config.bindings.at(-1).match, { channel: "telegram", accountId: "default" });
 });
 
-test("pessoa sem número não ganha binding", () => {
+test("pessoa sem Telegram não ganha binding", () => {
   const config = montarConfig({ ana, bia: {} });
   assert.deepEqual(config.bindings.map((b) => b.agentId), ["ana"]);
   assert.ok(config.agents.entries.bia);
 });
 
-test("o WhatsApp só aceita os números do registro e nenhum grupo", () => {
-  const config = montarConfig({ bia, ana, carla: {} });
-  assert.deepEqual(config.channels, {
-    whatsapp: { dmPolicy: "allowlist", allowFrom: [ana.numero, bia.numero], groupPolicy: "allowlist", mediaMaxMb: 50 },
-  });
-  // Lista de grupo ausente: com groupPolicy allowlist, nenhum grupo passa.
-  assert.equal(config.channels.whatsapp.groupAllowFrom, undefined);
-  assert.equal(config.channels.whatsapp.groups, undefined);
+test("só o dono fala no privado", () => {
+  const t = montarConfig({ gustavo }).channels.telegram;
+  assert.equal(t.dmPolicy, "allowlist");
+  assert.deepEqual(t.allowFrom, [String(gustavo.telegram.id)]);
+  assert.equal(t.botToken, "${TELEGRAM_BOT_TOKEN}");
 });
 
-test("dono com número liga self-chat; grupos do dono viram groups e groupAllowFrom", () => {
-  const jid = "120363000000000099@g.us";
-  const dono = { numero: "+5551900000099", dono: true, grupos: [jid] };
-  assert.deepEqual(montarConfig({ gustavo: dono }).channels, { whatsapp: {
-    dmPolicy: "allowlist", allowFrom: ["+5551900000099", "+5551900000099"], groupPolicy: "allowlist", selfChatMode: true,
-    groupAllowFrom: ["+5551900000099", "+5551900000099"], groups: { [jid]: { requireMention: false } }, mediaMaxMb: 50,
-  } });
-  const sem = montarConfig({ gustavo: { ...dono, grupos: undefined } }).channels.whatsapp;
-  assert.equal(sem.selfChatMode, true);
-  assert.equal(sem.groups, undefined);
-  assert.equal(sem.groupAllowFrom, undefined);
-  assert.equal(montarConfig({ ana }).channels.whatsapp.selfChatMode, undefined);
-  assert.throws(() => montarConfig({ gustavo: { ...dono, grupos: ["abc"] } }), /grupos inválidos/);
-  assert.throws(() => montarConfig({ gustavo: dono, ana: { ...ana, grupos: [jid] } }), /grupos só para o dono/);
+test("só o grupo Brain existe e ele não conversa", () => {
+  const t = montarConfig({ gustavo }).channels.telegram;
+  assert.deepEqual(Object.keys(t.groups), [String(GRUPO_BRAIN)]);
+  assert.equal(t.groups[String(GRUPO_BRAIN)].enabled, false);
+  assert.equal(t.groupPolicy, "allowlist");
+  // Sem grupo: nenhum grupo passa (allowlist sem lista).
+  assert.equal(montarConfig({ gustavo: { ...gustavo, telegram: { id: 1000000009 } } }).channels.telegram.groups, undefined);
 });
 
-test("sem ninguém com número, a config não declara o canal", () => {
+test("sem whatsapp em lugar nenhum", () => assert.ok(!JSON.stringify(montarConfig({ gustavo, ana })).toLowerCase().includes("whatsapp")));
+
+test("binding do privado vai para o dono", () => {
+  const { bindings } = montarConfig({ gustavo });
+  assert.deepEqual(bindings[0], { agentId: "gustavo", match: { channel: "telegram", peer: { kind: "direct", id: "1000000009" } } });
+  assert.ok(bindings.some((b) => b.match.channel === "telegram" && b.agentId === "gustavo"));
+});
+
+test("status ao vivo em modo progress", () => assert.equal(montarConfig({ gustavo }).channels.telegram.streaming.mode, "progress"));
+
+test("a sessão do Telegram zera às 4h e com 120 min parada", () => {
+  assert.deepEqual(montarConfig({ gustavo }).session.resetByChannel, { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } });
+});
+
+test("a transcrição de áudio (Groq) segue na config", () => {
+  assert.equal(montarConfig({ gustavo }).tools.media.models[0].provider, "groq");
+});
+
+test("com telegram null a config não declara canal nem binding", () => {
+  const config = montarConfig({ gustavo: { dono: true, telegram: null } });
+  assert.equal("channels" in config, false);
+  assert.deepEqual(config.bindings, []);
+});
+
+test("sem ninguém com Telegram, a config não declara o canal", () => {
   assert.equal("channels" in montarConfig({ ana: {}, gustavo: { dono: true } }), false);
   assert.equal("channels" in montarConfig({}), false);
+});
+
+test("telegram inválido, repetido ou grupo de quem não é dono lançam", () => {
+  assert.throws(() => montarConfig({ ana: { telegram: { id: "123" } } }), /telegram inválido/);
+  assert.throws(() => montarConfig({ ana: { telegram: { id: -5 } } }), /telegram inválido/);
+  assert.throws(() => montarConfig({ gustavo: { dono: true, telegram: { id: 1, grupo: 123 } } }), /grupo deve ser o id negativo/);
+  assert.throws(() => montarConfig({ ana: { telegram: { id: 1, grupo: -100 } } }), /grupo do Telegram só para o dono/);
+  assert.throws(() => montarConfig({ ana, bia: { telegram: { id: ana.telegram.id } } }), /telegram repetido: 1000000001/);
 });
 
 test("número inválido, número repetido e slug inválido lançam", () => {
   assert.throws(() => montarConfig({ ana: { numero: "5551300000001" } }), /número/);
   assert.throws(() => montarConfig({ ana: { numero: "+0551900000001" } }), /número/);
   assert.throws(() => montarConfig({ ana: { numero: "+123" } }), /número/);
-  assert.throws(() => montarConfig({ ana, bia: { numero: ana.numero } }), /número repetido: \+5551300000001/);
+  assert.throws(() => montarConfig({ ana: { numero: "+5551300000001" }, bia: { numero: "+5551300000001" } }), /número repetido: \+5551300000001/);
   assert.throws(() => montarConfig({ Ana: {} }), /nome inválido/);
   assert.throws(() => montarConfig({ ana: { ...ana, desenvolvedor: "sim" } }), /desenvolvedor deve ser booleano/);
   assert.doesNotThrow(() => montarConfig({ ana: { ...ana, desenvolvedor: true } }));
@@ -315,13 +340,10 @@ test("exceção vigente dá a tool ao colaborador e tira o deny do servidor; ven
   assert.ok(depois.ana.tools.deny.includes("linear__*"));
 });
 
-test("celular brasileiro vale com e sem o nono dígito, no binding e na allowlist", () => {
+test("formasDoNumero (ainda usada por ops/whatsapp) aceita o celular com e sem o nono dígito", () => {
   assert.deepEqual(formasDoNumero("+5551900000099"), ["+5551900000099", "+5551900000099"]);
   assert.deepEqual(formasDoNumero("+551130000001"), ["+551130000001"]);
   assert.deepEqual(formasDoNumero("+14155550100"), ["+14155550100"]);
-  const config = montarConfig({ gustavo: { numero: "+5551900000099", dono: true } });
-  assert.deepEqual(config.channels.whatsapp.allowFrom, ["+5551900000099", "+5551900000099"]);
-  assert.deepEqual(config.bindings.map((b) => [b.agentId, b.match.peer?.id ?? "canal"]), [["gustavo", "+5551900000099"], ["gustavo", "+5551900000099"], ["gustavo", "canal"]]);
 });
 
 test("github_escrita: só entra com token e só para o dono; os outros e a reflexão ficam negados", () => {
