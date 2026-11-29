@@ -1,0 +1,126 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { configDoTelegram, enviarTelegram, partirTexto } from "./telegram.mjs";
+
+const pessoas = {
+  gustavo: { dono: true, telegram: { id: 555, grupo: -100123, topicos: { rotinas: 7, alertas: 9 } } },
+};
+const cfg = { token: "123:SEGREDO", dono: 555, grupo: -100123, topicos: { rotinas: 7, alertas: 9 } };
+
+// buscar falso: guarda os pedidos e responde ok com message_id sequencial.
+function falso(pedidos) {
+  return async (url, init) => {
+    pedidos.push({ url, ...init });
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 100 + pedidos.length } }) };
+  };
+}
+
+test("partirTexto respeita 4096 e não corta palavra", () => {
+  const partes = partirTexto("palavra ".repeat(1000));
+  assert.ok(partes.length > 1);
+  assert.ok(partes.every((p) => p.length <= 4096));
+  assert.equal(partes.join(" ").replace(/\s+/g, " ").trim(), "palavra ".repeat(1000).trim());
+});
+
+test("partirTexto: texto curto volta inteiro e vazio não gera parte", () => {
+  assert.deepEqual(partirTexto("oi"), ["oi"]);
+  assert.deepEqual(partirTexto(""), []);
+});
+
+test("partirTexto corta no último espaço ou quebra de linha antes do limite", () => {
+  assert.deepEqual(partirTexto("aaa bbb\nccc ddd", 9), ["aaa bbb", "ccc ddd"]);
+});
+
+test("partirTexto: palavra maior que o limite é cortada à força", () => {
+  assert.deepEqual(partirTexto("x".repeat(25), 10), ["x".repeat(10), "x".repeat(10), "x".repeat(5)]);
+});
+
+test("partirTexto não separa um par substituto (emoji)", () => {
+  const partes = partirTexto("😀".repeat(6), 5);
+  assert.ok(partes.every((p) => p.length <= 5 && !/[\ud800-\udbff]$/.test(p)));
+  assert.equal(partes.join(""), "😀".repeat(6));
+});
+
+test("rotinas vai para o grupo com message_thread_id", async () => {
+  const pedidos = [];
+  await enviarTelegram(cfg, { para: "rotinas", texto: "oi" }, { buscar: falso(pedidos) });
+  assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: -100123, message_thread_id: 7, text: "oi" });
+  assert.equal(pedidos[0].url, "https://api.telegram.org/bot123:SEGREDO/sendMessage");
+  assert.equal(pedidos[0].method, "POST");
+});
+
+test("alertas vai para o tópico de alertas", async () => {
+  const pedidos = [];
+  await enviarTelegram(cfg, { para: "alertas", texto: "fogo" }, { buscar: falso(pedidos) });
+  assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: -100123, message_thread_id: 9, text: "fogo" });
+});
+
+test("dono vai para o privado sem thread", async () => {
+  const pedidos = [];
+  await enviarTelegram(cfg, { para: "dono", texto: "oi" }, { buscar: falso(pedidos) });
+  assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: 555, text: "oi" });
+});
+
+test("texto longo vai em partes, em sequência, e ids junta os message_id", async () => {
+  const pedidos = [];
+  const r = await enviarTelegram(cfg, { para: "dono", texto: "palavra ".repeat(1000) }, { buscar: falso(pedidos) });
+  assert.equal(pedidos.length, 2);
+  assert.deepEqual(r.ids, [101, 102]);
+});
+
+test("erro não vaza o token", async () => {
+  const buscar = async () => ({ ok: false, status: 429, json: async () => ({ description: "Too Many Requests" }) });
+  await assert.rejects(
+    enviarTelegram(cfg, { para: "dono", texto: "x" }, { buscar }),
+    (e) => !e.message.includes(cfg.token) && e.message === "Telegram 429: Too Many Requests",
+  );
+});
+
+test("falha de rede também não vaza o token nem a URL", async () => {
+  const buscar = async (url) => { throw new TypeError(`fetch failed ${url}`); };
+  await assert.rejects(
+    enviarTelegram(cfg, { para: "dono", texto: "x" }, { buscar }),
+    (e) => !e.message.includes(cfg.token) && !e.message.includes("api.telegram.org"),
+  );
+});
+
+test("resposta de erro sem JSON não quebra a mensagem", async () => {
+  const buscar = async () => ({ ok: false, status: 502, json: async () => { throw new Error("html"); } });
+  await assert.rejects(enviarTelegram(cfg, { para: "dono", texto: "x" }, { buscar }), /Telegram 502/);
+});
+
+test("sem grupo configurado, rotinas e alertas falham sem enviar", async () => {
+  const pedidos = [];
+  const semGrupo = { token: "t", dono: 555 };
+  for (const para of ["rotinas", "alertas"]) {
+    await assert.rejects(enviarTelegram(semGrupo, { para, texto: "x" }, { buscar: falso(pedidos) }), /grupo do Telegram não configurado/);
+  }
+  assert.equal(pedidos.length, 0);
+});
+
+test("destino desconhecido falha sem enviar", async () => {
+  const pedidos = [];
+  await assert.rejects(enviarTelegram(cfg, { para: "outro", texto: "x" }, { buscar: falso(pedidos) }), /destino/);
+  assert.equal(pedidos.length, 0);
+});
+
+test("configDoTelegram monta a config do dono", () => {
+  assert.deepEqual(configDoTelegram({ TELEGRAM_BOT_TOKEN: "123:SEGREDO" }, pessoas), cfg);
+});
+
+test("configDoTelegram: grupo e tópicos são opcionais", () => {
+  const p = { gustavo: { dono: true, telegram: { id: 555 } } };
+  assert.deepEqual(configDoTelegram({ TELEGRAM_BOT_TOKEN: "t" }, p), { token: "t", dono: 555, grupo: undefined, topicos: {} });
+});
+
+test("sem token devolve null", () => {
+  assert.equal(configDoTelegram({}, pessoas), null);
+  assert.equal(configDoTelegram({ TELEGRAM_BOT_TOKEN: "" }, pessoas), null);
+});
+
+test("dono sem telegram (ausente ou null) devolve null", () => {
+  const env = { TELEGRAM_BOT_TOKEN: "t" };
+  assert.equal(configDoTelegram(env, { gustavo: { dono: true } }), null);
+  assert.equal(configDoTelegram(env, { gustavo: { dono: true, telegram: null } }), null);
+  assert.equal(configDoTelegram(env, { outro: { telegram: { id: 1 } } }), null);
+});

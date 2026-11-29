@@ -1,0 +1,62 @@
+// Envio pela Bot API do Telegram (o canal que substitui o WhatsApp nas rotinas, alertas e perguntas).
+// Pura: sem rede própria, o `buscar` (fetch) entra por injeção. O token nunca aparece em erro.
+const API = "https://api.telegram.org";
+export const LIMITE_TELEGRAM = 4096;
+
+// Config do dono (a pessoa com `dono: true` em config/pessoas.json). null se faltar token ou `telegram`.
+// `grupo` e `topicos` são opcionais: sem eles, só "dono" envia.
+export function configDoTelegram(ambiente = process.env, pessoas = {}) {
+  const token = ambiente.TELEGRAM_BOT_TOKEN;
+  if (!token) return null;
+  const dono = Object.values(pessoas ?? {}).find((p) => p?.dono);
+  const tg = dono?.telegram;
+  if (!tg) return null;
+  return { token, dono: tg.id, grupo: tg.grupo, topicos: { ...tg.topicos } };
+}
+
+// Parte o texto no último espaço/quebra de linha antes do limite; palavra maior que o limite é cortada à força.
+export function partirTexto(texto, max = LIMITE_TELEGRAM) {
+  if (texto.length <= max) return texto ? [texto] : [];
+  const partes = [];
+  let resto = texto.trimStart();
+  while (resto.length > max) {
+    const janela = resto.slice(0, max + 1);
+    const espaco = janela.search(/\s\S*$/);
+    let corte = espaco > 0 ? espaco : max;
+    if (espaco <= 0 && /[\ud800-\udbff]/.test(resto[corte - 1])) corte -= 1; // não separa par substituto
+    partes.push(resto.slice(0, corte).trimEnd());
+    resto = resto.slice(corte).trimStart();
+  }
+  if (resto) partes.push(resto);
+  return partes;
+}
+
+function destino(cfg, para) {
+  if (para === "dono") return { chat_id: cfg.dono };
+  if (para !== "rotinas" && para !== "alertas") throw new Error(`destino do Telegram desconhecido: ${para}`);
+  const thread = cfg.topicos?.[para];
+  if (cfg.grupo == null || thread == null) throw new Error("grupo do Telegram não configurado");
+  return { chat_id: cfg.grupo, message_thread_id: thread };
+}
+
+// Envia em sequência; devolve os message_id. O erro leva só o código HTTP e a description do Telegram.
+export async function enviarTelegram(cfg, { para, texto }, { buscar = fetch } = {}) {
+  const base = destino(cfg, para);
+  const ids = [];
+  for (const parte of partirTexto(texto)) {
+    let resposta;
+    try {
+      resposta = await buscar(`${API}/bot${cfg.token}/sendMessage`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...base, text: parte }),
+      });
+    } catch {
+      throw new Error("Telegram: falha de rede");
+    }
+    const corpo = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(`Telegram ${resposta.status}: ${corpo.description ?? "sem descrição"}`);
+    ids.push(corpo.result.message_id);
+  }
+  return { ids };
+}
