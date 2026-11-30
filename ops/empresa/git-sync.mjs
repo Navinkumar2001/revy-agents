@@ -64,7 +64,7 @@ function exigir(raiz, args, opcoes) {
   return r.saida;
 }
 
-function pegarTrava(caminho, agora) {
+export function pegarTrava(caminho, agora) {
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
       const fd = openSync(caminho, "wx");

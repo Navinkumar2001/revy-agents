@@ -37,6 +37,7 @@ import { lerAvisos, marcarLidos } from '../../ops/operacao/avisos.mjs';
 import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
+import { criarClaudeCode } from './claude-code.mjs';
 import { PADRAO_CONVERSA, ehClaude, escolhaDaConversa, opcoesDaConversa } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { adicionarPessoa, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
@@ -166,7 +167,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -292,7 +293,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
         resposta.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
         return ir(303, '/entrar');
       }
-      if (/^\/api\/(skills|empresa|agente|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|pessoas|perfil|consumo)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|pessoas|perfil|consumo)(\/|$)/.test(caminho)) {
         // O dono edita a pasta do brain direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -419,13 +420,14 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') return json(200,{conversas:await conversas.listar(dono())});
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
-          if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:agente.andamento(sessaoAtual.pessoa ?? undefined)}); }
+          if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:[...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])]}); }
+          if (caminho === '/api/claude-code/estado') { if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.'); resposta.setHeader('Cache-Control','no-store'); return json(200,await claudeCode.estado()); }
           // A chave pública VAPID, para o navegador se inscrever no push.
           // Resultado de rotina, lembrete e alerta: o que o sino mostra além dos pedidos de aprovação.
           if (caminho === '/api/avisos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); resposta.setHeader('Cache-Control','no-store'); return json(200,lerAvisos(raiz)); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS) : [],padrao:PADRAO_CONVERSA,csrf});
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:true}) : [],claudeCode:ehDono() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
@@ -452,7 +454,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
             return json(200,{pendentes:lista});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/composio/atualizar','/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/composio/atualizar','/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -574,6 +576,23 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           return json(200,{cancelado:agente.cancelar({conversa:dados.conversa,pessoa:sessaoAtual.pessoa ?? undefined})});
         }
+        if (caminho === '/api/claude-code/cancelar') {
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (typeof dados.conversa !== 'string' || !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
+          return json(200,{cancelado:claudeCode.cancelar({conversa:dados.conversa,pessoa:dono()})});
+        }
+        if (caminho === '/api/claude-code/mensagem') {
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
+          const quem = dono();
+          const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem});
+          const pergunta = {role:'user',texto:dados.texto};
+          const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
+          try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+          push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+          resposta.setHeader('Cache-Control','no-store');
+          return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null}});
+        }
         if (caminho === '/api/agente/mensagem') {
           // O agente segue mesmo com a aba fechada: a troca vai para o banco e o push avisa. Quem para é /api/agente/cancelar.
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
@@ -670,13 +689,19 @@ function iniciar() {
   try {
     const porta = Number(process.env.PAINEL_PORT || 8787);
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
+    const raizDoPainel = resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..'));
+    const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw() });
     const servidor = criarServidor({
-      raiz: resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..')),
+      raiz: raizDoPainel,
       senha: process.env.PAINEL_SENHA,
       conferirTelegram: true,
       // De onde sai o uso por pessoa do bloco "consumo": a pasta de estado do OpenClaw deste perfil.
       estadoOpenClaw: estadoDoOpenClaw(),
+      claudeCode,
     });
+    // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
+    claudeCode.limpar().catch(() => {});
+    setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();
     servidor.on('error', () => {
       console.error('Painel: não foi possível abrir a porta local.');
       process.exitCode = 1;

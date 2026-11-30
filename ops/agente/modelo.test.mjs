@@ -81,3 +81,15 @@ test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deeps
   const ds = CATALOGO_MODELOS.providers.deepseek.models.find(m => m.id === "deepseek-flash");
   assert.equal(ds.contextWindow, 400000);
 });
+
+test("Claude Code: opção só com claudeCode, fora de MODELOS e recusada pelo caminho do agente", async () => {
+  const { opcoesDaConversa, escolhaDaConversa, CLAUDE_CODE, ehClaudeCode, MODELOS } = await import("./modelo.mjs");
+  const env = { OPENCODE_API_KEY: "x" };
+  assert.ok(!opcoesDaConversa(env, {}).some(m => m.ref === "claude-code"));
+  const com = opcoesDaConversa(env, {}, { claudeCode: true });
+  assert.equal(com.at(-1).ref, "claude-code");
+  assert.ok(com.at(-1).esforcos.includes("medium"));
+  assert.ok(ehClaudeCode("claude-code") && !ehClaudeCode("anthropic/claude-opus-5-5"));
+  assert.ok(!MODELOS.some(m => m.ref === CLAUDE_CODE.ref));
+  assert.throws(() => escolhaDaConversa({ modelo: "claude-code" }, { ...env, CLAUDE_API_KEY: "k" }), /indispon/i);
+});

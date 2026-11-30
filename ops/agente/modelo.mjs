@@ -27,12 +27,19 @@ export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'O
 // Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
 // usa o painel (os donos); o Telegram não passa por aqui e fica sempre no modelo do gateway.
 export const PADRAO_CONVERSA = { modelo: MODELOS[0].ref, esforco: 'max' };
+// Claude Code (binário oficial na VPS, assinatura do dono): fora de MODELOS de propósito. Não passa pelo gateway,
+// não entra na config nem no catálogo, e tem rota própria (/api/claude-code/*).
+export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude Code', esforcos: claude, padrao: 'medium', contexto: 200000 };
+export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref;
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
 // O modelo só é oferecido com a chave do provedor no ambiente do painel (veio da página Modelos, que saiu).
 export const temChave = (ref, env = process.env) => Boolean(env[CHAVES_MODELO[String(ref).split('/')[0]]]?.trim() || ehClaude(ref) && env.CLAUDE_API_KEY?.trim());
 // `entrada` (US$ por milhão de tokens) serve ao aviso antes de trocar de modelo; null quando não há preço.
 // A tabela vem de quem chama (PRECOS de consumo.mjs): importar daqui fecha um ciclo com crons.mjs.
-export const opcoesDaConversa = (env = process.env, precos = {}) => MODELOS.filter((m) => temChave(m.ref, env)).map(({ ref, nome, esforcos, padrao, contexto }) => ({ ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null }));
+export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = false } = {}) => [
+  ...MODELOS.filter((m) => temChave(m.ref, env)).map(({ ref, nome, esforcos, padrao, contexto }) => ({ ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null })),
+  ...(claudeCode ? [{ ...CLAUDE_CODE, entrada: null }] : []),
+];
 // Escolha que veio do navegador: modelo da lista, com chave, e esforço que ele aceita. Sem escolha, o padrão.
 export function escolhaDaConversa({ modelo, esforco } = {}, env = process.env) {
   if (modelo === undefined || modelo === null) return { ...PADRAO_CONVERSA };

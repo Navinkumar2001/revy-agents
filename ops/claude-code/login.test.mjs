@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BINARIO, estadoDoClaude, versaoDoClaude } from './login.mjs';
+
+test('BINARIO: CLAUDE_BIN manda; senão o instalador oficial em ~/.local/bin; senão o do PATH', () => {
+  const home = '/home/g';
+  assert.equal(BINARIO({ CLAUDE_BIN: ' /opt/claude ' }, { home, existe: () => true }), '/opt/claude');
+  // a unit do painel não tem ~/.local/bin no PATH (visto na VPS em 30 nov 2026)
+  assert.equal(BINARIO({}, { home, existe: (p) => p === '/home/g/.local/bin/claude' }), '/home/g/.local/bin/claude');
+  assert.equal(BINARIO({}, { home, existe: () => false }), 'claude');
+});
+
+test('versaoDoClaude: lê "2.1.332 (Claude Code)"; qualquer outra coisa é null', async () => {
+  const com = (stdout, status = 0) => async () => ({ status, stdout });
+  assert.equal(await versaoDoClaude({ executar: com('2.1.332 (Claude Code)\n') }), '2.1.332');
+  assert.equal(await versaoDoClaude({ executar: com('') }), null);
+  assert.equal(await versaoDoClaude({ executar: com('Claude Code') }), null);
+  assert.equal(await versaoDoClaude({ executar: com('2.1.332 (Claude Code)', 1) }), null);
+  assert.equal(await versaoDoClaude({ executar: async () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); } }), null);
+});
+
+const AGORA = Date.parse('2026-11-30T12:00:00Z');
+const com = (saida) => async () => saida;
+
+test('logado: loggedIn e login que ainda não venceu', async () => {
+  const r = await estadoDoClaude({ executar: com({ status: 0, stdout: JSON.stringify({ loggedIn: true, loginExpiresAt: '2026-12-28T06:45:32.883Z' }) }), agora: AGORA });
+  assert.equal(r.estado, 'logado');
+});
+
+test('logado sem data de expiração (token longo) também vale', async () => {
+  assert.equal((await estadoDoClaude({ executar: com({ status: 0, stdout: '{"loggedIn":true}' }), agora: AGORA })).estado, 'logado');
+});
+
+test('login expirou: deslogado, data vencida, saída torta, erro do binário, timeout (não sei = expirou)', async () => {
+  for (const saida of [
+    { status: 1, stdout: '{"loggedIn":false}' }, { status: 0, stdout: '{"loggedIn":false}' },
+    { status: 0, stdout: JSON.stringify({ loggedIn: true, loginExpiresAt: '2026-11-01T00:00:00Z' }) },
+    { status: 0, stdout: 'lixo' }, { status: 1, stdout: '' }, { status: null, stdout: '', timeout: true },
+  ]) {
+    const r = await estadoDoClaude({ executar: com(saida), agora: AGORA });
+    assert.equal(r.estado, 'expirou', JSON.stringify(saida));
+    assert.match(r.dica, /\/login/);
+  }
+});
+
+test('binário ausente: ENOENT', async () => {
+  const r = await estadoDoClaude({ executar: async () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); }, agora: AGORA });
+  assert.equal(r.estado, 'ausente');
+  assert.match(r.dica, /instal/i);
+});
+
+test('outro erro ao executar vale expirou', async () => {
+  assert.equal((await estadoDoClaude({ executar: async () => { throw new Error('boom'); }, agora: AGORA })).estado, 'expirou');
+});
+
+test('a resposta nunca leva e-mail nem organização', async () => {
+  const r = await estadoDoClaude({ executar: com({ status: 0, stdout: JSON.stringify({ loggedIn: true, email: 'a@b.c', orgName: 'Org' }) }), agora: AGORA });
+  assert.deepEqual(Object.keys(r).sort(), ['dica', 'estado']);
+});

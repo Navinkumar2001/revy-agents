@@ -1,0 +1,56 @@
+// Estado do `claude` na VPS para a bolinha do seletor: logado / login expirou / binário ausente.
+// Fonte: `claude auth status` (JSON com loggedIn e loginExpiresAt, conferido no --help 2.1.332). Qualquer dúvida vale "expirou".
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+// CLAUDE_BIN manda. Sem ele, o instalador oficial (~/.local/bin/claude) antes do PATH: a unit do painel no systemd
+// não tem ~/.local/bin no PATH (visto na VPS em 30 nov 2026), e o painel acharia o Claude Code "ausente".
+export const BINARIO = (env = process.env, { home = homedir(), existe = existsSync } = {}) => {
+  const fixo = env.CLAUDE_BIN?.trim();
+  if (fixo) return fixo;
+  const oficial = join(home, ".local", "bin", "claude").replace(/\\/g, "/");
+  return existe(oficial) ? oficial : "claude";
+};
+const DICA_LOGIN = "Login expirou: rode /login na VPS.";
+const DICA_AUSENTE = "O binário claude não está instalado na VPS (instale o Claude Code oficial).";
+const TEMPO = 8000;
+
+// Roda o binário e junta stdout; nunca lança por status diferente de 0, só por não conseguir iniciar.
+export function executarSimples(bin, args, { tempo = TEMPO } = {}) {
+  return new Promise((ok, falha) => {
+    let filho, saida = "", venceu = false;
+    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false }); } catch (e) { return falha(e); }
+    const relogio = setTimeout(() => { venceu = true; filho.kill(); }, tempo);
+    filho.stdout.on("data", (p) => { if (saida.length < 65536) saida += p; });
+    filho.on("error", (e) => { clearTimeout(relogio); falha(e); });
+    filho.on("close", (status) => { clearTimeout(relogio); ok({ status, stdout: saida, ...(venceu && { timeout: true }) }); });
+  });
+}
+
+// A versão que está rodando ("2.1.332 (Claude Code)" -> "2.1.332"). O sandbox só vale para a versão verificada:
+// o claude da VPS se atualiza sozinho, e uma versão que ignore uma chave do settings ligaria os testes sem caixa.
+export async function versaoDoClaude({ executar = executarSimples, bin = BINARIO() } = {}) {
+  try {
+    const r = await executar(bin, ["--version"]);
+    if (r.status !== 0) return null;
+    return /^(\d+\.\d+\.\d+)\b/.exec(String(r.stdout).trim())?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now() } = {}) {
+  let r;
+  try { r = await executar(bin, ["auth", "status", "--json"]); }
+  catch (e) { return e?.code === "ENOENT" ? { estado: "ausente", dica: DICA_AUSENTE } : { estado: "expirou", dica: DICA_LOGIN }; }
+  let info;
+  try { info = JSON.parse(r.stdout); } catch { return { estado: "expirou", dica: DICA_LOGIN }; }
+  if (info?.loggedIn !== true) return { estado: "expirou", dica: DICA_LOGIN };
+  if (info.loginExpiresAt !== undefined) {
+    const vence = Date.parse(info.loginExpiresAt);
+    if (!Number.isFinite(vence) || vence <= agora) return { estado: "expirou", dica: DICA_LOGIN };
+  }
+  return { estado: "logado", dica: "" };
+}
