@@ -12,7 +12,7 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
 import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
-import { cronsDe, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
+import { cronsDe, ehDono, gravarNaHora, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { paraPerfil } from "../pessoas/pessoa.mjs";
@@ -32,6 +32,14 @@ const abrirBanco = bancoPreguicoso({ raiz: RAIZ });
 const texto = (descricao) => ({ type: "string", description: descricao });
 // Opcional, para correção: aprovada, vira um caso de teste em que a mesma pergunta não repete o erro.
 const PROVA = { type: "object", properties: { pergunta: texto("a pergunta que deu errado"), erro: texto("trecho curto da resposta errada") }, required: ["pergunta", "erro"], description: "só em correção: a pergunta que deu errado e o trecho errado" };
+// Para o dono a escrita é direta (spec 29 nov 2026, Parte 3): grava, commita e diz o que fez. As outras pessoas
+// seguem pela fila e esperam o sim do dono.
+const noGit = (f) => (f.commit === "pendente" ? " O commit sai na próxima rodada." : "");
+async function concluir(p, { gravado, enviado }) {
+  if (!ehDono(RAIZ, PESSOA)) return enviado;
+  const f = await gravarNaHora(RAIZ, p);
+  return `${gravado} Desfazer é pelo git.${noGit(f)}`;
+}
 const TOOLS = [
   {
     name: "ler",
@@ -65,7 +73,7 @@ const TOOLS = [
   },
   {
     name: "propor",
-    description: "Propõe acrescentar UMA linha a um arquivo .md da pasta do brain. Não grava: vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
+    description: "Acrescenta UMA linha a um arquivo .md da pasta do brain. Para o dono grava e commita na hora (desfazer é pelo git); para outra pessoa vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
     inputSchema: {
       type: "object",
       properties: {
@@ -79,12 +87,12 @@ const TOOLS = [
     rodar: async (a) => {
       const p = await propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, prova: a.prova, caso: a.caso });
       const conflito = p.existentes.length ? ` Já existe algo parecido no destino: ${p.existentes.join(" | ")}` : "";
-      return `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito}`;
+      return concluir(p, { gravado: `Gravado em ${p.caminho}.${conflito}`, enviado: `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito}` });
     },
   },
   {
     name: "propor_skill",
-    description: "Propõe uma skill nova inteira: Skills/<nome>/SKILL.md, Skills/<nome>/casos.json e uma linha na tabela do SKILLS.md. Não grava: antes da fila a skill passa pelo contrato (descrição com gatilho e fronteira, seções, 3 exemplos e 2 a 5 casos) e recebe um parecer automático; falha de contrato volta com o motivo, sem entrar na fila. O conteúdo é o SKILL.md completo, sem segredo.",
+    description: "Cria uma skill nova inteira: Skills/<nome>/SKILL.md, Skills/<nome>/casos.json e uma linha na tabela do SKILLS.md. Para o dono grava e commita na hora; para outra pessoa vai para a fila. Antes disso a skill passa pelo contrato (descrição com gatilho e fronteira, seções, 3 exemplos e 2 a 5 casos) e recebe um parecer automático; falha de contrato volta com o motivo e nada é gravado. O conteúdo é o SKILL.md completo, sem segredo.",
     inputSchema: {
       type: "object",
       properties: {
@@ -96,8 +104,8 @@ const TOOLS = [
       required: ["nome", "quando", "conteudo", "casos"],
     },
     rodar: async (a) => {
-      const p = await proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos });
-      return `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.`;
+      const p = await proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: ehDono(RAIZ, PESSOA) });
+      return concluir(p, { gravado: `Skill ${p.nome} gravada em Skills/${p.nome}/.`, enviado: `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.` });
     },
   },
   {
@@ -125,7 +133,7 @@ const TOOLS = [
   },
   {
     name: "propor_edicao",
-    description: "Propõe mudar um arquivo .md que já existe na pasta do brain. Não grava: vai para a fila e só entra com o sim do dono. Leia o arquivo antes e mande o arquivo inteiro na versão nova, sem segredo, até 32768 bytes.",
+    description: "Muda um arquivo .md que já existe na pasta do brain. Para o dono grava e commita na hora (desfazer é pelo git); para outra pessoa vai para a fila e só entra com o sim do dono. Leia o arquivo antes e mande o arquivo inteiro na versão nova, sem segredo, até 32768 bytes.",
     inputSchema: {
       type: "object",
       properties: { caminho: texto("arquivo .md existente, por exemplo MEMORY.md"), conteudo: texto("o arquivo inteiro, já com a mudança"), prova: PROVA },
@@ -133,7 +141,7 @@ const TOOLS = [
     },
     rodar: async (a) => {
       const p = await proporEdicao(RAIZ, { pessoa: PESSOA, caminho: a.caminho, conteudo: a.conteudo, prova: a.prova });
-      return `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.`;
+      return concluir(p, { gravado: `Editado ${p.caminho}.`, enviado: `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.` });
     },
   },
   {
@@ -151,7 +159,7 @@ const TOOLS = [
   },
   {
     name: "propor_cron",
-    description: "Propõe uma tarefa agendada (cron). Não agenda nada: vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: o dono aprova junto, e na execução só elas passam. Ação fora da lista é pulada.",
+    description: "Cria uma tarefa agendada (cron). Para o dono agenda na hora, sob o teto de custo de config/tetos.json; para outra pessoa vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada.",
     inputSchema: {
       type: "object",
       properties: {
@@ -167,7 +175,7 @@ const TOOLS = [
     },
     rodar: async (a) => {
       const p = await proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id });
-      return `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`;
+      return concluir(p, { gravado: `Rotina ${p.id} agendada (${p.horario}).`, enviado: `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.` });
     },
   },
   {

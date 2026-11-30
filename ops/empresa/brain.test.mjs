@@ -989,7 +989,7 @@ test("MCP: propor_skill cria a pendência com a pessoa do ambiente e não grava 
     const { result } = await s.pedir("tools/list");
     const tool = result.tools.find((t) => t.name === "propor_skill");
     assert.deepEqual(tool.inputSchema.required.sort(), ["casos", "conteudo", "nome", "quando"]);
-    assert.match(tool.description, /Não grava/);
+    assert.match(tool.description, /vai para a fila/);
     const res = await s.chamar("propor_skill", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL, pessoa: "dono" });
     assert.equal(res.erro, false);
     assert.match(res.texto, /^Proposta \S+ enviada para aprovação. Nada foi gravado ainda\./);
@@ -1015,7 +1015,7 @@ test("MCP: propor_cron cria a pendência com a pessoa do ambiente e não agenda 
     assert.deepEqual(tool.inputSchema.required.sort(), ["horario", "pedido"]);
     assert.equal(tool.inputSchema.properties.enviaPara.type, "array");
     assert.ok(tool.inputSchema.properties.projeto, "campo projeto da rotina");
-    assert.match(tool.description, /Não agenda/);
+    assert.match(tool.description, /vai para o dono/);
     assert.match(tool.description, /dono/);
     assert.match(tool.description, /enviaPara/);
     const res = await s.chamar("propor_cron", { horario: "0 8 * * 1-5", pedido: "resumir as horas", enviaPara: ["bia"], pessoa: "dono" });
@@ -1306,7 +1306,7 @@ test("MCP: propor_edicao cria a pendência com a pessoa do ambiente e não grava
     const { result } = await s.pedir("tools/list");
     const tool = result.tools.find((t) => t.name === "propor_edicao");
     assert.deepEqual(tool.inputSchema.required.sort(), ["caminho", "conteudo"]);
-    assert.match(tool.description, /Não grava/);
+    assert.match(tool.description, /vai para a fila/);
     const res = await s.chamar("propor_edicao", { caminho: "MEMORY.md", conteudo: NOVO, pessoa: "dono" });
     assert.equal(res.erro, false);
     assert.match(res.texto, /^Proposta \S+ enviada para aprovação. Nada foi gravado ainda\./);
@@ -1636,4 +1636,20 @@ test("quem não é dono continua na fila: propor não grava", async () => {
   await propor(r, { pessoa: "bia", caminho: "MEMORY.md", texto: "fato da bia", agora: T0 });
   assert.equal((await pendentes(r)).length, 1);
   assert.doesNotMatch(readFileSync(join(r, "MEMORY.md"), "utf8"), /bia/);
+});
+
+test("MCP: para o dono propor e propor_edicao gravam na hora e não deixam pendência", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "fecha às 18h" });
+    assert.equal(res.erro, false);
+    assert.match(res.texto, /^Gravado em MEMORY\.md\..*Desfazer é pelo git/);
+    assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /18h/);
+    assert.equal((await pendentes(r)).length, 0);
+  } finally {
+    s.fechar();
+  }
 });
