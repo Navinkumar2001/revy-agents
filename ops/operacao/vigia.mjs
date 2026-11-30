@@ -5,6 +5,8 @@
 //
 // Confere:
 //   - o gateway responde em /readyz e nada está na lista `failing` (canal de mensagens caído aparece ali);
+//   - nenhum agente subiu com o banco travado (log do gateway); se subiu, reinicia o gateway na hora,
+//     no máximo uma vez a cada 30 minutos, e o aviso só sai se continuar travado na rodada seguinte;
 //   - o timer passou pelos crons há menos de --timer-max-min minutos (padrão 20), e a rodada lenta há menos de 45;
 //   - com BACKUP_DESTINO no ambiente, o último backup (ops/operacao/backup.mjs) tem menos de 36 horas;
 //   - com BRAIN_DB_URL (ambiente ou .env), o banco do brain responde.
@@ -15,7 +17,7 @@
 //   node --env-file=.env ops/operacao/vigia.mjs           uma conferência; sai com 2 se há problema
 //   node --env-file=.env ops/operacao/vigia.mjs resumo    manda o resumo do dia, com ou sem problema
 //   opções: --raiz <dir>  --url <http://127.0.0.1:18789>  --timer-max-min <n>
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alerta.mjs";
@@ -26,16 +28,44 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, lerErros } from "../comum/erros.mjs";
 import { medirProvedores, problemasDoProvedor } from "../agente/provedor.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
+import { reiniciar } from "./servico.mjs";
 
 const URL_PADRAO = "http://127.0.0.1:18789";
 const TIMER_MAX_PADRAO_MS = 20 * 60 * 1000;
 const LENTA_MAX_MS = 45 * 60 * 1000;
 const SEGUIDAS_PARA_ALERTAR = 2;
+// Se o gateway volta travado logo depois de reiniciar, não fica em laço: espera meia hora e o aviso sai.
+const REINICIO_MIN_MS = 30 * 60 * 1000;
 // O backup é noturno: 36 h dá meio dia de folga antes de acusar a noite perdida.
 const BACKUP_MAX_MS = 36 * 60 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
 const FUSO = "America/Sao_Paulo";
 const hora = (ms) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
+
+// O OpenClaw às vezes sobe com o banco de um agente preso ("prepared model runtime publication was
+// superseded"): /readyz diz pronto, mas toda conversa daquela pessoa volta recusada até a próxima subida.
+// Só aparece no log. Lê o fim do log e olha só o trecho desde a última marca "--- <iso> gateway" do servico.mjs.
+const LOG_FIM_BYTES = 512 * 1024;
+const TRAVADO = /degraded agentId=([a-z0-9_-]{1,40})|AgentDatabaseAdmissionError: Agent ([a-z0-9_-]{1,40}) /gi;
+export function agentesTravados(raiz) {
+  let texto;
+  try {
+    const arquivo = join(pastaDeEstado(raiz), "brain-servico-gateway.log");
+    const tamanho = statSync(arquivo).size;
+    const fd = openSync(arquivo, "r");
+    try {
+      const buf = Buffer.alloc(Math.min(tamanho, LOG_FIM_BYTES));
+      readSync(fd, buf, 0, buf.length, tamanho - buf.length);
+      texto = buf.toString("utf8");
+    } finally { closeSync(fd); }
+  } catch {
+    return [];
+  }
+  let marca = 0;
+  for (const m of texto.matchAll(/(?:^|\n)--- \S+ gateway\r?\n/g)) marca = m.index;
+  const trecho = texto.slice(marca);
+  return [...new Set([...trecho.matchAll(TRAVADO)].map((m) => (m[1] ?? m[2]).toLowerCase()))].sort();
+}
 
 // Devolve os problemas de agora, cada um com chave estável e detalhe em texto fixo.
 // true/false com o banco configurado; null sem BRAIN_DB_URL (quem aponta a falta é o diagnóstico).
@@ -61,6 +91,8 @@ export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url 
   } catch {
     problemas.push({ chave: "gateway", detalhe: "gateway não respondeu em /readyz" });
   }
+  const travados = agentesTravados(raiz);
+  if (travados.length) problemas.push({ chave: "gateway:agente-travado", detalhe: `gateway de pé, mas o banco de ${travados.join(", ")} está travado (as conversas deles são recusadas)`, agentes: travados });
   const batida = ultimaRodada(raiz);
   if (batida === null) problemas.push({ chave: "timer", detalhe: "timer nunca rodou nesta pasta" });
   else if (agora - batida > timerMaxMs) problemas.push({ chave: "timer", detalhe: `timer parado: última rodada em ${hora(batida)}` });
@@ -92,19 +124,29 @@ function lerEstado(raiz) {
     const arquivo = arquivoDeEstado(raiz);
     if (existsSync(arquivo)) {
       const e = JSON.parse(readFileSync(arquivo, "utf8"));
-      return { seguidas: e.seguidas ?? {}, abertos: e.abertos ?? {} };
+      return { seguidas: e.seguidas ?? {}, abertos: e.abertos ?? {}, ultimoReinicio: e.ultimoReinicio ?? null };
     }
   } catch {
     // truncado: recomeça a contagem
   }
-  return { seguidas: {}, abertos: {} };
+  return { seguidas: {}, abertos: {}, ultimoReinicio: null };
 }
 
 // Uma conferência com memória entre rodadas. `opcoes` vai para verificar() e para alertar().
-export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente, ...opcoes }) {
+// Agente travado não espera a segunda rodada: o log é certeiro e só uma subida nova solta o banco.
+// `reiniciarGateway` é o reiniciar() do servico.mjs (systemd no Linux, launchd no macOS); os testes passam um falso.
+export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente, reiniciarGateway = async () => reiniciar(["gateway"]), ...opcoes }) {
   const problemas = await verificar({ raiz, agora, ambiente, ...opcoes });
   const estado = lerEstado(raiz);
   const emails = [];
+  let reinicio = null;
+  const travado = problemas.find((p) => p.chave === "gateway:agente-travado");
+  if (travado && !(agora - (estado.ultimoReinicio ?? 0) < REINICIO_MIN_MS)) {
+    let subiu = false;
+    try { subiu = (await reiniciarGateway()).some((r) => r.nome === "gateway" && r.subiu); } catch { /* plataforma sem reinício ou serviço não instalado: fica o aviso */ }
+    estado.ultimoReinicio = agora;
+    reinicio = { agentes: travado.agentes, subiu };
+  }
   const seguidas = {};
   for (const p of problemas) {
     seguidas[p.chave] = (estado.seguidas[p.chave] ?? 0) + 1;
@@ -121,8 +163,8 @@ export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente
     // Se o alerta falhou, o aviso de volta fica para a rodada seguinte.
     if (r !== "falhou") delete estado.abertos[chave];
   }
-  gravarAtomico(arquivoDeEstado(raiz), JSON.stringify({ seguidas, abertos: estado.abertos }));
-  return { problemas, emails };
+  gravarAtomico(arquivoDeEstado(raiz), JSON.stringify({ seguidas, abertos: estado.abertos, ultimoReinicio: estado.ultimoReinicio ?? null }));
+  return { problemas, emails, reinicio };
 }
 
 function linhasDoLog(raiz, desde) {
@@ -181,6 +223,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   await medirProvedores({ raiz });
   const r = await rodadaDoVigia(opcoes);
   console.log(JSON.stringify(r));
+  if (r.reinicio) console.error(`vigia: banco travado (${r.reinicio.agentes.join(", ")}); ${r.reinicio.subiu ? "reiniciou o gateway" : "não conseguiu reiniciar o gateway"}`);
   for (const p of r.problemas) console.error(`ALERTA vigia: ${p.detalhe}`);
   if (r.emails.some((e) => e.resultado === "sem-canal")) console.error("ALERTA vigia: nenhum canal de alerta configurado (TELEGRAM_* ou ALERTA_* no .env), o alerta ficou só aqui");
   process.exit(r.problemas.length ? 2 : 0);

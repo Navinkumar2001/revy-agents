@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, montarTarefas, reiniciar, remover, rodar, xmlDaTarefa } from "./servico.mjs";
+import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, unitDoServico, gerarUnits, comandosSystemd, montarTarefas, reiniciar, remover, rodar, xmlDaTarefa } from "./servico.mjs";
 
 const RAIZ = "C:\\brain";
 const NODE = "C:\\Program Files\\nodejs\\node.exe";
@@ -312,7 +312,7 @@ test("reiniciar: mata antes de rodar a tarefa, e conta quando ela não sobe", ()
 test("reiniciar aceita um processo só (o PowerShell não faz array) e recusa fora do Windows", () => {
   const s = comProcessos(PROCESSOS[1]);
   assert.deepEqual(reiniciar(["painel"], { plataforma: "win32", executar: s.executar, pidProprio: 1 })[0].mortos, [11]);
-  assert.throws(() => reiniciar([], { plataforma: "linux", executar: s.executar }), /só o Windows tem instalador/);
+  assert.throws(() => reiniciar([], { plataforma: "freebsd", executar: s.executar }), /só o Windows tem instalador/);
 });
 
 test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de cada serviço", () => {
@@ -350,4 +350,149 @@ test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gat
   assert.equal(cmds[0], "launchctl bootout gui/501/ai.openclaw.gateway");
   assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 7);
   assert.ok(cmds.includes("launchctl bootout gui/501/dev.gustavo-brain.painel"));
+});
+
+const UNIT = { raiz: "/r", node: "/n" };
+
+test("units do systemd: o que fica de pé reinicia sempre, a cada 10 s, e liga no login", () => {
+  for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc"]) {
+    const u = unitDoServico(nome, UNIT);
+    assert.match(u.service, /Restart=always\nRestartSec=10\n/);
+    assert.match(u.service, /WantedBy=default\.target/);
+    assert.equal(u.timer, null);
+  }
+  assert.match(unitDoServico("novnc", UNIT).service, /After=gustavo-brain-xvfb\.service/);
+});
+
+test("units do systemd: comando, pasta e fuso de todo serviço", () => {
+  for (const nome of ["gateway", "timer", "backup"]) {
+    const { service } = unitDoServico(nome, UNIT);
+    assert.match(service, /Environment=TZ=America\/Sao_Paulo/);
+    assert.match(service, /WorkingDirectory=\/r\n/);
+    assert.match(service, new RegExp(`ExecStart=/n --env-file=/r/\\.env /r/ops/operacao/servico\\.mjs rodar ${nome}\\n`));
+  }
+  assert.match(unitDoServico("gateway", UNIT).service, /^\[Unit\]\nDescription=/);
+  assert.throws(() => unitDoServico("outro", UNIT), /serviço desconhecido: outro/);
+});
+
+test("units do systemd: caminho com espaço vai entre aspas e % e $ são escapados", () => {
+  const { service } = unitDoServico("gateway", { raiz: "/meu brain/100%", node: "/n" });
+  assert.match(service, /ExecStart=\/n "--env-file=\/meu brain\/100%%\/\.env" "\/meu brain\/100%%\/ops\/operacao\/servico\.mjs" rodar gateway\n/);
+  assert.match(unitDoServico("gateway", { raiz: "/a$b", node: "/n" }).service, /--env-file=\/a\$\$b\/\.env/);
+});
+
+test("units do systemd: timers com o ritmo de cada rodada, todos Persistent, as diárias no horário", () => {
+  const t = (nome) => unitDoServico(nome, UNIT).timer;
+  assert.match(t("timer"), /OnUnitActiveSec=1min/);
+  assert.match(t("timer-lento"), /OnUnitActiveSec=15min/);
+  assert.match(t("vigia"), /OnUnitActiveSec=5min/);
+  assert.match(t("resumo"), /OnCalendar=\*-\*-\* 08:00\n/);
+  assert.match(t("backup"), /OnCalendar=\*-\*-\* 02:30\n/);
+  for (const nome of ["timer", "timer-lento", "vigia", "resumo", "backup"]) {
+    assert.match(t(nome), /Persistent=true/);
+    assert.match(t(nome), /WantedBy=timers\.target/);
+    assert.match(unitDoServico(nome, UNIT).service, /Type=oneshot/);
+    assert.doesNotMatch(unitDoServico(nome, UNIT).service, /Restart=/);
+  }
+  assert.match(unitDoServico("timer-lento", UNIT).service, /TimeoutStartSec=60min/);
+});
+
+test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .env", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
+  const nomes = (feitos) => feitos.map((f) => f.nome);
+  const sem = gerarUnits({ raiz, node: "/n/node" });
+  assert.deepEqual(nomes(sem), ["gateway", "painel", "xvfb", "novnc", "timer", "timer-lento", "vigia", "resumo", "backup"]);
+  writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=\nOUTRA=1\n");
+  assert.ok(!nomes(gerarUnits({ raiz, node: "/n/node" })).includes("tunel"));
+  writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=segredo\n");
+  const com = gerarUnits({ raiz, node: "/n/node" });
+  assert.deepEqual(nomes(com).slice(0, 3), ["gateway", "painel", "tunel"]);
+  assert.deepEqual(readdirSync(join(raiz, "estado", "systemd")).sort(), [
+    ...["gateway", "painel", "tunel", "xvfb", "novnc"].map((n) => `gustavo-brain-${n}.service`),
+    ...["timer", "timer-lento", "vigia", "resumo", "backup"].flatMap((n) => [`gustavo-brain-${n}.service`, `gustavo-brain-${n}.timer`]),
+  ].sort());
+  const timer = com.find((f) => f.nome === "timer");
+  assert.deepEqual(timer.arquivos.map((a) => a.slice(a.lastIndexOf("/") + 1)), ["gustavo-brain-timer.service", "gustavo-brain-timer.timer"]);
+  assert.match(readFileSync(com[0].arquivos[0], "utf8"), /ExecStart=\/n\/node /);
+  const saida = join(raiz, "outra");
+  assert.equal(gerarUnits({ raiz, saida, node: "/n/node" })[0].arquivos[0], join(saida, "gustavo-brain-gateway.service"));
+});
+
+test("comandosSystemd: copia, recarrega, liga o timer quando há e mantém de pé sem login", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
+  const cmds = comandosSystemd(gerarUnits({ raiz, node: "/n/node" }));
+  const i = (c) => cmds.indexOf(c);
+  assert.equal(cmds[0], "mkdir -p ~/.config/systemd/user");
+  assert.ok(cmds.some((c) => c === `cp "${join(raiz, "estado", "systemd", "gustavo-brain-vigia.timer")}" ~/.config/systemd/user/`));
+  assert.ok(i("systemctl --user daemon-reload") > cmds.findIndex((c) => c.startsWith("cp ")));
+  assert.ok(i("systemctl --user enable --now gustavo-brain-gateway.service") > i("systemctl --user daemon-reload"));
+  assert.ok(i("systemctl --user enable --now gustavo-brain-vigia.timer") > 0);
+  assert.equal(i("systemctl --user enable --now gustavo-brain-vigia.service"), -1);
+  assert.ok(i("loginctl enable-linger $USER") > i("systemctl --user enable --now gustavo-brain-backup.timer"));
+});
+
+test("reiniciar no linux chama systemctl --user restart, sem caçar processo", () => {
+  const s = sistema();
+  const r = reiniciar(["gateway", "painel"], { plataforma: "linux", executar: s.executar });
+  assert.deepEqual(s.chamadas, [
+    ["systemctl", "--user", "restart", "gustavo-brain-gateway.service"],
+    ["systemctl", "--user", "restart", "gustavo-brain-painel.service"],
+  ]);
+  assert.deepEqual(r, [{ nome: "gateway", mortos: [], subiu: true }, { nome: "painel", mortos: [], subiu: true }]);
+  const falha = sistema(() => ({ status: 5 }));
+  assert.equal(reiniciar(["gateway"], { plataforma: "linux", executar: falha.executar })[0].subiu, false);
+  const nunca = () => assert.fail("não devia rodar");
+  assert.throws(() => reiniciar(["outro"], { plataforma: "linux", executar: nunca }), /serviço desconhecido: outro/);
+});
+
+test("reiniciar no macOS pede ao launchd o kickstart do rótulo certo", () => {
+  const s = sistema();
+  const r = reiniciar(["gateway", "xvfb"], { plataforma: "darwin", executar: s.executar, uid: 501 });
+  assert.deepEqual(s.chamadas, [["launchctl", "kickstart", "-k", "gui/501/dev.gustavo-brain.gateway"]]);
+  assert.deepEqual(r.map((x) => x.subiu), [true, false]);
+});
+
+test("estado no linux lê o systemctl --user list-units e marca o que não está instalado", () => {
+  const saida = [
+    "gustavo-brain-gateway.service loaded active running Gateway do OpenClaw",
+    "gustavo-brain-vigia.service loaded inactive dead Vigia",
+    "gustavo-brain-vigia.timer loaded active waiting Vigia (agenda)",
+    "gustavo-brain-painel.service not-found inactive dead gustavo-brain-painel.service",
+  ].join("\n");
+  const s = sistema(() => ({ stdout: saida }));
+  const e = estado({ plataforma: "linux", executar: s.executar });
+  assert.deepEqual(s.chamadas[0].slice(0, 4), ["systemctl", "--user", "list-units", "gustavo-brain-*"]);
+  assert.deepEqual(e.find((x) => x.nome === "gateway"), { nome: "gateway", rotulo: "gustavo-brain-gateway", instalada: true, proxima: "", situacao: "active/running" });
+  assert.equal(e.find((x) => x.nome === "vigia").situacao, "active/waiting");
+  assert.equal(e.find((x) => x.nome === "painel").instalada, false);
+  assert.equal(e.find((x) => x.nome === "backup").instalada, false);
+});
+
+test("novnc.sh é executável e liga o x11vnc na tela :99 ao noVNC em 127.0.0.1:6080", () => {
+  const arquivo = resolve(import.meta.dirname, "novnc.sh");
+  assert.ok(statSync(arquivo).mode & 0o100);
+  const texto = readFileSync(arquivo, "utf8");
+  assert.match(texto, /x11vnc -display :99 -localhost -forever -nopw/);
+  assert.match(texto, /websockify --web \/usr\/share\/novnc 127\.0\.0\.1:6080 localhost:5900/);
+});
+
+test("rodar: xvfb chama o Xvfb na tela :99 e o novnc, o novnc.sh pelo bash", () => {
+  const r = raizComGit();
+  const chamadas = [];
+  const executar = (comando, args) => (chamadas.push([comando, ...args]), { status: 0 });
+  const opcoes = { raiz: r, node: "/n", bash: "bash", cloudflared: null, ambiente: {}, executar };
+  rodar("xvfb", opcoes);
+  rodar("novnc", opcoes);
+  assert.deepEqual(chamadas, [
+    ["Xvfb", ":99", "-screen", "0", "1440x900x24"],
+    ["bash", "-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", "novnc", "ops/operacao/novnc.sh"],
+  ]);
+});
+
+test("rodar: o TUNNEL_TOKEN do .env chega ao cloudflared pelo ambiente", () => {
+  const r = raizComGit();
+  let env;
+  const executar = (comando, args, opcoes) => ((env = opcoes.env), { status: 0 });
+  rodar("tunel", { raiz: r, node: "/n", bash: "bash", cloudflared: "/cf", ambiente: { TUNNEL_TOKEN: "t" }, executar });
+  assert.equal(env.TUNNEL_TOKEN, "t");
 });
