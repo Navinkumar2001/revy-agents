@@ -793,7 +793,16 @@ export async function gravarNaHora(raiz, proposta, { agora = Date.now(), sincron
 
 // Escrita direta do dono não depende do banco: a proposta nasce na fila, mas se o banco cair (503) a trilha passa a
 // valer só na memória deste processo e o resultado diz `trilha: false`. `criar` chama um dos propor*.
-export async function gravarDireto(raiz, criar, { agora = Date.now(), sincronizar } = {}) {
+// Uma escrita por vez: a ponte troca a fila da raiz no mapa global, e duas trocas sobrepostas (o MCP atende chamadas em
+// paralelo) restauravam a ponte da outra em vez da fila real.
+let escritaDireta = Promise.resolve();
+export function gravarDireto(raiz, criar, opcoes = {}) {
+  const vez = escritaDireta.then(() => gravarDiretoAgora(raiz, criar, opcoes));
+  escritaDireta = vez.catch(() => {});
+  return vez;
+}
+
+async function gravarDiretoAgora(raiz, criar, { agora = Date.now(), sincronizar } = {}) {
   const real = filaDe(raiz), memoria = filaEmMemoria();
   let caiu = false;
   const via = (nome) => async (...args) => {

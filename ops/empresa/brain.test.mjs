@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aprovar, esperarLivre, expirar, filaDe, gravarNaHora, ler, listar, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -1767,4 +1767,16 @@ test("gravarNaHora: cron do dono nasce sem ações liberadas; o da fila mantém 
   const fila = await proporCron(r, { pessoa: "bia", horario: "0 9 * * 1", pedido: "outro resumo", acoes: ["composio__GMAIL_SEND_EMAIL"], agora: T0 + 1 });
   await aprovar(r, fila.id, { por: "gustavo", agora: T0 });
   assert.deepEqual(JSON.parse(readFileSync(join(r, relativo.crons), "utf8")).find((x) => x.pessoa === "bia").acoes, ["composio__GMAIL_SEND_EMAIL"]);
+});
+
+test("gravarDireto: duas escritas em paralelo não deixam a ponte presa no lugar da fila", async () => {
+  const r = mkdtempSync(join(tmpdir(), "brain-direto-"));
+  const fila = filaEmMemoria();
+  usarFila(r, fila);
+  const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const a = gravarDireto(r, async () => { await espera(5); throw new Error("a"); });
+  const b = gravarDireto(r, async () => { await espera(30); throw new Error("b"); });
+  await assert.rejects(a, /a/);
+  await assert.rejects(b, /b/);
+  assert.equal(filaDe(r), fila);
 });
