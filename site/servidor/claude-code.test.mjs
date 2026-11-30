@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarClaudeCode } from './claude-code.mjs';
+import { criarClaudeCode, sandboxLigado } from './claude-code.mjs';
 import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
@@ -160,4 +160,33 @@ test('de ponta a ponta com o binário falso: passos ao vivo no arquivo, resposta
   assert.match(r.mensagem, /Editei a skill/);
   const passos = lerPassos(raiz, CONVERSA, 0).eventos.filter(e => e.tipo === 'passo');
   assert.equal(passos.length, 6);
+});
+
+test('sandboxLigado: só o valor exato liga', () => {
+  assert.equal(sandboxLigado({ CLAUDE_CODE_SANDBOX: 'verificado' }), true);
+  for (const v of [undefined, '', '1', 'true', 'Verificado', ' verificado', 'verificado '])
+    assert.equal(sandboxLigado({ CLAUDE_CODE_SANDBOX: v }), false, String(v));
+  assert.equal(sandboxLigado(undefined), false);
+});
+
+test('a sessão leva o sandbox quando ligado e os executores ficam fora quando não', async (t) => {
+  const raiz = pasta(t);
+  const recebido = {};
+  for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado' }], ['desligado', {}]]) {
+    const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; return ok(o); }, ciclo: cicloFalso() });
+    await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
+  }
+  assert.equal(recebido.ligado.sandbox.enabled, true);
+  assert.ok(recebido.ligado.sandbox.filesystem.denyRead.includes(`${raiz.replace(/\\/g, '/')}/.env`));
+  assert.ok(recebido.ligado.permissions.allow.includes('Bash(node --test:*)'));
+  assert.equal(recebido.desligado.sandbox, undefined);
+  assert.equal(recebido.desligado.permissions.allow.includes('Bash(node --test:*)'), false);
+});
+
+test('a nota diz que o servidor commita', async (t) => {
+  const raiz = pasta(t), textos = [];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos.push(o.texto); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(textos[0], /Não commite: o servidor commita/);
+  assert.doesNotMatch(textos[0], /commit longa vai por arquivo/);
 });

@@ -22,7 +22,10 @@ const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', impor
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 const NOTA = (cwd, branch, ub) => ub
   ? '[Painel: conversa do Claude Code no repo-travado, que é SÓ LEITURA: não edite, não rode git push nem gh. Se algo não estiver permitido, diga o que precisaria.]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles (mensagem de commit longa vai por arquivo com -F). O que não estiver nas permissões é negado: diga o que precisaria.]`;
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles. O que não estiver nas permissões é negado: diga o que precisaria.]`;
+
+// O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs). Sem ele, os testes não rodam pelo Chat.
+export const sandboxLigado = (env) => env?.CLAUDE_CODE_SANDBOX === 'verificado';
 
 export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, reposDir = pastaDeRepos(env), binario, binArgs = [] }) {
   const bin = binario ?? BINARIO(env);
@@ -83,7 +86,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
       passo({ tipo: 'inicio' });
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir });
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env) ? { raiz } : null });
       let r;
       try {
         r = await rodar({ bin, binArgs, cwd: p.cwd, texto: p.primeira ? `${NOTA(p.cwd, p.branch, p.ub)}\n\n${texto}` : texto, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, repoTravado: p.ub, sinal: parar.signal, aoEvento: passo,
