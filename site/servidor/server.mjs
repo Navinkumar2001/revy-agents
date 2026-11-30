@@ -156,6 +156,15 @@ export function sincronizarEmFilho({ raiz, autor, apenas }) {
   }));
 }
 
+// Para onde o login OAuth de uma fonte volta. Local: http no próprio host. Pela VPS (PAINEL_DOMINIO), só o pedido que
+// chegou pelo túnel com o host do domínio volta, e por https: é o endereço que o app de fora (Linear etc.) alcança.
+export function enderecoDeRetorno({ host, dominio, doTunel }) {
+  const h = String(host ?? '').trim().toLowerCase();
+  if (/^(localhost|127\.0\.0\.1):\d+$/.test(h)) return `http://${h}/api/fontes/retorno`;
+  if (dominio && doTunel && h === dominio) return `https://${dominio}/api/fontes/retorno`;
+  return null;
+}
+
 export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
@@ -455,8 +464,9 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
           const quem = dono();
           const acao = caminho.slice(12);
           if (acao === 'entrar') {
-            if (!/^(localhost|127\.0\.0\.1):\d+$/.test(pedido.headers.host ?? '')) throw erro(400,'Abra o painel por localhost ou 127.0.0.1.');
-            return json(200,await fontes.entrar(dados,`http://${pedido.headers.host}/api/fontes/retorno`));
+            const retorno = enderecoDeRetorno({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
+            if (!retorno) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
+            return json(200,await fontes.entrar(dados,retorno));
           }
           if (acao === 'remover') { const r = await fontes.remover(dados, contas.lista, quem); if (dados.tipo === 'composio') contas.lista = salvarContas(raiz, contas.lista.filter(c => c.toolkit !== r.id)); return json(200, r); }
           if (acao === 'navegador') return json(200, await fontes.guardarNavegador(dados, quem));
