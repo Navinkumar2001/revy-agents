@@ -42,7 +42,8 @@ export function foraDoConteudo(rawZ) {
 }
 // Para onde o servidor pode empurrar: o remoto de fetch e o de push têm que ser o MESMO repo github.com/gacherubini/<nome>
 // (e o esperado, se a conversa sabe qual é). Fecha o caminho "gravar o remoto do repo-travado no .git/config".
-const GITHUB = /github\.com[/:]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
+// Âncora no começo: só https, ssh e scp-like do próprio github.com (sem âncora, ".../github.com/gacherubini/x" em qualquer URL passava).
+const GITHUB = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
 export function destinoDoRemoto(urlFetch, urlPush, esperado = null) {
   const ler = (u) => { const m = GITHUB.exec(String(u ?? "").trim()); return m ? { dono: m[1].toLowerCase(), nome: m[2].toLowerCase() } : null; };
   const f = ler(urlFetch), p = ler(urlPush);
@@ -178,7 +179,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (g.status !== 0 || j?.isPrivate !== true || String(j?.owner?.login ?? "").toLowerCase() !== "gacherubini") return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
       e.visto = d.slug; gravar(e);
     }
-    return { ok: true };
+    return { ok: true, slug: d.slug };
   }
 
   async function abrirOuAtualizarPR(wt, e) {
@@ -190,9 +191,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const p = await git(wt, args, {}, { rede: true });
     if (p.status !== 0) return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
     if (e.pr) return { pr: e.pr };
-    const lista = await executar("gh", ["pr", "list", "--head", e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: wt, env: SEM_PROMPT });
+    // --repo com o slug conferido: sem ele o gh escolhe o repo pelos remotos (e prefere `upstream` a `origin`).
+    const repo = dest.slug ?? e.slug;
+    if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${e.branch}.` };
+    const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: wt, env: SEM_PROMPT });
     if (lista.status === 0 && lista.stdout.trim()) return { pr: lista.stdout.trim() };
-    const c = await executar("gh", ["pr", "create", "--draft", "--base", e.padrao, "--head", e.branch, "--title", `Panel conversation ${idCurto(e.conversa)}`, "--body", "Draft opened from a conversation in the gustavo-brain panel."], { cwd: wt, env: SEM_PROMPT });
+    const c = await executar("gh", ["pr", "create", "--repo", repo, "--draft", "--base", e.padrao, "--head", e.branch, "--title", `Panel conversation ${idCurto(e.conversa)}`, "--body", "Draft opened from a conversation in the gustavo-brain panel."], { cwd: wt, env: SEM_PROMPT });
     if (c.status !== 0) return { erro: `A branch foi empurrada, mas o PR rascunho falhou: ${fim(c.stderr, 300)}` };
     return { pr: c.stdout.trim().split("\n").pop() };
   }
@@ -209,7 +213,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         const raw = await exigir(e.worktree, ["diff", "--raw", "-z", "--no-renames", `${e.base}...HEAD`]);
         const fora = foraDoConteudo(raw);
         if (fora.length) return { mudou: true, juntou: false, erro: `mudança fora de conteúdo (${fora.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
-                const p = await portao({ cwd: e.worktree, executar });
+        const p = await portao({ cwd: e.worktree, executar });
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = await abrirOuAtualizarPR(e.worktree, e);

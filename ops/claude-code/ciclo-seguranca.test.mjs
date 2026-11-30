@@ -24,7 +24,7 @@ function tudo(t) {
   return { tmp, raiz, reposDir };
 }
 const verde = async () => ({ ok: true });
-const liberado = async () => ({ ok: true });
+const liberado = async () => ({ ok: true, slug: 'gacherubini/crm' });
 const comOrigem = (c, dir) => { const origem = join(c.tmp, 'origin.git'); mkdirSync(origem); git(origem, 'init', '-q', '--bare', '-b', 'main'); repo(dir); git(dir, 'remote', 'add', 'origin', origem); git(dir, 'push', '-q', 'origin', 'main'); return origem; };
 
 test('argumentos do push: refspec explícito, --no-verify, e recusa main/master/branch fora do padrão claude/<id>', () => {
@@ -94,6 +94,9 @@ test('destino: repo privado e de gacherubini empurra e abre o PR rascunho; o res
   const { r } = await mensagem(c, f, { slug: 'gacherubini/crm' });
   assert.ok(f.empurrou()); assert.match(r.pr, /pull\/1/);
   assert.ok(f.chamadas.some((a) => a[0] === 'gh' && a.slice(1, 4).join(' ') === 'repo view gacherubini/crm'));
+  const prs = f.chamadas.filter((a) => a[0] === 'gh' && a[1] === 'pr');
+  assert.ok(prs.length > 0);
+  for (const a of prs) assert.equal(a[a.indexOf('--repo') + 1], 'gacherubini/crm', `gh ${a.slice(1, 3).join(' ')} sem --repo`);
   const salvo = JSON.parse(execFileSync('node', ['-e', `console.log(require('fs').readFileSync(${JSON.stringify(join(c.raiz, 'estado', 'claude-code', CONVERSA + '.json'))}, 'utf8'))`], { encoding: 'utf8' }));
   assert.equal(salvo.visto, 'gacherubini/crm');
 });
@@ -136,6 +139,10 @@ test('destino: o repo tem que ser o esperado da conversa (alias aponta para outr
 test('destinoDoRemoto: formatos ssh e https, e recusas', () => {
   assert.deepEqual(destinoDoRemoto('git@github.com:gacherubini/crm.git', 'https://github.com/gacherubini/crm', null), { ok: true, slug: 'gacherubini/crm' });
   for (const [a, b] of [['https://github.com/AcmeLabs/repo-travado.git', 'x'], ['', ''], ['/srv/x.git', '/srv/x.git'], ['https://gitlab.com/gacherubini/x', 'https://gitlab.com/gacherubini/x']]) assert.equal(destinoDoRemoto(a, b).ok, false, a);
+  assert.equal(destinoDoRemoto('ssh://git@github.com/gacherubini/crm.git', 'https://github.com/gacherubini/crm.git').ok, true);
+  // Sem âncora, "github.com/gacherubini/crm" no meio de qualquer URL passava.
+  for (const u of ['https://evil.example/github.com/gacherubini/crm.git', 'git@evil.example:github.com/gacherubini/crm.git', 'ext::sh -c touch% /tmp/pwned github.com/gacherubini/crm', '/home/dono/repos/x/github.com/gacherubini/crm', 'https://github.com.evil.example/gacherubini/crm'])
+    assert.equal(destinoDoRemoto(u, u).ok, false, u);
 });
 
 // ---------- portão de conteúdo ----------

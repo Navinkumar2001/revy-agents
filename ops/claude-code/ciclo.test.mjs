@@ -110,7 +110,7 @@ test('outro repo: empurra a branch da conversa, abre um PR rascunho só uma vez,
   const dir = join(c.reposDir, 'crm'); repo(dir); git(dir, 'remote', 'add', 'origin', origem); git(dir, 'push', '-q', 'origin', 'main');
   const gh = [];
   const exe = async (cmd, args, o) => cmd === 'gh' ? (gh.push(args), { status: 0, stdout: args[1] === 'list' ? '' : 'https://github.com/gacherubini/crm/pull/7\n', stderr: '' }) : executar(cmd, args, o);
-  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: async () => ({ ok: true }) });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: async () => ({ ok: true, slug: 'gacherubini/crm' }) });
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' }, titulo: 'muda a mensagem' });
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
   const r = await cl.fechar({ conversa: CONVERSA });

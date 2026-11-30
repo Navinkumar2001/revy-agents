@@ -22,7 +22,7 @@ const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', impor
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 const NOTA = (cwd, branch, ub) => ub
   ? '[Painel: conversa do Claude Code no repo-travado, que é SÓ LEITURA: não edite, não rode git push nem gh. Se algo não estiver permitido, diga o que precisaria.]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. O que não estiver nas permissões é negado: diga o que precisaria.]`;
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles (mensagem de commit longa vai por arquivo com -F). O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
 export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, reposDir = pastaDeRepos(env), binario, binArgs = [] }) {
   const bin = binario ?? BINARIO(env);
