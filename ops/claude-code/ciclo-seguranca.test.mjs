@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { criarCiclo, argumentosDoPush, ehInfra, INFRA } from './ciclo.mjs';
+import { criarCiclo, argumentosDoPush, ehConteudo, foraDoConteudo, destinoDoRemoto, portaoPadrao } from './ciclo.mjs';
 import { executar } from './proc.mjs';
 
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
@@ -24,6 +24,7 @@ function tudo(t) {
   return { tmp, raiz, reposDir };
 }
 const verde = async () => ({ ok: true });
+const liberado = async () => ({ ok: true });
 const comOrigem = (c, dir) => { const origem = join(c.tmp, 'origin.git'); mkdirSync(origem); git(origem, 'init', '-q', '--bare', '-b', 'main'); repo(dir); git(dir, 'remote', 'add', 'origin', origem); git(dir, 'push', '-q', 'origin', 'main'); return origem; };
 
 test('argumentos do push: refspec explícito, --no-verify, e recusa main/master/branch fora do padrão claude/<id>', () => {
@@ -36,7 +37,7 @@ test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo m
   const c = tudo(t), dir = join(c.reposDir, 'crm'), origem = comOrigem(c, dir);
   const chamadas = [];
   const exe = async (cmd, args, o) => { chamadas.push([cmd, ...args]); return cmd === 'gh' ? { status: 0, stdout: 'https://x/pull/1', stderr: '' } : executar(cmd, args, o); };
-  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: liberado });
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' } });
   git(dir, 'config', 'remote.origin.push', `refs/heads/claude/${ID}:refs/heads/main`);
   writeFileSync(join(p.cwd, 'm.txt'), '1');
@@ -53,7 +54,7 @@ test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo m
 
 test('hook do repo (pre-commit) gravado pelo modelo não roda no commit do servidor', async (t) => {
   const c = tudo(t), dir = join(c.reposDir, 'crm'); comOrigem(c, dir);
-  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async (cmd, a, o) => (cmd === 'gh' ? { status: 0, stdout: 'u', stderr: '' } : executar(cmd, a, o)) });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, verificarDestino: liberado, executar: async (cmd, a, o) => (cmd === 'gh' ? { status: 0, stdout: 'u', stderr: '' } : executar(cmd, a, o)) });
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' } });
   const hooks = join(dir, '.git', 'hooks'); mkdirSync(hooks, { recursive: true });
   writeFileSync(join(hooks, 'pre-commit'), `#!/bin/sh\ntouch "${join(c.tmp, 'rodou').replace(/\\/g, '/')}"\nexit 1\n`, { mode: 0o755 });
@@ -63,45 +64,130 @@ test('hook do repo (pre-commit) gravado pelo modelo não roda no commit do servi
   assert.ok(r.pr, JSON.stringify(r));
 });
 
-test('pasta do repo-travado no caminho: o servidor recusa empurrar', async (t) => {
-  const c = tudo(t), reposDir = join(c.tmp, 'repo-travado', 'repos'); mkdirSync(reposDir, { recursive: true });
-  const origem = comOrigem(c, join(reposDir, 'x'));
-  const cl = criarCiclo({ raiz: c.raiz, reposDir, executar });
-  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'x' } });
+// ---------- destino do push: privado e de gacherubini ----------
+function repoNoGithub(c, nome, remoto) {
+  const dir = join(c.reposDir, nome); repo(dir); git(dir, 'remote', 'add', 'origin', remoto);
+  return dir;
+}
+function falsos({ visivel = { isPrivate: true, owner: { login: 'gacherubini' } } } = {}) {
+  const chamadas = [];
+  const exe = async (cmd, args, o) => {
+    chamadas.push([cmd, ...args]);
+    if (cmd === 'gh' && args[0] === 'repo') return { status: 0, stdout: JSON.stringify(visivel), stderr: '' };
+    if (cmd === 'gh') return { status: 0, stdout: 'https://github.com/gacherubini/crm/pull/1', stderr: '' };
+    if (cmd === 'git' && args.includes('push')) return { status: 0, stdout: '', stderr: '' };
+    if (cmd === 'git' && args.includes('fetch')) return { status: 0, stdout: '', stderr: '' };
+    return executar(cmd, args, o);
+  };
+  return { chamadas, exe, empurrou: () => chamadas.some((a) => a[0] === 'git' && a.includes('push')) };
+}
+async function mensagem(c, f, { slug } = {}) {
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug } });
   writeFileSync(join(p.cwd, 'm.txt'), '1');
-  const r = await cl.fechar({ conversa: CONVERSA });
-  assert.match(r.erro, /repo-travado/);
-  assert.equal(git(origem, 'branch', '--list', `claude/${ID}`), '');
+  return { r: await cl.fechar({ conversa: CONVERSA }), p };
+}
+
+test('destino: repo privado e de gacherubini empurra e abre o PR rascunho; o resultado fica na conversa', async (t) => {
+  const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
+  const f = falsos();
+  const { r } = await mensagem(c, f, { slug: 'gacherubini/crm' });
+  assert.ok(f.empurrou()); assert.match(r.pr, /pull\/1/);
+  assert.ok(f.chamadas.some((a) => a[0] === 'gh' && a.slice(1, 4).join(' ') === 'repo view gacherubini/crm'));
+  const salvo = JSON.parse(execFileSync('node', ['-e', `console.log(require('fs').readFileSync(${JSON.stringify(join(c.raiz, 'estado', 'claude-code', CONVERSA + '.json'))}, 'utf8'))`], { encoding: 'utf8' }));
+  assert.equal(salvo.visto, 'gacherubini/crm');
 });
 
-test('brain: mudança em arquivo de infraestrutura não é juntada, para cada prefixo; skill nova junta', async (t) => {
+test('destino: repo público é recusado, o commit fica local e a mensagem diz', async (t) => {
+  const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
+  const f = falsos({ visivel: { isPrivate: false, owner: { login: 'gacherubini' } } });
+  const { r, p } = await mensagem(c, f);
+  assert.equal(f.empurrou(), false); assert.match(r.erro, /Repo público ou de terceiros: commit ficou local em claude\/7d4c1f0e/);
+  assert.match(git(p.cwd, 'log', '-1', '--format=%s'), /Panel conversation/);
+});
+
+test('destino: dono diferente no gh (ou no remoto) é recusado', async (t) => {
+  const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
+  const f = falsos({ visivel: { isPrivate: true, owner: { login: 'outro' } } });
+  assert.equal(f.empurrou(), false); const { r } = await mensagem(c, f); assert.match(r.erro, /de terceiros/); assert.equal(f.empurrou(), false);
+  const d = tudo(t); repoNoGithub(d, 'crm', 'https://github.com/outro/crm.git');
+  const g = falsos(); const { r: r2 } = await mensagem(d, g); assert.match(r2.erro, /Remoto não confere/); assert.equal(g.empurrou(), false);
+});
+
+test('destino: remoto trocado para o repo-travado (fetch ou push) é recusado', async (t) => {
+  for (const [rotulo, ajuste] of [['fetch', (dir) => git(dir, 'config', 'remote.origin.url', 'https://github.com/AcmeLabs/repo-travado.git')], ['push', (dir) => git(dir, 'config', 'remote.origin.pushurl', 'git@github.com:AcmeLabs/repo-travado.git')], ['push em repo comum', (dir) => git(dir, 'config', 'remote.origin.pushurl', 'https://github.com/gacherubini/outro-repo.git')]]) {
+    const c = tudo(t), dir = repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
+    const f = falsos(); const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
+    const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' } });
+    ajuste(dir);
+    writeFileSync(join(p.cwd, 'm.txt'), '1');
+    const r = await cl.fechar({ conversa: CONVERSA });
+    assert.match(r.erro, /Remoto não confere/, rotulo); assert.equal(f.empurrou(), false, rotulo);
+    assert.ok(!f.chamadas.some((a) => a[0] === 'gh' && a[1] === 'pr'), rotulo);
+  }
+});
+
+test('destino: o repo tem que ser o esperado da conversa (alias aponta para outro nome)', async (t) => {
+  const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/trocado.git');
+  const f = falsos(); const { r } = await mensagem(c, f, { slug: 'gacherubini/crm-exemplo' });
+  assert.match(r.erro, /esperado/); assert.equal(f.empurrou(), false);
+});
+
+test('destinoDoRemoto: formatos ssh e https, e recusas', () => {
+  assert.deepEqual(destinoDoRemoto('git@github.com:gacherubini/crm.git', 'https://github.com/gacherubini/crm', null), { ok: true, slug: 'gacherubini/crm' });
+  for (const [a, b] of [['https://github.com/AcmeLabs/repo-travado.git', 'x'], ['', ''], ['/srv/x.git', '/srv/x.git'], ['https://gitlab.com/gacherubini/x', 'https://gitlab.com/gacherubini/x']]) assert.equal(destinoDoRemoto(a, b).ok, false, a);
+});
+
+// ---------- portão de conteúdo ----------
+test('conteúdo: só markdown de Skills/Projects/Resources/Areas/Spaces e Skills/*/casos.json', () => {
+  for (const a of ['Skills/nova/SKILL.md', 'Skills/nova/references/x.md', 'Projects/p/INSTRUCOES.md', 'Resources/a/b.md', 'Areas/x.md', 'Spaces/y/z.md', 'Skills/nova/casos.json']) assert.equal(ehConteudo(a), true, a);
+  for (const a of ['ops/x.mjs', 'ops/claude-code/trava.mjs', 'Skills/lint/scripts/lint.mjs', 'Skills/nova/scripts/x.mjs', 'Skills/nova/x.json', 'Skills/nova/sub/casos.json', 'package.json', '.gitignore', 'site/servidor/server.mjs', 'README.md', 'Skills/../ops/x.md', 'Skills/x.mdx', '.claude/x.md']) assert.equal(ehConteudo(a), false, a);
+});
+
+test('foraDoConteudo: modo, rename (remoção + criação) e link simbólico', () => {
+  const l = (modoNovo, status, caminho) => `:100644 ${modoNovo} aaa bbb ${status}\0${caminho}\0`;
+  assert.deepEqual(foraDoConteudo(l('100644', 'A', 'Skills/x/SKILL.md')), []);
+  assert.deepEqual(foraDoConteudo(l('120000', 'A', 'Skills/x/SKILL.md')), ['Skills/x/SKILL.md'], 'symlink');
+  assert.deepEqual(foraDoConteudo(l('100755', 'M', 'Skills/x/SKILL.md')), ['Skills/x/SKILL.md'], 'executável');
+  assert.deepEqual(foraDoConteudo(l('000000', 'D', 'ops/claude-code/trava.mjs') + l('100644', 'A', 'Skills/x/a.md')), ['ops/claude-code/trava.mjs']);
+});
+
+test('brain: conteúdo junta; qualquer outra coisa fica na branch e o portão (lint) nem roda', async (t) => {
   const c = tudo(t);
-  const arquivos = ['ops/claude-code/x.mjs', '.claude/settings.json', 'Skills/lint/scripts/lint.mjs', 'ops/skills/x.mjs', 'package.json', '.gitignore', 'site/servidor/claude-code.mjs', 'config/claude-repos.json'];
-  assert.equal(INFRA.length, arquivos.length);
-  assert.ok(arquivos.every(ehInfra));
-  assert.equal(ehInfra('Skills/nova/SKILL.md'), false); assert.equal(ehInfra('ops/claude-codex/x'), false);
+  const runner = { rodou: 0 };
+  const portao = async () => { runner.rodou++; return { ok: true }; };
+  const casos = [
+    ['um .mjs em ops/ qualquer', (wt) => { mkdirSync(join(wt, 'ops', 'x'), { recursive: true }); writeFileSync(join(wt, 'ops', 'x', 'qualquer.mjs'), 'x'); }],
+    ['package.json', (wt) => writeFileSync(join(wt, 'package.json'), '{"a":1}')],
+    ['.gitignore', (wt) => writeFileSync(join(wt, '.gitignore'), 'x')],
+    ['script dentro de uma skill', (wt) => { mkdirSync(join(wt, 'Skills', 's', 'scripts'), { recursive: true }); writeFileSync(join(wt, 'Skills', 's', 'scripts', 'x.mjs'), 'x'); }],
+    ['markdown misturado com código', (wt) => { mkdirSync(join(wt, 'Skills', 's'), { recursive: true }); writeFileSync(join(wt, 'Skills', 's', 'SKILL.md'), 'x'); writeFileSync(join(wt, 'ops-x.mjs'), 'x'); }],
+    ['rename de infra para dentro da lista de conteúdo', (wt) => { mkdirSync(join(wt, 'Skills', 'x'), { recursive: true }); git(wt, 'mv', 'package.json', 'Skills/x/a.md'); }],
+    ['link simbólico .md', (wt) => { mkdirSync(join(wt, 'Skills', 's'), { recursive: true }); try { symlinkSync('../../package.json', join(wt, 'Skills', 's', 'SKILL.md')); } catch { writeFileSync(join(wt, 'ops-link.mjs'), 'x'); } }],
+  ];
   let n = 0;
-  for (const rel of arquivos) {
+  for (const [rotulo, fazer] of casos) {
     const conversa = `0000000${n++}-8a52-4b7e-9d3a-1c2b3a4d5e6f`, id = conversa.slice(0, 8);
-    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, portao: async () => { throw new Error('o portão nem devia rodar'); } });
+    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, portao });
     const p = await cl.preparar({ conversa });
-    mkdirSync(dirname(join(p.cwd, rel)), { recursive: true }); writeFileSync(join(p.cwd, rel), `mudou ${id}`);
+    fazer(p.cwd);
     const r = await cl.fechar({ conversa });
-    assert.equal(r.juntou, false, rel);
-    assert.match(r.erro, new RegExp(`infraestrutura.*claude/${id}.*junte à mão`), rel);
+    assert.equal(r.juntou, false, rotulo);
+    assert.match(r.erro, new RegExp(`fora de conteúdo.*claude/${id}.*junte à mão`), rotulo);
     assert.equal(git(c.raiz, 'log', '-1', '--format=%s', `claude/${id}`), `Panel conversation ${id}: update`);
   }
+  assert.equal(runner.rodou, 0, 'o lint nunca rodou com arquivo fora da allowlist');
   assert.equal(git(c.raiz, 'status', '--porcelain'), '');
-  assert.ok(!existsSync(join(c.raiz, 'ops', 'claude-code', 'x.mjs')));
-  const conv = '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, portao: verde });
+  assert.ok(!existsSync(join(c.raiz, 'ops')));
+  // o caso normal junta e o portão roda
+  const conv = '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, portao });
   const p = await cl.preparar({ conversa: conv });
-  mkdirSync(join(p.cwd, 'Skills', 'resumo'), { recursive: true }); writeFileSync(join(p.cwd, 'Skills', 'resumo', 'SKILL.md'), '# x');
+  mkdirSync(join(p.cwd, 'Skills', 'resumo'), { recursive: true }); writeFileSync(join(p.cwd, 'Skills', 'resumo', 'SKILL.md'), '# x'); writeFileSync(join(p.cwd, 'Skills', 'resumo', 'casos.json'), '[]');
   const r = await cl.fechar({ conversa: conv });
-  assert.equal(r.juntou, true); assert.ok(existsSync(join(c.raiz, 'Skills', 'resumo', 'SKILL.md')));
+  assert.equal(r.juntou, true); assert.ok(existsSync(join(c.raiz, 'Skills', 'resumo', 'SKILL.md'))); assert.equal(runner.rodou, 1);
 });
 
 test('portão do brain roda com ambiente por allowlist (nenhum segredo, GH_TOKEN fora)', async (t) => {
-  const { portaoPadrao } = await import('./ciclo.mjs');
   process.env.SEGREDO_TESTE = 'x'; process.env.GITHUB_TOKEN = 'ghp_x'; t.after(() => { delete process.env.SEGREDO_TESTE; delete process.env.GITHUB_TOKEN; });
   const vistos = [];
   await portaoPadrao({ cwd: process.cwd(), executar: async (cmd, args, o) => { vistos.push(o); return { status: 0, stdout: '', stderr: '' }; } });

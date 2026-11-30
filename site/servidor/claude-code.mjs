@@ -72,7 +72,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
             repoTravado = true;
             try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, repoTravado: true }); } catch (e) { throw erro(400, `Não consegui travar o repo ${achado.nome}: ${e.message}`); }
           }
-          repo = { nome: achado.nome, repoTravado };
+          repo = { nome: achado.nome, repoTravado, slug: achado.repo ?? null };
         }
       }
       const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });

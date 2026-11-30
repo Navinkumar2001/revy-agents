@@ -22,9 +22,37 @@ const AUTOR = { GIT_AUTHOR_NAME: "claude code via @gustavo", GIT_AUTHOR_EMAIL: "
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
 // Hooks do repo nunca rodam pelo servidor (o modelo pode ter gravado um): core.hooksPath aponta para o nada.
 const SEM_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
-// Mudança nestes caminhos não é juntada sozinha: é a cerca do próprio Claude e o portão.
-export const INFRA = ["ops/claude-code/", ".claude/", "Skills/lint/scripts/", "ops/skills/", "site/servidor/claude-code.mjs", "config/claude-repos.json", "package.json", ".gitignore"];
-export const ehInfra = (arquivo) => INFRA.some((p) => (p.endsWith("/") ? arquivo.startsWith(p) : arquivo === p));
+// O portão só junta sozinho CONTEÚDO: markdown de Skills/Projects/Resources/Areas/Spaces e o casos.json de cada skill.
+// Qualquer outro arquivo (código, config, lint, package.json) fica na branch claude/<id> para o Gustavo juntar à mão,
+// e o portão nem roda, para nunca executar código que o modelo escreveu.
+const CONTEUDO = [/^(?:Skills|Projects|Resources|Areas|Spaces)\/(?:[^/]+\/)*[^/]+\.md$/, /^Skills\/[^/]+\/casos\.json$/];
+export const ehConteudo = (arquivo) => !arquivo.split("/").includes("..") && CONTEUDO.some((re) => re.test(arquivo));
+// Saída de `git diff --raw -z --no-renames`: ":modoA modoB shaA shaB status\0caminho\0". Só arquivo comum (100644) conta como conteúdo:
+// link simbólico, executável e submódulo ficam de fora. Rename aparece como remoção + criação (--no-renames).
+export function foraDoConteudo(rawZ) {
+  const partes = String(rawZ).split("\0").filter((x) => x !== "");
+  const fora = [];
+  for (let i = 0; i + 1 < partes.length; i += 2) {
+    const [, modoNovo, , , status] = partes[i].replace(/^:/, "").split(" ");
+    const caminho = partes[i + 1];
+    const comum = status === "D" || modoNovo === "100644";
+    if (!ehConteudo(caminho) || !comum) fora.push(caminho);
+  }
+  return fora;
+}
+// Para onde o servidor pode empurrar: o remoto de fetch e o de push têm que ser o MESMO repo github.com/gacherubini/<nome>
+// (e o esperado, se a conversa sabe qual é). Fecha o caminho "gravar o remoto do repo-travado no .git/config".
+const GITHUB = /github\.com[/:]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
+export function destinoDoRemoto(urlFetch, urlPush, esperado = null) {
+  const ler = (u) => { const m = GITHUB.exec(String(u ?? "").trim()); return m ? { dono: m[1].toLowerCase(), nome: m[2].toLowerCase() } : null; };
+  const f = ler(urlFetch), p = ler(urlPush);
+  if (/repo-travado/i.test(String(urlFetch)) || /repo-travado/i.test(String(urlPush))) return { ok: false, motivo: "é o repo-travado (só leitura)" };
+  if (!f || !p) return { ok: false, motivo: "o remoto não é um repo do GitHub" };
+  if (f.dono !== "gacherubini" || p.dono !== "gacherubini") return { ok: false, motivo: "o dono do remoto não é gacherubini" };
+  if (f.nome !== p.nome) return { ok: false, motivo: "o remoto de push é outro repo" };
+  if (esperado && String(esperado).toLowerCase() !== `gacherubini/${f.nome}`) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
+  return { ok: true, slug: `gacherubini/${f.nome}` };
+}
 // Push da branch da conversa, nunca outra coisa: refspec explícito (ignora remote.origin.push que o modelo possa ter gravado).
 export function argumentosDoPush(branch, padrao) {
   if (ehProtegida(branch, padrao)) throw new Error("branch protegida: o servidor só empurra claude/<id>");
@@ -42,7 +70,7 @@ export async function portaoPadrao({ cwd, executar = executarPadrao }) {
   return { ok: true };
 }
 
-export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000 }) {
+export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000, verificarDestino }) {
   const pastaEstado = pastaClaudeCode(raiz);
   const arquivo = (conversa) => join(pastaEstado, `${String(conversa).toLowerCase()}.json`);
   const ler = (conversa) => { try { return JSON.parse(readFileSync(arquivo(conversa), "utf8")); } catch { return null; } };
@@ -55,18 +83,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return r.stdout.trim();
   }
 
-  // node_modules da raiz entra na worktree por link e fica fora do git dela. estado/ NÃO entra: tem tokens OAuth e o estado
-  // em que o servidor confia (o lint ignora citações de estado/).
-  async function ligarDaRaiz(wt) {
-    const excluir = resolve(wt, await exigir(wt, ["rev-parse", "--git-path", "info/exclude"]));
-    mkdirSync(dirname(excluir), { recursive: true });
-    const atual = existsSync(excluir) ? readFileSync(excluir, "utf8") : "";
-    for (const nome of ["node_modules"]) {
-      if (!atual.includes(`\n${nome}\n`) && !atual.startsWith(`${nome}\n`)) appendFileSync(excluir, `${atual && !atual.endsWith("\n") ? "\n" : ""}${nome}\n`);
-      const destino = join(wt, nome), origem = join(raiz, nome);
-      if (existsSync(origem) && !existsSync(destino)) symlinkSync(origem, destino, "junction");
-    }
-  }
+  // Sem link para node_modules: o lint e o skills:teste só usam o node, e uma worktree que enxergasse o node_modules da raiz
+  // deixaria o modelo gravar código que o painel e os timers carregam. (Worktrees antigas ainda têm o link: soltarLinks.)
   function soltarLinks(wt) {
     for (const nome of ["node_modules", "estado"]) { // "estado" só por herança de worktrees antigas
       const link = join(wt, nome);
@@ -88,6 +106,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
     if (e.nome !== undefined && !repo) repo = e.nome === null ? null : { nome: e.nome, repoTravado: e.repoTravado };
     e.nome = repo?.nome ?? null; e.repoTravado = Boolean(repo?.repoTravado);
+    if (repo?.slug && !e.slug) e.slug = repo.slug;
     e.ultima = agora();
 
     if (e.repoTravado) {
@@ -107,7 +126,6 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       await exigir(principal, existe ? ["worktree", "add", wt, branch] : ["worktree", "add", "-b", branch, wt, base]);
       e.base = base;
     }
-    if (!repo) await ligarDaRaiz(wt);
     e.cwd = wt; e.worktree = wt; e.branch = branch; e.principal = principal.replace(/\\/g, "/");
     gravar(e);
     return { cwd: wt, ub: false, branch, primeira: !e.iniciada, estado: e };
@@ -147,8 +165,26 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } finally { rmSync(trava, { force: true }); }
   }
 
+  // Antes de qualquer push: o remoto de verdade (fetch e push) e o repo ser PRIVADO e de gacherubini (gh repo view). O resultado
+  // fica na conversa (e.visto); o remoto é conferido a cada push, porque o .git/config pode ter mudado.
+  async function destinoPermitido(e) {
+    const f = await git(e.principal, ["config", "--get", "remote.origin.url"]);
+    const p = await git(e.principal, ["remote", "get-url", "--push", "origin"]);
+    const d = destinoDoRemoto(f.stdout.trim(), p.stdout.trim(), e.slug);
+    if (!d.ok) return { ok: false, erro: `Remoto não confere (${d.motivo}): commit ficou local em ${e.branch}.` };
+    if (e.visto !== d.slug) {
+      const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, env: SEM_PROMPT });
+      let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
+      if (g.status !== 0 || j?.isPrivate !== true || String(j?.owner?.login ?? "").toLowerCase() !== "gacherubini") return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
+      e.visto = d.slug; gravar(e);
+    }
+    return { ok: true };
+  }
+
   async function abrirOuAtualizarPR(wt, e) {
     if (e.repoTravado || ehRepoTravado(wt) || ehRepoTravado(e.principal)) return { erro: "repo-travado é só leitura: não empurrei." };
+    const dest = await (verificarDestino ?? destinoPermitido)(e);
+    if (!dest.ok) return { erro: dest.erro };
     let args;
     try { args = argumentosDoPush(e.branch, e.padrao); } catch (x) { return { erro: `Branch protegida: não empurrei (${x.message}).` }; }
     const p = await git(wt, args, {}, { rede: true });
@@ -170,10 +206,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (!sujo && !adiante) return { mudou: false };
       let r;
       if (e.nome === null) {
-        const tocados = (await exigir(e.worktree, ["diff", "--name-only", `${e.base}...HEAD`])).split(/\r?\n/).filter(Boolean);
-        const infra = tocados.filter(ehInfra);
-        if (infra.length) return { mudou: true, juntou: false, erro: `mudança em arquivo de infraestrutura (${infra.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
-        const p = await portao({ cwd: e.worktree, executar });
+        const raw = await exigir(e.worktree, ["diff", "--raw", "-z", "--no-renames", `${e.base}...HEAD`]);
+        const fora = foraDoConteudo(raw);
+        if (fora.length) return { mudou: true, juntou: false, erro: `mudança fora de conteúdo (${fora.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
+                const p = await portao({ cwd: e.worktree, executar });
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = await abrirOuAtualizarPR(e.worktree, e);
