@@ -102,7 +102,7 @@ const LIMITE_CORPO_AUDIO = Math.ceil(MAX_AUDIO_BYTES * 4 / 3) + 1024;
 const LIMITE_CONVERSA = 2 * 1048576;
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 const COOKIE = 'painel_sessao';
-const SESSAO_MS = 7 * 24 * 3600000, TENTATIVAS = 5, BLOQUEIO_MS = 60000;
+const SESSAO_MS = 90 * 24 * 3600000, TENTATIVAS = 5, BLOQUEIO_MS = 60000;
 // Um IP pode errar mais que um usuário (escritório com vários donos atrás do mesmo IP), mas não sem limite.
 const TENTATIVAS_IP = 20;
 // Erros do ops/empresa/brain.mjs são frases curtas sem status: o painel dá o status pela frase.

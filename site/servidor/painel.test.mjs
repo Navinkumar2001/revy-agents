@@ -71,6 +71,10 @@ test('credencial incorreta não abre sessão nem revela senha; API HEAD sem corp
  assert.equal((await fetch(url+'/api/estado',{headers:{cookie:'painel_sessao=inventado'}})).status,401);
  const head=await fetch(url+'/api/estado',{method:'HEAD',headers:await sessao()});assert.equal(head.status,200);assert.equal(await head.text(),'');assert.equal(head.headers.get('access-control-allow-origin'),null);
 });
+test('o cookie de login dura 90 dias',async t=>{
+ const {raiz}=await fixture(t);const {entrar}=await subir(t,raiz,'uma-senha');
+ const r=await entrar('dono','uma-senha');assert.equal(r.status,303);assert.match(r.headers.get('set-cookie'),/Max-Age=7776000(;|$)/);
+});
 test('sair encerra a sessão no servidor e limpa o cookie',async t=>{
  const {raiz}=await fixture(t);const {url,sessao}=await subir(t,raiz,'uma-senha');const headers=await sessao(),outra=await sessao();
  assert.equal((await fetch(url+'/sair',{headers,redirect:'manual'})).status,405);assert.equal((await fetch(url+'/api/estado',{headers})).status,200);
@@ -84,12 +88,12 @@ test('a sessão sobrevive ao reinício do painel; o arquivo guarda só o hash do
  const gravado=await readFile(arquivoConexao(raiz,'sessoes-painel'),'utf8');for(const c of [headers.cookie,saiu.cookie])assert.ok(!gravado.includes(c.split('=')[1]));
  const segundo=await subir(t,raiz,'uma-senha',()=>relogio);
  assert.equal((await fetch(segundo.url+'/api/estado',{headers})).status,200);assert.equal((await fetch(segundo.url+'/api/estado',{headers:saiu})).status,401);
- relogio+=7*24*3600000+1;const terceiro=await subir(t,raiz,'uma-senha',()=>relogio);assert.equal((await fetch(terceiro.url+'/api/estado',{headers})).status,401);
+ relogio+=90*24*3600000+1;const terceiro=await subir(t,raiz,'uma-senha',()=>relogio);assert.equal((await fetch(terceiro.url+'/api/estado',{headers})).status,401);
  await writeFile(arquivoConexao(raiz,'sessoes-painel'),'{quebrado');relogio=agora;const quarto=await subir(t,raiz,'uma-senha',()=>relogio);assert.equal((await fetch(quarto.url+'/api/estado',{headers})).status,401);assert.equal((await quarto.entrar('dono','uma-senha')).status,303);
 });
-test('sessão expira em 7 dias e erros seguidos bloqueiam novas tentativas por um minuto',async t=>{
+test('sessão expira em 90 dias e erros seguidos bloqueiam novas tentativas por um minuto',async t=>{
  const {raiz}=await fixture(t);let relogio=agora;const {url,entrar,sessao}=await subir(t,raiz,'uma-senha',()=>relogio);
- const headers=await sessao();relogio+=7*24*3600000-1;assert.equal((await fetch(url+'/api/estado',{headers})).status,200);relogio+=2;assert.equal((await fetch(url+'/api/estado',{headers})).status,401);
+ const headers=await sessao();relogio+=90*24*3600000-1;assert.equal((await fetch(url+'/api/estado',{headers})).status,200);relogio+=2;assert.equal((await fetch(url+'/api/estado',{headers})).status,401);
  for(let i=0;i<5;i++)assert.equal((await entrar('dono','errada')).status,401);
  const bloqueada=await entrar('dono','uma-senha');assert.equal(bloqueada.status,429);assert.equal(bloqueada.headers.get('set-cookie'),null);assert.ok((await bloqueada.text()).includes('Muitas tentativas.'));
  relogio+=60001;assert.equal((await entrar('dono','uma-senha')).status,303);
