@@ -237,9 +237,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         userTimezone: "America/Sao_Paulo",
         // Desligado: os crons cobrem o que tem hora marcada.
         heartbeat: { every: "0m" },
-        // Com vários agentes o `openclaw message send` (aviso e pergunta do plugin, entrega do timer)
-        // só envia se houver agente do sistema. É a reflexão, que só lê: ele também recebe o que
-        // nenhum binding pega, e o Telegram inteiro já tem binding para o dono.
+        // Com vários agentes o `openclaw message send` (aviso e pergunta do plugin) só envia se houver
+        // agente do sistema. É a reflexão, que só lê: ele também recebe o que nenhum binding pega, e o
+        // Telegram inteiro já tem binding para o dono. A entrega dos crons e dos alertas não passa por
+        // aqui: vai direto pela Bot API do Telegram (ops/canal/telegram.mjs).
         ...(dono ? { systemAgent: { agentId: PERFIL_REFLEXAO } } : {}),
       },
       entries,

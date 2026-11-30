@@ -39,7 +39,7 @@
 // Restaurar: na pasta ficam o estado do OpenClaw na raiz (credentials/, agents/...), .env e estado/ do
 // repositório, e .claude/, .config/gh/, .local/share/... com o caminho relativo à casa. Com o gateway parado,
 // copie cada parte para o lugar dela (a do OpenClaw vai para ~/.openclaw[-<perfil>]).
-// O banco: docker exec -i gustavo-banco-banco-1 pg_restore -U brain -d brain --clean < brain-banco.dump
+// O banco: com o Postgres de pé (compose up), docker exec -i gustavo-banco-banco-1 pg_restore -U brain -d brain --clean --if-exists < brain-banco.dump
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";

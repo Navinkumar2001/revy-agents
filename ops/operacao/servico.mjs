@@ -7,8 +7,9 @@
 //   gateway   no logon e a cada minuto; com ele de pé a rodada nova é ignorada, então
 //             quem caiu volta em até um minuto
 //   painel    igual ao gateway: no logon e a cada minuto, uma instância só
-//   tunel     igual ao gateway; só entra com o cloudflared e o ~/.cloudflared/config.yml
-//             (Resources/painel-publico.md)
+//   tunel     igual ao gateway. No Linux só entra com o cloudflared e o TUNNEL_TOKEN no .env (túnel
+//             `gustavo-brain`, token do painel da Cloudflare, sem config.yml); no Windows, com o
+//             cloudflared e o ~/.cloudflared/config.yml (Resources/painel-publico.md)
 //   timer     rodada rápida a cada minuto: rotinas no horário, retomada depois do "sim", aviso de proposta,
 //             cópia das conversas do Telegram para o painel, limpeza da conversa parada há 2 h e compactação da grande
 //   timer-lento  rodada lenta a cada 15 minutos: sincronizar, permissões, expirar, git, busca
@@ -71,8 +72,8 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
     ...(tunel ? [{ nome: "tunel", descricao: "Túnel da Cloudflare até o painel. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 }] : []),
     { nome: "timer", descricao: "Rodada rápida do timer: rotinas no horário e retomada depois do sim.", aCadaMin: 1, limiteMin: 30 },
     { nome: "timer-lento", descricao: "Rodada lenta do timer: sincronizar, expirar, git-sync, busca e permissões.", aCadaMin: 15, limiteMin: 60 },
-    { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta por email.", aCadaMin: 5, limiteMin: 10 },
-    { nome: "resumo", descricao: "Resumo do dia por email.", diarioAs: resumo, limiteMin: 10 },
+    { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta no Telegram (ou por email).", aCadaMin: 5, limiteMin: 10 },
+    { nome: "resumo", descricao: "Resumo do dia no Telegram (ou por email).", diarioAs: resumo, limiteMin: 10 },
     { nome: "backup", descricao: "Backup noturno da pasta de estado do OpenClaw.", diarioAs: backup, limiteMin: 60 },
   ];
 }

@@ -314,7 +314,7 @@ export async function avisarPorEmail(raiz, r, { agora = Date.now(), enviar, ambi
   const resultados = [];
   for (const a of r.alertas) {
     const chave = `timer:${a.tipo}:${a.tipo === "erro" ? a.detalhe.split(": ")[0] : a.detalhe}`;
-    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um email por dia enquanto durar. Detalhe: node ops/comum/erros.mjs listar"], agora, enviar, ambiente }));
+    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um aviso por dia enquanto durar. Detalhe: node ops/comum/erros.mjs listar"], agora, enviar, ambiente }));
   }
   return resultados;
 }
