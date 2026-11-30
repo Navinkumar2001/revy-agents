@@ -1,0 +1,34 @@
+// Estado do `claude` na VPS para a bolinha do seletor: logado / login expirou / binário ausente.
+// Fonte: `claude auth status` (JSON com loggedIn e loginExpiresAt, conferido no --help 2.1.332). Qualquer dúvida vale "expirou".
+import { spawn } from "node:child_process";
+
+export const BINARIO = (env = process.env) => env.CLAUDE_BIN?.trim() || "claude";
+const DICA_LOGIN = "Login expirou: rode /login na VPS.";
+const DICA_AUSENTE = "O binário claude não está instalado na VPS (instale o Claude Code oficial).";
+const TEMPO = 8000;
+
+// Roda o binário e junta stdout; nunca lança por status diferente de 0, só por não conseguir iniciar.
+export function executarSimples(bin, args, { tempo = TEMPO } = {}) {
+  return new Promise((ok, falha) => {
+    let filho, saida = "", venceu = false;
+    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false }); } catch (e) { return falha(e); }
+    const relogio = setTimeout(() => { venceu = true; filho.kill(); }, tempo);
+    filho.stdout.on("data", (p) => { if (saida.length < 65536) saida += p; });
+    filho.on("error", (e) => { clearTimeout(relogio); falha(e); });
+    filho.on("close", (status) => { clearTimeout(relogio); ok({ status, stdout: saida, ...(venceu && { timeout: true }) }); });
+  });
+}
+
+export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now() } = {}) {
+  let r;
+  try { r = await executar(bin, ["auth", "status", "--json"]); }
+  catch (e) { return e?.code === "ENOENT" ? { estado: "ausente", dica: DICA_AUSENTE } : { estado: "expirou", dica: DICA_LOGIN }; }
+  let info;
+  try { info = JSON.parse(r.stdout); } catch { return { estado: "expirou", dica: DICA_LOGIN }; }
+  if (info?.loggedIn !== true) return { estado: "expirou", dica: DICA_LOGIN };
+  if (info.loginExpiresAt !== undefined) {
+    const vence = Date.parse(info.loginExpiresAt);
+    if (!Number.isFinite(vence) || vence <= agora) return { estado: "expirou", dica: DICA_LOGIN };
+  }
+  return { estado: "logado", dica: "" };
+}

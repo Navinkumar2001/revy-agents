@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { estadoDoClaude } from './login.mjs';
+
+const AGORA = Date.parse('2026-11-30T12:00:00Z');
+const com = (saida) => async () => saida;
+
+test('logado: loggedIn e login que ainda não venceu', async () => {
+  const r = await estadoDoClaude({ executar: com({ status: 0, stdout: JSON.stringify({ loggedIn: true, loginExpiresAt: '2026-12-28T06:45:32.883Z' }) }), agora: AGORA });
+  assert.equal(r.estado, 'logado');
+});
+
+test('logado sem data de expiração (token longo) também vale', async () => {
+  assert.equal((await estadoDoClaude({ executar: com({ status: 0, stdout: '{"loggedIn":true}' }), agora: AGORA })).estado, 'logado');
+});
+
+test('login expirou: deslogado, data vencida, saída torta, erro do binário, timeout (não sei = expirou)', async () => {
+  for (const saida of [
+    { status: 1, stdout: '{"loggedIn":false}' }, { status: 0, stdout: '{"loggedIn":false}' },
+    { status: 0, stdout: JSON.stringify({ loggedIn: true, loginExpiresAt: '2026-11-01T00:00:00Z' }) },
+    { status: 0, stdout: 'lixo' }, { status: 1, stdout: '' }, { status: null, stdout: '', timeout: true },
+  ]) {
+    const r = await estadoDoClaude({ executar: com(saida), agora: AGORA });
+    assert.equal(r.estado, 'expirou', JSON.stringify(saida));
+    assert.match(r.dica, /\/login/);
+  }
+});
+
+test('binário ausente: ENOENT', async () => {
+  const r = await estadoDoClaude({ executar: async () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); }, agora: AGORA });
+  assert.equal(r.estado, 'ausente');
+  assert.match(r.dica, /instal/i);
+});
+
+test('outro erro ao executar vale expirou', async () => {
+  assert.equal((await estadoDoClaude({ executar: async () => { throw new Error('boom'); }, agora: AGORA })).estado, 'expirou');
+});
+
+test('a resposta nunca leva e-mail nem organização', async () => {
+  const r = await estadoDoClaude({ executar: com({ status: 0, stdout: JSON.stringify({ loggedIn: true, email: 'a@b.c', orgName: 'Org' }) }), agora: AGORA });
+  assert.deepEqual(Object.keys(r).sort(), ['dica', 'estado']);
+});
