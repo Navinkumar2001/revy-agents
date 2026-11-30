@@ -53,7 +53,7 @@ export function semelhanca(a, b) {
   return comuns / (x.size + y.size - comuns);
 }
 
-// A nova pergunta é a anterior (`{ texto, quando }`) refeita? Mesma regra no painel e no WhatsApp.
+// A nova pergunta é a anterior (`{ texto, quando }`) refeita? Mesma regra no painel e no Telegram.
 export function refeita(antes, texto, agora) {
   if (!antes || agora < antes.quando || agora - antes.quando > JANELA_REFORMULADA_MS || !texto.trim()) return null;
   const s = semelhanca(antes.texto, texto);

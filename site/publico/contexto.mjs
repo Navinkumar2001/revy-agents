@@ -1,6 +1,6 @@
 // Barra de contexto da conversa e aviso antes de trocar de modelo (spec do agente da empresa, seção 1).
 // Só conta: quem desenha é conversa.js. O `uso` de cada resposta vem do gateway (site/servidor/agente.mjs,
-// usoDoTurno) ou da cópia do WhatsApp (ops/whatsapp/whatsapp.mjs) e fica na mensagem do histórico.
+// usoDoTurno) ou da cópia do Telegram (ops/canal/historico.mjs) e fica na mensagem do histórico.
 export const ALERTA = 0.6, CRITICO = 0.85;
 const MAX_TOKENS = 10_000_000;
 

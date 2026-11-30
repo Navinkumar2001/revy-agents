@@ -45,7 +45,7 @@ const ESTADOS_APROVACAO = new Set(['pendente', 'aceito', 'recusado', 'expirado',
 export function aprovacaoValida(a) {
   if (!a || typeof a.id !== 'string' || !/^[a-f0-9]{16}$/.test(a.id) || typeof a.titulo !== 'string' || !Number.isFinite(a.expira)) return null;
   const detalhes = Array.isArray(a.detalhes) ? a.detalhes.filter(d => Array.isArray(d) && d.length === 2 && d.every(x => typeof x === 'string')).slice(0, 6).map(([r, v]) => [r.slice(0, 40), v.slice(0, 200)]) : [];
-  return { id: a.id, titulo: a.titulo.slice(0, 120), onde: typeof a.onde === 'string' ? a.onde.slice(0, 60) : '', detalhes, expira: a.expira, estado: ESTADOS_APROVACAO.has(a.estado) ? a.estado : 'pendente', decidido: Number.isFinite(a.decidido) ? a.decidido : null, ...(Number.isFinite(a.criado) && { criado: a.criado }), ...(a.caminho === 'whatsapp' && { caminho: 'whatsapp' }) };
+  return { id: a.id, titulo: a.titulo.slice(0, 120), onde: typeof a.onde === 'string' ? a.onde.slice(0, 60) : '', detalhes, expira: a.expira, estado: ESTADOS_APROVACAO.has(a.estado) ? a.estado : 'pendente', decidido: Number.isFinite(a.decidido) ? a.decidido : null, ...(Number.isFinite(a.criado) && { criado: a.criado }), ...(a.caminho === 'telegram' && { caminho: 'telegram' }) };
 }
 // Índice da mensagem depois da qual o cartão do zap entra; -1 = fim (ou antes de tudo, quando nada vem antes).
 // O pedido nasce no meio do turno, então vai depois da primeira fala do agente a partir dele; sem ela, depois da última anterior.

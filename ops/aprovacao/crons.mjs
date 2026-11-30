@@ -20,11 +20,44 @@ const JANELA_MAX_MS = 60 * 60 * 1000;
 const NADA = "NADA A ENVIAR";
 // Vai na frente de todo pedido agendado. Sem isto o modelo responde "já apontou, sem lembrete"
 // em vez da sentinela, e a pessoa receberia mensagem todo dia (medido em 10 out 2026).
-export const PREAMBULO = `[Execução agendada, sem ninguém do outro lado. Se existir skill para este pedido no SKILLS.md, abra e siga. Se não houver nada a avisar, responda exatamente ${NADA}. Não faça perguntas nem ofertas.]\n`;
-// JID de grupo do WhatsApp (`<dígitos>@g.us` ou `<dígitos>-<dígitos>@g.us`): vale como destino do `enviaPara` e
-// vai como alvo do `openclaw message send` do jeito que está. Regex estrita: nada além do JID passa.
-export const JID_GRUPO = /^\d{8,20}(?:-\d{8,20})?@g\.us$/;
-export const eGrupoWhatsApp = (destino) => JID_GRUPO.test(String(destino ?? "").trim());
+// Mas lembrete e mensagem fixa não são conferência: em 11 nov 2026 "mandar mensagem ao Gustavo pedindo o
+// relatório X de exemplo" virou NADA A ENVIAR porque o modelo achou o "X de exemplo" um marcador. A rotina já
+// foi aprovada pelo dono: pedido de mandar, lembrar ou perguntar algo é a mensagem, sempre.
+export const PREAMBULO = `[Execução agendada, aprovada pelo dono, sem ninguém do outro lado. Se existir skill para este pedido no SKILLS.md, abra e siga. Se o pedido é mandar, lembrar ou perguntar algo a alguém, a sua resposta é essa mensagem, escrita para quem vai ler, mesmo que o texto pareça um exemplo ou teste; nunca ${NADA}. Só quando o pedido é conferir algo e não há nada a avisar, responda exatamente ${NADA}. Não faça perguntas nem ofertas.]\n`;
+// A skill lembretes grava o pedido como "Lembrete: <o quê>". Se mesmo assim o modelo calar ou responder a
+// sentinela, o lembrete sai com o texto do pedido: lembrete que não chega não serve para nada.
+const eLembrete = (pedido) => /^lembrete\b/i.test(String(pedido).trim());
+// A última execução de cada cron, em palavras, pelo crons.log. Sem isto o agente dizia "não rodou" de uma rotina
+// que rodou e respondeu NADA A ENVIAR (11 nov 2026), e propunha outra no lugar.
+export function ultimasExecucoes(raiz) {
+  const arq = arquivoCronsLog(raiz);
+  if (!existsSync(arq)) return {};
+  const ultimas = {};
+  for (const l of readFileSync(arq, "utf8").split("\n").slice(-500)) {
+    let x; try { x = JSON.parse(l); } catch { continue; }
+    if (x?.id) ultimas[x.id] = x;
+  }
+  const hora = (iso) => new Date(iso).toLocaleString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return Object.fromEntries(Object.entries(ultimas).map(([id, x]) => [id,
+    `${hora(x.quando)}, ${x.entregue ? "mensagem entregue" : x.erro ? `falhou (${x.erro})` : x.motivo === "nada a enviar" ? "rodou, mas não mandou nada (achou que não havia o que avisar)" : `nada entregue (${x.motivo ?? "sem motivo"})`}`]));
+}
+// Destinos do `enviaPara`: "rotinas" e "alertas" (tópicos do grupo no Telegram), "dono" (o privado do Gustavo) ou o slug
+// da pessoa dona, que vira "dono". Número de telefone e JID de grupo (`...@g.us`) não são destino: o canal é o Telegram.
+const ERRO_TELEFONE = 'destino de número de telefone ou de grupo não vale: use "rotinas", "alertas", "dono" ou o slug de uma pessoa';
+export const eDestinoDeTelefone = (destino) => /@g\.us$/i.test(String(destino ?? "").trim()) || /^[+(]?\d[\d\s().-]{6,}$/.test(String(destino ?? "").trim());
+export function exigirSemTelefone(destino) {
+  if (eDestinoDeTelefone(destino)) throw new Error(ERRO_TELEFONE);
+}
+// Devolve o destino que o Telegram entende ("rotinas" | "alertas" | "dono") ou lança com a causa.
+export function validarDestino(destino, pessoas = {}) {
+  exigirSemTelefone(destino);
+  const d = String(destino ?? "").trim().toLowerCase();
+  if (d === "rotinas" || d === "alertas" || d === "dono") return d;
+  const pessoa = d ? pessoas?.[d] : undefined;
+  if (!pessoa) throw new Error(`destino "${String(destino ?? "").trim()}" desconhecido: use "rotinas", "alertas", "dono" ou o slug de uma pessoa cadastrada`);
+  if (pessoa.dono) return "dono";
+  throw new Error(`destino "${d}": o Telegram só entrega ao dono, "${d}" não é o dono`);
+}
 // Quanto uma rodada gasta com a chamada ao gateway antes de parar de iniciar crons: o resto fica para a seguinte.
 export const ORCAMENTO_PADRAO_MS = 5 * 60 * 1000;
 const ERRO_HORARIO = 'horário inválido: use os 5 campos do cron, por exemplo "0 8 * * 1-5"';
@@ -34,7 +67,7 @@ const FAIXAS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
 // A nota que abre a rotina de um projeto, no mesmo estilo da nota do painel: o agente precisa
 // saber de qual projeto é a tarefa e onde estão as instruções, os arquivos e a memória.
 function notaDoProjeto(p) {
-  const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map((s) => `\`${s}\``).join(", ")}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa.` : "";
+  const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map((s) => `\`${s}\``).join(", ")}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain.` : "";
   return `[Rotina do projeto "${p.nome}" (Projects/${p.slug}/). Leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/.${skills} Fatos novos vão por brain__propor para Projects/${p.slug}/MEMORY.md.]`;
 }
 
@@ -263,7 +296,8 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     const sessao = randomUUID();
     try {
       await rotinas?.marcar(sessao, c);
-      const texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao));
+      let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao));
+      if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
       const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
       const entregas = [];
       if (!texto.trim()) {

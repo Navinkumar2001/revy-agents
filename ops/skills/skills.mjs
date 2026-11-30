@@ -20,7 +20,7 @@ const SEGREDO = /(Bearer\s|\bsk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]|AIza[0-9A-Za-z_
 export function categoriaNaoFazer(item) {
   const texto = String(item ?? "").toLowerCase();
   if (/\b(gravar|escrever|editar|alterar|propor|corrigir|apagar|remover)\b/.test(texto)) return "gravar";
-  if (/\b(enviar|mandar|cobrar|whatsapp|mensagem|email|e-mail|agendar|cron)\b/.test(texto)) return "enviar";
+  if (/\b(enviar|mandar|cobrar|telegram|mensagem|email|e-mail|agendar|cron)\b/.test(texto)) return "enviar";
   if (/\b(exec|executar|rodar|comando)\b/.test(texto)) return "exec";
   return null;
 }

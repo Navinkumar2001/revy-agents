@@ -33,7 +33,6 @@ const NOME_SKILL = /^[a-z][a-z0-9-]*$/;
 const TIPO_FONTE = /^[a-z][a-z0-9-]{1,39}$/;
 const MAX_FONTES = 10;
 const MAX_URL_FONTE = 300;
-const MAX_URL_GRUPO = 80;
 const MAX_NOME_FONTE = 80;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const INDICE = 'Projects/_indice.md';
@@ -51,18 +50,16 @@ function slugValido(slug) {
   return slug;
 }
 
-// Fonte do projeto: página do Notion, pasta do Drive, site ou link de outra conexão (url com http)
-// ou grupo do WhatsApp (nome, sem esquema). O agente só cita o link na nota da conversa; quem busca o conteúdo é ele.
+// Fonte do projeto: página do Notion, pasta do Drive, site ou link de outra conexão (url com http).
+// O agente só cita o link na nota da conversa; quem busca o conteúdo é ele.
 function validarFonte(f) {
   if (!ehObjeto(f)) throw erro(400, 'fontes: cada fonte precisa de tipo e url.');
   if (typeof f.tipo !== 'string' || !TIPO_FONTE.test(f.tipo)) throw erro(400, 'fontes: tipo com letras minúsculas, números e hífen.');
-  const grupo = f.tipo === 'whatsapp';
-  const max = grupo ? MAX_URL_GRUPO : MAX_URL_FONTE;
-  if (typeof f.url !== 'string' || !f.url.trim() || f.url.length > max || CONTROLES.test(f.url)) {
-    throw erro(400, grupo ? `fontes: nome do grupo de 1 a ${MAX_URL_GRUPO} caracteres.` : `fontes: url de 1 a ${MAX_URL_FONTE} caracteres, sem controles.`);
+  if (typeof f.url !== 'string' || !f.url.trim() || f.url.length > MAX_URL_FONTE || CONTROLES.test(f.url)) {
+    throw erro(400, `fontes: url de 1 a ${MAX_URL_FONTE} caracteres, sem controles.`);
   }
   const url = f.url.trim();
-  if (!grupo && !/^https?:\/\//.test(url)) throw erro(400, 'fontes: a url precisa começar com http:// ou https://.');
+  if (!/^https?:\/\//.test(url)) throw erro(400, 'fontes: a url precisa começar com http:// ou https://.');
   let nome = null;
   if (f.nome != null && f.nome !== '') {
     if (typeof f.nome !== 'string' || f.nome.length > MAX_NOME_FONTE || CONTROLES.test(f.nome)) throw erro(400, `fontes: nome de até ${MAX_NOME_FONTE} caracteres, em uma linha.`);

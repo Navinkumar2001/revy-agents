@@ -7,7 +7,7 @@
 //
 // Uma pessoa vira, em ordem alfabética: uma entrada em mcp.servers para a pasta
 // da empresa, uma em agents.entries e,
-// se tem número, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
+// se tem Telegram, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
 //
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
 import { dirname, resolve } from "node:path";
@@ -21,29 +21,29 @@ import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
-const GRUPO = /^\d+@g\.us$/;
+const ehInteiro = (n) => Number.isSafeInteger(n);
 
 // ${VAR} citadas na URL e nos cabeçalhos de uma integração, como { VAR: "${VAR}" }.
 const variaveisDe = ({ url, headers }) => Object.fromEntries([url, ...Object.values(headers ?? {})]
   .flatMap((t) => [...String(t ?? "").matchAll(/\$\{([A-Z][A-Z0-9_]*)\}/g)].map((m) => [m[1], `\${${m[1]}}`])));
 
-// Celular brasileiro chega do WhatsApp sem o nono dígito em contas antigas (+55 51 900000099 para
-// +55 51 900000099): o remetente não casava com a allowlist e a mensagem sumia calada. As duas formas valem.
-export function formasDoNumero(numero) {
-  const m = /^\+55(\d{2})9(\d{8})$/.exec(numero);
-  return m ? [numero, `+55${m[1]}${m[2]}`] : [numero];
-}
-
 function validar(pessoas) {
   const numeros = new Map();
+  const ids = new Map();
   for (const [pessoa, perfil] of Object.entries(pessoas)) {
     if (!SLUG.test(pessoa)) throw new Error(`nome inválido: ${pessoa} (use minúsculas, números e hífen)`);
     if (pessoa === PERFIL_REFLEXAO) throw new Error(`nome reservado: ${pessoa} (é o perfil da reflexão noturna)`);
     if (!perfil || typeof perfil !== "object" || Array.isArray(perfil)) throw new Error("perfil inválido");
     if (perfil.dono !== undefined && typeof perfil.dono !== "boolean") throw new Error("dono deve ser booleano");
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error("desenvolvedor deve ser booleano");
-    if (perfil.grupos !== undefined && (!Array.isArray(perfil.grupos) || !perfil.grupos.every((g) => typeof g === "string" && GRUPO.test(g)))) throw new Error(`grupos inválidos em ${pessoa} (lista de JIDs 123@g.us)`);
-    if (perfil.grupos?.length && perfil.dono !== true) throw new Error(`grupos só para o dono: ${pessoa}`);
+    const tg = perfil.telegram;
+    if (tg !== undefined && tg !== null) {
+      if (typeof tg !== "object" || Array.isArray(tg) || !ehInteiro(tg.id) || tg.id <= 0) throw new Error(`telegram inválido em ${pessoa}: id deve ser o número do usuário`);
+      if (tg.grupo !== undefined && (!ehInteiro(tg.grupo) || tg.grupo >= 0)) throw new Error(`telegram inválido em ${pessoa}: grupo deve ser o id negativo do grupo`);
+      if (tg.grupo !== undefined && perfil.dono !== true) throw new Error(`grupo do Telegram só para o dono: ${pessoa}`);
+      if (ids.has(tg.id)) throw new Error(`telegram repetido: ${tg.id} (${ids.get(tg.id)} e ${pessoa})`);
+      ids.set(tg.id, pessoa);
+    }
     if (perfil.numero === undefined) continue;
     if (typeof perfil.numero !== "string" || !NUMERO.test(perfil.numero)) throw new Error(`número inválido em ${pessoa}: ${perfil.numero}`);
     if (numeros.has(perfil.numero)) throw new Error(`número repetido: ${perfil.numero} (${numeros.get(perfil.numero)} e ${pessoa})`);
@@ -51,10 +51,11 @@ function validar(pessoas) {
   }
 }
 
-// navegador: { dono: 'painel' | 'env' } dos donos com token da extensão (ops/conexoes/navegador-mcp.mjs).
+// navegador: { dono: 'painel' | 'env' | 'perfil' } dos donos com navegador (ops/conexoes/navegador-mcp.mjs): token da
+// extensão, ou 'perfil' (Chromium próprio da VPS). perfilNavegador: BRAIN_NAVEGADOR_PERFIL existe, e só então vai por referência.
 // agora: o dia que decide se uma exceção de config/pessoas.json ainda vale.
 // github: true quando GITHUB_TOKEN existe (ops/conexoes/github-mcp.mjs); só o dono recebe as tools de escrita.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false) {
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -89,7 +90,11 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   if (navegar) servers.playwright = {
     command: "node",
     args: ["${BRAIN_WORKSPACE}/ops/conexoes/navegador-mcp.mjs"],
-    env: { BRAIN_PESSOA: dono, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}) },
+    env: {
+      BRAIN_PESSOA: dono, BRAIN_RAIZ: "${BRAIN_WORKSPACE}",
+      ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}),
+      ...(navegador[dono] === "perfil" ? { BRAIN_NAVEGADOR: "${BRAIN_NAVEGADOR}", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}) } : {}),
+    },
   };
 
   // GitHub escrita direto (sem Composio): o token vai por referência e o servidor lê do ambiente. Cada tool pede "sim".
@@ -101,7 +106,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 
   // O workspace de cada perfil é a área privada da pessoa, e o sandbox prende o
-  // perfil a ela. A pasta da empresa só chega pelas tools da
+  // perfil a ela. A pasta do brain só chega pelas tools da
   // própria pessoa; as das outras ficam negadas.
   // Sem exec: o agente não tem shell.
   const entries = {};
@@ -131,8 +136,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
-  // pasta da empresa e propõe pela fila, sem escrever na própria área, sem web, navegador,
-  // integração nem WhatsApp. Só existe com um dono para aprovar o que ela propõe.
+  // pasta do brain e propõe pela fila, sem escrever na própria área, sem web, navegador,
+  // integração nem canal de conversa. Só existe com um dono para aprovar o que ela propõe.
   if (dono) {
     servers[`brain_${PERFIL_REFLEXAO}`] = {
       command: "node",
@@ -152,16 +157,19 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     };
   }
 
-  // Quem fala é decidido aqui, antes do modelo: número -> perfil.
+  // Quem fala é decidido aqui, antes do modelo: id do Telegram -> perfil. Pessoa com `telegram: null`
+  // (bot ainda não criado) não ganha binding.
   const bindings = nomes
-    .filter((p) => pessoas[p].numero)
-    .flatMap((p) => formasDoNumero(pessoas[p].numero).map((id) => ({ agentId: p, match: { channel: "whatsapp", peer: { kind: "direct", id } } })));
-  const numeros = bindings.map((b) => b.match.peer.id);
-  const grupos = dono && pessoas[dono].numero ? pessoas[dono].grupos ?? [] : [];
-  // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o WhatsApp não sobe
-  // ("default routing has no explicit owner"). O número casa antes (binding.peer); este só pega o
+    .filter((p) => pessoas[p].telegram)
+    .map((p) => ({ agentId: p, match: { channel: "telegram", peer: { kind: "direct", id: String(pessoas[p].telegram.id) } } }));
+  const ids = bindings.map((b) => b.match.peer.id);
+  // O bot responde só ao dono: o allowFrom e o dono dos comandos são o id dele, nunca a lista do registro.
+  const donoId = dono && pessoas[dono].telegram ? String(pessoas[dono].telegram.id) : undefined;
+  const grupo = dono ? pessoas[dono].telegram?.grupo : undefined;
+  // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o canal não sobe
+  // ("default routing has no explicit owner"). O id casa antes (binding.peer); este só pega o
   // que sobra, e o allowFrom abaixo já barra quem não está no registro.
-  if (numeros.length && dono) bindings.push({ agentId: dono, match: { channel: "whatsapp", accountId: "default" } });
+  if (ids.length && dono) bindings.push({ agentId: dono, match: { channel: "telegram", accountId: "default" } });
 
   return {
     gateway: {
@@ -172,7 +180,11 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
     },
 
-    mcp: { servers },
+    // Cada conversa do painel é uma sessão, e sem isto os MCP dela (brain, Composio, navegador, Playwright)
+    // ficam vivos até o gateway reiniciar: 7 conversas, 35 processos e 2 GB (9 nov 2026). Saem depois de
+    // 60 min sem uso: subir os servidores de novo custa 6 a 10 s no gateway, e com 15 min a primeira pergunta
+    // depois de uma pausa pagava isso.
+    mcp: { sessionIdleTtlMs: 60 * 60_000, servers },
     models: CATALOGO_MODELOS,
 
     // Tool Search no modo directory: as tools do próprio OpenClaw ficam à vista; as de MCP
@@ -188,7 +200,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // loopDetection corta o turno que fica repetindo chamada sem avançar: no teste,
     // um perfil gastou 29 chamadas tentando ler a área de outro.
     //
-    // media: áudio que chega (WhatsApp) é transcrito antes de o modelo ver, pelo Groq, com
+    // media: áudio que chega (nota de voz do Telegram incluída: tools.media vale para todo canal, nodes/audio.md) é transcrito antes de o modelo ver, pelo Groq, com
     // GROQ_API_KEY do ambiente. Modelo declarado de propósito: sem ele o OpenClaw escolhe sozinho
     // e pode cair num whisper local. Sem a chave o áudio não é transcrito.
     tools: {
@@ -218,13 +230,17 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         // Teto de tempo por turno. Uma resposta normal sai em 10 a 20 segundos, mas
         // nos evals uma pergunta de duas chamadas levou 89 com o provedor lento. Com 120 o fim da
         // entrevista caía (28 out 2026): escrever a skill, propor de novo e o parecer, que chama o
-        // modelo dentro da tool (até 120 s), não cabiam no turno.
-        timeoutSeconds: 300,
+        // modelo dentro da tool (até 120 s), não cabiam no turno. Com 300 um resumo semanal de todos os projetos
+        // (Haiku, esforço máximo, 12 chamadas e contexto de 82 mil tokens) foi cortado em 8 nov 2026.
+        timeoutSeconds: 600,
+        // Fuso do "Current date" e dos envelopes do OpenClaw. Sem isto vale o do computador onde o gateway roda.
+        userTimezone: "America/Sao_Paulo",
         // Desligado: os crons cobrem o que tem hora marcada.
         heartbeat: { every: "0m" },
-        // Com vários agentes o `openclaw message send` (aviso e pergunta do plugin, entrega do timer)
-        // só envia se houver agente do sistema. É a reflexão, que só lê: ele também recebe o que
-        // nenhum binding pega, e o WhatsApp inteiro já tem binding para o dono.
+        // Com vários agentes o `openclaw message send` (aviso e pergunta do plugin) só envia se houver
+        // agente do sistema. É a reflexão, que só lê: ele também recebe o que nenhum binding pega, e o
+        // Telegram inteiro já tem binding para o dono. A entrega dos crons e dos alertas não passa por
+        // aqui: vai direto pela Bot API do Telegram (ops/canal/telegram.mjs).
         ...(dono ? { systemAgent: { agentId: PERFIL_REFLEXAO } } : {}),
       },
       entries,
@@ -232,35 +248,33 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
     bindings,
 
-    // Quem pode escrever para o agente: só os números do registro (allowlist). Sem este bloco o
-    // canal subiria com a política padrão do OpenClaw, que é pareamento. Sem ninguém com número
-    // o bloco não entra: allowlist vazia não libera ninguém, e declarar o canal faz o gateway
-    // procurar o plugin do WhatsApp.
+    // Quem pode escrever para o agente: só o id do dono (allowlist, id numérico como texto). Outra pessoa
+    // com Telegram no registro tem binding, mas o bot não lhe responde (Global Constraint: só o Gustavo).
+    // Sem este bloco o canal subiria com a política padrão do OpenClaw, que é pareamento. Sem dono com
+    // Telegram o bloco não entra: allowlist vazia é recusada pela validação do OpenClaw.
     //
-    // Self-chat (gustavo-brain): o dono conversa com o agente no próprio número, então com dono
-    // o canal liga selfChatMode. Grupos: `grupos` (JIDs 123@g.us) em config/pessoas.json, só do
-    // dono, vira groups com requireMention false (o grupo "Brain" onde os crons entregam) e
-    // groupAllowFrom com os números do dono. Sem `grupos` nenhum grupo passa
-    // (groupPolicy allowlist sem lista). mediaMaxMb 50 vem da config que funcionava em
-    // ~/.openclaw antes da paridade (conferido em 29 out 2026).
-    ...(numeros.length ? { channels: { whatsapp: {
+    // botToken entra por ${TELEGRAM_BOT_TOKEN}, como os outros segredos desta config (a variável de
+    // ambiente sozinha também valeria para a conta padrão, mas a config tem precedência e fica explícita).
+    // Grupo: o "Brain" (`telegram.grupo`, id negativo, só do dono) é o único listado e fica com
+    // enabled false: o bot entrega lá pela Bot API (ops/canal/telegram.mjs) mas o agente não lê
+    // nem responde. Sem grupo listado, groupPolicy allowlist bloqueia todos. streaming progress
+    // é o padrão do OpenClaw: um rascunho de status editado durante o turno e a resposta final em
+    // mensagem normal; fica explícito para a config dizer o que o dono vê.
+    ...(donoId ? { channels: { telegram: {
+      enabled: true,
+      botToken: "${TELEGRAM_BOT_TOKEN}",
       dmPolicy: "allowlist",
-      allowFrom: numeros,
+      allowFrom: [donoId],
       groupPolicy: "allowlist",
-      ...(dono && pessoas[dono].numero ? { selfChatMode: true } : {}),
-      ...(grupos.length ? {
-        groupAllowFrom: formasDoNumero(pessoas[dono].numero),
-        groups: Object.fromEntries(grupos.map((g) => [g, { requireMention: false }])),
-      } : {}),
-      mediaMaxMb: 50,
+      ...(grupo !== undefined ? { groups: { [String(grupo)]: { enabled: false } } } : {}),
+      streaming: { mode: "progress" },
     } } } : {}),
 
-    // A memória mora nos arquivos; a conversa do WhatsApp é descartável: zera todo dia
-    // às 4h e depois de 2 horas parada, o que vier primeiro. Pelo zap só /new e /reset
-    // limpam: resetTriggers com palavra sem barra ("nova conversa") é ignorado no
-    // WhatsApp, porque o plugin só confere a autorização de comando de mensagem com
-    // barra (shouldComputeCommandAuthorized; medido em 24 out 2026). Liberar pela
-    // commands.allowFrom daria comando completo a toda a equipe.
+    // Comandos de dono (/restart, /update...) só para o dono do canal (docs/tools/slash-commands.md, formato canal:id).
+    ...(donoId ? { commands: { ownerAllowFrom: [`telegram:${donoId}`] } } : {}),
+
+    // A memória mora nos arquivos; a conversa do Telegram é descartável: zera todo dia
+    // às 4h e depois de 2 horas parada, o que vier primeiro. Pelo chat só /new e /reset limpam.
     // A do painel não zera: ela é `agent:<pessoa>:explicit:<id>`, tipo direct e sem
     // canal, e com o reset global o OpenClaw 2026.9.9 troca o --session-id vencido por
     // outro e a conversa perde o histórico (evaluateAgentSessionReuse, lido em 19 out
@@ -268,7 +282,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     session: {
       dmScope: "per-channel-peer",
       reset: { mode: "none" },
-      resetByChannel: { whatsapp: { mode: "daily", atHour: 4, idleMinutes: 120 } },
+      resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } },
     },
 
     // Diário: ao zerar a sessão, o gateway grava as últimas mensagens em memory/ do perfil.
@@ -285,11 +299,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // Dreaming desligado: no gustavo-brain rodou duas semanas com modelo barato e
     // quase não produziu fato aproveitável.
     //
-    // groq e whatsapp não vêm no OpenClaw: são plugins oficiais instalados à parte, na mesma
-    // versão do gateway (`ops/agente/gateway.sh plugins install @openclaw/groq-provider@<versão>` e
-    // `@openclaw/whatsapp@<versão>`). Plugin de fora só carrega com `enabled: true` aqui; sem
-    // isso o gateway avisa "installed without explicit trust" e o login por QR não existe
-    // (medido em 10 out 2026). O do WhatsApp só entra quando o canal entra.
+    // groq não vem no OpenClaw: é plugin oficial instalado à parte, na mesma versão do gateway
+    // (`ops/agente/gateway.sh plugins install @openclaw/groq-provider@<versão>`). Plugin de fora
+    // só carrega com `enabled: true` aqui; sem isso o gateway avisa "installed without explicit trust"
+    // (medido em 10 out 2026). O Telegram é canal do próprio OpenClaw: não precisa de entrada.
     //
     // brain-tetos é o plugin deste repo (ops/agente/plugin) que aplica config/tetos.json: teto de
     // chamadas de tool por turno e de gasto por pessoa por dia. O OpenClaw 2026.9.9 não tem
@@ -301,7 +314,6 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         "memory-core": { config: { dreaming: { enabled: false } } },
         groq: { enabled: true },
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
-        ...(numeros.length ? { whatsapp: { enabled: true } } : {}),
       },
     },
   };
@@ -313,7 +325,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : resolve(dirname(process.argv[1]), "..", "..");
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim()), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim()), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

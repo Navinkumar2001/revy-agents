@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registrarErro } from "../comum/erros.mjs";
 import { montarResumo, rodadaDoVigia, verificar } from "./vigia.mjs";
+import { reiniciar } from "./servico.mjs";
 import { arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -157,4 +158,66 @@ test("banco configurado que não responde vira o problema \"banco fora do ar\"; 
   assert.ok(!semUrl.some((p) => p.chave === "banco"));
   const caido = await verificar({ raiz, buscar, ambiente: { BRAIN_DB_URL: "postgres://brain:x@127.0.0.1:1/brain" } });
   assert.ok(caido.some((p) => p.chave === "banco"));
+});
+
+test("o texto do alerta não cita email nem WhatsApp", async () => {
+  const r = raiz();
+  const textos = [];
+  const enviar = async (m) => textos.push(m.texto);
+  await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: caido, enviar });
+  await rodadaDoVigia({ raiz: r, agora: AGORA + 5 * MIN, buscar: caido, enviar });
+  assert.match(textos[0], /Um aviso por dia enquanto durar\./);
+  assert.doesNotMatch(textos[0], /email|whatsapp/i);
+});
+
+// Log do gateway como o servico.mjs grava: marca "--- <iso> gateway" a cada subida, linhas com cor ANSI.
+const cor = (t) => `\x1b[90m2026-11-11T16:07:55.818-03:00\x1b[39m \x1b[33m${t}\x1b[39m`;
+const TRAVADO = cor('[state/agent-admission] agent database remains degraded agentId=gustavo paths=["/x/agents/gustavo/agent/openclaw-agent.sqlite"] reason="prepared model runtime publication was superseded"');
+const TRAVADO_DE_NOVO = cor("[plugins] memory-core: standing intent maintenance failed: AgentDatabaseAdmissionError: Agent rita (/x/agents/rita/agent/openclaw-agent.sqlite): prepared model runtime publication was superseded");
+function comLogDoGateway(r, ...subidas) {
+  writeFileSync(join(r, ".git/brain-servico-gateway.log"), subidas.map((linhas, i) => [`--- 2026-11-11T1${i}:00:00.000Z gateway`, ...linhas].join("\n")).join("\n") + "\n");
+  return r;
+}
+
+test("agente com o banco travado na subida atual vira problema; o de subidas antigas, não", async () => {
+  const chaves = async (r) => (await verificar({ raiz: r, agora: AGORA, buscar: pronto })).filter((p) => p.chave.startsWith("gateway"));
+  assert.deepEqual(await chaves(comLogDoGateway(raiz(), ["ok"])), []);
+  assert.deepEqual(await chaves(comLogDoGateway(raiz(), [TRAVADO], ["ok"])), []);
+  assert.deepEqual(await chaves(comLogDoGateway(raiz(), ["ok"], [TRAVADO, TRAVADO_DE_NOVO])), [
+    { chave: "gateway:agente-travado", detalhe: "gateway de pé, mas o banco de gustavo, rita está travado (as conversas deles são recusadas)", agentes: ["gustavo", "rita"] },
+  ]);
+  assert.deepEqual(await chaves(raiz()), []);
+});
+
+test("agente travado: reinicia o gateway na hora, no máximo uma vez a cada 30 minutos, e avisa se continuar", async () => {
+  const r = comLogDoGateway(raiz(), [TRAVADO]);
+  const reinicios = [];
+  const reiniciarGateway = async () => { reinicios.push(1); return [{ nome: "gateway", mortos: [], subiu: true }]; };
+  const enviados = [];
+  const enviar = async (m) => enviados.push(m.assunto);
+  const primeira = await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: pronto, enviar, reiniciarGateway });
+  assert.equal(reinicios.length, 1);
+  assert.deepEqual(primeira.reinicio, { agentes: ["gustavo"], subiu: true });
+  assert.deepEqual(enviados, []);
+  // Voltou travado depois da subida: não reinicia de novo antes dos 30 min, mas avisa (pelo alertar, não por email direto).
+  await rodadaDoVigia({ raiz: r, agora: AGORA + 5 * MIN, buscar: pronto, enviar, reiniciarGateway });
+  assert.equal(reinicios.length, 1);
+  assert.equal(enviados.length, 1);
+  await rodadaDoVigia({ raiz: r, agora: AGORA + 31 * MIN, buscar: pronto, enviar, reiniciarGateway });
+  assert.equal(reinicios.length, 2);
+});
+
+test("vigia reinicia o gateway com banco de agente travado pelo systemctl, via reiniciar", async () => {
+  const r = comLogDoGateway(raiz(), [TRAVADO]);
+  const chamadas = [];
+  const executar = (comando, args) => (chamadas.push([comando, args]), { status: 0 });
+  const res = await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: pronto, ambiente: {}, reiniciarGateway: async () => reiniciar(["gateway"], { plataforma: "linux", executar }) });
+  assert.deepEqual(chamadas, [["systemctl", ["--user", "restart", "gustavo-brain-gateway.service"]]]);
+  assert.deepEqual(res.reinicio, { agentes: ["gustavo"], subiu: true });
+});
+
+test("reinício que falha não derruba a rodada", async () => {
+  const r = comLogDoGateway(raiz(), [TRAVADO]);
+  const res = await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: pronto, ambiente: {}, reiniciarGateway: async () => { throw new Error("sem o serviço"); } });
+  assert.deepEqual(res.reinicio, { agentes: ["gustavo"], subiu: false });
 });

@@ -17,7 +17,7 @@ const LIMITE_TEXTO = 4000;
 // Nota do projeto: as fontes listadas cabem no trecho, com teto de itens e de tamanho.
 const MAX_FONTES_NOTA = 5;
 const LIMITE_TRECHO_FONTES = 500;
-// O agente também atende pelo WhatsApp: só o painel avisa que markdown rende.
+// O agente também atende pelo Telegram: só o painel avisa que markdown rende.
 const NOTA_PAINEL = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
 // O botão de navegador da conversa (spec do banco, seção 5). No PC do escritório a pessoa não vê a tela:
 // o print depois de cada ação com efeito é o que o painel mostra ao vivo (arquivos/prints/).
@@ -82,8 +82,8 @@ function recadoDeCriacao(raiz, criar, projeto) {
 // `escolha` ({ modelo, esforco }) vira --model e --thinking, que valem só para esta chamada (medido em 19 out:
 // o Haiku e o DeepSeek aceitaram --thinking max). Devolve o texto, o custo (agentMeta.costUsd) e o modelo que respondeu.
 // O bash é o do Git: o do PATH, no Windows, costuma ser o WSL, e lá o ops/agente/gateway.sh não roda.
-// O CLI leva ~40 s para subir (timer.mjs): o teto do turno (timeoutSeconds, 300 s) mais folga, para quem corta ser o gateway.
-const TEMPO_DO_CLI = 360_000;
+// O CLI leva ~40 s para subir (timer.mjs): o teto do turno (timeoutSeconds, 600 s) mais folga, para quem corta ser o gateway.
+const TEMPO_DO_CLI = 660_000;
 function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
   return (pessoa, texto, conversa, sinal, escolha) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];
@@ -124,7 +124,7 @@ function motivoDaFalha(saida, erros) {
   return erros.trim().split('\n').pop() ?? '';
 }
 
-// Trecho com as fontes próprias do projeto (notion/drive/web/whatsapp) para a nota da conversa.
+// Trecho com as fontes próprias do projeto (notion/drive/web) para a nota da conversa.
 // Corta por tamanho: entram as primeiras fontes que couberem no teto, no máximo MAX_FONTES_NOTA.
 function trechoFontes(fontes) {
   const abre = ' Fontes do projeto: ', fecha = '. Consulte quando o pedido tocar nelas.';
@@ -141,7 +141,7 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
   const conferirEnv = !perguntar;
   perguntar ||= perguntarAoGateway(raiz);
   // Uma resposta por vez em cada conversa (é uma sessão do gateway): a pessoa pode ter várias andando juntas,
-  // e a Vanusa não espera o Enio. A chave guarda o turno em andamento: a pergunta, para o painel redesenhar quem
+  // e uma pessoa não espera a outra. A chave guarda o turno em andamento: a pergunta, para o painel redesenhar quem
   // voltou à página no meio, e o AbortController, que só o botão de parar aciona (fechar a aba não para o agente).
   const ocupados = new Map();
   const chave = (dono, conversa) => `${dono}:${conversa.toLowerCase()}`;
@@ -197,7 +197,7 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
     if (projeto !== undefined && projeto !== null) {
       const p = lerProjeto(raiz, projeto);
       if (!p) throw erro(400, 'Projeto inválido.');
-      const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa.` : '';
+      const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain.` : '';
       const fontes = trechoFontes(p.fontes);
       pedido = `[Painel: esta conversa é do projeto "${p.nome}" (Projects/${p.slug}/). Antes de responder, leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/ quando o pedido tocar neles.${skills}${fontes} Fatos novos do projeto vão por brain__propor para Projects/${p.slug}/MEMORY.md.]\n\n${pedido}`;
     }

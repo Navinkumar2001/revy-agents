@@ -223,7 +223,7 @@ export function vinculosEmMemoria() {
 }
 
 // O pedido "não fiz X, quer liberar?", no mesmo registro das aprovações: o sino do painel mostra,
-// e o "sim" do WhatsApp decide. `tipo: "liberar"` diz que a decisão mexe na rotina, não refaz tool.
+// e o "sim" do Telegram decide. `tipo: "liberar"` diz que a decisão mexe na rotina, não refaz tool.
 export function pedidoDeLiberar(cron, tool, agora = Date.now()) {
   const nome = cron.nome || cron.pedido.slice(0, 40);
   return {

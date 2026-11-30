@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 const TRAVA_VELHA_MS = 10 * 60 * 1000;
 const LIMITE_OFFLINE_MS = 60 * 60 * 1000;
 const TAMANHO_MAXIMO = 1024 * 1024;
-const COMMITTER = { GIT_COMMITTER_NAME: "brain sync", GIT_COMMITTER_EMAIL: "sync@vanusa-brain.invalid" };
+const COMMITTER = { GIT_COMMITTER_NAME: "brain sync", GIT_COMMITTER_EMAIL: "sync@gustavo-brain.invalid" };
 
 // O valor casado nunca sai daqui: só o tipo e a linha.
 const SEGREDOS = [
@@ -116,7 +116,7 @@ function segredosDoArquivo(raiz, { estado, caminho }) {
 
 function assinatura(autor) {
   const slug = autor.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  return `${autor} <${slug}@vanusa-brain.invalid>`;
+  return `${autor} <${slug}@gustavo-brain.invalid>`;
 }
 
 function commitar(raiz, autor, arquivos) {

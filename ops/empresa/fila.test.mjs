@@ -59,3 +59,15 @@ test("fila no Postgres: aviso e expiração", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   await conferirAvisoEExpiracao(criarFila(async () => banco));
 });
+
+test("descartar passa resolvida como timestamptz (o $4 também vai para to_jsonb(text))", async () => {
+  const consultas = [];
+  const fila = criarFila(async () => ({
+    consultar: async (sql, params) => {
+      consultas.push({ sql, params });
+      return { rows: [{ dados: { id: "velha", estado: "expirada" }, estado: "expirada" }] };
+    },
+  }));
+  await fila.descartar("velha", { motivo: "sem resposta", resolvidaEm: "2026-10-19T14:00:00.000Z" });
+  assert.match(consultas[0].sql, /resolvida = \$4::timestamptz/);
+});

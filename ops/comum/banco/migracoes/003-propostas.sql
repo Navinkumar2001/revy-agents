@@ -1,4 +1,4 @@
--- A fila de propostas (spec do banco, seção 1). Pendente é linha; aprovar grava na pasta da empresa e
+-- A fila de propostas (spec do banco, seção 1). Pendente é linha; aprovar grava na pasta do brain e
 -- commita como antes, e a linha fica como histórico, com o motivo quando é recusada.
 create table propostas (
   id text primary key,

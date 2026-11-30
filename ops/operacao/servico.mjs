@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // Registra o gateway, o painel, o túnel, o timer, o vigia, o resumo do dia e o backup no agendador do
-// sistema, para subirem sozinhos e voltarem se caírem. Hoje só Windows (Scheduled
-// Tasks); em Linux ou macOS, aponte o systemd ou o launchd para `servico.mjs rodar <nome>`.
+// sistema, para subirem sozinhos e voltarem se caírem. O instalador é só do Windows (Scheduled
+// Tasks); no macOS e no Linux o `plists` e o `units` geram os arquivos do launchd e do systemd
+// apontando para `servico.mjs rodar <nome>`, e quem carrega é o humano.
 //
 //   gateway   no logon e a cada minuto; com ele de pé a rodada nova é ignorada, então
 //             quem caiu volta em até um minuto
 //   painel    igual ao gateway: no logon e a cada minuto, uma instância só
-//   tunel     igual ao gateway; só entra com o cloudflared e o ~/.cloudflared/config.yml
-//             (Resources/painel-publico.md)
+//   tunel     igual ao gateway. No Linux só entra com o cloudflared e o TUNNEL_TOKEN no .env (túnel
+//             `gustavo-brain`, token do painel da Cloudflare, sem config.yml); no Windows, com o
+//             cloudflared e o ~/.cloudflared/config.yml (Resources/painel-publico.md)
 //   timer     rodada rápida a cada minuto: rotinas no horário, retomada depois do "sim", aviso de proposta,
-//             cópia das conversas do WhatsApp para o painel, limpeza da conversa parada há 2 h e compactação da grande
+//             cópia das conversas do Telegram para o painel, limpeza da conversa parada há 2 h e compactação da grande
 //   timer-lento  rodada lenta a cada 15 minutos: sincronizar, permissões, expirar, git, busca
 //   vigia     a cada 5 minutos
 //   resumo    uma vez por dia (padrão 08:00)
@@ -28,12 +30,13 @@
 //   node ops/operacao/servico.mjs estado
 //   node ops/operacao/servico.mjs reiniciar [nome...]   mata a árvore e sobe de novo (padrão: gateway, painel, tunel)
 //   node ops/operacao/servico.mjs plists [--saida <dir>]   macOS: escreve os plists do launchd (padrão estado/launchd/) e imprime os launchctl; não carrega nada
+//   node ops/operacao/servico.mjs units [--saida <dir>]    Linux: escreve as units do systemd --user (padrão estado/systemd/) e imprime os comandos; não carrega nada
 //   node ops/operacao/servico.mjs rodar <nome>       o que cada tarefa chama; não é para uso à mão
 //   opções: --raiz <dir>
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
@@ -44,11 +47,14 @@ const LOG_MAX_BYTES = 5 * 1024 * 1024;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // O que cada serviço roda, a partir da raiz. `bash: true` é script do Git Bash; `cloudflared: true`
-// é o túnel, que lê o próprio config.yml; o resto é node com o .env.
+// é o túnel (no Windows lê o config.yml, no Linux o TUNNEL_TOKEN do .env); `direto` é um programa
+// chamado como está (a tela virtual do Linux); o resto é node com o .env.
 const SERVICOS = {
   gateway: { bash: true, args: ["ops/agente/gateway.sh"] },
   painel: { args: ["site/servidor/server.mjs"] },
   tunel: { cloudflared: true, args: ["tunnel", "--no-autoupdate", "run"] },
+  xvfb: { direto: "Xvfb", args: [":99", "-screen", "0", "1440x900x24"] },
+  novnc: { bash: true, args: ["ops/operacao/novnc.sh"] },
   timer: { args: ["ops/operacao/timer.mjs", "--parte", "rapida"] },
   "timer-lento": { args: ["ops/operacao/timer.mjs", "--parte", "lenta"] },
   vigia: { args: ["ops/operacao/vigia.mjs"] },
@@ -66,8 +72,8 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
     ...(tunel ? [{ nome: "tunel", descricao: "Túnel da Cloudflare até o painel. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 }] : []),
     { nome: "timer", descricao: "Rodada rápida do timer: rotinas no horário e retomada depois do sim.", aCadaMin: 1, limiteMin: 30 },
     { nome: "timer-lento", descricao: "Rodada lenta do timer: sincronizar, expirar, git-sync, busca e permissões.", aCadaMin: 15, limiteMin: 60 },
-    { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta por email.", aCadaMin: 5, limiteMin: 10 },
-    { nome: "resumo", descricao: "Resumo do dia por email.", diarioAs: resumo, limiteMin: 10 },
+    { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta no Telegram (ou por email).", aCadaMin: 5, limiteMin: 10 },
+    { nome: "resumo", descricao: "Resumo do dia no Telegram (ou por email).", diarioAs: resumo, limiteMin: 10 },
     { nome: "backup", descricao: "Backup noturno da pasta de estado do OpenClaw.", diarioAs: backup, limiteMin: 60 },
   ];
 }
@@ -87,9 +93,10 @@ export function acharBash({ ambiente = process.env, existe = existsSync, platafo
 // O cloudflared do instalador (winget/MSI) ou o do PATH.
 export function acharCloudflared({ ambiente = process.env, existe = existsSync, plataforma = process.platform } = {}) {
   const exe = plataforma === "win32" ? "cloudflared.exe" : "cloudflared";
+  const separador = plataforma === "win32" ? ";" : ":";
   const chave = Object.keys(ambiente).find((k) => k.toUpperCase() === "PATH");
   const candidatos = [ambiente["ProgramFiles(x86)"], ambiente.ProgramFiles].filter(Boolean).map((p) => join(p, "cloudflared", exe));
-  for (const pasta of (chave ? ambiente[chave] : "").split(";").filter(Boolean)) candidatos.push(join(pasta, exe));
+  for (const pasta of (chave ? ambiente[chave] : "").split(separador).filter(Boolean)) candidatos.push(join(pasta, exe));
   return candidatos.find((c) => existe(c)) ?? null;
 }
 
@@ -136,7 +143,8 @@ export function rodar(nome, { raiz, node = process.execPath, ambiente = process.
     if (servico.bash) env.BRAIN_SERVICO_LOG = arquivo;
     const [comando, args] = servico.bash
       ? [bash, ["-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", nome, ...servico.args]]
-      : servico.cloudflared ? [cloudflared, servico.args] : [node, ["--env-file=.env", ...servico.args]];
+      : servico.cloudflared ? [cloudflared, servico.args]
+      : servico.direto ? [servico.direto, servico.args] : [node, ["--env-file=.env", ...servico.args]];
     const r = executar(comando, args, { cwd: raiz, env, stdio: ["ignore", log, log], windowsHide: true });
     if (r.error) writeSync(log, `não rodou: ${r.error.code ?? "erro"}\n`);
     return r.status ?? 1;
@@ -204,6 +212,10 @@ ${gatilhos.join("\n")}
 
 // Sempre o executável do System32: no Git Bash, `whoami` é o do MSYS e devolve o nome sem a máquina.
 function executarDeVerdade(comando, args) {
+  if (process.platform !== "win32") {
+    const r = spawnSync(comando, args, { encoding: "utf8" });
+    return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  }
   const sys32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
   const exe = comando === "powershell" ? join(sys32, "WindowsPowerShell", "v1.0", "powershell.exe") : join(sys32, comando + ".exe");
   const r = spawnSync(exe, args, { encoding: "utf8", windowsHide: true });
@@ -211,7 +223,7 @@ function executarDeVerdade(comando, args) {
 }
 
 const exigirWindows = (plataforma) => {
-  if (plataforma !== "win32") throw new Error("só o Windows tem instalador; em Linux ou macOS use o systemd ou o launchd chamando `node ops/operacao/servico.mjs rodar <nome>`");
+  if (plataforma !== "win32") throw new Error("só o Windows tem instalador; em Linux use `servico.mjs units` (systemd) e no macOS `servico.mjs plists` (launchd)");
 };
 const linhaDe = (args) => ["schtasks", ...args.map((a) => (/\s/.test(a) ? entreAspas(a) : a))].join(" ");
 
@@ -271,6 +283,7 @@ export function remover({ seco = false, plataforma = process.platform, executar 
 
 // Uma linha por tarefa, como o schtasks devolve (o texto do estado vem no idioma do Windows).
 export function estado({ plataforma = process.platform, executar = executarDeVerdade } = {}) {
+  if (plataforma === "linux") return estadoLinux(executar);
   exigirWindows(plataforma);
   return montarTarefas({ tunel: true }).map(({ nome }) => {
     const r = executar("schtasks", ["/Query", "/TN", PREFIXO + nome, "/FO", "CSV", "/NH"]);
@@ -289,6 +302,8 @@ const SERVICOS_MAC = {
   painel: { rodar: "painel", keepAlive: true },
   // a rodada rápida sai ao terminar: KeepAlive a religaria a cada 10 s; o certo é a cada minuto
   timer: { rodar: "timer", intervalo: 60 },
+  // a rodada lenta (sincronizar, expirar, git-sync, busca) a cada 15 minutos, como no Windows
+  "timer-lento": { rodar: "timer-lento", intervalo: 900 },
   vigia: { rodar: "vigia", intervalo: 300 },
   "vigia-resumo": { rodar: "resumo", diarioAs: "21:00" },
   backup: { rodar: "backup", diarioAs: "02:30" },
@@ -342,6 +357,121 @@ export function comandosLaunchd(arquivos, { uid = process.getuid?.() ?? 501 } = 
   ];
 }
 
+// ---- Linux (systemd --user) ----
+// Só gera as units; quem copia e liga é o humano, com os comandos que `comandosSystemd` devolve.
+// `sempre` fica de pé e o systemd o religa; `cada` e `diarioAs` são rodadas que um .timer dispara
+// (o .service é oneshot, e `limiteMin` mata a rodada travada, que seguraria as seguintes).
+const UNIT_PREFIXO = "gustavo-brain-";
+const UNITS = {
+  gateway: { sempre: true, descricao: "Gateway do OpenClaw no perfil do brain" },
+  painel: { sempre: true, descricao: "Painel do brain" },
+  tunel: { sempre: true, descricao: "Túnel da Cloudflare até o painel" },
+  xvfb: { sempre: true, descricao: "Tela virtual (Xvfb :99) do navegador do brain" },
+  novnc: { sempre: true, descricao: "noVNC na tela virtual, para ver o navegador do brain", depende: "xvfb" },
+  timer: { cada: "1min", limiteMin: 30, descricao: "Rodada rápida do timer" },
+  "timer-lento": { cada: "15min", limiteMin: 60, descricao: "Rodada lenta do timer" },
+  vigia: { cada: "5min", limiteMin: 10, descricao: "Vigia do gateway, do timer e do backup" },
+  resumo: { diarioAs: "08:00", limiteMin: 10, descricao: "Resumo do dia" },
+  backup: { diarioAs: "02:30", limiteMin: 60, descricao: "Backup noturno da pasta de estado do OpenClaw" },
+};
+
+// % e $ têm sentido próprio no systemd; espaço pede aspas no ExecStart.
+const paraUnit = (v) => String(v).replace(/%/g, "%%");
+const argumentoUnit = (v) => {
+  const t = paraUnit(v).replace(/\$/g, "$$$$");
+  return /[\s"'\\]/.test(t) ? `"${t.replace(/(["\\])/g, "\\$1")}"` : t;
+};
+
+export function unitDoServico(nome, { raiz, node = process.execPath }) {
+  const def = UNITS[nome];
+  if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(UNITS).join(", ")})`);
+  const exec = [node, `--env-file=${join(raiz, ".env")}`, join(raiz, "ops", "operacao", "servico.mjs"), "rodar", nome].map(argumentoUnit).join(" ");
+  // O node vem do nvm: gateway.sh, o openclaw (#!/usr/bin/env node) e os MCPs o chamam pelo PATH, e a unit não tem login shell.
+  const path = paraUnit([dirname(node), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
+  const ambientePath = /[\s"'\\]/.test(path) ? `Environment="PATH=${path.replace(/(["\\])/g, "\\$1")}"` : `Environment=PATH=${path}`;
+  const dependencia = def.depende ? `Wants=${UNIT_PREFIXO}${def.depende}.service\nAfter=${UNIT_PREFIXO}${def.depende}.service\n` : "";
+  const service = `[Unit]
+Description=${def.descricao}
+${dependencia}
+[Service]
+Type=${def.sempre ? "simple" : "oneshot"}
+Environment=TZ=America/Sao_Paulo
+${ambientePath}
+WorkingDirectory=${paraUnit(raiz)}
+ExecStart=${exec}
+${def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
+`;
+  if (def.sempre) return { service, timer: null };
+  const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs} America/Sao_Paulo`;
+  const timer = `[Unit]
+Description=${def.descricao} (agenda)
+
+[Timer]
+${quando}
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+`;
+  return { service, timer };
+}
+
+// O túnel só entra com o TUNNEL_TOKEN no .env (o valor nunca é lido para fora desta função).
+function temTunelToken(raiz) {
+  try {
+    return /^TUNNEL_TOKEN=["']?[^\s"']/m.test(readFileSync(join(raiz, ".env"), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+// Escreve as units em `saida` (padrão estado/systemd/). Não toca no systemd.
+export function gerarUnits({ raiz, saida = join(raiz, "estado", "systemd"), node = process.execPath }) {
+  mkdirSync(saida, { recursive: true });
+  const comTunel = temTunelToken(raiz);
+  return Object.keys(UNITS).filter((nome) => nome !== "tunel" || comTunel).map((nome) => {
+    const u = unitDoServico(nome, { raiz, node });
+    const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
+      const arquivo = join(saida, `${UNIT_PREFIXO}${nome}.${tipo}`);
+      writeFileSync(arquivo, texto);
+      return arquivo;
+    });
+    return { nome, arquivos };
+  });
+}
+
+// Os comandos que o humano roda, na ordem: copiar, recarregar, ligar (o timer, quando há), manter de pé sem login.
+export function comandosSystemd(feitos) {
+  const ligadas = feitos.map((f) => basename(f.arquivos.find((a) => a.endsWith(".timer")) ?? f.arquivos[0]));
+  return [
+    "mkdir -p ~/.config/systemd/user",
+    ...feitos.flatMap((f) => f.arquivos).map((a) => `cp "${a}" ~/.config/systemd/user/`),
+    "systemctl --user daemon-reload",
+    ...ligadas.map((u) => `systemctl --user enable --now ${u}`),
+    "loginctl enable-linger $USER",
+    "# parar tudo:",
+    ...ligadas.map((u) => `systemctl --user disable --now ${u}`),
+  ];
+}
+
+// Uma entrada por serviço: o .timer quando há (é ele que diz se a agenda está viva), senão o .service.
+function estadoLinux(executar) {
+  const r = executar("systemctl", ["--user", "list-units", `${UNIT_PREFIXO}*`, "--all", "--no-legend", "--plain"]);
+  if (r.status !== 0) throw new Error(`systemctl --user falhou (código ${r.status}): ${(r.stderr ?? "").trim()}`);
+  const vistas = {};
+  for (const linha of (r.stdout ?? "").split("\n")) {
+    const [unit, load, ativo, sub] = linha.trim().split(/\s+/);
+    const m = unit?.startsWith(UNIT_PREFIXO) && unit.slice(UNIT_PREFIXO.length).match(/^(.+)\.(service|timer)$/);
+    if (m && (m[2] === "timer" || !vistas[m[1]])) vistas[m[1]] = { load, situacao: `${ativo}/${sub}`, timer: m[2] === "timer" };
+  }
+  return Object.keys(UNITS).map((nome) => {
+    const v = vistas[nome];
+    const rotulo = UNIT_PREFIXO + nome;
+    return v && v.load !== "not-found" ? { nome, rotulo, instalada: true, proxima: "", situacao: v.situacao } : { nome, rotulo, instalada: false };
+  });
+}
+
 const LONGA_DURACAO = ["gateway", "painel", "tunel"];
 
 // Os processos (pid e linha de comando) vivos agora. Quem filtra é o JS, para ser testável.
@@ -357,7 +487,7 @@ function listarProcessos(executar) {
 
 // A linha do processo que a tarefa agendada executa para este serviço.
 export const ehDoServico = (nome, linha) => new RegExp(`servico\\.mjs"?\\s+rodar\\s+${escapar(nome)}(\\s|$)`).test(linha);
-// O gateway do OpenClaw órfão do perfil. `--profile vanusa` não casa com `--profile vanusa-teste`.
+// O gateway do OpenClaw órfão do perfil. `--profile gustavo` não casa com `--profile gustavo-teste`.
 // Perfil vazio é o padrão do OpenClaw: vale o gateway que não traz nenhum `--profile`.
 export const ehGatewayOrfao = (perfil, linha) => {
   if (!/openclaw/i.test(linha) || !/(^|[\s"\\/])gateway"?(\s|$)/.test(linha)) return false;
@@ -368,10 +498,12 @@ export const ehGatewayOrfao = (perfil, linha) => {
 // Mata a árvore de cada serviço e roda a tarefa de novo: o /End do agendador não mata os filhos, e com
 // "ignorar a nova" o /Run seguinte não faria nada. Devolve uma linha por serviço.
 export function reiniciar(nomes = [], { plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
-  exigirWindows(plataforma);
+  if (plataforma !== "linux") exigirWindows(plataforma);
   const alvos = nomes.length ? nomes : LONGA_DURACAO;
   const invalidos = alvos.filter((n) => !SERVICOS[n]);
   if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
+  // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
+  if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO}${nome}.service`]).status === 0 }));
   const perfil = ambiente.BRAIN_PERFIL || "";
   const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
   return alvos.map((nome) => {
@@ -401,6 +533,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       for (const f of feitos) console.log(`escrito ${f.arquivo}`);
       console.log("\nNada foi carregado. Para virar o gateway e subir os serviços, rode você mesmo:\n");
       for (const c of comandosLaunchd(feitos)) console.log(c);
+    } else if (args[0] === "units") {
+      const feitos = gerarUnits({ raiz, saida: arg("--saida") && resolve(arg("--saida")) });
+      for (const f of feitos) for (const a of f.arquivos) console.log(`escrito ${a}`);
+      console.log("\nNada foi carregado. Para subir os serviços, rode você mesmo:\n");
+      for (const c of comandosSystemd(feitos)) console.log(c);
     } else if (args[0] === "instalar") {
       const r = instalar({ raiz, seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
       console.log(seco ? `Simulação: nada foi registrado. Usuário das tarefas: ${r.usuario}` : `Tarefas registradas para ${r.usuario}.`);
@@ -421,12 +558,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       const nomes = args.slice(1).filter((a, i, todos) => !a.startsWith("--") && todos[i - 1] !== "--raiz");
       for (const r of reiniciar(nomes)) {
         if (!r.subiu) process.exitCode = 3;
-        console.log(`${PREFIXO}${r.nome}: ${r.mortos.length ? `parou ${r.mortos.length} processo(s) (${r.mortos.join(", ")})` : "nada rodando"}; ${r.subiu ? "tarefa disparada" : "a tarefa não subiu agora (o agendador tenta em um minuto)"}`);
+        if (process.platform !== "win32") console.log(`${r.nome}: ${r.subiu ? "reiniciado" : "não reiniciou (o serviço está instalado e ligado?)"}`);
+        else console.log(`${PREFIXO}${r.nome}: ${r.mortos.length ? `parou ${r.mortos.length} processo(s) (${r.mortos.join(", ")})` : "nada rodando"}; ${r.subiu ? "tarefa disparada" : "a tarefa não subiu agora (o agendador tenta em um minuto)"}`);
       }
     } else if (args[0] === "estado") {
-      for (const t of estado()) console.log(t.instalada ? `${PREFIXO}${t.nome}: ${t.situacao} (próxima: ${t.proxima})` : `${PREFIXO}${t.nome}: não instalada`);
+      for (const t of estado()) {
+        const rotulo = t.rotulo ?? PREFIXO + t.nome;
+        console.log(t.instalada ? `${rotulo}: ${t.situacao}${t.proxima ? ` (próxima: ${t.proxima})` : ""}` : `${rotulo}: não instalada`);
+      }
     } else {
-      console.error("uso: node ops/operacao/servico.mjs instalar|remover|estado|reiniciar|plists [--saida <dir>] [--dry-run] [--xml] [--backup HH:MM] [--resumo HH:MM]");
+      console.error("uso: node ops/operacao/servico.mjs instalar|remover|estado|reiniciar|plists|units [--saida <dir>] [--dry-run] [--xml] [--backup HH:MM] [--resumo HH:MM]");
       process.exit(1);
     }
   } catch (err) {

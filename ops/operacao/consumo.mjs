@@ -31,6 +31,7 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 // O Go é assinatura: o valor é o que o uso consome da cota, não uma cobrança à parte.
 export const PRECOS = {
   "opencode-go/deepseek-v4.1-flash": { entrada: 0.15, saida: 0.6, cacheLido: 0.003, cacheGravado: 0 },
+  "deepseek/deepseek-flash": { entrada: 0.3, saida: 1.2, cacheLido: 0.006, cacheGravado: 0 },
   "deepseek/deepseek-v4.1-flash": { entrada: 0.3, saida: 1.2, cacheLido: 0.006, cacheGravado: 0 },
   // Claude: tabela da skill claude-api (cache de 6 out 2026). Cache gravado a 1,25x a entrada (5 min);
   // o cache lido do Haiku não está na tabela e foi estimado a 10% da entrada.

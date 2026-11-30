@@ -1,5 +1,5 @@
 // Lê texto de PDF, Word, planilha, apresentação e texto puro. Dois alcances:
-// `arquivos/...` é a área privada da pessoa; o resto é a pasta da empresa, com as regras do `ler`.
+// `arquivos/...` é a área privada da pessoa; o resto é a pasta do brain, com as regras do `ler`.
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";

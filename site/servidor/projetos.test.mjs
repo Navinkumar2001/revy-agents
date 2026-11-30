@@ -99,7 +99,7 @@ test('skills do projeto vão no criar/salvar e voltam no GET', async t => {
 
 test('fontes do projeto vão no criar/salvar e voltam no GET', async t => {
  const raiz = await fixture(t); const { url, auth, post } = await subir(t, raiz);
- const fontes = [{ tipo: 'notion', url: 'https://www.notion.so/obra' }, { tipo: 'whatsapp', url: 'Obra Alfa', nome: 'Grupo do cliente' }];
+ const fontes = [{ tipo: 'notion', url: 'https://www.notion.so/obra' }, { tipo: 'web', url: 'https://obra.example.com', nome: 'Site da obra' }];
  const criado = await (await post('/api/projetos/criar', { ...DADOS, fontes })).json();
  assert.equal(criado.slug, 'obra-alfa');
  const um = await (await fetch(url + '/api/projetos/obra-alfa', { headers: auth })).json();

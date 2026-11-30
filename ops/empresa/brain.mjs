@@ -1,4 +1,4 @@
-// A pasta da empresa vista por um agente: leitura do que é compartilhado e uma
+// A pasta do brain vista por um agente: leitura do que é compartilhado e uma
 // fila de propostas no lugar da escrita. O agente não tem write nesta pasta; o
 // que ele propõe só entra no arquivo depois do "sim" do dono (aprovar).
 // A fila mora no banco (ops/empresa/fila.mjs): propor, aprovar, recusar e expirar são assíncronos.
@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
-import { lerCrons, validarHorario } from "../aprovacao/crons.mjs";
+import { exigirSemTelefone, lerCrons, validarHorario } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
@@ -90,7 +90,7 @@ function resolver(raiz, pessoa, caminho) {
   return { rel, abs };
 }
 
-// Caminho absoluto de um arquivo da pasta da empresa, com as mesmas regras do `ler`.
+// Caminho absoluto de um arquivo da pasta do brain, com as mesmas regras do `ler`.
 export function caminhoDaEmpresa(raiz, pessoa, caminho) {
   const { rel, abs } = resolver(raiz, pessoa, caminho);
   if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`não existe: ${rel}`);
@@ -426,9 +426,13 @@ export async function proporLimpeza(raiz, { agora = Date.now(), achar = { repeti
 // `nome` é opcional: o rótulo que o dono lê na lista de rotinas do painel.
 // `projeto` é opcional: amarra a rotina a um projeto que o proponente pode ver.
 // `acoes` são as tools com efeito que a rotina fará; aprovar o cron aprova essas (ops/aprovacao/rotinas.mjs).
-export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = [], nome, projeto, acoes, agora = Date.now() }) {
+// `id` é opcional: o id de uma rotina da própria pessoa que esta proposta troca (a proposta guarda em `muda`).
+export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = [], nome, projeto, acoes, id, agora = Date.now() }) {
   exigirPessoa(pessoa);
   const normalizado = validarHorario(horario);
+  // "Muda minha rotina para 9:33" criava outra e a antiga seguia rodando. Com `id`, o "sim" troca a entrada
+  // daquela rotina, que mantém o id (e o histórico no crons.log), em vez de acrescentar uma ao lado.
+  if (id !== undefined && id !== null && !cronsDe(raiz, pessoa).some((c) => c.id === id)) throw new Error("rotina a mudar não existe entre as suas: veja brain__crons");
   let doProjeto = null;
   if (projeto !== undefined && projeto !== null) {
     if (typeof projeto !== "string" || !lerProjeto(raiz, projeto)) throw new Error("projeto não encontrado");
@@ -450,7 +454,7 @@ export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = []
   if (destinos.some((d) => !d || d.length > MAX_DESTINO)) {
     throw new Error(`enviaPara: cada item é uma linha de até ${MAX_DESTINO} caracteres, sem vazio e sem caracteres de controle`);
   }
-  for (const d of destinos) exigirSemControle(d, "enviaPara");
+  for (const d of destinos) { exigirSemControle(d, "enviaPara"); exigirSemTelefone(d); }
   const comEfeito = validarAcoes(acoes);
   exigirSemSegredo(p, ...destinos, ...(rotulo ? [rotulo] : []));
   await exigirVaga(raiz, pessoa);
@@ -467,6 +471,7 @@ export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = []
     enviaPara: destinos,
     acoes: comEfeito,
     ...(riscos.length ? { riscos } : {}),
+    ...(id ? { muda: id } : {}),
     criadaEm: new Date(agora).toISOString(),
     estado: "pendente",
   };
@@ -701,7 +706,10 @@ function aplicarCron(raiz, proposta, { por, agora }) {
   if (projeto && (typeof projeto !== "string" || !lerProjeto(raiz, projeto))) throw new Error("projeto não encontrado");
   // A versão amarra as ações aprovadas a horário, pedido, enviaPara e projeto: editar zera.
   const versao = versaoDaRotina({ horario, pedido, enviaPara, projeto: projeto ?? null });
-  lista.push({ id, pessoa, ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), horario, pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString() });
+  // Proposta que muda uma rotina: a entrada antiga (da mesma pessoa) sai e a nova ocupa o lugar dela, com o mesmo id.
+  const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
+  const entrada = { id: antiga >= 0 ? proposta.muda : id, pessoa, ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), horario, pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString() };
+  if (antiga >= 0) lista[antiga] = entrada; else lista.push(entrada);
   mkdirSync(dirname(arquivo), { recursive: true });
   gravarAtomico(arquivo, JSON.stringify(lista, null, 2) + "\n");
   return [rel];
@@ -806,7 +814,7 @@ const RASCUNHO = {
   arquivar: (p) => [`${p.id}  arquivar ${p.caminho}?`, `    Sem mudança desde ${p.mudouEm}; ${p.lidoEm ? `última leitura do agente em ${p.lidoEm}` : "o agente nunca leu"}.`, `    Aprovar move para ${p.destino}.`].join("\n"),
   arquivo: (p) => [`${p.id}  @${p.pessoa} quer pôr um anexo no projeto ${p.projeto}`, `    De: arquivos/${p.origem} (${Math.max(1, Math.round(p.bytes / 1024))} KB)`, `    Para: ${p.caminho}`].join("\n"),
   cron: (p) => [
-    `${p.id}  @${p.pessoa} pede um cron`,
+    p.muda ? `${p.id}  @${p.pessoa} pede para mudar a rotina ${p.muda}` : `${p.id}  @${p.pessoa} pede um cron`,
     ...(p.nome ? [`    Nome: ${p.nome}`] : []),
     ...(p.projeto ? [`    Projeto: ${p.projeto}`] : []),
     `    Cron: ${p.horario}`,

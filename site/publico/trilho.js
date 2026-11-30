@@ -1,4 +1,4 @@
-// O avatar do menu: foto ou inicial da pessoa da sessão, e o menu com Meu perfil, Pessoas, WhatsApp e Sair.
+// O avatar do menu: foto ou inicial da pessoa da sessão, e o menu com Meu perfil, Pessoas e Sair.
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
 

@@ -23,7 +23,7 @@ import { lerCrons } from "../aprovacao/crons.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
-// não tem WhatsApp nem navegador, e vê a pasta da empresa como um dono. O nome fica reservado.
+// não tem Telegram nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
 export { PERFIL_REFLEXAO };
 export const COPIAS = ["AGENTS.md", "RULES.md", "SOUL.md", "IDENTITY.md", "USER.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md", "HEARTBEAT.md"];
 
@@ -53,7 +53,7 @@ export function lerPessoas(raiz) {
 //   liberado: [{ tool, modo, ate? }]
 //                            exceção por tool de integração: modo leitura ou escrita, validade
 //                            opcional (AAAA-MM-DD, vale até o fim do dia). Quem aplica é ops/aprovacao/permissoes.mjs.
-// A pasta da empresa e o navegador não entram por exceção: são da própria pessoa ou do dono.
+// A pasta do brain e o navegador não entram por exceção: são da própria pessoa ou do dono.
 const TOOL_DE_INTEGRACAO = /^[a-z0-9][a-z0-9_-]*__[A-Za-z0-9_-]+$/;
 const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__/i;
 const DATA = /^(\d{4})-(\d{2})-(\d{2})$/;

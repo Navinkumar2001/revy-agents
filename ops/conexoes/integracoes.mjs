@@ -14,6 +14,7 @@ const NOME = /^[a-z][a-z0-9_]{1,30}$/;
 const URL_OAUTH = /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s?#]*$/i;
 const REFERENCIA = /^\$\{[A-Z][A-Z0-9_]*\}$/;
 const HEADER = /^(?:Bearer )?\$\{[A-Z][A-Z0-9_]*\}$/;
+const ID_CONTA = /^[A-Za-z0-9_-]{1,120}$/;
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export function lerIntegracoes(raiz) {
@@ -32,7 +33,7 @@ export function validarIntegracoes(integracoes) {
   for (const nome of Object.keys(integracoes).sort()) {
     const i = integracoes[nome];
     if (!NOME.test(nome) || /^(brain|timesheet)_/.test(nome) || nome === "playwright" || !objeto(i)) recusar();
-    if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "ativa", "modo", "login", "nome"].includes(k))) recusar();
+    if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "contas", "ativa", "modo", "login", "nome"].includes(k))) recusar();
     if (i.login !== undefined && (i.login !== "oauth" || i.modo !== undefined || i.headers !== undefined || nome === "composio")) recusar();
     if (i.nome !== undefined && (i.login !== "oauth" || typeof i.nome !== "string" || !/^[^\n<>]{1,40}$/.test(i.nome))) recusar();
     if (i.modo !== undefined && (nome !== 'composio' || i.modo !== 'leitura')) recusar();
@@ -52,10 +53,23 @@ export function validarIntegracoes(integracoes) {
       toolkits = {};
       for (const t of i.tools) (toolkits[t.split('_')[0].toLowerCase()] ??= []).push(t);
     }
+    // Composio com várias contas por app: cada uma é { app, conta, rotulo }. `conta` é o id da conexão na Composio e
+    // `rotulo` é o nome que o agente enxerga ("pessoal1"). Sem a lista, o app usa a conta única de sempre.
+    let contas;
+    if (i.contas !== undefined) {
+      if (i.modo !== 'leitura' || !Array.isArray(i.contas)) recusar();
+      const rotulos = new Set(), ids = new Set();
+      for (const c of i.contas) {
+        if (!objeto(c) || Object.keys(c).sort().join() !== 'app,conta,rotulo' || typeof c.app !== 'string' || !toolkits?.[c.app] || typeof c.conta !== 'string' || !ID_CONTA.test(c.conta) || typeof c.rotulo !== 'string' || !NOME.test(c.rotulo)) recusar();
+        if (rotulos.has(`${c.app}/${c.rotulo}`) || ids.has(c.conta)) recusar();
+        rotulos.add(`${c.app}/${c.rotulo}`); ids.add(c.conta);
+      }
+      if (i.contas.length) contas = i.contas.map(({ app, conta, rotulo }) => ({ app, conta, rotulo }));
+    }
     const tools = toolkits ? Object.values(toolkits).flat() : i.tools;
     if (i.ativa === false) continue;
     if (!tools.length) recusar();
-    ativas[nome] = { url: i.url, transport: "streamable-http", ...(i.login ? { login: i.login, ...(i.nome ? { nome: i.nome } : {}) } : {}), ...(i.headers ? { headers: i.headers } : {}), ...(i.modo ? { modo: i.modo } : {}), ...(toolkits ? { toolkits } : {}), tools: [...new Set(tools)].sort() };
+    ativas[nome] = { url: i.url, transport: "streamable-http", ...(i.login ? { login: i.login, ...(i.nome ? { nome: i.nome } : {}) } : {}), ...(i.headers ? { headers: i.headers } : {}), ...(i.modo ? { modo: i.modo } : {}), ...(toolkits ? { toolkits } : {}), ...(contas ? { contas } : {}), tools: [...new Set(tools)].sort() };
   }
   return ativas;
 }

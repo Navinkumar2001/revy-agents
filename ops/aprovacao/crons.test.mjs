@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
-import { PREAMBULO, casa, eGrupoWhatsApp, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, validarHorario } from "./crons.mjs";
+import { PREAMBULO, casa, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, ultimasExecucoes, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
@@ -285,6 +285,54 @@ for (const [nome, resposta] of [["ponto final", "NADA A ENVIAR."], ["crase", "`N
   });
 }
 
+test("rodarDevidos: lembrete com resposta vazia ou NADA A ENVIAR ainda entrega o texto do lembrete", async () => {
+  const r = repo();
+  gravar(r, [cron({ pedido: "Lembrete: ligar pro dentista" })]);
+  await rodarDevidos({ raiz: r, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+  const envios = [];
+  const enviar = async (d, t) => { envios.push([d, t]); };
+  await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => " \n ", enviar });
+  await rodarDevidos({ raiz: r, agora: T1 + 24 * 60 * MIN, cadastrada: SIM, perguntar: async () => "NADA A ENVIAR", enviar });
+  assert.deepEqual(envios, [["ana", "Lembrete: ligar pro dentista"], ["ana", "Lembrete: ligar pro dentista"]]);
+  assert.equal(log(r)[0].entregue, true);
+});
+
+test("rodarDevidos: o modelo escreveu o lembrete, vale o texto dele", async () => {
+  const r = repo();
+  gravar(r, [cron({ pedido: "Lembrete: ligar pro dentista" })]);
+  await rodarDevidos({ raiz: r, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+  const envios = [];
+  await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => "Hora de ligar pro dentista!", enviar: async (d, t) => { envios.push(t); } });
+  assert.deepEqual(envios, ["Hora de ligar pro dentista!"]);
+});
+
+test("PREAMBULO: pedido de mandar ou lembrar é a mensagem; NADA A ENVIAR só para conferência", () => {
+  assert.match(PREAMBULO, /aprovada pelo dono/);
+  assert.match(PREAMBULO, /mandar, lembrar ou perguntar algo a alguém, a sua resposta é essa mensagem.*nunca NADA A ENVIAR/);
+  assert.match(PREAMBULO, /Só quando o pedido é conferir algo e não há nada a avisar, responda exatamente NADA A ENVIAR/);
+});
+
+test("ultimasExecucoes: a última linha de cada cron do crons.log, em palavras", () => {
+  const r = repo();
+  mkdirSync(dirname(arquivoCronsLog(r)), { recursive: true });
+  const linhas = [
+    { quando: "2026-11-11T12:00:00.000Z", id: "a", entregue: false, motivo: "nada a enviar" },
+    { quando: "2026-11-11T12:33:00.000Z", id: "a", entregue: true },
+    { quando: "2026-11-11T12:33:00.000Z", id: "b", entregue: false, motivo: "nada a enviar" },
+    { quando: "2026-11-11T12:34:00.000Z", id: "c", erro: "entrega falhou" },
+    { quando: "2026-11-11T12:35:00.000Z", id: "d", entregue: false, motivo: "resposta vazia" },
+    { quando: "2026-11-11T12:35:00.000Z", adiados: ["e"] },
+  ];
+  writeFileSync(arquivoCronsLog(r), linhas.map((l) => JSON.stringify(l)).join("\n") + "\nlixo\n");
+  const u = ultimasExecucoes(r);
+  assert.equal(u.a, "11/11, 09:33, mensagem entregue");
+  assert.match(u.b, /09:33, rodou, mas não mandou nada/);
+  assert.match(u.c, /09:34, falhou \(entrega falhou\)/);
+  assert.match(u.d, /nada entregue \(resposta vazia\)/);
+  assert.equal(u.e, undefined);
+  assert.deepEqual(ultimasExecucoes(repo()), {});
+});
+
 test("rodarDevidos: resposta vazia não entrega e frase que contém a sentinela entrega", async () => {
   const r = repo();
   gravar(r, [cron()]);
@@ -318,7 +366,7 @@ test("rodarDevidos: cron de projeto prefixa a nota do projeto ao pedido", async 
   const pedidos = [];
   await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async (_, pedido) => { pedidos.push(pedido); return "NADA A ENVIAR"; } });
   assert.equal(pedidos.length, 1);
-  assert.equal(pedidos[0].slice(PREAMBULO.length), `[Rotina do projeto "Obra Alfa" (Projects/obra-alfa/). Leia Projects/obra-alfa/INSTRUCOES.md e use os arquivos em Projects/obra-alfa/arquivos/. Skills do projeto: \`resumo-obra\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da empresa. Fatos novos vão por brain__propor para Projects/obra-alfa/MEMORY.md.]\nresumir as horas`);
+  assert.equal(pedidos[0].slice(PREAMBULO.length), `[Rotina do projeto "Obra Alfa" (Projects/obra-alfa/). Leia Projects/obra-alfa/INSTRUCOES.md e use os arquivos em Projects/obra-alfa/arquivos/. Skills do projeto: \`resumo-obra\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain. Fatos novos vão por brain__propor para Projects/obra-alfa/MEMORY.md.]\nresumir as horas`);
 });
 
 test("rodarDevidos: cron de projeto sem obra nem skills não inventa essas partes", async () => {
@@ -416,7 +464,24 @@ test("horário em português para o painel; o que não cabe numa frase volta cru
   for (const [horario, texto] of Object.entries(casos)) assert.equal(descreverHorario(horario), texto, horario);
 });
 
-test("eGrupoWhatsApp: aceita JID de grupo e rejeita o resto", () => {
-  for (const ok of ["120363000000000099@g.us", "5551999990000-1600000000@g.us", " 120363000000000099@g.us "]) assert.equal(eGrupoWhatsApp(ok), true, ok);
-  for (const ruim of ["", "grupo Brain", "120363000000000099", "120363000000000099@s.whatsapp.net", "abc@g.us", "1203@g.us", "120363000000000099@g.us; rm -rf", "-120363000000000099@g.us", "+5551999990000", null]) assert.equal(eGrupoWhatsApp(ruim), false, String(ruim));
+test("validarDestino: aceita rotinas, alertas, dono e slug de pessoa; o dono vira \"dono\"", () => {
+  const pessoas = { gustavo: { dono: true }, ana: {} };
+  assert.equal(validarDestino("rotinas", pessoas), "rotinas");
+  assert.equal(validarDestino(" Alertas ", pessoas), "alertas");
+  assert.equal(validarDestino("dono", pessoas), "dono");
+  assert.equal(validarDestino("gustavo", pessoas), "dono");
+  assert.equal(validarDestino("GUSTAVO", pessoas), "dono");
+});
+
+test("validarDestino: JID de grupo e número de telefone são recusados com mensagem clara", () => {
+  const pessoas = { gustavo: { dono: true } };
+  for (const ruim of ["120363000000000099@g.us", "5551999990000-1600000000@g.us", " 120363000000000099@g.us ", "+5551999990000", "5551999990000", "(51) 99999-0000"]) {
+    assert.throws(() => validarDestino(ruim, pessoas), /número de telefone.*rotinas/, ruim);
+  }
+});
+
+test("validarDestino: pessoa desconhecida, pessoa que não é o dono e texto livre são recusados", () => {
+  const pessoas = { gustavo: { dono: true }, ana: {} };
+  assert.throws(() => validarDestino("ana", pessoas), /só entrega ao dono/);
+  for (const ruim of ["bia", "grupo Brain", "", null, undefined]) assert.throws(() => validarDestino(ruim, pessoas), /destino .* desconhecido/, String(ruim));
 });

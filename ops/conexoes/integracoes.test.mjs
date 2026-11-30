@@ -105,3 +105,21 @@ test('toolkits: cada tool pertence a um app; leitura e escrita do app passam, ex
   assert.throws(() => validarIntegracoes({ composio: { ...base, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] }, tools: ['GMAIL_FETCH_EMAILS'] } }), /inválida/);
   assert.throws(() => validarIntegracoes({ outra: { url: '${X}', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] }, tools: undefined } }), /inválida/);
 });
+
+test('contas: mais de uma por app, com id e rótulo; sem a lista nada muda', () => {
+  const base = { url: '${COMPOSIO_MCP_URL}', modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], outlook: ['OUTLOOK_LIST_EVENTS'] } };
+  const sem = validarIntegracoes({ composio: base }).composio;
+  assert.equal('contas' in sem, false);
+  const contas = [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'pessoal1' }, { app: 'gmail', conta: 'ca_bbb', rotulo: 'pessoal2' }, { app: 'outlook', conta: 'ca_ccc', rotulo: 'trabalho' }];
+  assert.deepEqual(validarIntegracoes({ composio: { ...base, contas } }).composio.contas, contas);
+  assert.deepEqual(validarIntegracoes({ composio: { ...base, contas: [] } }).composio.contas, undefined);
+  for (const ruim of [
+    [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'x' }, { app: 'gmail', conta: 'ca_bbb', rotulo: 'x' }], // rótulo repetido no app
+    [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'a1' }, { app: 'outlook', conta: 'ca_aaa', rotulo: 'a2' }], // mesma conta duas vezes
+    [{ app: 'github', conta: 'ca_aaa', rotulo: 'a1' }], // app que não está nos toolkits
+    [{ app: 'gmail', conta: 'ca aaa', rotulo: 'a1' }], [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'Pessoal 1' }],
+    [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'a1', senha: 'x' }], [{ app: 'gmail', conta: 'ca_aaa' }], {}, 'gmail',
+  ]) assert.throws(() => validarIntegracoes({ composio: { ...base, contas: ruim } }), /inválida/);
+  assert.throws(() => validarIntegracoes({ composio: { url: '${X}', tools: ['GMAIL_FETCH_EMAILS'], contas } }), /inválida/); // formato sem modo leitura
+  assert.throws(() => validarIntegracoes({ outra: { url: '${X}', tools: ['x'], contas } }), /inválida/);
+});

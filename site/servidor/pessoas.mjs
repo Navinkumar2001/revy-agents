@@ -1,6 +1,6 @@
 // Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor e
 // exceções por tool. Só o dono chega aqui (o servidor confere antes). Número não sai:
-// a tela só diz se a pessoa tem WhatsApp ligado.
+// a tela só diz se a pessoa tem Telegram ligado.
 import { definirPermissoes, lerPessoas, registrar } from '../../ops/pessoas/pessoa.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
@@ -23,7 +23,7 @@ const daPessoa = (raiz, id, perfil, agora) => ({
   foto: Boolean(fotoDe(raiz, id)),
   papel: perfil.dono === true ? 'dono' : 'colaborador',
   desenvolvedor: perfil.desenvolvedor === true,
-  whatsapp: typeof perfil.numero === 'string',
+  telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   liberado: (perfil.liberado ?? []).map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? null, vigente: vigente({ ate }, agora) })),
 });
 

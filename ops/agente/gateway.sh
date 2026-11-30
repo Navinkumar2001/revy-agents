@@ -13,7 +13,7 @@
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# Sem BRAIN_PERFIL: perfil padrão do OpenClaw, estado em ~/.openclaw (mantém sessão do WhatsApp e credenciais).
+# Sem BRAIN_PERFIL: perfil padrão do OpenClaw, estado em ~/.openclaw (mantém sessões e credenciais).
 PERFIL="${BRAIN_PERFIL:-}"
 PERFIL_ARGS=()
 [ -n "$PERFIL" ] && PERFIL_ARGS=(--profile "$PERFIL")
@@ -68,13 +68,15 @@ else
   # Preserva os recibos de instalação e a revisão do OpenClaw. Sem meta o gateway
   # restaura uma config antiga; load.paths precisa ser absoluto na descoberta dos plugins.
   node --input-type=module -e 'import fs from "node:fs"; const [nova,anterior]=process.argv.slice(1); const cfg=JSON.parse(fs.readFileSync(nova,"utf8"));try{const velho=JSON.parse(fs.readFileSync(anterior,"utf8"));if(velho.meta)cfg.meta=velho.meta;if(velho.plugins?.installs)cfg.plugins.installs=velho.plugins.installs;}catch{}cfg.plugins.load.paths=cfg.plugins.load.paths.map(p=>p.replace("${BRAIN_WORKSPACE}",process.env.BRAIN_WORKSPACE));if(process.env.ANTHROPIC_WORKSPACE_ID)cfg.models.providers.anthropic.headers={"anthropic-workspace-id":"${ANTHROPIC_WORKSPACE_ID}"};fs.writeFileSync(nova,JSON.stringify(cfg,null,2));' "$NOVA" "$ESTADO/openclaw.json"
-  mv "$NOVA" "$ESTADO/openclaw.json"
+  # Igual à que está lá: não regrava. Cada chamada do painel passa por aqui, e regravar
+  # o mesmo conteúdo fazia o gateway tentar recarregar a config (13 vezes em 2 min, 11 nov 2026).
+  if cmp -s "$NOVA" "$ESTADO/openclaw.json"; then rm -f "$NOVA"; else mv "$NOVA" "$ESTADO/openclaw.json"; fi
 fi
 
 if [ $# -eq 0 ]; then
   # Só na subida do gateway, para não sujar o stderr de cada comando.
   # A reserva não impede a subida, mas sem a chave ela não existe: provedor fora do ar = agente mudo.
-  [ -n "${GROQ_API_KEY:-}" ] || echo "aviso: GROQ_API_KEY vazia no .env, áudio do WhatsApp não será transcrito" >&2
+  [ -n "${GROQ_API_KEY:-}" ] || echo "aviso: GROQ_API_KEY vazia no .env, áudio não será transcrito" >&2
   [ -n "${DEEPSEEK_API_KEY:-}" ] || echo "aviso: DEEPSEEK_API_KEY vazia no .env, o gateway sobe sem reserva de modelo" >&2
   # Reinstalar o OpenClaw desfaz o remendo do deepseek-v4.1-flash; reaplica antes de subir.
   OPENCLAW_BIN="$(command -v openclaw || true)"

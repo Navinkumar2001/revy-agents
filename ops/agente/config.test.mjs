@@ -4,11 +4,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { formasDoNumero, montarConfig } from "./config.mjs";
+import { montarConfig } from "./config.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
-const ana = { numero: "+5551300000001" };
-const bia = { numero: "+5551300000002" };
+const ana = { telegram: { id: 1000000001 } };
+const bia = { telegram: { id: 1000000002 } };
+const GRUPO_BRAIN = -1001234567890;
+const gustavo = { dono: true, telegram: { id: 1000000009, grupo: GRUPO_BRAIN, topicos: { rotinas: 2, alertas: 3 } } };
 
 function servidorBrain(pessoa) {
   return {
@@ -26,7 +28,9 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       port: 18789,
       auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
     },
-    models: { providers: { anthropic: { models: [
+    models: { providers: { deepseek: { baseUrl: 'https://api.deepseek.com', api: 'openai-completions', models: [
+      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash (direto)', reasoning: true, input: ['text'], contextWindow: 400000, maxTokens: 384000, compat: { supportsUsageInStreaming: true, supportsReasoningEffort: true, maxTokensField: 'max_tokens' } },
+    ] }, anthropic: { models: [
       { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
       { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
       { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
@@ -35,7 +39,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       { id: 'muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', reasoning: true, input: ['text'], contextWindow: 256000, maxTokens: 64000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] } },
       { id: 'mimo-v2.6-flash', name: 'MiMo V2.6 Flash', reasoning: true, input: ['text'], contextWindow: 256000, maxTokens: 64000 },
     ] } } },
-    mcp: { servers: { brain_ana: servidorBrain("ana"), brain_bia: servidorBrain("bia") } },
+    mcp: { sessionIdleTtlMs: 3_600_000, servers: { brain_ana: servidorBrain("ana"), brain_bia: servidorBrain("bia") } },
     tools: {
       toolSearch: { enabled: true, mode: "directory" },
       loopDetection: { enabled: true },
@@ -54,17 +58,19 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
         skills: [],
         model: {
           primary: "opencode-go/deepseek-v4.1-flash",
-          fallbacks: ["deepseek/deepseek-v4.1-flash"],
+          fallbacks: ["deepseek/deepseek-flash"],
         },
         models: {
           'opencode-go/deepseek-v4.1-flash': { params: { thinking: 'max' } },
+          'deepseek/deepseek-flash': { params: { thinking: 'max' } },
           'anthropic/claude-opus-5-5': { params: { thinking: 'medium' } },
           'anthropic/claude-sonnet-5-5': { params: { thinking: 'high' } },
           'anthropic/claude-haiku-5-5': { params: { thinking: 'medium' } },
           'opencode-go/muse-spark-1.3-contributor': { params: { thinking: 'medium' } },
           'opencode-go/mimo-v2.6-flash': { params: { thinking: 'off' } },
         },
-        timeoutSeconds: 300,
+        timeoutSeconds: 600,
+        userTimezone: "America/Sao_Paulo",
         heartbeat: { every: "0m" },
       },
       entries: {
@@ -87,21 +93,13 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       },
     },
     bindings: [
-      { agentId: "ana", match: { channel: "whatsapp", peer: { kind: "direct", id: "+5551300000001" } } },
-      { agentId: "bia", match: { channel: "whatsapp", peer: { kind: "direct", id: "+5551300000002" } } },
+      { agentId: "ana", match: { channel: "telegram", peer: { kind: "direct", id: "1000000001" } } },
+      { agentId: "bia", match: { channel: "telegram", peer: { kind: "direct", id: "1000000002" } } },
     ],
-    channels: {
-      whatsapp: {
-        dmPolicy: "allowlist",
-        allowFrom: ["+5551300000001", "+5551300000002"],
-        groupPolicy: "allowlist",
-        mediaMaxMb: 50,
-      },
-    },
     session: {
       dmScope: "per-channel-peer",
       reset: { mode: "none" },
-      resetByChannel: { whatsapp: { mode: "daily", atHour: 4, idleMinutes: 120 } },
+      resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } },
     },
     hooks: { internal: { enabled: true, entries: { "session-memory": { enabled: true, messages: 15 } } } },
     skills: { workshop: { autonomous: { mode: "off" } } },
@@ -111,7 +109,6 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
         "memory-core": { config: { dreaming: { enabled: false } } },
         groq: { enabled: true },
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
-        whatsapp: { enabled: true },
       },
     },
   });
@@ -149,6 +146,19 @@ test("o navegador (Playwright) é do dono com token; sem token não entra, e os 
   assert.equal(montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, { ana: "painel" }).mcp.servers.playwright, undefined);
 });
 
+test("navegador em modo perfil: sem token na config, só BRAIN_NAVEGADOR (e o perfil, se houver) por referência", () => {
+  const dono = { gustavo: { dono: true } };
+  const base = { BRAIN_PESSOA: "gustavo", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "${BRAIN_NAVEGADOR}" };
+  const sem = montarConfig(dono, {}, undefined, { gustavo: "perfil" });
+  assert.deepEqual(sem.mcp.servers.playwright.env, base);
+  assert.ok(!JSON.stringify(sem).includes("PLAYWRIGHT_MCP_EXTENSION_TOKEN"));
+  assert.ok(sem.agents.entries.gustavo.tools.allow.includes("playwright__*"));
+  const com = montarConfig(dono, {}, undefined, { gustavo: "perfil" }, Date.now(), false, true);
+  assert.deepEqual(com.mcp.servers.playwright.env, { ...base, BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" });
+  // O modo extensão de hoje não ganha nenhuma das duas.
+  assert.ok(!JSON.stringify(montarConfig(dono, {}, undefined, { gustavo: "painel" }, Date.now(), false, true)).includes("BRAIN_NAVEGADOR"));
+});
+
 test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na config", () => {
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(pastaConexoes(r), { recursive: true }); mkdirSync(join(r, "config"), { recursive: true });
@@ -162,54 +172,87 @@ test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na
   assert.ok(!JSON.stringify(saida).includes("SEGREDO"));
 });
 
-test("com dono, o canal do WhatsApp inteiro tem dono e o número casa antes", () => {
-  const config = montarConfig({ ana: { ...ana, dono: true }, bia: { numero: "+5511888888888" } });
+test("com dono, o canal do Telegram inteiro tem dono e o id casa antes", () => {
+  const config = montarConfig({ ana: { ...ana, dono: true }, bia });
   assert.deepEqual(config.bindings.map((b) => b.agentId), ["ana", "bia", "ana"]);
-  assert.deepEqual(config.bindings.at(-1).match, { channel: "whatsapp", accountId: "default" });
+  assert.deepEqual(config.bindings.at(-1).match, { channel: "telegram", accountId: "default" });
 });
 
-test("pessoa sem número não ganha binding", () => {
+test("pessoa sem Telegram não ganha binding", () => {
   const config = montarConfig({ ana, bia: {} });
   assert.deepEqual(config.bindings.map((b) => b.agentId), ["ana"]);
   assert.ok(config.agents.entries.bia);
 });
 
-test("o WhatsApp só aceita os números do registro e nenhum grupo", () => {
-  const config = montarConfig({ bia, ana, carla: {} });
-  assert.deepEqual(config.channels, {
-    whatsapp: { dmPolicy: "allowlist", allowFrom: [ana.numero, bia.numero], groupPolicy: "allowlist", mediaMaxMb: 50 },
-  });
-  // Lista de grupo ausente: com groupPolicy allowlist, nenhum grupo passa.
-  assert.equal(config.channels.whatsapp.groupAllowFrom, undefined);
-  assert.equal(config.channels.whatsapp.groups, undefined);
+test("só o dono fala no privado", () => {
+  const t = montarConfig({ gustavo }).channels.telegram;
+  assert.equal(t.dmPolicy, "allowlist");
+  assert.deepEqual(t.allowFrom, [String(gustavo.telegram.id)]);
+  assert.equal(t.botToken, "${TELEGRAM_BOT_TOKEN}");
 });
 
-test("dono com número liga self-chat; grupos do dono viram groups e groupAllowFrom", () => {
-  const jid = "120363000000000099@g.us";
-  const dono = { numero: "+5551900000099", dono: true, grupos: [jid] };
-  assert.deepEqual(montarConfig({ gustavo: dono }).channels, { whatsapp: {
-    dmPolicy: "allowlist", allowFrom: ["+5551900000099", "+5551900000099"], groupPolicy: "allowlist", selfChatMode: true,
-    groupAllowFrom: ["+5551900000099", "+5551900000099"], groups: { [jid]: { requireMention: false } }, mediaMaxMb: 50,
-  } });
-  const sem = montarConfig({ gustavo: { ...dono, grupos: undefined } }).channels.whatsapp;
-  assert.equal(sem.selfChatMode, true);
-  assert.equal(sem.groups, undefined);
-  assert.equal(sem.groupAllowFrom, undefined);
-  assert.equal(montarConfig({ ana }).channels.whatsapp.selfChatMode, undefined);
-  assert.throws(() => montarConfig({ gustavo: { ...dono, grupos: ["abc"] } }), /grupos inválidos/);
-  assert.throws(() => montarConfig({ gustavo: dono, ana: { ...ana, grupos: [jid] } }), /grupos só para o dono/);
+test("colaborador com Telegram não entra no allowFrom: o bot responde só ao dono", () => {
+  const config = montarConfig({ gustavo, ana });
+  assert.deepEqual(config.channels.telegram.allowFrom, [String(gustavo.telegram.id)]);
+  assert.deepEqual(config.commands, { ownerAllowFrom: [`telegram:${gustavo.telegram.id}`] });
+  // Sem dono com Telegram não há canal: allowlist vazia o OpenClaw recusa, e não há a quem responder.
+  const semDono = montarConfig({ ana, bia });
+  assert.equal(semDono.channels, undefined);
+  assert.equal(semDono.commands, undefined);
+  assert.equal(montarConfig({ gustavo: { dono: true, telegram: null }, ana }).channels, undefined);
 });
 
-test("sem ninguém com número, a config não declara o canal", () => {
+test("só o grupo Brain existe e ele não conversa", () => {
+  const t = montarConfig({ gustavo }).channels.telegram;
+  assert.deepEqual(Object.keys(t.groups), [String(GRUPO_BRAIN)]);
+  assert.equal(t.groups[String(GRUPO_BRAIN)].enabled, false);
+  assert.equal(t.groupPolicy, "allowlist");
+  // Sem grupo: nenhum grupo passa (allowlist sem lista).
+  assert.equal(montarConfig({ gustavo: { ...gustavo, telegram: { id: 1000000009 } } }).channels.telegram.groups, undefined);
+});
+
+test("sem whatsapp em lugar nenhum", () => assert.ok(!JSON.stringify(montarConfig({ gustavo, ana })).toLowerCase().includes("whatsapp")));
+
+test("binding do privado vai para o dono", () => {
+  const { bindings } = montarConfig({ gustavo });
+  assert.deepEqual(bindings[0], { agentId: "gustavo", match: { channel: "telegram", peer: { kind: "direct", id: "1000000009" } } });
+  assert.ok(bindings.some((b) => b.match.channel === "telegram" && b.agentId === "gustavo"));
+});
+
+test("status ao vivo em modo progress", () => assert.equal(montarConfig({ gustavo }).channels.telegram.streaming.mode, "progress"));
+
+test("a sessão do Telegram zera às 4h e com 120 min parada", () => {
+  assert.deepEqual(montarConfig({ gustavo }).session.resetByChannel, { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } });
+});
+
+test("a transcrição de áudio (Groq) segue na config", () => {
+  assert.equal(montarConfig({ gustavo }).tools.media.models[0].provider, "groq");
+});
+
+test("com telegram null a config não declara canal nem binding", () => {
+  const config = montarConfig({ gustavo: { dono: true, telegram: null } });
+  assert.equal("channels" in config, false);
+  assert.deepEqual(config.bindings, []);
+});
+
+test("sem ninguém com Telegram, a config não declara o canal", () => {
   assert.equal("channels" in montarConfig({ ana: {}, gustavo: { dono: true } }), false);
   assert.equal("channels" in montarConfig({}), false);
+});
+
+test("telegram inválido, repetido ou grupo de quem não é dono lançam", () => {
+  assert.throws(() => montarConfig({ ana: { telegram: { id: "123" } } }), /telegram inválido/);
+  assert.throws(() => montarConfig({ ana: { telegram: { id: -5 } } }), /telegram inválido/);
+  assert.throws(() => montarConfig({ gustavo: { dono: true, telegram: { id: 1, grupo: 123 } } }), /grupo deve ser o id negativo/);
+  assert.throws(() => montarConfig({ ana: { telegram: { id: 1, grupo: -100 } } }), /grupo do Telegram só para o dono/);
+  assert.throws(() => montarConfig({ ana, bia: { telegram: { id: ana.telegram.id } } }), /telegram repetido: 1000000001/);
 });
 
 test("número inválido, número repetido e slug inválido lançam", () => {
   assert.throws(() => montarConfig({ ana: { numero: "5551300000001" } }), /número/);
   assert.throws(() => montarConfig({ ana: { numero: "+0551900000001" } }), /número/);
   assert.throws(() => montarConfig({ ana: { numero: "+123" } }), /número/);
-  assert.throws(() => montarConfig({ ana, bia: { numero: ana.numero } }), /número repetido: \+5551300000001/);
+  assert.throws(() => montarConfig({ ana: { numero: "+5551300000001" }, bia: { numero: "+5551300000001" } }), /número repetido: \+5551300000001/);
   assert.throws(() => montarConfig({ Ana: {} }), /nome inválido/);
   assert.throws(() => montarConfig({ ana: { ...ana, desenvolvedor: "sim" } }), /desenvolvedor deve ser booleano/);
   assert.doesNotThrow(() => montarConfig({ ana: { ...ana, desenvolvedor: true } }));
@@ -267,7 +310,7 @@ test("BRAVE_API_KEY no ambiente troca a pesquisa para Brave; browser fica negado
   } finally { if (antes === undefined) delete process.env.BRAVE_API_KEY; else process.env.BRAVE_API_KEY = antes; }
 });
 
-test("perfil reflexao: só com dono, lê e propõe pela própria entrada do brain, sem web, navegador, integração nem WhatsApp", () => {
+test("perfil reflexao: só com dono, lê e propõe pela própria entrada do brain, sem web, navegador, integração nem Telegram", () => {
   assert.equal(montarConfig({ ana, bia }).agents.entries.reflexao, undefined);
   const config = montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, { gustavo: "painel" });
   assert.deepEqual(config.mcp.servers.brain_reflexao.env, { BRAIN_PESSOA: "reflexao", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" });
@@ -311,15 +354,6 @@ test("exceção vigente dá a tool ao colaborador e tira o deny do servidor; ven
   assert.ok(depois.ana.tools.deny.includes("linear__*"));
 });
 
-test("celular brasileiro vale com e sem o nono dígito, no binding e na allowlist", () => {
-  assert.deepEqual(formasDoNumero("+5551900000099"), ["+5551900000099", "+5551900000099"]);
-  assert.deepEqual(formasDoNumero("+551130000001"), ["+551130000001"]);
-  assert.deepEqual(formasDoNumero("+14155550100"), ["+14155550100"]);
-  const config = montarConfig({ gustavo: { numero: "+5551900000099", dono: true } });
-  assert.deepEqual(config.channels.whatsapp.allowFrom, ["+5551900000099", "+5551900000099"]);
-  assert.deepEqual(config.bindings.map((b) => [b.agentId, b.match.peer?.id ?? "canal"]), [["gustavo", "+5551900000099"], ["gustavo", "+5551900000099"], ["gustavo", "canal"]]);
-});
-
 test("github_escrita: só entra com token e só para o dono; os outros e a reflexão ficam negados", () => {
   const ag = (g) => montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, {}, Date.now(), g);
   assert.equal(ag(false).mcp.servers.github_escrita, undefined);
@@ -334,4 +368,16 @@ test("github_escrita: só entra com token e só para o dono; os outros e a refle
   assert.ok(c.agents.entries.ana.tools.deny.includes("github_escrita__*"));
   assert.ok(c.agents.entries.reflexao.tools.deny.includes("github_escrita__*"));
   assert.equal(montarConfig({ ana }, {}, undefined, {}, Date.now(), true).mcp.servers.github_escrita, undefined);
+});
+
+// Teto do turno: a chave que o OpenClaw lê é agents.defaults.timeoutSeconds.
+const tetoDoTurno = (config) => config.agents.defaults.timeoutSeconds;
+
+test("userTimezone é SP", () => assert.equal(montarConfig({ ana, bia }).agents.defaults.userTimezone, "America/Sao_Paulo"));
+test("MCP parado fecha em 60 min", () => assert.equal(montarConfig({ ana, bia }).mcp.sessionIdleTtlMs, 3_600_000));
+test("teto do turno 600 s", () => assert.equal(tetoDoTurno(montarConfig({ ana, bia })), 600));
+test("a reserva é o DeepSeek direto, com o id que a API dele aceita", () => {
+  const { model, models } = montarConfig({ ana, bia }).agents.defaults;
+  assert.deepEqual(model.fallbacks, ["deepseek/deepseek-flash"]);
+  assert.ok(models["deepseek/deepseek-flash"]);
 });

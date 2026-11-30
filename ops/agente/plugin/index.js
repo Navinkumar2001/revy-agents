@@ -8,30 +8,19 @@
 //
 // O mesmo plugin também grava os passos do turno para o painel (ops/agente/passos.mjs) e barra ação
 // com efeito até quem pediu aprovar (ops/aprovacao/aprovacao.mjs). Ficam aqui para não criar outro
-// plugin na config. Na conversa pelo WhatsApp só o agente manda mensagem.
+// plugin na config. Na conversa pelo Telegram só o agente manda mensagem.
 //
 // O OpenClaw carrega este arquivo com require(), que não aceita módulo com await no topo
 // (os de ops/ têm, no trecho de linha de comando). Por isso ops/operacao/consumo.mjs entra por
 // import() e pelo caminho inteiro (medido em 10 out 2026).
-import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { pastaDoEstado } from "./estado.js";
 
 const RAIZ = resolve(process.env.BRAIN_WORKSPACE || resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."));
 
-const ESTADO = () => process.env.OPENCLAW_STATE_DIR || join(homedir(), `.openclaw-${process.env.BRAIN_PERFIL || "vanusa"}`);
-
-// Mensagem fora de conversa (pergunta de rotina, "Não fiz" depois de 30 min) vai pelo CLI do mesmo
-// perfil, por ops/agente/gateway.sh como o timer: no Windows o execFile não
-// acha o openclaw.cmd sem shell ("spawn openclaw ENOENT", 24 out 2026). BRAIN_CONFIG_GERAR=0 não
-// reescreve a config com o gateway de pé.
-function enviarPeloCli({ chat, conta }, texto) {
-  const perfil = (ESTADO().split(/[\\/]/).pop() || "").replace(/^\.openclaw-/, "") || "vanusa";
-  const args = [join(RAIZ, "ops", "agente", "gateway.sh"), "message", "send", "--channel", "whatsapp", "--target", chat, "--message", texto, ...(conta ? ["--account", conta] : [])];
-  const env = { ...process.env, BRAIN_PERFIL: perfil, BRAIN_CONFIG_GERAR: "0" };
-  return new Promise((ok, falha) => execFile("bash", args, { cwd: RAIZ, env, timeout: 180_000 }, (e) => (e ? falha(e) : ok())));
-}
+const ESTADO = () => pastaDoEstado(process.env, homedir());
 
 export default {
   id: "brain-tetos",
@@ -89,7 +78,7 @@ export default {
     }));
 
     // Aprovação antes de ação com efeito (regra em ops/aprovacao/aprovacao.mjs). A tool com efeito é barrada até
-    // quem pediu aceitar no painel ou responder "sim" no WhatsApp; aí o agente refaz e ela passa uma vez.
+    // quem pediu aceitar no painel ou responder "sim" no Telegram; aí o agente refaz e ela passa uma vez.
     // Os pedidos moram no banco do brain (ops/comum/banco.mjs, que traz o `pg` do node_modules do repositório).
     // Rotina (ops/aprovacao/rotinas.mjs): o timer marca a sessão antes de rodar; aqui a lista aprovada decide.
     const modulo = (nome) => import(pathToFileURL(join(RAIZ, "ops", nome)).href);
@@ -123,24 +112,23 @@ export default {
     const avisarPorPush = (a, pessoa, pedido) => a.push.avisar(pessoa, { titulo: "Precisa da sua aprovação", corpo: `${pedido.titulo}${pedido.onde ? ` · ${pedido.onde}` : ""}`, url: pedido.sessao ? `/conversa?abrir=${encodeURIComponent(pedido.sessao)}` : "/conversa", tag: `aprov-${pedido.id}` })
       .catch((e) => api.logger?.warn?.(`brain-tetos: push do pedido falhou: ${e?.message}`));
     aprovacao.catch((erro) => api.logger?.error?.(`brain-tetos: aprovação desligada, ops/aprovacao/aprovacao.mjs ou ops/comum/banco.mjs não carregou (ação com efeito fica barrada): ${erro?.message}`));
-    // No gancho de tool o OpenClaw não manda `channel`: o canal vem em `requester.channel`, e `channelId` chega
-    // com o número de quem fala (teste vivo de 24 out 2026), por isso ele fica por último.
-    // A chave da sessão ("agent:<pessoa>:whatsapp:direct:+55…") sempre chega e traz canal e número.
+    // No gancho de tool o OpenClaw pode não mandar `channel`: o canal vem em `requester.channel`, e `channelId` pode
+    // chegar com o id de quem fala, por isso ele fica por último.
+    // A chave da sessão ("agent:<pessoa>:telegram:direct:<id>") sempre chega e traz canal e id do chat.
     const daChave = (ctx) => String(ctx.sessionKey ?? "").match(/^agent:[^:]+:([^:]+):direct:(.+)$/);
     const canalDe = (ctx) => ctx.channel ?? ctx.messageProvider ?? ctx.requester?.channel ?? ctx.turnSourceChannel ?? daChave(ctx)?.[1] ?? ctx.channelId ?? null;
     const semPessoa = (ctx) => !!ctx.jobId || /^(cron|heartbeat)$/.test(String(ctx.trigger ?? ""));
-    // Anota a forma do número que o WhatsApp usou (ops/whatsapp/whatsapp.mjs); o envio da rotina usa essa.
-    const formas = Promise.all([modulo("whatsapp/whatsapp.mjs"), modulo("pessoas/pessoa.mjs")]);
-    formas.catch((erro) => api.logger?.error?.(`brain-tetos: anotação de número desligada: ${erro?.message}`));
-    api.on("llm_input", async (ev = {}, ctx = {}) => {
-      try {
-        if (canalDe(ctx) !== "whatsapp") return undefined;
-        const [n, p] = await formas;
-        n.anotarNumero(ESTADO(), p.lerPessoas(RAIZ), ctx.senderId ?? ctx.requester?.senderId);
-      } catch { /* sem anotação, o envio usa o número do cadastro */ }
-      return undefined;
-    });
-    // Na conversa pelo WhatsApp só o agente manda mensagem: a pergunta de aprovação troca o texto da resposta
+    // Mensagem fora da conversa (pergunta de rotina, "Não fiz" depois de 30 min) vai ao privado do dono pela Bot API
+    // (ops/canal/telegram.mjs). O token vem do ambiente do gateway (TELEGRAM_BOT_TOKEN), o mesmo que a config usa.
+    const telegram = Promise.all([modulo("canal/telegram.mjs"), modulo("pessoas/pessoa.mjs")]);
+    telegram.catch((erro) => api.logger?.error?.(`brain-tetos: envio pelo Telegram desligado: ${erro?.message}`));
+    const enviarAoDono = async (texto) => {
+      const [t, p] = await telegram;
+      const cfg = t.configDoTelegram(process.env, p.lerPessoas(RAIZ));
+      if (!cfg) throw new Error("Telegram não configurado");
+      await t.enviarTelegram(cfg, { para: "dono", texto });
+    };
+    // Na conversa pelo Telegram só o agente manda mensagem: a pergunta de aprovação troca o texto da resposta
     // final dele (ops/aprovacao/troca.mjs, uma lista por processo). Sem troca, sai o texto do agente como veio.
     // A troca vai no reply_payload_sending: o message_sending não roda na resposta do agente (teste de 24 out).
     const troca = modulo("aprovacao/troca.mjs").then((m) => m.troca);
@@ -151,7 +139,6 @@ export default {
         return texto ? { payload: { ...ev.payload, text: texto } } : undefined;
       } catch { return undefined; }
     });
-    const paraEnvio = async (numero) => { try { return (await formas)[0].numeroParaEnvio(ESTADO(), numero); } catch { return numero; } };
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
       let a;
       try { a = await aprovacao; } catch {
@@ -171,19 +158,19 @@ export default {
         if (vinculo) return await naRotina(a, vinculo, ev, ctx);
         if (semPessoa(ctx)) { marcarBarrado(ctx, ev); return { block: true, blockReason: "Rotina automática não faz ação com efeito (enviar, clicar em confirmar, criar, apagar): não há quem aprove. Registre o que faria e pare." }; }
         const canal = canalDe(ctx);
-        const destino = canal === "whatsapp" ? { chat: ctx.chatId ?? ctx.senderId ?? ctx.requester?.senderId ?? daChave(ctx)?.[2], conta: ctx.accountId ?? ctx.requester?.accountId } : null;
+        const destino = canal === "telegram" ? { chat: ctx.chatId ?? daChave(ctx)?.[2] ?? ctx.senderId ?? ctx.requester?.senderId, conta: ctx.accountId ?? ctx.requester?.accountId } : null;
         const r = await a.conferir(a.registro, { agente: ctx.agentId, chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar });
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(RAIZ, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
         try { const p = await passos; gravar(p, ctx, { tipo: "aprovacao", ...a.publica(r.aprovacao) }); } catch { /* sem passos: o pedido segue no registro */ }
         if (r.nova) avisarPorPush(a, ctx.agentId, r.aprovacao);
         // Pedido novo ou ainda aberto: a mensagem do agente vira a pergunta nos dois casos.
-        if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, a.perguntaDoWhatsApp(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
+        if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, a.perguntaDoTelegram(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
         if (r.nova && destino?.chat) {
           const id = r.aprovacao.id;
           setTimeout(async () => {
             try { if ((await a.lerAprovacao(a.registro, id))?.estado !== "pendente") return; } catch { return; }
-            enviarPeloCli(destino, `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`).catch(() => {});
+            enviarAoDono(`Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`).catch(() => {});
           }, a.VALIDADE_MS + 1000).unref?.();
         }
         marcarBarrado(ctx, ev);
@@ -196,7 +183,7 @@ export default {
     });
     // Ação com efeito numa rotina. Na lista aprovada passa; fora dela é pulada sem abrir pedido (o timer
     // pergunta no fim se a pessoa quer liberar); arriscada nas primeiras execuções pede o "sim" da pessoa
-    // dona da rotina, pelo WhatsApp e pelo sino, e o timer retoma a rotina depois do "sim".
+    // dona da rotina, pelo Telegram e pelo sino, e o timer retoma a rotina depois do "sim".
     async function naRotina(a, vinculo, ev, ctx) {
       const cron = a.lerCrons(RAIZ).find((c) => c.id === vinculo.cron);
       const d = cron ? a.rotinas.decidirNaRotina(cron, ev.toolName, ev.params) : "pular";
@@ -206,33 +193,33 @@ export default {
         marcarBarrado(ctx, ev);
         return { block: true, blockReason: "Esta rotina não tem aprovação para esta ação. Pule esta ação e continue o resto da rotina. No fim, a pessoa dona da rotina recebe a pergunta se quer liberar." };
       }
-      const numero = a.lerPessoas(RAIZ)[cron.pessoa]?.numero ?? null;
-      const destino = numero ? { chat: await paraEnvio(numero) } : null;
-      const r = await a.conferir(a.registro, { agente: ctx.agentId, chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal: destino ? "whatsapp" : null, destino, cron: cron.id });
+      const dona = a.lerPessoas(RAIZ)[cron.pessoa];
+      const destino = dona?.dono && dona.telegram ? { chat: String(dona.telegram.id) } : null;
+      const r = await a.conferir(a.registro, { agente: ctx.agentId, chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal: destino ? "telegram" : null, destino, cron: cron.id });
       if (r.passa) { a.rotinas.contarArriscada(RAIZ, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);
       if (r.nova) avisarPorPush(a, cron.pessoa, r.aprovacao);
-      if (r.nova && destino) enviarPeloCli(destino, a.perguntaDoWhatsApp(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no WhatsApp falhou: ${e?.message}`));
+      if (r.nova && destino) enviarAoDono(a.perguntaDoTelegram(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no Telegram falhou: ${e?.message}`));
       marcarBarrado(ctx, ev);
       return { block: true, blockReason: `Ação arriscada desta rotina espera o "sim" de @${cron.pessoa} (pedido ${r.aprovacao.id}). Pare aqui e diga em uma linha o que ia fazer; depois do "sim" a rotina continua.` };
     }
-    // "sim"/"não" de quem pediu, no WhatsApp: decide o pedido mais recente desta conversa antes de o
+    // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o
     // modelo ler a mensagem. O modelo vê o "sim" e refaz a chamada; o "não", e pergunta o que mudar.
     // Sem pedido na conversa, vale para o pedido de rotina mais recente da pessoa (o primeiro "sim" vale).
     api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
       try {
-        if (canalDe(ctx) !== "whatsapp") return undefined;
+        if (canalDe(ctx) !== "telegram") return undefined;
         const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
         if (!decisao) return await respostaDaColheita(a, ev, ctx);
         const alvo = await a.alvoDoSim(a.registro, ctx.agentId, chave(ctx));
         if (!alvo) return undefined;
         const d = await a.decidir(a.registro, { id: alvo.id, agente: ctx.agentId, decisao });
-        if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: ctx.agentId, tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal: "whatsapp" } }).catch(() => {});
+        if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: ctx.agentId, tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal: "telegram" } }).catch(() => {});
         if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(RAIZ, d.aprovacao.cron, d.aprovacao.tool);
-      } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação no WhatsApp não foi lida: ${erro?.message}`); }
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação no Telegram não foi lida: ${erro?.message}`); }
       return undefined;
     });
-    // "1, 3" do dono no WhatsApp: aprova as propostas desses números da última colheita entregue
+    // "1, 3" do dono no Telegram: aprova as propostas desses números da última colheita entregue
     // (ops/empresa/aprendizado.mjs). Responde sozinho, sem o modelo; o commit sai na rodada seguinte do timer.
     async function respostaDaColheita(a, ev, ctx) {
       const numeros = a.aprendizado.numerosDaResposta(ev.cleanedBody);

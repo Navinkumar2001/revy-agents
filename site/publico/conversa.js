@@ -21,10 +21,10 @@ let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = fals
 const MAX_GRAVACAO_S = 120;
 // Histórico no banco (/api/conversas): até 20 {id,titulo,quando,projeto,canal,mensagens}, 100 mensagens cada.
 // Só o ponteiro da conversa aberta fica no aparelho: `vb:conversa-atual:<dono>`. A lista antiga do navegador
-// (`vb:conversas:<dono>`) é apagada sem importar. Conversa do WhatsApp abre só para leitura.
+// (`vb:conversas:<dono>`) é apagada sem importar. Conversa do Telegram abre só para leitura.
 const MAX_HIST = 20, MAX_MSGS = 100;
 let atuais = [], somenteLeitura = false;
-// Pedidos do WhatsApp mostrados na conversa aberta: só em memória, a cópia local do zap vem do banco e não guarda cartão.
+// Pedidos do Telegram mostrados na conversa aberta: só em memória, a cópia local do zap vem do banco e não guarda cartão.
 let aprovZap = [];
 // As gravações vão uma de cada vez, na ordem: a última vence no banco.
 let gravando = Promise.resolve();
@@ -130,7 +130,7 @@ function inicio() {
   const vazia = atuais.length === 0;
   $('chat-inicio').hidden = !vazia || Boolean(criando);
   $('criar').hidden = !vazia || !criando;
-  $('pedido').placeholder = somenteLeitura ? 'Conversa do WhatsApp: aqui é só leitura. Responda pelo WhatsApp.' : !criando ? 'Escreva sua mensagem…' : criando === 'skill' ? 'Explique quando usar a skill e o passo a passo…' : 'Explique o que a rotina deve fazer e quem recebe o resultado…';
+  $('pedido').placeholder = somenteLeitura ? 'Conversa do Telegram: aqui é só leitura. Responda pelo Telegram.' : !criando ? 'Escreva sua mensagem…' : criando === 'skill' ? 'Explique quando usar a skill e o passo a passo…' : 'Explique o que a rotina deve fazer e quem recebe o resultado…';
 }
 function abrirCriacao(tipo) {
   criando = tipo;
@@ -201,7 +201,7 @@ function persistir() {
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
     const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
-    if (i >= 0 && hist.itens[i].canal === 'whatsapp') { gravarHist(); renderHist(); return; }
+    if (i >= 0 && hist.itens[i].canal === 'telegram') { gravarHist(); renderHist(); return; }
     salvarEntrada(entrada);
   }
   gravarHist(); renderHist();
@@ -222,10 +222,10 @@ function anexarFora(id, mensagem) {
   salvarEntrada({ ...e, titulo: tituloDe(mensagens), quando: new Date().toISOString(), mensagens });
   prontas.add(id); renderHist();
 }
-// Ícone do WhatsApp: decorativo, o nome acessível fica no item (ou no span do topo).
+// Ícone do Telegram: decorativo, o nome acessível fica no item (ou no span do topo).
 function iconeZap() {
   const i = elemento('span', undefined, 'icone-zap');
-  i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.4L3 21z"/><path d="M9.2 8.6c0 3.3 2.9 6.2 6.2 6.2l1-1.5-2.1-1-.9.8c-.9-.4-1.8-1.3-2.2-2.2l.8-.9-1-2.1-1.8.7z"/></svg>';
+  i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 4 3 11l6 2 2 6 3-4 5 3Z"/><path d="m9 13 12-9"/></svg>';
   return i;
 }
 function renderHist() {
@@ -253,8 +253,8 @@ function renderHist() {
       const abrir = elemento('button', undefined, 'hist-abrir');
       abrir.type = 'button';
       if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
-      const zap = e.canal === 'whatsapp', meta = elemento('span', undefined, 'hist-meta');
-      if (zap) { meta.append(iconeZap(), elemento('span', quandoRelativo(e.quando))); abrir.setAttribute('aria-label', `${e.titulo}, WhatsApp, ${quandoRelativo(e.quando)}`); }
+      const zap = e.canal === 'telegram', meta = elemento('span', undefined, 'hist-meta');
+      if (zap) { meta.append(iconeZap(), elemento('span', quandoRelativo(e.quando))); abrir.setAttribute('aria-label', `${e.titulo}, Telegram, ${quandoRelativo(e.quando)}`); }
       else meta.textContent = quandoRelativo(e.quando);
       if (emCurso.has(e.id)) meta.append(elemento('span', ' · respondendo…'));
       else if (prontas.has(e.id)) meta.append(elemento('span', ' · resposta nova'));
@@ -424,7 +424,7 @@ function tabela(alvo, t) {
   caixa.addEventListener('scroll', dica, { passive: true });
   new ResizeObserver(dica).observe(caixa); new ResizeObserver(dica).observe(tab);
 }
-// "Fonte: Spaces/acme/MEMORY.md · github (...)": o caminho abre o arquivo (o servidor confere o acesso); o resto é texto.
+// "Fonte: Spaces/revy/MEMORY.md · github (...)": o caminho abre o arquivo (o servidor confere o acesso); o resto é texto.
 function linhaDeFonte(partes) {
   const p = elemento('p', undefined, 'cv-fonte');
   for (const parte of partes) {
@@ -690,7 +690,7 @@ function cartaoDeAprovacao(a) {
   card.append(topo, elemento('div', a.titulo, 'cv-aprov-acao'));
   if (linhas.children.length) card.append(linhas);
   card.append(pe);
-  if (a.caminho === 'whatsapp') { card.classList.add('cv-aprov-zap'); const aviso = elemento('p', undefined, 'cv-aprov-aviso'); aviso.setAttribute('role', 'status'); card.append(aviso); }
+  if (a.caminho === 'telegram') { card.classList.add('cv-aprov-zap'); const aviso = elemento('p', undefined, 'cv-aprov-aviso'); aviso.setAttribute('role', 'status'); card.append(aviso); }
   pintarAprovacao(card, a);
   return card;
 }
@@ -745,8 +745,8 @@ async function decidirAprovacao(id, decisao) {
   try {
     const r = await pedir('/api/aprovacoes/decidir', { id, decisao });
     atualizarAprovacao(r.aprovacao);
-    // Pedido do WhatsApp: o servidor acorda o agente no zap; aqui não se manda mensagem nenhuma.
-    if (a.caminho === 'whatsapp' || somenteLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? 'O agente continua pelo WhatsApp.' : 'Recusado.'; return; }
+    // Pedido do Telegram: o servidor acorda o agente lá; aqui não se manda mensagem nenhuma.
+    if (a.caminho === 'telegram' || somenteLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? 'O agente continua pelo Telegram.' : 'Recusado.'; return; }
     // A mensagem visível é o que faz o agente retomar: ele refaz a chamada ou pergunta o que mudar.
     $('pedido').value = decisao === 'aceitar' ? `Aprovado: ${a.titulo}. Pode fazer.` : `Recusei: ${a.titulo}.`;
     controles();
@@ -758,7 +758,7 @@ async function decidirAprovacao(id, decisao) {
   } finally { for (const b of card.querySelectorAll('button')) b.disabled = false; pintarAprovacao(card, a); }
 }
 // Um relógio só para todos os cartões: a contagem a cada 1 s e o estado do servidor a cada 15 s,
-// enquanto houver pendente na tela (o "sim" pode ter vindo do WhatsApp).
+// enquanto houver pendente na tela (o "sim" pode ter vindo do Telegram).
 let relogioAprov = null, ultimaSincronia = 0;
 function vigiarAprovacoes() {
   if (relogioAprov) return;
@@ -1113,7 +1113,7 @@ function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('ped
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'whatsapp'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto();
+  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto();
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }) }));

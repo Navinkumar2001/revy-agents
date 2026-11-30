@@ -40,7 +40,7 @@ export function criarFila(abrirBanco) {
       const { rows } = await (await abrirBanco()).consultar(
         `update propostas set estado = $2,
           dados = jsonb_set(jsonb_set(jsonb_set(jsonb_set(dados, '{estado}', to_jsonb($2::text), true), '{motivo}', to_jsonb($3::text), true), '{resolvidaEm}', to_jsonb($4::text), true), '{resolvidaPor}', coalesce(to_jsonb($5::text), 'null'::jsonb), true),
-          motivo = $3, resolvida = $4, resolvida_por = $5
+          motivo = $3, resolvida = $4::timestamptz, resolvida_por = $5
          where id = $1 and estado = 'pendente' returning dados, estado`,
         [id, estado, motivo, resolvidaEm, resolvidaPor],
       );

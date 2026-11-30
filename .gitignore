@@ -22,7 +22,10 @@ openclaw*.local.json
 auth/
 sessions/
 *.log
+# scripts soltos que o agente larga na raiz para testar algo; o timer commitava (.q-tmp.mjs, .q-tmp2.mjs, .espera-tmp.mjs)
+/.*-tmp*.mjs
 # estado local de ferramentas
+.claude/worktrees/
 .claude/settings.local.json
 .playwright-mcp/
 .superpowers/

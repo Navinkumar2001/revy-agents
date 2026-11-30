@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NOME_DUMP, configDoBackup, despejarBanco, fazerBackup, listarBackups, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
+import { randomBytes } from "node:crypto";
+import { NOME_DUMP, configDoBackup, despejarBanco, fazerBackup, listarBackups, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
+import { decifrar } from "./cifra.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
 const DIA = 24 * 60 * 60 * 1000;
@@ -20,7 +22,10 @@ function cenario() {
   writeFileSync(join(estado, "openclaw.json"), "{}");
   const destino = join(base, "destino");
   mkdirSync(destino);
-  return { base, raiz, estado, destino };
+  const tmp = join(base, "tmp");
+  mkdirSync(tmp);
+  // casa de mentira: nenhum teste lê a casa de verdade. plataforma darwin: a regra "na VPS exige chave" não vale aqui.
+  return { base, raiz, estado, destino, tmp, casa: base, plataforma: "darwin" };
 }
 
 // Um tar de mentira: grava o arquivo pedido em -czf e lista duas entradas em -tzf.
@@ -37,68 +42,68 @@ function tarFalso({ criar = 0, listar = 0, entradas = "./openclaw.json\n./creden
   return { chamadas, executar };
 }
 
-test("grava um arquivo com a data do dia e deixa cache, tmp e npm de fora", () => {
+test("grava um arquivo com a data do dia e deixa cache, tmp e npm de fora", async () => {
   const c = cenario();
   const tar = tarFalso();
-  const r = fazerBackup({ ...c, agora: AGORA, executar: tar.executar });
+  const r = await fazerBackup({ ...c, agora: AGORA, executar: tar.executar });
   assert.equal(r.arquivo, join(c.destino, "openclaw-2026-10-10.tgz"));
   assert.equal(r.entradas, 2);
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
   const [criar, conferir] = tar.chamadas;
   assert.deepEqual(criar.slice(0, 4), ["-czf", r.arquivo + ".parcial", "-C", c.estado]);
-  assert.deepEqual(criar.slice(4).sort(), ["./agents", "./credentials", "./openclaw.json"]);
+  assert.deepEqual(criar.slice(4).filter((a) => !a.startsWith("--exclude=")).sort(), ["./agents", "./credentials", "./openclaw.json"]);
   assert.deepEqual(conferir, ["-tzf", r.arquivo + ".parcial"]);
 });
 
-test("tar que falha não deixa arquivo com o nome final nem pela metade, e o backup anterior fica", () => {
+test("tar que falha não deixa arquivo com o nome final nem pela metade, e o backup anterior fica", async () => {
   const c = cenario();
   writeFileSync(join(c.destino, "openclaw-2026-10-09.tgz"), "ontem");
-  assert.throws(() => fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ criar: 1 }).executar }), /^Error: tar saiu com código 1$/);
+  await assert.rejects(fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ criar: 1 }).executar }), /^Error: tar saiu com código 1$/);
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-09.tgz"]);
-  assert.throws(() => fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ listar: 1 }).executar }), /o arquivo gerado não abre/);
-  assert.throws(() => fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ entradas: "" }).executar }), /o arquivo gerado não abre/);
+  await assert.rejects(fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ listar: 1 }).executar }), /o arquivo gerado não abre/);
+  await assert.rejects(fazerBackup({ ...c, agora: AGORA, executar: tarFalso({ entradas: "" }).executar }), /o arquivo gerado não abre/);
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-09.tgz"]);
 });
 
-test("rodar duas vezes no mesmo dia troca o arquivo do dia", () => {
+test("rodar duas vezes no mesmo dia troca o arquivo do dia", async () => {
   const c = cenario();
-  fazerBackup({ ...c, agora: AGORA, executar: tarFalso().executar });
-  fazerBackup({ ...c, agora: AGORA + 60_000, executar: tarFalso().executar });
+  await fazerBackup({ ...c, agora: AGORA, executar: tarFalso().executar });
+  await fazerBackup({ ...c, agora: AGORA + 60_000, executar: tarFalso().executar });
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
 });
 
-test("guarda só as noites pedidas e não mexe no que não é backup deste perfil", () => {
+test("guarda só as noites pedidas e não mexe no que não é backup deste perfil", async () => {
   const c = cenario();
   for (let d = 1; d <= 9; d++) writeFileSync(join(c.destino, `openclaw-2026-10-0${d}.tgz`), "x");
   writeFileSync(join(c.destino, "openclaw-outro-2026-01-01.tgz"), "x");
   writeFileSync(join(c.destino, "fotos.zip"), "x");
-  const r = fazerBackup({ ...c, manter: 3, agora: AGORA, executar: tarFalso().executar });
+  const r = await fazerBackup({ ...c, manter: 3, agora: AGORA, executar: tarFalso().executar });
   assert.equal(r.removidos, 7);
   assert.deepEqual(readdirSync(c.destino).sort(), ["fotos.zip", "openclaw-2026-10-08.tgz", "openclaw-2026-10-09.tgz", "openclaw-2026-10-10.tgz", "openclaw-outro-2026-01-01.tgz"]);
   assert.deepEqual(listarBackups(c.destino, "")[0], "openclaw-2026-10-10.tgz");
 });
 
-test("backup que falha não apaga os antigos", () => {
+test("backup que falha não apaga os antigos", async () => {
   const c = cenario();
   for (let d = 1; d <= 5; d++) writeFileSync(join(c.destino, `openclaw-2026-10-0${d}.tgz`), "x");
-  assert.throws(() => fazerBackup({ ...c, manter: 2, agora: AGORA, executar: tarFalso({ criar: 2 }).executar }));
+  await assert.rejects(fazerBackup({ ...c, manter: 2, agora: AGORA, executar: tarFalso({ criar: 2 }).executar }));
   assert.equal(readdirSync(c.destino).length, 5);
 });
 
-test("recusa destino que não existe, dentro do repositório ou dentro do estado, sem chamar o tar", () => {
+test("recusa destino que não existe, dentro do repositório ou dentro do estado, sem chamar o tar", async () => {
   const c = cenario();
   const tar = tarFalso();
-  const tentar = (extra) => () => fazerBackup({ ...c, agora: AGORA, executar: tar.executar, ...extra });
-  assert.throws(tentar({ destino: join(c.base, "sumiu") }), /destino do backup não existe ou não é pasta/);
+  const tentar = (extra) => fazerBackup({ ...c, agora: AGORA, executar: tar.executar, ...extra });
+  await assert.rejects(tentar({ destino: join(c.base, "sumiu") }), /destino do backup não existe ou não é pasta/);
   assert.equal(existsSync(join(c.base, "sumiu")), false);
   mkdirSync(join(c.raiz, "backups"));
-  assert.throws(tentar({ destino: join(c.raiz, "backups") }), /dentro do repositório/);
-  assert.throws(tentar({ destino: join(c.estado, "agents") }), /dentro da pasta de estado/);
-  assert.throws(tentar({ estado: join(c.base, "nao-ha") }), /pasta de estado do OpenClaw não existe/);
+  await assert.rejects(tentar({ destino: join(c.raiz, "backups") }), /dentro do repositório/);
+  await assert.rejects(tentar({ destino: join(c.estado, "agents") }), /dentro da pasta de estado/);
+  await assert.rejects(tentar({ estado: join(c.base, "nao-ha") }), /pasta de estado do OpenClaw não existe/);
   assert.deepEqual(tar.chamadas, []);
 });
 
-test("config vem do ambiente: sem destino é null, sem perfil é ~/.openclaw, retenção inválida volta ao padrão", () => {
+test("config vem do ambiente: sem destino é null, sem perfil é ~/.openclaw, retenção inválida volta ao padrão", async () => {
   assert.equal(configDoBackup({}, "/casa"), null);
   assert.equal(configDoBackup({ BACKUP_DESTINO: "  " }, "/casa"), null);
   const padrao = configDoBackup({ BACKUP_DESTINO: "/mnt/nuvem" }, "/casa");
@@ -113,17 +118,17 @@ test("config vem do ambiente: sem destino é null, sem perfil é ~/.openclaw, re
   assert.equal(configDoBackup({ BACKUP_DESTINO: "/mnt/nuvem", BACKUP_MANTER: "0" }, "/casa").manter, 14);
 });
 
-test("com BRAIN_PERFIL, a pasta e o nome do arquivo levam o perfil e não pegam os backups do padrão", () => {
+test("com BRAIN_PERFIL, a pasta e o nome do arquivo levam o perfil e não pegam os backups do padrão", async () => {
   const c = cenario();
   writeFileSync(join(c.destino, "openclaw-2026-10-09.tgz"), "padrao");
-  const r = fazerBackup({ ...c, perfil: "teste", agora: AGORA, executar: tarFalso().executar });
+  const r = await fazerBackup({ ...c, perfil: "teste", agora: AGORA, executar: tarFalso().executar });
   assert.equal(r.arquivo, join(c.destino, "openclaw-teste-2026-10-10.tgz"));
   assert.deepEqual(listarBackups(c.destino, "teste"), ["openclaw-teste-2026-10-10.tgz"]);
   assert.deepEqual(listarBackups(c.destino, ""), ["openclaw-2026-10-09.tgz"]);
   assert.equal(configDoBackup({ BACKUP_DESTINO: c.destino, BRAIN_PERFIL: "teste" }, "/casa").estado, join("/casa", ".openclaw-teste"));
 });
 
-test("ultimoBackup devolve a hora do arquivo mais novo, ou null", () => {
+test("ultimoBackup devolve a hora do arquivo mais novo, ou null", async () => {
   const c = cenario();
   assert.equal(ultimoBackup(c.destino, ""), null);
   writeFileSync(join(c.destino, "openclaw-2026-10-08.tgz"), "x");
@@ -138,11 +143,11 @@ test("a rodada avisa por email quando falha, uma vez por dia, sem caminho nem sa
   const ambiente = { BACKUP_DESTINO: c.destino };
   const emails = [];
   const enviar = async (m) => emails.push(m);
-  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA, executar: tarFalso({ criar: 1 }).executar, enviar });
+  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso({ criar: 1 }).executar, enviar });
   assert.deepEqual(r, { status: "falhou", causa: "tar saiu com código 1", email: "enviado" });
   assert.equal(emails[0].assunto, "[brain] backup noturno falhou: tar saiu com código 1");
   assert.doesNotMatch(emails[0].texto, /SEGREDO|destino[\\/]|openclaw-\d{4}-/);
-  const de_novo = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA + 60_000, executar: tarFalso({ criar: 1 }).executar, enviar });
+  const de_novo = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora: AGORA + 60_000, executar: tarFalso({ criar: 1 }).executar, enviar });
   assert.equal(de_novo.email, "repetido");
   assert.equal(emails.length, 1);
 });
@@ -152,14 +157,14 @@ test("a rodada sem BACKUP_DESTINO não faz nada, e a que dá certo não manda em
   const emails = [];
   const enviar = async (m) => emails.push(m);
   assert.deepEqual(await rodadaDoBackup({ raiz: c.raiz, ambiente: {}, casa: c.base, enviar }), { status: "sem-destino" });
-  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente: { BACKUP_DESTINO: c.destino }, casa: c.base, agora: AGORA, executar: tarFalso().executar, enviar });
+  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente: { BACKUP_DESTINO: c.destino }, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar });
   assert.equal(r.status, "ok");
   assert.deepEqual(emails, []);
 });
 
 test("com BACKUP_S3_* a rodada sobe o arquivo; nuvem que recusa vira email próprio e o backup local fica", async () => {
   const c = cenario();
-  const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_S3_ENDPOINT: "https://s3.exemplo", BACKUP_S3_BUCKET: "brain-backup", BACKUP_S3_CHAVE: "k", BACKUP_S3_SEGREDO: "SEGREDO-S3" };
+  const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chaveNova(), BACKUP_S3_ENDPOINT: "https://s3.exemplo", BACKUP_S3_BUCKET: "brain-backup", BACKUP_S3_CHAVE: "k", BACKUP_S3_SEGREDO: "SEGREDO-S3" };
   const subidos = new Map();
   const buscar = async (url, op) => {
     const chave = new URL(url).pathname.split("/").slice(2).join("/");
@@ -169,25 +174,25 @@ test("com BACKUP_S3_* a rodada sobe o arquivo; nuvem que recusa vira email próp
   };
   const emails = [];
   const enviar = async (m) => emails.push(m);
-  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA, executar: tarFalso().executar, enviar, buscar });
+  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar, buscar });
   assert.equal(r.status, "ok");
   assert.equal(r.nuvem, "enviado");
-  assert.deepEqual([...subidos.keys()], ["openclaw-2026-10-10.tgz"]);
+  assert.deepEqual([...subidos.keys()], ["openclaw-2026-10-10.tgz.gbb"]);
   assert.deepEqual(emails, []);
 
   const recusa = async () => new Response("<Error><Message>SEGREDO-S3</Message></Error>", { status: 403 });
-  const f = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, agora: AGORA, executar: tarFalso().executar, enviar, buscar: recusa });
+  const f = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar, buscar: recusa });
   assert.equal(f.status, "ok");
   assert.deepEqual([f.nuvem, f.causaNuvem, f.emailNuvem], ["falhou", "envio para a nuvem recusado (HTTP 403)", "enviado"]);
-  assert.ok(existsSync(join(c.destino, "openclaw-2026-10-10.tgz")));
+  assert.ok(existsSync(join(c.destino, "openclaw-2026-10-10.tgz.gbb")));
   assert.equal(emails[0].assunto, "[brain] cópia do backup na nuvem falhou: envio para a nuvem recusado (HTTP 403)");
   assert.doesNotMatch(emails[0].texto, /SEGREDO/);
 });
 
-test("com o tar do sistema: o arquivo abre e traz a credencial, sem cache", () => {
+test("com o tar do sistema: o arquivo abre e traz a credencial, sem cache", async () => {
   const c = cenario();
   writeFileSync(join(c.estado, "cache", "grande.bin"), "lixo");
-  const r = fazerBackup({ ...c, agora: AGORA });
+  const r = await fazerBackup({ ...c, agora: AGORA });
   assert.equal(r.arquivo, join(c.destino, "openclaw-2026-10-10.tgz"));
   assert.ok(r.bytes > 0);
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
@@ -201,15 +206,284 @@ test("com o tar do sistema: o arquivo abre e traz a credencial, sem cache", () =
   assert.equal(existsSync(join(volta, "npm")), false);
 });
 
-test("com o banco, o dump entra no mesmo arquivo e a pasta temporária some; dump que falha vira falha do backup", () => {
+test("node_modules de plugin e cópias de atualização ficam de fora; bancos, credenciais e creds.json.bak entram", async () => {
+  const c = cenario();
+  const ext = join(c.estado, "extensions", "diagnostics-otel");
+  mkdirSync(join(ext, "node_modules", "pkg"), { recursive: true });
+  writeFileSync(join(ext, "node_modules", "pkg", "index.js"), "x");
+  writeFileSync(join(ext, "package.json"), "{}");
+  mkdirSync(join(c.estado, "extensions", ".openclaw-install-backups"));
+  writeFileSync(join(c.estado, "extensions", ".openclaw-install-backups", "velho.txt"), "x");
+  mkdirSync(join(c.estado, "state"));
+  writeFileSync(join(c.estado, "state", "openclaw.sqlite"), "BANCO");
+  writeFileSync(join(c.estado, "state", "openclaw.sqlite.pre-startup-migration-abc.bak"), "COPIA");
+  mkdirSync(join(c.estado, "agents", "gustavo"), { recursive: true });
+  writeFileSync(join(c.estado, "agents", "gustavo", "openclaw-agent.sqlite"), "AGENTE");
+  writeFileSync(join(c.estado, "agents", "gustavo", "openclaw-agent.sqlite.pre-startup-migration-abc.bak"), "COPIA");
+  mkdirSync(join(c.estado, "credentials", "whatsapp"), { recursive: true });
+  writeFileSync(join(c.estado, "credentials", "whatsapp", "creds.json.bak"), "CREDBAK");
+  const r = await fazerBackup({ ...c, agora: AGORA });
+  const volta = join(c.base, "volta");
+  mkdirSync(volta);
+  const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  execFileSync(tar, ["-xzf", r.arquivo, "-C", volta]);
+  assert.equal(existsSync(join(volta, "extensions", "diagnostics-otel", "node_modules")), false);
+  assert.equal(readFileSync(join(volta, "extensions", "diagnostics-otel", "package.json"), "utf8"), "{}");
+  assert.equal(existsSync(join(volta, "extensions", ".openclaw-install-backups")), false);
+  assert.equal(existsSync(join(volta, "state", "openclaw.sqlite.pre-startup-migration-abc.bak")), false);
+  assert.equal(existsSync(join(volta, "agents", "gustavo", "openclaw-agent.sqlite.pre-startup-migration-abc.bak")), false);
+  assert.equal(readFileSync(join(volta, "state", "openclaw.sqlite"), "utf8"), "BANCO");
+  assert.equal(readFileSync(join(volta, "agents", "gustavo", "openclaw-agent.sqlite"), "utf8"), "AGENTE");
+  assert.equal(readFileSync(join(volta, "credentials", "whatsapp", "creds.json.bak"), "utf8"), "CREDBAK");
+  assert.equal(readFileSync(join(volta, "credentials", "creds.json"), "utf8"), "SEGREDO-DO-WHATSAPP");
+});
+
+test("com o banco, o dump entra no mesmo arquivo e a pasta temporária some; dump que falha vira falha do backup", async () => {
   const c = cenario();
   const tar = tarFalso();
   let pasta;
   const despejar = () => (pasta = despejarBanco({ rodar: () => ({ status: 0, stdout: Buffer.from("PGDMP") }) }));
-  fazerBackup({ ...c, agora: AGORA, executar: tar.executar, despejar });
+  await fazerBackup({ ...c, agora: AGORA, executar: tar.executar, despejar });
   assert.deepEqual(tar.chamadas[0].slice(-3), ["-C", pasta, NOME_DUMP]);
   assert.equal(existsSync(pasta), false);
   const ruim = () => despejarBanco({ rodar: () => ({ status: 1, stdout: Buffer.alloc(0) }) });
-  assert.throws(() => fazerBackup({ ...c, agora: AGORA + DIA, executar: tar.executar, despejar: ruim }), /^Error: pg_dump do banco saiu com código 1$/);
+  await assert.rejects(fazerBackup({ ...c, agora: AGORA + DIA, executar: tar.executar, despejar: ruim }), /^Error: pg_dump do banco saiu com código 1$/);
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz"]);
+});
+
+const tarReal = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+const listaDo = (arquivo) => execFileSync(tarReal, ["-tzf", arquivo], { encoding: "utf8" }).split("\n").filter(Boolean);
+const chaveNova = () => randomBytes(32).toString("base64");
+
+// Tudo o que a VPS precisa para renascer: .env, estado/, logins do Claude e do gh, perfil do navegador. Casa de mentira.
+function comSegredos(c) {
+  writeFileSync(join(c.raiz, ".env"), "TELEGRAM_BOT_TOKEN=SEGREDO-ENV");
+  mkdirSync(join(c.raiz, "estado", "conexoes"), { recursive: true });
+  writeFileSync(join(c.raiz, "estado", "conexoes", "navegador.json"), "SEGREDO-ESTADO");
+  mkdirSync(join(c.casa, ".claude"), { recursive: true });
+  writeFileSync(join(c.casa, ".claude", ".credentials.json"), "SEGREDO-CLAUDE");
+  writeFileSync(join(c.casa, ".claude", "historico.jsonl"), "NAO-ENTRA");
+  mkdirSync(join(c.casa, ".config", "gh"), { recursive: true });
+  writeFileSync(join(c.casa, ".config", "gh", "hosts.yml"), "SEGREDO-GH");
+  const nav = join(c.casa, ".local", "share", "gustavo-brain", "navegador");
+  mkdirSync(join(nav, "Default", "Cache"), { recursive: true });
+  mkdirSync(join(nav, "Default", "Code Cache"), { recursive: true });
+  mkdirSync(join(nav, "GPUCache"), { recursive: true });
+  writeFileSync(join(nav, "Default", "Cookies"), "SEGREDO-COOKIES");
+  writeFileSync(join(nav, "Default", "Cache", "lixo"), "lixo");
+  writeFileSync(join(nav, "Default", "Code Cache", "lixo"), "lixo");
+  writeFileSync(join(nav, "GPUCache", "lixo"), "lixo");
+  return nav;
+}
+
+test("o backup leva .env, estado/, logins do Claude e do gh e o perfil do navegador (sem cache); o resto da casa fica", async () => {
+  const c = cenario();
+  const nav = comSegredos(c);
+  const r = await fazerBackup({ ...c, navegador: nav, agora: AGORA });
+  const lista = listaDo(r.arquivo).map((n) => n.replace(/^\.\//, ""));
+  assert.ok(lista.includes(".env"));
+  assert.ok(lista.some((n) => n.startsWith("estado/conexoes/navegador.json")));
+  assert.ok(lista.includes(".claude/.credentials.json"));
+  assert.ok(lista.includes(".config/gh/hosts.yml"));
+  assert.ok(lista.includes(".local/share/gustavo-brain/navegador/Default/Cookies"));
+  assert.ok(lista.includes("credentials/creds.json"));
+  assert.ok(!lista.some((n) => /historico/.test(n) || /Cache/.test(n)));
+  // Volta inteira com o tar do sistema.
+  const volta = join(c.base, "volta");
+  mkdirSync(volta);
+  execFileSync(tarReal, ["-xzf", r.arquivo, "-C", volta]);
+  assert.equal(readFileSync(join(volta, ".env"), "utf8"), "TELEGRAM_BOT_TOKEN=SEGREDO-ENV");
+  assert.equal(readFileSync(join(volta, ".config", "gh", "hosts.yml"), "utf8"), "SEGREDO-GH");
+});
+
+test("sem nada disso (nem .env, nem logins), o backup sai como antes", async () => {
+  const c = cenario();
+  const tar = tarFalso();
+  await fazerBackup({ ...c, navegador: join(c.casa, "sumiu"), agora: AGORA, executar: tar.executar });
+  assert.deepEqual(tar.chamadas[0].filter((a) => a === "-C").length, 1);
+});
+
+test("com chave: sobe só o .tgz.gbb, o .tgz claro some, nada do claro fica no disco e o conteúdo volta com a chave", async () => {
+  const c = cenario();
+  const nav = comSegredos(c);
+  const chave = chaveNova();
+  const r = await fazerBackup({ ...c, navegador: nav, chave, agora: AGORA });
+  assert.equal(r.arquivo, join(c.destino, "openclaw-2026-10-10.tgz.gbb"));
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz.gbb"]);
+  if (process.platform !== "win32") assert.equal(statSync(r.arquivo).mode & 0o777, 0o600);
+  const bruto = readFileSync(r.arquivo);
+  assert.equal(bruto.subarray(0, 4).toString(), "GBB1");
+  assert.ok(!bruto.includes("SEGREDO"));
+  const claro = join(c.base, "volta.tgz");
+  await decifrar(r.arquivo, claro, chave);
+  assert.ok(listaDo(claro).some((n) => n.endsWith(".env")));
+});
+
+test("retenção e listagem reconhecem .tgz.gbb junto do .tgz antigo", async () => {
+  const c = cenario();
+  for (const d of ["01", "02"]) writeFileSync(join(c.destino, `openclaw-2026-10-${d}.tgz`), "x");
+  for (const d of ["03", "04", "05"]) writeFileSync(join(c.destino, `openclaw-2026-10-${d}.tgz.gbb`), "x");
+  assert.deepEqual(listarBackups(c.destino, ""), ["openclaw-2026-10-05.tgz.gbb", "openclaw-2026-10-04.tgz.gbb", "openclaw-2026-10-03.tgz.gbb", "openclaw-2026-10-02.tgz", "openclaw-2026-10-01.tgz"]);
+  const r = await fazerBackup({ ...c, manter: 2, chave: chaveNova(), agora: AGORA, executar: tarFalso().executar });
+  assert.equal(r.removidos, 4);
+  assert.deepEqual(readdirSync(c.destino).sort(), ["openclaw-2026-10-05.tgz.gbb", "openclaw-2026-10-10.tgz.gbb"]);
+  assert.equal(ultimoBackup(c.destino, "") > 0, true);
+});
+
+test("sem chave na VPS (linux) falha com BACKUP_CHAVE ausente, sem chamar o tar; chave de tamanho errado também falha", async () => {
+  const c = cenario();
+  const tar = tarFalso();
+  await assert.rejects(fazerBackup({ ...c, plataforma: "linux", agora: AGORA, executar: tar.executar }), /^Error: BACKUP_CHAVE ausente$/);
+  await assert.rejects(fazerBackup({ ...c, chave: Buffer.alloc(8).toString("base64"), agora: AGORA, executar: tar.executar }), /BACKUP_CHAVE inválida/);
+  assert.deepEqual(tar.chamadas, []);
+  assert.deepEqual(readdirSync(c.destino), []);
+  // Fora da VPS, sem chave, o .tgz claro continua valendo.
+  const ok = await fazerBackup({ ...c, plataforma: "darwin", agora: AGORA, executar: tar.executar });
+  assert.ok(ok.arquivo.endsWith(".tgz"));
+});
+
+test("a rodada lê BACKUP_CHAVE e BRAIN_NAVEGADOR do ambiente; sem a chave na VPS alerta por email sem vazar a chave", async () => {
+  const c = cenario();
+  comSegredos(c);
+  const chave = chaveNova();
+  const emails = [];
+  const enviar = async (m) => emails.push(m);
+  const base = { raiz: c.raiz, casa: c.casa, tmp: c.tmp, plataforma: "darwin", agora: AGORA, enviar };
+  const ok = await rodadaDoBackup({ ...base, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave, BRAIN_NAVEGADOR: "perfil" } });
+  assert.equal(ok.status, "ok");
+  const claro = join(c.base, "volta.tgz");
+  await decifrar(ok.arquivo, claro, chave);
+  assert.ok(listaDo(claro).some((n) => n.includes("gustavo-brain/navegador/Default/Cookies")));
+  const sem = await rodadaDoBackup({ ...base, plataforma: "linux", agora: AGORA + DIA, ambiente: { BACKUP_DESTINO: c.destino } });
+  assert.deepEqual([sem.status, sem.causa], ["falhou", "BACKUP_CHAVE ausente"]);
+  assert.equal(emails[0].assunto, "[brain] backup noturno falhou: BACKUP_CHAVE ausente");
+  assert.ok(!emails[0].texto.includes(chave));
+  // Sem BRAIN_NAVEGADOR=perfil o perfil não entra.
+  const semNav = await rodadaDoBackup({ ...base, agora: AGORA + 2 * DIA, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave } });
+  const claro2 = join(c.base, "volta2.tgz");
+  await decifrar(semNav.arquivo, claro2, chave);
+  assert.ok(!listaDo(claro2).some((n) => n.includes("gustavo-brain/navegador")));
+});
+
+test("com chave e nuvem, o que sobe é o .tgz.gbb", async () => {
+  const c = cenario();
+  const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chaveNova(), BACKUP_S3_ENDPOINT: "https://conta.r2.cloudflarestorage.com", BACKUP_S3_BUCKET: "brain-backup", BACKUP_S3_CHAVE: "k", BACKUP_S3_SEGREDO: "s" };
+  const subidos = new Map();
+  const buscar = async (url, op) => {
+    const chave = new URL(url).pathname.split("/").slice(2).join("/");
+    if (op.method === "PUT") { subidos.set(chave, op.body.length); return new Response("", { status: 200 }); }
+    if (op.method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": String(subidos.get(chave)) } });
+    return new Response("<ListBucketResult></ListBucketResult>", { status: 200 });
+  };
+  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.casa, tmp: c.tmp, plataforma: "darwin", agora: AGORA, enviar: async () => {}, buscar });
+  assert.equal(r.nuvem, "enviado");
+  assert.deepEqual([...subidos.keys()], ["openclaw-2026-10-10.tgz.gbb"]);
+});
+
+test("restaurar: decifra e extrai numa pasta vazia; recusa pasta com conteúdo, chave errada e arquivo sumido", async () => {
+  const c = cenario();
+  comSegredos(c);
+  const chave = chaveNova();
+  const r = await fazerBackup({ ...c, chave, agora: AGORA });
+  const pasta = join(c.base, "renascer");
+  const feito = await restaurarBackup({ arquivo: r.arquivo, pasta, chave });
+  assert.ok(feito.entradas > 0);
+  assert.equal(readFileSync(join(pasta, ".env"), "utf8"), "TELEGRAM_BOT_TOKEN=SEGREDO-ENV");
+  assert.equal(readFileSync(join(pasta, "credentials", "creds.json"), "utf8"), "SEGREDO-DO-WHATSAPP");
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz.gbb"]);
+  assert.deepEqual(readdirSync(c.base).filter((n) => n.startsWith(".restaurar")), []);
+  // pasta com conteúdo: recusa sem tocar em nada
+  await assert.rejects(restaurarBackup({ arquivo: r.arquivo, pasta, chave }), /pasta de destino não está vazia/);
+  // pasta vazia existente vale; chave errada deixa a pasta vazia
+  const vazia = join(c.base, "vazia");
+  mkdirSync(vazia);
+  await assert.rejects(restaurarBackup({ arquivo: r.arquivo, pasta: vazia, chave: chaveNova() }), /chave errada ou arquivo corrompido/);
+  assert.deepEqual(readdirSync(vazia), []);
+  await assert.rejects(restaurarBackup({ arquivo: join(c.base, "nao-ha.gbb"), pasta: vazia, chave }), /arquivo de backup não existe/);
+  await assert.rejects(restaurarBackup({ arquivo: r.arquivo, pasta: vazia, chave: undefined }), /BACKUP_CHAVE/);
+});
+
+test("o claro com chave é montado no tmp (não no destino), some no fim, e o tmp velho de uma noite que morreu é varrido", async () => {
+  const c = cenario();
+  const velho = join(c.tmp, "brain-claro-velho");
+  const novo = join(c.tmp, "brain-claro-novo");
+  const alheio = join(c.tmp, "outra-coisa");
+  for (const d of [velho, novo, alheio]) { mkdirSync(d); writeFileSync(join(d, "backup.tgz"), "CLARO"); }
+  utimesSync(velho, new Date(AGORA - 2 * DIA), new Date(AGORA - 2 * DIA));
+  utimesSync(alheio, new Date(AGORA - 2 * DIA), new Date(AGORA - 2 * DIA));
+  utimesSync(novo, new Date(AGORA - 60_000), new Date(AGORA - 60_000));
+  const vistos = [];
+  const tar = tarFalso();
+  const executar = (args) => { if (args[0] === "-czf") vistos.push(args[1]); return tar.executar(args); };
+  await fazerBackup({ ...c, chave: chaveNova(), agora: AGORA, executar });
+  assert.ok(vistos[0].startsWith(c.tmp + "/") || vistos[0].startsWith(c.tmp + "\\"));
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz.gbb"]);
+  assert.deepEqual(readdirSync(c.tmp).sort(), ["brain-claro-novo", "outra-coisa"]);
+  // falha no tar também apaga o claro
+  await assert.rejects(fazerBackup({ ...c, chave: chaveNova(), agora: AGORA + 60_000, executar: tarFalso({ criar: 1 }).executar }), /tar saiu/);
+  assert.deepEqual(readdirSync(c.tmp).sort(), ["brain-claro-novo", "outra-coisa"]);
+});
+
+test("no linux o tar com arquivo mudando (status 1) vale, com os avisos desligados; no darwin continua estrito; status 2 falha sempre", async () => {
+  const c = cenario();
+  const linux = tarFalso({ criar: 1 });
+  const r = await fazerBackup({ ...c, plataforma: "linux", chave: chaveNova(), agora: AGORA, executar: linux.executar });
+  assert.ok(r.arquivo.endsWith(".tgz.gbb"));
+  assert.ok(linux.chamadas[0].includes("--warning=no-file-changed") && linux.chamadas[0].includes("--warning=no-file-removed"));
+  assert.deepEqual(linux.chamadas[1][0], "-tzf");
+  const darwin = tarFalso({ criar: 1 });
+  await assert.rejects(fazerBackup({ ...c, plataforma: "darwin", agora: AGORA + DIA, executar: darwin.executar }), /^Error: tar saiu com código 1$/);
+  assert.ok(!darwin.chamadas[0].some((a) => a.startsWith("--warning")));
+  await assert.rejects(fazerBackup({ ...c, plataforma: "linux", chave: chaveNova(), agora: AGORA + 2 * DIA, executar: tarFalso({ criar: 2 }).executar }), /^Error: tar saiu com código 2$/);
+  // a conferência do arquivo continua valendo no linux
+  await assert.rejects(fazerBackup({ ...c, plataforma: "linux", chave: chaveNova(), agora: AGORA + 3 * DIA, executar: tarFalso({ criar: 1, listar: 1 }).executar }), /o arquivo gerado não abre/);
+});
+
+test("nunca sobe arquivo sem cifra para a nuvem: sem .gbb vira falha com alerta e nada é enviado", async () => {
+  const c = cenario();
+  const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_S3_ENDPOINT: "https://conta.r2.cloudflarestorage.com", BACKUP_S3_BUCKET: "b", BACKUP_S3_CHAVE: "k", BACKUP_S3_SEGREDO: "s" };
+  const pedidos = [];
+  const buscar = async (url, op) => { pedidos.push(op.method); return new Response("", { status: 200 }); };
+  const emails = [];
+  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.casa, tmp: c.tmp, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar: async (m) => emails.push(m), buscar });
+  assert.equal(r.status, "ok");
+  assert.deepEqual([r.nuvem, r.causaNuvem, r.emailNuvem], ["falhou", "BACKUP_CHAVE ausente", "enviado"]);
+  assert.deepEqual(pedidos, []);
+  assert.ok(existsSync(join(c.destino, "openclaw-2026-10-10.tgz")));
+  assert.equal(emails[0].assunto, "[brain] cópia do backup na nuvem falhou: BACKUP_CHAVE ausente");
+});
+
+test("sem chave o .tgz claro nasce 0600 (o tar do sistema respeita o arquivo já criado)", async () => {
+  if (process.platform === "win32") return;
+  const c = cenario();
+  const antes = process.umask(0o022);
+  try {
+    const r = await fazerBackup({ ...c, agora: AGORA });
+    assert.equal(statSync(r.arquivo).mode & 0o777, 0o600);
+  } finally { process.umask(antes); }
+});
+
+test("gravar o .tgz.gbb do dia apaga o .tgz claro do mesmo dia que sobrou", async () => {
+  const c = cenario();
+  writeFileSync(join(c.destino, "openclaw-2026-10-10.tgz"), "CLARO-DE-ANTES");
+  writeFileSync(join(c.destino, "openclaw-2026-10-09.tgz"), "ontem");
+  await fazerBackup({ ...c, chave: chaveNova(), agora: AGORA, executar: tarFalso().executar });
+  assert.deepEqual(readdirSync(c.destino).sort(), ["openclaw-2026-10-09.tgz", "openclaw-2026-10-10.tgz.gbb"]);
+});
+
+test("restaurar: extração que falha não deixa a pasta que ela criou; pasta vazia que já existia fica", async () => {
+  const c = cenario();
+  const chave = chaveNova();
+  const r = await fazerBackup({ ...c, chave, agora: AGORA, executar: tarFalso().executar });
+  const nova = join(c.base, "nova");
+  const ruim = (args) => ({ status: args[0] === "-xzf" ? 2 : 0, stdout: "./a\n" });
+  await assert.rejects(restaurarBackup({ arquivo: r.arquivo, pasta: nova, chave, executar: ruim }), /^Error: tar saiu com código 2$/);
+  assert.equal(existsSync(nova), false);
+  const vazia = join(c.base, "vazia");
+  mkdirSync(vazia);
+  await assert.rejects(restaurarBackup({ arquivo: r.arquivo, pasta: vazia, chave, executar: ruim }), /tar saiu com código 2/);
+  assert.ok(existsSync(vazia));
+  const listaRuim = (args) => ({ status: args[0] === "-tzf" ? 1 : 0, stdout: "" });
+  await assert.rejects(restaurarBackup({ arquivo: r.arquivo, pasta: nova, chave, executar: listaRuim }), /o arquivo restaurado não abre/);
+  assert.equal(existsSync(nova), false);
 });

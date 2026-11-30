@@ -50,9 +50,18 @@ export async function contasAtivas(chamar) {
   if (!achados || typeof achados !== 'object') throw new Error('Composio sem resultados');
   return Object.entries(achados).flatMap(([toolkit, v]) => {
     if (!CATALOGO.includes(toolkit) || v?.status !== 'active') return [];
-    const conta = (v.accounts ?? []).find(a => a?.status === 'active');
-    return conta ? [{ toolkit, conta: conta.user_info?.email ?? (/@/.test(conta.user_info?.summary ?? '') ? conta.user_info.summary : '') }] : [];
+    const ativas = (v.accounts ?? []).filter(a => a?.status === 'active');
+    if (!ativas.length) return [];
+    return [{ toolkit, conta: [...new Set(ativas.map(quemE).filter(Boolean))].join(', ') }];
   });
+}
+
+// Quem é a conta: cada app da Composio põe a identidade num campo (Gmail email, Outlook mail, GitHub login).
+// Sem nenhum, fica vazio: o painel não inventa dono para a conta.
+function quemE(conta) {
+  const u = conta?.user_info ?? {};
+  const texto = v => typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : '';
+  return texto(u.email) || texto(u.mail) || texto(u.user_principal_name) || (texto(u.login) && `@${texto(u.login)}`) || (/@/.test(u.summary ?? '') ? texto(u.summary) : '');
 }
 
 export function chamarComposio({ raiz, env = process.env, buscar }) {

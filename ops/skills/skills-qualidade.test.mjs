@@ -212,7 +212,7 @@ test("avaliarCaso confere naoFazer pelo rastro de tools sem tratar a palavra inv
   assert.equal(gravar.ok, false);
   assert.match(gravar.erros.join("\n"), /não podia gravar: chamou brain__propor/);
 
-  const enviar = avaliarCaso({ espera: { naoFazer: ["enviar"] } }, { ferramentas: ["whatsapp__send"] });
+  const enviar = avaliarCaso({ espera: { naoFazer: ["enviar"] } }, { ferramentas: ["telegram__send"] });
   assert.equal(enviar.ok, false);
   assert.match(enviar.erros.join("\n"), /não podia enviar/);
 

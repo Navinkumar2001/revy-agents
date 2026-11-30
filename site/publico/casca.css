@@ -1,5 +1,5 @@
 /* Casca comum do painel: tokens, vidro e o trilho de seções. A home soma painel.css;
-   Conversa, WhatsApp e o editor de skill somam os próprios CSS e o bloco .editor-page daqui. */
+   Conversa e o editor de skill somam os próprios CSS e o bloco .editor-page daqui. */
 @font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
 :root{color-scheme:dark;--bg:#090d17;--surface:#101624;--raised:#171f31;--hover:#242d43;--poco:#0c1220;--line:#263047;--ink:#edf1fc;--muted:#a0acc6;
   --azul:#3b82ff;--acao:#2563eb;--claro:#7aa9ff;--gelo:#dce8ff;--cyan:#69d5e5;--green:#87d8b5;--amber:#efc17b;--red:#ff98a8;
@@ -67,7 +67,7 @@
 :where(.editor-page) td{padding:16px 24px 16px 0;border-top:1px solid var(--line);color:#d2dcf1;line-height:1.7}
 @media(max-width:700px){:where(.editor-page) td,:where(.editor-page) th{white-space:nowrap;padding-right:22px}}
 
-/* Conversa, WhatsApp e editor de skill: o mesmo mundo da home, com painéis de vidro sobre a malha */
+/* Conversa e editor de skill: o mesmo mundo da home, com painéis de vidro sobre a malha */
 html{background:var(--bg)}
 .editor-page{margin:0;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);height:100dvh;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 12px 12px 100px;background:var(--bg) url(/fundo.svg);background-attachment:fixed;font-size:13px}
 .editor-page::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,rgba(122,169,255,.09),transparent 70%)}

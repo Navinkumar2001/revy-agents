@@ -7,14 +7,14 @@ import { decidir, lerSessoes, cuidarDasSessoes, AVISO, AVISO_APROVACAO } from ".
 import { registroEmMemoria, conferir } from "../aprovacao/aprovacao.mjs";
 
 const H = 3_600_000;
-const chave = "agent:gustavo:whatsapp:direct:+5551900000099";
+const chave = "agent:gustavo:telegram:direct:123456";
 const hora = (h) => new Date(2026, 9, 24, h, 0, 0).getTime();
 const sessao = (o = {}) => ({ chave, sessionId: "s1", lastInteractionAt: 0, totalTokens: 1000, temMensagemDepoisDoReset: true, ...o });
 
 test("decidir: parada há 2h01 com mensagem limpa e avisa às 15h", () => {
   const agora = hora(15);
   const [d] = decidir({ sessoes: [sessao({ lastInteractionAt: agora - 2 * H - 60_000 })], guarda: {}, agora });
-  assert.deepEqual(d, { chave, pessoa: "gustavo", numero: "+5551900000099", sessionId: "s1", acao: "limpar", lastInteractionAt: agora - 2 * H - 60_000, avisar: true });
+  assert.deepEqual(d, { chave, pessoa: "gustavo", chat: "123456", sessionId: "s1", acao: "limpar", lastInteractionAt: agora - 2 * H - 60_000, avisar: true });
 });
 
 test("decidir: às 23h limpa sem avisar", () => {
@@ -62,7 +62,7 @@ async function sqliteComSessao(eventos, entry) {
 }
 const msg = (role) => ({ type: "message", message: { role } });
 
-test("lerSessoes: só conversas do zap; mensagem depois do último reset", async () => {
+test("lerSessoes: só conversas do Telegram; mensagem depois do último reset", async () => {
   const entry = { lastInteractionAt: 5000, totalTokens: 777, sessionId: "s1" };
   const a = await sqliteComSessao([msg("user"), { type: "reset", reason: "idle" }, msg("assistant")], entry);
   assert.deepEqual(lerSessoes(a.arquivo, a.opcoes), [{ chave, sessionId: "s1", lastInteractionAt: 5000, totalTokens: 777, temMensagemDepoisDoReset: false }]);
@@ -84,7 +84,7 @@ function cenario(extra = {}) {
     raiz, agora, pessoas: ["gustavo"], estado,
     lerSessoes: () => [sessao({ lastInteractionAt: parada })],
     chamar: async (m, p) => { chamadas.push([m, p]); },
-    enviar: async (n, t) => { enviados.push([n, t]); },
+    enviar: async (m) => { enviados.push(m); },
     registro: registroEmMemoria(),
     ...extra,
   };
@@ -97,7 +97,7 @@ test("cuidarDasSessoes: reset que lança não avisa nem grava a guarda", async (
   assert.deepEqual(r.limpas, []);
   assert.equal(r.falhas.length, 1);
   assert.deepEqual(c.enviados, []);
-  assert.equal(existsSync(join(c.raiz, "estado", "whatsapp-sessoes.json")), false);
+  assert.equal(existsSync(join(c.raiz, "estado", "sessoes-guarda.json")), false);
 });
 
 test("cuidarDasSessoes: limpa, vence a aprovação pendente, avisa e grava a guarda", async () => {
@@ -107,22 +107,22 @@ test("cuidarDasSessoes: limpa, vence a aprovação pendente, avisa e grava a gua
   const r = await cuidarDasSessoes(c.base);
   assert.deepEqual(r.limpas, [chave]);
   assert.deepEqual(c.chamadas, [["sessions.reset", { key: chave, agentId: "gustavo", reason: "reset", expectedSessionId: "s1" }]]);
-  assert.deepEqual(c.enviados, [["+5551900000099", `${AVISO}\n${AVISO_APROVACAO}`]]);
+  assert.deepEqual(c.enviados, [{ para: "dono", texto: `${AVISO}\n${AVISO_APROVACAO}` }]);
   assert.equal([...reg.linhas.values()][0].estado, "expirado");
-  const guarda = JSON.parse(readFileSync(join(c.raiz, "estado", "whatsapp-sessoes.json"), "utf8"));
+  const guarda = JSON.parse(readFileSync(join(c.raiz, "estado", "sessoes-guarda.json"), "utf8"));
   assert.deepEqual(guarda, { [chave]: { limpaEm: c.parada } });
 });
 
 test("cuidarDasSessoes: sem aprovação o aviso é só a frase fixa; compactar chama sessions.compact", async () => {
   const c = cenario();
   await cuidarDasSessoes(c.base);
-  assert.equal(c.enviados[0][1], AVISO);
+  assert.deepEqual(c.enviados, [{ para: "dono", texto: AVISO }]);
   const recente = hora(15) - 60_000;
   const d = cenario({ lerSessoes: () => [sessao({ lastInteractionAt: recente, totalTokens: 160_000 })] });
   const r = await cuidarDasSessoes(d.base);
   assert.deepEqual(r.compactadas, [chave]);
   assert.deepEqual(d.chamadas, [["sessions.compact", { key: chave, agentId: "gustavo" }]]);
   assert.deepEqual(d.enviados, []);
-  const guarda = JSON.parse(readFileSync(join(d.raiz, "estado", "whatsapp-sessoes.json"), "utf8"));
+  const guarda = JSON.parse(readFileSync(join(d.raiz, "estado", "sessoes-guarda.json"), "utf8"));
   assert.equal(guarda[chave].compactadaEm, recente);
 });

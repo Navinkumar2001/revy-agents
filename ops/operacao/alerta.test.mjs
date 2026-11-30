@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { alertar, configDoAlerta, enviarEmail, montarMensagem } from "./alerta.mjs";
+import { alertar, canalDoAlerta, configDoAlerta, enviarEmail, montarMensagem } from "./alerta.mjs";
 
 const AMBIENTE = { ALERTA_PARA: "gustavo@exemplo.invalid", ALERTA_SMTP_HOST: "smtp.exemplo.invalid", ALERTA_SMTP_USUARIO: "brain@exemplo.invalid", ALERTA_SMTP_SENHA: "senha-ficticia" };
 const DIA = 24 * 60 * 60 * 1000;
@@ -140,4 +140,53 @@ test("linha com cara de segredo não vai para o email", async () => {
   const enviados = [];
   await alertar(raiz(), { chave: "x", assunto: "passo falhou", linhas: ["sync: token=abc123def456ghi789"], enviar: async (m) => enviados.push(m) });
   assert.doesNotMatch(enviados[0].texto, /abc123/);
+});
+
+// Raiz com o dono no Telegram: grupo e tópicos em config/pessoas.json.
+function raizComTelegram(topicos = { rotinas: 11, alertas: 22 }) {
+  const r = raiz();
+  mkdirSync(join(r, "config"));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 7, grupo: -100, topicos } } }));
+  return r;
+}
+const TELEGRAM = { TELEGRAM_BOT_TOKEN: "123:ficticio" };
+
+test("com Telegram o alerta vai para o tópico alertas, com o texto [brain]", async () => {
+  const chamadas = [];
+  const buscar = async (url, init) => {
+    chamadas.push(JSON.parse(init.body));
+    return { ok: true, json: async () => ({ result: { message_id: 1 } }) };
+  };
+  const r = await alertar(raizComTelegram(), { chave: "k", assunto: "gateway caiu", linhas: ["a", "b"], ambiente: { ...TELEGRAM, ...AMBIENTE }, buscar });
+  assert.equal(r, "enviado");
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].chat_id, -100);
+  assert.equal(chamadas[0].message_thread_id, 22);
+  assert.equal(chamadas[0].text, "[brain] gateway caiu\na\nb");
+});
+
+test("Telegram que recusa (429) devolve falhou, não cai no email e não marca a chave", async () => {
+  const r = raizComTelegram();
+  const pedido = { chave: "k", assunto: "a", linhas: ["b"], ambiente: { ...TELEGRAM, ...AMBIENTE } };
+  const recusa = async () => ({ ok: false, status: 429, json: async () => ({ description: "Too Many Requests" }) });
+  const erro = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(await alertar(r, { ...pedido, buscar: recusa }), "falhou");
+  } finally {
+    console.error = erro;
+  }
+  const ok = async () => ({ ok: true, json: async () => ({ result: { message_id: 1 } }) });
+  assert.equal(await alertar(r, { ...pedido, buscar: ok }), "enviado");
+});
+
+test("Telegram sem tópico alertas não serve: sem email, é sem-canal; com email, o canal é o email", () => {
+  const r = raizComTelegram({ rotinas: 11 });
+  assert.equal(canalDoAlerta(r, TELEGRAM), null);
+  assert.equal(canalDoAlerta(r, { ...TELEGRAM, ...AMBIENTE }).tipo, "email");
+  assert.equal(canalDoAlerta(raizComTelegram(), { ...TELEGRAM, ...AMBIENTE }).tipo, "telegram");
+});
+
+test("sem Telegram e sem email: sem-canal", async () => {
+  assert.equal(await alertar(raizComTelegram(), { chave: "k", assunto: "a", linhas: ["b"], ambiente: {} }), "sem-canal");
 });

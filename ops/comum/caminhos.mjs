@@ -16,7 +16,7 @@ export const relativo = {
   leituras: "estado/leituras.json",
   scriptsSim: "estado/scripts-sim.json",
   colheitaEstado: "estado/colheita-estado.json",
-  whatsappSessoes: "estado/whatsapp-sessoes.json",
+  sessoesGuarda: "estado/sessoes-guarda.json",
   backups: "estado/backups",
 };
 export const relErros = (mes) => `estado/erros-${mes}.log`;
@@ -38,7 +38,7 @@ export const arquivoCronsLog = em("cronsLog");
 export const arquivoLeituras = em("leituras");
 export const arquivoScriptsSim = em("scriptsSim");
 export const arquivoColheitaEstado = em("colheitaEstado");
-export const arquivoWhatsappSessoes = em("whatsappSessoes");
+export const arquivoSessoesGuarda = em("sessoesGuarda");
 export const pastaBackups = em("backups");
 export const arquivoErros = (raiz, mes) => join(raiz, relErros(mes));
 // Tokens e caches de conexão: <pastaConexoes>/<nome>.json (composio-contas, senhas, vapid, navegador, tokens OAuth...).

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { CATALOGO_MODELOS, lerModelo, salvarModelo, validarModelo } from './modelo.mjs';
+import { CATALOGO_MODELOS, MODELO_PADRAO, lerModelo, salvarModelo, validarModelo } from './modelo.mjs';
 import { montarConfig } from './config.mjs';
 import { arquivoModelo, arquivoPessoas } from '../comum/caminhos.mjs';
 
@@ -68,4 +68,16 @@ test('janela por modelo no catálogo (é o "quando compacta") e preço de entrad
   assert.deepEqual(de('anthropic/claude-sonnet-5-5'), { contexto: 200000, entrada: 2 });
   // Sem preço na tabela: o aviso de troca sai sem valor em dólar.
   assert.equal(de('opencode-go/muse-spark-1.3-contributor').entrada, null);
+});
+
+test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deepseek-flash e recusa o nome antigo", t => {
+  const raiz = mkdtempSync(join(tmpdir(), "modelo-"));
+  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  assert.deepEqual(MODELO_PADRAO.fallbacks, ["deepseek/deepseek-flash"]);
+  assert.ok(!MODELO_PADRAO.fallbacks.includes("deepseek/deepseek-v4.1-flash"));
+  assert.equal(lerModelo(raiz).primary, "opencode-go/deepseek-v4.1-flash");
+  const arq = JSON.parse(readFileSync(new URL("../../config/modelo.json", import.meta.url), "utf8"));
+  assert.deepEqual(validarModelo(arq).fallbacks, [], "a VPS roda sem reserva: o DeepSeek direto saiu da config");
+  const ds = CATALOGO_MODELOS.providers.deepseek.models.find(m => m.id === "deepseek-flash");
+  assert.equal(ds.contextWindow, 400000);
 });

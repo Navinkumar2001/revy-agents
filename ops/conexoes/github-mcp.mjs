@@ -1,4 +1,4 @@
-// Escrita no GitHub direto, sem Composio (Projects/2026-10-29-plano-paridade-vanusa.md, Fase 6).
+// Escrita no GitHub direto, sem Composio (plano de paridade de 29 out 2026, Fase 6).
 // Servidor MCP de stdio, sem dependência: três tools (criar_branch, gravar_arquivo, abrir_pr_draft) pela API REST
 // com GITHUB_TOKEN do ambiente. O token é fine-grained (Contents e Pull requests, só os repos do Gustavo).
 //

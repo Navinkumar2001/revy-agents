@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { criarLeituras } from './composio-mcp.mjs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { criarLeituras, cacheEmDisco, contasDaConfig, ErroDeUso } from './composio-mcp.mjs';
 
 test('o adaptador nunca deixa o agente escolher um executor nem tool fora da lista', async () => {
   const chamadas = [];
@@ -22,4 +25,99 @@ test('escrita escolhida aparece marcada como ação com efeito', async () => {
   const lista = await criarLeituras({ tools, chamar: async () => ({ content: [{ type: 'text', text: JSON.stringify({ data: { tool_schemas: Object.fromEntries(tools.map(t => [t, { input_schema: { type: 'object' }, description: 'x' }])) } }) }] }) }).listar();
   assert.deepEqual(lista.map(t => [t.name, t.annotations.readOnlyHint, t.annotations.destructiveHint]), [['GMAIL_FETCH_EMAILS', true, false], ['GMAIL_SEND_EMAIL', false, true]]);
   assert.match(lista[1].description, /sim/);
+});
+
+// Buscar as definições na rede custava 2,7 s em cada conversa nova (9 nov 2026): ficam 24 h em disco.
+const DIA = 24 * 3600_000;
+const resposta = (tools) => ({ content: [{ type: 'text', text: JSON.stringify({ data: { tool_schemas: Object.fromEntries(tools.map(t => [t, { input_schema: { type: 'object' }, description: `d-${t}` }])) } }) }] });
+const memoria = (inicial = null) => { const c = { valor: inicial, gravou: 0 }; return { c, cache: { ler: () => c.valor, gravar: (v) => { c.valor = v; c.gravou++; } } }; };
+
+test('lista guardada há menos de 24 h não vai à rede', async () => {
+  const tools = ['GMAIL_FETCH_EMAILS', 'GOOGLEDRIVE_FIND_FILE'];
+  const { c, cache } = memoria();
+  let rede = 0;
+  const chamar = async () => { rede++; return resposta(tools); };
+  const primeira = await criarLeituras({ tools, chamar, cache, agora: () => 1000 }).listar();
+  assert.equal(rede, 1); assert.equal(c.gravou, 1);
+  const segunda = await criarLeituras({ tools, chamar, cache, agora: () => 1000 + DIA - 1 }).listar();
+  assert.equal(rede, 1);
+  assert.deepEqual(segunda, primeira);
+});
+
+test('lista velha ou sem uma das tools busca de novo; rede fora usa a velha', async () => {
+  const tools = ['GMAIL_FETCH_EMAILS', 'GOOGLEDRIVE_FIND_FILE'];
+  const { c, cache } = memoria();
+  await criarLeituras({ tools: ['GMAIL_FETCH_EMAILS'], chamar: async () => resposta(['GMAIL_FETCH_EMAILS']), cache, agora: () => 0 }).listar();
+  let rede = 0;
+  const lista = await criarLeituras({ tools, chamar: async () => { rede++; return resposta(tools); }, cache, agora: () => 10 }).listar();
+  assert.equal(rede, 1);
+  assert.deepEqual(lista.map(t => t.name), tools);
+  const velha = await criarLeituras({ tools, chamar: async () => { throw new Error('fora'); }, cache, agora: () => 10 + 2 * DIA }).listar();
+  assert.deepEqual(velha.map(t => t.name), tools);
+  assert.equal(c.gravou, 2);
+});
+
+test('cache em disco: grava em estado/, lê de volta e ignora arquivo corrompido', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'composio-cache-'));
+  const arquivo = join(pasta, 'estado', 'cache', 'composio-definicoes.json');
+  const disco = cacheEmDisco(arquivo);
+  assert.equal(disco.ler(), null);
+  disco.gravar({ quando: 1, definicoes: { X: { input_schema: {} } } });
+  assert.deepEqual(cacheEmDisco(arquivo).ler(), { quando: 1, definicoes: { X: { input_schema: {} } } });
+  writeFileSync(arquivo, '{quebrado');
+  assert.equal(disco.ler(), null);
+});
+
+// Duas contas no mesmo app (os 2 Gmail do Gustavo): cada tool ganha o parâmetro `conta` com os rótulos; o `account` vai no MULTI_EXECUTE.
+const contasGmail = [{ id: 'ca_aaa', apelido: 'pessoal1' }, { id: 'ca_bbb', apelido: 'pessoal2' }];
+const sandbox = (tools, { contas = app => (app === 'gmail' ? contasGmail : null) } = {}) => {
+  const chamadas = [];
+  const chamar = async (name, args) => {
+    chamadas.push({ name, args });
+    if (name === 'COMPOSIO_GET_TOOL_SCHEMAS') return resposta(tools);
+    const conta = args.tools[0].account;
+    return { content: [{ type: 'text', text: JSON.stringify({ data: { de: conta } }) }] };
+  };
+  return { chamadas, leituras: criarLeituras({ tools, chamar, contas }) };
+};
+
+test('duas contas do mesmo app: cada tool oferece os dois rótulos; app sem contas fica como antes', async () => {
+  const { leituras } = sandbox(['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL', 'GOOGLEDRIVE_FIND_FILE']);
+  const lista = await leituras.listar();
+  assert.deepEqual(lista.map(t => t.name), ['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL', 'GOOGLEDRIVE_FIND_FILE']);
+  assert.deepEqual(lista[0].inputSchema.properties.conta.enum, ['pessoal1', 'pessoal2']);
+  assert.equal(lista[0].inputSchema.required, undefined);
+  assert.deepEqual(lista[1].inputSchema.required, ['conta']);
+  assert.deepEqual(lista[2].inputSchema, { type: 'object' });
+});
+
+test('leitura com conta escolhida usa só ela; sem escolha consulta as duas e marca a origem', async () => {
+  const { leituras, chamadas } = sandbox(['GMAIL_FETCH_EMAILS']);
+  await leituras.listar();
+  await leituras.executar('GMAIL_FETCH_EMAILS', { query: 'x', conta: 'Pessoal2' });
+  assert.deepEqual(chamadas.at(-1).args.tools, [{ tool_slug: 'GMAIL_FETCH_EMAILS', arguments: { query: 'x' }, account: 'ca_bbb' }]);
+  const todas = await leituras.executar('GMAIL_FETCH_EMAILS', { query: 'x' });
+  assert.deepEqual(JSON.parse(todas.content[0].text).contas.map(c => [c.conta, c.resultado.data.de]), [['pessoal1', 'ca_aaa'], ['pessoal2', 'ca_bbb']]);
+  await assert.rejects(leituras.executar('GMAIL_FETCH_EMAILS', { conta: 'outra' }), ErroDeUso);
+});
+
+test('escrita com duas contas exige a escolha; com uma só usa ela; app sem contas não manda account', async () => {
+  const { leituras, chamadas } = sandbox(['GMAIL_SEND_EMAIL', 'GOOGLEDRIVE_FIND_FILE']);
+  await assert.rejects(leituras.executar('GMAIL_SEND_EMAIL', { to: 'a@b.c' }), /de qual sai/);
+  await leituras.executar('GMAIL_SEND_EMAIL', { to: 'a@b.c', conta: 'pessoal1' });
+  assert.equal(chamadas.at(-1).args.tools[0].account, 'ca_aaa');
+  await leituras.executar('GOOGLEDRIVE_FIND_FILE', { q: 'x' });
+  assert.deepEqual(chamadas.at(-1).args.tools, [{ tool_slug: 'GOOGLEDRIVE_FIND_FILE', arguments: { q: 'x' } }]);
+  const uma = sandbox(['GMAIL_SEND_EMAIL'], { contas: () => [contasGmail[1]] });
+  await uma.leituras.executar('GMAIL_SEND_EMAIL', { to: 'a@b.c' });
+  assert.equal(uma.chamadas.at(-1).args.tools[0].account, 'ca_bbb');
+});
+
+test('contasDaConfig: devolve as contas do app, null para app sem contas, e o nome do app vem do toolkit', () => {
+  const contas = contasDaConfig([{ app: 'gmail', conta: 'ca_aaa', rotulo: 'pessoal1' }, { app: 'gmail', conta: 'ca_bbb', rotulo: 'pessoal2' }, { app: 'outlook', conta: 'ca_ccc', rotulo: 'trabalho' }]);
+  assert.deepEqual(contas('gmail'), contasGmail);
+  assert.deepEqual(contas('outlook'), [{ id: 'ca_ccc', apelido: 'trabalho' }]);
+  assert.equal(contas('github'), null);
+  assert.equal(contasDaConfig(undefined), null);
+  assert.equal(contasDaConfig([]), null);
 });

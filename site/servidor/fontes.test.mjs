@@ -316,3 +316,16 @@ test('fontes: ligar grava leituras e escritas do próprio app, por toolkit', asy
   assert.deepEqual(Object.keys(JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8')).composio.toolkits), ['figma']);
   await assert.rejects(f.ligar({ id: 'figma', tipo: 'composio', tools: [] }), /ao menos/);
 });
+
+test('login de fonte: localhost volta por http; pelo túnel do domínio volta por https; o resto é recusado', async () => {
+  const { enderecoDeRetorno } = await import('./server.mjs');
+  assert.equal(enderecoDeRetorno({ host: '127.0.0.1:8787', dominio: null, doTunel: false }), 'http://127.0.0.1:8787/api/fontes/retorno');
+  assert.equal(enderecoDeRetorno({ host: 'localhost:8787', dominio: 'painel.exemplo.com', doTunel: false }), 'http://localhost:8787/api/fontes/retorno');
+  assert.equal(enderecoDeRetorno({ host: 'painel.exemplo.com', dominio: 'painel.exemplo.com', doTunel: true }), 'https://painel.exemplo.com/api/fontes/retorno');
+  assert.equal(enderecoDeRetorno({ host: 'PAINEL.exemplo.com', dominio: 'painel.exemplo.com', doTunel: true }), 'https://painel.exemplo.com/api/fontes/retorno');
+  // domínio certo mas sem passar pelo túnel, ou túnel com outro host: recusa
+  assert.equal(enderecoDeRetorno({ host: 'painel.exemplo.com', dominio: 'painel.exemplo.com', doTunel: false }), null);
+  assert.equal(enderecoDeRetorno({ host: 'outro.exemplo.com', dominio: 'painel.exemplo.com', doTunel: true }), null);
+  assert.equal(enderecoDeRetorno({ host: 'painel.exemplo.com', dominio: null, doTunel: true }), null);
+  assert.equal(enderecoDeRetorno({ host: '', dominio: null, doTunel: false }), null);
+});

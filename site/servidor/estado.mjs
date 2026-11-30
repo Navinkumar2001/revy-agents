@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { casa, descreverHorario, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { prontasParaLiberar } from '../../ops/aprovacao/rotinas.mjs';
 import { verificar } from '../../ops/operacao/vigia.mjs';
-import { configDoAlerta } from '../../ops/operacao/alerta.mjs';
+import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { canalDoAlerta } from '../../ops/operacao/alerta.mjs';
 import { validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
 import { lerModelo } from '../../ops/agente/modelo.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
@@ -22,23 +23,19 @@ const JANELA_ERROS = 7 * 86400000;
 const MAX_GRUPOS_ERRO = 20;
 const HORIZONTE_MINUTOS = 7 * 24 * 60;
 const FONTES = [
-  ['brain', 'Pasta da empresa'],
-  ['whatsapp', 'WhatsApp'],
+  ['brain', 'Pasta do brain'],
+  ['telegram', 'Telegram'],
   ['modelo', 'Modelo'],
   ['email', 'Email'],
-  ['drive', 'Drive'],
-  ['plaud', 'Plaud'],
-  ['rd-station', 'RD Station'],
   ['composio', 'Composio'],
-  ['moodle', 'Moodle'],
   ['pluggy', 'Pluggy'],
 ];
 // Fontes locais: lidas por scripts das skills, sem Composio nem login. Configurada = a variável existe no
 // ambiente; não prova que o feed ou a API respondem (Evidence Rule, site/DESIGN.md).
-const FONTES_LOCAIS = { moodle: ['MOODLE_ICAL_URL', 'Fonte local · iCal'], pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
+const FONTES_LOCAIS = { pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
 const IDS_FONTES = new Set(FONTES.map(([id]) => id));
 // Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
-const FONTE_DO_TOOLKIT = { gmail: 'email', googledrive: 'drive', custom_plaud: 'plaud', custom_rd_station_crm: 'rd-station' };
+const FONTE_DO_TOOLKIT = { gmail: 'email' };
 const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente']);
 const CATEGORIAS = new Set([
   'ler', 'listar', 'propor', 'propor_skill', 'propor_edicao', 'propor_cron', 'crons',
@@ -88,7 +85,7 @@ function projetarPessoas(registro) {
       id,
       nome: id.split('-').map(parte => parte[0].toUpperCase() + parte.slice(1)).join(' '),
       papel: perfil.dono === true ? 'dono' : 'colaborador',
-      whatsapp: typeof perfil.numero === 'string' && /^\+[1-9]\d{7,14}$/.test(perfil.numero),
+      telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
     }));
 }
 
@@ -289,10 +286,8 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   const integrada = id => temDono && Object.hasOwn(externas, id);
   const configurado = {
     composio: integrada('composio'),
-    plaud: integrada('plaud'),
-    'rd-station': integrada('rd_station'),
     brain: pessoas.length > 0,
-    whatsapp: pessoas.some(pessoa => pessoa.whatsapp),
+    telegram: pessoas.some(pessoa => pessoa.telegram),
     modelo: !!modelo,
     ...Object.fromEntries(Object.entries(FONTES_LOCAIS).map(([id, [variavel]]) => [id, !!String(ambiente[variavel] ?? '').trim()])),
   };
@@ -313,12 +308,12 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   return [...FONTES.map(([id, nome]) => {
     const falha = atividade.some(evento => evento.fonte === id
       && evento.status === 'falha' && agora - Date.parse(evento.quando) < 86400000);
-    const viaComposio = configurado.composio && ['email', 'drive'].includes(id);
+    const viaComposio = configurado.composio && id === 'email';
     const conta = contaDe(id);
     const estado = falha ? 'falha recente'
       : configurado[id] || conta ? 'configurado'
       : viaComposio ? 'sem medição' : 'não configurado';
-    const chave = { composio: 'composio', plaud: 'plaud', 'rd-station': 'rd_station' }[id];
+    const chave = { composio: 'composio' }[id];
     const remocao = conta ? { tipo: 'composio', id: conta.toolkit } : chave && configurado[id] && estado !== 'não configurado' ? { tipo: 'integracao', id: chave } : null;
     return {
       id,
@@ -421,48 +416,51 @@ const dataHora = ms => new Intl.DateTimeFormat('pt-BR', {
 
 // O bloco "Saúde" é lido pelo dono, que não é técnico: só sai daqui texto fixo em
 // linguagem comum. As chaves e o `detalhe` do vigia decidem o estado e ficam aqui dentro.
-async function projetarSaude({ raiz, agora, buscar, ambiente, whatsapp: canal }) {
+async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal }) {
   let chaves;
   let batida = null;
-  let email = false;
+  let avisosLigados = false;
+  let donoComTelegram = false;
   try {
     chaves = (await verificar({ raiz, agora, ...(buscar ? { buscar } : {}) })).map(p => p.chave);
   } catch {
     chaves = ['gateway', 'timer'];
   }
   try { batida = ultimaRodada(raiz); } catch { /* sem leitura: tratado como nunca rodou */ }
-  try { email = configDoAlerta(ambiente) !== null; } catch { /* sem leitura: não configurado */ }
+  // Aviso chega por Telegram (grupo com tópico alertas) ou email: o que alertar.mjs usaria agora.
+  try { avisosLigados = canalDoAlerta(raiz, ambiente) !== null; } catch { /* sem leitura: não configurado */ }
+  try { donoComTelegram = Object.values(lerPessoas(raiz)).some(p => p?.dono === true && Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0); } catch { /* sem leitura: sem dono cadastrado */ }
 
   const foraDoAr = chaves.includes('gateway');
-  const whatsappFalhando = chaves.includes('gateway:whatsapp');
-  const instavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:whatsapp');
+  const telegramFalhando = chaves.includes('gateway:telegram');
+  const instavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:telegram');
 
   const agente = foraDoAr ? ['problema', 'Fora do ar. Avise o Gustavo.']
     : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, avise o Gustavo.']
     : ['ok', 'Respondendo'];
   // A consulta só lista o que está falhando: sem falha não prova conexão viva, por isso o texto não diz "Conectado".
   // Com o agente fora do ar ou instável, nem isso dá para dizer.
-  const whatsapp = foraDoAr ? ['sem-informacao', 'Sem informação']
-    : whatsappFalhando ? ['problema', 'Desconectado. É preciso ler o QR code de novo.']
+  const telegram = !String(ambiente.TELEGRAM_BOT_TOKEN ?? '').trim() ? ['atencao', 'Ainda não configurado. Avise o Gustavo.']
+    : foraDoAr ? ['sem-informacao', 'Sem informação']
+    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Avise o Gustavo.']
     : instavel ? ['sem-informacao', 'Sem informação']
-    // `canal` é o estado lido do próprio WhatsApp (site/servidor/whatsapp.mjs), quando o painel o conferiu:
+    // `canal` é o que o painel leu do próprio Telegram (site/servidor/telegram.mjs), quando o conferiu:
     // aí dá para afirmar. Sem ele, vale só a ausência de falha.
-    : canal === 'conectado' ? ['ok', 'Conectado']
-    : canal === 'desconectado' ? ['problema', 'Desconectado. É preciso ler o QR code.']
-    : canal === 'reconectando' ? ['atencao', 'Sem conexão agora. Se continuar, avise o Gustavo.']
-    : canal === 'indisponivel' ? ['atencao', 'Ainda não instalado. Avise o Gustavo.']
+    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta cadastrar o Telegram do Gustavo. Avise o Gustavo.']
+    : canal?.conectado === true ? ['ok', canal.ultimoEnvio ? `Conectado. Último aviso enviado em ${dataHora(Date.parse(canal.ultimoEnvio))}` : 'Conectado']
+    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Avise o Gustavo.']
     : ['ok', 'Sem falha detectada'];
   const minutos = batida === null ? 0 : Math.floor((agora - batida) / 60000);
   const rotinas = batida === null ? ['atencao', 'Ainda não foram ligadas.']
     : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Avise o Gustavo.`]
     : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
-  const avisos = email ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
+  const avisos = avisosLigados ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
 
   const itens = [
     ['agente', 'Agente', agente],
-    ['whatsapp', 'WhatsApp', whatsapp],
+    ['telegram', 'Telegram', telegram],
     ['rotinas', 'Rotinas automáticas', rotinas],
-    ['email', 'Avisos por email', avisos],
+    ['avisos', 'Avisos', avisos],
   ].map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));
   const pendentes = itens.filter(i => i.estado === 'problema' || i.estado === 'atencao').length;
   return {
@@ -472,10 +470,10 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, whatsapp: canal })
   };
 }
 
-export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, whatsapp, estadoOpenClaw, contasComposio }) {
+export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, estadoOpenClaw, contasComposio }) {
   const avisos = [];
   // A consulta ao agente pode levar até 5 s: corre junto com a leitura dos arquivos.
-  const saude = projetarSaude({ raiz, agora, buscar, ambiente, whatsapp });
+  const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram });
   const ler = leitores(raiz, avisos);
   const registro = await ler.json(relativo.pessoas, objeto, {});
   const pessoas = projetarPessoas(registro);

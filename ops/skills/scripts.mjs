@@ -349,7 +349,7 @@ export function estadoDosScripts(raiz, skill) {
 // ---- scripts-backup ----
 // Cópia do que um script de nível 3 declara em `grava`, antes de cada execução de verdade.
 // Fica em estado/backups/scripts/<skill>-<acao>/<quando>/, fora do git e fora do alcance do agente; guarda as MAX_COPIAS últimas.
-// Caminho relativo é da pasta da empresa; absoluto vale como está. O que não existe é pulado.
+// Caminho relativo é da pasta do brain; absoluto vale como está. O que não existe é pulado.
 export const MAX_COPIAS = 5;
 export const MAX_BYTES = 100 * 1024 * 1024;
 

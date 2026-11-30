@@ -1,6 +1,6 @@
 // Histórico das conversas no banco (spec do banco, seção 2): cada pessoa vê só as dela.
-// O painel manda a conversa inteira a cada mudança e a última gravação vence. Conversa do WhatsApp
-// entra pelo timer (canal 'whatsapp') e no painel é só leitura. "Apagar" só esconde.
+// O painel manda a conversa inteira a cada mudança e a última gravação vence. Conversa do Telegram
+// entra pelo timer (canal 'telegram') e no painel é só leitura. "Apagar" só esconde.
 export const MAX_HIST = 20, MAX_MSGS = 100;
 const MAX_TEXTO = 200_000, MAX_DADOS = 64_000, MAX_TITULO = 80;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,7 +21,7 @@ export async function listar(banco, pessoa, { limite = MAX_HIST } = {}) {
   );
   if (!conversas.length) return [];
   const { rows: mensagens } = await banco.consultar(
-    // O banco guarda tudo (o WhatsApp só cresce); o painel recebe as últimas MAX_MSGS de cada conversa.
+    // O banco guarda tudo (o Telegram só cresce); o painel recebe as últimas MAX_MSGS de cada conversa.
     `select conversa, papel, texto, dados from (
        select *, row_number() over (partition by conversa order by ordem desc) as n from mensagens where conversa = any($1::uuid[])
      ) x where n <= $2 order by conversa, ordem`,
@@ -52,7 +52,7 @@ export function validar(entrada) {
 export async function salvar(banco, pessoa, entrada) {
   const c = validar(entrada);
   return banco.transacao(async (q) => {
-    // Conversa de outra pessoa ou do WhatsApp não muda: o update não casa e nada volta.
+    // Conversa de outra pessoa ou do Telegram não muda: o update não casa e nada volta.
     const { rows } = await q(
       `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco) values ($1, $2, $3, $4, $5, $6)
        on conflict (id) do update set titulo = excluded.titulo, projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, atualizada = now(), oculta = false
@@ -75,7 +75,7 @@ const tituloDe = (texto) => { const t = texto.replace(/\s+/g, " ").trim(); retur
 
 // O servidor grava a troca assim que o agente responde, sem esperar o navegador: celular com a tela
 // apagada ou aba fechada perdia a conversa. Acrescenta no fim; o próximo salvar do painel regrava tudo
-// com passos e prints. Conversa de outra pessoa ou do WhatsApp não muda e volta null.
+// com passos e prints. Conversa de outra pessoa ou do Telegram não muda e volta null.
 export async function registrar(banco, pessoa, entrada) {
   const c = validar(entrada);
   return banco.transacao(async (q) => {
@@ -110,13 +110,13 @@ export async function donaDe(banco, id) {
   return rows[0]?.pessoa ?? null;
 }
 
-// Janela de uma conversa do WhatsApp (ms): quando abriu e quando abriu a próxima da mesma pessoa. null se não for dela ou do zap.
+// Janela de uma conversa do Telegram (ms): quando abriu e quando abriu a próxima da mesma pessoa. null se não for dela ou do zap.
 export async function janelaDoZap(banco, pessoa, id) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   const { rows } = await banco.consultar(
     `select (extract(epoch from criada) * 1000)::bigint as criada,
-            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = 'whatsapp' and o.criada > c.criada) as proxima
-     from conversas c where c.id = $1 and c.pessoa = $2 and c.canal = 'whatsapp'`,
+            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = 'telegram' and o.criada > c.criada) as proxima
+     from conversas c where c.id = $1 and c.pessoa = $2 and c.canal = 'telegram'`,
     [id.toLowerCase(), pessoa],
   );
   return rows[0] ? { criada: Number(rows[0].criada), proxima: rows[0].proxima === null ? null : Number(rows[0].proxima) } : null;
