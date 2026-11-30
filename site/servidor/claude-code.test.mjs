@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { criarClaudeCode } from './claude-code.mjs';
+import { criarServidor } from './server.mjs';
+import { criarAgente } from './agente.mjs';
+import { lerPassos } from '../../ops/agente/passos.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
+import { usarFila } from '../../ops/empresa/brain.mjs';
+
+const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
+const FALSO = fileURLToPath(new URL('../../ops/claude-code/teste/claude-falso.mjs', import.meta.url));
+
+function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'cc-srv-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return p; }
+function cicloFalso(extra = {}) {
+  const estados = new Map(), chamadas = [];
+  return {
+    chamadas,
+    estadoDe: (c) => estados.get(c) ?? null,
+    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada }; },
+    iniciou: (c) => { estados.get(c).iniciada = true; },
+    fechar: async () => extra.fechar ?? { mudou: false },
+    limparParadas: async () => [],
+  };
+}
+const logado = async () => ({ estado: 'logado', dica: '' });
+const ok = async (o) => ({ texto: 'feito', erro: null, sessao: o.sessao, custo: 0.1, uso: { contexto: 10, janela: 200000, cache: 0 } });
+
+test('login expirado ou binário ausente: 503 com a dica, e nada roda', async (t) => {
+  const raiz = pasta(t); let rodou = 0;
+  for (const [estado, dica, re] of [['expirou', 'Login expirou: rode /login na VPS.', /\/login/], ['ausente', 'O binário claude não está instalado na VPS.', /instalado/]]) {
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: async () => ({ estado, dica }), rodar: async () => { rodou++; }, ciclo: cicloFalso() });
+    await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && re.test(e.message));
+  }
+  assert.equal(rodou, 0);
+});
+
+test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo do painel; resposta volta', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  const rodar = async (o) => { chamadas.push(o); o.aoEvento({ tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Read', rotulo: 'Lendo arquivos' }); return ok(o); };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo: cicloFalso({ fechar: { mudou: true, juntou: true, em: 'feat/vps-telegram' } }) });
+  const r = await cc.enviar({ texto: 'cria uma skill', conversa: CONVERSA, pessoa: 'ana', esforco: 'high' });
+  assert.match(r.mensagem, /feito/); assert.match(r.mensagem, /Juntado em `feat\/vps-telegram`/); assert.equal(r.modelo, 'claude-code');
+  assert.equal(chamadas[0].primeira, true); assert.equal(chamadas[0].sessao, CONVERSA); assert.equal(chamadas[0].esforco, 'high');
+  assert.match(chamadas[0].texto, /Painel: conversa do Claude Code/);
+  await cc.enviar({ texto: 'mais uma', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(chamadas[1].primeira, false); assert.equal(chamadas[1].texto, 'mais uma');
+  const ev = lerPassos(raiz, CONVERSA, 0).eventos.map(e => e.tipo);
+  assert.deepEqual(ev.slice(0, 3), ['inicio', 'passo', 'fim']);
+  assert.equal(chamadas[0].settings.hooks.PreToolUse[0].matcher, 'Bash');
+});
+
+test('repo citado é clonado e fixo na conversa; repo-travado roda em modo leitura', async (t) => {
+  const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
+  const clones = [], ciclo = cicloFalso(), chamadas = [];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o.nome); } });
+  await cc.enviar({ texto: 'no repo-travado, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(clones, ['repo-travado']);
+  assert.equal(chamadas[0].settings.permissions.allow.includes('Edit'), false);
+  assert.ok(chamadas[0].settings.permissions.deny.includes('Bash(gh:*)'));
+  await cc.enviar({ texto: 'e no crm?', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(clones, ['repo-travado'], 'o repo da conversa não troca');
+});
+
+test('falha ao clonar vira 400 sem rodar; erro do Claude vira 502; erro de login no result vira 503', async (t) => {
+  const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ crm: { repo: 'gacherubini/crm', apelidos: [] } }));
+  const mk = (extra) => criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok, ...extra });
+  await assert.rejects(mk({ clonar: async () => { throw new Error('nada'); } }).enviar({ texto: 'no crm, muda', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 400);
+  await assert.rejects(mk({ rodar: async () => { throw new Error('boom'); } }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 502);
+  await assert.rejects(mk({ rodar: async (o) => ({ ...(await ok(o)), erro: 'Invalid API key · Please run /login' }) }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && /\/login/.test(e.message));
+});
+
+test('uma mensagem por vez por conversa; cancelar aborta e devolve 499', async (t) => {
+  const raiz = pasta(t); let soltar;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: (o) => new Promise((res, rej) => { o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true }))); soltar = res; }) });
+  const primeira = cc.enviar({ texto: 'longa', conversa: CONVERSA, pessoa: 'ana' });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(cc.andamento('ana').length, 1);
+  await assert.rejects(cc.enviar({ texto: 'outra', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503);
+  assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
+  await assert.rejects(primeira, (e) => e.status === 499);
+  assert.equal(cc.andamento('ana').length, 0);
+  assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), false);
+});
+
+test('entrada ruim: texto vazio, conversa torta, esforço inexistente', async (t) => {
+  const raiz = pasta(t), cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok });
+  for (const a of [{ texto: ' ', conversa: CONVERSA }, { texto: 'oi', conversa: 'x' }, { texto: 'oi', conversa: CONVERSA, esforco: 'ultra' }])
+    await assert.rejects(cc.enviar({ ...a, pessoa: 'ana' }), (e) => e.status === 400);
+});
+
+// ---------- rotas ----------
+async function subir(t, pessoas, claudeCode, quem = Object.keys(pessoas)[0]) {
+  const raiz = await mkdtemp(join(tmpdir(), 'cc-rota-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas)); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
+  const { definirSenha } = await import('../../ops/pessoas/senha.mjs'); for (const p of Object.keys(pessoas)) definirSenha(raiz, p, `senha-de-${p}-123`);
+  const s = criarServidor({ raiz, senha: 'x', agente: criarAgente({ raiz, perguntar: async () => 'oi', env: {} }), claudeCode, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: quem, senha: `senha-de-${quem}-123` }) });
+  const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
+  const csrf = (await (await fetch(url + '/api/agente', { headers: auth })).json()).csrf;
+  return { url, auth, csrf, get: (r) => fetch(url + r, { headers: auth }), post: (r, corpo) => fetch(url + r, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }) };
+}
+const falsoCC = (extra = {}) => ({ estado: async () => ({ estado: 'logado', dica: '' }), enviar: async (a) => ({ mensagem: 'ok ' + a.texto, custo: null, modelo: 'claude-code', uso: null }), cancelar: () => true, andamento: () => [], limpar: async () => [], ...extra });
+
+test('rota: o dono vê a opção Claude Code com o estado (só dono loga no painel; a recusa 403 de quem não é dono é defesa)', async (t) => {
+  const dono = await subir(t, { ana: { dono: true } }, falsoCC({ estado: async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }) }));
+  const j = await (await dono.get('/api/agente')).json();
+  assert.ok(j.modelos.some(m => m.ref === 'claude-code'));
+  assert.equal(j.claudeCode.estado, 'expirou');
+  assert.equal((await (await dono.get('/api/claude-code/estado')).json()).estado, 'expirou');
+});
+
+test('rota: mensagem devolve a resposta, 503 do login chega ao painel, cancelar responde', async (t) => {
+  const a = await subir(t, { ana: { dono: true } }, falsoCC());
+  const r = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, esforco: 'low' });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.mensagem, 'ok oi'); assert.deepEqual(j.escolha, { modelo: 'claude-code', esforco: 'low' });
+  assert.deepEqual(await (await a.post('/api/claude-code/cancelar', { conversa: CONVERSA })).json(), { cancelado: true });
+  const b = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: async () => { throw Object.assign(new Error('Login expirou: rode /login na VPS.'), { status: 503 }); } }));
+  const e = await b.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA });
+  assert.equal(e.status, 503); assert.match((await e.json()).erro, /\/login/);
+});
+
+test('rota: o agente comum continua recusando claude-code como modelo', async (t) => {
+  const a = await subir(t, { ana: { dono: true } }, falsoCC());
+  const r = await a.post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, modelo: 'claude-code' });
+  assert.equal(r.status, 400);
+});
+
+test('de ponta a ponta com o binário falso: passos ao vivo no arquivo, resposta do fluxo gravado', async (t) => {
+  const raiz = pasta(t);
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), binario: process.execPath, binArgs: [FALSO], env: {} });
+  const r = await cc.enviar({ texto: 'edita a skill', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r.mensagem, /Editei a skill/);
+  const passos = lerPassos(raiz, CONVERSA, 0).eventos.filter(e => e.tipo === 'passo');
+  assert.equal(passos.length, 6);
+});

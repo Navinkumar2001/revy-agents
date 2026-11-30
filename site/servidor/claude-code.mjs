@@ -1,0 +1,102 @@
+// Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
+// a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
+// Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { registrarPasso } from '../../ops/agente/passos.mjs';
+import { estadoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
+import { acharRepo, garantirClone, listarLocais, pastaDeRepos } from '../../ops/claude-code/repos.mjs';
+import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
+import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
+import { executar } from '../../ops/claude-code/proc.mjs';
+import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
+import { erro, validarTexto } from './skills.mjs';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LIMITE_TEXTO = 4000;
+const CACHE_LOGIN_MS = 30_000;
+const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
+const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
+const NOTA = (cwd, branch, ub) => ub
+  ? '[Painel: conversa do Claude Code no repo-travado, que é SÓ LEITURA: não edite, não rode git push nem gh. Se algo não estiver permitido, diga o que precisaria.]'
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. O que não estiver nas permissões é negado: diga o que precisaria.]`;
+
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, reposDir = pastaDeRepos(env), binario, binArgs = [] }) {
+  const bin = binario ?? BINARIO(env);
+  ciclo ??= criarCiclo({ raiz, reposDir, agora });
+  const ocupados = new Map();
+  let cache = { quando: -Infinity, valor: null };
+
+  async function estado({ forcar = false } = {}) {
+    if (!forcar && agora() - cache.quando < CACHE_LOGIN_MS && cache.valor) return cache.valor;
+    const valor = await login({ bin });
+    cache = { quando: agora(), valor };
+    return valor;
+  }
+  const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
+
+  async function enviar({ texto, conversa, esforco, pessoa }) {
+    if (typeof texto !== 'string' || !texto.trim() || texto.length > LIMITE_TEXTO) throw erro(400, 'Texto inválido.');
+    try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude Code.');
+    const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
+    if (ocupados.has(trava)) throw erro(503, OCUPADA);
+    const login = await estado({ forcar: true });
+    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
+
+    const parar = new AbortController();
+    ocupados.set(trava, { dono: pessoa, conversa: id, texto, desde: agora(), parar });
+    const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora() });
+    try {
+      // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
+      const salvo = ciclo.estadoDe(id);
+      let repo = null;
+      if (salvo) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado };
+      else {
+        const achado = acharRepo(texto, { local: listarLocais(reposDir), apelidos: apelidos() });
+        if (achado) {
+          try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar }); }
+          catch (e) { throw erro(400, `Não consegui preparar o repo ${achado.nome}: ${e.message}`); }
+          repo = { nome: achado.nome, repoTravado: achado.nome === 'repo-travado' };
+        }
+      }
+      const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
+      passo({ tipo: 'inicio' });
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir });
+      let r;
+      try {
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: p.primeira ? `${NOTA(p.cwd, p.branch, p.ub)}\n\n${texto}` : texto, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, sinal: parar.signal, aoEvento: passo });
+      } catch (e) {
+        if (e?.cancelado) throw erro(499, 'Pedido cancelado.');
+        console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
+        throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
+      }
+      ciclo.iniciou(id);
+      if (r.erro) {
+        if (/login|api key|auth/i.test(r.erro)) { await estado({ forcar: true }); throw erro(503, 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
+        throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
+      }
+      const f = await ciclo.fechar({ conversa: id });
+      let mensagem = r.texto || '(sem texto)';
+      if (f.mudou) {
+        if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
+        if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;
+        if (f.erro) mensagem += `\n\n**${f.erro}**`;
+      }
+      return { mensagem, custo: null, modelo: CLAUDE_CODE.ref, uso: r.uso, ...(p.branch && { branch: p.branch }) };
+    } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); }
+  }
+
+  function cancelar({ conversa, pessoa }) {
+    const t = ocupados.get(`${pessoa}:${String(conversa).toLowerCase()}`);
+    if (!t) return false;
+    t.parar.abort();
+    return true;
+  }
+  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde }) => ({ conversa, texto, desde }));
+
+  return { estado, enviar, cancelar, andamento, limpar: () => ciclo.limparParadas() };
+}
