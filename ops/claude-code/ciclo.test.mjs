@@ -158,3 +158,28 @@ test('liberar: vale antes da primeira mensagem, sobrevive ao preparar e desliga'
   assert.throws(() => cl.liberar({ conversa: '../x', ligar: true }), /conversa inválida/);
   assert.throws(() => cl.liberar({ conversa: CONVERSA, ligar: 'sim' }), /ligar/);
 });
+
+test('liberar/desligar no meio de uma mensagem não é desfeito pelo preparar (revisão final, I2)', async (t) => {
+  const c = tudo(t), cl = ciclo(c);
+  cl.liberar({ conversa: CONVERSA, ligar: true });
+  const p = cl.preparar({ conversa: CONVERSA, repo: null }); // lê o estado antes do primeiro await
+  cl.liberar({ conversa: CONVERSA, ligar: false });          // o Gustavo desliga enquanto o preparar roda
+  const r = await p;
+  assert.equal(r.escrita, true, 'a mensagem começou liberada');
+  assert.equal(cl.estadoDe(CONVERSA).escrita, false, 'o clique de desligar ficou');
+  cl.liberar({ conversa: CONVERSA, ligar: true });
+  cl.iniciou(CONVERSA);
+  assert.equal(cl.estadoDe(CONVERSA).escrita, true, 'iniciou também não desfaz');
+});
+
+test('fechar só commita se a mensagem rodou liberada E continua liberada (revisão final, I2)', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: verde });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: null });
+  writeFileSync(join(p.cwd, 'Skills', 'x.md').replace('Skills', '.'), 'novo\n');
+  const antes = git(p.cwd, 'rev-parse', 'HEAD');
+  cl.liberar({ conversa: CONVERSA, ligar: false });
+  assert.deepEqual(await cl.fechar({ conversa: CONVERSA, escrita: true }), { mudou: false }, 'desligada no fim: nada');
+  cl.liberar({ conversa: CONVERSA, ligar: true });
+  assert.deepEqual(await cl.fechar({ conversa: CONVERSA, escrita: false }), { mudou: false }, 'rodou só leitura: nada');
+  assert.equal(git(p.cwd, 'rev-parse', 'HEAD'), antes, 'nenhum commit');
+});

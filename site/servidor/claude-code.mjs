@@ -80,7 +80,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
       const salvo = ciclo.estadoDe(id);
       let repo = null;
-      if (salvo) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado };
+      // Estado só com a liberação (Liberar antes da primeira mensagem) ainda não tem repo: segue para achar (revisão final, I1).
+      if (salvo && salvo.nome !== undefined) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado };
       else {
         const achado = acharRepo(texto, { local: listarLocais(reposDir), apelidos: apelidos() });
         if (achado) {
@@ -142,7 +143,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao Gustavo.
       const { resposta, resumo } = separarResumo(r.texto);
-      const f = await ciclo.fechar({ conversa: id, resumo });
+      const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
       let mensagem = resposta || '(sem texto)';
       if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;

@@ -98,7 +98,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const pastaEstado = pastaClaudeCode(raiz);
   const arquivo = (conversa) => join(pastaEstado, `${String(conversa).toLowerCase()}.json`);
   const ler = (conversa) => { try { return JSON.parse(readFileSync(arquivo(conversa), "utf8")); } catch { return null; } };
-  const gravar = (e) => { mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2)); };
+  // `escrita`/`escritaEm` são só do `liberar`: quem grava depois de awaits (preparar, fechar) relê esses campos do disco,
+  // senão um clique em Liberar/Desligar no meio de uma mensagem seria desfeito pela cópia velha (revisão final, I2).
+  const gravar = (e, { liberacao = false } = {}) => {
+    if (!liberacao) {
+      const d = ler(e.conversa);
+      for (const k of ["escrita", "escritaEm"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
+    }
+    mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2));
+  };
   // `rede`: push/fetch precisam de credencial; o resto roda sem helper de credencial.
   // Todo git do servidor: hooks e fsmonitor desligados, e ambiente por allowlist (nada do .env).
   const git = (cwd, args, env = {}, { rede = false } = {}) => executar("git", [...TRAVAS_GIT, ...(rede ? [] : ["-c", "credential.helper="]), ...args], { cwd, ambiente: ambienteGit({ ...SEM_PROMPT, ...env }) });
@@ -310,10 +318,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
   // `resumo`: a linha "Commit: ..." que o Claude deu (commit.mjs); vira mensagem do commit e título da PR rascunho.
-  async function fechar({ conversa, resumo = "" }) {
+  // `escrita`: o modo em que a mensagem rodou (o que o preparar devolveu). Commita só se rodou liberada E continua liberada:
+  // liberar durante uma mensagem só leitura não commita o que estiver sujo; desligar no meio não deixa commitar.
+  async function fechar({ conversa, resumo = "", escrita }) {
     const e = ler(conversa);
     // Sem a liberação do dono nada é commitado, empurrado ou juntado, mesmo com a worktree suja.
-    if (!e || !e.worktree || e.escrita !== true) return { mudou: false };
+    if (!e || !e.worktree || e.escrita !== true || escrita === false) return { mudou: false };
     try {
       const { sujo, adiante } = await commitar(e, resumo);
       if (!sujo && !adiante) return { mudou: false };
@@ -359,7 +369,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora() };
     e.escrita = ligar;
     e.escritaEm = agora();
-    gravar(e);
+    gravar(e, { liberacao: true });
     return { escrita: ligar };
   }
 

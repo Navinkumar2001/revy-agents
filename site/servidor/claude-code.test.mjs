@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -235,11 +235,11 @@ test('a linha "Commit:" do fim da resposta vai ao fechar e sai da mensagem', asy
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Mudei o README.\n\nCommit: Update README install steps'), ciclo });
   const r = await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(r.mensagem, 'Mudei o README.');
-  assert.deepEqual(fechados[0], { conversa: CONVERSA, resumo: 'Update README install steps' });
+  assert.deepEqual(fechados[0], { conversa: CONVERSA, resumo: 'Update README install steps', escrita: true });
   const sem = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Só li.'), ciclo });
   const r2 = await sem.enviar({ texto: 'lê o readme', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(r2.mensagem, 'Só li.');
-  assert.deepEqual(fechados[1], { conversa: CONVERSA, resumo: '' });
+  assert.deepEqual(fechados[1], { conversa: CONVERSA, resumo: '', escrita: true });
 });
 
 test('liberar: conversa inválida é 400; liberada aparece no estado da conversa', async (t) => {
@@ -283,4 +283,25 @@ test('PR citada na conversa liberada: conferida e passada ao ciclo; recusada vir
   const r = await cc.enviar({ texto: 'agora na PR #8', conversa: CONVERSA, pessoa: 'ana' });
   assert.match(r.mensagem, /já trabalha na PR #7/);
   assert.equal(preparos.at(-1).pr, null);
+});
+
+test('Liberar antes da primeira mensagem, com o ciclo de verdade: a conversa roda no brain e continua (revisão final, I1)', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { criarCiclo } = await import('../../ops/claude-code/ciclo.mjs');
+  const { executar } = await import('../../ops/claude-code/proc.mjs');
+  const tmp = pasta(t), raiz = join(tmp, 'brain'), reposDir = join(tmp, 'repos');
+  const git = (...a) => execFileSync('git', a, { cwd: raiz, encoding: 'utf8' });
+  mkdirSync(raiz, { recursive: true }); git('init', '-q', '-b', 'main'); git('config', 'user.email', 'g@x.invalid'); git('config', 'user.name', 'g'); git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(raiz, '.gitignore'), '.claude/worktrees/\nestado/\n'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+  const ciclo = criarCiclo({ raiz, reposDir, executar });
+  const cwds = [];
+  const cc = criarClaudeCode({ raiz, reposDir, estadoPassos: () => raiz, login: logado, ciclo, rodar: async (o) => { cwds.push(o.cwd); return ok(o); }, clonar: async () => {} });
+  await cc.liberar({ conversa: CONVERSA, ligar: true });
+  const r1 = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  const r2 = await cc.enviar({ texto: 'de novo', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(r1.mensagem, 'feito');
+  assert.equal(r2.mensagem, 'feito');
+  assert.match(cwds[0].replace(/\\/g, '/'), /\/brain\/\.claude\/worktrees\/7d4c1f0e$/);
+  assert.equal(cwds[1], cwds[0]);
+  assert.equal(ciclo.estadoDe(CONVERSA).escrita, true);
 });
