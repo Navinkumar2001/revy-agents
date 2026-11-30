@@ -107,7 +107,7 @@ if (botao) {
     fundo = el('div', undefined, 'notif-fundo'); gaveta = el('aside', undefined, 'notif vidro');
     gaveta.setAttribute('role', 'dialog'); gaveta.setAttribute('aria-modal', 'true'); gaveta.setAttribute('aria-labelledby', 'notif-titulo'); gaveta.tabIndex = -1;
     const cab = el('header'), x = el('button', '×', 'notif-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar notificações');
-    const t = el('h2', 'Propostas para revisar'); t.id = 'notif-titulo';
+    const t = el('h2', 'Notificações'); t.id = 'notif-titulo';
     const exp = el('button', undefined, 'notif-expandir'); exp.type = 'button';
     exp.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
     const larga = on => { gaveta.classList.toggle('larga', on); exp.setAttribute('aria-pressed', String(on)); exp.setAttribute('aria-label', on ? 'Voltar ao tamanho normal' : 'Expandir a gaveta'); exp.title = exp.getAttribute('aria-label'); };

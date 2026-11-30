@@ -113,3 +113,9 @@ test('Tab sai do botão fechar e alcança a colheita quando não há propostas',
   if (await p.evaluate(() => document.activeElement?.closest('.notif-push') !== null)) await p.keyboard.press('Tab');
   assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'SUMMARY');
 });
+
+test('a gaveta se chama Notificações: a fila deixou de ser o assunto do sino', { skip: !CHROME }, async t => {
+  const p = await pagina(t, { pendentes: [] });
+  await p.click('#notif-botao');
+  assert.equal(await p.locator('#notif-titulo').textContent(), 'Notificações');
+});
