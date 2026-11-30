@@ -105,7 +105,7 @@ test('integrações externas só indicam configurado com manifesto válido ativo
  await gravar(relativo.integracoes,{composio:{...manifesto.composio,ativa:false}});assert.equal((await snapshot({raiz,agora,buscar})).conexoes.find(c=>c.id==='composio').estado,'não configurado');
 });
 test('Composio configurada não afirma que email e Drive estão ligados',async t=>{
- const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);await gravar(relativo.pessoas,{ana:{dono:true}});await gravar(relativo.integracoes,{composio:{url:'${COMPOSIO_URL}',tools:['NOME_EXATO']}});const e=await snapshot({raiz,agora,buscar});assert.equal(e.conexoes.find(c=>c.id==='composio')?.estado,'configurado');for(const id of ['email','drive']){const c=e.conexoes.find(c=>c.id===id);assert.equal(c.estado,'sem medição');assert.equal(c.nota,'Composio configurada; serviço sem medição');}
+ const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);await gravar(relativo.pessoas,{ana:{dono:true}});await gravar(relativo.integracoes,{composio:{url:'${COMPOSIO_URL}',tools:['NOME_EXATO']}});const e=await snapshot({raiz,agora,buscar});assert.equal(e.conexoes.find(c=>c.id==='composio')?.estado,'configurado');{const c=e.conexoes.find(c=>c.id==='email');assert.equal(c.estado,'sem medição');assert.equal(c.nota,'Composio configurada; serviço sem medição');}assert.equal(e.conexoes.find(c=>c.id==='drive'),undefined);
 });
 test('cron possui última execução e resultado próprios; eventos de sistema e brain permanecem',async t=>{
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);
@@ -273,10 +273,10 @@ test('conexões somam as contas ativas da Composio, sem tocar a rede', async t =
  const contas=[{toolkit:'gmail',conta:'a@x.com'},{toolkit:'googlesheets',conta:'a@x.com'},{toolkit:'one_drive',conta:''}];
  const c=(await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes;
  assert.equal(c.find(f=>f.id==='email').estado,'configurado'); assert.equal(c.find(f=>f.id==='email').nota,'via Composio · a@x.com');
- assert.equal(c.find(f=>f.id==='drive').nota,'Sem conta ligada na Composio');
+ assert.equal(c.find(f=>f.id==='drive'),undefined);
  assert.equal(c.find(f=>f.id==='googlesheets').nome,'Google Sheets');
  assert.equal(c.find(f=>f.id==='one-drive').nome,'OneDrive'); assert.equal(c.find(f=>f.id==='one-drive').nota,'via Composio');
- await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,7);
+ await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,6);
  const corpo={successful:true,data:{results:{gmail:{status:'active',accounts:[{status:'active',user_info:{email:'a@x.com'}}]},excel:{status:'initiated',accounts:[]},notion:{status:'active',accounts:[]},slack:{status:'active',accounts:[{status:'active'}]}}}};
  const chamar=async()=>({content:[{type:'text',text:JSON.stringify(corpo)}]});
  assert.deepEqual(await contasAtivas(chamar),[{toolkit:'gmail',conta:'a@x.com'},{toolkit:'slack',conta:''}]);

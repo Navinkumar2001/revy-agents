@@ -27,7 +27,6 @@ const FONTES = [
   ['telegram', 'Telegram'],
   ['modelo', 'Modelo'],
   ['email', 'Email'],
-  ['drive', 'Drive'],
   ['composio', 'Composio'],
   ['pluggy', 'Pluggy'],
 ];
@@ -36,7 +35,7 @@ const FONTES = [
 const FONTES_LOCAIS = { pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
 const IDS_FONTES = new Set(FONTES.map(([id]) => id));
 // Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
-const FONTE_DO_TOOLKIT = { gmail: 'email', googledrive: 'drive' };
+const FONTE_DO_TOOLKIT = { gmail: 'email' };
 const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente']);
 const CATEGORIAS = new Set([
   'ler', 'listar', 'propor', 'propor_skill', 'propor_edicao', 'propor_cron', 'crons',
@@ -309,7 +308,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   return [...FONTES.map(([id, nome]) => {
     const falha = atividade.some(evento => evento.fonte === id
       && evento.status === 'falha' && agora - Date.parse(evento.quando) < 86400000);
-    const viaComposio = configurado.composio && ['email', 'drive'].includes(id);
+    const viaComposio = configurado.composio && id === 'email';
     const conta = contaDe(id);
     const estado = falha ? 'falha recente'
       : configurado[id] || conta ? 'configurado'
