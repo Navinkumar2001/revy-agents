@@ -9,6 +9,7 @@ import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
 const prepararLiberado = (cl, o) => { cl.liberar({ conversa: o.conversa, ligar: true }); return cl.preparar(o); };
+const IDENTIDADES = JSON.stringify({ padrao: { nome: 'gacherubini', email: 'dono@exemplo.invalid' }, repos: { 'AcmeLabs/repo-travado': { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' } } });
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 const ID = '7d4c1f0e';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
@@ -21,7 +22,7 @@ function tudo(t) {
   const tmp = mkdtempSync(join(tmpdir(), 'ciclo-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const raiz = join(tmp, 'brain'), reposDir = join(tmp, 'repos');
-  repo(raiz, 'feat/vps'); mkdirSync(join(raiz, 'node_modules')); mkdirSync(join(raiz, 'estado')); writeFileSync(join(raiz, '.gitignore'), 'node_modules/\nestado/\n.claude/worktrees/\n'); git(raiz, 'add', '-A'); git(raiz, 'commit', '-q', '-m', 'ignore');
+  repo(raiz, 'feat/vps'); mkdirSync(join(raiz, 'node_modules')); mkdirSync(join(raiz, 'estado')); writeFileSync(join(raiz, '.gitignore'), 'node_modules/\nestado/\n.claude/worktrees/\n'); mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'identidade-git.json'), IDENTIDADES); git(raiz, 'add', '-A'); git(raiz, 'commit', '-q', '-m', 'ignore');
   mkdirSync(reposDir);
   return { tmp, raiz, reposDir };
 }
@@ -66,7 +67,7 @@ test('brain: sem mudança não faz nada; com mudança e portão verde junta na b
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.deepEqual([r.mudou, r.juntou, r.em], [true, true, 'feat/vps']);
   assert.equal(readFileSync(join(c.raiz, 'Skills', 'nova', 'SKILL.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'x\n');
-  assert.equal(git(c.raiz, 'log', '-1', '--format=%s', p.branch), `Panel conversation ${ID}: update`, 'commit em inglês');
+  assert.equal(git(c.raiz, 'log', '-1', '--format=%s', p.branch), 'Update files', 'commit em inglês, sem citar agente');
   // o checkout muda de branch: a próxima junção vai para a nova
   git(c.raiz, 'checkout', '-q', '-b', 'outra');
   skill(p.cwd, 'outra', 'y\n');
@@ -82,7 +83,7 @@ test('brain: portão vermelho não junta; o commit fica só na branch da convers
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.mudou, true); assert.equal(r.juntou, false); assert.match(r.erro, /lint falhou/);
   assert.ok(!existsSync(join(c.raiz, 'Skills', 'ruim', 'SKILL.md')));
-  assert.match(git(c.raiz, 'log', '--format=%s', p.branch), /Panel conversation/);
+  assert.match(git(c.raiz, 'log', '--format=%s', p.branch), /Update files/);
   // a próxima mensagem sem mudança nova ainda tenta juntar (o commit está adiante)
   const r2 = await ciclo(c, { portao: verde }).fechar({ conversa: CONVERSA });
   assert.equal(r2.juntou, true); assert.ok(existsSync(join(c.raiz, 'Skills', 'ruim', 'SKILL.md')));
