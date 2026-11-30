@@ -424,7 +424,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
           // A chave pública VAPID, para o navegador se inscrever no push.
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:true}) : [],claudeCode:ehDono() ? await claudeCode.estado() : null,padrao:PADRAO_CONVERSA,csrf});
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:true}) : [],claudeCode:ehDono() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
@@ -688,7 +688,7 @@ function iniciar() {
     const raizDoPainel = resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..'));
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw() });
     const servidor = criarServidor({
-      raiz: resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..')),
+      raiz: raizDoPainel,
       senha: process.env.PAINEL_SENHA,
       conferirTelegram: true,
       // De onde sai o uso por pessoa do bloco "consumo": a pasta de estado do OpenClaw deste perfil.

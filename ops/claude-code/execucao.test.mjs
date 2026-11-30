@@ -29,6 +29,32 @@ test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a se
   assert.ok(!b.includes('--session-id') && !b.includes('--effort'));
 });
 
+test('argumentos: toda sessão é --restricted, sem MCP, com tools nomeadas; repo-travado só lê (sem Bash, Edit nem Write)', () => {
+  const normal = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
+  assert.ok(normal.includes('--restricted') && normal.includes('--strict-mcp-config'));
+  assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep');
+  const ub = argumentos({ sessao: SESSAO, primeira: true, settings: {}, repoTravado: true });
+  assert.ok(ub.includes('--restricted') && ub.includes('--strict-mcp-config'));
+  assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep');
+  assert.ok(!/Bash|Edit|Write/.test(ub[ub.indexOf('--tools') + 1]));
+  for (const a of ub) assert.ok(!/^(Bash|Edit|Write)(,|$)/.test(a), a);
+});
+
+test('o filho não herda segredo do .env nem GH_TOKEN; gh aponta para uma pasta vazia; HOME e PATH passam', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  process.env.SEGREDO_TESTE = 'x'; process.env.GITHUB_TOKEN = 'ghp_x'; t.after(() => { delete process.env.SEGREDO_TESTE; delete process.env.GITHUB_TOKEN; });
+  await rodar(base({ cwd: dir, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.equal(reg.temSegredo, false); assert.equal(reg.temGh, false);
+  assert.ok(reg.ghConfig && !reg.ghConfig.includes('.config'));
+});
+
+test('aoSessao dispara no primeiro evento com session_id, antes do fim', async (t) => {
+  const dir = pasta(t); const vistos = [];
+  await rodar(base({ cwd: dir, aoSessao: (s) => vistos.push(s) }));
+  assert.deepEqual(vistos, [SESSAO]);
+});
+
 test('o fluxo gravado vira passos (leu, editou, rodou), pensamento e resposta; argumentos de tool não vazam', () => {
   const f = criarFluxo({ agora: (() => { let n = 1000; return () => (n += 50); })() });
   const eventos = GRAVADO.flatMap((l) => f.linha(l));

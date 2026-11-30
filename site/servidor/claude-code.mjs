@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { estadoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
 import { acharRepo, garantirClone, listarLocais, pastaDeRepos } from '../../ops/claude-code/repos.mjs';
+import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
@@ -27,10 +28,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
-  let cache = { quando: -Infinity, valor: null };
+  let cache = { quando: -Infinity, valor: null }, renovando = null;
 
-  async function estado({ forcar = false } = {}) {
-    if (!forcar && agora() - cache.quando < CACHE_LOGIN_MS && cache.valor) return cache.valor;
+  // `rapido`: quem só pinta a bolinha (abrir o Chat) recebe o último valor na hora, mesmo velho, e a renovação corre em segundo plano.
+  async function estado({ forcar = false, rapido = false } = {}) {
+    const fresco = agora() - cache.quando < CACHE_LOGIN_MS;
+    if (!forcar && cache.valor && (fresco || rapido)) {
+      if (!fresco && !renovando) { renovando = login({ bin }).then((v) => { cache = { quando: agora(), valor: v }; }, () => {}).finally(() => { renovando = null; }); }
+      return cache.valor;
+    }
     const valor = await login({ bin });
     cache = { quando: agora(), valor };
     return valor;
@@ -60,7 +66,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         if (achado) {
           try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar }); }
           catch (e) { throw erro(400, `Não consegui preparar o repo ${achado.nome}: ${e.message}`); }
-          repo = { nome: achado.nome, repoTravado: achado.nome === 'repo-travado' };
+          // O repo-travado também é reconhecido pelo remoto: um clone com outro nome continua só leitura e sem push.
+          let repoTravado = achado.nome === 'repo-travado';
+          if (!repoTravado && /AcmeLabs[/:]repo-travado/i.test(remotoDe(join(reposDir, achado.nome)))) {
+            repoTravado = true;
+            try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, repoTravado: true }); } catch (e) { throw erro(400, `Não consegui travar o repo ${achado.nome}: ${e.message}`); }
+          }
+          repo = { nome: achado.nome, repoTravado };
         }
       }
       const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
@@ -68,7 +80,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir });
       let r;
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: p.primeira ? `${NOTA(p.cwd, p.branch, p.ub)}\n\n${texto}` : texto, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, sinal: parar.signal, aoEvento: passo });
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: p.primeira ? `${NOTA(p.cwd, p.branch, p.ub)}\n\n${texto}` : texto, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, repoTravado: p.ub, sinal: parar.signal, aoEvento: passo,
+          // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
+          aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {
         if (e?.cancelado) throw erro(499, 'Pedido cancelado.');
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);

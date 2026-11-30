@@ -8,6 +8,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { executar as executarPadrao } from "./proc.mjs";
+import { ambienteDoFilho } from "./ambiente.mjs";
+import { ehRepoTravado } from "./trava.mjs";
 import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 
@@ -18,12 +20,23 @@ export const ehProtegida = (branch, padrao) => PROTEGIDAS.has(branch) || branch 
 const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
 const AUTOR = { GIT_AUTHOR_NAME: "claude code via @gustavo", GIT_AUTHOR_EMAIL: "claude-code@gustavo-brain.invalid", GIT_COMMITTER_NAME: "claude code via @gustavo", GIT_COMMITTER_EMAIL: "claude-code@gustavo-brain.invalid" };
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
+// Hooks do repo nunca rodam pelo servidor (o modelo pode ter gravado um): core.hooksPath aponta para o nada.
+const SEM_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
+// Mudança nestes caminhos não é juntada sozinha: é a cerca do próprio Claude e o portão.
+export const INFRA = ["ops/claude-code/", ".claude/", "Skills/lint/scripts/", "ops/skills/", "site/servidor/claude-code.mjs", "config/claude-repos.json", "package.json", ".gitignore"];
+export const ehInfra = (arquivo) => INFRA.some((p) => (p.endsWith("/") ? arquivo.startsWith(p) : arquivo === p));
+// Push da branch da conversa, nunca outra coisa: refspec explícito (ignora remote.origin.push que o modelo possa ter gravado).
+export function argumentosDoPush(branch, padrao) {
+  if (ehProtegida(branch, padrao)) throw new Error("branch protegida: o servidor só empurra claude/<id>");
+  return ["push", "--no-verify", "-u", "origin", `refs/heads/${branch}:refs/heads/${branch}`];
+}
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 
 // Portão do brain: o mesmo que `npm run lint` e `npm run skills:teste`, chamado direto pelo node (npm.cmd não roda sem shell no Windows).
 export async function portaoPadrao({ cwd, executar = executarPadrao }) {
   for (const [nome, args] of [["lint", ["Skills/lint/scripts/lint.mjs"]], ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"]]]) {
-    const r = await executar(process.execPath, args, { cwd, tempo: 300_000 });
+    // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
+    const r = await executar(process.execPath, args, { cwd, tempo: 300_000, ambiente: ambienteDoFilho(process.env) });
     if (r.status !== 0) return { ok: false, erro: `${nome} falhou:\n${fim(r.stdout || r.stderr)}` };
   }
   return { ok: true };
@@ -34,26 +47,28 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const arquivo = (conversa) => join(pastaEstado, `${String(conversa).toLowerCase()}.json`);
   const ler = (conversa) => { try { return JSON.parse(readFileSync(arquivo(conversa), "utf8")); } catch { return null; } };
   const gravar = (e) => { mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2)); };
-  const git = (cwd, args, env = {}) => executar("git", args, { cwd, env: { ...SEM_PROMPT, ...env } });
+  // `rede`: push/fetch precisam de credencial; o resto roda sem helper de credencial.
+  const git = (cwd, args, env = {}, { rede = false } = {}) => executar("git", [...SEM_HOOKS, ...(rede ? [] : ["-c", "credential.helper="]), ...args], { cwd, env: { ...SEM_PROMPT, ...env } });
   async function exigir(cwd, args, env) {
     const r = await git(cwd, args, env);
     if (r.status !== 0) throw new Error(`git ${args[0]} falhou: ${fim(r.stderr || r.stdout, 400)}`);
     return r.stdout.trim();
   }
 
-  // node_modules e estado/ da raiz entram na worktree por link e ficam fora do git dela.
+  // node_modules da raiz entra na worktree por link e fica fora do git dela. estado/ NÃO entra: tem tokens OAuth e o estado
+  // em que o servidor confia (o lint ignora citações de estado/).
   async function ligarDaRaiz(wt) {
     const excluir = resolve(wt, await exigir(wt, ["rev-parse", "--git-path", "info/exclude"]));
     mkdirSync(dirname(excluir), { recursive: true });
     const atual = existsSync(excluir) ? readFileSync(excluir, "utf8") : "";
-    for (const nome of ["node_modules", "estado"]) {
+    for (const nome of ["node_modules"]) {
       if (!atual.includes(`\n${nome}\n`) && !atual.startsWith(`${nome}\n`)) appendFileSync(excluir, `${atual && !atual.endsWith("\n") ? "\n" : ""}${nome}\n`);
       const destino = join(wt, nome), origem = join(raiz, nome);
       if (existsSync(origem) && !existsSync(destino)) symlinkSync(origem, destino, "junction");
     }
   }
   function soltarLinks(wt) {
-    for (const nome of ["node_modules", "estado"]) {
+    for (const nome of ["node_modules", "estado"]) { // "estado" só por herança de worktrees antigas
       const link = join(wt, nome);
       try { unlinkSync(link); } catch { try { rmdirSync(link); } catch { /* não era link */ } }
     }
@@ -86,8 +101,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!existsSync(wt)) {
       mkdirSync(dirname(wt), { recursive: true });
       let base;
-      if (repo) { await git(principal, ["fetch", "origin"]); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
-      else { const atual = await ramoAtualDaRaiz(); base = atual === "HEAD" ? "HEAD" : atual; e.padrao = atual; }
+      if (repo) { await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
+      else { const atual = await ramoAtualDaRaiz(); base = atual === "HEAD" ? await exigir(principal, ["rev-parse", "HEAD"]) : atual; e.padrao = atual; }
       const existe = (await git(principal, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).status === 0;
       await exigir(principal, existe ? ["worktree", "add", wt, branch] : ["worktree", "add", "-b", branch, wt, base]);
       e.base = base;
@@ -99,16 +114,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   function iniciou(conversa) { const e = ler(conversa); if (e) { e.iniciada = true; e.ultima = agora(); gravar(e); } }
-  function tocar(conversa) { const e = ler(conversa); if (e) { e.ultima = agora(); gravar(e); } }
 
   async function commitar(wt, e, comIdentidade) {
     const sujo = (await exigir(wt, ["status", "--porcelain"])).length > 0;
     if (sujo) {
       await exigir(wt, ["add", "-A"]);
-      const msg = `claude: ${e.titulo || "conversation work"}`.slice(0, 72);
+      const msg = `Panel conversation ${idCurto(e.conversa)}: update`;
       let env = AUTOR;
       if (!comIdentidade) { const u = await git(wt, ["config", "user.email"]); env = u.stdout.trim() ? {} : AUTOR; }
-      await exigir(wt, ["commit", "-m", msg], env);
+      await exigir(wt, ["commit", "--no-verify", "-m", msg], env);
     }
     const base = e.base;
     const n = (await git(wt, ["rev-list", "--count", `${base}..HEAD`])).stdout.trim();
@@ -124,7 +138,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     for (let i = 0; i < tentativasTrava && !(pegou = pegarTrava(trava, agora())); i++) await new Promise((ok) => setTimeout(ok, pausaTrava));
     if (!pegou) return { juntou: false, erro: "O git do brain está ocupado (sincronização em andamento). Tente de novo; o trabalho está na branch " + e.branch + "." };
     try {
-      const m = await git(raiz, ["merge", "--no-edit", e.branch], AUTOR);
+      const m = await git(raiz, ["merge", "--no-verify", "--no-edit", e.branch], AUTOR);
       if (m.status !== 0) {
         await git(raiz, ["merge", "--abort"]);
         return { juntou: false, erro: `Não consegui juntar em ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho está na branch ${e.branch}.` };
@@ -134,13 +148,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   async function abrirOuAtualizarPR(wt, e) {
-    if (ehProtegida(e.branch, e.padrao)) return { erro: "Branch protegida: não empurrei." };
-    const p = await git(wt, ["push", "-u", "origin", e.branch]);
+    if (e.repoTravado || ehRepoTravado(wt) || ehRepoTravado(e.principal)) return { erro: "repo-travado é só leitura: não empurrei." };
+    let args;
+    try { args = argumentosDoPush(e.branch, e.padrao); } catch (x) { return { erro: `Branch protegida: não empurrei (${x.message}).` }; }
+    const p = await git(wt, args, {}, { rede: true });
     if (p.status !== 0) return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
     if (e.pr) return { pr: e.pr };
     const lista = await executar("gh", ["pr", "list", "--head", e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: wt, env: SEM_PROMPT });
     if (lista.status === 0 && lista.stdout.trim()) return { pr: lista.stdout.trim() };
-    const c = await executar("gh", ["pr", "create", "--draft", "--base", e.padrao, "--head", e.branch, "--title", e.titulo || `Claude Code ${idCurto(e.conversa)}`, "--body", "Draft opened from a Claude Code conversation in the gustavo-brain panel."], { cwd: wt, env: SEM_PROMPT });
+    const c = await executar("gh", ["pr", "create", "--draft", "--base", e.padrao, "--head", e.branch, "--title", `Panel conversation ${idCurto(e.conversa)}`, "--body", "Draft opened from a conversation in the gustavo-brain panel."], { cwd: wt, env: SEM_PROMPT });
     if (c.status !== 0) return { erro: `A branch foi empurrada, mas o PR rascunho falhou: ${fim(c.stderr, 300)}` };
     return { pr: c.stdout.trim().split("\n").pop() };
   }
@@ -154,6 +170,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (!sujo && !adiante) return { mudou: false };
       let r;
       if (e.nome === null) {
+        const tocados = (await exigir(e.worktree, ["diff", "--name-only", `${e.base}...HEAD`])).split(/\r?\n/).filter(Boolean);
+        const infra = tocados.filter(ehInfra);
+        if (infra.length) return { mudou: true, juntou: false, erro: `mudança em arquivo de infraestrutura (${infra.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
         const p = await portao({ cwd: e.worktree, executar });
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
@@ -183,5 +202,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return removidas;
   }
 
-  return { preparar, fechar, iniciou, tocar, limparParadas, estadoDe: ler };
+  return { preparar, fechar, iniciou, limparParadas, estadoDe: ler };
 }

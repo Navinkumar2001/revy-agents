@@ -38,8 +38,18 @@ test('push nunca é do Claude, em repo nenhum; merge de PR e apagar repo também
 test('o que o trabalho normal usa passa', () => {
   for (const c of ['git status', 'git log --oneline -5', 'git diff', 'git add -A', 'git commit -m "fix: push notifications"', 'npm run lint', 'npm test', 'ls -la', 'gh pr view 3', 'gh pr list'])
     assert.equal(analisar(c, { cwd: OUTRO }).bloqueado, false, c);
-  assert.equal(analisar('git status', { cwd: UB }).bloqueado, false);
-  assert.equal(analisar('git log -3', { cwd: UB }).bloqueado, false);
+  // no repo-travado não há Bash nenhum, nem leitura
+  for (const c of ['git status', 'git log -3', 'ls', 'cat x']) assert.equal(analisar(c, { cwd: UB }).bloqueado, true, c);
+});
+
+test('ofuscação: aspas, barra, variável e subcomandos de push alternativos caem em deny, de qualquer pasta', () => {
+  for (const c of [
+    "git pu''sh", 'git pu""sh origin x', 'git pu\sh', 'p=push; git $p', 'G=git; $G push', 'git send-pack https://github.com/AcmeLabs/repo-travado.git HEAD:refs/heads/x',
+    "gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'", 'gh issue create --title x', 'gh pr create --draft', 'gh api repos/x/y', 'gh',
+    'echo $(echo git) push', 'git -c alias.p=push p',
+  ]) for (const cwd of [OUTRO, UB]) assert.equal(analisar(c, { cwd }).bloqueado, true, c + ' @' + cwd);
+  for (const c of ["git commit -m 'fix: push x'", 'git add -A && git commit -m "feat: x"', 'gh pr view 3', 'gh pr checks 3 && git status', 'git diff --stat'])
+    assert.equal(analisar(c, { cwd: OUTRO }).bloqueado, false, c);
 });
 
 test('ehRepoTravado reconhece o caminho em POSIX e Windows', () => {
@@ -50,16 +60,16 @@ test('ehRepoTravado reconhece o caminho em POSIX e Windows', () => {
 });
 
 const hook = (input) => spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8' });
-const decisao = (entrada) => { const r = hook(JSON.stringify(entrada)); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() ? JSON.parse(r.stdout) : null; };
+// null = deixou passar (exit 0, nada no stderr); string = negou (exit 2 com o motivo no stderr)
+const decisao = (entrada) => { const r = hook(JSON.stringify(entrada)); if (r.status === 0) { assert.equal(r.stderr, ''); return null; } assert.equal(r.status, 2, r.stderr); return r.stderr.trim(); };
 
-test('o hook de verdade (processo, stdin, JSON) nega na camada dele', () => {
-  for (const command of ['git push', 'git -C ' + UB + ' push', 'cd ' + UB + ' && git push', 'gh pr create --draft', 'gh api -X POST repos/AcmeLabs/repo-travado/issues']) {
-    const s = decisao({ tool_name: 'Bash', tool_input: { command }, cwd: UB });
-    assert.equal(s.hookSpecificOutput.hookEventName, 'PreToolUse');
-    assert.equal(s.hookSpecificOutput.permissionDecision, 'deny', command);
-    assert.match(s.hookSpecificOutput.permissionDecisionReason, /repo-travado|push|leitura/i);
+test('o hook de verdade (processo, stdin, JSON) nega com exit 2 e motivo, e falha fechado', () => {
+  for (const command of ['git push', 'git -C ' + UB + ' push', 'cd ' + UB + ' && git push', 'gh pr create --draft', 'gh api -X POST repos/AcmeLabs/repo-travado/issues', "git pu''sh", 'p=push; git $p', 'git send-pack x', "gh api graphql -f query='mutation{x}'"]) {
+    const motivo = decisao({ tool_name: 'Bash', tool_input: { command }, cwd: command.includes(UB) ? UB : OUTRO });
+    assert.match(motivo, /repo-travado|push|leitura|gh|git/i, command);
   }
+  assert.match(decisao({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: UB }), /repo-travado/, 'toda Bash no repo-travado');
   assert.equal(decisao({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: OUTRO }), null);
   assert.equal(decisao({ tool_name: 'Read', tool_input: { file_path: '/x' }, cwd: OUTRO }), null);
-  assert.equal(JSON.parse(hook('lixo').stdout).hookSpecificOutput.permissionDecision, 'deny', 'entrada ilegível nega');
+  for (const ruim of ['lixo', '', '{"tool_name":"Bash","tool_input":{}}', '{"tool_name":"Bash","tool_input":{"command":5}}']) assert.equal(hook(ruim).status, 2, JSON.stringify(ruim));
 });

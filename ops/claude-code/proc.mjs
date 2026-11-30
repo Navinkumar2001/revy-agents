@@ -2,10 +2,11 @@
 // Os módulos recebem este `executar` por parâmetro: os testes trocam por um falso ou usam git de verdade em pasta temporária.
 import { spawn } from "node:child_process";
 
-export function executar(cmd, args, { cwd, env, tempo = 120_000, entrada } = {}) {
+// `ambiente` substitui o process.env por inteiro (allowlist); `env` só soma por cima dele.
+export function executar(cmd, args, { cwd, env, ambiente, tempo = 120_000, entrada } = {}) {
   return new Promise((ok, falha) => {
     let filho, stdout = "", stderr = "", venceu = false;
-    try { filho = spawn(cmd, args, { cwd, env: env ? { ...process.env, ...env } : process.env, stdio: [entrada === undefined ? "ignore" : "pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    try { filho = spawn(cmd, args, { cwd, env: ambiente ? { ...ambiente, ...env } : env ? { ...process.env, ...env } : process.env, stdio: [entrada === undefined ? "ignore" : "pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const relogio = setTimeout(() => { venceu = true; filho.kill(); }, tempo);
     filho.stdout.on("data", (p) => { if (stdout.length < 4_000_000) stdout += p; });
     filho.stderr.on("data", (p) => { stderr = (stderr + p).slice(-8000); });

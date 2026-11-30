@@ -16,7 +16,7 @@ let entrada = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (p) => { entrada += p; });
 process.stdin.on("end", async () => {
-  if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada, cwd: process.cwd(), temChaveApi: Boolean(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY) }) + "\n");
+  if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada, cwd: process.cwd(), temChaveApi: Boolean(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY), temGh: Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN), temSegredo: Boolean(process.env.SEGREDO_TESTE), ghConfig: process.env.GH_CONFIG_DIR ?? null }) + "\n");
   for (const [rel, texto] of Object.entries(cfg.escrever ?? {})) { mkdirSync(dirname(rel) === "." ? "." : dirname(rel), { recursive: true }); writeFileSync(rel, texto); }
   const linhas = cfg.linhas ?? readFileSync(cfg.arquivo ?? fileURLToPath(new URL("./fluxo-gravado.jsonl", import.meta.url)), "utf8").split("\n").filter(Boolean);
   for (const l of linhas) { process.stdout.write(l + "\n"); if (cfg.dormir) await new Promise((r) => setTimeout(r, cfg.dormir)); }

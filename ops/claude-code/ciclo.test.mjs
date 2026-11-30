@@ -32,7 +32,8 @@ test('brain: worktree em .claude/worktrees a partir da branch atual, links escon
   assert.equal(p.cwd, join(c.raiz, '.claude', 'worktrees', ID).replace(/\\/g, '/'));
   assert.equal(p.branch, `claude/${ID}`); assert.equal(p.primeira, true);
   assert.equal(git(p.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), `claude/${ID}`);
-  assert.ok(existsSync(join(p.cwd, 'node_modules')) && existsSync(join(p.cwd, 'estado')));
+  assert.ok(existsSync(join(p.cwd, 'node_modules')));
+  assert.ok(!existsSync(join(p.cwd, 'estado')), 'estado/ (tokens e o estado das conversas) fica fora do alcance do Claude');
   assert.equal(git(p.cwd, 'status', '--porcelain'), '');
   assert.equal(git(c.raiz, 'status', '--porcelain'), '', '.claude/worktrees fica ignorado');
   cl.iniciou(CONVERSA);
@@ -60,7 +61,7 @@ test('brain: sem mudança não faz nada; com mudança e portão verde junta na b
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.deepEqual([r.mudou, r.juntou, r.em], [true, true, 'feat/vps']);
   assert.equal(readFileSync(join(c.raiz, 'nova.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'x\n');
-  assert.match(git(c.raiz, 'log', '-1', '--format=%an'), /.*/);
+  assert.equal(git(c.raiz, 'log', '-1', '--format=%s', `claude/${ID}`), `Panel conversation ${ID}: update`, 'commit em inglês');
   // o checkout muda de branch: a próxima junção vai para a nova
   git(c.raiz, 'checkout', '-q', '-b', 'outra');
   writeFileSync(join(p.cwd, 'outra.md'), 'y\n');
@@ -76,7 +77,7 @@ test('brain: portão vermelho não junta; o commit fica só na branch da convers
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.mudou, true); assert.equal(r.juntou, false); assert.match(r.erro, /lint falhou/);
   assert.ok(!existsSync(join(c.raiz, 'ruim.md')));
-  assert.match(git(c.raiz, 'log', '--format=%s', `claude/${ID}`), /claude:/);
+  assert.match(git(c.raiz, 'log', '--format=%s', `claude/${ID}`), /Panel conversation/);
   // a próxima mensagem sem mudança nova ainda tenta juntar (o commit está adiante)
   const r2 = await ciclo(c, { portao: verde }).fechar({ conversa: CONVERSA });
   assert.equal(r2.juntou, true); assert.ok(existsSync(join(c.raiz, 'ruim.md')));

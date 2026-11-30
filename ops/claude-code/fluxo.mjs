@@ -61,5 +61,5 @@ export function criarFluxo({ agora = Date.now } = {}) {
       custo: n(final.total_cost_usd), uso: { contexto, janela: 200000, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
     };
   }
-  return { linha, resultado };
+  return { linha, resultado, sessao: () => sessao };
 }

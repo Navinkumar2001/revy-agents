@@ -2,13 +2,20 @@
 // Só o binário oficial, logado com a assinatura do dono. Nada de Agent SDK nem de chave de API (termos da Anthropic).
 import { spawn } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
+import { ambienteDoFilho } from "./ambiente.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
 const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
 
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [] }) {
+// --restricted: ignora settings de user/project/local, confina as tools de arquivo às pastas de trabalho e só deixa
+// uma pessoa aprovar escrita em settings/git/config de tools (sem terminal, ninguém: negado). --strict-mcp-config: nenhum MCP.
+// As nossas regras entram só por --settings. No repo-travado não há Bash nem escrita: só leitura.
+export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep";
+export const TOOLS_LEITURA = "Read,Glob,Grep";
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], repoTravado = false }) {
   return [
     "-p", "--output-format", "stream-json", "--verbose",
+    "--restricted", "--strict-mcp-config", "--tools", repoTravado ? TOOLS_LEITURA : TOOLS,
     "--permission-mode", "dontAsk", "--permission-prompts", "none",
     "--settings", JSON.stringify(settings ?? {}),
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
@@ -21,13 +28,14 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, sinal, aoEvento = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, repoTravado = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
-    const ambiente = { ...process.env, ...env };
+    // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
+    const ambiente = { ...ambienteDoFilho(process.env), ...env };
     for (const k of SEM_CHAVE) delete ambiente[k];
     let filho;
-    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs, repoTravado })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo();
     let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };
@@ -35,7 +43,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     const aoAbortar = () => { abortado = true; filho.kill(); };
     const relogio = setTimeout(() => { filho.kill(); fim(() => falha(new Error("o Claude Code passou do tempo máximo"))); }, tempoMax);
     sinal?.addEventListener("abort", aoAbortar, { once: true });
-    const emitir = (l) => { for (const e of fluxo.linha(l)) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
+    let avisouSessao = false;
+    const emitir = (l) => { const eventos = fluxo.linha(l); if (!avisouSessao && fluxo.sessao()) { avisouSessao = true; try { aoSessao(fluxo.sessao()); } catch { /* idem */ } } for (const e of eventos) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
     filho.stdout.setEncoding("utf8");
     filho.stdout.on("data", (p) => { resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });

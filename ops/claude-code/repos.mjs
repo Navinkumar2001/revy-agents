@@ -38,10 +38,10 @@ export function acharRepo(texto, { local = [], apelidos = {} } = {}) {
 }
 
 // Garante a pasta clonada. `executar(cmd, args)` e `existe(caminho)` são injetáveis.
-export async function garantirClone({ nome, repo, reposDir, executar, existe = existsSync }) {
+export async function garantirClone({ nome, repo, reposDir, executar, existe = existsSync, repoTravado = false }) {
   if (typeof nome !== "string" || !NOME.test(nome) || nome === "..") throw new Error("nome de repo inválido");
   const pasta = join(reposDir, nome).replace(/\\/g, "/");
-  const ehUB = repo === REPO_TRAVADO || nome === "repo-travado";
+  const ehUB = repoTravado || repo === REPO_TRAVADO || nome === "repo-travado";
   if (!existe(pasta)) {
     if (!repo || !PERMITIDO.test(repo)) throw new Error(`repo não permitido: só gacherubini e ${REPO_TRAVADO}`);
     const r = await executar("gh", ["repo", "clone", repo, pasta]);

@@ -4,14 +4,18 @@
 import { join } from "node:path";
 
 const PERMITIDOS = [
-  "Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit",
+  "Read", "Glob", "Grep", "Edit", "Write",
   "Bash(npm run lint)", "Bash(npm run skills:teste)", "Bash(npm test:*)", "Bash(npm run test:*)", "Bash(node --test:*)",
   "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git add:*)", "Bash(git commit:*)",
   "Bash(git branch --show-current)", "Bash(git rev-parse:*)",
-  "Bash(ls:*)", "Bash(pwd)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(cat:*)", "Bash(grep:*)",
+  // cat/head/tail/grep saem: Read e Grep fazem o mesmo sem abrir /proc nem arquivo de credencial.
+  "Bash(ls:*)", "Bash(pwd)", "Bash(wc:*)",
   "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr diff:*)", "Bash(gh pr checks:*)",
 ];
-const SOMENTE_LEITURA = ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)", "Bash(pwd)", "Bash(wc:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(cat:*)", "Bash(grep:*)"];
+// repo-travado: só as tools de leitura (a sessão nem tem Bash: execucao.mjs). git log/show/diff aceitam --output, então não entram.
+const SOMENTE_LEITURA = ["Read", "Glob", "Grep"];
+// Nunca ler o ambiente do processo nem a config do gh/claude.
+const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", "Read(//**/.config/gh/**)"];
 
 const NUNCA_PUSH = ["Bash(git push:*)", "Bash(git push*)", "Bash(git * push*)", "Bash(gh pr merge:*)", "Bash(gh repo delete:*)", "Bash(gh repo archive:*)"];
 // Dentro do repo-travado: nenhum gh, push em qualquer forma (inclusive embrulhado), nada de mexer no remoto.
@@ -20,10 +24,10 @@ const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*ap
 export function configuracaoDaSessao({ repoTravado = false, node, script, reposDir }) {
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
-  const deny = [...NUNCA_PUSH, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...(repoTravado ? [...REPO_TRAVADO, "Edit", "Write", "NotebookEdit"] : ["Bash(*repo-travado*)"])];
+  const deny = [...NUNCA_PUSH, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...(repoTravado ? [...REPO_TRAVADO, "Edit", "Write", "Bash"] : ["Bash(*repo-travado*)"])];
   return {
     permissions: { allow: repoTravado ? SOMENTE_LEITURA : PERMITIDOS, deny },
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"` }] }] },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }] },
   };
 }
 
