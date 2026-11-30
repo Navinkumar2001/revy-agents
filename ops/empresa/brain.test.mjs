@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aprovar, esperarLivre, expirar, filaDe, ler, listar, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { aprovar, esperarLivre, expirar, filaDe, gravarNaHora, ler, listar, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -1567,4 +1567,73 @@ test("config/ e estado/ ficam fora do alcance do agente: ler, listar e propor re
   assert.ok(!listar(r, "ana", "").split(/\r?\n/).some((l) => /^(config|estado|ops)\/?$/.test(l)));
   assert.throws(() => ler(r, "ana", relativo.pessoas), /fora do alcance/);
   assert.throws(() => ler(r, "ana", "config/../config/pessoas.json"), /fora do alcance/);
+});
+
+// Aprovação direta: o dono grava na hora, o commit sai com autor "agente via @<pessoa>".
+function comDono(extra = {}) {
+  const r = raiz(extra);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true }, bia: {} }));
+  return r;
+}
+const commits = () => { const chamadas = []; return { chamadas, sincronizar: (o) => { chamadas.push(o); return { status: "ok" }; } }; };
+
+test("gravarNaHora: linha do dono entra no arquivo e o commit leva autor e só os arquivos mexidos", async () => {
+  const r = comDono(); const c = commits();
+  const p = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "fecha às 18h", agora: T0 });
+  const f = await gravarNaHora(r, p, { agora: T0, sincronizar: c.sincronizar });
+  assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /fecha às 18h/);
+  assert.equal(f.commit, "feito");
+  assert.equal(c.chamadas[0].autor, "agente via @gustavo");
+  assert.deepEqual(c.chamadas[0].apenas, ["MEMORY.md"]);
+  assert.equal((await pendentes(r)).length, 0);
+});
+
+test("gravarNaHora: edição e cron do dono gravam na hora", async () => {
+  const r = comDono(); const c = commits();
+  const atual = readFileSync(join(r, "MEMORY.md"), "utf8");
+  const e = await proporEdicao(r, { pessoa: "gustavo", caminho: "MEMORY.md", conteudo: atual + "- 2026-10-09: novo.\n", agora: T0 });
+  await gravarNaHora(r, e, { agora: T0, sincronizar: c.sincronizar });
+  assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /novo\./);
+  const cr = await proporCron(r, { pessoa: "gustavo", horario: "0 8 * * 1-5", pedido: "resumir o dia", agora: T0 });
+  await gravarNaHora(r, cr, { agora: T0, sincronizar: c.sincronizar });
+  assert.equal(JSON.parse(readFileSync(join(r, relativo.crons), "utf8"))[0].pedido, "resumir o dia");
+  assert.equal((await pendentes(r)).length, 0);
+});
+
+test("gravarNaHora: skill passa pelo contrato e grava sem parecer pago; skill inválida não grava", async () => {
+  const r = comDono(); const c = commits();
+  await assert.rejects(proporSkill(r, { pessoa: "gustavo", nome: "ruim", quando: "x", conteudo: "# nada\n", casos: CASOS_SKILL, semParecer: true }), /contrato/);
+  assert.equal(existsSync(join(r, "Skills/ruim")), false);
+  const p = await proporSkill(r, { pessoa: "gustavo", nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL, semParecer: true, agora: T0 });
+  await gravarNaHora(r, p, { agora: T0, sincronizar: c.sincronizar });
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento/SKILL.md")), true);
+  assert.match(readFileSync(join(r, "SKILLS.md"), "utf8"), /enviar-orcamento/);
+});
+
+test("gravarNaHora: falha ao aplicar recusa a proposta e não deixa pendente", async () => {
+  const r = comDono(); const c = commits();
+  const atual = readFileSync(join(r, "MEMORY.md"), "utf8");
+  const e = await proporEdicao(r, { pessoa: "gustavo", caminho: "MEMORY.md", conteudo: atual + "- x.\n", agora: T0 });
+  writeFileSync(join(r, "MEMORY.md"), atual + "mudou por fora\n");
+  await assert.rejects(gravarNaHora(r, e, { agora: T0, sincronizar: c.sincronizar }), /mudou desde a proposta/);
+  assert.equal((await pendentes(r)).length, 0);
+  assert.equal(c.chamadas.length, 0);
+});
+
+test("gravarNaHora: git ocupado ou fora do ar não desfaz a gravação", async () => {
+  const r = comDono();
+  const p = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "um fato", agora: T0 });
+  const f = await gravarNaHora(r, p, { agora: T0, sincronizar: () => ({ status: "ocupado" }) });
+  assert.equal(f.commit, "pendente");
+  const p2 = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "outro fato", agora: T0 + 1 });
+  const f2 = await gravarNaHora(r, p2, { agora: T0, sincronizar: () => { throw new Error("não é repositório"); } });
+  assert.equal(f2.commit, "sem-git");
+  assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /outro fato/);
+});
+
+test("quem não é dono continua na fila: propor não grava", async () => {
+  const r = comDono();
+  await propor(r, { pessoa: "bia", caminho: "MEMORY.md", texto: "fato da bia", agora: T0 });
+  assert.equal((await pendentes(r)).length, 1);
+  assert.doesNotMatch(readFileSync(join(r, "MEMORY.md"), "utf8"), /bia/);
 });

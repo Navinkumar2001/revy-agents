@@ -253,7 +253,7 @@ export async function propor(raiz, { pessoa, caminho, texto, prova, caso, agora 
 // arquivo que todos leem leva o nome comum, senão a skill escrita por um só serve para ele.
 const nomeComumDasTools = (texto) => texto.replace(/\bbrain_[a-z0-9-]+__/g, "brain__");
 
-export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos, agora = Date.now(), chamarModelo }) {
+export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos, agora = Date.now(), chamarModelo, semParecer = false }) {
   exigirPessoa(pessoa);
   if (!SLUG.test(nome ?? "")) throw new Error("nome inválido: use letras minúsculas, números e hífen");
   if (nome.length > MAX_NOME_SKILL) throw new Error(`nome longo demais (máximo ${MAX_NOME_SKILL} caracteres)`);
@@ -275,7 +275,8 @@ export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos,
   if (!contrato.ok) throw new Error(`a skill não passou no contrato: ${contrato.erros.join("; ")}`);
   // Vaga antes da revisão paga: quem já está no limite não gasta chamada de modelo.
   await exigirVaga(raiz, pessoa);
-  const parecer = await revisarSkill({ nome, quando: q, conteudo, casos, ...(chamarModelo ? { chamarModelo } : {}) });
+  // Gravação direta do dono: o contrato acima é o gate; o parecer pago não decide mais nada.
+  const parecer = semParecer ? { parecer: "", recomendacao: "direto", avisos: [] } : await revisarSkill({ nome, quando: q, conteudo, casos, ...(chamarModelo ? { chamarModelo } : {}) });
 
   const proposta = {
     id: novoId(agora),
@@ -722,7 +723,7 @@ export function cronsDe(raiz, pessoa) {
 
 const APLICAR = { linha: aplicarLinha, skill: aplicarSkill, cron: aplicarCron, edicao: aplicarEdicao, script: aplicarScript, arquivo: aplicarArquivo, confirmacao: aplicarConfirmacao, arquivar: aplicarArquivar };
 
-function ehDono(raiz, pessoa) {
+export function ehDono(raiz, pessoa) {
   try {
     const registro = JSON.parse(readFileSync(arquivoPessoas(raiz), "utf8"));
     return Object.hasOwn(registro, pessoa) && registro[pessoa]?.dono === true;
@@ -763,6 +764,26 @@ export async function aprovar(raiz, id, { por, agora = Date.now(), peloPainel = 
     if (proposta.prova) mexidos.push(gravarProva(raiz, proposta, agora));
     return { estado: "aprovada", ...(aprovacoes ? { aprovacoes, aguardando: null } : {}), resolvidaPor: por, resolvidaEm: new Date(agora).toISOString(), mexidos };
   });
+}
+
+// Aprovação direta (spec de 29 nov 2026, Parte 3): o dono não clica no que o próprio agente propõe.
+// A proposta nasce na fila (fica a trilha no banco), é aprovada na hora por quem pediu e o commit sai só com o
+// que ela mexeu, com autor "agente via @<pessoa>". Falhou ao aplicar: a proposta é recusada, nada fica pendente.
+// Git ocupado ou fora do ar: o arquivo está gravado e o commit sobra para a próxima rodada do timer.
+export async function gravarNaHora(raiz, proposta, { agora = Date.now(), sincronizar = (opcoes) => esperarLivre(() => sync(opcoes), 1000) } = {}) {
+  let final;
+  try {
+    final = await aprovar(raiz, proposta.id, { por: proposta.pessoa, agora });
+  } catch (e) {
+    await recusar(raiz, proposta.id, { por: proposta.pessoa, motivo: `não gravou: ${e.message}`, agora }).catch(() => {});
+    throw e;
+  }
+  let commit = "sem-git";
+  try {
+    const r = sincronizar({ raiz, autor: `agente via @${proposta.pessoa}`, apenas: final.mexidos });
+    commit = r.status === "ocupado" ? "pendente" : "feito";
+  } catch { /* fora de um repositório git: nada a commitar */ }
+  return { ...final, commit };
 }
 
 // O texto que o dono lê antes de responder, começando pelo id.
