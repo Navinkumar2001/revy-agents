@@ -31,9 +31,6 @@ const GH = /(^|[\s;&|(`"'=])gh(?:\.exe)?(\s|$)/g;
 const GH_PERIGOSO = /(^|[\s;&|(`"'=])gh(?:\.exe)?\s+(?:pr\s+merge|repo\s+(?:delete|archive)|release\s+delete)\b/;
 const HTTP_GITHUB = /\b(?:curl|wget|http|https)\b[^\n;&|]*api\.github\.com/i;
 const GIT_ALTERA_REMOTO = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?(?:\bremote\s+(?:add|set-url|rename|remove|rm)\b|\bconfig\b[^\n;&|]*(?:pushurl|remote\.|url\.))/i;
-const GIT_OU_GH = /(^|[^\w.-])(?:git|gh)(?:\.exe)?(?![\w-])/;
-// Aspas, barra, variável e substituição escondem o subcomando (git pu''sh, p=push; git $p).
-const OFUSCA = /['"\\$`]/;
 // Flags que fazem o git gravar arquivo (git log --output=x) ou rodar programa externo: nunca.
 const GIT_GRAVA = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?\s(?:--output(?:=|\s|$)|--ext-diff|--textconv|-o(?:\s|$))/;
 const GH_LEITURA = /^gh(?:\.exe)?\s+pr\s+(?:view|list|diff|checks|status)(?:\s|$)/;
@@ -56,10 +53,11 @@ export function analisar(comando, { cwd = "", remoto = "" , escrita = false } = 
     if (algum(HTTP_GITHUB)) return { bloqueado: true, motivo: "chamada à API do GitHub é proibida no repo-travado." };
     if (algum(GIT_ALTERA_REMOTO)) return { bloqueado: true, motivo: "o remoto do repo-travado não pode ser mexido (push desligado)." };
   }
-  // gh só lê PR; git/gh com aspas, barra, variável ou substituição não passam: não dá para provar que não empurram.
+  // gh só lê PR. Aspas, variável e substituição em git/gh passam (pedido do Gustavo, 30 nov 2026): um push escondido
+  // (git pu''sh) não é pego aqui; o que o impede é a sessão não alcançar credencial nenhuma (sandbox: sem ~/.config/gh,
+  // ~/.ssh, ~/.git-credentials; ambiente sem token; conferido por verificar-sandbox.mjs).
   for (const p of partes) {
     for (const m of p.matchAll(GH)) if (!GH_LEITURA.test(p.slice(m.index + m[1].length))) return { bloqueado: true, motivo: "gh só pode ler PR (gh pr view/list/diff/checks/status); escrita é do servidor." };
-    if (GIT_OU_GH.test(p) && OFUSCA.test(p)) return { bloqueado: true, motivo: "comando com git ou gh e aspas, barra, variável ou substituição: não dá para provar que não empurra." };
   }
   return { bloqueado: false, motivo: "" };
 }

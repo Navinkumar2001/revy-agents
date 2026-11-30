@@ -42,14 +42,11 @@ test('o que o trabalho normal usa passa', () => {
   for (const c of ['git status', 'git log -3', 'ls', 'cat x']) assert.equal(analisar(c, { cwd: UB }).bloqueado, true, c);
 });
 
-test('ofuscação: aspas, barra, variável e subcomandos de push alternativos caem em deny, de qualquer pasta', () => {
-  for (const c of [
-    "git pu''sh", 'git pu""sh origin x', 'git pu\sh', 'p=push; git $p', 'G=git; $G push', 'git send-pack https://github.com/AcmeLabs/repo-travado.git HEAD:refs/heads/x',
-    "gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'", 'gh issue create --title x', 'gh pr create --draft', 'gh api repos/x/y', 'gh',
-    'echo $(echo git) push', 'git -c alias.p=push p',
-  ]) for (const cwd of [OUTRO, UB]) assert.equal(analisar(c, { cwd }).bloqueado, true, c + ' @' + cwd);
-  for (const c of ["git commit -m 'fix: push x'", 'git add -A && git commit -m "feat: x"', 'gh pr view 3', 'gh pr checks 3 && git status', 'git diff --stat'])
+test('aspas, variável e substituição em git/gh passam (pedido do Gustavo, 30 nov); push e gh de escrita explícitos continuam negados', () => {
+  for (const c of ['git log --format="%h %s" -5', "git diff -- 'src/a b.ts'", 'for f in $(git ls-files "*.md"); do wc -l "$f"; done', 'git show "$(git rev-parse HEAD)"', 'gh pr view 3 --json title --jq ".title"'])
     assert.equal(analisar(c, { cwd: OUTRO }).bloqueado, false, c);
+  for (const c of ['git push', 'git push origin "x"', 'git send-pack https://github.com/AcmeLabs/repo-travado.git HEAD:refs/heads/x', 'gh pr create --draft', 'gh api repos/x/y', 'gh issue create --title x', 'gh', 'git log --output=/x'])
+    for (const cwd of [OUTRO, UB]) assert.equal(analisar(c, { cwd }).bloqueado, true, c + ' @' + cwd);
 });
 
 test('ehRepoTravado reconhece o caminho em POSIX e Windows', () => {
@@ -64,7 +61,7 @@ const hook = (input) => spawnSync(process.execPath, [HOOK], { input, encoding: '
 const decisao = (entrada) => { const r = hook(JSON.stringify(entrada)); if (r.status === 0) { assert.equal(r.stderr, ''); return null; } assert.equal(r.status, 2, r.stderr); return r.stderr.trim(); };
 
 test('o hook de verdade (processo, stdin, JSON) nega com exit 2 e motivo, e falha fechado', () => {
-  for (const command of ['git push', 'git -C ' + UB + ' push', 'cd ' + UB + ' && git push', 'gh pr create --draft', 'gh api -X POST repos/AcmeLabs/repo-travado/issues', "git pu''sh", 'p=push; git $p', 'git send-pack x', "gh api graphql -f query='mutation{x}'"]) {
+  for (const command of ['git push', 'git -C ' + UB + ' push', 'cd ' + UB + ' && git push', 'gh pr create --draft', 'gh api -X POST repos/AcmeLabs/repo-travado/issues', 'git send-pack x', "gh api graphql -f query='mutation{x}'"]) {
     const motivo = decisao({ tool_name: 'Bash', tool_input: { command }, cwd: command.includes(UB) ? UB : OUTRO });
     assert.match(motivo, /repo-travado|push|leitura|gh|git/i, command);
   }
