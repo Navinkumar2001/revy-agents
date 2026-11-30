@@ -276,7 +276,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
         // Atrás do túnel o pedido chega por https: aí o cookie só trafega em conexão segura.
         // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
         const publico = doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
-        resposta.setHeader('Set-Cookie', `${COOKIE}=${nova}; HttpOnly; SameSite=${publico ? 'Strict' : 'Lax'}; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`);
+        resposta.setHeader('Set-Cookie', `${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`);
         return ir(303, '/');
       }
       if (PUBLICOS[caminho] && leitura) {

@@ -475,7 +475,7 @@ test('túnel: com PAINEL_DOMINIO aceita a origem pública, cookie Secure e Stric
  const {entrar}=await subir(t,raiz,'uma-senha',undefined,{env:{PAINEL_DOMINIO:'Painel.Exemplo.com.br'}});
  const pub={origin:'https://painel.exemplo.com.br','cf-connecting-ip':'203.0.113.7'};
  const ok=await entrar('dono','uma-senha',pub); assert.equal(ok.status,303);
- const biscoito=ok.headers.get('set-cookie'); assert.match(biscoito,/; Secure/); assert.match(biscoito,/SameSite=Strict/);
+ const biscoito=ok.headers.get('set-cookie'); assert.match(biscoito,/; Secure/); assert.match(biscoito,/SameSite=Lax/);
  assert.equal((await entrar('dono','uma-senha',{origin:'http://painel.exemplo.com.br'})).status,403);
  assert.equal((await entrar('dono','uma-senha',{origin:'https://outro.exemplo.com.br'})).status,403);
  // Cada IP de fora conta à parte: vinte erros vindos de IPs diferentes não travam o IP do túnel.
