@@ -14,6 +14,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { arquivoCrons, arquivoCronsLog } from "../comum/caminhos.mjs";
+import { registrarAviso } from "../operacao/avisos.mjs";
 
 const FUSO = "America/Sao_Paulo";
 const JANELA_MAX_MS = 60 * 60 * 1000;
@@ -321,6 +322,8 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
           }
         }
       }
+      // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou.
+      if (entregas.length) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
       rodados.push({ id: c.id, pessoa: c.pessoa, entregues: entregas });
     } catch (err) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "consulta ao gateway falhou" });
