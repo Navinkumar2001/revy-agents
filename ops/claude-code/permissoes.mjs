@@ -1,13 +1,15 @@
 // Permissões de uma sessão do Claude Code (vão em --settings). Sem terminal ninguém responde a pedido de permissão
 // (--permission-prompts none, --permission-mode dontAsk): o que não está em `allow` é negado e o Claude diz o que precisaria.
-// `deny` ganha de `allow`. O push é do servidor (ciclo.mjs), então nenhuma sessão empurra nada.
+// `deny` ganha de `allow`. O commit e o push são do servidor (ciclo.mjs): o Claude só edita, então nenhuma sessão
+// commita nem empurra, e o sandbox só precisa deixar gravar os arquivos da worktree (nunca o .git).
 import { join } from "node:path";
 
+// Executar teste é rodar código que o modelo escreveu: só dentro do sandbox (spec de 30 nov 2026, C2 da revisão do #9).
+export const EXECUTORES = ["Bash(npm run lint)", "Bash(npm run skills:teste)", "Bash(npm test:*)", "Bash(npm run test:*)", "Bash(node --test:*)"];
 const PERMITIDOS = [
   "Read", "Glob", "Grep", "Edit", "Write",
-  "Bash(npm run lint)", "Bash(npm run skills:teste)", "Bash(npm test:*)", "Bash(npm run test:*)", "Bash(node --test:*)",
   // git log/show/diff saíram: aceitam --output=<arquivo> e gravam fora da worktree. O Claude lê histórico pelo Read.
-  "Bash(git status:*)", "Bash(git add:*)", "Bash(git commit:*)",
+  "Bash(git status:*)",
   "Bash(git branch --show-current)", "Bash(git rev-parse:*)",
   // cat/head/tail/grep saem: Read e Grep fazem o mesmo sem abrir /proc nem arquivo de credencial.
   "Bash(ls:*)", "Bash(pwd)", "Bash(wc:*)",
@@ -24,12 +26,25 @@ const NUNCA_PUSH = ["Bash(git push:*)", "Bash(git push*)", "Bash(git * push*)", 
 // Dentro do repo-travado: nenhum gh, push em qualquer forma (inclusive embrulhado), nada de mexer no remoto.
 const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*api.github.com*)", "Bash(git remote:*)", "Bash(git config:*)", "Bash(git * remote*)", "Bash(git * config*)"];
 
-export function configuracaoDaSessao({ repoTravado = false, node, script, reposDir }) {
+// Sandbox do Claude Code (docs de 30 nov 2026). failIfUnavailable: sem bubblewrap/socat no Linux ele rodaria sem caixa e
+// calado. allowUnsandboxedCommands false: nada de dangerouslyDisableSandbox. autoAllowBashIfSandboxed false: o allow decide.
+// Gravar: o padrão (pasta de trabalho e TMPDIR). Rede: só o registro do npm.
+export function blocoSandbox(raiz) {
+  return {
+    enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
+    filesystem: { denyRead: [`${raiz}/.env`, `${raiz}/estado`, "~/.config/gh", "~/.claude", "~/.ssh"], allowWrite: [] },
+    network: { allowedDomains: ["registry.npmjs.org"] },
+  };
+}
+
+// `sandbox`: null (desligado: executores de teste fora do allow) ou { raiz } (ligado, depois de verificado na VPS).
+export function configuracaoDaSessao({ repoTravado = false, node, script, reposDir, sandbox = null }) {
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
   const deny = [...NUNCA_PUSH, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...(repoTravado ? [...REPO_TRAVADO, "Edit", "Write", "Bash"] : ["Bash(*repo-travado*)"])];
   return {
-    permissions: { allow: repoTravado ? SOMENTE_LEITURA : PERMITIDOS, deny },
+    permissions: { allow: repoTravado ? SOMENTE_LEITURA : sandbox ? [...PERMITIDOS, ...EXECUTORES] : PERMITIDOS, deny },
+    ...(sandbox && !repoTravado ? { sandbox: blocoSandbox(String(sandbox.raiz).replace(/\\/g, "/").replace(/\/$/, "")) } : {}),
     hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }] },
   };
 }
