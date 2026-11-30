@@ -11,7 +11,7 @@ import { exemplosDaPessoa } from './exemplos.mjs';
 import { contextoDaTela } from './tela.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
-import { pendentes, aprovar, recusar, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
+import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { lerCrons, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
@@ -151,8 +151,9 @@ function proteger(resposta) {
 }
 
 // O git pode levar segundos (push sem rede, rebase): roda o git-sync num processo à parte para o painel seguir respondendo.
-export function sincronizarEmFilho({ raiz, autor, apenas }) {
-  return new Promise((ok, falha) => execFile(process.execPath, [resolve(PASTA, '../../ops/empresa/git-sync.mjs'), '--raiz', raiz, '--autor', autor, '--apenas', apenas.join(',')], { timeout: 150000 }, (problema, saida) => {
+// Sem `mensagem` o commit diz o que mudou ("Update MEMORY.md"); o autor é sempre o dono (config/identidade-git.json).
+export function sincronizarEmFilho({ raiz, mensagem, apenas }) {
+  return new Promise((ok, falha) => execFile(process.execPath, [resolve(PASTA, '../../ops/empresa/git-sync.mjs'), '--raiz', raiz, ...(mensagem ? ['--mensagem', mensagem] : []), '--apenas', apenas.join(',')], { timeout: 150000 }, (problema, saida) => {
     // O script sai com 2 quando há alerta, mas o resultado continua na saída.
     try { ok(JSON.parse(saida)); } catch { falha(problema ?? new Error('git-sync sem resultado')); }
   }));
@@ -300,9 +301,9 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
         // Modelo e esforço são do dono: de colaborador a lista vai vazia e a escolha na mensagem é ignorada (vale o padrão).
         const ehDono = () => lerPessoas(raiz)[sessaoAtual.pessoa ?? estadoDoAgente().dono]?.dono === true;
         const escolhaPermitida = d => ehDono() ? d : {...d,modelo:undefined,esforco:undefined};
-        const quemGrava = estadoDoAgente().dono, autor = `${quemGrava ? '@' + quemGrava : 'dono'} via painel`;
+        // O commit sai como o dono, com a mensagem que o git-sync monta pelo que mudou ("Add Projects/obra/").
         const gravarNoGit = async apenas => {
-          try { let s; for (let i = 0; i < 5; i++) { if (i) await new Promise(ok => setTimeout(ok,pausaSync)); s = await sincronizar({raiz,autor,apenas}); if (s.status !== 'ocupado') break; } return s.status; } catch { return 'falhou'; }
+          try { let s; for (let i = 0; i < 5; i++) { if (i) await new Promise(ok => setTimeout(ok,pausaSync)); s = await sincronizar({raiz,apenas}); if (s.status !== 'ocupado') break; } return s.status; } catch { return 'falhou'; }
         };
         const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
         if (['GET','HEAD'].includes(pedido.method)) {
@@ -642,7 +643,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
             let r;
             for (let i = 0; i < 5; i++) {
               if (i) await new Promise(ok => setTimeout(ok,pausaSync));
-              r = await sincronizar({raiz,autor:`agente via @${p.pessoa}`,apenas:p.mexidos});
+              r = await sincronizar({raiz,mensagem:mensagemDaProposta(p),apenas:p.mexidos});
               if (r.status !== 'ocupado') break;
             }
             commit = r.status;

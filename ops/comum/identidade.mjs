@@ -1,4 +1,4 @@
-// Identidade do git do Gustavo: todo commit que o servidor faz (Claude Code no Chat e, no plano 3, o agente do brain) sai
+// Identidade do git do Gustavo: todo commit que o servidor faz (Claude Code no Chat e o git-sync do brain: Telegram, painel, timer) sai
 // como ele, sem marca de Claude nem de agente (spec de 30 nov 2026). Por repo, porque na Acme ele commita com outro e-mail.
 // config/identidade-git.json: { padrao: { nome, email }, repos: { "<dono>/<nome>": { nome, email } } }.
 import { readFileSync } from "node:fs";
