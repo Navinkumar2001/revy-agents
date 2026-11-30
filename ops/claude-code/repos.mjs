@@ -3,6 +3,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
 
 export const REPO_TRAVADO = "AcmeLabs/repo-travado";
 export const PUSHURL_INVALIDA = "no-push://repo-travado-somente-leitura";
@@ -68,7 +69,6 @@ const CONFIG_LOCAL_OK = [
   /^remote\.origin\.(?:url|fetch|pushurl)$/,
   /^branch\..+\.(?:remote|merge)$/,
 ];
-const AMBIENTE_GIT = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "SYSTEMROOT", "USERPROFILE", "APPDATA", "TEMP", "TMP"];
 const pullsPorPasta = new Map();
 
 export function atualizarRepoTravado({ pasta, executar }) {
@@ -80,8 +80,8 @@ export function atualizarRepoTravado({ pasta, executar }) {
 }
 
 async function puxarRepoTravado({ pasta, executar }) {
-  const ambiente = { ...Object.fromEntries(AMBIENTE_GIT.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])), GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1" };
-  const travas = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "-c", "core.fsmonitor=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"];
+  const ambiente = ambienteGit();
+  const travas = [...TRAVAS_GIT, "-c", "core.symlinks=false", "-c", "submodule.recurse=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"];
   const git = (args, tempo = 15_000) => executar("git", ["-C", pasta, ...travas, ...args], { ambiente, tempo });
   const linha = (t) => String(t).trim().split("\n")[0].slice(0, 200);
   try {

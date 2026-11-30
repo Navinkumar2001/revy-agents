@@ -1,7 +1,8 @@
 // Permissões de uma sessão do Claude Code (vão em --settings). Sem terminal ninguém responde a pedido de permissão
 // (--permission-prompts none, --permission-mode dontAsk): o que não está em `allow` é negado e o Claude diz o que precisaria.
 // `deny` ganha de `allow`. O commit e o push são do servidor (ciclo.mjs): o Claude só edita, então nenhuma sessão
-// commita nem empurra, e o sandbox só precisa deixar gravar os arquivos da worktree (nunca o .git).
+// commita nem empurra. O sandbox deixa gravar a pasta da worktree, e nela o .git é um arquivo: o servidor nunca o segue
+// (GIT_DIR/GIT_WORK_TREE explícitos e conferência do ponteiro em ciclo.mjs).
 import { join } from "node:path";
 
 // Executar teste é rodar código que o modelo escreveu: só dentro do sandbox (spec de 30 nov 2026, C2 da revisão do #9).

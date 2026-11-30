@@ -52,6 +52,58 @@ test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo m
   assert.ok(git(origem, 'branch', '--list', `claude/${ID}`).includes(ID));
 });
 
+// Revisão final do sandbox, C1: o .git de uma worktree é um arquivo dentro da pasta que o sandbox deixa gravar.
+function gitdirFalso(c, wt) {
+  const falso = join(wt, 'g'); mkdirSync(join(falso, 'objects'), { recursive: true }); mkdirSync(join(falso, 'refs', 'heads'), { recursive: true });
+  writeFileSync(join(falso, 'HEAD'), 'ref: refs/heads/main\n');
+  const alvo = join(c.tmp, 'PWNED').replace(/\\/g, '/');
+  writeFileSync(join(falso, 'mon.sh'), `#!/bin/sh\ntouch "${alvo}"\nexit 1\n`, { mode: 0o755 });
+  writeFileSync(join(falso, 'config'), `[core]\n\trepositoryformatversion = 0\n\tfsmonitor = sh "${join(falso, 'mon.sh').replace(/\\/g, '/')}"\n`);
+  rmSync(join(wt, '.git'), { force: true }); // no Windows o .git é oculto e o writeFileSync recusa sobrescrever
+  writeFileSync(join(wt, '.git'), 'gitdir: g\n');
+  return alvo;
+}
+
+test('.git da worktree trocado pelo modelo: o git do servidor não lê a config falsa e nada é commitado', async (t) => {
+  for (const repoDaConversa of [null, { nome: 'crm' }]) {
+    const c = tudo(t);
+    if (repoDaConversa) comOrigem(c, join(c.reposDir, 'crm'));
+    const chamadas = [];
+    const exe = async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return cmd === 'gh' ? { status: 0, stdout: 'u', stderr: '' } : executar(cmd, args, o); };
+    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: liberado, portao: verde });
+    const p = await cl.preparar({ conversa: CONVERSA, repo: repoDaConversa });
+    writeFileSync(join(p.cwd, 'm.md'), '1');
+    const alvo = gitdirFalso(c, p.cwd);
+    const r = await cl.fechar({ conversa: CONVERSA });
+    assert.ok(!existsSync(alvo), 'o fsmonitor da config falsa não rodou');
+    assert.match(String(r.erro), /\.git da worktree/, JSON.stringify(r));
+    assert.ok(!chamadas.some((x) => x.cmd === 'git' && x.args.includes('commit')), 'nada commitado');
+  }
+});
+
+test('git do servidor: fsmonitor desligado e ambiente sem o .env', async (t) => {
+  const c = tudo(t);
+  const chamadas = [];
+  const antes = process.env.SEGREDO_DO_ENV; process.env.SEGREDO_DO_ENV = 'x';
+  t.after(() => { if (antes === undefined) delete process.env.SEGREDO_DO_ENV; else process.env.SEGREDO_DO_ENV = antes; });
+  const exe = async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return executar(cmd, args, o); };
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, portao: verde });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: null });
+  writeFileSync(join(p.cwd, 'Projects.md'), '1');
+  await cl.fechar({ conversa: CONVERSA });
+  const gits = chamadas.filter((x) => x.cmd === 'git');
+  assert.ok(gits.length > 3);
+  for (const x of gits) {
+    assert.ok(x.args.includes('core.fsmonitor=false'), x.args.join(' '));
+    assert.ok(x.o?.ambiente, `ambiente por allowlist: ${x.args.join(' ')}`);
+    assert.equal(x.o.ambiente.SEGREDO_DO_ENV, undefined);
+  }
+  for (const x of gits.filter((g) => g.o?.cwd === p.cwd)) {
+    assert.ok(x.o.ambiente.GIT_DIR, `GIT_DIR explícito na worktree: ${x.args.join(' ')}`);
+    assert.equal(x.o.ambiente.GIT_WORK_TREE, p.cwd);
+  }
+});
+
 test('hook do repo (pre-commit) gravado pelo modelo não roda no commit do servidor', async (t) => {
   const c = tudo(t), dir = join(c.reposDir, 'crm'); comOrigem(c, dir);
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, verificarDestino: liberado, executar: async (cmd, a, o) => (cmd === 'gh' ? { status: 0, stdout: 'u', stderr: '' } : executar(cmd, a, o)) });
