@@ -385,6 +385,9 @@ export function unitDoServico(nome, { raiz, node = process.execPath }) {
   const def = UNITS[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(UNITS).join(", ")})`);
   const exec = [node, `--env-file=${join(raiz, ".env")}`, join(raiz, "ops", "operacao", "servico.mjs"), "rodar", nome].map(argumentoUnit).join(" ");
+  // O node vem do nvm: gateway.sh, o openclaw (#!/usr/bin/env node) e os MCPs o chamam pelo PATH, e a unit não tem login shell.
+  const path = paraUnit([dirname(node), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
+  const ambientePath = /[\s"'\\]/.test(path) ? `Environment="PATH=${path.replace(/(["\\])/g, "\\$1")}"` : `Environment=PATH=${path}`;
   const dependencia = def.depende ? `Wants=${UNIT_PREFIXO}${def.depende}.service\nAfter=${UNIT_PREFIXO}${def.depende}.service\n` : "";
   const service = `[Unit]
 Description=${def.descricao}
@@ -392,6 +395,7 @@ ${dependencia}
 [Service]
 Type=${def.sempre ? "simple" : "oneshot"}
 Environment=TZ=America/Sao_Paulo
+${ambientePath}
 WorkingDirectory=${paraUnit(raiz)}
 ExecStart=${exec}
 ${def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}

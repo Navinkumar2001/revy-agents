@@ -376,6 +376,15 @@ test("units do systemd: comando, pasta e fuso de todo serviço", () => {
   assert.throws(() => unitDoServico("outro", UNIT), /serviço desconhecido: outro/);
 });
 
+test("units do systemd: PATH com a pasta do node primeiro (o node vem do nvm e o gateway.sh, o openclaw e os MCPs o chamam pelo PATH)", () => {
+  for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc", "timer", "vigia", "backup"]) {
+    const { service } = unitDoServico(nome, { raiz: "/r", node: "/home/g/.nvm/versions/node/v24/bin/node" });
+    assert.match(service, /\nEnvironment=PATH=\/home\/g\/\.nvm\/versions\/node\/v24\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin\n/);
+  }
+  assert.match(unitDoServico("gateway", { raiz: "/r", node: "/n/bin/node" }).service, /\nEnvironment=PATH=\/n\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin\n/);
+  assert.match(unitDoServico("gateway", { raiz: "/r", node: "/meu 100%/bin/node" }).service, /\nEnvironment="PATH=\/meu 100%%\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin"\n/);
+});
+
 test("units do systemd: caminho com espaço vai entre aspas e % e $ são escapados", () => {
   const { service } = unitDoServico("gateway", { raiz: "/meu brain/100%", node: "/n" });
   assert.match(service, /ExecStart=\/n "--env-file=\/meu brain\/100%%\/\.env" "\/meu brain\/100%%\/ops\/operacao\/servico\.mjs" rodar gateway\n/);
