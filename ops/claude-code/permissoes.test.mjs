@@ -71,8 +71,13 @@ test('com sandbox: executores no allow e caixa fechada', () => {
     assert.equal(regraPermite(c.permissions.allow, cmd) && !regraNega(c.permissions.deny, cmd), true, cmd);
   assert.deepEqual(c.sandbox, {
     enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
-    filesystem: { denyRead: ['/home/g/gustavo-brain/.env', '/home/g/gustavo-brain/estado', '~/.config/gh', '~/.claude', '~/.ssh'], allowWrite: [] },
-    network: { allowedDomains: ['registry.npmjs.org'] },
+    filesystem: {
+      denyRead: ['/home/g/gustavo-brain/.env', '/home/g/gustavo-brain/estado', '/home/g/gustavo-brain/privado',
+        '~/.config', '~/.claude', '~/.ssh', '~/.npmrc', '~/.git-credentials', '~/.aws', '~/.cloudflared', '~/.docker'],
+      allowWrite: [],
+    },
+    // Sem rede: npm install não está no allow e as worktrees não têm node_modules; o registro do npm só serviria de saída.
+    network: { allowedDomains: [] },
   });
 });
 

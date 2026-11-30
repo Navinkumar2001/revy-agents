@@ -29,12 +29,17 @@ const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*ap
 
 // Sandbox do Claude Code (docs de 30 nov 2026). failIfUnavailable: sem bubblewrap/socat no Linux ele rodaria sem caixa e
 // calado. allowUnsandboxedCommands false: nada de dangerouslyDisableSandbox. autoAllowBashIfSandboxed false: o allow decide.
-// Gravar: o padrão (pasta de trabalho e TMPDIR). Rede: só o registro do npm.
+// Gravar: o padrão (pasta de trabalho e TMPDIR). Ler: tudo menos segredos do brain e da home. Rede: nenhuma (npm install
+// não está no allow e as worktrees não têm node_modules; o registro do npm só serviria de canal de saída).
 export function blocoSandbox(raiz) {
   return {
     enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
-    filesystem: { denyRead: [`${raiz}/.env`, `${raiz}/estado`, "~/.config/gh", "~/.claude", "~/.ssh"], allowWrite: [] },
-    network: { allowedDomains: ["registry.npmjs.org"] },
+    filesystem: {
+      denyRead: [`${raiz}/.env`, `${raiz}/estado`, `${raiz}/privado`,
+        "~/.config", "~/.claude", "~/.ssh", "~/.npmrc", "~/.git-credentials", "~/.aws", "~/.cloudflared", "~/.docker"],
+      allowWrite: [],
+    },
+    network: { allowedDomains: [] },
   };
 }
 
