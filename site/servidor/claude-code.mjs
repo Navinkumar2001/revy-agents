@@ -26,7 +26,7 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // e de novo quando o modo muda.
 const NOTA = (cwd, branch, leitura) => leitura
   ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles. O que não estiver nas permissões é negado: diga o que precisaria.]`;
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles. O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
 // O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
 // CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.

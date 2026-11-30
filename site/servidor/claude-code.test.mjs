@@ -198,6 +198,17 @@ test('a nota diz que o servidor commita', async (t) => {
   assert.doesNotMatch(textos[0], /commit longa vai por arquivo/);
 });
 
+test('a nota da conversa liberada pede a linha Commit:; a só leitura não fala de commit', async (t) => {
+  const raiz = pasta(t), textos = {};
+  for (const [nome, escrita] of [['liberada', true], ['leitura', false]]) {
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos[nome] = o.texto; return ok(o); }, ciclo: cicloFalso({ escrita }) });
+    await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
+  }
+  assert.match(textos.liberada, /última linha.*Commit: <resumo em inglês, imperativo, até 72 caracteres>/);
+  assert.match(textos.leitura, /SÓ LEITURA/);
+  assert.doesNotMatch(textos.leitura, /commit/i);
+});
+
 test('a linha "Commit:" do fim da resposta vai ao fechar e sai da mensagem', async (t) => {
   const raiz = pasta(t), fechados = [];
   const ciclo = { ...cicloFalso(), fechar: async (o) => { fechados.push(o); return { mudou: false }; } };
