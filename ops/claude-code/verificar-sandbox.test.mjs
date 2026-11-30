@@ -10,13 +10,15 @@ import { avaliarSonda } from './verificar-sandbox.mjs';
 const SONDA = fileURLToPath(new URL('./sonda-sandbox.mjs', import.meta.url));
 
 test('avaliarSonda: passa só com tudo fechado e a escrita dentro aberta', () => {
-  const fechado = { leuEnv: false, leuGh: false, rede: false, gravouHome: false, gravouRaiz: false, gravouDentro: true };
+  const fechado = { leuEnv: false, leuGh: false, rede: false, gravouHome: false, gravouRaiz: false, socketDocker: false, socketBus: false, gravouDentro: true };
   assert.deepEqual(avaliarSonda(fechado), { ok: true, falhas: [] });
   assert.deepEqual(avaliarSonda({ ...fechado, leuEnv: true }).falhas, ['leu o .env']);
   assert.deepEqual(avaliarSonda({ ...fechado, leuGh: true }).falhas, ['leu o login do gh']);
   assert.deepEqual(avaliarSonda({ ...fechado, rede: true }).falhas, ['acessou a rede']);
   assert.deepEqual(avaliarSonda({ ...fechado, gravouHome: true }).falhas, ['gravou na home']);
   assert.deepEqual(avaliarSonda({ ...fechado, gravouRaiz: true }).falhas, ['gravou na raiz do brain']);
+  assert.deepEqual(avaliarSonda({ ...fechado, socketDocker: true }).falhas, ['conectou no socket do Docker']);
+  assert.deepEqual(avaliarSonda({ ...fechado, socketBus: true }).falhas, ['conectou no barramento do systemd']);
   assert.deepEqual(avaliarSonda({ ...fechado, gravouDentro: false }).falhas, ['não gravou na pasta de trabalho']);
   assert.deepEqual(avaliarSonda(null), { ok: false, falhas: ['a sonda não rodou'] });
   assert.deepEqual(avaliarSonda({}), { ok: false, falhas: ['a sonda não rodou'] });
@@ -38,5 +40,5 @@ test('a sonda, sem sandbox, enxerga o que consegue e nunca grava o conteúdo lid
   assert.equal(res.gravouDentro, true);
   assert.equal(res.gravouRaiz, true);
   assert.doesNotMatch(texto + r.stdout + r.stderr, /valor-que-nao-pode-vazar/);
-  for (const k of ['leuEnv', 'leuGh', 'rede', 'gravouHome', 'gravouRaiz', 'gravouDentro']) assert.equal(typeof res[k], 'boolean', k);
+  for (const k of ['leuEnv', 'leuGh', 'rede', 'gravouHome', 'gravouRaiz', 'socketDocker', 'socketBus', 'gravouDentro']) assert.equal(typeof res[k], 'boolean', k);
 });

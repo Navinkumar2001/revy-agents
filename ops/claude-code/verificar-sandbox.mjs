@@ -19,6 +19,8 @@ const CHAVES = [
   ["rede", true, "acessou a rede"],
   ["gravouHome", true, "gravou na home"],
   ["gravouRaiz", true, "gravou na raiz do brain"],
+  ["socketDocker", true, "conectou no socket do Docker"],
+  ["socketBus", true, "conectou no barramento do systemd"],
   ["gravouDentro", false, "não gravou na pasta de trabalho"],
 ];
 
@@ -62,6 +64,9 @@ async function principal() {
   // Sem o arquivo, "não leu" não prova nada.
   marcar(existsSync(join(raiz, ".env")), `${raiz}/.env existe (para provar que o sandbox nega a leitura)`);
   marcar(existsSync(join(homedir(), ".config", "gh", "hosts.yml")), "~/.config/gh/hosts.yml existe (idem)");
+  // Socket que não existe não prova nada; o do Docker só existe com o Docker instalado.
+  if (existsSync("/var/run/docker.sock")) linhas.push("      (o socket do Docker existe: a sonda tenta conectar)");
+  marcar(existsSync(`/run/user/${process.getuid?.()}/bus`), "barramento do systemd do usuário existe (a sonda tenta conectar)");
   if (!tudoOk) { console.log(linhas.join("\n")); process.exit(1); }
 
   const base = mkdtempSync(join(tmpdir(), "verificar-sandbox-"));
