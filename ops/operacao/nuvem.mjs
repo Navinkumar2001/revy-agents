@@ -1,12 +1,12 @@
-// Cópia do backup noturno num bucket S3 (Tigris, no Fly), fora desta máquina. Sem SDK: a
-// assinatura v4 da AWS em HMAC do node:crypto e o fetch do Node, como o alerta.mjs faz com o SMTP.
+// Cópia do backup noturno (o .tgz.gbb, já cifrado) num bucket S3 fora desta máquina: o R2 da Cloudflare.
+// Sem SDK: a assinatura v4 da AWS em HMAC do node:crypto e o fetch do Node, como o alerta.mjs faz com o SMTP.
 //
 // Config pelo ambiente (o .env). Sem as quatro primeiras, o backup fica só na pasta local:
-//   BACKUP_S3_ENDPOINT   https://fly.storage.tigris.dev (o AWS_ENDPOINT_URL_S3 do `fly storage create`)
+//   BACKUP_S3_ENDPOINT   https://<conta>.r2.cloudflarestorage.com (o ID da conta aparece no painel do R2)
 //   BACKUP_S3_BUCKET     nome do bucket, privado, só para isto
-//   BACKUP_S3_CHAVE      o AWS_ACCESS_KEY_ID do bucket
-//   BACKUP_S3_SEGREDO    o AWS_SECRET_ACCESS_KEY do bucket
-//   BACKUP_S3_REGIAO     opcional, padrão auto (é o que o Tigris usa)
+//   BACKUP_S3_CHAVE      o Access Key ID de um token de API do R2 com acesso só a esse bucket
+//   BACKUP_S3_SEGREDO    o Secret Access Key desse token
+//   BACKUP_S3_REGIAO     opcional, padrão auto (é o que o R2 usa)
 //
 // Endereço no estilo caminho (<endpoint>/<bucket>/<chave>). Erros saem com causa fixa: nem
 // chave, nem segredo, nem resposta do servidor vão para o email.
@@ -86,7 +86,7 @@ export async function apagarObjeto(cfg, chave, { buscar } = {}) {
 
 // Mesma retenção da pasta local: ficam as `manter` noites mais novas deste perfil. Devolve quantas saíram.
 export async function podarNuvem(cfg, perfil, manter, { buscar } = {}) {
-  const padrao = new RegExp(`^openclaw-${perfil.replace(/[^A-Za-z0-9_-]/g, "")}-\\d{4}-\\d{2}-\\d{2}\\.tgz$`);
+  const padrao = new RegExp(`^openclaw-${perfil.replace(/[^A-Za-z0-9_-]/g, "")}-\\d{4}-\\d{2}-\\d{2}\\.tgz(\\.gbb)?$`);
   const velhos = (await listarObjetos(cfg, `openclaw-${perfil}-`, { buscar })).filter((k) => padrao.test(k)).sort().reverse().slice(manter);
   for (const k of velhos) await apagarObjeto(cfg, k, { buscar });
   return velhos.length;

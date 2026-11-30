@@ -83,3 +83,10 @@ test("listar devolve as chaves do prefixo; podar apaga só as mais velhas além 
   assert.deepEqual([...s3.objetos.keys()].sort(), ["openclaw-outro-2026-10-01.tgz", "openclaw-vanusa-2026-10-22.tgz", "openclaw-vanusa-2026-10-23.tgz", "openclaw-vanusa-nota.txt"]);
   await apagarObjeto(CFG, "nao-existe.tgz", { buscar: s3.buscar });
 });
+
+test("podar reconhece o backup cifrado (.tgz.gbb) junto do .tgz antigo", async () => {
+  const s3 = s3Falso();
+  for (const n of ["2026-10-20.tgz", "2026-10-21.tgz.gbb", "2026-10-22.tgz.gbb", "2026-10-23.tgz.gbb"]) s3.objetos.set(`openclaw-vanusa-${n}`, Buffer.from("x"));
+  assert.equal(await podarNuvem(CFG, "vanusa", 2, { buscar: s3.buscar }), 2);
+  assert.deepEqual([...s3.objetos.keys()].sort(), ["openclaw-vanusa-2026-10-22.tgz.gbb", "openclaw-vanusa-2026-10-23.tgz.gbb"]);
+});
