@@ -29,9 +29,10 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     let filho;
     try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo();
-    let resto = "", erros = "", terminou = false;
+    let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };
-    const aoAbortar = () => { filho.kill(); fim(() => falha(cancelado())); };
+    // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.
+    const aoAbortar = () => { abortado = true; filho.kill(); };
     const relogio = setTimeout(() => { filho.kill(); fim(() => falha(new Error("o Claude Code passou do tempo máximo"))); }, tempoMax);
     sinal?.addEventListener("abort", aoAbortar, { once: true });
     const emitir = (l) => { for (const e of fluxo.linha(l)) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
@@ -40,6 +41,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });
     filho.on("error", (e) => fim(() => falha(e)));
     filho.on("close", (codigo) => fim(() => {
+      if (abortado) return falha(cancelado());
       emitir(resto);
       const r = fluxo.resultado();
       if (!r.completo && codigo !== 0) return falha(new Error(erros.trim().split("\n").pop() || `o claude saiu com código ${codigo}`));
