@@ -18,20 +18,21 @@ async function raizVazia(t) {
 }
 const fonte = async (raiz, id, ambiente) => (await snapshot({ raiz, agora: Date.parse('2026-10-29T12:00:00Z'), buscar, ambiente })).conexoes.find(c => c.id === id);
 
-test('Moodle e Pluggy: configurada só com a variável; sem segredo no estado e sem afirmar saúde', async t => {
+test('Pluggy: configurada só com a variável; sem segredo no estado e sem afirmar saúde', async t => {
   const raiz = await raizVazia(t);
-  assert.equal((await fonte(raiz, 'moodle', {})).estado, 'não configurado');
   assert.equal((await fonte(raiz, 'pluggy', { PLUGGY_CLIENT_ID: '  ' })).estado, 'não configurado');
-  const m = await fonte(raiz, 'moodle', { MOODLE_ICAL_URL: 'https://moodle.exemplo/SEGREDO.ics' });
   const p = await fonte(raiz, 'pluggy', { PLUGGY_CLIENT_ID: 'SEGREDO_ID' });
-  assert.equal(m.estado, 'configurado');
   assert.equal(p.estado, 'configurado');
-  assert.equal(m.medicao, 'sem medição');
   assert.equal(p.medicao, 'sem medição');
-  assert.match(m.nota, /sem medição/);
-  assert.ok(!JSON.stringify([m, p]).includes('SEGREDO'));
-  assert.equal(m.marca, undefined);
-  assert.equal(m.removivel, undefined);
+  assert.match(p.nota, /sem medição/);
+  assert.ok(!JSON.stringify(p).includes('SEGREDO'));
+  assert.equal(p.marca, undefined);
+  assert.equal(p.removivel, undefined);
+});
+
+test('Moodle, Plaud e RD Station não aparecem no mapa, mesmo com a variável do Moodle', async t => {
+  const raiz = await raizVazia(t);
+  for (const id of ['moodle', 'plaud', 'rd-station']) assert.equal(await fonte(raiz, id, { MOODLE_ICAL_URL: 'https://moodle.exemplo/x.ics' }), undefined, id);
 });
 
 test('o ícone dos dois é um hexágono de traço, não o genérico', () => {

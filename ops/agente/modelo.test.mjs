@@ -77,7 +77,7 @@ test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deeps
   assert.ok(!MODELO_PADRAO.fallbacks.includes("deepseek/deepseek-v4.1-flash"));
   assert.equal(lerModelo(raiz).primary, "opencode-go/deepseek-v4.1-flash");
   const arq = JSON.parse(readFileSync(new URL("../../config/modelo.json", import.meta.url), "utf8"));
-  assert.deepEqual(validarModelo(arq).fallbacks, ["deepseek/deepseek-flash"]);
+  assert.deepEqual(validarModelo(arq).fallbacks, [], "a VPS roda sem reserva: o DeepSeek direto saiu da config");
   const ds = CATALOGO_MODELOS.providers.deepseek.models.find(m => m.id === "deepseek-flash");
   assert.equal(ds.contextWindow, 400000);
 });

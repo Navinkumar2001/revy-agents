@@ -99,10 +99,10 @@ test('sessão expira em 90 dias e erros seguidos bloqueiam novas tentativas por 
  relogio+=60001;assert.equal((await entrar('dono','uma-senha')).status,303);
 });
 test('integrações externas só indicam configurado com manifesto válido ativo e dono',async t=>{
- const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);const manifesto={plaud:{url:'${PLAUD_URL}',headers:{Authorization:'Bearer ${PLAUD_TOKEN}'},tools:['plaud_transcricoes']},rd_station:{url:'${RD_URL}',tools:['rd_leads'],ativa:false}};
- await gravar(relativo.integracoes,manifesto);assert.equal((await snapshot({raiz,agora,buscar})).conexoes.find(c=>c.id==='plaud').estado,'não configurado');
- await gravar(relativo.pessoas,{ana:{dono:true}});const e=await snapshot({raiz,agora,buscar});assert.equal(e.conexoes.find(c=>c.id==='plaud').estado,'configurado');assert.equal(e.conexoes.find(c=>c.id==='rd-station').estado,'não configurado');for(const secreto of ['PLAUD_URL','PLAUD_TOKEN','plaud_transcricoes','Bearer'])assert.ok(!JSON.stringify(e).includes(secreto));
- await gravar(relativo.integracoes,{plaud:{url:'SEGREDO_URL',tools:['qualquer']}});assert.equal((await snapshot({raiz,agora,buscar})).conexoes.find(c=>c.id==='plaud').estado,'não configurado');
+ const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);const manifesto={composio:{ativa:true,modo:'leitura',url:'${COMPOSIO_URL}',headers:{'x-consumer-api-key':'${COMPOSIO_TOKEN}'},tools:['GMAIL_FETCH_EMAILS']}};
+ await gravar(relativo.integracoes,manifesto);assert.equal((await snapshot({raiz,agora,buscar})).conexoes.find(c=>c.id==='composio').estado,'não configurado');
+ await gravar(relativo.pessoas,{ana:{dono:true}});const e=await snapshot({raiz,agora,buscar});assert.equal(e.conexoes.find(c=>c.id==='composio').estado,'configurado');for(const secreto of ['COMPOSIO_URL','COMPOSIO_TOKEN','x-consumer-api-key'])assert.ok(!JSON.stringify(e).includes(secreto));
+ await gravar(relativo.integracoes,{composio:{...manifesto.composio,ativa:false}});assert.equal((await snapshot({raiz,agora,buscar})).conexoes.find(c=>c.id==='composio').estado,'não configurado');
 });
 test('Composio configurada não afirma que email e Drive estão ligados',async t=>{
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);await gravar(relativo.pessoas,{ana:{dono:true}});await gravar(relativo.integracoes,{composio:{url:'${COMPOSIO_URL}',tools:['NOME_EXATO']}});const e=await snapshot({raiz,agora,buscar});assert.equal(e.conexoes.find(c=>c.id==='composio')?.estado,'configurado');for(const id of ['email','drive']){const c=e.conexoes.find(c=>c.id===id);assert.equal(c.estado,'sem medição');assert.equal(c.nota,'Composio configurada; serviço sem medição');}
@@ -276,7 +276,7 @@ test('conexões somam as contas ativas da Composio, sem tocar a rede', async t =
  assert.equal(c.find(f=>f.id==='drive').nota,'Sem conta ligada na Composio');
  assert.equal(c.find(f=>f.id==='googlesheets').nome,'Google Sheets');
  assert.equal(c.find(f=>f.id==='one-drive').nome,'OneDrive'); assert.equal(c.find(f=>f.id==='one-drive').nota,'via Composio');
- await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,10);
+ await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,7);
  const corpo={successful:true,data:{results:{gmail:{status:'active',accounts:[{status:'active',user_info:{email:'a@x.com'}}]},excel:{status:'initiated',accounts:[]},notion:{status:'active',accounts:[]},slack:{status:'active',accounts:[{status:'active'}]}}}};
  const chamar=async()=>({content:[{type:'text',text:JSON.stringify(corpo)}]});
  assert.deepEqual(await contasAtivas(chamar),[{toolkit:'gmail',conta:'a@x.com'},{toolkit:'slack',conta:''}]);

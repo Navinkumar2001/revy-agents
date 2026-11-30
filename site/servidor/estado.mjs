@@ -28,18 +28,15 @@ const FONTES = [
   ['modelo', 'Modelo'],
   ['email', 'Email'],
   ['drive', 'Drive'],
-  ['plaud', 'Plaud'],
-  ['rd-station', 'RD Station'],
   ['composio', 'Composio'],
-  ['moodle', 'Moodle'],
   ['pluggy', 'Pluggy'],
 ];
 // Fontes locais: lidas por scripts das skills, sem Composio nem login. Configurada = a variável existe no
 // ambiente; não prova que o feed ou a API respondem (Evidence Rule, site/DESIGN.md).
-const FONTES_LOCAIS = { moodle: ['MOODLE_ICAL_URL', 'Fonte local · iCal'], pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
+const FONTES_LOCAIS = { pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
 const IDS_FONTES = new Set(FONTES.map(([id]) => id));
 // Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
-const FONTE_DO_TOOLKIT = { gmail: 'email', googledrive: 'drive', custom_plaud: 'plaud', custom_rd_station_crm: 'rd-station' };
+const FONTE_DO_TOOLKIT = { gmail: 'email', googledrive: 'drive' };
 const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente']);
 const CATEGORIAS = new Set([
   'ler', 'listar', 'propor', 'propor_skill', 'propor_edicao', 'propor_cron', 'crons',
@@ -290,8 +287,6 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   const integrada = id => temDono && Object.hasOwn(externas, id);
   const configurado = {
     composio: integrada('composio'),
-    plaud: integrada('plaud'),
-    'rd-station': integrada('rd_station'),
     brain: pessoas.length > 0,
     telegram: pessoas.some(pessoa => pessoa.telegram),
     modelo: !!modelo,
@@ -319,7 +314,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     const estado = falha ? 'falha recente'
       : configurado[id] || conta ? 'configurado'
       : viaComposio ? 'sem medição' : 'não configurado';
-    const chave = { composio: 'composio', plaud: 'plaud', 'rd-station': 'rd_station' }[id];
+    const chave = { composio: 'composio' }[id];
     const remocao = conta ? { tipo: 'composio', id: conta.toolkit } : chave && configurado[id] && estado !== 'não configurado' ? { tipo: 'integracao', id: chave } : null;
     return {
       id,
