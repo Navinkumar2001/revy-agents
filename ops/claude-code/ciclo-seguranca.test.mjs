@@ -443,3 +443,36 @@ test('PR existente: remota que andou recusa o push sem --force; PR fechada entre
   assert.match(r2.erro, /PR #7 está fechada/);
   assert.equal(chamadas.filter((a) => a.includes('push')).length, pushesAntes, 'não empurrou');
 });
+
+test('.git da worktree que não é arquivo pequeno (pasta, arquivo enorme): recusa sem ler o conteúdo (revisão final, I7)', async (t) => {
+  for (const trocar of [(g) => { rmSync(g); mkdirSync(g); }, (g) => { rmSync(g); writeFileSync(g, 'gitdir: ' + 'x'.repeat(10_000)); }]) {
+    const c = tudo(t);
+    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, verificarDestino: liberado, portao: verde });
+    const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: null });
+    writeFileSync(join(p.cwd, 'm.md'), '1');
+    trocar(join(p.cwd, '.git'));
+    const r = await cl.fechar({ conversa: CONVERSA });
+    assert.match(String(r.erro), /\.git da worktree foi alterado/, JSON.stringify(r));
+  }
+});
+
+test('o gh do servidor roda sem GITHUB_TOKEN/GH_TOKEN e fora da worktree (revisão final, I5)', async (t) => {
+  const c = tudo(t);
+  comOrigem(c, join(c.reposDir, 'crm'));
+  const ghs = [];
+  const exe = async (cmd, args, o) => { if (cmd === 'gh') { ghs.push(o); return { status: 0, stdout: 'https://github.com/gacherubini/crm/pull/1', stderr: '' }; } return executar(cmd, args, o); };
+  const antes = { a: process.env.GITHUB_TOKEN, b: process.env.GH_TOKEN };
+  process.env.GITHUB_TOKEN = 'tok-fino'; process.env.GH_TOKEN = 'tok-gh';
+  t.after(() => { for (const [k, v] of [['GITHUB_TOKEN', antes.a], ['GH_TOKEN', antes.b]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: liberado, portao: verde });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  writeFileSync(join(p.cwd, 'm.md'), '1');
+  await cl.fechar({ conversa: CONVERSA });
+  assert.ok(ghs.length > 0, 'o gh rodou');
+  for (const o of ghs) {
+    assert.ok(o.ambiente, 'ambiente por allowlist, não process.env');
+    assert.equal(o.ambiente.GITHUB_TOKEN, undefined);
+    assert.equal(o.ambiente.GH_TOKEN, undefined);
+    assert.notEqual(String(o.cwd).replace(/\\/g, '/'), p.cwd.replace(/\\/g, '/'), 'fora da pasta do modelo');
+  }
+});

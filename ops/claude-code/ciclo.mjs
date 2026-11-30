@@ -5,7 +5,7 @@
 //  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; o servidor empurra a branch e mantém um PR rascunho.
 //    Nunca push na branch padrão, nunca merge. O Claude em si nunca empurra (permissoes.mjs).
 //  - repo-travado: só leitura, roda na pasta clonada, sem branch nem worktree, nada é empurrado.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
@@ -38,6 +38,9 @@ export function nomeDaBranch(titulo, conversa) {
 const UUID_CONVERSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
+// gh do servidor: ambiente por allowlist (sem GITHUB_TOKEN/GH_TOKEN do .env, que ganhariam do login do gh e não alcançam a
+// org da Acme) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
+const GH = ambienteGit(SEM_PROMPT);
 // Hooks do repo e fsmonitor nunca rodam pelo servidor (o modelo pode ter gravado um): TRAVAS_GIT (git-seguro.mjs).
 // O portão só junta sozinho CONTEÚDO: markdown de Skills/Projects/Resources/Areas/Spaces e o casos.json de cada skill.
 // Qualquer outro arquivo (código, config, lint, package.json) fica na branch claude/<id> para o Gustavo juntar à mão,
@@ -129,7 +132,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
   function conferirPonteiro(e) {
     let atual = "";
-    try { atual = readFileSync(join(e.worktree, ".git"), "utf8").trim(); } catch { /* sumiu */ }
+    // lstat antes: um FIFO travaria o painel inteiro no open, e um link para /dev/zero encheria a memória (revisão final, I7).
+    try { const f = join(e.worktree, ".git"), s = lstatSync(f); if (s.isFile() && s.size < 4096) atual = readFileSync(f, "utf8").trim(); } catch { /* sumiu */ }
     const m = /^gitdir:\s*(.+)$/.exec(atual);
     if (!m || barra(resolve(e.worktree, m[1])) !== barra(e.gitdir)) throw new Error("o .git da worktree foi alterado: nada foi commitado nem empurrado.");
   }
@@ -272,7 +276,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const d = destinoDoRemoto(f.stdout.trim(), p.stdout.trim(), e.slug);
     if (!d.ok) return { ok: false, erro: `Remoto não confere (${d.motivo}): commit ficou local em ${e.branch}.` };
     if (e.visto !== d.slug) {
-      const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, env: SEM_PROMPT });
+      const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
       if (g.status !== 0 || j?.isPrivate !== true || String(j?.owner?.login ?? "").toLowerCase() !== "gacherubini") return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
       e.visto = d.slug; gravar(e);
@@ -309,9 +313,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (e.pr?.url) return { pr: e.pr.url }; // PR existente do Gustavo, fixada na conversa
     if (e.prAberta) return { pr: e.prAberta };
     if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${remota}.` };
-    const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: wt, env: SEM_PROMPT });
+    const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
     if (lista.status === 0 && lista.stdout.trim()) return { pr: lista.stdout.trim() };
-    const c = await executar("gh", ["pr", "create", "--repo", repo, "--draft", "--base", e.padrao, "--head", remota, "--title", mensagemDeCommit(resumo), "--body", ""], { cwd: wt, env: SEM_PROMPT });
+    const c = await executar("gh", ["pr", "create", "--repo", repo, "--draft", "--base", e.padrao, "--head", remota, "--title", mensagemDeCommit(resumo), "--body", ""], { cwd: e.principal, ambiente: GH });
     if (c.status !== 0) return { erro: `A branch foi empurrada, mas o PR rascunho falhou: ${fim(c.stderr, 300)}` };
     return { pr: c.stdout.trim().split("\n").pop() };
   }
