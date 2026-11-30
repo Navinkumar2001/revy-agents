@@ -90,3 +90,11 @@ test("podar reconhece o backup cifrado (.tgz.gbb) junto do .tgz antigo", async (
   assert.equal(await podarNuvem(CFG, "vanusa", 2, { buscar: s3.buscar }), 2);
   assert.deepEqual([...s3.objetos.keys()].sort(), ["openclaw-vanusa-2026-10-22.tgz.gbb", "openclaw-vanusa-2026-10-23.tgz.gbb"]);
 });
+
+test("podar com o perfil padrão (vazio) acha openclaw-AAAA-MM-DD, sem o traço duplo", async () => {
+  const s3 = s3Falso();
+  for (const n of ["2026-10-20.tgz", "2026-10-21.tgz.gbb", "2026-10-22.tgz.gbb", "2026-10-23.tgz.gbb"]) s3.objetos.set(`openclaw-${n}`, Buffer.from("x"));
+  s3.objetos.set("openclaw-vanusa-2026-10-01.tgz.gbb", Buffer.from("x"));
+  assert.equal(await podarNuvem(CFG, "", 2, { buscar: s3.buscar }), 2);
+  assert.deepEqual([...s3.objetos.keys()].sort(), ["openclaw-2026-10-22.tgz.gbb", "openclaw-2026-10-23.tgz.gbb", "openclaw-vanusa-2026-10-01.tgz.gbb"]);
+});

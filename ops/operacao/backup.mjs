@@ -46,7 +46,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alerta.mjs";
-import { configDaNuvem, enviarArquivo, podarNuvem } from "./nuvem.mjs";
+import { configDaNuvem, enviarArquivo, podarNuvem, sufixoDo } from "./nuvem.mjs";
 import { diaDe } from "../comum/erros.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { cifrar, decifrar, validarChave } from "./cifra.mjs";
@@ -72,7 +72,6 @@ export function configDoBackup(ambiente = process.env, casa = homedir()) {
 }
 
 // "" para o perfil padrão, "-<perfil>" para os outros: o mesmo nome na pasta de estado e no arquivo.
-const sufixoDo = (perfil) => (perfil ? `-${perfil}` : "");
 const padraoDe = (perfil) => new RegExp(`^openclaw${sufixoDo(perfil.replace(/[^A-Za-z0-9_-]/g, ""))}-\\d{4}-\\d{2}-\\d{2}\\.tgz(\\.gbb)?$`);
 
 // Os backups do destino, do mais novo para o mais velho (a data está no nome). Lança se a pasta não abre.

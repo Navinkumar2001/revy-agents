@@ -84,10 +84,13 @@ export async function apagarObjeto(cfg, chave, { buscar } = {}) {
   if (!r.ok && r.status !== 404) throw falha(`remoção na nuvem recusada (HTTP ${r.status})`);
 }
 
+// openclaw<sufixo>-AAAA-MM-DD.tgz: o perfil padrão (vazio) não tem sufixo. O backup.mjs nomeia o arquivo com o mesmo sufixo.
+export const sufixoDo = (perfil) => (perfil ? `-${perfil}` : "");
+
 // Mesma retenção da pasta local: ficam as `manter` noites mais novas deste perfil. Devolve quantas saíram.
 export async function podarNuvem(cfg, perfil, manter, { buscar } = {}) {
-  const padrao = new RegExp(`^openclaw-${perfil.replace(/[^A-Za-z0-9_-]/g, "")}-\\d{4}-\\d{2}-\\d{2}\\.tgz(\\.gbb)?$`);
-  const velhos = (await listarObjetos(cfg, `openclaw-${perfil}-`, { buscar })).filter((k) => padrao.test(k)).sort().reverse().slice(manter);
+  const padrao = new RegExp(`^openclaw${sufixoDo(perfil.replace(/[^A-Za-z0-9_-]/g, ""))}-\\d{4}-\\d{2}-\\d{2}\\.tgz(\\.gbb)?$`);
+  const velhos = (await listarObjetos(cfg, `openclaw${sufixoDo(perfil)}-`, { buscar })).filter((k) => padrao.test(k)).sort().reverse().slice(manter);
   for (const k of velhos) await apagarObjeto(cfg, k, { buscar });
   return velhos.length;
 }
