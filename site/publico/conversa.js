@@ -5,10 +5,11 @@ import { arquivar } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
+import { bolinha, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 
 const $ = id => document.getElementById(id);
-let conversa = null, csrf, agente;
+let conversa = null, csrf, agente, estadoClaudeCode = null;
 // Conversas esperando o agente: id -> {abortar, pendente, passos}. Cada conversa responde uma vez por vez (o servidor
 // trava igual), mas várias andam juntas. `pendente` é a bolha "digitando", que segue viva fora da tela.
 const emCurso = new Map();
@@ -279,6 +280,19 @@ function pintarModelo() {
   const m = modelos.find(x => x.ref === modeloAtual);
   se.replaceChildren(...(m?.esforcos ?? []).map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
   sm.parentElement.hidden = se.parentElement.hidden = !modelos.length; se.disabled = (m?.esforcos.length ?? 0) < 2;
+  pintarEstadoClaudeCode();
+}
+// Bolinha do Claude Code (logado / login expirou / binário ausente): só aparece com ele escolhido.
+function pintarEstadoClaudeCode() {
+  const el = $('cc-estado'), ligado = ehClaudeCode(modeloAtual);
+  el.hidden = !ligado;
+  if (!ligado) return;
+  const b = bolinha(estadoClaudeCode);
+  el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude Code: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
+}
+async function atualizarEstadoClaudeCode() {
+  try { estadoClaudeCode = await pedir('/api/claude-code/estado'); } catch { estadoClaudeCode = null; }
+  pintarEstadoClaudeCode();
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 function usarModelo(modelo, esforco) {
@@ -877,7 +891,7 @@ async function abrir() {
     const dados = await pedir('/api/agente' + (new URLSearchParams(location.search).get('de') ? location.search : ''));
     csrf = dados.csrf; agente = dados.agente;
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
-    modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null);
+    estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null);
     // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);
@@ -931,6 +945,8 @@ async function enviar(evento) {
   if (ocupada() || !agente?.disponivel || (!texto && !pend.length) || $('enviar').disabled) return;
   const criar = criando ? criacao() : undefined;
   if (criando && !criar) { $('criar-nome').focus(); return; }
+  // Sem login (ou sem binário) o servidor nem executa: a tela já diz o que fazer, sem perder o texto.
+  if (ehClaudeCode(modeloAtual) && !podeEnviar(estadoClaudeCode)) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoClaudeCode)) return erroDoChat(bolinha(estadoClaudeCode).dica); }
   // A resposta volta para esta conversa mesmo que a pessoa abra outra no meio.
   const id = conversa, abortar = new AbortController();
   $('chat-erro').hidden = true; falhas.delete(id);
@@ -941,9 +957,10 @@ async function enviar(evento) {
   atuais.push({ role: 'user', texto, skill: skill ?? undefined, anexos: anexos.length ? anexos : undefined }); inicio(); $('pedido').value = ''; escolher(null);
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   const usuario = desenhar('user', texto, false, skill, anexos), pendente = digitando(), passos = acompanhar(pendente, id);
-  emCurso.set(id, { abortar, pendente, passos }); controles(); persistir();
+  const viaClaudeCode = ehClaudeCode(modeloAtual);
+  emCurso.set(id, { abortar, pendente, passos, claudeCode: viaClaudeCode }); controles(); persistir();
   try {
-    const r = await pedir('/api/agente/mensagem', { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
     const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok }) => ({ rotulo, ms, ok })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
     pendente.remove();
@@ -1053,7 +1070,7 @@ async function adotarAndamento() {
     if (!entrada) { entrada = { id, titulo: tituloDe([pergunta]), quando: new Date().toISOString(), mensagens: [] }; hist.itens = [entrada, ...hist.itens]; }
     if (entrada.mensagens.at(-1)?.role !== 'user') entrada.mensagens = [...entrada.mensagens, pergunta];
     const pendente = digitando(false);
-    emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id), remoto: true });
+    emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id), remoto: true, claudeCode: t.claudeCode === true });
   }
   vigiarRemotos();
 }
@@ -1139,7 +1156,7 @@ async function resumirEContinuar() {
   const id = conversa, abortar = new AbortController(), anterior = { projeto: projetoAtual, modelo: modeloAtual, esforco: esforcoAtual };
   emCurso.set(id, { abortar, resumindo: true }); controles(); renderHist(); $('chat-erro').hidden = true;
   let r;
-  try { r = await pedir('/api/agente/resumir', { conversa: id, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal); }
+  try { r = await pedir('/api/agente/resumir', { conversa: id, ...(modeloAtual && !ehClaudeCode(modeloAtual) && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal); }
   catch (e) { if (conversa === id) erroDoChat(e.name === 'AbortError' ? 'Pedido cancelado.' : e.message); return; }
   finally { emCurso.delete(id); controles(); renderHist(); }
   // O custo do resumo fica nele; o uso não, porque é o da sessão antiga.
@@ -1236,7 +1253,7 @@ $('cancelar').addEventListener('click', () => {
   const t = emCurso.get(conversa);
   if (!t) return;
   t.cancelado = true;
-  if (!t.resumindo) pedir('/api/agente/cancelar', { conversa }).catch(e => erroDoChat(e.message));
+  if (!t.resumindo) pedir(rotaDeCancelar(t.claudeCode), { conversa }).catch(e => erroDoChat(e.message));
   t.abortar?.abort();
 });
 $('nova-conversa').addEventListener('click', nova);
@@ -1244,7 +1261,7 @@ $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidde
 document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });
 $('alternar-hist').addEventListener('click', alternarTrilha);
-$('escolher-modelo').addEventListener('change', e => pedirTroca(e.target.value));
+$('escolher-modelo').addEventListener('change', e => { pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) atualizarEstadoClaudeCode(); });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
 $('resumir').addEventListener('click', resumirEContinuar);
 $('troca-nao').addEventListener('click', () => fecharTroca(false));

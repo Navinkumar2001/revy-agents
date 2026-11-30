@@ -378,3 +378,11 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .cv-perg-ir:disabled{opacity:.35;cursor:default}
 .cv-perg-ir:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.cv-perg{animation:none}}
+
+/* Claude Code: bolinha de estado ao lado do seletor de modelo */
+.editor-page .cv-cc-estado{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);white-space:nowrap}
+.editor-page .cv-cc-estado[hidden]{display:none}
+.editor-page .cv-cc-estado i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.editor-page .cv-cc-logado i{background:#2e9e5b}
+.editor-page .cv-cc-expirou i{background:#d99a1e}
+.editor-page .cv-cc-ausente i{background:#c8453d}
