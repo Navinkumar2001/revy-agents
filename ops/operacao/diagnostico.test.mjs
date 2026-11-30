@@ -34,6 +34,18 @@ test("diagnóstico informa o Telegram (token e id do dono) sem exibir valores", 
   assert.doesNotMatch(JSON.stringify(com), /segredo-ficticio|1000000009/);
 });
 
+test("diagnóstico conta o grupo Brain do Telegram como canal de alerta, além do email", () => {
+  const achar = (d, id) => d.verificacoes.find((v) => v.id === id);
+  const telegram = { gustavo: { dono: true, telegram: { id: 1000000009, grupo: -1001, topicos: { alertas: 5 } } } };
+  const AMB = { TELEGRAM_BOT_TOKEN: "123:segredo-ficticio" };
+  assert.equal(achar(diagnostico.diagnosticar(raiz(telegram), { ambiente: AMB }), "alerta").estado, "ok");
+  const sem = achar(diagnostico.diagnosticar(raiz({ gustavo: { dono: true, telegram: { id: 1000000009 } } }), { ambiente: AMB }), "alerta");
+  assert.equal(sem.estado, "pendente");
+  assert.match(sem.detalhe, /Telegram/);
+  const email = { ALERTA_PARA: "g@exemplo.invalid", ALERTA_SMTP_HOST: "smtp.exemplo.invalid", ALERTA_SMTP_USUARIO: "b@exemplo.invalid", ALERTA_SMTP_SENHA: "x" };
+  assert.equal(achar(diagnostico.diagnosticar(raiz(), { ambiente: email }), "alerta").estado, "ok");
+});
+
 test("diagnóstico distingue integração sem credencial e não executa serviço", () => {
   const r = raiz({ ana: { dono: true } });
   writeFileSync(arquivoIntegracoes(r), JSON.stringify({ plaud: { url: "${PLAUD_MCP_URL}", tools: ["listar_gravacoes"] } }));

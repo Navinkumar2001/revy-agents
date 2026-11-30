@@ -36,12 +36,12 @@ test('saúde: tudo funcionando', async t => {
   const s = await saude(t);
   assert.equal(s.estado, 'ok');
   assert.equal(s.resumo, 'Tudo funcionando');
-  assert.deepEqual(s.itens.map(i => [i.id, i.nome]), [['agente', 'Agente'], ['telegram', 'Telegram'], ['rotinas', 'Rotinas automáticas'], ['email', 'Avisos por email']]);
+  assert.deepEqual(s.itens.map(i => [i.id, i.nome]), [['agente', 'Agente'], ['telegram', 'Telegram'], ['rotinas', 'Rotinas automáticas'], ['avisos', 'Avisos']]);
   assert.deepEqual(resumoDe(s), [
     ['agente', 'ok', 'Respondendo'],
     ['telegram', 'ok', 'Sem falha detectada'],
     ['rotinas', 'ok', 'Última verificação há 3 min'],
-    ['email', 'ok', 'Ligados'],
+    ['avisos', 'ok', 'Ligados'],
   ]);
   assert.equal(item(await saude(t, { haMin: 0 }), 'rotinas').texto, 'Última verificação há menos de 1 min');
 });
@@ -100,12 +100,23 @@ test('saúde: rotinas que nunca rodaram', async t => {
   assert.equal(item(e.saude, 'rotinas').texto, 'Ainda não foram ligadas.');
 });
 
-test('saúde: avisos por email não configurados', async t => {
+test('saúde: avisos não configurados (sem email e sem grupo do Telegram)', async t => {
   for (const ambiente of [TG, { ...EMAIL, ALERTA_SMTP_SENHA: ' ' }]) {
     const s = await saude(t, { ambiente });
-    assert.deepEqual(resumoDe(s)[3], ['email', 'atencao', 'Ainda não configurados.']);
+    assert.deepEqual(resumoDe(s)[3], ['avisos', 'atencao', 'Ainda não configurados.']);
     assert.equal(s.resumo, 'Atenção: 1 problema');
   }
+});
+
+test('saúde: os avisos ficam ligados com o grupo do Telegram, mesmo sem email', async t => {
+  const r = raiz(t);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true, telegram: { id: 1, grupo: -100, topicos: { alertas: 7 } } } }));
+  const s = (await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: TG })).saude;
+  assert.deepEqual(resumoDe(s)[3], ['avisos', 'ok', 'Ligados']);
+  // Telegram sem o tópico alertas e sem email: nada chega.
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true, telegram: { id: 1, grupo: -100 } } }));
+  const sem = (await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: TG })).saude;
+  assert.deepEqual(resumoDe(sem)[3], ['avisos', 'atencao', 'Ainda não configurados.']);
 });
 
 test('saúde: consulta que quebra de qualquer jeito vira problema, nunca exceção', async t => {
@@ -178,7 +189,7 @@ test('com o estado do Telegram conferido pelo painel, o item afirma o que foi li
   const { join } = await import('node:path');
   const raiz = mkdtempSync(join(tmpdir(), 'saude-canal-'));
   mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
-  writeFileSync(arquivoPessoas(raiz), '{}');
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, telegram: { id: 1 } } }));
   const pronto = async () => ({ json: async () => ({ ready: true, failing: [] }) });
   const item = async (telegram, buscar = pronto) => (await snapshot({ raiz, buscar, ambiente: TG, telegram })).saude.itens.find(i => i.id === 'telegram');
   assert.deepEqual(await item({ conectado: true, bot: 'gustavo_bot', ultimoEnvio: null }), { id: 'telegram', nome: 'Telegram', estado: 'ok', texto: 'Conectado' });
@@ -187,4 +198,14 @@ test('com o estado do Telegram conferido pelo painel, o item afirma o que foi li
   assert.equal((await item(undefined)).texto, 'Sem falha detectada');
   // Agente fora do ar manda: o que o painel leu antes não vale mais.
   assert.equal((await item({ conectado: true, bot: 'x', ultimoEnvio: null }, async () => { throw new Error('fora'); })).texto, 'Sem informação');
+});
+
+test('saúde: Telegram conectado mas sem o ID do dono cadastrado fica em atenção', async () => {
+  const raizSemId = mkdtempSync(join(tmpdir(), 'saude-sem-id-'));
+  mkdirSync(dirname(arquivoPessoas(raizSemId)), { recursive: true });
+  writeFileSync(arquivoPessoas(raizSemId), JSON.stringify({ gustavo: { dono: true } }));
+  const i = (await snapshot({ raiz: raizSemId, buscar: pronto, ambiente: TG, telegram: { conectado: true, bot: 'gustavo_bot', ultimoEnvio: null } })).saude.itens.find(x => x.id === 'telegram');
+  assert.equal(i.estado, 'atencao');
+  assert.equal(i.texto, 'Conectado, mas falta cadastrar o Telegram do Gustavo. Avise o Gustavo.');
+  rmSync(raizSemId, { recursive: true, force: true });
 });

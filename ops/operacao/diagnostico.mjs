@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { configDoAlerta } from "./alerta.mjs";
+import { canalDoAlerta } from "./alerta.mjs";
 import { configDaNuvem } from "./nuvem.mjs";
 import { abrir, saude, urlDoBanco } from "../comum/banco.mjs";
 import { montarConfig } from "../agente/config.mjs";
@@ -51,7 +51,7 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {})
   // Não impedem o gateway de subir, mas sem elas o agente fica mudo se o provedor cair e ninguém é avisado.
   anotar("DEEPSEEK_API_KEY", ambiente.DEEPSEEK_API_KEY?.trim() ? "ok" : "pendente", "reserva de modelo; sem ela não há fallback");
   anotar("GROQ_API_KEY", ambiente.GROQ_API_KEY?.trim() ? "ok" : "pendente", "transcrição de áudio; sem ela o agente não entende áudio");
-  anotar("alerta", configDoAlerta(ambiente) ? "ok" : "pendente", "email de alerta (ALERTA_* no ambiente); sem ele o alerta fica só no stderr");
+  anotar("alerta", canalDoAlerta(raiz, ambiente) ? "ok" : "pendente", "canal de alerta: grupo Brain do Telegram com tópico alertas (config/pessoas.json) ou email (ALERTA_* no ambiente); sem canal o alerta fica só no stderr");
   // Sem banco não há histórico, fila nem aprovação: o painel e as tools respondem "banco fora do ar".
   anotar("BRAIN_DB_URL", urlDoBanco({ raiz, env: ambiente }) ? "ok" : "pendente", "endereço do banco do brain (ambiente ou .env); valor não exibido");
   anotar("BACKUP_DESTINO", ambiente.BACKUP_DESTINO?.trim() ? "ok" : "pendente", "pasta do backup noturno; sem ela as sessões e credenciais não têm cópia");

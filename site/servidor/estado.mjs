@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { casa, descreverHorario, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { prontasParaLiberar } from '../../ops/aprovacao/rotinas.mjs';
 import { verificar } from '../../ops/operacao/vigia.mjs';
-import { configDoAlerta } from '../../ops/operacao/alerta.mjs';
+import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { canalDoAlerta } from '../../ops/operacao/alerta.mjs';
 import { validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
 import { lerModelo } from '../../ops/agente/modelo.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
@@ -424,14 +425,17 @@ const dataHora = ms => new Intl.DateTimeFormat('pt-BR', {
 async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal }) {
   let chaves;
   let batida = null;
-  let email = false;
+  let avisosLigados = false;
+  let donoComTelegram = false;
   try {
     chaves = (await verificar({ raiz, agora, ...(buscar ? { buscar } : {}) })).map(p => p.chave);
   } catch {
     chaves = ['gateway', 'timer'];
   }
   try { batida = ultimaRodada(raiz); } catch { /* sem leitura: tratado como nunca rodou */ }
-  try { email = configDoAlerta(ambiente) !== null; } catch { /* sem leitura: não configurado */ }
+  // Aviso chega por Telegram (grupo com tópico alertas) ou email: o que alertar.mjs usaria agora.
+  try { avisosLigados = canalDoAlerta(raiz, ambiente) !== null; } catch { /* sem leitura: não configurado */ }
+  try { donoComTelegram = Object.values(lerPessoas(raiz)).some(p => p?.dono === true && Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0); } catch { /* sem leitura: sem dono cadastrado */ }
 
   const foraDoAr = chaves.includes('gateway');
   const telegramFalhando = chaves.includes('gateway:telegram');
@@ -448,6 +452,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal })
     : instavel ? ['sem-informacao', 'Sem informação']
     // `canal` é o que o painel leu do próprio Telegram (site/servidor/telegram.mjs), quando o conferiu:
     // aí dá para afirmar. Sem ele, vale só a ausência de falha.
+    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta cadastrar o Telegram do Gustavo. Avise o Gustavo.']
     : canal?.conectado === true ? ['ok', canal.ultimoEnvio ? `Conectado. Último aviso enviado em ${dataHora(Date.parse(canal.ultimoEnvio))}` : 'Conectado']
     : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Avise o Gustavo.']
     : ['ok', 'Sem falha detectada'];
@@ -455,13 +460,13 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal })
   const rotinas = batida === null ? ['atencao', 'Ainda não foram ligadas.']
     : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Avise o Gustavo.`]
     : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
-  const avisos = email ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
+  const avisos = avisosLigados ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
 
   const itens = [
     ['agente', 'Agente', agente],
     ['telegram', 'Telegram', telegram],
     ['rotinas', 'Rotinas automáticas', rotinas],
-    ['email', 'Avisos por email', avisos],
+    ['avisos', 'Avisos', avisos],
   ].map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));
   const pendentes = itens.filter(i => i.estado === 'problema' || i.estado === 'atencao').length;
   return {
