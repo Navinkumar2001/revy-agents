@@ -96,16 +96,6 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       { agentId: "ana", match: { channel: "telegram", peer: { kind: "direct", id: "1000000001" } } },
       { agentId: "bia", match: { channel: "telegram", peer: { kind: "direct", id: "1000000002" } } },
     ],
-    channels: {
-      telegram: {
-        enabled: true,
-        botToken: "${TELEGRAM_BOT_TOKEN}",
-        dmPolicy: "allowlist",
-        allowFrom: ["1000000001", "1000000002"],
-        groupPolicy: "allowlist",
-        streaming: { mode: "progress" },
-      },
-    },
     session: {
       dmScope: "per-channel-peer",
       reset: { mode: "none" },
@@ -199,6 +189,17 @@ test("só o dono fala no privado", () => {
   assert.equal(t.dmPolicy, "allowlist");
   assert.deepEqual(t.allowFrom, [String(gustavo.telegram.id)]);
   assert.equal(t.botToken, "${TELEGRAM_BOT_TOKEN}");
+});
+
+test("colaborador com Telegram não entra no allowFrom: o bot responde só ao dono", () => {
+  const config = montarConfig({ gustavo, ana });
+  assert.deepEqual(config.channels.telegram.allowFrom, [String(gustavo.telegram.id)]);
+  assert.deepEqual(config.commands, { ownerAllowFrom: [`telegram:${gustavo.telegram.id}`] });
+  // Sem dono com Telegram não há canal: allowlist vazia o OpenClaw recusa, e não há a quem responder.
+  const semDono = montarConfig({ ana, bia });
+  assert.equal(semDono.channels, undefined);
+  assert.equal(semDono.commands, undefined);
+  assert.equal(montarConfig({ gustavo: { dono: true, telegram: null }, ana }).channels, undefined);
 });
 
 test("só o grupo Brain existe e ele não conversa", () => {

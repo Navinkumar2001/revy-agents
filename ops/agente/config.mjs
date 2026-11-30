@@ -163,6 +163,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     .filter((p) => pessoas[p].telegram)
     .map((p) => ({ agentId: p, match: { channel: "telegram", peer: { kind: "direct", id: String(pessoas[p].telegram.id) } } }));
   const ids = bindings.map((b) => b.match.peer.id);
+  // O bot responde só ao dono: o allowFrom e o dono dos comandos são o id dele, nunca a lista do registro.
+  const donoId = dono && pessoas[dono].telegram ? String(pessoas[dono].telegram.id) : undefined;
   const grupo = dono ? pessoas[dono].telegram?.grupo : undefined;
   // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o canal não sobe
   // ("default routing has no explicit owner"). O id casa antes (binding.peer); este só pega o
@@ -245,9 +247,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
     bindings,
 
-    // Quem pode escrever para o agente: só os ids do registro (allowlist, ids numéricos como texto).
-    // Sem este bloco o canal subiria com a política padrão do OpenClaw, que é pareamento. Sem ninguém
-    // com Telegram o bloco não entra: allowlist vazia é recusada pela validação do OpenClaw.
+    // Quem pode escrever para o agente: só o id do dono (allowlist, id numérico como texto). Outra pessoa
+    // com Telegram no registro tem binding, mas o bot não lhe responde (Global Constraint: só o Gustavo).
+    // Sem este bloco o canal subiria com a política padrão do OpenClaw, que é pareamento. Sem dono com
+    // Telegram o bloco não entra: allowlist vazia é recusada pela validação do OpenClaw.
     //
     // botToken entra por ${TELEGRAM_BOT_TOKEN}, como os outros segredos desta config (a variável de
     // ambiente sozinha também valeria para a conta padrão, mas a config tem precedência e fica explícita).
@@ -256,15 +259,18 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // nem responde. Sem grupo listado, groupPolicy allowlist bloqueia todos. streaming progress
     // é o padrão do OpenClaw: um rascunho de status editado durante o turno e a resposta final em
     // mensagem normal; fica explícito para a config dizer o que o dono vê.
-    ...(ids.length ? { channels: { telegram: {
+    ...(donoId ? { channels: { telegram: {
       enabled: true,
       botToken: "${TELEGRAM_BOT_TOKEN}",
       dmPolicy: "allowlist",
-      allowFrom: ids,
+      allowFrom: [donoId],
       groupPolicy: "allowlist",
       ...(grupo !== undefined ? { groups: { [String(grupo)]: { enabled: false } } } : {}),
       streaming: { mode: "progress" },
     } } } : {}),
+
+    // Comandos de dono (/restart, /update...) só para o dono do canal (docs/tools/slash-commands.md, formato canal:id).
+    ...(donoId ? { commands: { ownerAllowFrom: [`telegram:${donoId}`] } } : {}),
 
     // A memória mora nos arquivos; a conversa do Telegram é descartável: zera todo dia
     // às 4h e depois de 2 horas parada, o que vier primeiro. Pelo chat só /new e /reset limpam.
