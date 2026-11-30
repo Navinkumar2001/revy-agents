@@ -271,21 +271,35 @@ test('rota: liberar escrita só o dono, com CSRF, na conversa dele; o estado da 
   assert.equal((await (await a.get('/api/claude-code/estado')).json()).escrita, undefined, 'sem conversa, só o login');
 });
 
-test('PR citada na conversa liberada: conferida e passada ao ciclo; recusada vira 400; outra PR depois é ignorada com aviso', async (t) => {
+test('PR citada só na primeira mensagem liberada; recusa vira aviso e o Claude roda; a própria PR rascunho e citações depois são ignoradas (revisão final, I4)', async (t) => {
   const raiz = pasta(t);
-  const estado = { nome: 'crm', repoTravado: false, slug: 'gacherubini/crm', escrita: true, iniciada: true };
-  const preparos = [];
+  const estado = { nome: 'crm', repoTravado: false, slug: 'gacherubini/crm', escrita: true, iniciada: true, modoVisto: 'leitura' };
+  const preparos = [], conferidas = [];
   const ciclo = { ...cicloFalso(), estadoDe: () => estado, iniciou: () => {}, preparar: async (o) => { preparos.push(o); return { cwd: '/w', branch: 'b', ub: false, primeira: false, escrita: true }; } };
   let rodou = 0;
-  const conferir = async ({ numero }) => (numero === 7 ? { ok: true, numero: 7, head: 'feat/x', base: 'main', url: 'u' } : { ok: false, motivo: `a PR #${numero} está fechada` });
+  const conferir = async ({ numero }) => { conferidas.push(numero); return numero === 7 ? { ok: true, numero: 7, head: 'feat/x', base: 'main', url: 'u' } : { ok: false, motivo: `a PR #${numero} está fechada` }; };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { rodou++; return ok(o); }, ciclo, conferir });
+  // primeira mensagem liberada: a PR conferida vai ao ciclo
   await cc.enviar({ texto: 'na PR #7 corrige o teste', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(preparos[0].pr, { ok: true, numero: 7, head: 'feat/x', base: 'main', url: 'u' });
-  await assert.rejects(cc.enviar({ texto: 'na PR #9 também', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 400 && /PR #9.*fechada/.test(e.message));
-  assert.equal(rodou, 1, 'recusada não roda o Claude');
-  estado.pr = { numero: 7, head: 'feat/x', url: 'u' };
-  const r = await cc.enviar({ texto: 'agora na PR #8', conversa: CONVERSA, pessoa: 'ana' });
-  assert.match(r.mensagem, /já trabalha na PR #7/);
+  // primeira mensagem liberada com PR recusada: aviso na resposta, o Claude roda na branch da conversa
+  const r1 = await cc.enviar({ texto: 'isso quebrou depois da PR #9', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r1.mensagem, /Não vou trabalhar na PR #9: a PR #9 está fechada/);
+  assert.equal(preparos.at(-1).pr, null);
+  assert.equal(rodou, 2, 'recusada não impede o Claude');
+  // a própria PR rascunho da conversa é ignorada sem conferir
+  estado.prAberta = 'https://github.com/gacherubini/crm/pull/12';
+  await cc.enviar({ texto: 'na PR 12 muda o título', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(!conferidas.includes(12));
+  // depois da primeira mensagem liberada, citar PR não muda nada
+  estado.modoVisto = 'escrita'; delete estado.prAberta;
+  const r2 = await cc.enviar({ texto: 'compara com a PR #10', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(!conferidas.includes(10));
+  assert.doesNotMatch(r2.mensagem, /PR #10/);
+  // PR já fixada e outra citada: aviso, como antes
+  estado.pr = { numero: 7, head: 'feat/x', url: 'u' }; estado.modoVisto = 'leitura';
+  const r3 = await cc.enviar({ texto: 'agora na PR #8', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r3.mensagem, /já trabalha na PR #7/);
   assert.equal(preparos.at(-1).pr, null);
 });
 

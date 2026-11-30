@@ -228,7 +228,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!(await conta(`HEAD..${alvo}`))) return { avancou: false };
     const local = await conta(`${alvo}..HEAD`);
     const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
-    if (local || sujo) return { avancou: false, aviso: `${alvo} andou e esta conversa tem ${local ? "commit local" : "mudança não commitada"}: traga as mudanças (rebase ou merge local) antes de seguir.` };
+    // Com trabalho local a worktree não avança. O Claude não consegue integrar (o .git fica fora da caixa), então não se
+    // pede rebase (revisão final, I3): na branch padrão nada a dizer (a da conversa empurra igual); na da PR, informar.
+    if (local || sujo) return { avancou: false, aviso: e.branchRemota ? `${alvo} andou no GitHub e esta conversa tem trabalho local. Você não consegue integrar (o .git é do servidor): siga no pedido e avise o Gustavo que a branch da PR andou.` : null };
     const m = await gitWt(e, ["merge", "--ff-only", alvo]);
     return m.status === 0 ? { avancou: true } : { avancou: false, aviso: `não consegui avançar até ${alvo}: ${fim(m.stderr || m.stdout, 200)}` };
   }
@@ -307,7 +309,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     conferirPonteiro(e);
     const p = await gitWt(e, args, {}, { rede: true });
     if (p.status !== 0) {
-      if (/rejected|non-fast-forward|fetch first/i.test(p.stderr)) return { erro: `A branch ${remota} andou no GitHub: traga as mudanças (a próxima mensagem avisa) e tente de novo. Nada foi forçado.` };
+      if (/rejected|non-fast-forward|fetch first/i.test(p.stderr)) return { erro: `A branch ${remota} andou no GitHub e tem commits que esta conversa não tem. Nada foi forçado: o trabalho ficou na branch local ${e.branch}. Integre à mão (git pull na branch) ou abra uma conversa nova a partir da PR.` };
       return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
     }
     if (e.pr?.url) return { pr: e.pr.url }; // PR existente do Gustavo, fixada na conversa

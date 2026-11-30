@@ -102,21 +102,29 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         const a = await atualizar({ pasta: join(reposDir, repo.nome), executar });
         if (!a.ok) semPull = a.motivo || 'motivo desconhecido';
       }
-      // PR existente: só na conversa liberada e num repo com slug conhecido. Conferida aqui (dele, aberta, não de fork, head
-      // não protegida); recusada não roda o Claude. Outra PR depois de fixada é ignorada com aviso.
+      // PR existente (revisão final, I4): só a primeira mensagem liberada escolhe a PR, num repo com slug conhecido; a PR
+      // rascunho da própria conversa não conta. Conferida aqui (dele, aberta, não de fork, head não protegida). Recusada vira
+      // aviso e a mensagem roda na branch da conversa. Outra PR depois de fixada é ignorada com aviso.
       let pr = null, avisoPR = null;
       const est = ciclo.estadoDe(id);
       const slug = repo ? (repo.repoTravado ? REPO_TRAVADO : (repo.slug ?? est?.slug ?? null)) : null;
-      const citada = est?.escrita === true && slug ? acharPR(texto, slug) : null;
+      const primeiraLiberada = est?.escrita === true && est.modoVisto !== 'escrita';
+      let citada = slug && (primeiraLiberada || est?.pr) ? acharPR(texto, slug) : null;
+      if (citada && est?.prAberta && String(est.prAberta).endsWith(`/pull/${citada}`)) citada = null;
       if (citada && est.pr && citada !== est.pr.numero) avisoPR = `Esta conversa já trabalha na PR #${est.pr.numero}; para a PR #${citada}, abra uma conversa nova.`;
       else if (citada && !est.pr) {
         const c = await conferir({ slug, numero: citada, executar });
-        if (!c.ok) throw erro(400, `Não vou trabalhar na PR #${citada}: ${c.motivo}.`);
-        pr = c;
+        if (c.ok) pr = c; else avisoPR = `Não vou trabalhar na PR #${citada}: ${c.motivo}. Segui na branch da conversa.`;
       }
+      const titulo = texto.split('\n')[0];
       let p;
-      try { p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0], pr }); }
-      catch (e) { if (pr) throw erro(400, `Não vou trabalhar na PR #${pr.numero}: ${e.message}`); throw e; }
+      try { p = await ciclo.preparar({ conversa: id, repo, titulo, pr }); }
+      catch (e) {
+        if (!pr) throw e;
+        avisoPR = `Não vou trabalhar na PR #${pr.numero}: ${e.message} Segui na branch da conversa.`;
+        pr = null;
+        p = await ciclo.preparar({ conversa: id, repo, titulo, pr: null });
+      }
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
       const caixa = sandboxLigado(env, await versaoAtual());

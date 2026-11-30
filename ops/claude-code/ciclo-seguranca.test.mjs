@@ -335,7 +335,8 @@ test('avançar: a worktree acompanha a origem sem commit local; com commit local
   novoNaOrigem('c.txt');
   const r = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' } });
   assert.equal(r.avancou, false);
-  assert.match(r.aviso, /origin\/main andou/);
+  // A branch da conversa não precisa da main nova para empurrar: nada de pedir rebase, que o Claude não consegue (I3).
+  assert.equal(r.aviso, null);
   assert.ok(!existsSync(join(p.cwd, 'c.txt')));
 });
 
@@ -434,7 +435,8 @@ test('PR existente: remota que andou recusa o push sem --force; PR fechada entre
   writeFileSync(join(outro, 'deles.txt'), '1'); git(outro, 'add', '-A'); git(outro, 'commit', '-q', '-m', 'deles'); git(outro, 'push', '-q', 'origin', 'feat/x');
   writeFileSync(join(p.cwd, 'meu.txt'), '1');
   const r = await cl.fechar({ conversa: CONVERSA, resumo: 'Mine' });
-  assert.match(r.erro, /traga as mudanças/, JSON.stringify(r));
+  // Para o Gustavo: o que fazer, sem pedir ao Claude um rebase que ele não consegue (revisão final, I3).
+  assert.match(r.erro, /andou no GitHub.*Nada foi forçado.*à mão.*conversa nova/s, JSON.stringify(r));
   assert.ok(!chamadas.some((a) => a[0] === 'git' && a.includes('push') && a.some((x) => /^(-f|--force|\+)/.test(x))));
   aberta = false;
   writeFileSync(join(p.cwd, 'mais.txt'), '1');
