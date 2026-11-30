@@ -151,8 +151,9 @@ function proteger(resposta) {
 }
 
 // O git pode levar segundos (push sem rede, rebase): roda o git-sync num processo à parte para o painel seguir respondendo.
-export function sincronizarEmFilho({ raiz, autor, apenas }) {
-  return new Promise((ok, falha) => execFile(process.execPath, [resolve(PASTA, '../../ops/empresa/git-sync.mjs'), '--raiz', raiz, '--autor', autor, '--apenas', apenas.join(',')], { timeout: 150000 }, (problema, saida) => {
+// Sem `mensagem` o commit diz o que mudou ("Update MEMORY.md"); o autor é sempre o dono (config/identidade-git.json).
+export function sincronizarEmFilho({ raiz, mensagem, apenas }) {
+  return new Promise((ok, falha) => execFile(process.execPath, [resolve(PASTA, '../../ops/empresa/git-sync.mjs'), '--raiz', raiz, ...(mensagem ? ['--mensagem', mensagem] : []), '--apenas', apenas.join(',')], { timeout: 150000 }, (problema, saida) => {
     // O script sai com 2 quando há alerta, mas o resultado continua na saída.
     try { ok(JSON.parse(saida)); } catch { falha(problema ?? new Error('git-sync sem resultado')); }
   }));

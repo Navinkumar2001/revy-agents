@@ -10,6 +10,9 @@ import { acharSegredos, donoDoCaminho, sync } from "./git-sync.mjs";
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(AQUI, "git-sync.mjs");
 const GITATTRIBUTES = readFileSync(resolve(AQUI, "../../.gitattributes"), "utf8");
+// A identidade do dono (config/identidade-git.json): todo commit do sync sai com ela, como autor e como committer.
+const DONO = { nome: "dono-teste", email: "dono@exemplo.invalid" };
+const COMO_DONO = `${DONO.nome} <${DONO.email}>|${DONO.nome} <${DONO.email}>`;
 // Montado em pedaços para o arquivo de teste não parecer conter um segredo.
 const TOKEN_FALSO = "gh" + "p_" + "a1B2".repeat(9);
 
@@ -32,7 +35,7 @@ function clonar(remoto, destino) {
 
 // Um remoto vazio, o clone do PC do brain e um segundo clone para simular
 // alguém mexendo no repo por fora.
-function montar() {
+function montar({ comIdentidade = true } = {}) {
   const base = mkdtempSync(join(tmpdir(), "sync-"));
   const remoto = join(base, "remoto.git");
   git(base, "init", "-q", "--bare", "-b", "main", remoto);
@@ -41,6 +44,7 @@ function montar() {
   escrever(pc, ".gitattributes", GITATTRIBUTES);
   escrever(pc, "RULES.md", "# RULES.md\n\n1. Regra um.\n");
   escrever(pc, "MEMORY.md", "# MEMORY.md\n\n- 2026-10-01: fato inicial.\n");
+  if (comIdentidade) escrever(pc, "config/identidade-git.json", JSON.stringify({ padrao: DONO }));
   git(pc, "add", "-A");
   git(pc, "commit", "-q", "-m", "inicial");
   git(pc, "push", "-q", "-u", "origin", "main");
@@ -51,6 +55,10 @@ function montar() {
 function log(raiz, ref = "HEAD") {
   const saida = git(raiz, "log", "--format=%an|%s", ref);
   return saida ? saida.split("\n") : [];
+}
+
+function autoria(raiz, ref = "HEAD") {
+  return git(raiz, "log", "-1", "--format=%an <%ae>|%cn <%ce>", ref);
 }
 
 function arquivosDoCommit(raiz, ref) {
@@ -107,23 +115,49 @@ test("pausado: a rodada automática não commita; a da aprovação (apenas) segu
   assert.equal(sync({ raiz: pc }).commits.length, 1);
 });
 
-test("duas pessoas: um commit por pessoa, com autor, e os dois no remoto", () => {
+test("duas pessoas: um commit por pasta privada, como o dono, e os dois no remoto", () => {
   const { pc, remoto } = montar();
   escrever(pc, "privado/ana/MEMORY.md", "- 2026-10-09: prefere resposta curta.\n");
   escrever(pc, "privado/bia/MEMORY.md", "- 2026-10-09: me chama de Bia.\n");
   const r = sync({ raiz: pc });
   assert.equal(r.status, "ok");
-  assert.deepEqual(log(pc).slice(0, 2).sort(), ["agente via @ana|agente via @ana: privado/ana/MEMORY.md", "agente via @bia|agente via @bia: privado/bia/MEMORY.md"]);
+  assert.deepEqual(log(pc).slice(0, 2).sort(), ["dono-teste|Add privado/ana/MEMORY.md", "dono-teste|Add privado/bia/MEMORY.md"]);
+  for (const c of r.commits) assert.equal(autoria(pc, c.sha), COMO_DONO);
   assert.deepEqual(log(remoto, "main"), log(pc));
   assert.ok(limpo(pc));
   for (const c of r.commits) assert.equal(arquivosDoCommit(pc, c.sha).length, 1);
 });
 
-test("arquivo compartilhado sai com o autor de quem chamou", () => {
+test("arquivo compartilhado sai como o dono, com mensagem normal sobre o que mudou", () => {
   const { pc } = montar();
   escrever(pc, "Skills/x/SKILL.md", "---\nname: x\n---\n");
-  sync({ raiz: pc, autor: "claude via @dono" });
-  assert.equal(log(pc)[0], "claude via @dono|claude via @dono: Skills/x/SKILL.md");
+  appendFileSync(join(pc, "MEMORY.md"), "- 2026-10-09: outro fato.\n");
+  sync({ raiz: pc });
+  assert.equal(log(pc)[0], "dono-teste|Update MEMORY.md, Skills/x/SKILL.md");
+  assert.equal(autoria(pc), COMO_DONO);
+  assert.equal(git(pc, "log", "-1", "--format=%B").trim(), "Update MEMORY.md, Skills/x/SKILL.md");
+});
+
+test("mensagem pelo que mudou: só novos é Add, só apagados é Delete, o resto é Update; mais de 3 resume", () => {
+  const { pc } = montar();
+  escrever(pc, "Skills/x/SKILL.md", "x\n");
+  sync({ raiz: pc });
+  assert.equal(log(pc)[0], "dono-teste|Add Skills/x/SKILL.md");
+  rmSync(join(pc, "Skills/x/SKILL.md"));
+  sync({ raiz: pc });
+  assert.equal(log(pc)[0], "dono-teste|Delete Skills/x/SKILL.md");
+  for (const n of ["a", "b", "c", "d"]) escrever(pc, `Skills/${n}.md`, "n\n");
+  sync({ raiz: pc });
+  assert.equal(log(pc)[0], "dono-teste|Add Skills/a.md, Skills/b.md, Skills/c.md (+1)");
+});
+
+test("sem a identidade do dono configurada: não commita e lança; sem nada a commitar segue limpo", () => {
+  const { pc } = montar({ comIdentidade: false });
+  assert.equal(sync({ raiz: pc }).status, "limpo");
+  escrever(pc, "privado/ana/MEMORY.md", "ana\n");
+  assert.throws(() => sync({ raiz: pc }), /identidade do git não configurada/);
+  assert.equal(log(pc).length, 1);
+  assert.equal(existsSync(join(pc, ".git/brain-sync.lock")), false);
 });
 
 test("reverter o commit de uma pessoa não mexe no da outra", () => {
@@ -131,7 +165,7 @@ test("reverter o commit de uma pessoa não mexe no da outra", () => {
   escrever(pc, "privado/ana/MEMORY.md", "ana\n");
   escrever(pc, "privado/bia/MEMORY.md", "bia\n");
   const r = sync({ raiz: pc });
-  const daAna = r.commits.find((c) => c.autor === "agente via @ana").sha;
+  const daAna = r.commits.find((c) => c.arquivos.includes("privado/ana/MEMORY.md")).sha;
   git(pc, "revert", "--no-edit", daAna);
   assert.equal(existsSync(join(pc, "privado/ana/MEMORY.md")), false);
   assert.equal(readFileSync(join(pc, "privado/bia/MEMORY.md"), "utf8"), "bia\n");
@@ -181,7 +215,7 @@ test("segredo fica fora do commit e gera alerta; o resto entra", () => {
   assert.deepEqual(r.retidos.map((x) => `${x.arquivo}:${x.linha}`), ["privado/ana/MEMORY.md:2"]);
   assert.equal(r.alertas[0].tipo, "segredo");
   assert.ok(!JSON.stringify(r).includes(TOKEN_FALSO));
-  assert.deepEqual(log(pc).slice(0, 1), ["agente via @bia|agente via @bia: privado/bia/MEMORY.md"]);
+  assert.deepEqual(log(pc).slice(0, 1), ["dono-teste|Add privado/bia/MEMORY.md"]);
   assert.equal(git(remoto, "ls-tree", "-r", "--name-only", "main").includes("privado/ana/MEMORY.md"), false);
   assert.equal(readFileSync(join(pc, "privado/ana/MEMORY.md"), "utf8").includes(TOKEN_FALSO), true);
 });
@@ -245,7 +279,7 @@ test("conflito: trabalho local preservado, alerta, e o timer segue funcionando",
   assert.equal(r.alertas[0].tipo, "conflito");
   assert.equal(r.alertas[0].novo, true);
   assert.match(readFileSync(join(pc, "RULES.md"), "utf8"), /Regra local/);
-  assert.equal(log(pc)[0], "agente|agente: RULES.md");
+  assert.equal(log(pc)[0], "dono-teste|Update RULES.md");
   assert.ok(limpo(pc));
   assert.equal(existsSync(join(pc, ".git/rebase-merge")), false);
   assert.match(git(remoto, "show", "main:RULES.md"), /Regra de fora/);
@@ -255,7 +289,7 @@ test("conflito: trabalho local preservado, alerta, e o timer segue funcionando",
   const r2 = sync({ raiz: pc });
   assert.equal(r2.status, "conflito");
   assert.equal(r2.alertas[0].novo, false);
-  assert.equal(log(pc)[0], "agente via @ana|agente via @ana: privado/ana/MEMORY.md");
+  assert.equal(log(pc)[0], "dono-teste|Add privado/ana/MEMORY.md");
   assert.ok(limpo(pc));
 });
 
@@ -324,30 +358,43 @@ test("dois perfis gravando ao mesmo tempo, timer e hook juntos: dois commits ín
 
   const commits = log(pc);
   assert.equal(commits.length, 3, commits.join("\n"));
-  assert.deepEqual(commits.slice(0, 2).sort(), ["agente via @ana|agente via @ana: privado/ana/MEMORY.md", "agente via @bia|agente via @bia: privado/bia/MEMORY.md"]);
+  assert.deepEqual(commits.slice(0, 2).sort(), ["dono-teste|Add privado/ana/MEMORY.md", "dono-teste|Add privado/bia/MEMORY.md"]);
   assert.deepEqual(log(remoto, "main"), commits);
   assert.ok(limpo(pc));
   git(pc, "fsck", "--no-progress");
 });
 
-test("apenas: commita só os caminhos pedidos, com o autor dado, e deixa o resto pendente", () => {
+test("apenas: commita só os caminhos pedidos, como o dono, e deixa o resto pendente", () => {
   const { pc } = montar();
   appendFileSync(join(pc, "MEMORY.md"), "- 2026-10-09: fato aprovado (via @ana)\n");
   escrever(pc, "fila/resolvidas/abc.json", "{}\n");
   escrever(pc, "Skills/outra/SKILL.md", "sem relação\n");
-  const r = sync({ raiz: pc, autor: "agente via @ana", apenas: ["MEMORY.md", "fila/"] });
+  const r = sync({ raiz: pc, apenas: ["MEMORY.md", "fila/"] });
   assert.equal(r.status, "ok");
-  assert.equal(log(pc)[0], "agente via @ana|agente via @ana: MEMORY.md, fila/resolvidas/abc.json");
+  assert.equal(log(pc)[0], "dono-teste|Update MEMORY.md, fila/resolvidas/abc.json");
+  assert.equal(autoria(pc), COMO_DONO);
   assert.equal(git(pc, "status", "--porcelain", "--untracked-files=all"), "?? Skills/outra/SKILL.md");
 });
 
-test("linha de comando com --apenas commita só os caminhos pedidos", () => {
+test("mensagem dada: um commit só com ela, mesmo com arquivo privado e compartilhado juntos", () => {
+  const { pc } = montar();
+  escrever(pc, "privado/ana/MEMORY.md", "- 2026-10-09: fato (via @ana)\n");
+  escrever(pc, "ops/evals/casos-aprendizado.json", "[]\n");
+  const r = sync({ raiz: pc, mensagem: "Update privado/ana/MEMORY.md", apenas: ["privado/ana/MEMORY.md", "ops/evals/casos-aprendizado.json"] });
+  assert.equal(r.commits.length, 1);
+  assert.equal(log(pc)[0], "dono-teste|Update privado/ana/MEMORY.md");
+  assert.deepEqual(arquivosDoCommit(pc, "HEAD").sort(), ["ops/evals/casos-aprendizado.json", "privado/ana/MEMORY.md"]);
+  assert.equal(autoria(pc), COMO_DONO);
+});
+
+test("linha de comando com --apenas e --mensagem commita só os caminhos pedidos, com a mensagem", () => {
   const { pc } = montar();
   appendFileSync(join(pc, "MEMORY.md"), "- 2026-10-09: fato aprovado (via @ana)\n");
   escrever(pc, "Skills/outra/SKILL.md", "sem relação\n");
-  const saida = execFileSync(process.execPath, [SCRIPT, "--raiz", pc, "--autor", "agente via @ana", "--apenas", "MEMORY.md,fila/"], { encoding: "utf8" });
+  const saida = execFileSync(process.execPath, [SCRIPT, "--raiz", pc, "--mensagem", "Update MEMORY.md", "--apenas", "MEMORY.md,fila/"], { encoding: "utf8" });
   assert.equal(JSON.parse(saida).status, "ok");
-  assert.equal(log(pc)[0], "agente via @ana|agente via @ana: MEMORY.md");
+  assert.equal(log(pc)[0], "dono-teste|Update MEMORY.md");
+  assert.equal(autoria(pc), COMO_DONO);
   assert.equal(git(pc, "status", "--porcelain", "--untracked-files=all"), "?? Skills/outra/SKILL.md");
 });
 
@@ -356,9 +403,10 @@ test("painel: o sync da aprovação roda num processo à parte e devolve o statu
   const { pc, remoto } = montar();
   appendFileSync(join(pc, "MEMORY.md"), "- 2026-10-09: fato aprovado (via @ana)\n");
   escrever(pc, "Skills/outra/SKILL.md", "sem relação\n");
-  const r = await sincronizarEmFilho({ raiz: pc, autor: "agente via @ana", apenas: ["MEMORY.md", "fila/"] });
+  const r = await sincronizarEmFilho({ raiz: pc, mensagem: "Update MEMORY.md", apenas: ["MEMORY.md", "fila/"] });
   assert.equal(r.status, "ok");
-  assert.equal(log(pc)[0], "agente via @ana|agente via @ana: MEMORY.md");
+  assert.equal(log(pc)[0], "dono-teste|Update MEMORY.md");
+  assert.equal(autoria(pc), COMO_DONO);
   assert.equal(log(remoto, "main")[0], log(pc)[0]);
   assert.equal(git(pc, "status", "--porcelain", "--untracked-files=all"), "?? Skills/outra/SKILL.md");
 });

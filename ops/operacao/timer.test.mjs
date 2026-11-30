@@ -45,13 +45,14 @@ function montar() {
   escrever(pc, ".gitignore", GITIGNORE);
   escrever(pc, "RULES.md", "# RULES.md\n\n1. Regra um.\n");
   escrever(pc, "MEMORY.md", "# MEMORY.md\n\n- 2026-10-01: fato inicial.\n");
+  escrever(pc, "config/identidade-git.json", JSON.stringify({ padrao: { nome: "dono-teste", email: "dono@exemplo.invalid" } }));
   git(pc, "add", "-A");
   git(pc, "commit", "-q", "-m", "inicial");
   git(pc, "push", "-q", "-u", "origin", "main");
   return { base, remoto, pc };
 }
 
-test("uma rodada expira a proposta velha, refaz a cópia e sobe o commit da pessoa", async () => {
+test("uma rodada expira a proposta velha, refaz a cópia e sobe o commit da pessoa, como o dono", async () => {
   const { pc, remoto } = montar();
   const agora = Date.parse("2026-10-09T12:00:00Z");
   escrever(pc, "privado/ana/memory/2026-10-09.md", "- 2026-10-09: prefere resposta curta.\n");
@@ -68,8 +69,9 @@ test("uma rodada expira a proposta velha, refaz a cópia e sobe o commit da pess
   assert.equal(readFileSync(join(pc, "privado/ana/RULES.md"), "utf8"), readFileSync(join(pc, "RULES.md"), "utf8"));
   assert.equal(r.sync.status, "ok");
   assert.deepEqual(r.alertas, []);
-  const autores = git(pc, "log", "--format=%an").split("\n");
-  assert.ok(autores.includes("agente via @ana"));
+  const commits = git(pc, "log", "--format=%an <%ae>|%cn|%s").split("\n");
+  assert.ok(commits.includes("dono-teste <dono@exemplo.invalid>|dono-teste|Add privado/ana/memory/2026-10-09.md"), commits.join("\n"));
+  assert.ok(commits.every((c) => !/agente|brain sync/.test(c)), commits.join("\n"));
   assert.equal(git(remoto, "rev-parse", "main"), git(pc, "rev-parse", "HEAD"));
   assert.equal(git(pc, "status", "--porcelain"), "");
 });

@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 // Git automático do brain: commita o que está pendente na pasta, um commit por
-// pessoa, e empurra. É o único processo que roda git na máquina; o timer e o
-// hook do Claude Code chamam este mesmo script, e a trava impede os dois juntos.
+// pasta privada (e um para o compartilhado), e empurra. É o único processo que roda
+// git na máquina; o timer e o painel chamam este mesmo script, e a trava impede os dois juntos.
+//
+// Todo commit sai como o dono (config/identidade-git.json, campo `padrao`), autor e committer,
+// sem marca de agente (spec de 30 nov 2026). A mensagem vem de quem chama (a aprovação monta
+// uma por tipo de proposta) ou, sem ela, diz o que mudou: "Update MEMORY.md".
 //
 // Uso:
-//   node ops/empresa/git-sync.mjs                              timer
-//   node ops/empresa/git-sync.mjs --autor "claude via @dono"   hook do Claude Code
+//   node ops/empresa/git-sync.mjs                                              timer
+//   node ops/empresa/git-sync.mjs --apenas a,b --mensagem "Add skill x"        aprovação
 //
 // Sai com 0 quando correu bem (inclusive sem rede) e com 2 quando há alerta.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 
 const TRAVA_VELHA_MS = 10 * 60 * 1000;
 const LIMITE_OFFLINE_MS = 60 * 60 * 1000;
 const TAMANHO_MAXIMO = 1024 * 1024;
-const COMMITTER = { GIT_COMMITTER_NAME: "brain sync", GIT_COMMITTER_EMAIL: "sync@gustavo-brain.invalid" };
 
 // O valor casado nunca sai daqui: só o tipo e a linha.
 const SEGREDOS = [
@@ -40,8 +44,8 @@ export function acharSegredos(texto, primeiraLinha = 1) {
   return achados;
 }
 
-// O que está em privado/<pessoa>/ pertence a essa pessoa. O resto é
-// compartilhado e sai com o autor de quem chamou o script.
+// O que está em privado/<pessoa>/ pertence a essa pessoa e vai num commit só dela. O resto é
+// compartilhado e vai num commit à parte.
 export function donoDoCaminho(caminho) {
   const m = caminho.match(/^privado\/([^/]+)\//);
   return m && /^[a-z][a-z0-9-]*$/.test(m[1]) ? m[1] : null;
@@ -53,7 +57,7 @@ function git(raiz, args, { env = {}, entrada } = {}) {
     encoding: "utf8",
     input: entrada,
     timeout: 120_000,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...COMMITTER, ...env },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
   });
   return { ok: r.status === 0, saida: (r.stdout ?? "").trimEnd(), erro: (r.stderr ?? "").trim() };
 }
@@ -114,24 +118,27 @@ function segredosDoArquivo(raiz, { estado, caminho }) {
   return achados;
 }
 
-function assinatura(autor) {
-  const slug = autor.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  return `${autor} <${slug}@gustavo-brain.invalid>`;
+// Sem mensagem de quem chamou: o verbo pelo que aconteceu (só novos, só apagados ou o resto) e até 3 caminhos.
+export function mensagemDosArquivos(itens) {
+  const verbo = itens.every((i) => i.estado === "??" || i.estado.includes("A")) ? "Add"
+    : itens.every((i) => i.estado.includes("D")) ? "Delete" : "Update";
+  const caminhos = itens.map((i) => i.caminho).sort();
+  return `${verbo} ${caminhos.slice(0, 3).join(", ")}${caminhos.length > 3 ? ` (+${caminhos.length - 3})` : ""}`;
 }
 
-function commitar(raiz, autor, arquivos) {
+function commitar(raiz, comoDono, itens, mensagem) {
+  const arquivos = itens.map((i) => i.caminho).sort();
   exigir(raiz, ["add", "-A", "--", ...arquivos]);
   if (git(raiz, ["diff", "--cached", "--quiet"]).ok) return null;
-  const resumo = arquivos.slice(0, 3).join(", ") + (arquivos.length > 3 ? ` (+${arquivos.length - 3})` : "");
-  exigir(raiz, ["commit", "-q", "--author", assinatura(autor), "-m", `${autor}: ${resumo}`, "--", ...arquivos]);
-  return { autor, arquivos, sha: exigir(raiz, ["rev-parse", "HEAD"]) };
+  exigir(raiz, ["commit", "-q", "-m", mensagem ?? mensagemDosArquivos(itens), "--", ...arquivos], { env: comoDono });
+  return { arquivos, sha: exigir(raiz, ["rev-parse", "HEAD"]) };
 }
 
 function rebaseEmAndamento(gitDir) {
   return existsSync(join(gitDir, "rebase-merge")) || existsSync(join(gitDir, "rebase-apply"));
 }
 
-function executar({ raiz, gitDir, autor, remoto, agora, apenas }) {
+function executar({ raiz, gitDir, mensagem, remoto, agora, apenas }) {
   const r = { status: "limpo", commits: [], retidos: [], alertas: [] };
   const estadoArq = join(gitDir, "brain-sync-estado.json");
   const estado = existsSync(estadoArq) ? JSON.parse(readFileSync(estadoArq, "utf8")) : {};
@@ -146,9 +153,14 @@ function executar({ raiz, gitDir, autor, remoto, agora, apenas }) {
   // Execução anterior morreu no meio do rebase: desfaz e recomeça do trabalho local.
   if (rebaseEmAndamento(gitDir)) git(raiz, ["rebase", "--abort"]);
 
+  // Sem a identidade não sai commit (lança antes do primeiro); o rebase ainda usa a do git da máquina.
+  let identidade = null, semIdentidade = null;
+  try { identidade = identidadeDe(raiz, null); } catch (e) { semIdentidade = e; }
+  const comoDono = identidade ? ambienteDeAutor(identidade) : {};
+
   const grupos = new Map();
   // `apenas` restringe a rodada a alguns caminhos (pasta termina em "/"). É como a
-  // aprovação commita só o que ela mexeu, com o autor de quem pediu.
+  // aprovação commita só o que ela mexeu, num commit só, com a mensagem que ela montou.
   const dentro = (caminho) => !apenas || apenas.some((a) => (a.endsWith("/") ? caminho.startsWith(a) : caminho === a));
   for (const item of pendentes(raiz)) {
     if (!dentro(item.caminho)) continue;
@@ -157,12 +169,13 @@ function executar({ raiz, gitDir, autor, remoto, agora, apenas }) {
       r.retidos.push(...achados.map((a) => ({ arquivo: item.caminho, ...a })));
       continue;
     }
-    const dono = donoDoCaminho(item.caminho);
-    const quem = dono ? `agente via @${dono}` : autor;
-    grupos.set(quem, [...(grupos.get(quem) ?? []), item.caminho]);
+    // Um commit por pasta privada: reverter o de uma pessoa não mexe no de outra.
+    const grupo = mensagem ? "" : donoDoCaminho(item.caminho) ?? "";
+    grupos.set(grupo, [...(grupos.get(grupo) ?? []), item]);
   }
-  for (const quem of [...grupos.keys()].sort()) {
-    const commit = commitar(raiz, quem, grupos.get(quem).sort());
+  if (grupos.size && semIdentidade) throw semIdentidade;
+  for (const grupo of [...grupos.keys()].sort()) {
+    const commit = commitar(raiz, comoDono, grupos.get(grupo), mensagem);
     if (commit) r.commits.push(commit);
   }
   for (const arquivo of new Set(r.retidos.map((x) => x.arquivo))) {
@@ -190,7 +203,7 @@ function executar({ raiz, gitDir, autor, remoto, agora, apenas }) {
     const puxou = temRemoto && contar(`HEAD..${alvo}`) > 0;
     let conflito = false;
     if (puxou) {
-      const rebase = git(raiz, ["rebase", "--autostash", alvo]);
+      const rebase = git(raiz, ["rebase", "--autostash", alvo], { env: comoDono });
       if (!rebase.ok) {
         // Nada se perde: o rebase é desfeito e os commits locais ficam como estavam.
         git(raiz, ["rebase", "--abort"]);
@@ -215,8 +228,10 @@ function executar({ raiz, gitDir, autor, remoto, agora, apenas }) {
   return r;
 }
 
-export function sync({ raiz = process.cwd(), autor = "agente", remoto = "origin", agora = Date.now(), apenas } = {}) {
+export function sync({ raiz = process.cwd(), mensagem, remoto = "origin", agora = Date.now(), apenas } = {}) {
   raiz = resolve(raiz);
+  // Uma linha só; vazia vale como ausente.
+  mensagem = String(mensagem ?? "").split(/\r?\n/)[0].trim() || undefined;
   const gitDir = resolve(raiz, exigir(raiz, ["rev-parse", "--git-dir"]));
   // `.git/brain-sync-pausado` segura a rodada automática (refactor em andamento na main, por exemplo);
   // a aprovação, que só commita o que ela mexeu (`apenas`), continua.
@@ -224,7 +239,7 @@ export function sync({ raiz = process.cwd(), autor = "agente", remoto = "origin"
   const trava = join(gitDir, "brain-sync.lock");
   if (!pegarTrava(trava, agora)) return { status: "ocupado", commits: [], retidos: [], alertas: [] };
   try {
-    return executar({ raiz, gitDir, autor, remoto, agora, apenas });
+    return executar({ raiz, gitDir, mensagem, remoto, agora, apenas });
   } finally {
     rmSync(trava, { force: true });
   }
@@ -235,8 +250,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const i = process.argv.indexOf(nome);
     return i > 0 ? process.argv[i + 1] : undefined;
   };
-  // --apenas a,b: só esses caminhos, como faz a aprovação de uma proposta.
-  const r = sync({ raiz: arg("--raiz"), autor: arg("--autor"), apenas: arg("--apenas")?.split(",").filter(Boolean) });
+  // --apenas a,b: só esses caminhos, como faz a aprovação de uma proposta; --mensagem: a do commit.
+  const r = sync({ raiz: arg("--raiz"), mensagem: arg("--mensagem"), apenas: arg("--apenas")?.split(",").filter(Boolean) });
   console.log(JSON.stringify(r));
   process.exit(r.alertas.length ? 2 : 0);
 }
