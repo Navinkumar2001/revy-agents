@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const EXATAS = new Set([
-  "PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "TERM", "TMPDIR", "SHELL", "CLAUDE_CONFIG_DIR",
+  "PATH", "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "USER", "LOGNAME", "LANG", "TZ", "TERM", "TMPDIR", "SHELL", "CLAUDE_CONFIG_DIR",
   // Windows (nos testes e no PC do Gustavo)
   "USERPROFILE", "SYSTEMROOT", "SystemRoot", "APPDATA", "LOCALAPPDATA", "PATHEXT", "COMSPEC", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "Path",
 ]);
-const PREFIXOS = ["LC_", "XDG_"];
+// XDG_RUNTIME_DIR fica de fora: com ele o código do modelo falaria com o systemd --user.
+const PREFIXOS = ["LC_"];
 
 let vazia = null;
 // Pasta vazia, só para o `gh` do filho não achar o login do Gustavo (GH_TOKEN e GITHUB_TOKEN também ficam de fora).

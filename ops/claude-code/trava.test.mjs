@@ -73,3 +73,11 @@ test('o hook de verdade (processo, stdin, JSON) nega com exit 2 e motivo, e falh
   assert.equal(decisao({ tool_name: 'Read', tool_input: { file_path: '/x' }, cwd: OUTRO }), null);
   for (const ruim of ['lixo', '', '{"tool_name":"Bash","tool_input":{}}', '{"tool_name":"Bash","tool_input":{"command":5}}']) assert.equal(hook(ruim).status, 2, JSON.stringify(ruim));
 });
+
+test('git que grava arquivo: o comando exato do revisor e variações, em qualquer subcomando, são negados pelo hook', () => {
+  for (const c of [
+    'git log -1 --format=%B --output=/home/g/gustavo-brain/ops/operacao/timer.mjs', 'git show -s --format=%B HEAD --output=/x/y.mjs', 'git diff --output=/x/y',
+    'git log --output /x/y', 'git diff --ext-diff', 'git log --textconv', 'git log -o /x/y', 'git format-patch -o /x/y HEAD~1',
+  ]) assert.equal(analisar(c, { cwd: OUTRO }).bloqueado, true, c);
+  assert.equal(analisar('git status', { cwd: OUTRO }).bloqueado, false);
+});

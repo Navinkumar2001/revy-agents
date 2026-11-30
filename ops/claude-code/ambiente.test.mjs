@@ -16,3 +16,9 @@ test('o ambiente montado não leva nenhuma chave do .env.example nem GH_TOKEN/GI
   assert.equal(e.GH_CONFIG_DIR, '/vazio', 'gh aponta para uma pasta vazia');
   for (const k of ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ', 'TERM', 'TMPDIR']) assert.equal(e[k], cheio[k], k);
 });
+
+test('XDG_RUNTIME_DIR fica de fora (falaria com o systemd --user); config, data e cache passam', () => {
+  const e = ambienteDoFilho({ XDG_RUNTIME_DIR: '/run/user/1000', XDG_CONFIG_HOME: '/c', XDG_DATA_HOME: '/d', XDG_CACHE_HOME: '/k', XDG_SESSION_ID: '3' }, { ghConfigDir: '/v' });
+  assert.equal(Object.hasOwn(e, 'XDG_RUNTIME_DIR'), false); assert.equal(Object.hasOwn(e, 'XDG_SESSION_ID'), false);
+  assert.deepEqual([e.XDG_CONFIG_HOME, e.XDG_DATA_HOME, e.XDG_CACHE_HOME], ['/c', '/d', '/k']);
+});

@@ -19,7 +19,7 @@ test('outro repo: push e merge negados nas regras; trabalho normal permitido; re
   const { permissions } = configuracaoDaSessao({ repoTravado: false, ...hook, reposDir: '/home/g/repos' });
   for (const c of ['git push', 'git -C x push', 'cd x && git push -f', 'gh pr merge 3', 'gh repo delete x', 'cd ~/repos/repo-travado && ls', 'cat /home/g/repos/repo-travado/x'])
     assert.equal(regraNega(permissions.deny, c), true, c);
-  for (const c of ['npm run lint', 'npm run skills:teste', 'npm test', 'node --test x.test.mjs', 'git status', 'git add -A', 'git commit -m "x"', 'git diff --stat', 'ls -la'])
+  for (const c of ['npm run lint', 'npm run skills:teste', 'npm test', 'node --test x.test.mjs', 'git status', 'git add -A', 'git commit -m "x"', 'ls -la'])
     assert.equal(regraPermite(permissions.allow, c) && !regraNega(permissions.deny, c), true, c);
   assert.equal(regraPermite(permissions.allow, 'rm -rf /'), false);
   for (const c of ['cat /proc/self/environ', 'cat ~/.config/gh/hosts.yml', 'ls /proc/1/environ']) assert.equal(regraNega(permissions.deny, c) || !regraPermite(permissions.allow, c), true, c);
@@ -43,4 +43,16 @@ test('o modelo do casamento entende prefixo, glob e comandos compostos', () => {
   assert.equal(regraNega(['Bash(git * push*)'], 'git -C a push'), true);
   assert.equal(regraNega(['Bash(git push:*)'], 'echo a && git push'), true);
   assert.equal(regraNega(['Read'], 'git push'), false);
+});
+
+test('git log/show/diff saíram da allowlist e --output/--ext-diff/--textconv/-o são negados pelas regras, cada camada sozinha', () => {
+  for (const modo of [false, true]) {
+    const { permissions } = configuracaoDaSessao({ repoTravado: modo, ...hook, reposDir: '/home/g/repos' });
+    const exato = 'git log -1 --format=%B --output=/home/g/gustavo-brain/ops/operacao/timer.mjs';
+    assert.equal(regraNega(permissions.deny, exato), true, 'deny sozinho');
+    assert.equal(regraPermite(permissions.allow, exato), false, 'allow sozinho');
+    for (const c of ['git show -s --format=%B HEAD --output=/x', 'git diff --output=/x', 'git log --ext-diff', 'git diff --textconv', 'git log -o /x', 'git format-patch -o /x HEAD~1'])
+      assert.equal(regraNega(permissions.deny, c), true, c);
+    for (const c of ['git log', 'git show HEAD', 'git diff']) assert.equal(regraPermite(permissions.allow, c), false, c);
+  }
 });

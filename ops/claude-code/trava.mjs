@@ -34,6 +34,8 @@ const GIT_ALTERA_REMOTO = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?(?:\bremot
 const GIT_OU_GH = /(^|[^\w.-])(?:git|gh)(?:\.exe)?(?![\w-])/;
 // Aspas, barra, variável e substituição escondem o subcomando (git pu''sh, p=push; git $p).
 const OFUSCA = /['"\\$`]/;
+// Flags que fazem o git gravar arquivo (git log --output=x) ou rodar programa externo: nunca.
+const GIT_GRAVA = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?\s(?:--output(?:=|\s|$)|--ext-diff|--textconv|-o(?:\s|$))/;
 const GH_LEITURA = /^gh(?:\.exe)?\s+pr\s+(?:view|list|diff|checks|status)(?:\s|$)/;
 
 export function analisar(comando, { cwd = "", remoto = "" } = {}) {
@@ -44,6 +46,7 @@ export function analisar(comando, { cwd = "", remoto = "" } = {}) {
   const noUB = /repo-travado/i.test(texto);
   const algum = (re) => partes.some((p) => re.test(p));
   if (algum(PUSH)) return { bloqueado: true, motivo: noUB ? "git push é proibido no repo-travado (só leitura)." : "git push não é do Claude: o servidor empurra a branch da conversa." };
+  if (algum(GIT_GRAVA)) return { bloqueado: true, motivo: "git com --output, --ext-diff, --textconv ou -o grava arquivo ou roda programa externo: não." };
   if (algum(GH_PERIGOSO)) return { bloqueado: true, motivo: "merge de PR e apagar repositório não são permitidos." };
   if (noUB) {
     if (partes.some((p) => /(^|[\s;&|(`"'=])gh(?:\.exe)?(\s|$)/.test(p))) return { bloqueado: true, motivo: "gh é proibido no repo-travado (só leitura, sem gh pr/api/issue/repo)." };
