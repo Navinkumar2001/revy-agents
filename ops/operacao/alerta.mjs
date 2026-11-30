@@ -27,6 +27,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, limparFrase } from "../comum/erros.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { registrarAviso } from "./avisos.mjs";
 
 const ENDERECO = /^[^\s<>@]+@[^\s<>@]+$/;
 const TEMPO_MS = 20_000;
@@ -185,6 +186,7 @@ export async function alertar(raiz, { chave, assunto, linhas, agora = Date.now()
     // Só as chaves de hoje ficam: o arquivo não cresce.
     const deHoje = Object.fromEntries(Object.entries(enviados).filter(([, dia]) => dia === hoje));
     gravarAtomico(arquivo, JSON.stringify({ ...deHoje, [chave]: hoje }));
+    registrarAviso(raiz, { tipo: "alerta", titulo: limparFrase(assunto), texto: linhas.map(limparFrase).join(String.fromCharCode(10)), agora });
     return "enviado";
   } catch (err) {
     console.error(`ALERTA erro: alerta não saiu: ${limparFrase(err.message)}`);

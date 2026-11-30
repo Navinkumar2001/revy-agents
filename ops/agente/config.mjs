@@ -55,7 +55,8 @@ function validar(pessoas) {
 // extensão, ou 'perfil' (Chromium próprio da VPS). perfilNavegador: BRAIN_NAVEGADOR_PERFIL existe, e só então vai por referência.
 // agora: o dia que decide se uma exceção de config/pessoas.json ainda vale.
 // github: true quando GITHUB_TOKEN existe (ops/conexoes/github-mcp.mjs); só o dono recebe as tools de escrita.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false) {
+// pluggy: true quando as credenciais da Pluggy existem (ops/conexoes/pluggy-mcp.mjs, só leitura); só o dono recebe as tools.
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, pluggy = false) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -105,6 +106,14 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
   };
 
+  // Pluggy (fatura e investimentos): só leitura, só o dono. Credenciais e itemIds vão por referência ao .env.
+  const financas = !!dono && pluggy === true;
+  if (financas) servers.pluggy = {
+    command: "node",
+    args: ["${BRAIN_WORKSPACE}/ops/conexoes/pluggy-mcp.mjs"],
+    env: { PLUGGY_CLIENT_ID: "${PLUGGY_CLIENT_ID}", PLUGGY_CLIENT_SECRET: "${PLUGGY_CLIENT_SECRET}", PLUGGY_ITEM_Banco Exemplo: "${PLUGGY_ITEM_Banco Exemplo}", PLUGGY_ITEM_XP: "${PLUGGY_ITEM_XP}" },
+  };
+
   // O workspace de cada perfil é a área privada da pessoa, e o sandbox prende o
   // perfil a ela. A pasta do brain só chega pelas tools da
   // própria pessoa; as das outras ficam negadas.
@@ -116,6 +125,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // O navegador é só do dono (spec de 18 out): os outros perfis seguem negados.
     if (pessoas[p].dono !== true) deny.push("playwright__*"); else if (navegar) allow.push("playwright__*");
     if (escreve) (pessoas[p].dono === true ? allow : deny).push("github_escrita__*");
+    if (financas) (pessoas[p].dono === true ? allow : deny).push("pluggy__*");
     // Colaborador com exceção vigente (ops/aprovacao/permissoes.mjs) ganha só aquela tool: o allow é a lista do que
     // o perfil vê, então o deny do servidor sai e as outras tools dele continuam de fora. Exceção vencida
     // não entra; o timer gera a config de novo quando isso muda (ops/operacao/timer.mjs, passo permissoes).
@@ -151,6 +161,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*",
           ...Object.keys(externas).map((nome) => `${nome}__*`),
           ...(escreve ? ["github_escrita__*"] : []),
+          ...(financas ? ["pluggy__*"] : []),
           ...nomes.map((p) => `brain_${p}__*`)],
         fs: { workspaceOnly: true },
       },
@@ -325,7 +336,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : resolve(dirname(process.argv[1]), "..", "..");
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim()), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), !!(process.env.PLUGGY_CLIENT_ID?.trim() && process.env.PLUGGY_CLIENT_SECRET?.trim())), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

@@ -6,6 +6,7 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { alertar, canalDoAlerta, configDoAlerta, enviarEmail, montarMensagem } from "./alerta.mjs";
+import { lerAvisos } from "./avisos.mjs";
 
 const AMBIENTE = { ALERTA_PARA: "gustavo@exemplo.invalid", ALERTA_SMTP_HOST: "smtp.exemplo.invalid", ALERTA_SMTP_USUARIO: "brain@exemplo.invalid", ALERTA_SMTP_SENHA: "senha-ficticia" };
 const DIA = 24 * 60 * 60 * 1000;
@@ -189,4 +190,16 @@ test("Telegram sem tópico alertas não serve: sem email, é sem-canal; com emai
 
 test("sem Telegram e sem email: sem-canal", async () => {
   assert.equal(await alertar(raizComTelegram(), { chave: "k", assunto: "a", linhas: ["b"], ambiente: {} }), "sem-canal");
+});
+
+test("alertar enviado também vira aviso do sino; repetido e falha não", async () => {
+  const r = raiz();
+  const agora = Date.parse("2026-10-10T15:00:00Z");
+  const pedido = { chave: "vigia:gateway", assunto: "gateway não respondeu", linhas: ["gateway não respondeu"], enviar: async () => {} };
+  await alertar(r, { ...pedido, agora });
+  await alertar(r, { ...pedido, agora: agora + 60_000 });
+  await alertar(r, { ...pedido, chave: "outra", agora, enviar: async () => { throw new Error("canal fora"); } });
+  const { avisos } = lerAvisos(r);
+  assert.equal(avisos.length, 1);
+  assert.equal(avisos[0].tipo, "alerta");
 });

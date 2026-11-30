@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
 import { PREAMBULO, casa, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, ultimasExecucoes, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
+import { lerAvisos } from "../operacao/avisos.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
 const ERRO = /horário inválido: use os 5 campos do cron, por exemplo "0 8 \* \* 1-5"/;
@@ -484,4 +485,33 @@ test("validarDestino: pessoa desconhecida, pessoa que não é o dono e texto liv
   const pessoas = { gustavo: { dono: true }, ana: {} };
   assert.throws(() => validarDestino("ana", pessoas), /só entrega ao dono/);
   for (const ruim of ["bia", "grupo Brain", "", null, undefined]) assert.throws(() => validarDestino(ruim, pessoas), /destino .* desconhecido/, String(ruim));
+});
+
+const donos = (r, pessoas) => writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));
+
+test("rodarDevidos: entrega vira aviso do sino, lembrete como lembrete; sem entrega não avisa", async () => {
+  const r = repo();
+  gravar(r, [cron({ pessoa: "bia", id: "a1", pedido: "resumir as horas" }), cron({ pessoa: "bia", id: "a2", pedido: "Lembrete: dentista" })]);
+  donos(r, { bia: { dono: true } });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "42 horas", enviar: async () => {} });
+  const { avisos } = lerAvisos(r);
+  assert.deepEqual(avisos.map((a) => a.tipo).sort(), ["lembrete", "rotina"]);
+  const r2 = repo();
+  gravar(r2, [cron({ pessoa: "bia" })]);
+  donos(r2, { bia: { dono: true } });
+  await rodarDevidos({ raiz: r2, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r2, cadastrada: SIM, agora: T1, perguntar: async () => "NADA A ENVIAR", enviar: async () => {} });
+  assert.equal(lerAvisos(r2).avisos.length, 0);
+});
+
+test("rodarDevidos: rotina de quem não é dono entrega, mas não vai para o sino do dono", async () => {
+  const r = repo();
+  gravar(r, [cron({ pessoa: "ana", id: "da-ana", pedido: "resumir meu e-mail" })]);
+  donos(r, { gustavo: { dono: true }, ana: {} });
+  const envios = [];
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "SEGREDO_DA_ANA", enviar: async (d, t) => envios.push([d, t]) });
+  assert.deepEqual(envios, [["ana", "SEGREDO_DA_ANA"]]);
+  assert.equal(lerAvisos(r).avisos.length, 0);
 });

@@ -12,7 +12,7 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
 import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
-import { cronsDe, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
+import { cronsDe, ehDono, gravarDireto, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { paraPerfil } from "../pessoas/pessoa.mjs";
@@ -32,6 +32,17 @@ const abrirBanco = bancoPreguicoso({ raiz: RAIZ });
 const texto = (descricao) => ({ type: "string", description: descricao });
 // Opcional, para correção: aprovada, vira um caso de teste em que a mesma pergunta não repete o erro.
 const PROVA = { type: "object", properties: { pergunta: texto("a pergunta que deu errado"), erro: texto("trecho curto da resposta errada") }, required: ["pergunta", "erro"], description: "só em correção: a pergunta que deu errado e o trecho errado" };
+// Para o dono a escrita é direta (spec 29 nov 2026, Parte 3): grava, commita e diz o que fez. As outras pessoas
+// seguem pela fila e esperam o sim do dono.
+// `criar` chama o propor*. Dono: a proposta é gravada e commitada na hora, sem depender do banco. Falha real de git
+// volta como erro: o arquivo está gravado, mas não há ponto de desfazer.
+async function escrever(criar, { gravado, enviado }) {
+  if (!ehDono(RAIZ, PESSOA)) return enviado(await criar());
+  const { proposta: p, final: f, trilha } = await gravarDireto(RAIZ, criar);
+  if (f.commit === "falhou") throw new Error(`gravei o arquivo, mas o commit falhou: ${f.motivoCommit}`);
+  const desfazer = { feito: " Desfazer é pelo git.", "sem-mudanca": "", pendente: " O commit sai na próxima rodada do timer.", "sem-git": " Esta pasta não é um repositório git: não há como desfazer." }[f.commit];
+  return `${gravado(p)}${desfazer}${trilha ? "" : " A trilha no banco não foi registrada (banco fora do ar)."}`;
+}
 const TOOLS = [
   {
     name: "ler",
@@ -65,7 +76,7 @@ const TOOLS = [
   },
   {
     name: "propor",
-    description: "Propõe acrescentar UMA linha a um arquivo .md da pasta do brain. Não grava: vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
+    description: "Acrescenta UMA linha a um arquivo .md da pasta do brain. Para o dono grava e commita na hora (desfazer é pelo git); para outra pessoa vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
     inputSchema: {
       type: "object",
       properties: {
@@ -77,14 +88,16 @@ const TOOLS = [
       required: ["caminho", "texto"],
     },
     rodar: async (a) => {
-      const p = await propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, prova: a.prova, caso: a.caso });
-      const conflito = p.existentes.length ? ` Já existe algo parecido no destino: ${p.existentes.join(" | ")}` : "";
-      return `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito}`;
+      const conflito = (p) => (p.existentes.length ? ` Já existe algo parecido no destino: ${p.existentes.join(" | ")}` : "");
+      return escrever(() => propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, prova: a.prova, caso: a.caso }), {
+        gravado: (p) => `Gravado em ${p.caminho}.${conflito(p)}`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito(p)}`,
+      });
     },
   },
   {
     name: "propor_skill",
-    description: "Propõe uma skill nova inteira: Skills/<nome>/SKILL.md, Skills/<nome>/casos.json e uma linha na tabela do SKILLS.md. Não grava: antes da fila a skill passa pelo contrato (descrição com gatilho e fronteira, seções, 3 exemplos e 2 a 5 casos) e recebe um parecer automático; falha de contrato volta com o motivo, sem entrar na fila. O conteúdo é o SKILL.md completo, sem segredo.",
+    description: "Cria uma skill nova inteira: Skills/<nome>/SKILL.md, Skills/<nome>/casos.json e uma linha na tabela do SKILLS.md. Para o dono grava e commita na hora; para outra pessoa vai para a fila. Antes disso a skill passa pelo contrato (descrição com gatilho e fronteira, seções, 3 exemplos e 2 a 5 casos) e recebe um parecer automático; falha de contrato volta com o motivo e nada é gravado. O conteúdo é o SKILL.md completo, sem segredo.",
     inputSchema: {
       type: "object",
       properties: {
@@ -96,8 +109,10 @@ const TOOLS = [
       required: ["nome", "quando", "conteudo", "casos"],
     },
     rodar: async (a) => {
-      const p = await proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos });
-      return `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.`;
+      return escrever(() => proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: ehDono(RAIZ, PESSOA) }), {
+        gravado: (p) => `Skill ${p.nome} gravada em Skills/${p.nome}/.`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.`,
+      });
     },
   },
   {
@@ -125,15 +140,17 @@ const TOOLS = [
   },
   {
     name: "propor_edicao",
-    description: "Propõe mudar um arquivo .md que já existe na pasta do brain. Não grava: vai para a fila e só entra com o sim do dono. Leia o arquivo antes e mande o arquivo inteiro na versão nova, sem segredo, até 32768 bytes.",
+    description: "Muda um arquivo .md que já existe na pasta do brain. Para o dono grava e commita na hora (desfazer é pelo git); para outra pessoa vai para a fila e só entra com o sim do dono. Leia o arquivo antes e mande o arquivo inteiro na versão nova, sem segredo, até 32768 bytes.",
     inputSchema: {
       type: "object",
       properties: { caminho: texto("arquivo .md existente, por exemplo MEMORY.md"), conteudo: texto("o arquivo inteiro, já com a mudança"), prova: PROVA },
       required: ["caminho", "conteudo"],
     },
     rodar: async (a) => {
-      const p = await proporEdicao(RAIZ, { pessoa: PESSOA, caminho: a.caminho, conteudo: a.conteudo, prova: a.prova });
-      return `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.`;
+      return escrever(() => proporEdicao(RAIZ, { pessoa: PESSOA, caminho: a.caminho, conteudo: a.conteudo, prova: a.prova }), {
+        gravado: (p) => `Editado ${p.caminho}.`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.`,
+      });
     },
   },
   {
@@ -151,7 +168,7 @@ const TOOLS = [
   },
   {
     name: "propor_cron",
-    description: "Propõe uma tarefa agendada (cron). Não agenda nada: vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: o dono aprova junto, e na execução só elas passam. Ação fora da lista é pulada.",
+    description: "Cria uma tarefa agendada (cron). Para o dono agenda na hora, sob o teto de custo de config/tetos.json; para outra pessoa vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada.",
     inputSchema: {
       type: "object",
       properties: {
@@ -166,8 +183,10 @@ const TOOLS = [
       required: ["horario", "pedido"],
     },
     rodar: async (a) => {
-      const p = await proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id });
-      return `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`;
+      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
+        gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o Gustavo recebe a pergunta e só roda com o sim dele.` : ""}`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`,
+      });
     },
   },
   {
