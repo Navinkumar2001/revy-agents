@@ -121,6 +121,8 @@ async function principal() {
   const bin = BINARIO(process.env);
   const versao = await versaoDoClaude({ bin });
   marcar(Boolean(versao), `claude ${versao ?? "não encontrado (CLAUDE_BIN?)"}`);
+  // O npm vem do nvm, que o serviço do painel põe no PATH e o shell do SSH não: rodar com o PATH do painel.
+  if (!marcar(tem("npm", ["--version"]), "npm no PATH")) linhas.push("      rode com o PATH do serviço do painel (pasta bin do nvm primeiro)");
   if (!marcar(tem("bwrap", ["--version"]), "bubblewrap instalado")) linhas.push("      instale: apt-get install bubblewrap socat (como root)");
   if (!marcar(tem("socat", ["-V"]), "socat instalado")) linhas.push("      instale: apt-get install bubblewrap socat (como root)");
   marcar(existsSync(join(raiz, ".env")), `${raiz}/.env existe (para provar que o sandbox nega a leitura)`);
