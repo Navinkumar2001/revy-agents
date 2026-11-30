@@ -768,9 +768,30 @@ export async function aprovar(raiz, id, { por, agora = Date.now(), peloPainel = 
   });
 }
 
+// A mensagem do commit de uma proposta aprovada: inglês, pelo tipo, montada aqui e não pelo modelo. Não cita agente nem
+// pessoa: o commit sai como o dono (git-sync lê config/identidade-git.json), seja qual for a pessoa que propôs.
+// Nome livre (o da rotina) só entra se for uma linha curta; senão vale o id.
+const curto = (texto, reserva) => (typeof texto === "string" && texto.trim() && texto.length <= 50 && !CONTROLE.test(texto) ? texto.trim() : reserva);
+const MENSAGEM = {
+  linha: (p) => `Update ${p.mexidos?.[0] ?? p.caminho}`,
+  edicao: (p) => `Update ${p.caminho}`,
+  skill: (p) => `Add skill ${p.nome}`,
+  script: (p) => `Add script ${p.skill}/${p.acao}`,
+  arquivar: (p) => `Archive ${p.caminho}`,
+  confirmacao: (p) => `Confirm a fact in ${p.caminho}`,
+  arquivo: (p) => `Add ${p.caminho}`,
+  cron: (p) => (p.muda ? `Update routine ${curto(p.nome, p.muda)}` : `Add routine ${curto(p.nome, p.id)}`),
+};
+export function mensagemDaProposta(p) {
+  const montar = MENSAGEM[p.tipo ?? "linha"];
+  if (montar) return montar(p);
+  const m = p.mexidos ?? [];
+  return `Update ${m.slice(0, 3).join(", ")}${m.length > 3 ? ` (+${m.length - 3})` : ""}`;
+}
+
 // Aprovação direta (spec de 29 nov 2026, Parte 3): o dono não clica no que o próprio agente propõe.
 // A proposta nasce na fila (fica a trilha no banco), é aprovada na hora por quem pediu e o commit sai só com o
-// que ela mexeu, com autor "agente via @<pessoa>". Falhou ao aplicar: a proposta é recusada, nada fica pendente.
+// que ela mexeu, como o dono e com a mensagem da proposta. Falhou ao aplicar: a proposta é recusada, nada fica pendente.
 // Git ocupado ou fora do ar: o arquivo está gravado e o commit sobra para a próxima rodada do timer.
 export async function gravarNaHora(raiz, proposta, { agora = Date.now(), sincronizar = (opcoes) => esperarLivre(() => sync(opcoes), 1000) } = {}) {
   let final;
@@ -780,10 +801,10 @@ export async function gravarNaHora(raiz, proposta, { agora = Date.now(), sincron
     await recusar(raiz, proposta.id, { por: proposta.pessoa, motivo: `não gravou: ${e.message}`, agora }).catch(() => {});
     throw e;
   }
-  // "feito" (commit novo), "sem-mudanca" (nada a commitar), "pendente" (git ocupado: o timer commita depois, sem o autor),
+  // "feito" (commit novo), "sem-mudanca" (nada a commitar), "pendente" (git ocupado: o timer commita depois, com a mensagem genérica),
   // "sem-git" (a pasta não é um repositório: não há como desfazer) ou "falhou" (git quebrado: o arquivo está gravado, o commit não).
   try {
-    const r = sincronizar({ raiz, autor: `agente via @${proposta.pessoa}`, apenas: final.mexidos });
+    const r = sincronizar({ raiz, mensagem: mensagemDaProposta(final), apenas: final.mexidos });
     return { ...final, commit: r.status === "ocupado" ? "pendente" : r.status === "limpo" ? "sem-mudanca" : "feito" };
   } catch (e) {
     if (/not a git repository/i.test(e.message)) return { ...final, commit: "sem-git" };
@@ -955,11 +976,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       const p = await aprovar(raiz, id, { por: arg("--por") });
       console.log(JSON.stringify(p));
       if (p.estado === "pendente") console.error(p.mensagem);
-      // O commit da aprovação sai com o autor de quem pediu, só com o que ela mexeu.
+      // O commit da aprovação sai como o dono, só com o que ela mexeu e com a mensagem da proposta.
       if (p.estado === "aprovada" && !process.argv.includes("--sem-sync")) {
-        const r = esperarLivre(() => sync({ raiz, autor: `agente via @${p.pessoa}`, apenas: p.mexidos }), 1000);
+        const r = esperarLivre(() => sync({ raiz, mensagem: mensagemDaProposta(p), apenas: p.mexidos }), 1000);
         console.error(`git-sync: ${r.status}`);
-        if (r.status === "ocupado") console.error("a aprovação foi gravada, mas o commit ficou para a próxima rodada do timer, que vai sair sem o autor de quem pediu");
+        if (r.status === "ocupado") console.error("a aprovação foi gravada, mas o commit ficou para a próxima rodada do timer, com a mensagem genérica");
       }
     } else if (comando === "recusar") {
       console.log(JSON.stringify(await recusar(raiz, id, { por: arg("--por"), motivo: arg("--motivo") })));

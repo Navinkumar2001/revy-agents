@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -1569,7 +1569,7 @@ test("config/ e estado/ ficam fora do alcance do agente: ler, listar e propor re
   assert.throws(() => ler(r, "ana", "config/../config/pessoas.json"), /fora do alcance/);
 });
 
-// Aprovação direta: o dono grava na hora, o commit sai com autor "agente via @<pessoa>".
+// Aprovação direta: o dono grava na hora, o commit sai como o dono, com a mensagem montada pelo tipo da proposta.
 function comDono(extra = {}) {
   const r = raiz(extra);
   writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true }, bia: {} }));
@@ -1577,13 +1577,14 @@ function comDono(extra = {}) {
 }
 const commits = () => { const chamadas = []; return { chamadas, sincronizar: (o) => { chamadas.push(o); return { status: "ok" }; } }; };
 
-test("gravarNaHora: linha do dono entra no arquivo e o commit leva autor e só os arquivos mexidos", async () => {
+test("gravarNaHora: linha do dono entra no arquivo e o commit leva a mensagem da proposta e só os arquivos mexidos", async () => {
   const r = comDono(); const c = commits();
   const p = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "fecha às 18h", agora: T0 });
   const f = await gravarNaHora(r, p, { agora: T0, sincronizar: c.sincronizar });
-  assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /fecha às 18h/);
+  assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /fecha às 18h \(via @gustavo\)/);
   assert.equal(f.commit, "feito");
-  assert.equal(c.chamadas[0].autor, "agente via @gustavo");
+  assert.equal(c.chamadas[0].mensagem, "Update MEMORY.md");
+  assert.equal("autor" in c.chamadas[0], false);
   assert.deepEqual(c.chamadas[0].apenas, ["MEMORY.md"]);
   assert.equal((await pendentes(r)).length, 0);
 });
@@ -1608,6 +1609,26 @@ test("gravarNaHora: skill passa pelo contrato e grava sem parecer pago; skill in
   await gravarNaHora(r, p, { agora: T0, sincronizar: c.sincronizar });
   assert.equal(existsSync(join(r, "Skills/enviar-orcamento/SKILL.md")), true);
   assert.match(readFileSync(join(r, "SKILLS.md"), "utf8"), /enviar-orcamento/);
+});
+
+test("mensagemDaProposta: uma mensagem em inglês por tipo, sem citar agente nem pessoa", () => {
+  const casos = [
+    [{ pessoa: "ana", caminho: "privado/ana/memory/2026-11-30.md", mexidos: ["privado/ana/memory/2026-11-30.md"] }, "Update privado/ana/memory/2026-11-30.md"],
+    [{ tipo: "linha", pessoa: "ana", caminho: "Skills/x/SKILL.md", mexidos: ["Skills/x/SKILL.md", "Skills/x/casos.json", "ops/evals/casos-aprendizado.json"] }, "Update Skills/x/SKILL.md"],
+    [{ tipo: "skill", pessoa: "ana", nome: "emails-recrutamento", mexidos: ["Skills/emails-recrutamento/SKILL.md", "SKILLS.md"] }, "Add skill emails-recrutamento"],
+    [{ tipo: "script", pessoa: "ana", skill: "notas", acao: "baixar", mexidos: [] }, "Add script notas/baixar"],
+    [{ tipo: "edicao", pessoa: "ana", caminho: "MEMORY.md", mexidos: ["MEMORY.md"] }, "Update MEMORY.md"],
+    [{ tipo: "arquivar", pessoa: "ana", caminho: "Projects/x.md", destino: "Archives/Projects/x.md", mexidos: [] }, "Archive Projects/x.md"],
+    [{ tipo: "confirmacao", pessoa: "sistema", caminho: "MEMORY.md", mexidos: ["MEMORY.md"] }, "Confirm a fact in MEMORY.md"],
+    [{ tipo: "arquivo", pessoa: "ana", caminho: "Projects/alfa/arquivos/planta.pdf", mexidos: [] }, "Add Projects/alfa/arquivos/planta.pdf"],
+    [{ tipo: "cron", pessoa: "ana", id: "abc", nome: "Resumo do dia", mexidos: [] }, "Add routine Resumo do dia"],
+    [{ tipo: "cron", pessoa: "ana", id: "abc", muda: "c1", mexidos: [] }, "Update routine c1"],
+    [{ tipo: "novo", pessoa: "ana", mexidos: ["a.md", "b.md"] }, "Update a.md, b.md"],
+  ];
+  for (const [p, esperada] of casos) assert.equal(mensagemDaProposta(p), esperada, JSON.stringify(p));
+  // Texto da proposta com quebra de linha ou longo demais não vaza para o assunto do commit.
+  assert.equal(mensagemDaProposta({ tipo: "cron", id: "abc", nome: "a\nb" }), "Add routine abc");
+  assert.equal(mensagemDaProposta({ tipo: "cron", id: "abc", nome: "x".repeat(80) }), "Add routine abc");
 });
 
 test("gravarNaHora: falha ao aplicar recusa a proposta e não deixa pendente", async () => {
@@ -1654,12 +1675,15 @@ test("quem não é dono continua na fila: propor não grava", async () => {
 function repoGit(r) {
   const g = (...a) => execFileSync("git", a, { cwd: r, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   g("init", "-q", "-b", "main"); g("config", "user.name", "teste"); g("config", "user.email", "t@exemplo.invalid");
+  writeFileSync(join(r, "config", "identidade-git.json"), JSON.stringify({ padrao: { nome: "dono-teste", email: "dono@exemplo.invalid" } }));
   g("add", "-A"); g("commit", "-q", "-m", "base");
   return g;
 }
+const COMO_DONO = "dono-teste <dono@exemplo.invalid>|dono-teste <dono@exemplo.invalid>";
+const ultimo = (g) => g("log", "-1", "--format=%an <%ae>|%cn <%ce>|%s");
 const soDono = (r) => writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
 
-test("MCP dono: propor e propor_edicao gravam, commitam com o autor do agente e não deixam pendência", { skip: semBanco }, async (t) => {
+test("MCP dono: propor e propor_edicao gravam, commitam como o dono e não deixam pendência", { skip: semBanco }, async (t) => {
   const { r, env } = await raizComBanco(t);
   soDono(r);
   const g = repoGit(r);
@@ -1670,11 +1694,11 @@ test("MCP dono: propor e propor_edicao gravam, commitam com o autor do agente e 
     assert.equal(res.erro, false, res.texto);
     assert.match(res.texto, /^Gravado em MEMORY\.md\..*Desfazer é pelo git/);
     assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /18h/);
-    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
+    assert.equal(ultimo(g), `${COMO_DONO}|Update MEMORY.md`);
     const novo = readFileSync(join(r, "MEMORY.md"), "utf8") + "- 2026-10-09: de edição.\n";
     const ed = await s.chamar("propor_edicao", { caminho: "MEMORY.md", conteudo: novo });
     assert.match(ed.texto, /^Editado MEMORY\.md\..*Desfazer é pelo git/);
-    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
+    assert.equal(ultimo(g), `${COMO_DONO}|Update MEMORY.md`);
     assert.equal((await pendentes(r)).length, 0);
   } finally { s.fechar(); }
 });
@@ -1695,7 +1719,7 @@ test("MCP dono: propor_skill reprovada no gate não grava e devolve o erro; apro
     assert.equal(ok.erro, false, ok.texto);
     assert.match(ok.texto, /^Skill enviar-orcamento gravada.*Desfazer é pelo git/);
     assert.equal(existsSync(join(r, "Skills/enviar-orcamento/casos.json")), true);
-    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
+    assert.equal(ultimo(g), `${COMO_DONO}|Add skill enviar-orcamento`);
   } finally { s.fechar(); }
 });
 
@@ -1754,8 +1778,8 @@ test("MCP dono: com o banco fora do ar grava e commita, e avisa que a trilha nã
     const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "escrevi sem banco" });
     assert.equal(res.erro, false, res.texto);
     assert.match(res.texto, /^Gravado em MEMORY\.md\..*Desfazer é pelo git.*trilha no banco não foi registrada/);
-    assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /escrevi sem banco/);
-    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
+    assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /escrevi sem banco \(via @ana\)/);
+    assert.equal(ultimo(g), `${COMO_DONO}|Update MEMORY.md`);
   } finally { s.fechar(); }
 });
 

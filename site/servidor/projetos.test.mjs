@@ -41,7 +41,7 @@ test('lista, cria, lÃª, salva e arquiva com commit', async t => {
  const raiz = await fixture(t); const { url, auth, post, sync } = await subir(t, raiz);
  const criado = await (await post('/api/projetos/criar', DADOS)).json();
  assert.equal(criado.slug, 'obra-alfa'); assert.equal(criado.commit, 'ok'); assert.equal(criado.mexidos, undefined);
- assert.deepEqual(sync[0], { raiz, autor: 'dono via painel', apenas: ['Projects/obra-alfa/', 'Projects/obra-alfa/_indice.md', 'Projects/obra-alfa/arquivos/_indice.md', 'Projects/_indice.md'] });
+ assert.deepEqual(sync[0], { raiz, apenas: ['Projects/obra-alfa/', 'Projects/obra-alfa/_indice.md', 'Projects/obra-alfa/arquivos/_indice.md', 'Projects/_indice.md'] });
  const lista = await (await fetch(url + '/api/projetos', { headers: auth })).json();
  assert.deepEqual(lista.pessoas, ['bia', 'caio']); assert.equal(lista.projetos[0].slug, 'obra-alfa'); assert.equal(lista.projetos[0].arquivos, 0);
  const um = await (await fetch(url + '/api/projetos/obra-alfa', { headers: auth })).json();
@@ -182,7 +182,7 @@ test('remover-rotina tira do crons.json e devolve commit; id de outro projeto nÃ
  assert.equal((await post('/api/projetos/remover-rotina', { slug: 'obra-alfa', id: 'nada' })).status, 404);
  const d = await (await post('/api/projetos/remover-rotina', { slug: 'obra-alfa', id: 'r1' })).json();
  assert.equal(d.commit, 'ok');
- assert.deepEqual(sync.at(-1), { raiz, autor: 'dono via painel', apenas: [relativo.crons] });
+ assert.deepEqual(sync.at(-1), { raiz, apenas: [relativo.crons] });
  assert.deepEqual(JSON.parse(await readFile(arquivoCrons(raiz), 'utf8')).map(c => c.id), ['r2', 'r3']);
 });
 

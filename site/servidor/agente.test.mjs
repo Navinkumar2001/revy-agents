@@ -171,7 +171,7 @@ test('fila mostra atual/mudou, aprova edição, recusa, e detecta arquivo mudado
  const r = await post('/api/fila/aprovar', { id: p.id }); assert.equal(r.status, 200);
  const corpo = await r.json(); assert.equal(corpo.proposta.estado, 'aprovada'); assert.equal(corpo.commit, 'ok');
  assert.equal(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), '# Fatos\n- novo\n');
- assert.equal(sync[0].autor, 'agente via @ana'); assert.deepEqual(sync[0].apenas, ['MEMORY.md']); assert.equal(sync[0].raiz, raiz);
+ assert.deepEqual(Object.keys(sync[0]).sort(), ['apenas', 'mensagem', 'raiz']); assert.equal(sync[0].mensagem, 'Update MEMORY.md'); assert.deepEqual(sync[0].apenas, ['MEMORY.md']); assert.equal(sync[0].raiz, raiz);
  const q = await proporEdicao(raiz, { pessoa: 'bia', caminho: 'MEMORY.md', conteudo: '# Outro\n' });
  await writeFile(join(raiz, 'MEMORY.md'), 'mexido\n');
  fila = (await (await get('/api/fila')).json()).pendentes; assert.equal(fila[0].mudou, true);
