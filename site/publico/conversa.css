@@ -386,3 +386,6 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .cv-cc-logado i{background:#2e9e5b}
 .editor-page .cv-cc-expirou i{background:#d99a1e}
 .editor-page .cv-cc-ausente i{background:#c8453d}
+.editor-page .cv-cc-escrita{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.editor-page .cv-cc-escrita[hidden],.editor-page .cv-cc-selo[hidden]{display:none}
+.editor-page .cv-cc-selo{font-size:.78rem;padding:2px 8px;border-radius:999px;background:var(--accent-soft,rgba(217,154,30,.15));color:var(--ink,inherit)}

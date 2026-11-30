@@ -142,3 +142,15 @@ test('worktree parada há mais de 7 dias sai e a branch fica; a recente fica', a
   const volta = await cl.preparar({ conversa: CONVERSA });
   assert.ok(existsSync(volta.cwd));
 });
+
+test('liberar: vale antes da primeira mensagem, sobrevive ao preparar e desliga', async (t) => {
+  const c = tudo(t), cl = ciclo(c);
+  assert.deepEqual(cl.liberar({ conversa: CONVERSA, ligar: true }), { escrita: true });
+  assert.equal(cl.estadoDe(CONVERSA).escrita, true);
+  await cl.preparar({ conversa: CONVERSA, repo: null });
+  assert.equal(cl.estadoDe(CONVERSA).escrita, true);
+  assert.deepEqual(cl.liberar({ conversa: CONVERSA, ligar: false }), { escrita: false });
+  assert.equal(cl.estadoDe(CONVERSA).escrita, false);
+  assert.throws(() => cl.liberar({ conversa: '../x', ligar: true }), /conversa inválida/);
+  assert.throws(() => cl.liberar({ conversa: CONVERSA, ligar: 'sim' }), /ligar/);
+});

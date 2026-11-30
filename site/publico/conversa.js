@@ -5,7 +5,7 @@ import { arquivar } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
-import { bolinha, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar } from './claude-code.mjs';
+import { bolinha, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 
 const $ = id => document.getElementById(id);
@@ -286,13 +286,35 @@ function pintarModelo() {
 function pintarEstadoClaudeCode() {
   const el = $('cc-estado'), ligado = ehClaudeCode(modeloAtual);
   el.hidden = !ligado;
+  pintarEscrita();
   if (!ligado) return;
   const b = bolinha(estadoClaudeCode);
   el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude Code: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
 }
+// "Liberar escrita" (spec de 30 nov 2026): a conversa do Claude Code começa só lendo; o clique libera editar e empurrar.
+let escritaLiberada = false;
+function pintarEscrita() {
+  const caixa = $('cc-escrita'), visivel = ehClaudeCode(modeloAtual) && Boolean(conversa);
+  caixa.hidden = !visivel;
+  if (!visivel) return;
+  const e = escritaNoChat(escritaLiberada);
+  $('cc-escrita-selo').hidden = !e.selo; $('cc-escrita-selo').textContent = e.selo ?? '';
+  $('cc-escrita-botao').textContent = e.botao;
+}
+async function atualizarEscrita() {
+  if (!ehClaudeCode(modeloAtual) || !conversa) { escritaLiberada = false; pintarEscrita(); return; }
+  try { escritaLiberada = (await pedir(`/api/claude-code/estado?conversa=${encodeURIComponent(conversa)}`)).escrita === true; } catch { escritaLiberada = false; }
+  pintarEscrita();
+}
+$('cc-escrita-botao').addEventListener('click', async () => {
+  const quer = escritaNoChat(escritaLiberada).ligar;
+  try { escritaLiberada = (await pedir('/api/claude-code/escrita', { conversa, ligar: quer })).escrita === true; } catch (e) { erroDoChat(e.message); }
+  pintarEscrita();
+});
 async function atualizarEstadoClaudeCode() {
   try { estadoClaudeCode = await pedir('/api/claude-code/estado'); } catch { estadoClaudeCode = null; }
   pintarEstadoClaudeCode();
+  atualizarEscrita();
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 function usarModelo(modelo, esforco) {
@@ -1118,7 +1140,7 @@ async function terminarRemoto(id, t) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; aprovZap = []; $('canal-zap').hidden = true; pintarProjeto(); usarModelo(null, null); pintarGasto();
+  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; aprovZap = []; $('canal-zap').hidden = true; pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
@@ -1130,7 +1152,7 @@ function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('ped
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto();
+  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto(); escritaLiberada = false; atualizarEscrita();
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }) }));
@@ -1261,7 +1283,7 @@ $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidde
 document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });
 $('alternar-hist').addEventListener('click', alternarTrilha);
-$('escolher-modelo').addEventListener('change', e => { pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) atualizarEstadoClaudeCode(); });
+$('escolher-modelo').addEventListener('change', e => { pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); } });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
 $('resumir').addEventListener('click', resumirEContinuar);
 $('troca-nao').addEventListener('click', () => fecharTroca(false));

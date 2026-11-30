@@ -18,6 +18,7 @@ const DIA = 86_400_000;
 export const DIAS_PARADA = 7;
 const PROTEGIDAS = new Set(["main", "master", "develop", "trunk"]);
 export const ehProtegida = (branch, padrao) => PROTEGIDAS.has(branch) || branch === padrao || !/^claude\/[0-9a-f]{8}$/.test(branch);
+const UUID_CONVERSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
 const AUTOR = { GIT_AUTHOR_NAME: "claude code via @gustavo", GIT_AUTHOR_EMAIL: "claude-code@gustavo-brain.invalid", GIT_COMMITTER_NAME: "claude code via @gustavo", GIT_COMMITTER_EMAIL: "claude-code@gustavo-brain.invalid" };
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
@@ -267,5 +268,17 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return removidas;
   }
 
-  return { preparar, fechar, iniciou, limparParadas, estadoDe: ler };
+  // "Liberar escrita" do Chat (spec de 30 nov 2026): só a rota do dono chama. Vale também antes da primeira mensagem.
+  // O estado fica em estado/, fora da worktree e fora do que o sandbox lê ou grava.
+  function liberar({ conversa, ligar }) {
+    if (!UUID_CONVERSA.test(String(conversa))) throw new Error("conversa inválida");
+    if (typeof ligar !== "boolean") throw new Error("ligar tem que ser true ou false");
+    const e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora() };
+    e.escrita = ligar;
+    e.escritaEm = agora();
+    gravar(e);
+    return { escrita: ligar };
+  }
+
+  return { preparar, fechar, iniciou, limparParadas, liberar, estadoDe: ler };
 }

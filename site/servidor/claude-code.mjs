@@ -133,5 +133,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   }
   const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde }) => ({ conversa, texto, desde }));
 
-  return { estado, enviar, cancelar, andamento, limpar: () => ciclo.limparParadas() };
+  // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
+  async function liberar({ conversa, ligar }) {
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    if (typeof ligar !== 'boolean') throw erro(400, 'ligar tem que ser true ou false.');
+    return ciclo.liberar({ conversa: conversa.toLowerCase(), ligar });
+  }
+  const escrita = (conversa) => typeof conversa === 'string' && UUID.test(conversa) && ciclo.estadoDe(conversa.toLowerCase())?.escrita === true;
+
+  return { estado, enviar, cancelar, andamento, liberar, escrita, limpar: () => ciclo.limparParadas() };
 }

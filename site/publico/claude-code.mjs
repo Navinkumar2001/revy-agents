@@ -19,3 +19,8 @@ export function bolinha(estado) {
   return { chave, classe: `cv-cc-${chave}`, rotulo, dica: chave === 'logado' ? dica : (typeof estado?.dica === 'string' && estado.dica ? estado.dica : dica) };
 }
 export const podeEnviar = estado => estado?.estado === 'logado';
+
+// "Liberar escrita": a conversa começa só lendo; o clique do dono deixa o Claude editar e o servidor commitar e empurrar.
+export const escritaNoChat = escrita => escrita === true
+  ? { selo: 'escrita liberada', botao: 'Desligar escrita', ligar: false }
+  : { selo: null, botao: 'Liberar escrita', ligar: true };

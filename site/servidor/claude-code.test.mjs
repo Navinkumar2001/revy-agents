@@ -197,3 +197,28 @@ test('a nota diz que o servidor commita', async (t) => {
   assert.match(textos[0], /Não commite: o servidor commita/);
   assert.doesNotMatch(textos[0], /commit longa vai por arquivo/);
 });
+
+test('liberar: conversa inválida é 400; liberada aparece no estado da conversa', async (t) => {
+  const raiz = pasta(t);
+  const estados = new Map();
+  const ciclo = { ...cicloFalso(), liberar: ({ conversa, ligar }) => { estados.set(conversa, ligar); return { escrita: ligar }; }, estadoDe: (c) => (estados.has(c) ? { escrita: estados.get(c) } : null) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo });
+  await assert.rejects(cc.liberar({ conversa: 'x', ligar: true, pessoa: 'ana' }), (e) => e.status === 400);
+  await assert.rejects(cc.liberar({ conversa: CONVERSA, ligar: 'sim', pessoa: 'ana' }), (e) => e.status === 400);
+  assert.deepEqual(await cc.liberar({ conversa: CONVERSA, ligar: true, pessoa: 'ana' }), { escrita: true });
+  assert.equal(cc.escrita(CONVERSA), true);
+  assert.equal(cc.escrita('7d4c1f0e-8a52-4b7e-9d3a-000000000000'), false);
+});
+
+test('rota: liberar escrita só o dono, com CSRF, na conversa dele; o estado da conversa mostra', async (t) => {
+  const liberadas = new Map();
+  const cc = falsoCC({ liberar: async ({ conversa, ligar }) => { liberadas.set(conversa, ligar); return { escrita: ligar }; }, escrita: (c) => liberadas.get(c) === true });
+  const a = await subir(t, { ana: { dono: true } }, cc);
+  const semCsrf = await fetch(a.url + '/api/claude-code/escrita', { method: 'POST', headers: { ...a.auth, 'content-type': 'application/json' }, body: JSON.stringify({ conversa: CONVERSA, ligar: true }) });
+  assert.equal(semCsrf.status, 403);
+  const r = await a.post('/api/claude-code/escrita', { conversa: CONVERSA, ligar: true });
+  assert.equal(r.status, 200); assert.deepEqual(await r.json(), { escrita: true });
+  const e = await (await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).json();
+  assert.equal(e.estado, 'logado'); assert.equal(e.escrita, true);
+  assert.equal((await (await a.get('/api/claude-code/estado')).json()).escrita, undefined, 'sem conversa, só o login');
+});
