@@ -9,13 +9,13 @@ const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY"
 
 // --restricted: ignora settings de user/project/local, confina as tools de arquivo às pastas de trabalho e só deixa
 // uma pessoa aprovar escrita em settings/git/config de tools (sem terminal, ninguém: negado). --strict-mcp-config: nenhum MCP.
-// As nossas regras entram só por --settings. No repo-travado não há Bash nem escrita: só leitura.
+// As nossas regras entram só por --settings. Conversa só leitura (sem a liberação do dono): sem Bash nem escrita.
 export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep";
 export const TOOLS_LEITURA = "Read,Glob,Grep";
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], repoTravado = false }) {
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false }) {
   return [
     "-p", "--output-format", "stream-json", "--verbose",
-    "--restricted", "--strict-mcp-config", "--tools", repoTravado ? TOOLS_LEITURA : TOOLS,
+    "--restricted", "--strict-mcp-config", "--tools", leitura ? TOOLS_LEITURA : TOOLS,
     "--permission-mode", "dontAsk", "--permission-prompts", "none",
     "--settings", JSON.stringify(settings ?? {}),
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
@@ -28,14 +28,14 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, repoTravado = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
     const ambiente = { ...ambienteDoFilho(process.env), ...env };
     for (const k of SEM_CHAVE) delete ambiente[k];
     let filho;
-    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs, repoTravado })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs, leitura })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo();
     let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };

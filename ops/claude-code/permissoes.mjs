@@ -44,13 +44,15 @@ export function blocoSandbox(raiz) {
 }
 
 // `sandbox`: null (desligado: executores de teste fora do allow) ou { raiz } (ligado, depois de verificado na VPS).
-export function configuracaoDaSessao({ repoTravado = false, node, script, reposDir, sandbox = null }) {
+// `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). O repo-travado liberado ainda é só leitura aqui.
+export function configuracaoDaSessao({ repoTravado = false, escrita = false, node, script, reposDir, sandbox = null }) {
+  const leitura = !escrita || repoTravado;
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
-  const deny = [...NUNCA_PUSH, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...(repoTravado ? [...REPO_TRAVADO, "Edit", "Write", "Bash"] : ["Bash(*repo-travado*)"])];
+  const deny = [...NUNCA_PUSH, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...(leitura ? [...(repoTravado ? REPO_TRAVADO : []), "Edit", "Write", "Bash"] : ["Bash(*repo-travado*)"])];
   return {
-    permissions: { allow: repoTravado ? SOMENTE_LEITURA : sandbox ? [...PERMITIDOS, ...EXECUTORES] : PERMITIDOS, deny },
-    ...(sandbox && !repoTravado ? { sandbox: blocoSandbox(String(sandbox.raiz).replace(/\\/g, "/").replace(/\/$/, "")) } : {}),
+    permissions: { allow: leitura ? SOMENTE_LEITURA : sandbox ? [...PERMITIDOS, ...EXECUTORES] : PERMITIDOS, deny },
+    ...(sandbox && !leitura ? { sandbox: blocoSandbox(String(sandbox.raiz).replace(/\\/g, "/").replace(/\/$/, "")) } : {}),
     hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }] },
   };
 }

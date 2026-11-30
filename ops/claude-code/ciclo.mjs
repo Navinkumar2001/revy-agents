@@ -131,20 +131,23 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (e.nome !== undefined && !repo) repo = e.nome === null ? null : { nome: e.nome, repoTravado: e.repoTravado };
     e.nome = repo?.nome ?? null; e.repoTravado = Boolean(repo?.repoTravado);
     if (repo?.slug && !e.slug) e.slug = repo.slug;
+    if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     e.ultima = agora();
 
-    if (e.repoTravado) {
-      e.cwd = join(reposDir, repo.nome).replace(/\\/g, "/"); e.worktree = null; e.branch = null;
-      gravar(e);
-      return { cwd: e.cwd, ub: true, primeira: !e.iniciada, estado: e };
-    }
+    // Toda conversa tem worktree, inclusive o repo-travado e a conversa só leitura (plano 2026-11-30-liberar-escrita):
+    // liberar no meio da conversa não muda a pasta, então a sessão do Claude continua.
+    const escrita = e.escrita === true, modo = escrita ? "escrita" : "leitura";
+    const nota = !e.iniciada || e.modoVisto !== modo;
+    e.modoVisto = modo;
     const principal = repo ? join(reposDir, repo.nome) : raiz;
     const wt = (repo ? join(reposDir, ".worktrees", repo.nome, id) : join(raiz, ".claude", "worktrees", id)).replace(/\\/g, "/");
-    const branch = `claude/${id}`;
-    if (!existsSync(wt)) {
+    const branch = e.branch ?? `claude/${id}`;
+    const nova = !existsSync(wt);
+    if (nova) {
       mkdirSync(dirname(wt), { recursive: true });
       let base;
-      if (repo) { await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
+      // O repo-travado é buscado pelo servidor antes (atualizarRepoTravado, com a config do clone conferida).
+      if (repo) { if (!e.repoTravado) await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
       else { const atual = await ramoAtualDaRaiz(); base = atual === "HEAD" ? await exigir(principal, ["rev-parse", "HEAD"]) : atual; e.padrao = atual; }
       const existe = (await git(principal, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).status === 0;
       await exigir(principal, existe ? ["worktree", "add", wt, branch] : ["worktree", "add", "-b", branch, wt, base]);
@@ -152,8 +155,30 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     }
     e.cwd = wt; e.worktree = wt; e.branch = branch; e.principal = principal.replace(/\\/g, "/");
     e.gitdir = await gitdirDa(principal, wt);
+    const avanco = nova ? { avancou: null } : await avancar(e);
     gravar(e);
-    return { cwd: wt, ub: false, branch, primeira: !e.iniciada, estado: e };
+    return { cwd: wt, ub: e.repoTravado, branch, primeira: !e.iniciada, escrita, nota, avancou: avanco.avancou, aviso: avanco.aviso ?? null, estado: e };
+  }
+
+  // Antes de cada mensagem: sem commit local nem mudança pendente, a worktree anda até o alvo (brain: a branch atual da
+  // raiz; repos: origin/<padrão>, ou a branch da PR fixada). Com trabalho local, não mexe e o Claude é avisado.
+  async function avancar(e) {
+    let alvo;
+    if (e.nome === null) {
+      const atual = await ramoAtualDaRaiz();
+      if (atual === "HEAD") return { avancou: false };
+      alvo = atual;
+    } else {
+      if (!e.repoTravado) await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+      alvo = `origin/${e.branchRemota ?? e.padrao}`;
+    }
+    const conta = async (faixa) => Number((await gitWt(e, ["rev-list", "--count", faixa])).stdout.trim()) || 0;
+    if (!(await conta(`HEAD..${alvo}`))) return { avancou: false };
+    const local = await conta(`${alvo}..HEAD`);
+    const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
+    if (local || sujo) return { avancou: false, aviso: `${alvo} andou e esta conversa tem ${local ? "commit local" : "mudança não commitada"}: traga as mudanças (rebase ou merge local) antes de seguir.` };
+    const m = await gitWt(e, ["merge", "--ff-only", alvo]);
+    return m.status === 0 ? { avancou: true } : { avancou: false, aviso: `não consegui avançar até ${alvo}: ${fim(m.stderr || m.stdout, 200)}` };
   }
 
   function iniciou(conversa) { const e = ler(conversa); if (e) { e.iniciada = true; e.ultima = agora(); gravar(e); } }
@@ -230,7 +255,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
   async function fechar({ conversa }) {
     const e = ler(conversa);
-    if (!e || e.repoTravado || !e.worktree) return { mudou: false };
+    // Sem a liberação do dono nada é commitado, empurrado ou juntado, mesmo com a worktree suja.
+    if (!e || !e.worktree || e.escrita !== true) return { mudou: false };
     try {
       const { sujo, adiante } = await commitar(e.worktree, e, Boolean(e.nome === null));
       if (!sujo && !adiante) return { mudou: false };

@@ -16,7 +16,7 @@ test('repo-travado: as regras de deny sozinhas (sem o hook) recusam escrita, pus
 });
 
 test('outro repo: push e merge negados nas regras; trabalho normal permitido; repo-travado inalcançável por Bash e Edit', () => {
-  const { permissions } = configuracaoDaSessao({ repoTravado: false, ...hook, reposDir: '/home/g/repos' });
+  const { permissions } = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' });
   for (const c of ['git push', 'git -C x push', 'cd x && git push -f', 'gh pr merge 3', 'gh repo delete x', 'cd ~/repos/repo-travado && ls', 'cat /home/g/repos/repo-travado/x'])
     assert.equal(regraNega(permissions.deny, c), true, c);
   for (const c of ['git status', 'git branch --show-current', 'ls -la'])
@@ -30,7 +30,7 @@ test('outro repo: push e merge negados nas regras; trabalho normal permitido; re
 });
 
 test('o hook PreToolUse entra em Bash com o node e o script absolutos', () => {
-  const { hooks } = configuracaoDaSessao({ repoTravado: false, ...hook, reposDir: '/home/g/repos' });
+  const { hooks } = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' });
   const h = hooks.PreToolUse[0];
   assert.equal(h.matcher, 'Bash');
   assert.equal(h.hooks[0].type, 'command');
@@ -58,14 +58,14 @@ test('git log/show/diff saíram da allowlist e --output/--ext-diff/--textconv/-o
 });
 
 test('sem sandbox: executores de teste fora do allow, sem bloco sandbox', () => {
-  const c = configuracaoDaSessao({ repoTravado: false, ...hook, reposDir: '/home/g/repos' });
+  const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' });
   for (const e of EXECUTORES) assert.equal(c.permissions.allow.includes(e), false, e);
   assert.equal(c.sandbox, undefined);
   assert.equal(regraPermite(c.permissions.allow, 'node --test x.test.mjs'), false);
 });
 
 test('com sandbox: executores no allow e caixa fechada', () => {
-  const c = configuracaoDaSessao({ repoTravado: false, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/home/g/gustavo-brain' } });
+  const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/home/g/gustavo-brain' } });
   for (const e of EXECUTORES) assert.ok(c.permissions.allow.includes(e), e);
   for (const cmd of ['npm run lint', 'npm run skills:teste', 'npm test', 'node --test x.test.mjs'])
     assert.equal(regraPermite(c.permissions.allow, cmd) && !regraNega(c.permissions.deny, cmd), true, cmd);
@@ -83,7 +83,7 @@ test('com sandbox: executores no allow e caixa fechada', () => {
 
 test('o Claude não commita: git add e git commit fora do allow, com ou sem sandbox', () => {
   for (const sandbox of [null, { raiz: '/r' }]) {
-    const { allow } = configuracaoDaSessao({ repoTravado: false, ...hook, reposDir: '/home/g/repos', sandbox }).permissions;
+    const { allow } = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox }).permissions;
     assert.equal(regraPermite(allow, 'git commit -m x'), false);
     assert.equal(regraPermite(allow, 'git add -A'), false);
   }
@@ -94,4 +94,13 @@ test('repo-travado só leitura não ganha Bash nem executores com o sandbox liga
   assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep']);
   assert.ok(c.permissions.deny.includes('Bash'));
   assert.equal(c.sandbox, undefined);
+});
+
+test('modo leitura (sem liberação): só Read/Glob/Grep, sem Bash nem escrita, sem sandbox; padrão é leitura', () => {
+  for (const extra of [{ escrita: false }, {}]) {
+    const c = configuracaoDaSessao({ repoTravado: false, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/r' }, ...extra });
+    assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep']);
+    for (const d of ['Bash', 'Edit', 'Write']) assert.ok(c.permissions.deny.includes(d), d);
+    assert.equal(c.sandbox, undefined);
+  }
 });

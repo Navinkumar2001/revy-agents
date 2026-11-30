@@ -22,7 +22,7 @@ function cicloFalso(cwd) {
   const estados = new Map();
   return {
     estadoDe: (c) => estados.get(c) ?? null,
-    preparar: async ({ conversa, repo }) => { const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd, branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada }; },
+    preparar: async ({ conversa, repo }) => { const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd, branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: true }; },
     iniciou: (c) => { const e = estados.get(c); if (e) e.iniciada = true; },
     fechar: async () => ({ mudou: false }), limparParadas: async () => [],
   };
@@ -53,7 +53,7 @@ test('clone com outro nome mas remoto do repo-travado: continua só leitura e ga
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(raiz), reposDir, clonar: async (o) => { clones.push(!!o.repoTravado); }, rodar: async (o) => { chamadas.push(o); return { texto: 'ok', erro: null, sessao: o.sessao, custo: null, uso: null }; } });
   await cc.enviar({ texto: 'no ub, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(clones, [false, true]);
-  assert.equal(chamadas[0].repoTravado, true);
+  assert.equal(chamadas[0].leitura, true, 'o repo-travado segue só leitura até o Task 4');
   assert.deepEqual(chamadas[0].settings.permissions.allow, ['Read', 'Glob', 'Grep']);
 });
 

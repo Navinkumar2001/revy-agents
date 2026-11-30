@@ -22,7 +22,7 @@ function cicloFalso(extra = {}) {
   return {
     chamadas,
     estadoDe: (c) => estados.get(c) ?? null,
-    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada }; },
+    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
     iniciou: (c) => { estados.get(c).iniciada = true; },
     fechar: async () => extra.fechar ?? { mudou: false },
     limparParadas: async () => [],

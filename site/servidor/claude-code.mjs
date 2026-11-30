@@ -20,8 +20,10 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
-const NOTA = (cwd, branch, ub) => ub
-  ? '[Painel: conversa do Claude Code no repo-travado, que é SÓ LEITURA: não edite, não rode git push nem gh. Se algo não estiver permitido, diga o que precisaria.]'
+// `leitura`: a conversa não foi liberada (ou é o repo-travado, que ainda não escreve). A nota vai na primeira mensagem
+// e de novo quando o modo muda.
+const NOTA = (cwd, branch, leitura) => leitura
+  ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
   : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles. O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
 // O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
@@ -97,10 +99,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
       passo({ tipo: 'inicio' });
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env, await versaoAtual()) ? { raiz } : null });
+      const leitura = p.escrita !== true || p.ub === true; // o repo-travado liberado ganha escrita no Task 4
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env, await versaoAtual()) ? { raiz } : null });
+      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
+      const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: p.primeira ? `${NOTA(p.cwd, p.branch, p.ub)}\n\n${texto}` : texto, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, repoTravado: p.ub, sinal: parar.signal, aoEvento: passo,
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, leitura, sinal: parar.signal, aoEvento: passo,
           // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
           aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {

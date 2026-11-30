@@ -33,7 +33,7 @@ test('argumentos: toda sessão é --restricted, sem MCP, com tools nomeadas; rep
   const normal = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
   assert.ok(normal.includes('--restricted') && normal.includes('--strict-mcp-config'));
   assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep');
-  const ub = argumentos({ sessao: SESSAO, primeira: true, settings: {}, repoTravado: true });
+  const ub = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
   assert.ok(ub.includes('--restricted') && ub.includes('--strict-mcp-config'));
   assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep');
   assert.ok(!/Bash|Edit|Write/.test(ub[ub.indexOf('--tools') + 1]));
@@ -100,4 +100,11 @@ test('cancelar no meio mata o filho e rejeita com cancelado', async (t) => {
 test('saída com código 1 e sem result: erro com o fim do stderr', async (t) => {
   const dir = pasta(t);
   await assert.rejects(rodar(base({ cwd: dir, env: { FALSO_CLAUDE: JSON.stringify({ linhas: [], codigo: 1, stderr: 'Not logged in' }) } })), /Not logged in/);
+});
+
+test('argumentos: leitura usa só Read,Glob,Grep; escrita usa as tools de trabalho', () => {
+  const ler = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
+  assert.equal(ler[ler.indexOf('--tools') + 1], 'Read,Glob,Grep');
+  const escrever = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: false });
+  assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep');
 });
