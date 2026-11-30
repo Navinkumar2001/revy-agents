@@ -86,3 +86,4 @@
   .notif .fila-quando{margin-left:0;width:100%}
   .notif .fila-fato{grid-template-columns:minmax(0,1fr);gap:0}
 }
+.notif-avisos-lista{display:grid;gap:6px;margin:0 0 14px}.notif-aviso{border:1px solid var(--linha,rgba(128,128,128,.25));border-radius:10px;padding:8px 10px;font-size:13px}.notif-aviso summary{cursor:pointer;line-height:1.4}.notif-aviso small{opacity:.65}.notif-aviso p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
