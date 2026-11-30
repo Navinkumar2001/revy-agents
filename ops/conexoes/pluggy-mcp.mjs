@@ -10,6 +10,7 @@ export const SERVIDOR = 'pluggy';
 const API = 'https://api.pluggy.ai';
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dia = v => (typeof v === 'string' ? v.slice(0, 10) : null);
+const MAX_PAGINAS = 20;
 const centavos = n => Math.round(n * 100) / 100;
 
 export function criarPluggy({ env = process.env, buscar = fetch }) {
@@ -19,20 +20,38 @@ export function criarPluggy({ env = process.env, buscar = fetch }) {
     return v;
   };
   async function chamar(metodo, rota, chave, corpo) {
-    const r = await buscar(`${API}${rota}`, {
-      method: metodo,
-      headers: { accept: 'application/json', ...(corpo ? { 'content-type': 'application/json' } : {}), ...(chave ? { 'X-API-KEY': chave } : {}) },
-      ...(corpo ? { body: JSON.stringify(corpo) } : {}),
-      signal: AbortSignal.timeout(30_000),
-    });
+    let r;
+    try {
+      r = await buscar(`${API}${rota}`, {
+        method: metodo,
+        headers: { accept: 'application/json', ...(corpo ? { 'content-type': 'application/json' } : {}), ...(chave ? { 'X-API-KEY': chave } : {}) },
+        ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (e) {
+      throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'Pluggy demorou demais para responder, tente de novo em alguns minutos' : 'Pluggy fora do ar ou sem rede, tente de novo em alguns minutos');
+    }
+    if (r.status === 429) throw new Error('Pluggy: limite de pedidos atingido, tente de novo em alguns minutos');
     if (!r.ok) throw new Error(`Pluggy recusou (${r.status})${r.status === 401 || r.status === 403 ? ': credencial ou conexão do banco pode precisar de nova autorização' : ''}`);
-    return r.json();
+    try { return await r.json(); } catch { throw new Error('Pluggy respondeu algo ilegível, tente de novo em alguns minutos'); }
   }
   // Confere tudo antes de sair: credencial faltando não gera chamada.
   async function chaveDeApi() {
     const j = await chamar('POST', '/auth', null, { clientId: exigir('PLUGGY_CLIENT_ID'), clientSecret: exigir('PLUGGY_CLIENT_SECRET') });
     if (typeof j?.apiKey !== 'string') throw new Error('Pluggy não devolveu chave');
     return j.apiKey;
+  }
+  // As listas da Pluggy vêm paginadas ({ page, totalPages, results }); percorre até o teto e avisa se cortou.
+  async function paginar(rota, chave) {
+    const sep = rota.includes('?') ? '&' : '?';
+    const todos = [];
+    let totalPaginas = 1;
+    for (let p = 1; p <= Math.min(totalPaginas, MAX_PAGINAS); p++) {
+      const j = await chamar('GET', `${rota}${sep}pageSize=500&page=${p}`, chave);
+      todos.push(...lista(j));
+      totalPaginas = Number.isInteger(j?.totalPages) ? j.totalPages : 1;
+    }
+    return { itens: todos, parcial: totalPaginas > MAX_PAGINAS };
   }
   const lista = j => (Array.isArray(j?.results) ? j.results.filter(objeto) : []);
   return {
@@ -42,24 +61,26 @@ export function criarPluggy({ env = process.env, buscar = fetch }) {
       const chave = await chaveDeApi();
       const conta = lista(await chamar('GET', `/accounts?itemId=${encodeURIComponent(item)}`, chave)).find(c => c.type === 'CREDIT' || c.subtype === 'CREDIT_CARD');
       if (!conta?.id) throw new Error('o item do Banco Exemplo não tem conta de cartão');
-      const faturas = lista(await chamar('GET', `/bills?accountId=${encodeURIComponent(conta.id)}`, chave))
+      const { itens: bills, parcial } = await paginar(`/bills?accountId=${encodeURIComponent(conta.id)}`, chave);
+      const faturas = bills
         .filter(b => typeof b.dueDate === 'string' && typeof b.totalAmount === 'number')
         .sort((a, b) => b.dueDate.localeCompare(a.dueDate))
         .slice(0, 2)
         .map(b => ({ vencimento: dia(b.dueDate), total: centavos(b.totalAmount), moeda: b.totalAmountCurrencyCode ?? 'BRL' }));
-      return { faturas, fecha: dia(conta.creditData?.balanceCloseDate) };
+      return { faturas, fecha: dia(conta.creditData?.balanceCloseDate), ...(parcial ? { parcial: true } : {}) };
     },
     async investimentos_xp() {
       const item = exigir('PLUGGY_ITEM_XP');
       exigir('PLUGGY_CLIENT_ID'); exigir('PLUGGY_CLIENT_SECRET');
       const chave = await chaveDeApi();
       const porClasse = {};
-      for (const i of lista(await chamar('GET', `/investments?itemId=${encodeURIComponent(item)}`, chave))) {
+      const { itens, parcial } = await paginar(`/investments?itemId=${encodeURIComponent(item)}`, chave);
+      for (const i of itens) {
         if (typeof i.balance !== 'number') continue;
         const classe = typeof i.type === 'string' ? i.type : 'OUTROS';
         porClasse[classe] = centavos((porClasse[classe] ?? 0) + i.balance);
       }
-      return { porClasse, total: centavos(Object.values(porClasse).reduce((a, b) => a + b, 0)) };
+      return { porClasse, total: centavos(Object.values(porClasse).reduce((a, b) => a + b, 0)), ...(parcial ? { parcial: true, aviso: 'lista cortada no teto de páginas: o total é parcial' } : {}) };
     },
   };
 }

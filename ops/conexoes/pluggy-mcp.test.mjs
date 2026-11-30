@@ -84,3 +84,59 @@ test('só duas tools, sem argumento, todas de leitura; tool desconhecida é recu
 test('as tools da Pluggy não pedem "sim"', () => {
   for (const t of Object.keys(TOOLS)) assert.equal(precisaDeSim(`pluggy__${t}`, {}), null, t);
 });
+
+// Falhas de transporte: a mensagem nomeia a Pluggy e não leva corpo nem credencial.
+const comBuscar = buscar => criarPluggy({ env: ENV, buscar });
+const SEM_VAZAR = e => !/segredo|cid-|item-|chave-temporaria|<html|SyntaxError|fetch failed/.test(e.message);
+
+test('rede caída: "Pluggy fora do ar", sem a mensagem crua do fetch', async () => {
+  const p = comBuscar(async () => { throw new TypeError('fetch failed: sec-segredo'); });
+  await assert.rejects(p.fatura_Banco Exemplo({}), e => /Pluggy fora do ar/.test(e.message) && SEM_VAZAR(e));
+});
+
+test('timeout: "Pluggy demorou"', async () => {
+  const p = comBuscar(async () => { throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }); });
+  await assert.rejects(p.investimentos_xp({}), e => /Pluggy demorou/.test(e.message) && SEM_VAZAR(e));
+});
+
+test('429: limite de pedidos, tente depois', async () => {
+  const p = comBuscar(async () => ({ ok: false, status: 429, json: async () => ({ message: 'sec-segredo' }) }));
+  await assert.rejects(p.fatura_Banco Exemplo({}), e => /Pluggy: limite de pedidos/.test(e.message) && /tente de novo/.test(e.message) && SEM_VAZAR(e));
+});
+
+test('corpo que não é JSON: erro claro sem trecho do corpo', async () => {
+  const p = comBuscar(async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token < in <html>sec-segredo'); } }));
+  await assert.rejects(p.fatura_Banco Exemplo({}), e => /Pluggy respondeu algo ilegível/.test(e.message) && SEM_VAZAR(e));
+});
+
+// Paginação: { page, totalPages, results }.
+function paginado({ totalPages, porPagina = 2 }) {
+  const paginas = [];
+  const buscar = async (url, o = {}) => {
+    const ok = j => ({ ok: true, status: 200, json: async () => j });
+    if (url.endsWith('/auth')) return ok({ apiKey: 'k' });
+    if (url.includes('/investments?')) {
+      const pagina = Number(new URL(url).searchParams.get('page'));
+      paginas.push(pagina);
+      return ok({ page: pagina, totalPages, results: Array.from({ length: porPagina }, (_, i) => ({ type: 'FIXED_INCOME', balance: 100 + i })) });
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  return { buscar, paginas };
+}
+
+test('investimentos em duas páginas: soma as duas e não marca parcial', async () => {
+  const f = paginado({ totalPages: 2 });
+  const r = await comBuscar(f.buscar).investimentos_xp({});
+  assert.deepEqual(f.paginas, [1, 2]);
+  assert.equal(r.total, 402);
+  assert.equal(r.parcial, undefined);
+});
+
+test('mais páginas que o teto: para em 20 e diz que o total é parcial', async () => {
+  const f = paginado({ totalPages: 50 });
+  const r = await comBuscar(f.buscar).investimentos_xp({});
+  assert.equal(f.paginas.length, 20);
+  assert.equal(r.parcial, true);
+  assert.match(r.aviso, /parcial/);
+});
