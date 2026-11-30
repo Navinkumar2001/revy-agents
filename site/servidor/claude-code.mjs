@@ -99,7 +99,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
       passo({ tipo: 'inicio' });
-      const leitura = p.escrita !== true || p.ub === true; // o repo-travado liberado ganha escrita no Task 4
+      const leitura = p.escrita !== true;
       const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env, await versaoAtual()) ? { raiz } : null });
       const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;

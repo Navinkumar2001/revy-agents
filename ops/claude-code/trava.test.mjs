@@ -81,3 +81,22 @@ test('git que grava arquivo: o comando exato do revisor e variações, em qualqu
   ]) assert.equal(analisar(c, { cwd: OUTRO }).bloqueado, true, c);
   assert.equal(analisar('git status', { cwd: OUTRO }).bloqueado, false);
 });
+
+// ---------- repo-travado com a escrita liberada (plano 2026-11-30-liberar-escrita, Task 4) ----------
+const UB_WT = '/home/dono/repos/.worktrees/repo-travado/7d4c1f0e';
+test('repo-travado liberado: trabalho passa; push, gh, API do GitHub e remoto continuam negados', () => {
+  for (const c of ['npm test', 'node --test x.test.mjs', 'git status', 'ls -la', 'npm run lint'])
+    assert.equal(analisar(c, { cwd: UB_WT, escrita: true }).bloqueado, false, c);
+  for (const c of ['git push', 'git push origin HEAD:main', 'gh pr create --draft', 'gh pr view 3', 'gh api -X POST repos/x/y', 'curl https://api.github.com/repos/x', 'git remote set-url origin x', 'git config remote.origin.pushurl x', 'git -c a=b push'])
+    assert.equal(analisar(c, { cwd: UB_WT, escrita: true }).bloqueado, true, c);
+  for (const c of ['npm test', 'git status', 'ls'])
+    assert.equal(analisar(c, { cwd: UB_WT }).bloqueado, true, `sem liberação, nada: ${c}`);
+  assert.equal(analisar('npm test', { cwd: OUTRO, remoto: 'https://github.com/AcmeLabs/repo-travado.git', escrita: true }).bloqueado, false);
+});
+
+test('o hook de verdade lê --escrita do próprio comando, nunca da entrada', () => {
+  const comEscrita = (entrada) => { const r = spawnSync(process.execPath, [HOOK, '--escrita'], { input: JSON.stringify(entrada), encoding: 'utf8' }); return r.status; };
+  assert.equal(comEscrita({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: UB_WT }), 0);
+  assert.equal(comEscrita({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: UB_WT }), 2);
+  assert.match(decisao({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: UB_WT, escrita: true }), /repo-travado/, 'escrita na entrada não vale');
+});

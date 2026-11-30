@@ -38,12 +38,15 @@ const OFUSCA = /['"\\$`]/;
 const GIT_GRAVA = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?\s(?:--output(?:=|\s|$)|--ext-diff|--textconv|-o(?:\s|$))/;
 const GH_LEITURA = /^gh(?:\.exe)?\s+pr\s+(?:view|list|diff|checks|status)(?:\s|$)/;
 
-export function analisar(comando, { cwd = "", remoto = "" } = {}) {
-  // Na pasta do repo-travado não existe Bash: a sessão só tem Read, Glob e Grep. Se um Bash chegar aqui, nega tudo.
-  if (ehRepoTravado(cwd) || REMOTO_UB.test(String(remoto))) return { bloqueado: true, motivo: "o repo-travado é só leitura: nenhum comando Bash é permitido ali." };
+// `escrita`: o servidor subiu a sessão do repo-travado com a escrita liberada pelo dono (marca --escrita no comando do hook,
+// que vem do --settings e o modelo não grava). Sem ela, nenhum Bash no repo-travado.
+export function analisar(comando, { cwd = "", remoto = "" , escrita = false } = {}) {
+  const pastaUB = ehRepoTravado(cwd) || REMOTO_UB.test(String(remoto));
+  if (pastaUB && escrita !== true) return { bloqueado: true, motivo: "o repo-travado é só leitura: nenhum comando Bash é permitido ali." };
   const texto = String(comando ?? "");
   const partes = expandir(texto).map(semMensagens);
-  const noUB = /repo-travado/i.test(texto);
+  // Liberado, o trabalho passa, mas gh, API do GitHub e remoto seguem proibidos como em qualquer menção ao repo-travado.
+  const noUB = pastaUB || /repo-travado/i.test(texto);
   const algum = (re) => partes.some((p) => re.test(p));
   if (algum(PUSH)) return { bloqueado: true, motivo: noUB ? "git push é proibido no repo-travado (só leitura)." : "git push não é do Claude: o servidor empurra a branch da conversa." };
   if (algum(GIT_GRAVA)) return { bloqueado: true, motivo: "git com --output, --ext-diff, --textconv ou -o grava arquivo ou roda programa externo: não." };

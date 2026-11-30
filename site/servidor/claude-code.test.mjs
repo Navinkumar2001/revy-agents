@@ -58,7 +58,7 @@ test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo
 test('repo citado é clonado e fixo na conversa; repo-travado roda em modo leitura', async (t) => {
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
   await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
-  const clones = [], ciclo = cicloFalso(), chamadas = [];
+  const clones = [], ciclo = cicloFalso({ escrita: false }), chamadas = [];
   const puxados = [];
   let puxar = { ok: true };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o.nome); }, atualizar: async (o) => { puxados.push(o.pasta.replace(/\\/g, '/')); return puxar; } });

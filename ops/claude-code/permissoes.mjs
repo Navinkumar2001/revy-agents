@@ -44,16 +44,19 @@ export function blocoSandbox(raiz) {
 }
 
 // `sandbox`: null (desligado: executores de teste fora do allow) ou { raiz } (ligado, depois de verificado na VPS).
-// `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). O repo-travado liberado ainda é só leitura aqui.
+// `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). No repo-travado liberado o trabalho passa, mas o
+// deny do repo-travado (gh, API do GitHub, remoto) continua, e o hook recebe a marca --escrita.
 export function configuracaoDaSessao({ repoTravado = false, escrita = false, node, script, reposDir, sandbox = null }) {
-  const leitura = !escrita || repoTravado;
+  const leitura = !escrita;
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
-  const deny = [...NUNCA_PUSH, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...(leitura ? [...(repoTravado ? REPO_TRAVADO : []), "Edit", "Write", "Bash"] : ["Bash(*repo-travado*)"])];
+  const doUB = repoTravado ? REPO_TRAVADO : [];
+  const deny = [...NUNCA_PUSH, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"])];
+  const marca = repoTravado && escrita ? " --escrita" : "";
   return {
     permissions: { allow: leitura ? SOMENTE_LEITURA : sandbox ? [...PERMITIDOS, ...EXECUTORES] : PERMITIDOS, deny },
     ...(sandbox && !leitura ? { sandbox: blocoSandbox(String(sandbox.raiz).replace(/\\/g, "/").replace(/\/$/, "")) } : {}),
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }] },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${marca} || exit 2` }] }] },
   };
 }
 

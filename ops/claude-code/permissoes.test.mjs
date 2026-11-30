@@ -104,3 +104,17 @@ test('modo leitura (sem liberação): só Read/Glob/Grep, sem Bash nem escrita, 
     assert.equal(c.sandbox, undefined);
   }
 });
+
+test('repo-travado liberado: trabalho no allow, hook com --escrita, deny do repo-travado mantido', () => {
+  const c = configuracaoDaSessao({ repoTravado: true, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/r' } });
+  for (const cmd of ['npm test', 'git status', 'ls -la']) assert.equal(regraPermite(c.permissions.allow, cmd) && !regraNega(c.permissions.deny, cmd), true, cmd);
+  for (const cmd of ['git push', 'gh pr view 3', 'gh api -X POST x', 'git remote set-url origin x', 'git config remote.origin.pushurl x']) assert.equal(regraNega(c.permissions.deny, cmd), true, cmd);
+  assert.ok(c.permissions.allow.includes('Edit') && c.permissions.allow.includes('Write'));
+  assert.ok(c.permissions.deny.includes('Edit(//home/g/repos/repo-travado/**)'), 'o clone continua intocável');
+  assert.equal(c.sandbox.enabled, true);
+  assert.equal(c.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" --escrita || exit 2');
+  const semLiberar = configuracaoDaSessao({ repoTravado: true, ...hook, reposDir: '/home/g/repos' });
+  assert.equal(semLiberar.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" || exit 2');
+  const outro = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' });
+  assert.ok(!outro.hooks.PreToolUse[0].hooks[0].command.includes('--escrita'), 'a marca é só do repo-travado');
+});
