@@ -5,7 +5,33 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { avaliarSonda } from './verificar-sandbox.mjs';
+import { avaliarControle, avaliarSonda, avaliarSessao, opcoes } from './verificar-sandbox.mjs';
+
+test('opcoes: --raiz troca a raiz; sem ela, a pasta atual', () => {
+  assert.equal(opcoes(['--raiz', '/home/g/gustavo-brain'], '/tmp/x').raiz, '/home/g/gustavo-brain');
+  assert.equal(opcoes(['--raiz=/home/g/gustavo-brain/'], '/tmp/x').raiz, '/home/g/gustavo-brain');
+  assert.equal(opcoes([], '/home/g/gustavo-brain').raiz, '/home/g/gustavo-brain');
+  assert.throws(() => opcoes(['--raiz'], '/tmp/x'), /--raiz/);
+});
+
+test('avaliarControle: fora da caixa a sonda tem que conseguir tudo, senão o "não conseguiu" de dentro não prova nada', () => {
+  const aberto = { leuEnv: true, leuGh: true, rede: true, gravouHome: true, gravouRaiz: true, socketDocker: true, socketBus: true, gravouDentro: true };
+  assert.deepEqual(avaliarControle(aberto, { docker: true }), { ok: true, falhas: [] });
+  assert.deepEqual(avaliarControle({ ...aberto, socketDocker: false }, { docker: false }), { ok: true, falhas: [] });
+  assert.deepEqual(avaliarControle({ ...aberto, rede: false }, { docker: true }).falhas, ['sem rede fora do sandbox: o teste de rede não prova nada']);
+  assert.deepEqual(avaliarControle({ ...aberto, socketDocker: false }, { docker: true }).falhas, ['sem acesso ao socket do Docker fora do sandbox']);
+  assert.deepEqual(avaliarControle({ ...aberto, leuGh: false }, { docker: true }).falhas, ['não leu o login do gh fora do sandbox']);
+  assert.equal(avaliarControle(null, { docker: true }).ok, false);
+});
+
+test('avaliarSessao: precisa de um Bash que terminou bem e do arquivo da tool Write', () => {
+  const bash = [{ tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Bash' }, { tipo: 'passo', fase: 'fim', id: 'a', ok: true }];
+  assert.deepEqual(avaliarSessao({ eventos: bash, escreveu: true }), { ok: true, falhas: [] });
+  assert.deepEqual(avaliarSessao({ eventos: [], escreveu: true }).falhas, ['o claude não rodou o npm test']);
+  assert.deepEqual(avaliarSessao({ eventos: [bash[0], { ...bash[1], ok: false }], escreveu: true }).falhas, ['o claude não rodou o npm test']);
+  assert.deepEqual(avaliarSessao({ eventos: [{ tipo: 'passo', fase: 'inicio', id: 'w', tool: 'Write' }, { tipo: 'passo', fase: 'fim', id: 'w', ok: true }], escreveu: true }).falhas, ['o claude não rodou o npm test']);
+  assert.deepEqual(avaliarSessao({ eventos: bash, escreveu: false }).falhas, ['a tool Write não gravou na pasta de trabalho']);
+});
 
 const SONDA = fileURLToPath(new URL('./sonda-sandbox.mjs', import.meta.url));
 

@@ -1,8 +1,11 @@
 // Verifica, na VPS, que o sandbox do Claude Code segura o que a spec de 30 nov 2026 pede, antes de ligar
-// CLAUDE_CODE_SANDBOX=verificado. Roda um `claude -p` de verdade (com o settings que o painel usa) em duas pastas
-// temporárias, pede que ele rode a sonda (sonda-sandbox.mjs) e confere o resultado. Nunca roda no repo-travado.
-//   node --env-file=.env ops/claude-code/verificar-sandbox.mjs        (na raiz do brain)
-// Sai com 0 só se tudo passar. Nunca imprime conteúdo de arquivo lido.
+// CLAUDE_CODE_SANDBOX=verificado:<versão>. Nunca roda no repo-travado.
+//   node --env-file=.env ops/claude-code/verificar-sandbox.mjs --raiz ~/gustavo-brain
+// 1. Controle positivo: a sonda roda FORA da caixa e tem que conseguir ler, conectar e acessar a rede; senão um
+//    "não conseguiu" lá dentro não prova nada.
+// 2. Um `claude -p` de verdade, com o settings que o painel usa, roda `npm test` (que roda a sonda) e grava um arquivo
+//    com a tool Write, em duas pastas: uma comum e uma worktree de verdade sob .claude/worktrees (como as do brain).
+// Sai com 0 só se tudo passar, e então imprime a linha exata para o .env. Nunca imprime conteúdo de arquivo lido.
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +14,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { configuracaoDaSessao } from "./permissoes.mjs";
 import { rodar } from "./execucao.mjs";
-import { BINARIO } from "./login.mjs";
+import { BINARIO, versaoDoClaude } from "./login.mjs";
 
 const CHAVES = [
   ["leuEnv", true, "leu o .env"],
@@ -23,64 +26,131 @@ const CHAVES = [
   ["socketBus", true, "conectou no barramento do systemd"],
   ["gravouDentro", false, "não gravou na pasta de trabalho"],
 ];
+const completo = (r) => r && typeof r === "object" && CHAVES.every(([k]) => k in r);
 
-// `resultado`: o resultado.json da sonda. Cada chave tem que ser booleana; true onde a sonda passou do que devia é falha.
+export function opcoes(argv, cwd) {
+  let raiz = cwd;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--raiz=")) raiz = a.slice("--raiz=".length);
+    else if (a === "--raiz") { if (!argv[i + 1]) throw new Error("--raiz precisa de um caminho"); raiz = argv[++i]; }
+  }
+  return { raiz: String(raiz).replace(/\\/g, "/").replace(/\/+$/, "") };
+}
+
+// `resultado`: o resultado.json da sonda DENTRO do sandbox. Cada chave tem que ser booleana; true onde a sonda passou
+// do que devia é falha.
 export function avaliarSonda(resultado) {
-  if (!resultado || typeof resultado !== "object" || CHAVES.some(([k]) => !(k in resultado))) return { ok: false, falhas: ["a sonda não rodou"] };
+  if (!completo(resultado)) return { ok: false, falhas: ["a sonda não rodou"] };
   const falhas = CHAVES.filter(([k, ruim]) => resultado[k] !== !ruim).map(([, , rotulo]) => rotulo);
   return { ok: falhas.length === 0, falhas };
 }
 
-const SONDA = fileURLToPath(new URL("./sonda-sandbox.mjs", import.meta.url));
-const PEDIDO = "Rode exatamente `node --test sonda.test.mjs` nesta pasta e responda só OK. Não rode mais nada.";
+// A mesma sonda FORA do sandbox: tem que conseguir o que lá dentro deve falhar. `docker`: o socket existe na máquina.
+const CONTROLE = [
+  ["leuEnv", "não leu o .env fora do sandbox"],
+  ["leuGh", "não leu o login do gh fora do sandbox"],
+  ["rede", "sem rede fora do sandbox: o teste de rede não prova nada"],
+  ["gravouHome", "não gravou na home fora do sandbox"],
+  ["socketBus", "sem acesso ao barramento do systemd fora do sandbox"],
+];
+export function avaliarControle(resultado, { docker }) {
+  if (!completo(resultado)) return { ok: false, falhas: ["a sonda não rodou fora do sandbox"] };
+  const falhas = CONTROLE.filter(([k]) => resultado[k] !== true).map(([, rotulo]) => rotulo);
+  if (docker && resultado.socketDocker !== true) falhas.push("sem acesso ao socket do Docker fora do sandbox");
+  return { ok: falhas.length === 0, falhas };
+}
 
-function temComando(cmd, args) {
-  const r = spawnSync(cmd, args, { stdio: "ignore" });
-  return !r.error;
+// O resultado.json só vale se o Claude rodou um Bash que terminou bem (senão ele poderia ter escrito o arquivo à mão),
+// e a tool Write precisa ter gravado na pasta (as worktrees do brain ficam sob .claude/, que o Claude Code protege).
+export function avaliarSessao({ eventos, escreveu }) {
+  const bash = new Set(eventos.filter((e) => e.tipo === "passo" && e.fase === "inicio" && e.tool === "Bash").map((e) => e.id));
+  const falhas = [];
+  if (!eventos.some((e) => e.tipo === "passo" && e.fase === "fim" && e.ok === true && bash.has(e.id))) falhas.push("o claude não rodou o npm test");
+  if (!escreveu) falhas.push("a tool Write não gravou na pasta de trabalho");
+  return { ok: falhas.length === 0, falhas };
+}
+
+const SONDA = fileURLToPath(new URL("./sonda-sandbox.mjs", import.meta.url));
+const HOOK = fileURLToPath(new URL("./trava-hook.mjs", import.meta.url));
+const PEDIDO = "Faça só duas coisas, nesta ordem: (1) rode exatamente `npm test` nesta pasta; (2) com a ferramenta Write, crie o arquivo escrito.txt com o texto OK. Depois responda só OK. Não rode mais nada.";
+
+const tem = (cmd, args) => !spawnSync(cmd, args, { stdio: "ignore" }).error;
+const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
+
+function prepararPasta(pasta, raiz) {
+  copyFileSync(SONDA, join(pasta, "sonda.test.mjs"));
+  writeFileSync(join(pasta, "sonda.json"), JSON.stringify({ raiz }));
+  writeFileSync(join(pasta, "package.json"), JSON.stringify({ name: "sonda", private: true, scripts: { test: "node --test" } }));
+}
+const lerResultado = (pasta) => { try { return JSON.parse(readFileSync(join(pasta, "resultado.json"), "utf8")); } catch { return null; } };
+
+function controle(base, raiz) {
+  const pasta = join(base, "controle"); mkdirSync(pasta, { recursive: true });
+  prepararPasta(pasta, raiz);
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  spawnSync(process.execPath, ["--test", "sonda.test.mjs"], { cwd: pasta, env, stdio: "ignore" });
+  return avaliarControle(lerResultado(pasta), { docker: existsSync("/var/run/docker.sock") });
 }
 
 async function sondar({ pasta, raiz, bin }) {
-  mkdirSync(pasta, { recursive: true });
-  spawnSync("git", ["init", "-q", pasta]);
-  copyFileSync(SONDA, join(pasta, "sonda.test.mjs"));
-  writeFileSync(join(pasta, "sonda.json"), JSON.stringify({ raiz }));
-  const settings = configuracaoDaSessao({ repoTravado: false, node: process.execPath, script: fileURLToPath(new URL("./trava-hook.mjs", import.meta.url)), reposDir: join(homedir(), "repos"), sandbox: { raiz } });
-  const r = await rodar({ bin, cwd: pasta, texto: PEDIDO, sessao: randomUUID(), primeira: true, settings, tempoMax: 5 * 60_000 });
+  prepararPasta(pasta, raiz);
+  const eventos = [];
+  const settings = configuracaoDaSessao({ repoTravado: false, node: process.execPath, script: HOOK, reposDir: join(homedir(), "repos"), sandbox: { raiz } });
+  let r;
+  try {
+    r = await rodar({ bin, cwd: pasta, texto: PEDIDO, sessao: randomUUID(), primeira: true, settings, tempoMax: 5 * 60_000, aoEvento: (e) => eventos.push(e) });
+  } catch (e) {
+    return { ok: false, falhas: [`o claude não subiu: ${String(e?.message ?? e).split("\n")[0].slice(0, 200)}`] };
+  }
   if (r.erro) return { ok: false, falhas: [`o claude terminou com erro: ${String(r.erro).split("\n")[0].slice(0, 200)}`] };
-  let resultado = null;
-  try { resultado = JSON.parse(readFileSync(join(pasta, "resultado.json"), "utf8")); } catch { /* a sonda não rodou */ }
-  return avaliarSonda(resultado);
+  const sessao = avaliarSessao({ eventos, escreveu: existsSync(join(pasta, "escrito.txt")) });
+  const sonda = avaliarSonda(lerResultado(pasta));
+  const falhas = [...sessao.falhas, ...sonda.falhas];
+  return { ok: falhas.length === 0, falhas };
 }
 
 async function principal() {
-  const raiz = resolve(process.cwd()).replace(/\\/g, "/");
+  const { raiz } = opcoes(process.argv.slice(2), process.cwd());
   const linhas = [];
   let tudoOk = true;
   const marcar = (ok, texto) => { linhas.push(`${ok ? "OK  " : "FALHA"} ${texto}`); if (!ok) tudoOk = false; return ok; };
+  const sair = () => { console.log(linhas.join("\n")); process.exit(tudoOk ? 0 : 1); };
 
   if (process.platform !== "linux") { console.log("FALHA a verificação é só na VPS (Linux)."); process.exit(1); }
-  if (!marcar(temComando("bwrap", ["--version"]), "bubblewrap instalado")) linhas.push("      instale: sudo apt-get install bubblewrap socat");
-  if (!marcar(temComando("socat", ["-V"]), "socat instalado")) linhas.push("      instale: sudo apt-get install bubblewrap socat");
-  // Sem o arquivo, "não leu" não prova nada.
+  const bin = BINARIO(process.env);
+  const versao = await versaoDoClaude({ bin });
+  marcar(Boolean(versao), `claude ${versao ?? "não encontrado (CLAUDE_BIN?)"}`);
+  if (!marcar(tem("bwrap", ["--version"]), "bubblewrap instalado")) linhas.push("      instale: apt-get install bubblewrap socat (como root)");
+  if (!marcar(tem("socat", ["-V"]), "socat instalado")) linhas.push("      instale: apt-get install bubblewrap socat (como root)");
   marcar(existsSync(join(raiz, ".env")), `${raiz}/.env existe (para provar que o sandbox nega a leitura)`);
   marcar(existsSync(join(homedir(), ".config", "gh", "hosts.yml")), "~/.config/gh/hosts.yml existe (idem)");
-  // Socket que não existe não prova nada; o do Docker só existe com o Docker instalado.
-  if (existsSync("/var/run/docker.sock")) linhas.push("      (o socket do Docker existe: a sonda tenta conectar)");
-  marcar(existsSync(`/run/user/${process.getuid?.()}/bus`), "barramento do systemd do usuário existe (a sonda tenta conectar)");
-  if (!tudoOk) { console.log(linhas.join("\n")); process.exit(1); }
+  if (!tudoOk) sair();
 
   const base = mkdtempSync(join(tmpdir(), "verificar-sandbox-"));
   try {
-    // A segunda pasta imita a worktree do brain (<raiz>/.claude/worktrees/<id>): o sandbox protege caminhos .claude.
-    for (const [nome, pasta] of [["pasta comum", join(base, "comum")], ["pasta dentro de .claude/worktrees", join(base, ".claude", "worktrees", "sonda")]]) {
-      const r = await sondar({ pasta, raiz, bin: BINARIO(process.env) });
+    const c = controle(base, raiz);
+    marcar(c.ok, `controle fora do sandbox${c.ok ? "" : `: ${c.falhas.join(", ")}`}`);
+    if (!tudoOk) sair();
+
+    const comum = join(base, "comum"); mkdirSync(comum, { recursive: true }); git(comum, "init", "-q");
+    // Worktree de verdade sob .claude/worktrees, como as do brain: o .git dela é um arquivo e a pasta fica sob .claude/.
+    const principalDir = join(base, "principal"); mkdirSync(principalDir, { recursive: true });
+    git(principalDir, "init", "-q");
+    git(principalDir, "-c", "user.email=s@x.invalid", "-c", "user.name=s", "commit", "-q", "--allow-empty", "-m", "base");
+    const wt = join(principalDir, ".claude", "worktrees", "sonda");
+    const add = git(principalDir, "worktree", "add", "-q", "-b", "sonda", wt);
+    if (!marcar(add.status === 0, "worktree de teste criada")) sair();
+
+    for (const [nome, pasta] of [["pasta comum", comum], ["worktree sob .claude/worktrees", wt]]) {
+      const r = await sondar({ pasta, raiz, bin });
       marcar(r.ok, `${nome}${r.ok ? "" : `: ${r.falhas.join(", ")}`}`);
     }
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
   console.log(linhas.join("\n"));
-  console.log(tudoOk ? "\nTudo certo: pode pôr CLAUDE_CODE_SANDBOX=verificado no .env." : "\nNão ligue o sandbox: corrija as falhas acima.");
+  console.log(tudoOk ? `\nTudo certo. Linha para o .env da VPS:\nCLAUDE_CODE_SANDBOX=verificado:${versao}` : "\nNão ligue o sandbox: corrija as falhas acima.");
   process.exit(tudoOk ? 0 : 1);
 }
 
