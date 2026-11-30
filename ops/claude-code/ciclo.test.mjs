@@ -59,7 +59,7 @@ test('brain: sem mudança não faz nada; com mudança e portão verde junta na b
   writeFileSync(join(p.cwd, 'nova.md'), 'x\n');
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.deepEqual([r.mudou, r.juntou, r.em], [true, true, 'feat/vps']);
-  assert.equal(readFileSync(join(c.raiz, 'nova.md'), 'utf8').replace(//g, ''), 'x\n');
+  assert.equal(readFileSync(join(c.raiz, 'nova.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'x\n');
   assert.match(git(c.raiz, 'log', '-1', '--format=%an'), /.*/);
   // o checkout muda de branch: a próxima junção vai para a nova
   git(c.raiz, 'checkout', '-q', '-b', 'outra');
@@ -99,7 +99,7 @@ test('brain: conflito aborta o merge e deixa a raiz limpa', async (t) => {
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.juntou, false); assert.match(r.erro, /Não consegui juntar/);
   assert.equal(git(c.raiz, 'status', '--porcelain'), '');
-  assert.equal(readFileSync(join(c.raiz, 'a.txt'), 'utf8').replace(//g, ''), 'da raiz\n');
+  assert.equal(readFileSync(join(c.raiz, 'a.txt'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'da raiz\n');
 });
 
 test('outro repo: empurra a branch da conversa, abre um PR rascunho só uma vez, nunca a padrão', async (t) => {
