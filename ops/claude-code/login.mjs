@@ -1,8 +1,18 @@
 // Estado do `claude` na VPS para a bolinha do seletor: logado / login expirou / binário ausente.
 // Fonte: `claude auth status` (JSON com loggedIn e loginExpiresAt, conferido no --help 2.1.332). Qualquer dúvida vale "expirou".
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
-export const BINARIO = (env = process.env) => env.CLAUDE_BIN?.trim() || "claude";
+// CLAUDE_BIN manda. Sem ele, o instalador oficial (~/.local/bin/claude) antes do PATH: a unit do painel no systemd
+// não tem ~/.local/bin no PATH (visto na VPS em 30 nov 2026), e o painel acharia o Claude Code "ausente".
+export const BINARIO = (env = process.env, { home = homedir(), existe = existsSync } = {}) => {
+  const fixo = env.CLAUDE_BIN?.trim();
+  if (fixo) return fixo;
+  const oficial = join(home, ".local", "bin", "claude").replace(/\\/g, "/");
+  return existe(oficial) ? oficial : "claude";
+};
 const DICA_LOGIN = "Login expirou: rode /login na VPS.";
 const DICA_AUSENTE = "O binário claude não está instalado na VPS (instale o Claude Code oficial).";
 const TEMPO = 8000;

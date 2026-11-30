@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estadoDoClaude, versaoDoClaude } from './login.mjs';
+import { BINARIO, estadoDoClaude, versaoDoClaude } from './login.mjs';
+
+test('BINARIO: CLAUDE_BIN manda; senão o instalador oficial em ~/.local/bin; senão o do PATH', () => {
+  const home = '/home/g';
+  assert.equal(BINARIO({ CLAUDE_BIN: ' /opt/claude ' }, { home, existe: () => true }), '/opt/claude');
+  // a unit do painel não tem ~/.local/bin no PATH (visto na VPS em 30 nov 2026)
+  assert.equal(BINARIO({}, { home, existe: (p) => p === '/home/g/.local/bin/claude' }), '/home/g/.local/bin/claude');
+  assert.equal(BINARIO({}, { home, existe: () => false }), 'claude');
+});
 
 test('versaoDoClaude: lê "2.1.332 (Claude Code)"; qualquer outra coisa é null', async () => {
   const com = (stdout, status = 0) => async () => ({ status, stdout });
