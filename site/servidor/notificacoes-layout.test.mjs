@@ -23,6 +23,7 @@ async function pagina(t, { pendentes = [], contexto = 'editor' } = {}) {
     }
     if (caminho === '/api/agente') return json(res, { csrf: 'teste' });
     if (caminho === '/api/fila') return json(res, { pendentes });
+    if (caminho === '/api/avisos') return json(res, { avisos: [{ id: 'a1', tipo: 'rotina', titulo: 'Resumo das horas', texto: '42 horas', quando: Date.now() }], novos: 1 });
     if (caminho === '/api/aprovacoes/pendentes') return json(res, { aprovacoes: [] });
     if (caminho === '/api/fila/colheita') return json(res, { texto: Array.from({ length: 35 }, (_, i) => `${i + 1}. Item longo da colheita semanal`).join('\n') });
     if (caminho.startsWith('/api/push/')) return json(res, {});
@@ -112,4 +113,19 @@ test('Tab sai do botão fechar e alcança a colheita quando não há propostas',
   // Com push possível e sem permissão, o botão de ativar avisos vem antes da colheita.
   if (await p.evaluate(() => document.activeElement?.closest('.notif-push') !== null)) await p.keyboard.press('Tab');
   assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'SUMMARY');
+});
+
+test('a gaveta se chama Notificações: a fila deixou de ser o assunto do sino', { skip: !CHROME }, async t => {
+  const p = await pagina(t, { pendentes: [] });
+  await p.click('#notif-botao');
+  assert.equal(await p.locator('#notif-titulo').textContent(), 'Notificações');
+});
+
+test('o sino conta e mostra o aviso de rotina; abrir a gaveta zera o contador', { skip: !CHROME }, async t => {
+  const p = await pagina(t, { pendentes: [] });
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
+  await p.click('#notif-botao');
+  await p.waitForSelector('.notif-aviso');
+  assert.match(await p.locator('.notif-aviso').first().textContent(), /Rotina.*Resumo das horas/);
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true || document.querySelector('#notif-n')?.textContent === '');
 });

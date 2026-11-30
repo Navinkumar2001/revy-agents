@@ -23,12 +23,15 @@ if (botao) {
   let csrf = '', conhecidas = null, fila = null, gaveta, painel, fundo, avisos, caixa, aprovCaixa;
   // Pedidos de aprovaAA�o pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o nA�mero do sino soma os dois.
   let aprovacoes = [], nPropostas = 0;
+  // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` são os que chegaram depois da última abertura da gaveta.
+  let feed = [], novosAvisos = 0, avisosVistos = null, avisosCaixa;
   const pegarCsrf = async () => csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf);
   function contar(propostas = nPropostas) {
     nPropostas = propostas;
-    const n = propostas + vivos().length, partes = [];
+    const n = propostas + vivos().length + novosAvisos, partes = [];
     if (vivos().length) partes.push(`${vivos().length} ${vivos().length === 1 ? 'pedido de aprovação' : 'pedidos de aprovação'}`);
     if (propostas) partes.push(`${propostas} ${propostas === 1 ? 'proposta pendente' : 'propostas pendentes'}`);
+    if (novosAvisos) partes.push(`${novosAvisos} ${novosAvisos === 1 ? 'aviso novo' : 'avisos novos'}`);
     contador.hidden = !n; contador.textContent = n > 9 ? '9+' : String(n);
     botao.setAttribute('aria-label', n ? `Notificações: ${partes.join(' e ')}` : 'Notificações');
   }
@@ -79,6 +82,35 @@ if (botao) {
     caixaPedido.append(el('strong', a.titulo), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
     return caixaPedido;
   }
+  const ROTULO_AVISO = { rotina: 'Rotina', lembrete: 'Lembrete', alerta: 'Alerta' };
+  function pintarAvisos() {
+    if (!avisosCaixa) return;
+    avisosCaixa.replaceChildren(); avisosCaixa.hidden = !feed.length;
+    if (!feed.length) return;
+    avisosCaixa.append(el('h3', 'Avisos', 'notif-aprov-titulo'));
+    for (const a of feed.slice(0, 15)) {
+      const d = el('details', undefined, 'notif-aviso'), r = el('summary');
+      r.append(el('b', ROTULO_AVISO[a.tipo] ?? 'Aviso'), ' ' + a.titulo, el('small', ' ' + new Date(a.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
+      d.append(r, el('p', a.texto || 'Sem texto.'));
+      avisosCaixa.append(d);
+    }
+  }
+  async function lerAvisos() {
+    try {
+      const r = await fetch('/api/avisos', { cache: 'no-store' }); if (!r.ok) return;
+      const d = await r.json(); feed = d.avisos ?? []; novosAvisos = gaveta?.classList.contains('aberta') ? 0 : d.novos ?? 0;
+      if (avisosVistos && !gaveta?.classList.contains('aberta')) {
+        const chegou = feed.filter(a => !avisosVistos.has(a.id));
+        if (chegou.length) toast(chegou.length === 1 ? `${ROTULO_AVISO[chegou[0].tipo] ?? 'Aviso'}: ${chegou[0].titulo}` : `${chegou.length} avisos novos`);
+      }
+      avisosVistos = new Set(feed.map(a => a.id)); contar(); pintarAvisos();
+    } catch {}
+  }
+  async function marcarAvisosLidos() {
+    if (!novosAvisos && !feed.length) return;
+    novosAvisos = 0; contar();
+    try { await pegarCsrf(); await fetch('/api/avisos/lidos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' }); } catch {}
+  }
   function toast(texto) {
     botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
     avisos ||= document.body.appendChild(el('div', undefined, 'notif-avisos'));
@@ -88,6 +120,7 @@ if (botao) {
   }
   async function ler() {
     try {
+      lerAvisos();
       const [r, ra] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) return;
       const { pendentes } = await r.json();
@@ -107,7 +140,7 @@ if (botao) {
     fundo = el('div', undefined, 'notif-fundo'); gaveta = el('aside', undefined, 'notif vidro');
     gaveta.setAttribute('role', 'dialog'); gaveta.setAttribute('aria-modal', 'true'); gaveta.setAttribute('aria-labelledby', 'notif-titulo'); gaveta.tabIndex = -1;
     const cab = el('header'), x = el('button', '×', 'notif-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar notificações');
-    const t = el('h2', 'Propostas para revisar'); t.id = 'notif-titulo';
+    const t = el('h2', 'Notificações'); t.id = 'notif-titulo';
     const exp = el('button', undefined, 'notif-expandir'); exp.type = 'button';
     exp.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
     const larga = on => { gaveta.classList.toggle('larga', on); exp.setAttribute('aria-pressed', String(on)); exp.setAttribute('aria-label', on ? 'Voltar ao tamanho normal' : 'Expandir a gaveta'); exp.title = exp.getAttribute('aria-label'); };
@@ -148,8 +181,9 @@ if (botao) {
       avisoPush.append(el('p', 'Receba propostas e pedidos de aprovação com o painel fechado.'), b, msg); avisoPush.hidden = false;
     }).catch(() => {});
     const rolagem = el('div', undefined, 'notif-scroll');
-    rolagem.append(avisoPush, aprovCaixa, colheita, caixa);
-    gaveta.append(cab, rolagem); pintarAprovacoes(); document.body.append(fundo, gaveta);
+    avisosCaixa = el('div', undefined, 'notif-avisos-lista'); avisosCaixa.hidden = true;
+    rolagem.append(avisoPush, aprovCaixa, avisosCaixa, colheita, caixa);
+    gaveta.append(cab, rolagem); pintarAprovacoes(); pintarAvisos(); document.body.append(fundo, gaveta);
     x.addEventListener('click', fechar); fundo.addEventListener('click', fechar);
     gaveta.addEventListener('keydown', e => {
       if (e.key !== 'Tab') return;
@@ -164,7 +198,7 @@ if (botao) {
   async function abrir() {
     if (!gaveta) await montar();
     fundo.classList.add('aberta'); gaveta.classList.add('aberta'); botao.setAttribute('aria-expanded', 'true');
-    document.body.classList.add('notif-aberta'); fila.atualizar(); gaveta.querySelector('.notif-x').focus();
+    document.body.classList.add('notif-aberta'); fila.atualizar(); marcarAvisosLidos(); gaveta.querySelector('.notif-x').focus();
   }
   function fechar() {
     if (!gaveta?.classList.contains('aberta')) return;

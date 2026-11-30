@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { linkAsyncOuPular } from '../../ops/testes/teste-fs.mjs';
 import { arquivoConexao, arquivoCrons, relativo, relErros } from '../../ops/comum/caminhos.mjs';
+import { registrarAviso } from '../../ops/operacao/avisos.mjs';
 const agora = Date.parse('2026-10-09T10:00:00Z');
 // O bloco de saúde consulta o agente local; aqui a resposta é fixa para o teste não tocar a rede.
 const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) });
@@ -630,4 +631,32 @@ test('/api/telegram: só o dono; conectado vem do getMe injetado, em cache, sem 
  const colaboradora=await fetch(url+'/api/telegram',{headers:cabecalho});
  assert.equal(colaboradora.status,403);
  assert.ok(!(await colaboradora.text()).includes('gustavo_bot'));
+});
+
+test('avisos do sino: lista sem sessão é 401; com sessão traz rotina, lembrete e alerta; marcar lidos zera o contador', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ registrarAviso(raiz,{tipo:'rotina',titulo:'Resumo',texto:'42 horas'}); registrarAviso(raiz,{tipo:'alerta',titulo:'Timer parado'});
+ const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
+ assert.equal((await fetch(url+'/api/avisos')).status,401);
+ const antes=await (await fetch(url+'/api/avisos',{headers})).json(); assert.equal(antes.novos,2); assert.deepEqual(antes.avisos.map(a=>a.tipo).sort(),['alerta','rotina']);
+ const {csrf}=await (await fetch(url+'/api/agente',{headers})).json();
+ assert.equal((await fetch(url+'/api/avisos/lidos',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'})).status,403);
+ assert.equal((await fetch(url+'/api/avisos/lidos',{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:'{}'})).status,200);
+ assert.equal((await (await fetch(url+'/api/avisos',{headers})).json()).novos,0);
+});
+
+test('avisos do sino: colaboradora logada recebe 403 nas duas rotas; o dono recebe 200', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'ana','senha-da-ana-123'); definirSenha(raiz,'bia','senha-da-bia-123');
+ registrarAviso(raiz,{tipo:'alerta',titulo:'Timer parado'});
+ const {url,entrar}=await subir(t,raiz,undefined);
+ const com=async(u,s)=>{const headers={cookie:(await entrar(u,s)).headers.get('set-cookie').split(';')[0]}; const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json(); return {headers,csrf};};
+ const post=({headers,csrf})=>fetch(url+'/api/avisos/lidos',{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:'{}'});
+ const ana=await com('ana','senha-da-ana-123'), bia=await com('bia','senha-da-bia-123');
+ // Só dono entra no painel; a sessão de quem perdeu o papel depois do login não pode ler os avisos.
+ await gravar(relativo.pessoas,{ana:{dono:true},bia:{}});
+ assert.equal((await fetch(url+'/api/avisos',{headers:bia.headers})).status,403);
+ assert.equal((await post(bia)).status,403);
+ assert.equal((await fetch(url+'/api/avisos',{headers:ana.headers})).status,200);
+ assert.equal((await post(ana)).status,200);
 });
