@@ -173,7 +173,7 @@ test('sandboxLigado: só "verificado:<versão>" com a versão que está rodando 
   assert.equal(sandboxLigado(undefined, '2.1.332'), false);
 });
 
-test('a sessão leva o sandbox quando ligado e os executores ficam fora quando não', async (t) => {
+test('a sessão leva o sandbox e o Bash livre quando ligado; sem ele, lista curta sem executores', async (t) => {
   const raiz = pasta(t);
   const recebido = {};
   const versao = async () => '2.1.332';
@@ -183,8 +183,9 @@ test('a sessão leva o sandbox quando ligado e os executores ficam fora quando n
   }
   assert.equal(recebido.ligado.sandbox.enabled, true);
   assert.ok(recebido.ligado.sandbox.filesystem.denyRead.includes(`${raiz.replace(/\\/g, '/')}/.env`));
-  assert.ok(recebido.ligado.permissions.allow.includes('Bash(node --test:*)'));
+  assert.ok(recebido.ligado.permissions.allow.includes('Bash'), 'ligado: Bash livre');
   for (const nome of ['desligado', 'outraVersao']) {
+    assert.equal(recebido[nome].permissions.allow.includes('Bash'), false, nome);
     assert.equal(recebido[nome].sandbox, undefined, nome);
     assert.equal(recebido[nome].permissions.allow.includes('Bash(node --test:*)'), false, nome);
   }
@@ -207,6 +208,19 @@ test('a nota da conversa liberada pede a linha Commit:; a só leitura não fala 
   assert.match(textos.liberada, /última linha.*Commit: <resumo em inglês, imperativo, até 72 caracteres>/);
   assert.match(textos.leitura, /SÓ LEITURA/);
   assert.doesNotMatch(textos.leitura, /commit/i);
+});
+
+test('a nota diz ao Claude que o Bash é livre só quando o sandbox está ligado', async (t) => {
+  const raiz = pasta(t), textos = {};
+  const versao = async () => '2.1.332';
+  for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }], ['desligado', {}]]) {
+    const cc = criarClaudeCode({ raiz, env, versao, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos[nome] = o.texto; return ok(o); }, ciclo: cicloFalso() });
+    await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
+  }
+  assert.match(textos.ligado, /Bash livre dentro do sandbox/);
+  assert.doesNotMatch(textos.ligado, /O que não estiver nas permissões é negado/);
+  assert.doesNotMatch(textos.desligado, /Bash livre/);
+  assert.match(textos.desligado, /O que não estiver nas permissões é negado/);
 });
 
 test('a linha "Commit:" do fim da resposta vai ao fechar e sai da mensagem', async (t) => {

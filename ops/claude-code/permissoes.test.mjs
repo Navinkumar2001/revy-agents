@@ -64,9 +64,9 @@ test('sem sandbox: executores de teste fora do allow, sem bloco sandbox', () => 
   assert.equal(regraPermite(c.permissions.allow, 'node --test x.test.mjs'), false);
 });
 
-test('com sandbox: executores no allow e caixa fechada', () => {
+test('com sandbox: Bash livre na conversa liberada e caixa fechada', () => {
   const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/home/g/gustavo-brain' } });
-  for (const e of EXECUTORES) assert.ok(c.permissions.allow.includes(e), e);
+  assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
   for (const cmd of ['npm run lint', 'npm run skills:teste', 'npm test', 'node --test x.test.mjs'])
     assert.equal(regraPermite(c.permissions.allow, cmd) && !regraNega(c.permissions.deny, cmd), true, cmd);
   assert.deepEqual(c.sandbox, {
@@ -81,12 +81,30 @@ test('com sandbox: executores no allow e caixa fechada', () => {
   });
 });
 
-test('o Claude não commita: git add e git commit fora do allow, com ou sem sandbox', () => {
+test('o Claude não commita: git add e git commit não passam, com ou sem sandbox', () => {
   for (const sandbox of [null, { raiz: '/r' }]) {
-    const { allow } = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox }).permissions;
-    assert.equal(regraPermite(allow, 'git commit -m x'), false);
-    assert.equal(regraPermite(allow, 'git add -A'), false);
+    const { allow, deny } = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox }).permissions;
+    for (const c of ['git commit -m x', 'git add -A', 'git -C /w commit -m x', 'cd /w && git add .'])
+      assert.equal(regraPermite(allow, c) && !regraNega(deny, c), false, `${c} (sandbox ${Boolean(sandbox)})`);
   }
+});
+
+test('Bash livre (sandbox ligado, conversa liberada): qualquer comando de trabalho passa; push, commit, segredo, gh de escrita e repo-travado não', () => {
+  const { allow, deny } = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/r' } }).permissions;
+  const passa = (c) => regraPermite(allow, c) && !regraNega(deny, c);
+  for (const c of ['python3 scripts/gerar.py', 'cat README.md | head -20', 'for f in *.md; do wc -l "$f"; done', 'git log --oneline -5', 'git diff HEAD~1',
+    'npx tsc --noEmit', 'make test', 'npx jest --outputFile=r.json', 'sed -n 1,20p src/a.ts', 'rm -rf dist && npm run build'])
+    assert.equal(passa(c), true, c);
+  for (const c of ['git push origin x', 'cd /w && git push', 'git commit -m x', 'git add -A', 'cat /proc/self/environ', 'cat ~/.config/gh/hosts.yml',
+    'git log --output=/x', 'git diff --ext-diff', 'gh pr merge 3', 'ls /home/g/repos/repo-travado'])
+    assert.equal(passa(c), false, c);
+});
+
+test('Bash livre só com o sandbox: sem ele, a conversa liberada fica na lista curta', () => {
+  const { allow, deny } = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' }).permissions;
+  assert.equal(allow.includes('Bash'), false);
+  for (const c of ['python3 x.py', 'cat README.md', 'make test', 'npm test']) assert.equal(regraPermite(allow, c) && !regraNega(deny, c), false, c);
+  assert.equal(regraPermite(allow, 'git status'), true);
 });
 
 test('repo-travado só leitura não ganha Bash nem executores com o sandbox ligado', () => {

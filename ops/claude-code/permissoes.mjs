@@ -16,13 +16,18 @@ const PERMITIDOS = [
   "Bash(ls:*)", "Bash(pwd)", "Bash(wc:*)",
   "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr diff:*)", "Bash(gh pr checks:*)",
 ];
+// Conversa liberada com o sandbox ligado (pedido do Gustavo, 30 nov 2026: "quero que fique muito livre"): qualquer Bash.
+// Quem limita é a caixa (sem rede, grava só na worktree, sem ler segredo); o deny e o hook continuam por cima.
+const LIVRE = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 // repo-travado: só as tools de leitura (a sessão nem tem Bash: execucao.mjs). git log/show/diff aceitam --output, então não entram.
 const SOMENTE_LEITURA = ["Read", "Glob", "Grep"];
 // Nunca ler o ambiente do processo nem a config do gh/claude.
 const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", "Read(//**/.config/gh/**)"];
 
-// Flags de git que gravam arquivo ou executam programa externo, em qualquer subcomando.
-const GIT_ESCREVE = ["Bash(*--output*)", "Bash(*--ext-diff*)", "Bash(*--textconv*)", "Bash(git * -o *)", "Bash(git -o *)"];
+// Flags de git que gravam arquivo ou executam programa externo, em qualquer subcomando. Só no git: `jest --outputFile` passa.
+const GIT_ESCREVE = ["Bash(git *--output*)", "Bash(git *--ext-diff*)", "Bash(git *--textconv*)", "Bash(git * -o *)", "Bash(git -o *)"];
+// O commit é do servidor, como o Gustavo. Com o Bash livre isso tem que estar no deny (antes bastava ficar fora do allow).
+const NUNCA_COMMIT = ["Bash(git add*)", "Bash(git commit*)", "Bash(git * add*)", "Bash(git * commit*)"];
 const NUNCA_PUSH = ["Bash(git push:*)", "Bash(git push*)", "Bash(git * push*)", "Bash(gh pr merge:*)", "Bash(gh repo delete:*)", "Bash(gh repo archive:*)"];
 // Dentro do repo-travado: nenhum gh, push em qualquer forma (inclusive embrulhado), nada de mexer no remoto.
 const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*api.github.com*)", "Bash(git remote:*)", "Bash(git config:*)", "Bash(git * remote*)", "Bash(git * config*)"];
@@ -43,7 +48,7 @@ export function blocoSandbox(raiz) {
   };
 }
 
-// `sandbox`: null (desligado: executores de teste fora do allow) ou { raiz } (ligado, depois de verificado na VPS).
+// `sandbox`: null (desligado: lista curta, executores de teste fora) ou { raiz } (ligado, depois de verificado na VPS: Bash livre).
 // `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). No repo-travado liberado o trabalho passa, mas o
 // deny do repo-travado (gh, API do GitHub, remoto) continua, e o hook recebe a marca --escrita.
 export function configuracaoDaSessao({ repoTravado = false, escrita = false, node, script, reposDir, sandbox = null }) {
@@ -51,10 +56,10 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nod
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
   const doUB = repoTravado ? REPO_TRAVADO : [];
-  const deny = [...NUNCA_PUSH, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"])];
+  const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"])];
   const marca = repoTravado && escrita ? " --escrita" : "";
   return {
-    permissions: { allow: leitura ? SOMENTE_LEITURA : sandbox ? [...PERMITIDOS, ...EXECUTORES] : PERMITIDOS, deny },
+    permissions: { allow: leitura ? SOMENTE_LEITURA : sandbox ? LIVRE : PERMITIDOS, deny },
     ...(sandbox && !leitura ? { sandbox: blocoSandbox(String(sandbox.raiz).replace(/\\/g, "/").replace(/\/$/, "")) } : {}),
     hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${marca} || exit 2` }] }] },
   };
@@ -71,5 +76,6 @@ function casa(especificacao, trecho) {
   return new RegExp(`^${especificacao.split("*").map(escapar).join(".*")}$`, "s").test(trecho);
 }
 const bash = (regras) => regras.map((r) => /^Bash\((.*)\)$/s.exec(r)?.[1]).filter((r) => r !== undefined);
-export const regraNega = (deny, comando) => { const es = bash(deny); return [comando, ...trechos(comando)].some((t) => es.some((e) => casa(e, t))); };
-export const regraPermite = (allow, comando) => { const es = bash(allow); const ts = trechos(comando); return ts.length > 0 && ts.every((t) => es.some((e) => casa(e, t))); };
+// `Bash` sem parênteses é a tool inteira: casa qualquer comando.
+export const regraNega = (deny, comando) => { if (deny.includes("Bash")) return true; const es = bash(deny); return [comando, ...trechos(comando)].some((t) => es.some((e) => casa(e, t))); };
+export const regraPermite = (allow, comando) => { const es = bash(allow); const ts = trechos(comando); return ts.length > 0 && (allow.includes("Bash") || ts.every((t) => es.some((e) => casa(e, t)))); };

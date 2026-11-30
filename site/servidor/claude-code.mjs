@@ -22,11 +22,12 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
+// `livre`: sandbox ligado na conversa liberada, Bash sem lista (permissoes.mjs).
 // `leitura`: a conversa não foi liberada (ou é o repo-travado, que ainda não escreve). A nota vai na primeira mensagem
 // e de novo quando o modo muda.
-const NOTA = (cwd, branch, leitura) => leitura
+const NOTA = (cwd, branch, leitura, livre) => leitura
   ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles. O que não estiver nas permissões é negado: diga o que precisaria.]`;
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar (sem rede, grava só na worktree, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados. ' : ''}Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles.${livre ? '' : ' O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
 
 // O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
 // CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.
@@ -116,8 +117,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       catch (e) { if (pr) throw erro(400, `Não vou trabalhar na PR #${pr.numero}: ${e.message}`); throw e; }
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env, await versaoAtual()) ? { raiz } : null });
-      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
+      const caixa = sandboxLigado(env, await versaoAtual());
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz } : null });
+      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, caixa && !leitura)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
