@@ -72,13 +72,16 @@ test('com sandbox: Bash livre na conversa liberada e caixa fechada', () => {
   assert.deepEqual(c.sandbox, {
     enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
     filesystem: {
-      // Lista de permissão (revisão final, C1): a home e o /tmp inteiros negados (~/.openclaw, perfil do navegador, dumps
-      // do backup, .env dos clones...), e só o que a sessão precisa volta. Conferido na VPS: git e npm funcionam assim.
-      denyRead: ['~', '/tmp', '/home/g/gustavo-brain/.env', '/home/g/gustavo-brain/estado', '/home/g/gustavo-brain/privado'],
+      // Lista de permissão (revisão final, C1): a home inteira negada (~/.openclaw, perfil do navegador, .env dos clones,
+      // temporários do backup...), e só o que a sessão precisa volta. O /tmp não: o proxy de rede da caixa vive lá.
+      denyRead: ['~', '/home/g/gustavo-brain/.env', '/home/g/gustavo-brain/estado', '/home/g/gustavo-brain/privado'],
       allowRead: ['/home/g/repos/.worktrees/crm/7d4c1f0e', '/home/g/repos/crm/.git', '~/.nvm', '~/.gitconfig',
-        '/home/g/.cache/claude-code-sandbox/npm', '/tmp/claude-1000'],
+        '/home/g/.cache/claude-code-sandbox/npm'],
       // Só o cache do npm da caixa: ~/.npm e ~/.cache são usados fora dela (o navegador do brain fica em ~/.cache).
       allowWrite: ['/home/g/.cache/claude-code-sandbox/npm'],
+      // O Claude Code libera gravar no .git do clone principal de uma worktree (medido na VPS, 2.1.332): sem isso, um
+      // filter plantado na config rodaria no git add do servidor, fora da caixa.
+      denyWrite: ['/home/g/repos/crm/.git'],
     },
     // Rede aberta (pedido do Gustavo, 30 nov): "*" libera tudo, conferido na VPS com o claude 2.1.332.
     network: { allowedDomains: ['*'] },
@@ -148,7 +151,9 @@ test('ambienteDaCaixa: fetch do Node pelo proxy do sandbox e cache do npm numa p
 
 test('caixa sem pasta de trabalho ou clone conhecidos: não libera leitura nenhuma além do básico (fail-closed)', () => {
   const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/r', home: '/home/g', uid: 1000 } });
-  assert.deepEqual(c.sandbox.filesystem.allowRead, ['~/.nvm', '~/.gitconfig', '/home/g/.cache/claude-code-sandbox/npm', '/tmp/claude-1000']);
+  assert.deepEqual(c.sandbox.filesystem.allowRead, ['~/.nvm', '~/.gitconfig', '/home/g/.cache/claude-code-sandbox/npm']);
+  assert.deepEqual(c.sandbox.filesystem.denyWrite, []);
+  assert.ok(!c.permissions.deny.some((r) => r.startsWith('Write(')), 'Write(caminho) não vale no Claude Code: só Edit(caminho)');
   const w = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: 'C:\\r', sandbox: { raiz: 'C:\\b', home: 'C:\\h', uid: 1, cwd: 'C:\\b\\.claude\\worktrees\\x', clone: 'C:\\b' } });
   assert.deepEqual(w.sandbox.filesystem.allowRead.slice(0, 2), ['C:/b/.claude/worktrees/x', 'C:/b/.git']);
 });

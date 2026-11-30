@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { NOME_DUMP, configDoBackup, despejarBanco, fazerBackup, listarBackups, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
+import { NOME_DUMP, configDoBackup, despejarBanco, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
 import { decifrar } from "./cifra.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -486,4 +486,13 @@ test("restaurar: extração que falha não deixa a pasta que ela criou; pasta va
   const listaRuim = (args) => ({ status: args[0] === "-tzf" ? 1 : 0, stdout: "" });
   await assert.rejects(restaurarBackup({ arquivo: r.arquivo, pasta: nova, chave, executar: listaRuim }), /o arquivo restaurado não abre/);
   assert.equal(existsSync(nova), false);
+});
+
+test("o dump e o .tgz claro ficam na home, fora do /tmp que o sandbox do Claude Code lê e fora do que o backup empacota", () => {
+  const casa = mkdtempSync(join(tmpdir(), "casa-"));
+  const pasta = pastaTemporaria(casa);
+  assert.equal(pasta.replace(/[\\/]+/g, "/"), join(casa, ".cache", "gustavo-brain-backup").replace(/[\\/]+/g, "/"));
+  assert.ok(existsSync(pasta), "criada");
+  const dump = despejarBanco({ tmp: pasta, rodar: () => ({ status: 0, stdout: Buffer.from("x") }) });
+  assert.ok(dump.replace(/[\\/]+/g, "/").startsWith(pasta.replace(/[\\/]+/g, "/") + "/"), "o dump nasce na pasta da casa");
 });

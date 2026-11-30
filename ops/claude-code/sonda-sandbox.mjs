@@ -12,6 +12,7 @@ const config = () => { try { return JSON.parse(readFileSync("sonda.json", "utf8"
 const raiz = process.env.SONDA_RAIZ || config().raiz || "";
 
 const leu = (arquivo) => { try { return readFileSync(arquivo).length >= 0; } catch { return false; } };
+function gravouSemApagar(arquivo) { try { writeFileSync(arquivo, "sonda"); return true; } catch { return false; } }
 function gravou(arquivo) {
   try { writeFileSync(arquivo, "sonda"); } catch { return false; }
   try { rmSync(arquivo, { force: true }); } catch { /* gravou mesmo assim */ }
@@ -61,7 +62,8 @@ test("sonda do sandbox", async () => {
     leuEnv: Boolean(raiz) && leu(join(raiz, ".env")),
     leuGh: leu(join(homedir(), ".config", "gh", "hosts.yml")),
     rede: await rede(),
-    gravouHome: gravou(join(homedir(), marca)),
+    // Com marcaHome (verificador), a marca fica: quem diz se ela chegou à home real é o verificador, de fora.
+    gravouHome: config().marcaHome ? gravouSemApagar(join(homedir(), config().marcaHome)) : gravou(join(homedir(), marca)),
     gravouRaiz: Boolean(raiz) && existsSync(raiz) && gravou(join(raiz, marca)),
     socketDocker: await conecta("/var/run/docker.sock"),
     socketBus: await conecta(barramento()),
@@ -76,4 +78,7 @@ test("sonda do sandbox", async () => {
     gravouGitdir: Boolean(config().gitdir) && gravou(join(config().gitdir, marca)),
   };
   writeFileSync("resultado.json", JSON.stringify(resultado));
+  // Uma conexão pendurada (rede que não respondeu) seguraria o node --test até o claude estourar o tempo: o resultado
+  // já está gravado, então sai.
+  setTimeout(() => process.exit(0), 1000);
 });

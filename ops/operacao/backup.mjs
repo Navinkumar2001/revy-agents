@@ -111,10 +111,18 @@ export const NOME_DUMP = "brain-banco.dump";
 
 // pg_dump do database brain para uma pasta temporária. Devolve a pasta (quem chama apaga); lança com causa fixa.
 // `rodar(args)` roda o docker e devolve { status, stdout: Buffer }. Nada da saída é impresso.
-export function despejarBanco({ container = "gustavo-banco-banco-1", rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
+// Pasta dos temporários do backup (dump e .tgz claro com credenciais): na home, que o sandbox do Claude Code nega
+// inteira, e não no /tmp, que ele lê (o proxy de rede da caixa precisa do /tmp). Fora de estado/, que o backup empacota.
+export function pastaTemporaria(casa = homedir()) {
+  const pasta = join(casa, ".cache", "gustavo-brain-backup");
+  mkdirSync(pasta, { recursive: true, mode: 0o700 });
+  return pasta;
+}
+
+export function despejarBanco({ container = "gustavo-banco-banco-1", tmp = tmpdir(), rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
   const r = rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", "--format=custom"]);
   if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (docker ausente ou tempo esgotado)"}`);
-  const pasta = mkdtempSync(join(tmpdir(), "brain-dump-"));
+  const pasta = mkdtempSync(join(tmp, "brain-dump-"));
   writeFileSync(join(pasta, NOME_DUMP), r.stdout, { mode: 0o600 });
   return pasta;
 }
@@ -268,7 +276,8 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
   if (!cfg) return { status: "sem-destino" };
   const container = ambiente.BRAIN_DB_CONTAINER?.trim() || undefined;
   try {
-    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? (ambiente.BRAIN_DB_URL?.trim() ? () => despejarBanco({ container }) : null) });
+    tmp ??= pastaTemporaria(casa ?? homedir());
+    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? (ambiente.BRAIN_DB_URL?.trim() ? () => despejarBanco({ container, tmp }) : null) });
     return { status: "ok", ...r, ...(await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar })) };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";

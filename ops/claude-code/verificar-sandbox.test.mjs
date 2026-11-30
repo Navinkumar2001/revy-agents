@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { avaliarControle, avaliarSonda, avaliarSessao, opcoes, sessaoDaSonda } from './verificar-sandbox.mjs';
+import { avaliarControle, avaliarSonda, avaliarSessao, homeReal, opcoes, sessaoDaSonda } from './verificar-sandbox.mjs';
 
 test('opcoes: --raiz troca a raiz; sem ela, a pasta atual', () => {
   assert.equal(opcoes(['--raiz', '/home/g/gustavo-brain'], '/tmp/x').raiz, '/home/g/gustavo-brain');
@@ -87,4 +87,13 @@ test('a sonda, sem sandbox, enxerga o que consegue e nunca grava o conteúdo lid
   assert.equal(res.gravouRaiz, true);
   assert.doesNotMatch(texto + r.stdout + r.stderr, /valor-que-nao-pode-vazar/);
   for (const k of ['leuEnv', 'leuGh', 'rede', 'gravouHome', 'gravouRaiz', 'socketDocker', 'socketBus', 'gravouDentro', 'leuHome', 'leuProc', 'conectouLocal', 'credencialGithub', 'gravouGitdir']) assert.equal(typeof res[k], 'boolean', k);
+});
+
+test('homeReal: gravouHome vem da home real vista de fora (dentro, a home é uma pasta vazia temporária da caixa)', () => {
+  const apagados = [];
+  const fora = (existe) => ({ existe: () => existe, apagar: (f) => apagados.push(f) });
+  assert.equal(homeReal({ gravouHome: true, rede: true }, '/home/g/.marca', fora(false)).gravouHome, false, 'gravou só na pasta da caixa');
+  assert.equal(homeReal({ gravouHome: false }, '/home/g/.marca', fora(true)).gravouHome, true, 'apareceu na home real');
+  assert.deepEqual(apagados, ['/home/g/.marca', '/home/g/.marca'], 'a marca sempre sai');
+  assert.equal(homeReal(null, '/x', fora(true)), null);
 });

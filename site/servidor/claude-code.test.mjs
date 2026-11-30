@@ -190,7 +190,8 @@ test('a sessão leva o sandbox e o Bash livre quando ligado; sem ele, lista curt
   assert.deepEqual(recebido.ligado.sandbox.filesystem.allowWrite, [cache]);
   // C1: a caixa nega a home e o /tmp; volta só a worktree da conversa e o .git do clone dela (aqui o brain).
   const { denyRead, allowRead } = recebido.ligado.sandbox.filesystem;
-  assert.ok(denyRead.includes('~') && denyRead.includes('/tmp'));
+  assert.ok(denyRead.includes('~') && !denyRead.includes('/tmp'), 'a home negada; o /tmp não (proxy de rede da caixa)');
+  assert.deepEqual(recebido.ligado.sandbox.filesystem.denyWrite, [`${raiz.replace(/\\/g, '/')}/.git`], 'o .git do clone não é gravável');
   assert.deepEqual(allowRead.slice(0, 2), ['/w', `${raiz.replace(/\\/g, '/')}/.git`]);
   for (const nome of ['desligado', 'outraVersao']) assert.equal(ambientes[nome]?.NODE_USE_ENV_PROXY, undefined, nome);
   for (const nome of ['desligado', 'outraVersao']) {

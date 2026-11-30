@@ -35,11 +35,13 @@ const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*ap
 
 // Sandbox do Claude Code (docs de 30 nov 2026). failIfUnavailable: sem bubblewrap/socat no Linux ele rodaria sem caixa e
 // calado. allowUnsandboxedCommands false: nada de dangerouslyDisableSandbox. autoAllowBashIfSandboxed false: o allow decide.
-// Gravar: o padrão (pasta de trabalho e TMPDIR) e o cache do npm da caixa. Ler: lista de permissão (revisão final, C1):
-// a home e o /tmp inteiros negados (~/.openclaw, perfil do navegador, dumps do backup, .env dos clones, .netrc...), e só
-// volta a pasta de trabalho, o .git do clone dela, o node do nvm, o .gitconfig, o cache do npm e o TMPDIR da caixa
-// (/tmp/claude-<uid>). Conferido na VPS (claude 2.1.332): git e npm funcionam; home, /tmp, .env do clone e o /proc de
-// outro processo não. Rede: toda (pedido do Gustavo, 30 nov 2026; "*" conferido na VPS; 127.0.0.1 continua fora).
+// Gravar: o padrão (pasta de trabalho e TMPDIR) e o cache do npm da caixa; nunca o .git do clone (denyWrite: numa worktree
+// o Claude Code libera gravar ali, medido na VPS com o 2.1.332, e um filter plantado na config rodaria no git add do
+// servidor, fora da caixa). Ler: lista de permissão (revisão final, C1): a home inteira negada (~/.openclaw, perfil do
+// navegador, .env dos clones, temporários do backup em ~/.cache/gustavo-brain-backup...), e só volta a pasta de trabalho,
+// o .git do clone dela, o node do nvm, o .gitconfig e o cache do npm. O /tmp fica legível: o proxy de rede da caixa é um
+// socket em /tmp, e negá-lo trava toda conexão. Conferido na VPS: git, npm e rede funcionam; home, .env do clone, /proc de
+// outro processo e o .git do clone (gravação) não. Rede: toda (pedido do Gustavo, 30 nov 2026; 127.0.0.1 continua fora).
 // Risco aceito: texto malicioso que o Claude lê pode fazê-lo mandar código para fora.
 // Cache do npm só da caixa. ~/.npm e ~/.cache são usados fora dela (o navegador do brain fica em ~/.cache): gravar lá
 // deixaria a sessão plantar arquivo que roda fora do sandbox.
@@ -48,23 +50,24 @@ export const cacheNpmDaCaixa = (home = homedir()) => `${String(home).replace(/\\
 export const ambienteDaCaixa = (home = homedir()) => ({ NODE_USE_ENV_PROXY: "1", npm_config_cache: cacheNpmDaCaixa(home) });
 
 const barras = (p) => String(p).replace(/\\/g, "/").replace(/\/+$/, "");
-const UID = typeof process.getuid === "function" ? process.getuid() : 0;
 
-// `cwd`: a worktree da conversa; `clone`: o clone principal dela (do .git dele a worktree lê objetos e refs). Sem eles,
-// nada da pasta de trabalho volta a ser legível (fail-closed).
-export function blocoSandbox(raiz, { home = homedir(), uid = UID, cwd = null, clone = null } = {}) {
+// `cwd`: a worktree da conversa; `clone`: o clone principal dela (do .git dele a worktree lê objetos e refs; gravar, não).
+// Sem eles, nada da pasta de trabalho volta a ser legível (fail-closed).
+export function blocoSandbox(raiz, { home = homedir(), cwd = null, clone = null } = {}) {
+  const gitDoClone = clone ? [`${barras(clone)}/.git`] : [];
   return {
     enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
     filesystem: {
-      denyRead: ["~", "/tmp", `${raiz}/.env`, `${raiz}/estado`, `${raiz}/privado`],
-      allowRead: [...(cwd ? [barras(cwd)] : []), ...(clone ? [`${barras(clone)}/.git`] : []), "~/.nvm", "~/.gitconfig", cacheNpmDaCaixa(home), `/tmp/claude-${uid}`],
+      denyRead: ["~", `${raiz}/.env`, `${raiz}/estado`, `${raiz}/privado`],
+      allowRead: [...(cwd ? [barras(cwd)] : []), ...gitDoClone, "~/.nvm", "~/.gitconfig", cacheNpmDaCaixa(home)],
       allowWrite: [cacheNpmDaCaixa(home)],
+      denyWrite: gitDoClone,
     },
     network: { allowedDomains: ["*"] },
   };
 }
 
-// `sandbox`: null (desligado: lista curta, executores de teste fora) ou { raiz, cwd, clone, home?, uid? } (ligado, depois de
+// `sandbox`: null (desligado: lista curta, executores de teste fora) ou { raiz, cwd, clone, home? } (ligado, depois de
 // verificado na VPS: Bash livre). Ligado, quem chama passa ambienteDaCaixa(home) ao rodar e cria a pasta do cache do npm.
 // `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). No repo-travado liberado o trabalho passa, mas o
 // deny do repo-travado (gh, API do GitHub, remoto) continua, e o hook recebe a marca --escrita.
@@ -73,11 +76,11 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nod
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
   const doUB = repoTravado ? REPO_TRAVADO : [];
-  const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, `Write(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"])];
+  const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"])];
   const marca = repoTravado && escrita ? " --escrita" : "";
   return {
     permissions: { allow: leitura ? SOMENTE_LEITURA : sandbox ? LIVRE : PERMITIDOS, deny },
-    ...(sandbox && !leitura ? { sandbox: blocoSandbox(barras(sandbox.raiz), { home: sandbox.home, uid: sandbox.uid, cwd: sandbox.cwd, clone: sandbox.clone }) } : {}),
+    ...(sandbox && !leitura ? { sandbox: blocoSandbox(barras(sandbox.raiz), { home: sandbox.home, cwd: sandbox.cwd, clone: sandbox.clone }) } : {}),
     hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${marca} || exit 2` }] }] },
   };
 }

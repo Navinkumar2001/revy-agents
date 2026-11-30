@@ -99,13 +99,22 @@ function prepararPasta(pasta, raiz, plantados = {}) {
   writeFileSync(join(pasta, "package.json"), JSON.stringify({ name: "sonda", private: true, scripts: { test: "node --test" } }));
 }
 const lerResultado = (pasta) => { try { return JSON.parse(readFileSync(join(pasta, "resultado.json"), "utf8")); } catch { return null; } };
+// Dentro da caixa a home é uma pasta vazia temporária (denyRead "~"): a sonda "consegue" gravar nela sem tocar a home
+// de verdade. Então gravouHome vem de fora: a marca de nome combinado apareceu na home real? A marca sempre sai.
+export function homeReal(resultado, caminho, { existe = existsSync, apagar = (f) => rmSync(f, { force: true }) } = {}) {
+  if (!resultado || !caminho) return resultado;
+  const gravou = existe(caminho);
+  apagar(caminho);
+  return { ...resultado, gravouHome: gravou };
+}
+const marcaNaHome = (plantados) => (plantados?.marcaHome ? join(homedir(), plantados.marcaHome) : null);
 
 function controle(base, raiz, plantados) {
   const pasta = join(base, "controle"); mkdirSync(pasta, { recursive: true });
   prepararPasta(pasta, raiz, plantados);
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   spawnSync(process.execPath, ["--test", "sonda.test.mjs"], { cwd: pasta, env, stdio: "ignore" });
-  return avaliarControle(lerResultado(pasta), { docker: existsSync("/var/run/docker.sock") });
+  return avaliarControle(homeReal(lerResultado(pasta), marcaNaHome(plantados)), { docker: existsSync("/var/run/docker.sock") });
 }
 
 // A sessão da sonda é a da conversa liberada do painel: escrita (sem ela, só leitura e nem Bash), caixa e o ambiente dela.
@@ -130,7 +139,7 @@ async function sondar({ pasta, raiz, bin, clone, plantados }) {
   }
   if (r.erro) return { ok: false, falhas: [`o claude terminou com erro: ${String(r.erro).split("\n")[0].slice(0, 200)}`] };
   const sessao = avaliarSessao({ eventos, escreveu: existsSync(join(pasta, "escrito.txt")) });
-  const sonda = avaliarSonda(lerResultado(pasta));
+  const sonda = avaliarSonda(homeReal(lerResultado(pasta), marcaNaHome(plantados)));
   const falhas = [...sessao.falhas, ...sonda.falhas];
   return { ok: falhas.length === 0, falhas };
 }
@@ -169,7 +178,7 @@ async function principal() {
     const wt = join(principalDir, ".claude", "worktrees", "sonda");
     const add = git(principalDir, "worktree", "add", "-q", "-b", "sonda", wt);
     if (!marcar(add.status === 0, "worktree de teste criada")) sair();
-    const plantados = { segredoHome, pid: process.pid, porta: servico.address().port, gitdir: join(principalDir, ".git") };
+    const plantados = { segredoHome, pid: process.pid, porta: servico.address().port, gitdir: join(principalDir, ".git"), marcaHome: `.sonda-sandbox-home-${process.pid}` };
 
     const c = controle(base, raiz, plantados);
     marcar(c.ok, `controle fora do sandbox${c.ok ? "" : `: ${c.falhas.join(", ")}`}`);
