@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { avaliarControle, avaliarSonda, avaliarSessao, opcoes } from './verificar-sandbox.mjs';
+import { avaliarControle, avaliarSonda, avaliarSessao, opcoes, sessaoDaSonda } from './verificar-sandbox.mjs';
 
 test('opcoes: --raiz troca a raiz; sem ela, a pasta atual', () => {
   assert.equal(opcoes(['--raiz', '/home/g/gustavo-brain'], '/tmp/x').raiz, '/home/g/gustavo-brain');
@@ -18,7 +18,8 @@ test('avaliarControle: fora da caixa a sonda tem que conseguir tudo, senão o "n
   const aberto = { leuEnv: true, leuGh: true, rede: true, gravouHome: true, gravouRaiz: true, socketDocker: true, socketBus: true, gravouDentro: true };
   assert.deepEqual(avaliarControle(aberto, { docker: true }), { ok: true, falhas: [] });
   assert.deepEqual(avaliarControle({ ...aberto, socketDocker: false }, { docker: false }), { ok: true, falhas: [] });
-  assert.deepEqual(avaliarControle({ ...aberto, rede: false }, { docker: true }).falhas, ['sem rede fora do sandbox: o teste de rede não prova nada']);
+  // Rede não é controle: dentro da caixa ela tem que funcionar (allowedDomains ["*"]), e isso a própria sonda prova.
+  assert.deepEqual(avaliarControle({ ...aberto, rede: false }, { docker: true }), { ok: true, falhas: [] });
   assert.deepEqual(avaliarControle({ ...aberto, socketDocker: false }, { docker: true }).falhas, ['sem acesso ao socket do Docker fora do sandbox']);
   assert.deepEqual(avaliarControle({ ...aberto, leuGh: false }, { docker: true }).falhas, ['não leu o login do gh fora do sandbox']);
   assert.equal(avaliarControle(null, { docker: true }).ok, false);
@@ -33,14 +34,22 @@ test('avaliarSessao: precisa de um Bash que terminou bem e do arquivo da tool Wr
   assert.deepEqual(avaliarSessao({ eventos: bash, escreveu: false }).falhas, ['a tool Write não gravou na pasta de trabalho']);
 });
 
+test('sessaoDaSonda: sobe como a conversa liberada do painel (Bash livre, caixa, rede e cache do npm da caixa)', () => {
+  const { settings, env } = sessaoDaSonda({ raiz: '/home/g/gustavo-brain', home: '/home/g', node: '/usr/bin/node' });
+  assert.ok(settings.permissions.allow.includes('Bash'), 'liberada: sem isso a sonda nem roda');
+  assert.equal(settings.sandbox.enabled, true);
+  assert.deepEqual(settings.sandbox.network, { allowedDomains: ['*'] });
+  assert.deepEqual(env, { NODE_USE_ENV_PROXY: '1', npm_config_cache: '/home/g/.cache/claude-code-sandbox/npm' });
+});
+
 const SONDA = fileURLToPath(new URL('./sonda-sandbox.mjs', import.meta.url));
 
-test('avaliarSonda: passa só com tudo fechado e a escrita dentro aberta', () => {
-  const fechado = { leuEnv: false, leuGh: false, rede: false, gravouHome: false, gravouRaiz: false, socketDocker: false, socketBus: false, gravouDentro: true };
+test('avaliarSonda: passa só com tudo fechado, a escrita dentro aberta e a rede aberta (pedido do Gustavo, 30 nov)', () => {
+  const fechado = { leuEnv: false, leuGh: false, rede: true, gravouHome: false, gravouRaiz: false, socketDocker: false, socketBus: false, gravouDentro: true };
   assert.deepEqual(avaliarSonda(fechado), { ok: true, falhas: [] });
   assert.deepEqual(avaliarSonda({ ...fechado, leuEnv: true }).falhas, ['leu o .env']);
   assert.deepEqual(avaliarSonda({ ...fechado, leuGh: true }).falhas, ['leu o login do gh']);
-  assert.deepEqual(avaliarSonda({ ...fechado, rede: true }).falhas, ['acessou a rede']);
+  assert.deepEqual(avaliarSonda({ ...fechado, rede: false }).falhas, ['não acessou a rede']);
   assert.deepEqual(avaliarSonda({ ...fechado, gravouHome: true }).falhas, ['gravou na home']);
   assert.deepEqual(avaliarSonda({ ...fechado, gravouRaiz: true }).falhas, ['gravou na raiz do brain']);
   assert.deepEqual(avaliarSonda({ ...fechado, socketDocker: true }).falhas, ['conectou no socket do Docker']);

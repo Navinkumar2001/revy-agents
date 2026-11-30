@@ -1,7 +1,8 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
@@ -9,7 +10,7 @@ import { estadoDoClaude, versaoDoClaude, BINARIO } from '../../ops/claude-code/l
 import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { ambienteDaCaixa, cacheNpmDaCaixa, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { separarResumo } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
@@ -27,14 +28,14 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // e de novo quando o modo muda.
 const NOTA = (cwd, branch, leitura, livre) => leitura
   ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar (sem rede, grava só na worktree, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados.' : 'O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar, com rede (grava só na worktree e no cache do npm, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados.' : 'O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
 
 // O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
 // CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.
 export const sandboxLigado = (env, versao) => Boolean(versao) && env?.CLAUDE_CODE_SANDBOX === `verificado:${versao}`;
 const CACHE_VERSAO_MS = 10 * 60_000;
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao, home = homedir() }) {
   const bin = binario ?? BINARIO(env);
   versao ??= () => versaoDoClaude({ bin });
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
@@ -118,12 +119,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
       const caixa = sandboxLigado(env, await versaoAtual());
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz } : null });
-      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, caixa && !leitura)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
+      const livre = caixa && !leitura;
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home } : null });
+      // Com caixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só dela (precisa existir antes).
+      if (livre) mkdirSync(cacheNpmDaCaixa(home), { recursive: true });
+      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, leitura, sinal: parar.signal, aoEvento: passo,
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, ...(livre && { env: ambienteDaCaixa(home) }), esforco: esforco ?? undefined, leitura, sinal: parar.signal, aoEvento: passo,
           // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
           aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {

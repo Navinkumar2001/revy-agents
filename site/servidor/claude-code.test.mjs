@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,15 +175,20 @@ test('sandboxLigado: só "verificado:<versão>" com a versão que está rodando 
 
 test('a sessão leva o sandbox e o Bash livre quando ligado; sem ele, lista curta sem executores', async (t) => {
   const raiz = pasta(t);
-  const recebido = {};
+  const recebido = {}, ambientes = {};
   const versao = async () => '2.1.332';
   for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }], ['desligado', {}], ['outraVersao', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.300' }]]) {
-    const cc = criarClaudeCode({ raiz, env, versao, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; return ok(o); }, ciclo: cicloFalso() });
+    const cc = criarClaudeCode({ raiz, env, versao, home: raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; ambientes[nome] = o.env; return ok(o); }, ciclo: cicloFalso() });
     await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
   }
   assert.equal(recebido.ligado.sandbox.enabled, true);
   assert.ok(recebido.ligado.sandbox.filesystem.denyRead.includes(`${raiz.replace(/\\/g, '/')}/.env`));
   assert.ok(recebido.ligado.permissions.allow.includes('Bash'), 'ligado: Bash livre');
+  const cache = `${raiz.replace(/\\/g, '/')}/.cache/claude-code-sandbox/npm`;
+  assert.deepEqual(ambientes.ligado, { NODE_USE_ENV_PROXY: '1', npm_config_cache: cache }, 'ligado: fetch pelo proxy e cache do npm da caixa');
+  assert.ok(existsSync(cache), 'a pasta do cache existe antes da sessão');
+  assert.deepEqual(recebido.ligado.sandbox.filesystem.allowWrite, [cache]);
+  for (const nome of ['desligado', 'outraVersao']) assert.equal(ambientes[nome]?.NODE_USE_ENV_PROXY, undefined, nome);
   for (const nome of ['desligado', 'outraVersao']) {
     assert.equal(recebido[nome].permissions.allow.includes('Bash'), false, nome);
     assert.equal(recebido[nome].sandbox, undefined, nome);

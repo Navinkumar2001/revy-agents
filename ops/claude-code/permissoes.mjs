@@ -3,6 +3,7 @@
 // `deny` ganha de `allow`. O commit e o push são do servidor (ciclo.mjs): o Claude só edita, então nenhuma sessão
 // commita nem empurra. O sandbox deixa gravar a pasta da worktree, e nela o .git é um arquivo: o servidor nunca o segue
 // (GIT_DIR/GIT_WORK_TREE explícitos e conferência do ponteiro em ciclo.mjs).
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 // Executar teste é rodar código que o modelo escreveu: só dentro do sandbox (spec de 30 nov 2026, C2 da revisão do #9).
@@ -17,7 +18,7 @@ const PERMITIDOS = [
   "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr diff:*)", "Bash(gh pr checks:*)",
 ];
 // Conversa liberada com o sandbox ligado (pedido do Gustavo, 30 nov 2026: "quero que fique muito livre"): qualquer Bash.
-// Quem limita é a caixa (sem rede, grava só na worktree, sem ler segredo); o deny e o hook continuam por cima.
+// Quem limita é a caixa (grava só na worktree, sem ler segredo, sem socket Unix); o deny e o hook continuam por cima.
 const LIVRE = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 // repo-travado: só as tools de leitura (a sessão nem tem Bash: execucao.mjs). git log/show/diff aceitam --output, então não entram.
 const SOMENTE_LEITURA = ["Read", "Glob", "Grep"];
@@ -34,21 +35,29 @@ const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*ap
 
 // Sandbox do Claude Code (docs de 30 nov 2026). failIfUnavailable: sem bubblewrap/socat no Linux ele rodaria sem caixa e
 // calado. allowUnsandboxedCommands false: nada de dangerouslyDisableSandbox. autoAllowBashIfSandboxed false: o allow decide.
-// Gravar: o padrão (pasta de trabalho e TMPDIR). Ler: tudo menos segredos do brain e da home. Rede: nenhuma (npm install
-// não está no allow e as worktrees não têm node_modules; o registro do npm só serviria de canal de saída).
-export function blocoSandbox(raiz) {
+// Gravar: o padrão (pasta de trabalho e TMPDIR). Ler: tudo menos segredos do brain e da home. Rede: toda (pedido do
+// Gustavo, 30 nov 2026; "*" conferido na VPS com o claude 2.1.332). Risco aceito: texto malicioso que o Claude lê pode
+// fazê-lo mandar código para fora. Push continua sem saída porque nenhuma credencial é legível na caixa.
+// Cache do npm só da caixa. ~/.npm e ~/.cache são usados fora dela (o navegador do brain fica em ~/.cache): gravar lá
+// deixaria a sessão plantar arquivo que roda fora do sandbox.
+export const cacheNpmDaCaixa = (home = homedir()) => `${String(home).replace(/\\/g, "/").replace(/\/+$/, "")}/.cache/claude-code-sandbox/npm`;
+// Ambiente extra da sessão com caixa: o fetch do Node só usa o proxy do sandbox (HTTPS_PROXY) com NODE_USE_ENV_PROXY.
+export const ambienteDaCaixa = (home = homedir()) => ({ NODE_USE_ENV_PROXY: "1", npm_config_cache: cacheNpmDaCaixa(home) });
+
+export function blocoSandbox(raiz, home = homedir()) {
   return {
     enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
     filesystem: {
       denyRead: [`${raiz}/.env`, `${raiz}/estado`, `${raiz}/privado`,
         "~/.config", "~/.claude", "~/.ssh", "~/.npmrc", "~/.git-credentials", "~/.aws", "~/.cloudflared", "~/.docker"],
-      allowWrite: [],
+      allowWrite: [cacheNpmDaCaixa(home)],
     },
-    network: { allowedDomains: [] },
+    network: { allowedDomains: ["*"] },
   };
 }
 
-// `sandbox`: null (desligado: lista curta, executores de teste fora) ou { raiz } (ligado, depois de verificado na VPS: Bash livre).
+// `sandbox`: null (desligado: lista curta, executores de teste fora) ou { raiz, home? } (ligado, depois de verificado na VPS:
+// Bash livre). Ligado, quem chama passa ambienteDaCaixa(home) ao rodar e cria a pasta do cache do npm.
 // `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). No repo-travado liberado o trabalho passa, mas o
 // deny do repo-travado (gh, API do GitHub, remoto) continua, e o hook recebe a marca --escrita.
 export function configuracaoDaSessao({ repoTravado = false, escrita = false, node, script, reposDir, sandbox = null }) {
@@ -60,7 +69,7 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nod
   const marca = repoTravado && escrita ? " --escrita" : "";
   return {
     permissions: { allow: leitura ? SOMENTE_LEITURA : sandbox ? LIVRE : PERMITIDOS, deny },
-    ...(sandbox && !leitura ? { sandbox: blocoSandbox(String(sandbox.raiz).replace(/\\/g, "/").replace(/\/$/, "")) } : {}),
+    ...(sandbox && !leitura ? { sandbox: blocoSandbox(String(sandbox.raiz).replace(/\\/g, "/").replace(/\/$/, ""), sandbox.home) } : {}),
     hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${marca} || exit 2` }] }] },
   };
 }

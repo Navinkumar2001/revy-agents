@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { configuracaoDaSessao, EXECUTORES, regraNega, regraPermite } from './permissoes.mjs';
+import { ambienteDaCaixa, configuracaoDaSessao, EXECUTORES, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
 
@@ -65,7 +65,7 @@ test('sem sandbox: executores de teste fora do allow, sem bloco sandbox', () => 
 });
 
 test('com sandbox: Bash livre na conversa liberada e caixa fechada', () => {
-  const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/home/g/gustavo-brain' } });
+  const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/home/g/gustavo-brain', home: '/home/g' } });
   assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
   for (const cmd of ['npm run lint', 'npm run skills:teste', 'npm test', 'node --test x.test.mjs'])
     assert.equal(regraPermite(c.permissions.allow, cmd) && !regraNega(c.permissions.deny, cmd), true, cmd);
@@ -74,10 +74,11 @@ test('com sandbox: Bash livre na conversa liberada e caixa fechada', () => {
     filesystem: {
       denyRead: ['/home/g/gustavo-brain/.env', '/home/g/gustavo-brain/estado', '/home/g/gustavo-brain/privado',
         '~/.config', '~/.claude', '~/.ssh', '~/.npmrc', '~/.git-credentials', '~/.aws', '~/.cloudflared', '~/.docker'],
-      allowWrite: [],
+      // Só o cache do npm da caixa: ~/.npm e ~/.cache são usados fora dela (o navegador do brain fica em ~/.cache).
+      allowWrite: ['/home/g/.cache/claude-code-sandbox/npm'],
     },
-    // Sem rede: npm install não está no allow e as worktrees não têm node_modules; o registro do npm só serviria de saída.
-    network: { allowedDomains: [] },
+    // Rede aberta (pedido do Gustavo, 30 nov): "*" libera tudo, conferido na VPS com o claude 2.1.332.
+    network: { allowedDomains: ['*'] },
   });
 });
 
@@ -135,4 +136,9 @@ test('repo-travado liberado: trabalho no allow, hook com --escrita, deny do repo
   assert.equal(semLiberar.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" || exit 2');
   const outro = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' });
   assert.ok(!outro.hooks.PreToolUse[0].hooks[0].command.includes('--escrita'), 'a marca é só do repo-travado');
+});
+
+test('ambienteDaCaixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só da caixa', () => {
+  assert.deepEqual(ambienteDaCaixa('/home/g'), { NODE_USE_ENV_PROXY: '1', npm_config_cache: '/home/g/.cache/claude-code-sandbox/npm' });
+  assert.deepEqual(ambienteDaCaixa('C:\\Users\\g\\'), { NODE_USE_ENV_PROXY: '1', npm_config_cache: 'C:/Users/g/.cache/claude-code-sandbox/npm' });
 });

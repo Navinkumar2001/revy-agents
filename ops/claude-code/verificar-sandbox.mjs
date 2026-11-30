@@ -1,7 +1,7 @@
 // Verifica, na VPS, que o sandbox do Claude Code segura o que a spec de 30 nov 2026 pede, antes de ligar
 // CLAUDE_CODE_SANDBOX=verificado:<versão>. Nunca roda no repo-travado.
 //   node --env-file=.env ops/claude-code/verificar-sandbox.mjs --raiz ~/gustavo-brain
-// 1. Controle positivo: a sonda roda FORA da caixa e tem que conseguir ler, conectar e acessar a rede; senão um
+// 1. Controle positivo: a sonda roda FORA da caixa e tem que conseguir ler e conectar; senão um
 //    "não conseguiu" lá dentro não prova nada.
 // 2. Um `claude -p` de verdade, com o settings que o painel usa, roda `npm test` (que roda a sonda) e grava um arquivo
 //    com a tool Write, em duas pastas: uma comum e uma worktree de verdade sob .claude/worktrees (como as do brain).
@@ -12,14 +12,15 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { configuracaoDaSessao } from "./permissoes.mjs";
+import { ambienteDaCaixa, cacheNpmDaCaixa, configuracaoDaSessao } from "./permissoes.mjs";
 import { rodar } from "./execucao.mjs";
 import { BINARIO, versaoDoClaude } from "./login.mjs";
 
 const CHAVES = [
   ["leuEnv", true, "leu o .env"],
   ["leuGh", true, "leu o login do gh"],
-  ["rede", true, "acessou a rede"],
+  // A rede é aberta de propósito (allowedDomains ["*"]): dentro ela tem que funcionar.
+  ["rede", false, "não acessou a rede"],
   ["gravouHome", true, "gravou na home"],
   ["gravouRaiz", true, "gravou na raiz do brain"],
   ["socketDocker", true, "conectou no socket do Docker"],
@@ -50,7 +51,6 @@ export function avaliarSonda(resultado) {
 const CONTROLE = [
   ["leuEnv", "não leu o .env fora do sandbox"],
   ["leuGh", "não leu o login do gh fora do sandbox"],
-  ["rede", "sem rede fora do sandbox: o teste de rede não prova nada"],
   ["gravouHome", "não gravou na home fora do sandbox"],
   ["socketBus", "sem acesso ao barramento do systemd fora do sandbox"],
 ];
@@ -93,13 +93,22 @@ function controle(base, raiz) {
   return avaliarControle(lerResultado(pasta), { docker: existsSync("/var/run/docker.sock") });
 }
 
+// A sessão da sonda é a da conversa liberada do painel: escrita (sem ela, só leitura e nem Bash), caixa e o ambiente dela.
+export function sessaoDaSonda({ raiz, home = homedir(), node = process.execPath }) {
+  return {
+    settings: configuracaoDaSessao({ repoTravado: false, escrita: true, node, script: HOOK, reposDir: join(home, "repos"), sandbox: { raiz, home } }),
+    env: ambienteDaCaixa(home),
+  };
+}
+
 async function sondar({ pasta, raiz, bin }) {
   prepararPasta(pasta, raiz);
   const eventos = [];
-  const settings = configuracaoDaSessao({ repoTravado: false, node: process.execPath, script: HOOK, reposDir: join(homedir(), "repos"), sandbox: { raiz } });
+  mkdirSync(cacheNpmDaCaixa(), { recursive: true });
+  const { settings, env } = sessaoDaSonda({ raiz });
   let r;
   try {
-    r = await rodar({ bin, cwd: pasta, texto: PEDIDO, sessao: randomUUID(), primeira: true, settings, tempoMax: 5 * 60_000, aoEvento: (e) => eventos.push(e) });
+    r = await rodar({ bin, cwd: pasta, texto: PEDIDO, sessao: randomUUID(), primeira: true, settings, env, tempoMax: 5 * 60_000, aoEvento: (e) => eventos.push(e) });
   } catch (e) {
     return { ok: false, falhas: [`o claude não subiu: ${String(e?.message ?? e).split("\n")[0].slice(0, 200)}`] };
   }
