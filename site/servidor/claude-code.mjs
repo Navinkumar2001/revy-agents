@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { estadoDoClaude, versaoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
-import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
+import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
@@ -31,7 +32,7 @@ const NOTA = (cwd, branch, leitura) => leitura
 export const sandboxLigado = (env, versao) => Boolean(versao) && env?.CLAUDE_CODE_SANDBOX === `verificado:${versao}`;
 const CACHE_VERSAO_MS = 10 * 60_000;
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, reposDir = pastaDeRepos(env), binario, binArgs = [], versao }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao }) {
   const bin = binario ?? BINARIO(env);
   versao ??= () => versaoDoClaude({ bin });
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
@@ -97,7 +98,21 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         const a = await atualizar({ pasta: join(reposDir, repo.nome), executar });
         if (!a.ok) semPull = a.motivo || 'motivo desconhecido';
       }
-      const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
+      // PR existente: só na conversa liberada e num repo com slug conhecido. Conferida aqui (dele, aberta, não de fork, head
+      // não protegida); recusada não roda o Claude. Outra PR depois de fixada é ignorada com aviso.
+      let pr = null, avisoPR = null;
+      const est = ciclo.estadoDe(id);
+      const slug = repo ? (repo.repoTravado ? REPO_TRAVADO : (repo.slug ?? est?.slug ?? null)) : null;
+      const citada = est?.escrita === true && slug ? acharPR(texto, slug) : null;
+      if (citada && est.pr && citada !== est.pr.numero) avisoPR = `Esta conversa já trabalha na PR #${est.pr.numero}; para a PR #${citada}, abra uma conversa nova.`;
+      else if (citada && !est.pr) {
+        const c = await conferir({ slug, numero: citada, executar });
+        if (!c.ok) throw erro(400, `Não vou trabalhar na PR #${citada}: ${c.motivo}.`);
+        pr = c;
+      }
+      let p;
+      try { p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0], pr }); }
+      catch (e) { if (pr) throw erro(400, `Não vou trabalhar na PR #${pr.numero}: ${e.message}`); throw e; }
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
       const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env, await versaoAtual()) ? { raiz } : null });
@@ -120,6 +135,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       const f = await ciclo.fechar({ conversa: id });
       let mensagem = r.texto || '(sem texto)';
+      if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.mudou) {
         if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;

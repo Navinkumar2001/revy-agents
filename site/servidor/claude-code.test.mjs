@@ -222,3 +222,21 @@ test('rota: liberar escrita só o dono, com CSRF, na conversa dele; o estado da 
   assert.equal(e.estado, 'logado'); assert.equal(e.escrita, true);
   assert.equal((await (await a.get('/api/claude-code/estado')).json()).escrita, undefined, 'sem conversa, só o login');
 });
+
+test('PR citada na conversa liberada: conferida e passada ao ciclo; recusada vira 400; outra PR depois é ignorada com aviso', async (t) => {
+  const raiz = pasta(t);
+  const estado = { nome: 'crm', repoTravado: false, slug: 'gacherubini/crm', escrita: true, iniciada: true };
+  const preparos = [];
+  const ciclo = { ...cicloFalso(), estadoDe: () => estado, iniciou: () => {}, preparar: async (o) => { preparos.push(o); return { cwd: '/w', branch: 'b', ub: false, primeira: false, escrita: true }; } };
+  let rodou = 0;
+  const conferir = async ({ numero }) => (numero === 7 ? { ok: true, numero: 7, head: 'feat/x', base: 'main', url: 'u' } : { ok: false, motivo: `a PR #${numero} está fechada` });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { rodou++; return ok(o); }, ciclo, conferir });
+  await cc.enviar({ texto: 'na PR #7 corrige o teste', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(preparos[0].pr, { ok: true, numero: 7, head: 'feat/x', base: 'main', url: 'u' });
+  await assert.rejects(cc.enviar({ texto: 'na PR #9 também', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 400 && /PR #9.*fechada/.test(e.message));
+  assert.equal(rodou, 1, 'recusada não roda o Claude');
+  estado.pr = { numero: 7, head: 'feat/x', url: 'u' };
+  const r = await cc.enviar({ texto: 'agora na PR #8', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r.mensagem, /já trabalha na PR #7/);
+  assert.equal(preparos.at(-1).pr, null);
+});

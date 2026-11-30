@@ -346,3 +346,35 @@ test('avançar no brain: a worktree de leitura acompanha a branch atual da raiz'
   assert.equal(q.avancou, true);
   assert.ok(existsSync(join(p.cwd, 'novo.md')));
 });
+
+// ---------- PR existente (Task 6) ----------
+test('PR existente: a worktree passa para a branch da PR e o push vai nela, sem --force', async (t) => {
+  const c = tudo(t), dir = join(c.reposDir, 'crm'), origem = comOrigem(c, dir);
+  git(dir, 'checkout', '-q', '-b', 'feat/x'); writeFileSync(join(dir, 'x.txt'), 'x'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'x'); git(dir, 'push', '-q', 'origin', 'feat/x'); git(dir, 'checkout', '-q', 'main');
+  const chamadas = [];
+  const exe = async (cmd, args, o) => { chamadas.push([cmd, ...args]); return cmd === 'gh' ? { status: 0, stdout: 'u', stderr: '' } : executar(cmd, args, o); };
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: liberado });
+  await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' } }); // começou só lendo
+  cl.liberar({ conversa: CONVERSA, ligar: true });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' }, pr: { numero: 7, head: 'feat/x', url: 'https://github.com/gacherubini/crm/pull/7' } });
+  assert.ok(existsSync(join(p.cwd, 'x.txt')), 'a worktree está na branch da PR');
+  assert.deepEqual(cl.estadoDe(CONVERSA).pr, { numero: 7, head: 'feat/x', url: 'https://github.com/gacherubini/crm/pull/7' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  const push = chamadas.find((a) => a[0] === 'git' && a.includes('push'));
+  assert.ok(push.at(-1).endsWith(':refs/heads/feat/x'), push.join(' '));
+  assert.ok(!push.some((a) => /^(-f|--force|\+)/.test(a)), 'sem force');
+  assert.equal(r.pr, 'https://github.com/gacherubini/crm/pull/7');
+  assert.ok(!chamadas.some((a) => a[0] === 'gh' && a.includes('create')), 'não abre PR nova');
+  assert.ok(git(origem, 'log', '--format=%s', 'feat/x').includes('Panel') || git(origem, 'log', '-1', '--format=%H', 'feat/x').length === 40);
+});
+
+test('PR existente com trabalho local já feito noutra branch: recusa e pede conversa nova', async (t) => {
+  const c = tudo(t), dir = join(c.reposDir, 'crm'); comOrigem(c, dir);
+  git(dir, 'checkout', '-q', '-b', 'feat/x'); git(dir, 'push', '-q', 'origin', 'feat/x'); git(dir, 'checkout', '-q', 'main');
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, verificarDestino: async () => ({ ok: false, erro: 'x' }) });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  writeFileSync(join(p.cwd, 'm.txt'), '1'); await cl.fechar({ conversa: CONVERSA });
+  await assert.rejects(cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' }, pr: { numero: 7, head: 'feat/x', url: 'u' } }), /conversa nova/);
+  assert.equal(cl.estadoDe(CONVERSA).pr, undefined);
+});

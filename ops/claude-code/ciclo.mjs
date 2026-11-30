@@ -141,7 +141,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // repo: null (brain) ou { nome, repoTravado? }. Devolve onde o Claude roda.
-  async function preparar({ conversa, repo = null, titulo = "" }) {
+  // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o Gustavo cita uma PR dele na conversa liberada.
+  async function preparar({ conversa, repo = null, titulo = "", pr = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
@@ -149,6 +150,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     e.nome = repo?.nome ?? null; e.repoTravado = Boolean(repo?.repoTravado);
     if (repo?.slug && !e.slug) e.slug = repo.slug;
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
+    if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
 
     // Toda conversa tem worktree, inclusive o repo-travado e a conversa só leitura (plano 2026-11-30-liberar-escrita):
@@ -172,9 +174,25 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     }
     e.cwd = wt; e.worktree = wt; e.branch = branch; e.principal = principal.replace(/\\/g, "/");
     e.gitdir = await gitdirDa(principal, wt);
-    const avanco = nova ? { avancou: null } : await avancar(e);
+    if (pr && !e.pr) await fixarPR(e, pr);
+    const avanco = nova || pr ? { avancou: null } : await avancar(e);
     gravar(e);
     return { cwd: wt, ub: e.repoTravado, branch, primeira: !e.iniciada, escrita, nota, avancou: avanco.avancou, aviso: avanco.aviso ?? null, estado: e };
+  }
+
+  // A worktree passa para a branch da PR (origin/<head>), mantendo o nome local da conversa. Só sem trabalho local: o que
+  // já foi feito noutra branch não é levado para a PR de ninguém.
+  async function fixarPR(e, pr) {
+    if (e.nome === null) throw new Error("PR existente só vale para repo, não para o brain.");
+    if (!e.repoTravado) await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    const alvo = `origin/${pr.head}`;
+    const local = Number((await gitWt(e, ["rev-list", "--count", `${e.base}..HEAD`])).stdout.trim()) || 0;
+    const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
+    if (local || sujo) throw new Error(`esta conversa já tem trabalho na branch ${e.branch}: para trabalhar na PR #${pr.numero}, abra uma conversa nova.`);
+    await exigirWt(e, ["checkout", "-q", "-B", e.branch, alvo]);
+    e.pr = { numero: pr.numero, head: pr.head, url: pr.url };
+    e.branchRemota = pr.head;
+    e.base = alvo;
   }
 
   // Antes de cada mensagem: sem commit local nem mudança pendente, a worktree anda até o alvo (brain: a branch atual da
@@ -258,7 +276,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     conferirPonteiro(e);
     const p = await gitWt(e, args, {}, { rede: true });
     if (p.status !== 0) return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
-    if (e.pr) return { pr: e.pr };
+    if (e.pr?.url) return { pr: e.pr.url }; // PR existente do Gustavo, fixada na conversa
+    if (e.prAberta) return { pr: e.prAberta };
     // --repo com o slug conferido: sem ele o gh escolhe o repo pelos remotos (e prefere `upstream` a `origin`).
     const repo = dest.slug ?? e.slug;
     if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${e.branch}.` };
@@ -286,7 +305,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = await abrirOuAtualizarPR(e.worktree, e);
-        if (r.pr) { e.pr = r.pr; gravar(e); }
+        if (r.pr && !e.pr) { e.prAberta = r.pr; gravar(e); }
       }
       return { mudou: true, ...r };
     } catch (erro) { return { mudou: true, erro: String(erro?.message ?? erro) }; }
