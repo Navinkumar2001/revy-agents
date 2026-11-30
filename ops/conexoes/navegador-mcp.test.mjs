@@ -104,6 +104,10 @@ test("perfilNavegador: padrão em ~/.local/share/gustavo-brain/navegador, BRAIN_
   assert.equal(perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: " /dados/nav " }, "/home/brain"), "/dados/nav");
   assert.throws(() => perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: join(r, "perfil") }, "/home/brain"), /repositório/);
   assert.throws(() => perfilNavegador(r, {}, r), /repositório/);
+  // Relativo seria resolvido no cwd do filho (dentro do repositório): só caminho absoluto.
+  for (const ruim of ["perfil", "~/x", "./x", "../x"]) assert.throws(() => perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: ruim }, "/home/brain"), /absoluto/, ruim);
+  // Pasta chamada "..perfil" dentro do repositório continua dentro dele.
+  assert.throws(() => perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: join(r, "..perfil") }, "/home/brain"), /repositório/);
 });
 
 test("modo perfil: sobe o Chromium do brain com --user-data-dir na tela :99, sem --extension nem token", async (t) => {

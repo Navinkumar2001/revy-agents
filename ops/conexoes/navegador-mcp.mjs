@@ -12,7 +12,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { arquivoConexao, gravarConexao } from './mcp-login.mjs';
 
@@ -79,8 +79,11 @@ export function navegadoresConfigurados(raiz, pessoas, env = process.env) {
 // Pasta do perfil persistente do Chromium: guarda os logins, então nunca fica dentro do repositório.
 export function perfilNavegador(raiz, env = process.env, casa = homedir()) {
   const pasta = env[VARIAVEL_PERFIL]?.trim() || join(casa, '.local/share/gustavo-brain/navegador');
+  // O filho roda em <raiz>/privado/<dono>/arquivos: um caminho relativo cairia dentro do repositório.
+  if (!isAbsolute(pasta)) throw new Error(`${VARIAVEL_PERFIL} precisa ser um caminho absoluto`);
   const r = relative(resolve(raiz), resolve(pasta));
-  if (r === '' || (!r.startsWith('..') && !/^([A-Za-z]:|[\\/])/.test(r))) throw new Error('perfil do navegador não pode ficar dentro do repositório');
+  const fora = r === '..' || r.startsWith('..' + sep) || isAbsolute(r);
+  if (!fora) throw new Error('perfil do navegador não pode ficar dentro do repositório');
   return pasta;
 }
 
