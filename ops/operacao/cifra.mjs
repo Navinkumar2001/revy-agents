@@ -82,6 +82,8 @@ export async function decifrar(entrada, saida, chaveBase64) {
   } catch (err) {
     rmSync(parcial, { force: true });
     if (err.message.startsWith("arquivo cifrado incompleto") || err.message.startsWith("não é um backup")) throw err;
-    throw erro("não foi possível decifrar: chave errada ou arquivo corrompido");
+    // Só a tag que não confere é "chave errada ou arquivo corrompido"; disco cheio, arquivo sumido etc. mantêm o código.
+    if (/unable to authenticate/i.test(err.message)) throw erro("não foi possível decifrar: chave errada ou arquivo corrompido");
+    throw Object.assign(erro(`falha de leitura ou escrita: ${err.code ?? "sem código"}`), { code: err.code });
   }
 }

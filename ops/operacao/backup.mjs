@@ -41,7 +41,7 @@
 // copie cada parte para o lugar dela (a do OpenClaw vai para ~/.openclaw[-<perfil>]).
 // O banco: docker exec -i gustavo-banco-banco-1 pg_restore -U brain -d brain --clean < brain-banco.dump
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -59,6 +59,7 @@ const FORA = ["cache", "tmp", "npm"];
 // e pasta de instalações antigas. Tudo reinstalável. Cache, Code Cache e GPUCache são do Chromium do perfil do navegador (ele as refaz). Bancos, credentials/ (inclui creds.json.bak), agents/ e config ficam.
 const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak", "Cache", "Code Cache", "GPUCache"];
 const TEMPO_MS = 30 * 60 * 1000;
+const DIA_MS = 24 * 60 * 60 * 1000;
 
 // Só a pasta e os números: quem chama decide o que mostrar. Sem BACKUP_DESTINO devolve null.
 // Perfil vazio é o padrão do OpenClaw: ~/.openclaw, e os arquivos se chamam openclaw-AAAA-MM-DD.tgz.
@@ -89,6 +90,17 @@ export function ultimoBackup(destino, perfil) {
 // No Windows o tar do sistema (bsdtar) entende C:\; o do Git Bash leria "C:" como máquina remota.
 function tarDoSistema() {
   return process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+}
+
+// Pastas temporárias do .tgz claro; as de uma noite que morreu no meio ficam para trás e são varridas depois de 1 dia.
+const PREFIXO_CLARO = "brain-claro-";
+function varrerClaros(tmp, agora) {
+  try {
+    for (const nome of readdirSync(tmp)) {
+      if (!nome.startsWith(PREFIXO_CLARO)) continue;
+      try { if (agora - statSync(join(tmp, nome)).mtimeMs > DIA_MS) rmSync(join(tmp, nome), { recursive: true, force: true }); } catch { /* sumiu no meio */ }
+    }
+  } catch { /* tmp ilegível: não é motivo para falhar o backup */ }
 }
 
 function executarTar(args) {
@@ -130,9 +142,11 @@ function extrasDoBackup({ raiz, casa, navegador }) {
 // Um backup. Devolve { arquivo, bytes, entradas, removidos }; lança com causa fixa se algo falhar,
 // sem deixar arquivo pela metade com o nome final. `executar(args)` roda o tar e devolve { status, stdout }.
 // `despejar`, quando vem, devolve a pasta com o dump do banco, que entra no mesmo .tgz.
-// Com `chave` (BACKUP_CHAVE) o .tgz é feito numa pasta 0700 dentro do destino, cifrado para .tgz.gbb e apagado;
-// na VPS (`plataforma` linux) sem chave não há backup. `casa` e `navegador` (perfil do Chromium, absoluto) vêm de quem chama.
-export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = executarTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform }) {
+// Com `chave` (BACKUP_CHAVE) o .tgz é feito numa pasta 0700 do `tmp` (nunca no destino, que pode ser nuvem sincronizada),
+// cifrado para .tgz.gbb e apagado; na VPS (`plataforma` linux) sem chave não há backup. `casa` e `navegador`
+// (perfil do Chromium, absoluto) vêm de quem chama. No linux o tar GNU sai com 1 quando um arquivo muda ou some durante a
+// leitura (o Chromium do perfil está vivo): isso vale, 2 ou mais não. Em outras plataformas qualquer aviso é falha.
+export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = executarTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform, tmp = tmpdir() }) {
   if (!chave && plataforma === "linux") throw falha("BACKUP_CHAVE ausente");
   if (chave) {
     try { validarChave(chave); } catch (err) { throw falha(err.message); }
@@ -150,26 +164,32 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
   let dump = null;
   let temp = null;
   let parcial = claro + ".parcial";
+  if (chave) varrerClaros(tmp, agora);
   try {
     // Banco sem dump também é falha: o backup da noite sairia sem o histórico.
     if (despejar) dump = despejar();
     if (chave) {
-      // O claro com credenciais nunca fica solto no destino: pasta só do dono, apagada no fim.
-      temp = mkdtempSync(join(destino, ".brain-claro-"));
+      // O claro com credenciais nunca vai para o destino: pasta só do dono no tmp, apagada no fim.
+      temp = mkdtempSync(join(tmp, PREFIXO_CLARO));
       parcial = join(temp, "backup.tgz");
     }
+    // Sem chave o .tgz claro é o arquivo final: já nasce 0600 (o tar grava dentro do arquivo existente).
+    writeFileSync(parcial, "", { mode: 0o600 });
     // Qualquer aviso do tar (arquivo que não abriu) conta como falha: backup sem a credencial não serve.
-    const feito = executar(["-czf", parcial, "-C", estado, ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...entradas, ...extrasDoBackup({ raiz, casa, navegador }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
-    if (feito.status !== 0) throw falha(`tar saiu com código ${feito.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
+    const aoVivo = plataforma === "linux";
+    const feito = executar(["-czf", parcial, "-C", estado, ...(aoVivo ? ["--warning=no-file-changed", "--warning=no-file-removed"] : []), ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...entradas, ...extrasDoBackup({ raiz, casa, navegador }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
+    if (feito.status !== 0 && !(aoVivo && feito.status === 1)) throw falha(`tar saiu com código ${feito.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
     const lido = executar(["-tzf", parcial]);
     const quantas = lido.stdout.split("\n").filter(Boolean).length;
     if (lido.status !== 0 || !quantas) throw falha("o arquivo gerado não abre");
     if (chave) {
       await cifrar(parcial, final + ".parcial", chave);
       parcial = final + ".parcial";
-    } else chmodSync(parcial, 0o600);
+    }
     const bytes = statSync(parcial).size;
     renameSync(parcial, final);
+    // Um .tgz claro do mesmo dia (de antes da chave) não fica ao lado do cifrado.
+    if (chave) rmSync(claro, { force: true });
     // Só depois de um backup bom os velhos saem.
     const removidos = listarBackups(destino, perfil).slice(manter);
     for (const nome of removidos) rmSync(join(destino, nome), { force: true });
@@ -190,7 +210,8 @@ export async function restaurarBackup({ arquivo, pasta, chave, executar = execut
   if (!chave) throw falha("BACKUP_CHAVE ausente");
   if (!arquivo || !existsSync(arquivo) || !statSync(arquivo).isFile()) throw falha("arquivo de backup não existe");
   const alvo = resolve(pasta);
-  if (existsSync(alvo) && (!statSync(alvo).isDirectory() || readdirSync(alvo).length)) throw falha("pasta de destino não está vazia");
+  const criada = !existsSync(alvo);
+  if (!criada && (!statSync(alvo).isDirectory() || readdirSync(alvo).length)) throw falha("pasta de destino não está vazia");
   mkdirSync(dirname(alvo), { recursive: true });
   const temp = mkdtempSync(join(dirname(alvo), ".restaurar-"));
   const tgz = join(temp, "backup.tgz");
@@ -200,7 +221,14 @@ export async function restaurarBackup({ arquivo, pasta, chave, executar = execut
     const feito = executar(["-xzf", tgz, "-C", alvo]);
     if (feito.status !== 0) throw falha(`tar saiu com código ${feito.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
     const lido = executar(["-tzf", tgz]);
-    return { entradas: lido.stdout.split("\n").filter(Boolean).length };
+    const entradas = lido.stdout.split("\n").filter(Boolean).length;
+    if (lido.status !== 0 || !entradas) throw falha("o arquivo restaurado não abre");
+    return { entradas };
+  } catch (err) {
+    // Pasta que esta chamada criou não fica pela metade; a que já existia (vazia) só perde o que foi extraído.
+    if (criada) rmSync(alvo, { recursive: true, force: true });
+    else for (const n of existsSync(alvo) ? readdirSync(alvo) : []) rmSync(join(alvo, n), { recursive: true, force: true });
+    throw err;
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -212,6 +240,8 @@ async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, bu
   const nuvem = configDaNuvem(ambiente);
   if (!nuvem) return { nuvem: "desligada" };
   try {
+    // Nunca sobe arquivo sem cifra: credenciais em claro não saem desta máquina.
+    if (!arquivo.endsWith(".gbb")) throw falha("BACKUP_CHAVE ausente");
     await enviarArquivo(nuvem, arquivo, { buscar });
     const removidosNuvem = await podarNuvem(nuvem, cfg.perfil, cfg.manter, { buscar });
     return { nuvem: "enviado", removidosNuvem };
@@ -234,12 +264,12 @@ function perfilDoNavegador(raiz, ambiente, casa) {
 }
 
 // O que o agendador chama: faz o backup e, se falhar, manda o alerta. Nunca lança.
-export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora = Date.now(), executar, enviar, despejar, buscar, plataforma }) {
+export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora = Date.now(), executar, enviar, despejar, buscar, plataforma, tmp }) {
   const cfg = configDoBackup(ambiente, casa);
   if (!cfg) return { status: "sem-destino" };
   const container = ambiente.BRAIN_DB_CONTAINER?.trim() || undefined;
   try {
-    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? (ambiente.BRAIN_DB_URL?.trim() ? () => despejarBanco({ container }) : null) });
+    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? (ambiente.BRAIN_DB_URL?.trim() ? () => despejarBanco({ container }) : null) });
     return { status: "ok", ...r, ...(await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar })) };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";

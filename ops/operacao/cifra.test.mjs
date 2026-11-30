@@ -82,3 +82,10 @@ test("chave que não tem 32 bytes é recusada sem mostrar o valor", async () => 
   }
   assert.ok(!existsSync(b));
 });
+
+test("erro de disco não vira \"chave errada\": mantém o código", async () => {
+  const { a, b, k, pasta } = cenario();
+  await cifrar(a, b, k);
+  await assert.rejects(decifrar(b, join(pasta, "nao-ha", "volta.tgz"), k), (e) => e.code === "ENOENT" && /falha de leitura ou escrita: ENOENT/.test(e.message) && !/chave errada/.test(e.message));
+  await assert.rejects(decifrar(join(pasta, "sumiu.gbb"), join(pasta, "x"), k), (e) => e.code === "ENOENT" && !/chave errada/.test(e.message));
+});
