@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { gravarAtomico } from "../comum/util.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
-import { arquivoCrons, arquivoCronsLog } from "../comum/caminhos.mjs";
+import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
 
 const FUSO = "America/Sao_Paulo";
@@ -219,6 +219,16 @@ export function ultimaRodada(raiz) {
   }
 }
 
+// Mesmo critério de ehDono (ops/empresa/brain.mjs), que este módulo não pode importar.
+function eDono(raiz, pessoa) {
+  try {
+    const registro = JSON.parse(readFileSync(arquivoPessoas(raiz), "utf8"));
+    return Object.hasOwn(registro, pessoa) && registro[pessoa]?.dono === true;
+  } catch {
+    return false;
+  }
+}
+
 // Quem entrega é este executor, e só para `enviaPara` (ou para quem pediu, se vazio). O agente não tem
 // tool de mensagem e este código não lê destino de nenhum outro lugar, nem da resposta.
 // `cadastrada(pessoa)` diz se a pessoa ainda está no registro: quem foi removida não tem perfil para rodar.
@@ -322,8 +332,9 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
           }
         }
       }
-      // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou.
-      if (entregas.length) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
+      // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou. O sino é do dono:
+      // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
+      if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
       rodados.push({ id: c.id, pessoa: c.pessoa, entregues: entregas });
     } catch (err) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "consulta ao gateway falhou" });
