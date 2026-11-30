@@ -156,6 +156,19 @@ test("o navegador (Playwright) é do dono com token; sem token não entra, e os 
   assert.equal(montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, { ana: "painel" }).mcp.servers.playwright, undefined);
 });
 
+test("navegador em modo perfil: sem token na config, só BRAIN_NAVEGADOR (e o perfil, se houver) por referência", () => {
+  const dono = { gustavo: { dono: true } };
+  const base = { BRAIN_PESSOA: "gustavo", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "${BRAIN_NAVEGADOR}" };
+  const sem = montarConfig(dono, {}, undefined, { gustavo: "perfil" });
+  assert.deepEqual(sem.mcp.servers.playwright.env, base);
+  assert.ok(!JSON.stringify(sem).includes("PLAYWRIGHT_MCP_EXTENSION_TOKEN"));
+  assert.ok(sem.agents.entries.gustavo.tools.allow.includes("playwright__*"));
+  const com = montarConfig(dono, {}, undefined, { gustavo: "perfil" }, Date.now(), false, true);
+  assert.deepEqual(com.mcp.servers.playwright.env, { ...base, BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" });
+  // O modo extensão de hoje não ganha nenhuma das duas.
+  assert.ok(!JSON.stringify(montarConfig(dono, {}, undefined, { gustavo: "painel" }, Date.now(), false, true)).includes("BRAIN_NAVEGADOR"));
+});
+
 test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na config", () => {
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(pastaConexoes(r), { recursive: true }); mkdirSync(join(r, "config"), { recursive: true });

@@ -1,4 +1,6 @@
 // Navegador do dono: Playwright MCP no modo extensão, ligado ao Chrome já logado dele.
+// Na VPS não há Chrome do dono: com BRAIN_NAVEGADOR=perfil o brain sobe o próprio Chromium, com perfil
+// persistente (os logins são feitos uma vez pelo noVNC) na tela virtual :99 do serviço xvfb.
 // O token que a extensão do Chrome mostra fixa a aprovação da conexão. O dono cola pelo painel
 // (fonte Navegador) e ele fica em estado/conexoes/navegador.json (0600, fora do git), chaveado
 // pelo perfil: cada dono tem o próprio Chrome e o próprio token. PLAYWRIGHT_MCP_EXTENSION_TOKEN
@@ -9,14 +11,19 @@
 // carrega o segredo.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { arquivoConexao, gravarConexao } from './mcp-login.mjs';
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 export const TOKEN_NAVEGADOR = /^[A-Za-z0-9._~+/=-]{8,512}$/;
 export const VARIAVEL_NAVEGADOR = 'PLAYWRIGHT_MCP_EXTENSION_TOKEN';
+export const VARIAVEL_MODO = 'BRAIN_NAVEGADOR';
+export const VARIAVEL_PERFIL = 'BRAIN_NAVEGADOR_PERFIL';
+// Mesma tela do serviço xvfb (ops/operacao/servico.mjs).
+export const TELA_NAVEGADOR = ':99';
+const modoPerfil = env => env[VARIAVEL_MODO]?.trim() === 'perfil';
 const arquivo = raiz => arquivoConexao(raiz, 'navegador');
 // A extensão mostra a linha pronta para o .env (`PLAYWRIGHT_MCP_EXTENSION_TOKEN=...`); quem cola a linha
 // inteira manda o nome junto, e a extensão recusa ("Invalid token provided"). Fica só o token.
@@ -55,10 +62,12 @@ export function apagarTokenNavegador(raiz, pessoa) {
   return true;
 }
 
-// { dono: 'painel' | 'env' } para cada dono com token. Dono sem token fica de fora: sem token a
+// { dono: 'painel' | 'env' | 'perfil' } para cada dono com token. Dono sem token fica de fora: sem token a
 // extensão pede aprovação no Chrome a cada conexão, e pelo Telegram ninguém está lá para aprovar.
+// Modo perfil (BRAIN_NAVEGADOR=perfil): o navegador é do brain, sem token; vale para o primeiro dono.
 export function navegadoresConfigurados(raiz, pessoas, env = process.env) {
   const donos = Object.keys(pessoas).sort().filter(p => pessoas[p]?.dono === true);
+  if (modoPerfil(env)) return donos.length ? { [donos[0]]: 'perfil' } : {};
   const saida = {};
   for (const p of donos) {
     if (lerTokenNavegador(raiz, p)) saida[p] = 'painel';
@@ -67,11 +76,21 @@ export function navegadoresConfigurados(raiz, pessoas, env = process.env) {
   return saida;
 }
 
+// Pasta do perfil persistente do Chromium: guarda os logins, então nunca fica dentro do repositório.
+export function perfilNavegador(raiz, env = process.env, casa = homedir()) {
+  const pasta = env[VARIAVEL_PERFIL]?.trim() || join(casa, '.local/share/gustavo-brain/navegador');
+  const r = relative(resolve(raiz), resolve(pasta));
+  if (r === '' || (!r.startsWith('..') && !/^([A-Za-z]:|[\\/])/.test(r))) throw new Error('perfil do navegador não pode ficar dentro do repositório');
+  return pasta;
+}
+
 // Teto da pasta temporária: passando dele, o Playwright apaga os arquivos mais antigos.
 export const TETO_RASCUNHO_NAVEGADOR = 20 * 1024 * 1024;
 
 export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(raiz, 'node_modules/@playwright/mcp/cli.js'), stdio = 'inherit', temporaria = tmpdir() }) {
-  const token = lerTokenNavegador(raiz, pessoa) ?? env[VARIAVEL_NAVEGADOR]?.trim();
+  const proprio = modoPerfil(env);
+  // No modo perfil não há extensão para aprovar: nenhum token vai para o filho.
+  const token = proprio ? null : lerTokenNavegador(raiz, pessoa) ?? env[VARIAVEL_NAVEGADOR]?.trim();
   // O OpenClaw não manda "roots" ao MCP: o Playwright resolve arquivo com nome pelo cwd. Na pasta de arquivos
   // de quem pediu, o print cai onde o painel mostra, e não na raiz do repositório (a pasta do brain).
   // O plugin brain-tetos dá nome a todo print e PDF (arquivoDoNavegador, ops/agente/passos.mjs).
@@ -83,8 +102,11 @@ export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(r
   // prints/ recebe o print de acompanhamento de cada ação com efeito (arquivoDoNavegador).
   for (const p of [join(pasta, 'prints'), rascunho]) mkdirSync(p, { recursive: true });
   const real = realpathSync(pasta);
-  const args = [cli, '--extension', '--output-dir', realpathSync(rascunho), '--output-max-size', String(TETO_RASCUNHO_NAVEGADOR), '--file-paths', 'absolute'];
-  return spawn(process.execPath, args, { cwd: real, stdio, env: { ...env, ...(token ? { [VARIAVEL_NAVEGADOR]: token } : {}) } });
+  const conexao = proprio ? ['--browser', 'chromium', '--user-data-dir', perfilNavegador(raiz, env)] : ['--extension'];
+  const args = [cli, ...conexao, '--output-dir', realpathSync(rascunho), '--output-max-size', String(TETO_RASCUNHO_NAVEGADOR), '--file-paths', 'absolute'];
+  const { [VARIAVEL_NAVEGADOR]: _, ...semToken } = env;
+  const ambiente = proprio ? { ...semToken, DISPLAY: TELA_NAVEGADOR } : { ...env, ...(token ? { [VARIAVEL_NAVEGADOR]: token } : {}) };
+  return spawn(process.execPath, args, { cwd: real, stdio, env: ambiente });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
