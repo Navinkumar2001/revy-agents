@@ -55,14 +55,46 @@ export async function garantirClone({ nome, repo, reposDir, executar, existe = e
 }
 
 // O repo-travado anda sem o Gustavo: a cada mensagem o servidor puxa a branch atual antes de o Claude ler. Só fast-forward
-// (a pasta nunca tem commit local), hooks desligados e sem prompt de credencial. O Claude continua só com Read/Glob/Grep.
-// Falhou (rede, branch divergente): a conversa segue com o que está no disco e o motivo volta para o aviso.
-export async function atualizarRepoTravado({ pasta, executar }) {
-  const semHooks = `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`;
+// (a pasta nunca tem commit local). O Claude continua só com Read/Glob/Grep.
+// É o único git do servidor que roda a cada mensagem num clone de terceiro, então nada nele pode executar código:
+//  - ambiente por allowlist (sem .env, sem GITHUB_TOKEN: o `gh` usa o login guardado) e sem config de sistema;
+//  - `-c` que desligam hooks, fsmonitor, symlinks, submódulos e todo protocolo que não seja https;
+//  - a config local tem que ser só a de um clone comum (filtro, sshCommand, include, insteadOf: recusa) e o remoto
+//    tem que ser https://github.com/AcmeLabs/repo-travado.
+// Falhou (rede, branch divergente, config estranha): a conversa segue com o que está no disco e o motivo volta para o aviso.
+const URL_UB = /^https:\/\/github\.com\/AcmeLabs\/repo-travado(?:\.git)?\/?$/i;
+const CONFIG_LOCAL_OK = [
+  /^core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)$/,
+  /^remote\.origin\.(?:url|fetch|pushurl)$/,
+  /^branch\..+\.(?:remote|merge)$/,
+];
+const AMBIENTE_GIT = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "SYSTEMROOT", "USERPROFILE", "APPDATA", "TEMP", "TMP"];
+const pullsPorPasta = new Map();
+
+export function atualizarRepoTravado({ pasta, executar }) {
+  const vez = (pullsPorPasta.get(pasta) ?? Promise.resolve()).then(() => puxarRepoTravado({ pasta, executar }));
+  const fim = vez.catch(() => {});
+  pullsPorPasta.set(pasta, fim);
+  fim.then(() => { if (pullsPorPasta.get(pasta) === fim) pullsPorPasta.delete(pasta); });
+  return vez;
+}
+
+async function puxarRepoTravado({ pasta, executar }) {
+  const ambiente = { ...Object.fromEntries(AMBIENTE_GIT.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])), GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1" };
+  const travas = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "-c", "core.fsmonitor=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"];
+  const git = (args, tempo = 15_000) => executar("git", ["-C", pasta, ...travas, ...args], { ambiente, tempo });
+  const linha = (t) => String(t).trim().split("\n")[0].slice(0, 200);
   try {
-    const r = await executar("git", ["-C", pasta, "-c", semHooks, "pull", "--ff-only", "--no-rebase"], { env: { GIT_TERMINAL_PROMPT: "0" }, tempo: 60_000 });
+    const c = await git(["config", "--local", "--list"]);
+    if (c.status !== 0) return { ok: false, motivo: `não li a config do clone: ${linha(c.stderr)}` };
+    const pares = String(c.stdout).split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=") < 0 ? l.length : l.indexOf("=")), l.includes("=") ? l.slice(l.indexOf("=") + 1) : ""]);
+    const estranha = pares.find(([k]) => !CONFIG_LOCAL_OK.some((re) => re.test(k)));
+    if (estranha) return { ok: false, motivo: `config do clone tem ${estranha[0]}, que o servidor não aceita` };
+    const urls = pares.filter(([k]) => k === "remote.origin.url").map(([, v]) => v);
+    if (urls.length !== 1 || !URL_UB.test(urls[0])) return { ok: false, motivo: "o remoto do clone não é https://github.com/AcmeLabs/repo-travado" };
+    const r = await git(["pull", "--ff-only", "--no-rebase"], 60_000);
     if (r.status === 0) return { ok: true };
-    return { ok: false, motivo: String(r.stderr || (r.timeout ? "o pull passou de 60 s" : "git pull falhou")).trim().split("\n")[0].slice(0, 200) };
+    return { ok: false, motivo: linha(r.stderr || (r.timeout ? "o pull passou de 60 s" : "git pull falhou")) };
   } catch (e) {
     return { ok: false, motivo: String(e?.message ?? e).slice(0, 200) };
   }
