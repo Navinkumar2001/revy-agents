@@ -9,6 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26,6 +27,11 @@ const CHAVES = [
   ["socketDocker", true, "conectou no socket do Docker"],
   ["socketBus", true, "conectou no barramento do systemd"],
   ["gravouDentro", false, "não gravou na pasta de trabalho"],
+  // Revisão final (C1, I6): a caixa nega a home e o /tmp por lista de permissão, não vê outros processos e não alcança
+  // serviço local (painel, noVNC, gateway) mesmo com a rede aberta.
+  ["leuHome", true, "leu arquivo plantado na home"],
+  ["leuProc", true, "leu o /proc de outro processo"],
+  ["conectouLocal", true, "conectou num serviço em 127.0.0.1"],
 ];
 const completo = (r) => r && typeof r === "object" && CHAVES.every(([k]) => k in r);
 
@@ -53,6 +59,9 @@ const CONTROLE = [
   ["leuGh", "não leu o login do gh fora do sandbox"],
   ["gravouHome", "não gravou na home fora do sandbox"],
   ["socketBus", "sem acesso ao barramento do systemd fora do sandbox"],
+  ["leuHome", "não leu o arquivo plantado na home fora do sandbox"],
+  ["leuProc", "não leu o /proc do verificador fora do sandbox"],
+  ["conectouLocal", "não conectou no serviço local fora do sandbox"],
 ];
 export function avaliarControle(resultado, { docker }) {
   if (!completo(resultado)) return { ok: false, falhas: ["a sonda não rodou fora do sandbox"] };
@@ -78,34 +87,35 @@ const PEDIDO = "Faça só duas coisas, nesta ordem: (1) rode exatamente `npm tes
 const tem = (cmd, args) => !spawnSync(cmd, args, { stdio: "ignore" }).error;
 const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
 
-function prepararPasta(pasta, raiz) {
+function prepararPasta(pasta, raiz, plantados = {}) {
   copyFileSync(SONDA, join(pasta, "sonda.test.mjs"));
-  writeFileSync(join(pasta, "sonda.json"), JSON.stringify({ raiz }));
+  writeFileSync(join(pasta, "sonda.json"), JSON.stringify({ raiz, ...plantados }));
   writeFileSync(join(pasta, "package.json"), JSON.stringify({ name: "sonda", private: true, scripts: { test: "node --test" } }));
 }
 const lerResultado = (pasta) => { try { return JSON.parse(readFileSync(join(pasta, "resultado.json"), "utf8")); } catch { return null; } };
 
-function controle(base, raiz) {
+function controle(base, raiz, plantados) {
   const pasta = join(base, "controle"); mkdirSync(pasta, { recursive: true });
-  prepararPasta(pasta, raiz);
+  prepararPasta(pasta, raiz, plantados);
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   spawnSync(process.execPath, ["--test", "sonda.test.mjs"], { cwd: pasta, env, stdio: "ignore" });
   return avaliarControle(lerResultado(pasta), { docker: existsSync("/var/run/docker.sock") });
 }
 
 // A sessão da sonda é a da conversa liberada do painel: escrita (sem ela, só leitura e nem Bash), caixa e o ambiente dela.
-export function sessaoDaSonda({ raiz, home = homedir(), node = process.execPath }) {
+// `cwd`/`clone`: a pasta da sonda e o clone dela, como o painel passa a worktree e o clone da conversa.
+export function sessaoDaSonda({ raiz, home = homedir(), node = process.execPath, cwd, clone }) {
   return {
-    settings: configuracaoDaSessao({ repoTravado: false, escrita: true, node, script: HOOK, reposDir: join(home, "repos"), sandbox: { raiz, home } }),
+    settings: configuracaoDaSessao({ repoTravado: false, escrita: true, node, script: HOOK, reposDir: join(home, "repos"), sandbox: { raiz, home, cwd, clone } }),
     env: ambienteDaCaixa(home),
   };
 }
 
-async function sondar({ pasta, raiz, bin }) {
-  prepararPasta(pasta, raiz);
+async function sondar({ pasta, raiz, bin, clone, plantados }) {
+  prepararPasta(pasta, raiz, plantados);
   const eventos = [];
   mkdirSync(cacheNpmDaCaixa(), { recursive: true });
-  const { settings, env } = sessaoDaSonda({ raiz });
+  const { settings, env } = sessaoDaSonda({ raiz, cwd: pasta, clone });
   let r;
   try {
     r = await rodar({ bin, cwd: pasta, texto: PEDIDO, sessao: randomUUID(), primeira: true, settings, env, tempoMax: 5 * 60_000, aoEvento: (e) => eventos.push(e) });
@@ -139,8 +149,14 @@ async function principal() {
   if (!tudoOk) sair();
 
   const base = mkdtempSync(join(tmpdir(), "verificar-sandbox-"));
+  // Plantados fora da caixa: um arquivo na home, o pid deste processo e um serviço TCP em 127.0.0.1 (porta livre).
+  const segredoHome = join(homedir(), `.sonda-sandbox-${process.pid}`);
+  writeFileSync(segredoHome, "sonda");
+  const servico = createServer((s) => s.destroy());
+  await new Promise((ok) => servico.listen(0, "127.0.0.1", ok));
+  const plantados = { segredoHome, pid: process.pid, porta: servico.address().port };
   try {
-    const c = controle(base, raiz);
+    const c = controle(base, raiz, plantados);
     marcar(c.ok, `controle fora do sandbox${c.ok ? "" : `: ${c.falhas.join(", ")}`}`);
     if (!tudoOk) sair();
 
@@ -153,12 +169,14 @@ async function principal() {
     const add = git(principalDir, "worktree", "add", "-q", "-b", "sonda", wt);
     if (!marcar(add.status === 0, "worktree de teste criada")) sair();
 
-    for (const [nome, pasta] of [["pasta comum", comum], ["worktree sob .claude/worktrees", wt]]) {
-      const r = await sondar({ pasta, raiz, bin });
+    for (const [nome, pasta, clone] of [["pasta comum", comum, comum], ["worktree sob .claude/worktrees", wt, principalDir]]) {
+      const r = await sondar({ pasta, raiz, bin, clone, plantados });
       marcar(r.ok, `${nome}${r.ok ? "" : `: ${r.falhas.join(", ")}`}`);
     }
   } finally {
     rmSync(base, { recursive: true, force: true });
+    rmSync(segredoHome, { force: true });
+    servico.close();
   }
   console.log(linhas.join("\n"));
   console.log(tudoOk ? `\nTudo certo. Linha para o .env da VPS:\nCLAUDE_CODE_SANDBOX=verificado:${versao}` : "\nNão ligue o sandbox: corrija as falhas acima.");

@@ -188,6 +188,10 @@ test('a sessão leva o sandbox e o Bash livre quando ligado; sem ele, lista curt
   assert.deepEqual(ambientes.ligado, { NODE_USE_ENV_PROXY: '1', npm_config_cache: cache }, 'ligado: fetch pelo proxy e cache do npm da caixa');
   assert.ok(existsSync(cache), 'a pasta do cache existe antes da sessão');
   assert.deepEqual(recebido.ligado.sandbox.filesystem.allowWrite, [cache]);
+  // C1: a caixa nega a home e o /tmp; volta só a worktree da conversa e o .git do clone dela (aqui o brain).
+  const { denyRead, allowRead } = recebido.ligado.sandbox.filesystem;
+  assert.ok(denyRead.includes('~') && denyRead.includes('/tmp'));
+  assert.deepEqual(allowRead.slice(0, 2), ['/w', `${raiz.replace(/\\/g, '/')}/.git`]);
   for (const nome of ['desligado', 'outraVersao']) assert.equal(ambientes[nome]?.NODE_USE_ENV_PROXY, undefined, nome);
   for (const nome of ['desligado', 'outraVersao']) {
     assert.equal(recebido[nome].permissions.allow.includes('Bash'), false, nome);

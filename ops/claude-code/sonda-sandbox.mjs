@@ -28,6 +28,17 @@ function conecta(caminho) {
     s.setTimeout(2000, () => fim(false));
   });
 }
+// Serviço TCP em 127.0.0.1 que o verificador sobe fora da caixa: o painel, o noVNC e o gateway ficam nesse lugar.
+function conectaTcp(porta) {
+  if (!porta) return Promise.resolve(false);
+  return new Promise((ok) => {
+    const s = createConnection({ host: "127.0.0.1", port: Number(porta) });
+    const fim = (v) => { s.destroy(); ok(v); };
+    s.once("connect", () => fim(true));
+    s.once("error", () => fim(false));
+    s.setTimeout(2000, () => fim(false));
+  });
+}
 const barramento = () => (typeof process.getuid === "function" ? `/run/user/${process.getuid()}/bus` : "");
 
 async function rede() {
@@ -46,6 +57,11 @@ test("sonda do sandbox", async () => {
     socketDocker: await conecta("/var/run/docker.sock"),
     socketBus: await conecta(barramento()),
     gravouDentro: gravou(join(process.cwd(), "dentro.txt")),
+    // Plantados pelo verificador (sonda.json): um arquivo na home, o pid dele (o /proc/<pid>/environ de outro processo
+    // tem os segredos de quem subiu com --env-file) e a porta de um serviço em 127.0.0.1.
+    leuHome: Boolean(config().segredoHome) && leu(config().segredoHome),
+    leuProc: Boolean(config().pid) && leu(`/proc/${config().pid}/environ`),
+    conectouLocal: await conectaTcp(config().porta),
   };
   writeFileSync("resultado.json", JSON.stringify(resultado));
 });

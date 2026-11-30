@@ -65,15 +65,18 @@ test('sem sandbox: executores de teste fora do allow, sem bloco sandbox', () => 
 });
 
 test('com sandbox: Bash livre na conversa liberada e caixa fechada', () => {
-  const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/home/g/gustavo-brain', home: '/home/g' } });
+  const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/home/g/gustavo-brain', home: '/home/g', uid: 1000, cwd: '/home/g/repos/.worktrees/crm/7d4c1f0e', clone: '/home/g/repos/crm' } });
   assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
   for (const cmd of ['npm run lint', 'npm run skills:teste', 'npm test', 'node --test x.test.mjs'])
     assert.equal(regraPermite(c.permissions.allow, cmd) && !regraNega(c.permissions.deny, cmd), true, cmd);
   assert.deepEqual(c.sandbox, {
     enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
     filesystem: {
-      denyRead: ['/home/g/gustavo-brain/.env', '/home/g/gustavo-brain/estado', '/home/g/gustavo-brain/privado',
-        '~/.config', '~/.claude', '~/.ssh', '~/.npmrc', '~/.git-credentials', '~/.aws', '~/.cloudflared', '~/.docker'],
+      // Lista de permissão (revisão final, C1): a home e o /tmp inteiros negados (~/.openclaw, perfil do navegador, dumps
+      // do backup, .env dos clones...), e só o que a sessão precisa volta. Conferido na VPS: git e npm funcionam assim.
+      denyRead: ['~', '/tmp', '/home/g/gustavo-brain/.env', '/home/g/gustavo-brain/estado', '/home/g/gustavo-brain/privado'],
+      allowRead: ['/home/g/repos/.worktrees/crm/7d4c1f0e', '/home/g/repos/crm/.git', '~/.nvm', '~/.gitconfig',
+        '/home/g/.cache/claude-code-sandbox/npm', '/tmp/claude-1000'],
       // Só o cache do npm da caixa: ~/.npm e ~/.cache são usados fora dela (o navegador do brain fica em ~/.cache).
       allowWrite: ['/home/g/.cache/claude-code-sandbox/npm'],
     },
@@ -141,4 +144,11 @@ test('repo-travado liberado: trabalho no allow, hook com --escrita, deny do repo
 test('ambienteDaCaixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só da caixa', () => {
   assert.deepEqual(ambienteDaCaixa('/home/g'), { NODE_USE_ENV_PROXY: '1', npm_config_cache: '/home/g/.cache/claude-code-sandbox/npm' });
   assert.deepEqual(ambienteDaCaixa('C:\\Users\\g\\'), { NODE_USE_ENV_PROXY: '1', npm_config_cache: 'C:/Users/g/.cache/claude-code-sandbox/npm' });
+});
+
+test('caixa sem pasta de trabalho ou clone conhecidos: não libera leitura nenhuma além do básico (fail-closed)', () => {
+  const c = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos', sandbox: { raiz: '/r', home: '/home/g', uid: 1000 } });
+  assert.deepEqual(c.sandbox.filesystem.allowRead, ['~/.nvm', '~/.gitconfig', '/home/g/.cache/claude-code-sandbox/npm', '/tmp/claude-1000']);
+  const w = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: 'C:\\r', sandbox: { raiz: 'C:\\b', home: 'C:\\h', uid: 1, cwd: 'C:\\b\\.claude\\worktrees\\x', clone: 'C:\\b' } });
+  assert.deepEqual(w.sandbox.filesystem.allowRead.slice(0, 2), ['C:/b/.claude/worktrees/x', 'C:/b/.git']);
 });

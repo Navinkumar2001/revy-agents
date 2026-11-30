@@ -121,7 +121,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const leitura = p.escrita !== true;
       const caixa = sandboxLigado(env, await versaoAtual());
       const livre = caixa && !leitura;
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home } : null });
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home, cwd: p.cwd, clone: p.estado?.principal ?? (repo ? join(reposDir, repo.nome) : raiz) } : null });
       // Com caixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só dela (precisa existir antes).
       if (livre) mkdirSync(cacheNpmDaCaixa(home), { recursive: true });
       const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
