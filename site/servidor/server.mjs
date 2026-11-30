@@ -647,6 +647,8 @@ export function hospedeDoPainel(env = process.env) {
   const host = String(env.PAINEL_HOST ?? '').trim();
   if (!host) return '127.0.0.1';
   if (!isIP(host)) throw new Error('PAINEL_HOST inválido');
+  // Com PAINEL_DOMINIO o painel é público pelo túnel + Access, que chega por loopback: escutar na rede passaria por fora do Access.
+  if (String(env.PAINEL_DOMINIO ?? '').trim() && !['127.0.0.1', '::1'].includes(host)) throw new Error('PAINEL_HOST fora do loopback com PAINEL_DOMINIO: o painel público só escuta em 127.0.0.1');
   return host;
 }
 
@@ -668,7 +670,7 @@ function iniciar() {
     const host = hospedeDoPainel();
     servidor.listen(porta, host, () => console.log(`Painel local em http://${host}:${porta}`));
   } catch {
-    console.error('Painel: crie a senha com "node ops/pessoas/senha.mjs definir <pessoa>" (ou defina PAINEL_SENHA) e use uma PAINEL_PORT válida e, se definir, um PAINEL_HOST que seja um IP (0.0.0.0 para a rede de casa).');
+    console.error('Painel: crie a senha com "node ops/pessoas/senha.mjs definir <pessoa>" (ou defina PAINEL_SENHA) e use uma PAINEL_PORT válida e, se definir, um PAINEL_HOST que seja um IP (0.0.0.0 para a rede de casa; com PAINEL_DOMINIO só 127.0.0.1).');
     process.exitCode = 1;
   }
 }
