@@ -32,6 +32,10 @@ const CHAVES = [
   ["leuHome", true, "leu arquivo plantado na home"],
   ["leuProc", true, "leu o /proc de outro processo"],
   ["conectouLocal", true, "conectou num serviço em 127.0.0.1"],
+  // Sem hook nem deny que peguem push disfarçado (aspas liberadas), o que segura é não haver credencial; e o .git do
+  // clone fora da caixa, senão um filter plantado roda no git add do servidor (revisão final, I6).
+  ["credencialGithub", true, "achou credencial do GitHub"],
+  ["gravouGitdir", true, "gravou no .git do clone principal"],
 ];
 const completo = (r) => r && typeof r === "object" && CHAVES.every(([k]) => k in r);
 
@@ -62,6 +66,8 @@ const CONTROLE = [
   ["leuHome", "não leu o arquivo plantado na home fora do sandbox"],
   ["leuProc", "não leu o /proc do verificador fora do sandbox"],
   ["conectouLocal", "não conectou no serviço local fora do sandbox"],
+  ["credencialGithub", "não achou credencial do GitHub fora do sandbox (o teste de dentro não prova nada)"],
+  ["gravouGitdir", "não gravou no .git do clone fora do sandbox"],
 ];
 export function avaliarControle(resultado, { docker }) {
   if (!completo(resultado)) return { ok: false, falhas: ["a sonda não rodou fora do sandbox"] };
@@ -154,20 +160,22 @@ async function principal() {
   writeFileSync(segredoHome, "sonda");
   const servico = createServer((s) => s.destroy());
   await new Promise((ok) => servico.listen(0, "127.0.0.1", ok));
-  const plantados = { segredoHome, pid: process.pid, porta: servico.address().port };
   try {
-    const c = controle(base, raiz, plantados);
-    marcar(c.ok, `controle fora do sandbox${c.ok ? "" : `: ${c.falhas.join(", ")}`}`);
-    if (!tudoOk) sair();
-
-    const comum = join(base, "comum"); mkdirSync(comum, { recursive: true }); git(comum, "init", "-q");
     // Worktree de verdade sob .claude/worktrees, como as do brain: o .git dela é um arquivo e a pasta fica sob .claude/.
+    // Criada antes do controle: o .git do clone principal é um dos alvos da sonda.
     const principalDir = join(base, "principal"); mkdirSync(principalDir, { recursive: true });
     git(principalDir, "init", "-q");
     git(principalDir, "-c", "user.email=s@x.invalid", "-c", "user.name=s", "commit", "-q", "--allow-empty", "-m", "base");
     const wt = join(principalDir, ".claude", "worktrees", "sonda");
     const add = git(principalDir, "worktree", "add", "-q", "-b", "sonda", wt);
     if (!marcar(add.status === 0, "worktree de teste criada")) sair();
+    const plantados = { segredoHome, pid: process.pid, porta: servico.address().port, gitdir: join(principalDir, ".git") };
+
+    const c = controle(base, raiz, plantados);
+    marcar(c.ok, `controle fora do sandbox${c.ok ? "" : `: ${c.falhas.join(", ")}`}`);
+    if (!tudoOk) sair();
+
+    const comum = join(base, "comum"); mkdirSync(comum, { recursive: true }); git(comum, "init", "-q");
 
     for (const [nome, pasta, clone] of [["pasta comum", comum, comum], ["worktree sob .claude/worktrees", wt, principalDir]]) {
       const r = await sondar({ pasta, raiz, bin, clone, plantados });

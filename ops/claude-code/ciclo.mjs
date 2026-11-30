@@ -4,7 +4,9 @@
 //    brain está agora (lida na hora, nunca `main` fixo); falhou, o commit fica só na branch da conversa e o erro volta.
 //  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; o servidor empurra a branch e mantém um PR rascunho.
 //    Nunca push na branch padrão, nunca merge. O Claude em si nunca empurra (permissoes.mjs).
-//  - repo-travado: só leitura, roda na pasta clonada, sem branch nem worktree, nada é empurrado.
+//  - repo-travado: worktree como os outros; só leitura até o dono liberar. Liberado, o servidor empurra para a URL
+//    explícita do AcmeLabs/repo-travado (o clone mantém pushurl inválido).
+//  - toda conversa começa só leitura (worktree, Read/Glob/Grep, nada commitado) até o dono clicar em Liberar escrita.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";

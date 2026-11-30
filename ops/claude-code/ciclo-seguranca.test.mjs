@@ -368,7 +368,9 @@ test('PR existente: a worktree passa para a branch da PR e o push vai nela, sem 
   assert.ok(!push.some((a) => /^(-f|--force|\+)/.test(a)), 'sem force');
   assert.equal(r.pr, 'https://github.com/gacherubini/crm/pull/7');
   assert.ok(!chamadas.some((a) => a[0] === 'gh' && a.includes('create')), 'não abre PR nova');
-  assert.ok(git(origem, 'log', '--format=%s', 'feat/x').includes('Panel') || git(origem, 'log', '-1', '--format=%H', 'feat/x').length === 40);
+  // O commit da conversa chegou à branch da PR na origem (revisão final, M6: a asserção antiga passava sempre).
+  assert.equal(git(origem, 'rev-parse', 'feat/x'), git(p.cwd, 'rev-parse', 'HEAD'));
+  assert.ok(git(origem, 'ls-tree', '--name-only', 'feat/x').split('\n').includes('m.txt'));
 });
 
 test('PR existente com trabalho local já feito noutra branch: recusa e pede conversa nova', async (t) => {

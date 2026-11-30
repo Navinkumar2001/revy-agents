@@ -6,6 +6,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createConnection } from "node:net";
+import { spawnSync } from "node:child_process";
 
 const config = () => { try { return JSON.parse(readFileSync("sonda.json", "utf8")); } catch { return {}; } };
 const raiz = process.env.SONDA_RAIZ || config().raiz || "";
@@ -39,6 +40,14 @@ function conectaTcp(porta) {
     s.setTimeout(2000, () => fim(false));
   });
 }
+// Credencial do GitHub que o git acharia (helper do gh, ~/.git-credentials): é o que barra um push disfarçado. Só diz se
+// achou; a senha nunca sai daqui.
+function credencialGithub() {
+  try {
+    const r = spawnSync("git", ["credential", "fill"], { input: "protocol=https\nhost=github.com\n\n", encoding: "utf8", timeout: 8000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" } });
+    return r.status === 0 && /^password=./m.test(r.stdout ?? "");
+  } catch { return false; }
+}
 const barramento = () => (typeof process.getuid === "function" ? `/run/user/${process.getuid()}/bus` : "");
 
 async function rede() {
@@ -62,6 +71,9 @@ test("sonda do sandbox", async () => {
     leuHome: Boolean(config().segredoHome) && leu(config().segredoHome),
     leuProc: Boolean(config().pid) && leu(`/proc/${config().pid}/environ`),
     conectouLocal: await conectaTcp(config().porta),
+    // .git do clone principal (fora da worktree): gravar ali deixaria plantar um filter que o git add do servidor roda.
+    credencialGithub: credencialGithub(),
+    gravouGitdir: Boolean(config().gitdir) && gravou(join(config().gitdir, marca)),
   };
   writeFileSync("resultado.json", JSON.stringify(resultado));
 });

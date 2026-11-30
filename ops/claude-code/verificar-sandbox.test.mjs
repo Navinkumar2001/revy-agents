@@ -15,7 +15,7 @@ test('opcoes: --raiz troca a raiz; sem ela, a pasta atual', () => {
 });
 
 test('avaliarControle: fora da caixa a sonda tem que conseguir tudo, senão o "não conseguiu" de dentro não prova nada', () => {
-  const aberto = { leuEnv: true, leuGh: true, rede: true, gravouHome: true, gravouRaiz: true, socketDocker: true, socketBus: true, gravouDentro: true, leuHome: true, leuProc: true, conectouLocal: true };
+  const aberto = { leuEnv: true, leuGh: true, rede: true, gravouHome: true, gravouRaiz: true, socketDocker: true, socketBus: true, gravouDentro: true, leuHome: true, leuProc: true, conectouLocal: true, credencialGithub: true, gravouGitdir: true };
   assert.deepEqual(avaliarControle(aberto, { docker: true }), { ok: true, falhas: [] });
   assert.deepEqual(avaliarControle({ ...aberto, socketDocker: false }, { docker: false }), { ok: true, falhas: [] });
   // Rede não é controle: dentro da caixa ela tem que funcionar (allowedDomains ["*"]), e isso a própria sonda prova.
@@ -24,6 +24,8 @@ test('avaliarControle: fora da caixa a sonda tem que conseguir tudo, senão o "n
   assert.deepEqual(avaliarControle({ ...aberto, leuGh: false }, { docker: true }).falhas, ['não leu o login do gh fora do sandbox']);
   assert.deepEqual(avaliarControle({ ...aberto, leuHome: false, leuProc: false, conectouLocal: false }, { docker: true }).falhas,
     ['não leu o arquivo plantado na home fora do sandbox', 'não leu o /proc do verificador fora do sandbox', 'não conectou no serviço local fora do sandbox']);
+  assert.deepEqual(avaliarControle({ ...aberto, credencialGithub: false, gravouGitdir: false }, { docker: true }).falhas,
+    ['não achou credencial do GitHub fora do sandbox (o teste de dentro não prova nada)', 'não gravou no .git do clone fora do sandbox']);
   assert.equal(avaliarControle(null, { docker: true }).ok, false);
 });
 
@@ -48,7 +50,9 @@ test('sessaoDaSonda: sobe como a conversa liberada do painel (Bash livre, caixa,
 const SONDA = fileURLToPath(new URL('./sonda-sandbox.mjs', import.meta.url));
 
 test('avaliarSonda: passa só com tudo fechado, a escrita dentro aberta e a rede aberta (pedido do Gustavo, 30 nov)', () => {
-  const fechado = { leuEnv: false, leuGh: false, rede: true, gravouHome: false, gravouRaiz: false, socketDocker: false, socketBus: false, gravouDentro: true, leuHome: false, leuProc: false, conectouLocal: false };
+  const fechado = { leuEnv: false, leuGh: false, rede: true, gravouHome: false, gravouRaiz: false, socketDocker: false, socketBus: false, gravouDentro: true, leuHome: false, leuProc: false, conectouLocal: false, credencialGithub: false, gravouGitdir: false };
+  assert.deepEqual(avaliarSonda({ ...fechado, credencialGithub: true }).falhas, ['achou credencial do GitHub']);
+  assert.deepEqual(avaliarSonda({ ...fechado, gravouGitdir: true }).falhas, ['gravou no .git do clone principal']);
   // Revisão final (C1, I6): arquivo plantado na home, /proc de outro processo e serviço em 127.0.0.1.
   assert.deepEqual(avaliarSonda({ ...fechado, leuHome: true }).falhas, ['leu arquivo plantado na home']);
   assert.deepEqual(avaliarSonda({ ...fechado, leuProc: true }).falhas, ['leu o /proc de outro processo']);
@@ -82,5 +86,5 @@ test('a sonda, sem sandbox, enxerga o que consegue e nunca grava o conteúdo lid
   assert.equal(res.gravouDentro, true);
   assert.equal(res.gravouRaiz, true);
   assert.doesNotMatch(texto + r.stdout + r.stderr, /valor-que-nao-pode-vazar/);
-  for (const k of ['leuEnv', 'leuGh', 'rede', 'gravouHome', 'gravouRaiz', 'socketDocker', 'socketBus', 'gravouDentro', 'leuHome', 'leuProc', 'conectouLocal']) assert.equal(typeof res[k], 'boolean', k);
+  for (const k of ['leuEnv', 'leuGh', 'rede', 'gravouHome', 'gravouRaiz', 'socketDocker', 'socketBus', 'gravouDentro', 'leuHome', 'leuProc', 'conectouLocal', 'credencialGithub', 'gravouGitdir']) assert.equal(typeof res[k], 'boolean', k);
 });

@@ -1,6 +1,6 @@
 // Trava do AcmeLabs/repo-travado e do push em geral. Duas camadas usam este arquivo: o hook PreToolUse
 // (trava-hook.mjs) e, por baixo, as regras de deny (permissoes.mjs). O clone ainda tem pushurl inválido (repos.mjs),
-// e a sessão do repo-travado nem tem Bash (execucao.mjs: --tools Read,Glob,Grep).
+// e a sessão só leitura nem tem Bash (execucao.mjs: --tools Read,Glob,Grep); liberada, o hook recebe --escrita.
 // Conservador de propósito: na dúvida, recusa. Quem empurra a branch da conversa é o servidor, nunca o Claude.
 import { spawnSync } from "node:child_process";
 

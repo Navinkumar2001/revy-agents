@@ -323,3 +323,12 @@ test('Liberar antes da primeira mensagem, com o ciclo de verdade: a conversa rod
   assert.equal(cwds[1], cwds[0]);
   assert.equal(ciclo.estadoDe(CONVERSA).escrita, true);
 });
+
+test('o rodar recebe leitura: true na conversa não liberada e false na liberada (revisão final, M6)', async (t) => {
+  const raiz = pasta(t), modos = {};
+  for (const [nome, escrita] of [['liberada', true], ['leitura', false]]) {
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { modos[nome] = o.leitura; return ok(o); }, ciclo: cicloFalso({ escrita }) });
+    await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  }
+  assert.deepEqual(modos, { liberada: false, leitura: true });
+});
