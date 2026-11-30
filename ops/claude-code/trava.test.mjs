@@ -42,14 +42,11 @@ test('o que o trabalho normal usa passa', () => {
   for (const c of ['git status', 'git log -3', 'ls', 'cat x']) assert.equal(analisar(c, { cwd: UB }).bloqueado, true, c);
 });
 
-test('ofuscação: aspas, barra, variável e subcomandos de push alternativos caem em deny, de qualquer pasta', () => {
-  for (const c of [
-    "git pu''sh", 'git pu""sh origin x', 'git pu\sh', 'p=push; git $p', 'G=git; $G push', 'git send-pack https://github.com/AcmeLabs/repo-travado.git HEAD:refs/heads/x',
-    "gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'", 'gh issue create --title x', 'gh pr create --draft', 'gh api repos/x/y', 'gh',
-    'echo $(echo git) push', 'git -c alias.p=push p',
-  ]) for (const cwd of [OUTRO, UB]) assert.equal(analisar(c, { cwd }).bloqueado, true, c + ' @' + cwd);
-  for (const c of ["git commit -m 'fix: push x'", 'git add -A && git commit -m "feat: x"', 'gh pr view 3', 'gh pr checks 3 && git status', 'git diff --stat'])
+test('aspas, variável e substituição em git/gh passam (pedido do Gustavo, 30 nov); push e gh de escrita explícitos continuam negados', () => {
+  for (const c of ['git log --format="%h %s" -5', "git diff -- 'src/a b.ts'", 'for f in $(git ls-files "*.md"); do wc -l "$f"; done', 'git show "$(git rev-parse HEAD)"', 'gh pr view 3 --json title --jq ".title"'])
     assert.equal(analisar(c, { cwd: OUTRO }).bloqueado, false, c);
+  for (const c of ['git push', 'git push origin "x"', 'git send-pack https://github.com/AcmeLabs/repo-travado.git HEAD:refs/heads/x', 'gh pr create --draft', 'gh api repos/x/y', 'gh issue create --title x', 'gh', 'git log --output=/x'])
+    for (const cwd of [OUTRO, UB]) assert.equal(analisar(c, { cwd }).bloqueado, true, c + ' @' + cwd);
 });
 
 test('ehRepoTravado reconhece o caminho em POSIX e Windows', () => {
@@ -64,7 +61,7 @@ const hook = (input) => spawnSync(process.execPath, [HOOK], { input, encoding: '
 const decisao = (entrada) => { const r = hook(JSON.stringify(entrada)); if (r.status === 0) { assert.equal(r.stderr, ''); return null; } assert.equal(r.status, 2, r.stderr); return r.stderr.trim(); };
 
 test('o hook de verdade (processo, stdin, JSON) nega com exit 2 e motivo, e falha fechado', () => {
-  for (const command of ['git push', 'git -C ' + UB + ' push', 'cd ' + UB + ' && git push', 'gh pr create --draft', 'gh api -X POST repos/AcmeLabs/repo-travado/issues', "git pu''sh", 'p=push; git $p', 'git send-pack x', "gh api graphql -f query='mutation{x}'"]) {
+  for (const command of ['git push', 'git -C ' + UB + ' push', 'cd ' + UB + ' && git push', 'gh pr create --draft', 'gh api -X POST repos/AcmeLabs/repo-travado/issues', 'git send-pack x', "gh api graphql -f query='mutation{x}'"]) {
     const motivo = decisao({ tool_name: 'Bash', tool_input: { command }, cwd: command.includes(UB) ? UB : OUTRO });
     assert.match(motivo, /repo-travado|push|leitura|gh|git/i, command);
   }
@@ -80,4 +77,23 @@ test('git que grava arquivo: o comando exato do revisor e variações, em qualqu
     'git log --output /x/y', 'git diff --ext-diff', 'git log --textconv', 'git log -o /x/y', 'git format-patch -o /x/y HEAD~1',
   ]) assert.equal(analisar(c, { cwd: OUTRO }).bloqueado, true, c);
   assert.equal(analisar('git status', { cwd: OUTRO }).bloqueado, false);
+});
+
+// ---------- repo-travado com a escrita liberada (plano 2026-11-30-liberar-escrita, Task 4) ----------
+const UB_WT = '/home/dono/repos/.worktrees/repo-travado/7d4c1f0e';
+test('repo-travado liberado: trabalho passa; push, gh, API do GitHub e remoto continuam negados', () => {
+  for (const c of ['npm test', 'node --test x.test.mjs', 'git status', 'ls -la', 'npm run lint'])
+    assert.equal(analisar(c, { cwd: UB_WT, escrita: true }).bloqueado, false, c);
+  for (const c of ['git push', 'git push origin HEAD:main', 'gh pr create --draft', 'gh pr view 3', 'gh api -X POST repos/x/y', 'curl https://api.github.com/repos/x', 'git remote set-url origin x', 'git config remote.origin.pushurl x', 'git -c a=b push'])
+    assert.equal(analisar(c, { cwd: UB_WT, escrita: true }).bloqueado, true, c);
+  for (const c of ['npm test', 'git status', 'ls'])
+    assert.equal(analisar(c, { cwd: UB_WT }).bloqueado, true, `sem liberação, nada: ${c}`);
+  assert.equal(analisar('npm test', { cwd: OUTRO, remoto: 'https://github.com/AcmeLabs/repo-travado.git', escrita: true }).bloqueado, false);
+});
+
+test('o hook de verdade lê --escrita do próprio comando, nunca da entrada', () => {
+  const comEscrita = (entrada) => { const r = spawnSync(process.execPath, [HOOK, '--escrita'], { input: JSON.stringify(entrada), encoding: 'utf8' }); return r.status; };
+  assert.equal(comEscrita({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: UB_WT }), 0);
+  assert.equal(comEscrita({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: UB_WT }), 2);
+  assert.match(decisao({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: UB_WT, escrita: true }), /repo-travado/, 'escrita na entrada não vale');
 });

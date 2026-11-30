@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ function cicloFalso(extra = {}) {
   return {
     chamadas,
     estadoDe: (c) => estados.get(c) ?? null,
-    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada }; },
+    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
     iniciou: (c) => { estados.get(c).iniciada = true; },
     fechar: async () => extra.fechar ?? { mudou: false },
     limparParadas: async () => [],
@@ -58,7 +58,7 @@ test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo
 test('repo citado é clonado e fixo na conversa; repo-travado roda em modo leitura', async (t) => {
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
   await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
-  const clones = [], ciclo = cicloFalso(), chamadas = [];
+  const clones = [], ciclo = cicloFalso({ escrita: false }), chamadas = [];
   const puxados = [];
   let puxar = { ok: true };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o.nome); }, atualizar: async (o) => { puxados.push(o.pasta.replace(/\\/g, '/')); return puxar; } });
@@ -173,18 +173,29 @@ test('sandboxLigado: só "verificado:<versão>" com a versão que está rodando 
   assert.equal(sandboxLigado(undefined, '2.1.332'), false);
 });
 
-test('a sessão leva o sandbox quando ligado e os executores ficam fora quando não', async (t) => {
+test('a sessão leva o sandbox e o Bash livre quando ligado; sem ele, lista curta sem executores', async (t) => {
   const raiz = pasta(t);
-  const recebido = {};
+  const recebido = {}, ambientes = {};
   const versao = async () => '2.1.332';
   for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }], ['desligado', {}], ['outraVersao', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.300' }]]) {
-    const cc = criarClaudeCode({ raiz, env, versao, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; return ok(o); }, ciclo: cicloFalso() });
+    const cc = criarClaudeCode({ raiz, env, versao, home: raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; ambientes[nome] = o.env; return ok(o); }, ciclo: cicloFalso() });
     await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
   }
   assert.equal(recebido.ligado.sandbox.enabled, true);
   assert.ok(recebido.ligado.sandbox.filesystem.denyRead.includes(`${raiz.replace(/\\/g, '/')}/.env`));
-  assert.ok(recebido.ligado.permissions.allow.includes('Bash(node --test:*)'));
+  assert.ok(recebido.ligado.permissions.allow.includes('Bash'), 'ligado: Bash livre');
+  const cache = `${raiz.replace(/\\/g, '/')}/.cache/claude-code-sandbox/npm`;
+  assert.deepEqual(ambientes.ligado, { NODE_USE_ENV_PROXY: '1', npm_config_cache: cache }, 'ligado: fetch pelo proxy e cache do npm da caixa');
+  assert.ok(existsSync(cache), 'a pasta do cache existe antes da sessão');
+  assert.deepEqual(recebido.ligado.sandbox.filesystem.allowWrite, [cache]);
+  // C1: a caixa nega a home e o /tmp; volta só a worktree da conversa e o .git do clone dela (aqui o brain).
+  const { denyRead, allowRead } = recebido.ligado.sandbox.filesystem;
+  assert.ok(denyRead.includes('~') && !denyRead.includes('/tmp'), 'a home negada; o /tmp não (proxy de rede da caixa)');
+  assert.deepEqual(recebido.ligado.sandbox.filesystem.denyWrite, [`${raiz.replace(/\\/g, '/')}/.git`], 'o .git do clone não é gravável');
+  assert.deepEqual(allowRead.slice(0, 2), ['/w', `${raiz.replace(/\\/g, '/')}/.git`]);
+  for (const nome of ['desligado', 'outraVersao']) assert.equal(ambientes[nome]?.NODE_USE_ENV_PROXY, undefined, nome);
   for (const nome of ['desligado', 'outraVersao']) {
+    assert.equal(recebido[nome].permissions.allow.includes('Bash'), false, nome);
     assert.equal(recebido[nome].sandbox, undefined, nome);
     assert.equal(recebido[nome].permissions.allow.includes('Bash(node --test:*)'), false, nome);
   }
@@ -196,4 +207,129 @@ test('a nota diz que o servidor commita', async (t) => {
   await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
   assert.match(textos[0], /Não commite: o servidor commita/);
   assert.doesNotMatch(textos[0], /commit longa vai por arquivo/);
+});
+
+test('a nota da conversa liberada pede a linha Commit:; a só leitura não fala de commit', async (t) => {
+  const raiz = pasta(t), textos = {};
+  for (const [nome, escrita] of [['liberada', true], ['leitura', false]]) {
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos[nome] = o.texto; return ok(o); }, ciclo: cicloFalso({ escrita }) });
+    await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
+  }
+  assert.match(textos.liberada, /última linha.*Commit: <resumo em inglês, imperativo, até 72 caracteres>/);
+  assert.match(textos.leitura, /SÓ LEITURA/);
+  assert.doesNotMatch(textos.leitura, /commit/i);
+});
+
+test('a nota diz ao Claude que o Bash é livre só quando o sandbox está ligado', async (t) => {
+  const raiz = pasta(t), textos = {};
+  const versao = async () => '2.1.332';
+  for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }], ['desligado', {}]]) {
+    const cc = criarClaudeCode({ raiz, env, versao, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos[nome] = o.texto; return ok(o); }, ciclo: cicloFalso() });
+    await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
+  }
+  assert.match(textos.ligado, /Bash livre dentro do sandbox/);
+  assert.doesNotMatch(textos.ligado, /O que não estiver nas permissões é negado/);
+  assert.doesNotMatch(textos.desligado, /Bash livre/);
+  assert.match(textos.desligado, /O que não estiver nas permissões é negado/);
+});
+
+test('a linha "Commit:" do fim da resposta vai ao fechar e sai da mensagem', async (t) => {
+  const raiz = pasta(t), fechados = [];
+  const ciclo = { ...cicloFalso(), fechar: async (o) => { fechados.push(o); return { mudou: false }; } };
+  const responde = (texto) => async (o) => ({ ...(await ok(o)), texto });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Mudei o README.\n\nCommit: Update README install steps'), ciclo });
+  const r = await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(r.mensagem, 'Mudei o README.');
+  assert.deepEqual(fechados[0], { conversa: CONVERSA, resumo: 'Update README install steps', escrita: true });
+  const sem = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Só li.'), ciclo });
+  const r2 = await sem.enviar({ texto: 'lê o readme', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(r2.mensagem, 'Só li.');
+  assert.deepEqual(fechados[1], { conversa: CONVERSA, resumo: '', escrita: true });
+});
+
+test('liberar: conversa inválida é 400; liberada aparece no estado da conversa', async (t) => {
+  const raiz = pasta(t);
+  const estados = new Map();
+  const ciclo = { ...cicloFalso(), liberar: ({ conversa, ligar }) => { estados.set(conversa, ligar); return { escrita: ligar }; }, estadoDe: (c) => (estados.has(c) ? { escrita: estados.get(c) } : null) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo });
+  await assert.rejects(cc.liberar({ conversa: 'x', ligar: true, pessoa: 'ana' }), (e) => e.status === 400);
+  await assert.rejects(cc.liberar({ conversa: CONVERSA, ligar: 'sim', pessoa: 'ana' }), (e) => e.status === 400);
+  assert.deepEqual(await cc.liberar({ conversa: CONVERSA, ligar: true, pessoa: 'ana' }), { escrita: true });
+  assert.equal(cc.escrita(CONVERSA), true);
+  assert.equal(cc.escrita('7d4c1f0e-8a52-4b7e-9d3a-000000000000'), false);
+});
+
+test('rota: liberar escrita só o dono, com CSRF, na conversa dele; o estado da conversa mostra', async (t) => {
+  const liberadas = new Map();
+  const cc = falsoCC({ liberar: async ({ conversa, ligar }) => { liberadas.set(conversa, ligar); return { escrita: ligar }; }, escrita: (c) => liberadas.get(c) === true });
+  const a = await subir(t, { ana: { dono: true } }, cc);
+  const semCsrf = await fetch(a.url + '/api/claude-code/escrita', { method: 'POST', headers: { ...a.auth, 'content-type': 'application/json' }, body: JSON.stringify({ conversa: CONVERSA, ligar: true }) });
+  assert.equal(semCsrf.status, 403);
+  const r = await a.post('/api/claude-code/escrita', { conversa: CONVERSA, ligar: true });
+  assert.equal(r.status, 200); assert.deepEqual(await r.json(), { escrita: true });
+  const e = await (await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).json();
+  assert.equal(e.estado, 'logado'); assert.equal(e.escrita, true);
+  assert.equal((await (await a.get('/api/claude-code/estado')).json()).escrita, undefined, 'sem conversa, só o login');
+});
+
+test('PR citada só na primeira mensagem liberada; recusa vira aviso e o Claude roda; a própria PR rascunho e citações depois são ignoradas (revisão final, I4)', async (t) => {
+  const raiz = pasta(t);
+  const estado = { nome: 'crm', repoTravado: false, slug: 'gacherubini/crm', escrita: true, iniciada: true, modoVisto: 'leitura' };
+  const preparos = [], conferidas = [];
+  const ciclo = { ...cicloFalso(), estadoDe: () => estado, iniciou: () => {}, preparar: async (o) => { preparos.push(o); return { cwd: '/w', branch: 'b', ub: false, primeira: false, escrita: true }; } };
+  let rodou = 0;
+  const conferir = async ({ numero }) => { conferidas.push(numero); return numero === 7 ? { ok: true, numero: 7, head: 'feat/x', base: 'main', url: 'u' } : { ok: false, motivo: `a PR #${numero} está fechada` }; };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { rodou++; return ok(o); }, ciclo, conferir });
+  // primeira mensagem liberada: a PR conferida vai ao ciclo
+  await cc.enviar({ texto: 'na PR #7 corrige o teste', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(preparos[0].pr, { ok: true, numero: 7, head: 'feat/x', base: 'main', url: 'u' });
+  // primeira mensagem liberada com PR recusada: aviso na resposta, o Claude roda na branch da conversa
+  const r1 = await cc.enviar({ texto: 'isso quebrou depois da PR #9', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r1.mensagem, /Não vou trabalhar na PR #9: a PR #9 está fechada/);
+  assert.equal(preparos.at(-1).pr, null);
+  assert.equal(rodou, 2, 'recusada não impede o Claude');
+  // a própria PR rascunho da conversa é ignorada sem conferir
+  estado.prAberta = 'https://github.com/gacherubini/crm/pull/12';
+  await cc.enviar({ texto: 'na PR 12 muda o título', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(!conferidas.includes(12));
+  // depois da primeira mensagem liberada, citar PR não muda nada
+  estado.modoVisto = 'escrita'; delete estado.prAberta;
+  const r2 = await cc.enviar({ texto: 'compara com a PR #10', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(!conferidas.includes(10));
+  assert.doesNotMatch(r2.mensagem, /PR #10/);
+  // PR já fixada e outra citada: aviso, como antes
+  estado.pr = { numero: 7, head: 'feat/x', url: 'u' }; estado.modoVisto = 'leitura';
+  const r3 = await cc.enviar({ texto: 'agora na PR #8', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r3.mensagem, /já trabalha na PR #7/);
+  assert.equal(preparos.at(-1).pr, null);
+});
+
+test('Liberar antes da primeira mensagem, com o ciclo de verdade: a conversa roda no brain e continua (revisão final, I1)', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { criarCiclo } = await import('../../ops/claude-code/ciclo.mjs');
+  const { executar } = await import('../../ops/claude-code/proc.mjs');
+  const tmp = pasta(t), raiz = join(tmp, 'brain'), reposDir = join(tmp, 'repos');
+  const git = (...a) => execFileSync('git', a, { cwd: raiz, encoding: 'utf8' });
+  mkdirSync(raiz, { recursive: true }); git('init', '-q', '-b', 'main'); git('config', 'user.email', 'g@x.invalid'); git('config', 'user.name', 'g'); git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(raiz, '.gitignore'), '.claude/worktrees/\nestado/\n'); git('add', '-A'); git('commit', '-q', '-m', 'base');
+  const ciclo = criarCiclo({ raiz, reposDir, executar });
+  const cwds = [];
+  const cc = criarClaudeCode({ raiz, reposDir, estadoPassos: () => raiz, login: logado, ciclo, rodar: async (o) => { cwds.push(o.cwd); return ok(o); }, clonar: async () => {} });
+  await cc.liberar({ conversa: CONVERSA, ligar: true });
+  const r1 = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  const r2 = await cc.enviar({ texto: 'de novo', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(r1.mensagem, 'feito');
+  assert.equal(r2.mensagem, 'feito');
+  assert.match(cwds[0].replace(/\\/g, '/'), /\/brain\/\.claude\/worktrees\/7d4c1f0e$/);
+  assert.equal(cwds[1], cwds[0]);
+  assert.equal(ciclo.estadoDe(CONVERSA).escrita, true);
+});
+
+test('o rodar recebe leitura: true na conversa não liberada e false na liberada (revisão final, M6)', async (t) => {
+  const raiz = pasta(t), modos = {};
+  for (const [nome, escrita] of [['liberada', true], ['leitura', false]]) {
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { modos[nome] = o.leitura; return ok(o); }, ciclo: cicloFalso({ escrita }) });
+    await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  }
+  assert.deepEqual(modos, { liberada: false, leitura: true });
 });

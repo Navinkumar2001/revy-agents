@@ -1,15 +1,18 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { estadoDoClaude, versaoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
-import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
+import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { ambienteDaCaixa, cacheNpmDaCaixa, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
+import { separarResumo } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
@@ -20,16 +23,19 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
-const NOTA = (cwd, branch, ub) => ub
-  ? '[Painel: conversa do Claude Code no repo-travado, que é SÓ LEITURA: não edite, não rode git push nem gh. Se algo não estiver permitido, diga o que precisaria.]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles. O que não estiver nas permissões é negado: diga o que precisaria.]`;
+// `livre`: sandbox ligado na conversa liberada, Bash sem lista (permissoes.mjs).
+// `leitura`: a conversa não foi liberada (ou é o repo-travado, que ainda não escreve). A nota vai na primeira mensagem
+// e de novo quando o modo muda.
+const NOTA = (cwd, branch, leitura, livre) => leitura
+  ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar, com rede (grava só na worktree e no cache do npm, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados.' : 'O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
 
 // O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
 // CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.
 export const sandboxLigado = (env, versao) => Boolean(versao) && env?.CLAUDE_CODE_SANDBOX === `verificado:${versao}`;
 const CACHE_VERSAO_MS = 10 * 60_000;
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, reposDir = pastaDeRepos(env), binario, binArgs = [], versao }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao, home = homedir() }) {
   const bin = binario ?? BINARIO(env);
   versao ??= () => versaoDoClaude({ bin });
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
@@ -74,7 +80,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
       const salvo = ciclo.estadoDe(id);
       let repo = null;
-      if (salvo) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado };
+      // Estado só com a liberação (Liberar antes da primeira mensagem) ainda não tem repo: segue para achar (revisão final, I1).
+      if (salvo && salvo.nome !== undefined) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado };
       else {
         const achado = acharRepo(texto, { local: listarLocais(reposDir), apelidos: apelidos() });
         if (achado) {
@@ -95,12 +102,41 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         const a = await atualizar({ pasta: join(reposDir, repo.nome), executar });
         if (!a.ok) semPull = a.motivo || 'motivo desconhecido';
       }
-      const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
+      // PR existente (revisão final, I4): só a primeira mensagem liberada escolhe a PR, num repo com slug conhecido; a PR
+      // rascunho da própria conversa não conta. Conferida aqui (dele, aberta, não de fork, head não protegida). Recusada vira
+      // aviso e a mensagem roda na branch da conversa. Outra PR depois de fixada é ignorada com aviso.
+      let pr = null, avisoPR = null;
+      const est = ciclo.estadoDe(id);
+      const slug = repo ? (repo.repoTravado ? REPO_TRAVADO : (repo.slug ?? est?.slug ?? null)) : null;
+      const primeiraLiberada = est?.escrita === true && est.modoVisto !== 'escrita';
+      let citada = slug && (primeiraLiberada || est?.pr) ? acharPR(texto, slug) : null;
+      if (citada && est?.prAberta && String(est.prAberta).endsWith(`/pull/${citada}`)) citada = null;
+      if (citada && est.pr && citada !== est.pr.numero) avisoPR = `Esta conversa já trabalha na PR #${est.pr.numero}; para a PR #${citada}, abra uma conversa nova.`;
+      else if (citada && !est.pr) {
+        const c = await conferir({ slug, numero: citada, executar });
+        if (c.ok) pr = c; else avisoPR = `Não vou trabalhar na PR #${citada}: ${c.motivo}. Segui na branch da conversa.`;
+      }
+      const titulo = texto.split('\n')[0];
+      let p;
+      try { p = await ciclo.preparar({ conversa: id, repo, titulo, pr }); }
+      catch (e) {
+        if (!pr) throw e;
+        avisoPR = `Não vou trabalhar na PR #${pr.numero}: ${e.message} Segui na branch da conversa.`;
+        pr = null;
+        p = await ciclo.preparar({ conversa: id, repo, titulo, pr: null });
+      }
       passo({ tipo: 'inicio' });
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env, await versaoAtual()) ? { raiz } : null });
+      const leitura = p.escrita !== true;
+      const caixa = sandboxLigado(env, await versaoAtual());
+      const livre = caixa && !leitura;
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home, cwd: p.cwd, clone: p.estado?.principal ?? (repo ? join(reposDir, repo.nome) : raiz) } : null });
+      // Com caixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só dela (precisa existir antes).
+      if (livre) mkdirSync(cacheNpmDaCaixa(home), { recursive: true });
+      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
+      const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: p.primeira ? `${NOTA(p.cwd, p.branch, p.ub)}\n\n${texto}` : texto, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, repoTravado: p.ub, sinal: parar.signal, aoEvento: passo,
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, ...(livre && { env: ambienteDaCaixa(home) }), esforco: esforco ?? undefined, leitura, sinal: parar.signal, aoEvento: passo,
           // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
           aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {
@@ -113,8 +149,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         if (/login|api key|auth/i.test(r.erro)) { await estado({ forcar: true }); throw erro(503, 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
-      const f = await ciclo.fechar({ conversa: id });
-      let mensagem = r.texto || '(sem texto)';
+      // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao Gustavo.
+      const { resposta, resumo } = separarResumo(r.texto);
+      const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
+      let mensagem = resposta || '(sem texto)';
+      if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.mudou) {
         if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
@@ -133,5 +172,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   }
   const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde }) => ({ conversa, texto, desde }));
 
-  return { estado, enviar, cancelar, andamento, limpar: () => ciclo.limparParadas() };
+  // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
+  async function liberar({ conversa, ligar }) {
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    if (typeof ligar !== 'boolean') throw erro(400, 'ligar tem que ser true ou false.');
+    return ciclo.liberar({ conversa: conversa.toLowerCase(), ligar });
+  }
+  const escrita = (conversa) => typeof conversa === 'string' && UUID.test(conversa) && ciclo.estadoDe(conversa.toLowerCase())?.escrita === true;
+
+  return { estado, enviar, cancelar, andamento, liberar, escrita, limpar: () => ciclo.limparParadas() };
 }

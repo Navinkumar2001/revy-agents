@@ -17,7 +17,8 @@ process.stdin.on("end", () => {
     if (e?.tool_name !== "Bash") return;
     const comando = e?.tool_input?.command;
     if (typeof comando !== "string") return negar("trava: comando ilegível.");
-    const r = analisar(comando, { cwd: e.cwd ?? "", remoto: remotoDe(e.cwd) });
+    // A marca vem do comando do hook (permissoes.mjs), nunca da entrada: o JSON do PreToolUse não decide liberação.
+    const r = analisar(comando, { cwd: e.cwd ?? "", remoto: remotoDe(e.cwd), escrita: process.argv.includes("--escrita") });
     if (r.bloqueado) negar(r.motivo);
   } catch (erro) { negar(`trava: erro ao analisar (${erro?.message ?? erro}).`); }
 });

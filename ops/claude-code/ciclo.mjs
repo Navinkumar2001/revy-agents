@@ -4,10 +4,17 @@
 //    brain está agora (lida na hora, nunca `main` fixo); falhou, o commit fica só na branch da conversa e o erro volta.
 //  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; o servidor empurra a branch e mantém um PR rascunho.
 //    Nunca push na branch padrão, nunca merge. O Claude em si nunca empurra (permissoes.mjs).
-//  - repo-travado: só leitura, roda na pasta clonada, sem branch nem worktree, nada é empurrado.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
+//  - repo-travado: worktree como os outros; só leitura até o dono liberar. Liberado, o servidor empurra para a URL
+//    explícita do AcmeLabs/repo-travado (o clone mantém pushurl inválido).
+//  - toda conversa começa só leitura (worktree, Read/Glob/Grep, nada commitado) até o dono clicar em Liberar escrita.
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
+import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
+import { mensagemDeCommit } from "./commit.mjs";
+import { conferirPR as conferirPRPadrao } from "./pr-existente.mjs";
+import { REPO_TRAVADO } from "./repos.mjs";
+const URL_REPO_TRAVADO = "https://github.com/AcmeLabs/repo-travado.git";
 import { executar as executarPadrao } from "./proc.mjs";
 import { ambienteDoFilho } from "./ambiente.mjs";
 import { ehRepoTravado } from "./trava.mjs";
@@ -16,11 +23,26 @@ import { pegarTrava } from "../empresa/git-sync.mjs";
 
 const DIA = 86_400_000;
 export const DIAS_PARADA = 7;
-const PROTEGIDAS = new Set(["main", "master", "develop", "trunk"]);
-export const ehProtegida = (branch, padrao) => PROTEGIDAS.has(branch) || branch === padrao || !/^claude\/[0-9a-f]{8}$/.test(branch);
+// Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
+const PROTEGIDAS = ["main", "master", "develop", "trunk"];
+// Branch local de uma conversa: a antiga claude/<8 hex> ou a do padrão do Gustavo.
+const LOCAL = /^(?:claude\/[0-9a-f]{8}|gustavolacerda\/[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+// Nome de branch remota aceitável: sem ":" (refspec), sem "..", sem espaço, sem começar com "-" ou "refs/".
+const REMOTA = /^(?!-)(?!refs\/)(?!.*\.\.)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]+$/;
+
+// Branch nova da conversa no padrão do Gustavo (spec de 30 nov 2026): gustavolacerda/<assunto>-<8 hex do id>. Com 4,
+// duas conversas de mesmo assunto e mesmo começo de id dividiriam a branch (o teste do portão pegou).
+export function nomeDaBranch(titulo, conversa) {
+  const assunto = String(titulo ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "update";
+  return `gustavolacerda/${assunto}-${String(conversa).toLowerCase().slice(0, 8)}`;
+}
+const UUID_CONVERSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
-const AUTOR = { GIT_AUTHOR_NAME: "claude code via @gustavo", GIT_AUTHOR_EMAIL: "claude-code@gustavo-brain.invalid", GIT_COMMITTER_NAME: "claude code via @gustavo", GIT_COMMITTER_EMAIL: "claude-code@gustavo-brain.invalid" };
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
+// gh do servidor: ambiente por allowlist (sem GITHUB_TOKEN/GH_TOKEN do .env, que ganhariam do login do gh e não alcançam a
+// org da Acme) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
+const GH = ambienteGit(SEM_PROMPT);
 // Hooks do repo e fsmonitor nunca rodam pelo servidor (o modelo pode ter gravado um): TRAVAS_GIT (git-seguro.mjs).
 // O portão só junta sozinho CONTEÚDO: markdown de Skills/Projects/Resources/Areas/Spaces e o casos.json de cada skill.
 // Qualquer outro arquivo (código, config, lint, package.json) fica na branch claude/<id> para o Gustavo juntar à mão,
@@ -54,10 +76,15 @@ export function destinoDoRemoto(urlFetch, urlPush, esperado = null) {
   if (esperado && String(esperado).toLowerCase() !== `gacherubini/${f.nome}`) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
   return { ok: true, slug: `gacherubini/${f.nome}` };
 }
-// Push da branch da conversa, nunca outra coisa: refspec explícito (ignora remote.origin.push que o modelo possa ter gravado).
-export function argumentosDoPush(branch, padrao) {
-  if (ehProtegida(branch, padrao)) throw new Error("branch protegida: o servidor só empurra claude/<id>");
-  return ["push", "--no-verify", "-u", "origin", `refs/heads/${branch}:refs/heads/${branch}`];
+// Push da branch da conversa, nunca outra coisa: refspec explícito local:remota (ignora remote.origin.push que o modelo
+// possa ter gravado). `remota` é a própria branch da conversa ou a head de uma PR existente do Gustavo. Nunca --force.
+// `destino`: origin, ou a URL explícita do repo-travado.
+export function argumentosDoPush({ local, remota, padrao, protegidas = [], destino = "origin" }) {
+  if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
+  if (!REMOTA.test(String(remota))) throw new Error(`branch remota inválida: ${remota}`);
+  const baixa = String(remota).toLowerCase();
+  if (PROTEGIDAS.includes(baixa) || baixa === String(padrao ?? "").toLowerCase() || protegidas.some((p) => String(p).toLowerCase() === baixa)) throw new Error(`branch protegida: ${remota}`);
+  return ["push", "--no-verify", "-u", destino, `refs/heads/${local}:refs/heads/${remota}`];
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 
@@ -71,11 +98,20 @@ export async function portaoPadrao({ cwd, executar = executarPadrao }) {
   return { ok: true };
 }
 
-export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000, verificarDestino }) {
+// `urlRepoTravado` e `conferirPR` são trocados nos testes (push num repositório local; PR fechada entre mensagens).
+export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000, verificarDestino, urlRepoTravado = URL_REPO_TRAVADO, conferirPR: conferir = conferirPRPadrao }) {
   const pastaEstado = pastaClaudeCode(raiz);
   const arquivo = (conversa) => join(pastaEstado, `${String(conversa).toLowerCase()}.json`);
   const ler = (conversa) => { try { return JSON.parse(readFileSync(arquivo(conversa), "utf8")); } catch { return null; } };
-  const gravar = (e) => { mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2)); };
+  // `escrita`/`escritaEm` são só do `liberar`: quem grava depois de awaits (preparar, fechar) relê esses campos do disco,
+  // senão um clique em Liberar/Desligar no meio de uma mensagem seria desfeito pela cópia velha (revisão final, I2).
+  const gravar = (e, { liberacao = false } = {}) => {
+    if (!liberacao) {
+      const d = ler(e.conversa);
+      for (const k of ["escrita", "escritaEm"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
+    }
+    mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2));
+  };
   // `rede`: push/fetch precisam de credencial; o resto roda sem helper de credencial.
   // Todo git do servidor: hooks e fsmonitor desligados, e ambiente por allowlist (nada do .env).
   const git = (cwd, args, env = {}, { rede = false } = {}) => executar("git", [...TRAVAS_GIT, ...(rede ? [] : ["-c", "credential.helper="]), ...args], { cwd, ambiente: ambienteGit({ ...SEM_PROMPT, ...env }) });
@@ -98,7 +134,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
   function conferirPonteiro(e) {
     let atual = "";
-    try { atual = readFileSync(join(e.worktree, ".git"), "utf8").trim(); } catch { /* sumiu */ }
+    // lstat antes: um FIFO travaria o painel inteiro no open, e um link para /dev/zero encheria a memória (revisão final, I7).
+    try { const f = join(e.worktree, ".git"), s = lstatSync(f); if (s.isFile() && s.size < 4096) atual = readFileSync(f, "utf8").trim(); } catch { /* sumiu */ }
     const m = /^gitdir:\s*(.+)$/.exec(atual);
     if (!m || barra(resolve(e.worktree, m[1])) !== barra(e.gitdir)) throw new Error("o .git da worktree foi alterado: nada foi commitado nem empurrado.");
   }
@@ -123,27 +160,32 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // repo: null (brain) ou { nome, repoTravado? }. Devolve onde o Claude roda.
-  async function preparar({ conversa, repo = null, titulo = "" }) {
+  // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o Gustavo cita uma PR dele na conversa liberada.
+  async function preparar({ conversa, repo = null, titulo = "", pr = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
     if (e.nome !== undefined && !repo) repo = e.nome === null ? null : { nome: e.nome, repoTravado: e.repoTravado };
     e.nome = repo?.nome ?? null; e.repoTravado = Boolean(repo?.repoTravado);
     if (repo?.slug && !e.slug) e.slug = repo.slug;
+    if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
+    if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
 
-    if (e.repoTravado) {
-      e.cwd = join(reposDir, repo.nome).replace(/\\/g, "/"); e.worktree = null; e.branch = null;
-      gravar(e);
-      return { cwd: e.cwd, ub: true, primeira: !e.iniciada, estado: e };
-    }
+    // Toda conversa tem worktree, inclusive o repo-travado e a conversa só leitura (plano 2026-11-30-liberar-escrita):
+    // liberar no meio da conversa não muda a pasta, então a sessão do Claude continua.
+    const escrita = e.escrita === true, modo = escrita ? "escrita" : "leitura";
+    const nota = !e.iniciada || e.modoVisto !== modo;
+    e.modoVisto = modo;
     const principal = repo ? join(reposDir, repo.nome) : raiz;
     const wt = (repo ? join(reposDir, ".worktrees", repo.nome, id) : join(raiz, ".claude", "worktrees", id)).replace(/\\/g, "/");
-    const branch = `claude/${id}`;
-    if (!existsSync(wt)) {
+    const branch = e.branch ?? nomeDaBranch(e.titulo, conversa);
+    const nova = !existsSync(wt);
+    if (nova) {
       mkdirSync(dirname(wt), { recursive: true });
       let base;
-      if (repo) { await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
+      // O repo-travado é buscado pelo servidor antes (atualizarRepoTravado, com a config do clone conferida).
+      if (repo) { if (!e.repoTravado) await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
       else { const atual = await ramoAtualDaRaiz(); base = atual === "HEAD" ? await exigir(principal, ["rev-parse", "HEAD"]) : atual; e.padrao = atual; }
       const existe = (await git(principal, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).status === 0;
       await exigir(principal, existe ? ["worktree", "add", wt, branch] : ["worktree", "add", "-b", branch, wt, base]);
@@ -151,21 +193,61 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     }
     e.cwd = wt; e.worktree = wt; e.branch = branch; e.principal = principal.replace(/\\/g, "/");
     e.gitdir = await gitdirDa(principal, wt);
+    if (pr && !e.pr) await fixarPR(e, pr);
+    const avanco = nova || pr ? { avancou: null } : await avancar(e);
     gravar(e);
-    return { cwd: wt, ub: false, branch, primeira: !e.iniciada, estado: e };
+    return { cwd: wt, ub: e.repoTravado, branch, primeira: !e.iniciada, escrita, nota, avancou: avanco.avancou, aviso: avanco.aviso ?? null, estado: e };
+  }
+
+  // A worktree passa para a branch da PR (origin/<head>), mantendo o nome local da conversa. Só sem trabalho local: o que
+  // já foi feito noutra branch não é levado para a PR de ninguém.
+  async function fixarPR(e, pr) {
+    if (e.nome === null) throw new Error("PR existente só vale para repo, não para o brain.");
+    if (!e.repoTravado) await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    const alvo = `origin/${pr.head}`;
+    const local = Number((await gitWt(e, ["rev-list", "--count", `${e.base}..HEAD`])).stdout.trim()) || 0;
+    const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
+    if (local || sujo) throw new Error(`esta conversa já tem trabalho na branch ${e.branch}: para trabalhar na PR #${pr.numero}, abra uma conversa nova.`);
+    await exigirWt(e, ["checkout", "-q", "-B", e.branch, alvo]);
+    e.pr = { numero: pr.numero, head: pr.head, url: pr.url };
+    e.branchRemota = pr.head;
+    e.base = alvo;
+  }
+
+  // Antes de cada mensagem: sem commit local nem mudança pendente, a worktree anda até o alvo (brain: a branch atual da
+  // raiz; repos: origin/<padrão>, ou a branch da PR fixada). Com trabalho local, não mexe e o Claude é avisado.
+  async function avancar(e) {
+    let alvo;
+    if (e.nome === null) {
+      const atual = await ramoAtualDaRaiz();
+      if (atual === "HEAD") return { avancou: false };
+      alvo = atual;
+    } else {
+      if (!e.repoTravado) await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+      alvo = `origin/${e.branchRemota ?? e.padrao}`;
+    }
+    const conta = async (faixa) => Number((await gitWt(e, ["rev-list", "--count", faixa])).stdout.trim()) || 0;
+    if (!(await conta(`HEAD..${alvo}`))) return { avancou: false };
+    const local = await conta(`${alvo}..HEAD`);
+    const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
+    // Com trabalho local a worktree não avança. O Claude não consegue integrar (o .git fica fora da caixa), então não se
+    // pede rebase (revisão final, I3): na branch padrão nada a dizer (a da conversa empurra igual); na da PR, informar.
+    if (local || sujo) return { avancou: false, aviso: e.branchRemota ? `${alvo} andou no GitHub e esta conversa tem trabalho local. Você não consegue integrar (o .git é do servidor): siga no pedido e avise o Gustavo que a branch da PR andou.` : null };
+    const m = await gitWt(e, ["merge", "--ff-only", alvo]);
+    return m.status === 0 ? { avancou: true } : { avancou: false, aviso: `não consegui avançar até ${alvo}: ${fim(m.stderr || m.stdout, 200)}` };
   }
 
   function iniciou(conversa) { const e = ler(conversa); if (e) { e.iniciada = true; e.ultima = agora(); gravar(e); } }
 
-  async function commitar(wt, e, comIdentidade) {
+  // Commit como o Gustavo (identidade do repo em config/identidade-git.json), com o resumo que o Claude deu em inglês; nada
+  // que cite Claude, agente ou painel (spec de 30 nov 2026).
+  const slugDe = (e) => (e.repoTravado ? REPO_TRAVADO : e.slug ?? null);
+  async function commitar(e, resumo) {
     conferirPonteiro(e);
     const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     if (sujo) {
       await exigirWt(e, ["add", "-A"]);
-      const msg = `Panel conversation ${idCurto(e.conversa)}: update`;
-      let env = AUTOR;
-      if (!comIdentidade) { const u = await gitWt(e, ["config", "user.email"]); env = u.stdout.trim() ? {} : AUTOR; }
-      await exigirWt(e, ["commit", "--no-verify", "-m", msg], env);
+      await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
     }
     const base = e.base;
     const n = (await gitWt(e, ["rev-list", "--count", `${base}..HEAD`])).stdout.trim();
@@ -181,7 +263,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     for (let i = 0; i < tentativasTrava && !(pegou = pegarTrava(trava, agora())); i++) await new Promise((ok) => setTimeout(ok, pausaTrava));
     if (!pegou) return { juntou: false, erro: "O git do brain está ocupado (sincronização em andamento). Tente de novo; o trabalho está na branch " + e.branch + "." };
     try {
-      const m = await git(raiz, ["merge", "--no-verify", "--no-edit", e.branch], AUTOR);
+      const m = await git(raiz, ["merge", "--no-verify", "--no-edit", e.branch], ambienteDeAutor(identidadeDe(raiz, null)));
       if (m.status !== 0) {
         await git(raiz, ["merge", "--abort"]);
         return { juntou: false, erro: `Não consegui juntar em ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho está na branch ${e.branch}.` };
@@ -198,7 +280,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const d = destinoDoRemoto(f.stdout.trim(), p.stdout.trim(), e.slug);
     if (!d.ok) return { ok: false, erro: `Remoto não confere (${d.motivo}): commit ficou local em ${e.branch}.` };
     if (e.visto !== d.slug) {
-      const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, env: SEM_PROMPT });
+      const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
       if (g.status !== 0 || j?.isPrivate !== true || String(j?.owner?.login ?? "").toLowerCase() !== "gacherubini") return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
       e.visto = d.slug; gravar(e);
@@ -206,32 +288,52 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { ok: true, slug: d.slug };
   }
 
-  async function abrirOuAtualizarPR(wt, e) {
-    if (e.repoTravado || ehRepoTravado(wt) || ehRepoTravado(e.principal)) return { erro: "repo-travado é só leitura: não empurrei." };
-    const dest = await (verificarDestino ?? destinoPermitido)(e);
-    if (!dest.ok) return { erro: dest.erro };
+  async function abrirOuAtualizarPR(wt, e, resumo) {
+    // repo-travado: só com a escrita liberada (fechar já confere) e só para a URL explícita; o clone segue sem push.
+    const ub = e.repoTravado === true;
+    if (!ub && (ehRepoTravado(wt) || ehRepoTravado(e.principal))) return { erro: "repo-travado fora do fluxo liberado: não empurrei." };
+    let repo;
+    if (ub) repo = REPO_TRAVADO;
+    else {
+      const dest = await (verificarDestino ?? destinoPermitido)(e);
+      if (!dest.ok) return { erro: dest.erro };
+      // --repo com o slug conferido: sem ele o gh escolhe o repo pelos remotos (e prefere `upstream` a `origin`).
+      repo = dest.slug ?? e.slug;
+    }
+    // PR existente: conferida de novo a cada push (pode ter sido fechada ou mergeada desde a última mensagem).
+    if (e.pr) {
+      const c = await conferir({ slug: repo, numero: e.pr.numero, executar });
+      if (!c.ok) return { erro: `Não empurrei: ${c.motivo}.` };
+    }
+    const remota = e.branchRemota ?? e.branch;
     let args;
-    try { args = argumentosDoPush(e.branch, e.padrao); } catch (x) { return { erro: `Branch protegida: não empurrei (${x.message}).` }; }
+    try { args = argumentosDoPush({ local: e.branch, remota, padrao: e.padrao, destino: ub ? urlRepoTravado : "origin" }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
     conferirPonteiro(e);
     const p = await gitWt(e, args, {}, { rede: true });
-    if (p.status !== 0) return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
-    if (e.pr) return { pr: e.pr };
-    // --repo com o slug conferido: sem ele o gh escolhe o repo pelos remotos (e prefere `upstream` a `origin`).
-    const repo = dest.slug ?? e.slug;
-    if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${e.branch}.` };
-    const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: wt, env: SEM_PROMPT });
+    if (p.status !== 0) {
+      if (/rejected|non-fast-forward|fetch first/i.test(p.stderr)) return { erro: `A branch ${remota} andou no GitHub e tem commits que esta conversa não tem. Nada foi forçado: o trabalho ficou na branch local ${e.branch}. Integre à mão (git pull na branch) ou abra uma conversa nova a partir da PR.` };
+      return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
+    }
+    if (e.pr?.url) return { pr: e.pr.url }; // PR existente do Gustavo, fixada na conversa
+    if (e.prAberta) return { pr: e.prAberta };
+    if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${remota}.` };
+    const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
     if (lista.status === 0 && lista.stdout.trim()) return { pr: lista.stdout.trim() };
-    const c = await executar("gh", ["pr", "create", "--repo", repo, "--draft", "--base", e.padrao, "--head", e.branch, "--title", `Panel conversation ${idCurto(e.conversa)}`, "--body", "Draft opened from a conversation in the gustavo-brain panel."], { cwd: wt, env: SEM_PROMPT });
+    const c = await executar("gh", ["pr", "create", "--repo", repo, "--draft", "--base", e.padrao, "--head", remota, "--title", mensagemDeCommit(resumo), "--body", ""], { cwd: e.principal, ambiente: GH });
     if (c.status !== 0) return { erro: `A branch foi empurrada, mas o PR rascunho falhou: ${fim(c.stderr, 300)}` };
     return { pr: c.stdout.trim().split("\n").pop() };
   }
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
-  async function fechar({ conversa }) {
+  // `resumo`: a linha "Commit: ..." que o Claude deu (commit.mjs); vira mensagem do commit e título da PR rascunho.
+  // `escrita`: o modo em que a mensagem rodou (o que o preparar devolveu). Commita só se rodou liberada E continua liberada:
+  // liberar durante uma mensagem só leitura não commita o que estiver sujo; desligar no meio não deixa commitar.
+  async function fechar({ conversa, resumo = "", escrita }) {
     const e = ler(conversa);
-    if (!e || e.repoTravado || !e.worktree) return { mudou: false };
+    // Sem a liberação do dono nada é commitado, empurrado ou juntado, mesmo com a worktree suja.
+    if (!e || !e.worktree || e.escrita !== true || escrita === false) return { mudou: false };
     try {
-      const { sujo, adiante } = await commitar(e.worktree, e, Boolean(e.nome === null));
+      const { sujo, adiante } = await commitar(e, resumo);
       if (!sujo && !adiante) return { mudou: false };
       let r;
       if (e.nome === null) {
@@ -241,8 +343,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         const p = await portao({ cwd: e.worktree, executar });
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
-        r = await abrirOuAtualizarPR(e.worktree, e);
-        if (r.pr) { e.pr = r.pr; gravar(e); }
+        r = await abrirOuAtualizarPR(e.worktree, e, resumo);
+        if (r.pr && !e.pr) { e.prAberta = r.pr; gravar(e); }
       }
       return { mudou: true, ...r };
     } catch (erro) { return { mudou: true, erro: String(erro?.message ?? erro) }; }
@@ -267,5 +369,17 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return removidas;
   }
 
-  return { preparar, fechar, iniciou, limparParadas, estadoDe: ler };
+  // "Liberar escrita" do Chat (spec de 30 nov 2026): só a rota do dono chama. Vale também antes da primeira mensagem.
+  // O estado fica em estado/, fora da worktree e fora do que o sandbox lê ou grava.
+  function liberar({ conversa, ligar }) {
+    if (!UUID_CONVERSA.test(String(conversa))) throw new Error("conversa inválida");
+    if (typeof ligar !== "boolean") throw new Error("ligar tem que ser true ou false");
+    const e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora() };
+    e.escrita = ligar;
+    e.escritaEm = agora();
+    gravar(e, { liberacao: true });
+    return { escrita: ligar };
+  }
+
+  return { preparar, fechar, iniciou, limparParadas, liberar, estadoDe: ler };
 }

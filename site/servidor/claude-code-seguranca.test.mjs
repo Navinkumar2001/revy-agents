@@ -18,11 +18,11 @@ const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 const FALSO = fileURLToPath(new URL('../../ops/claude-code/teste/claude-falso.mjs', import.meta.url));
 const logado = async () => ({ estado: 'logado', dica: '' });
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'cc-seg-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return p; }
-function cicloFalso(cwd) {
+function cicloFalso(cwd, { escrita = true } = {}) {
   const estados = new Map();
   return {
     estadoDe: (c) => estados.get(c) ?? null,
-    preparar: async ({ conversa, repo }) => { const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd, branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada }; },
+    preparar: async ({ conversa, repo }) => { const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd, branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita }; },
     iniciou: (c) => { const e = estados.get(c); if (e) e.iniciada = true; },
     fechar: async () => ({ mudou: false }), limparParadas: async () => [],
   };
@@ -50,10 +50,10 @@ test('clone com outro nome mas remoto do repo-travado: continua só leitura e ga
   mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: dir }); execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:AcmeLabs/repo-travado.git'], { cwd: dir });
   const clones = [], chamadas = [];
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(raiz), reposDir, clonar: async (o) => { clones.push(!!o.repoTravado); }, rodar: async (o) => { chamadas.push(o); return { texto: 'ok', erro: null, sessao: o.sessao, custo: null, uso: null }; } });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(raiz, { escrita: false }), reposDir, clonar: async (o) => { clones.push(!!o.repoTravado); }, rodar: async (o) => { chamadas.push(o); return { texto: 'ok', erro: null, sessao: o.sessao, custo: null, uso: null }; } });
   await cc.enviar({ texto: 'no ub, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(clones, [false, true]);
-  assert.equal(chamadas[0].repoTravado, true);
+  assert.equal(chamadas[0].leitura, true, 'sem liberação, só leitura');
   assert.deepEqual(chamadas[0].settings.permissions.allow, ['Read', 'Glob', 'Grep']);
 });
 

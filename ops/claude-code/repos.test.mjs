@@ -64,7 +64,7 @@ function gitFalso(config = CONFIG_UB, pull = { status: 0, stdout: '', stderr: ''
     if (args.includes('--list')) return { status: 0, stdout: config.join('\n') + '\n', stderr: '' };
     return pull;
   };
-  return { chamadas, executar, pulls: () => chamadas.filter((c) => c.args.includes('pull')) };
+  return { chamadas, executar, pulls: () => chamadas.filter((c) => c.args.includes('fetch') || c.args.includes('pull')) };
 }
 
 test('repo-travado: o servidor puxa só fast-forward, com ambiente mínimo e git sem nada que execute', async () => {
@@ -85,7 +85,7 @@ test('repo-travado: o servidor puxa só fast-forward, com ambiente mínimo e git
     }
     const [pull] = f.pulls();
     assert.deepEqual(pull.args.slice(0, 2), ['-C', '/r/repo-travado']);
-    assert.deepEqual(pull.args.slice(-3), ['pull', '--ff-only', '--no-rebase']);
+    assert.deepEqual(pull.args.slice(-3), ['fetch', '--prune', 'origin'], 'só busca: quem avança é a worktree da conversa');
   } finally {
     if (antes === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = antes;
   }

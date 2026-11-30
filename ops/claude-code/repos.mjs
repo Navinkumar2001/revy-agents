@@ -55,9 +55,9 @@ export async function garantirClone({ nome, repo, reposDir, executar, existe = e
   return pasta;
 }
 
-// O repo-travado anda sem o Gustavo: a cada mensagem o servidor puxa a branch atual antes de o Claude ler. Só fast-forward
-// (a pasta nunca tem commit local). O Claude continua só com Read/Glob/Grep.
-// É o único git do servidor que roda a cada mensagem num clone de terceiro, então nada nele pode executar código:
+// O repo-travado anda sem o Gustavo: a cada mensagem o servidor busca (fetch) no clone antes de o Claude ler; a worktree
+// da conversa avança sozinha depois (ciclo.mjs). O clone em si nunca muda de commit nem recebe commit.
+// Roda a cada mensagem num clone de terceiro, então nada nele pode executar código:
 //  - ambiente por allowlist (sem .env, sem GITHUB_TOKEN: o `gh` usa o login guardado) e sem config de sistema;
 //  - `-c` que desligam hooks, fsmonitor, symlinks, submódulos e todo protocolo que não seja https;
 //  - a config local tem que ser só a de um clone comum (filtro, sshCommand, include, insteadOf: recusa) e o remoto
@@ -92,9 +92,10 @@ async function puxarRepoTravado({ pasta, executar }) {
     if (estranha) return { ok: false, motivo: `config do clone tem ${estranha[0]}, que o servidor não aceita` };
     const urls = pares.filter(([k]) => k === "remote.origin.url").map(([, v]) => v);
     if (urls.length !== 1 || !URL_UB.test(urls[0])) return { ok: false, motivo: "o remoto do clone não é https://github.com/AcmeLabs/repo-travado" };
-    const r = await git(["pull", "--ff-only", "--no-rebase"], 60_000);
+    // Só busca: cada conversa tem worktree própria e avança sozinha (ciclo.mjs, avancar). O clone nunca muda de commit.
+    const r = await git(["fetch", "--prune", "origin"], 60_000);
     if (r.status === 0) return { ok: true };
-    return { ok: false, motivo: linha(r.stderr || (r.timeout ? "o pull passou de 60 s" : "git pull falhou")) };
+    return { ok: false, motivo: linha(r.stderr || (r.timeout ? "o fetch passou de 60 s" : "git fetch falhou")) };
   } catch (e) {
     return { ok: false, motivo: String(e?.message ?? e).slice(0, 200) };
   }
