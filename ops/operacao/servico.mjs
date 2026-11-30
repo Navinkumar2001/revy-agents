@@ -397,7 +397,7 @@ ExecStart=${exec}
 ${def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
 `;
   if (def.sempre) return { service, timer: null };
-  const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs}`;
+  const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs} America/Sao_Paulo`;
   const timer = `[Unit]
 Description=${def.descricao} (agenda)
 
@@ -492,19 +492,13 @@ export const ehGatewayOrfao = (perfil, linha) => {
 
 // Mata a árvore de cada serviço e roda a tarefa de novo: o /End do agendador não mata os filhos, e com
 // "ignorar a nova" o /Run seguinte não faria nada. Devolve uma linha por serviço.
-export function reiniciar(nomes = [], { plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid, uid = process.getuid?.() ?? 501 } = {}) {
-  if (plataforma !== "linux" && plataforma !== "darwin") exigirWindows(plataforma);
+export function reiniciar(nomes = [], { plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
+  if (plataforma !== "linux") exigirWindows(plataforma);
   const alvos = nomes.length ? nomes : LONGA_DURACAO;
   const invalidos = alvos.filter((n) => !SERVICOS[n]);
   if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
-  // Linux e macOS: o próprio supervisor reinicia a árvore inteira, não há processo para caçar.
+  // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
   if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO}${nome}.service`]).status === 0 }));
-  if (plataforma === "darwin") {
-    return alvos.map((nome) => {
-      const rotulo = Object.keys(SERVICOS_MAC).find((k) => SERVICOS_MAC[k].rodar === nome);
-      return { nome, mortos: [], subiu: Boolean(rotulo) && executar("launchctl", ["kickstart", "-k", `gui/${uid}/${LABEL_MAC}${rotulo}`]).status === 0 };
-    });
-  }
   const perfil = ambiente.BRAIN_PERFIL || "";
   const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
   return alvos.map((nome) => {

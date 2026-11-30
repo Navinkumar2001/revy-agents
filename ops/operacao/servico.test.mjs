@@ -313,6 +313,7 @@ test("reiniciar aceita um processo só (o PowerShell não faz array) e recusa fo
   const s = comProcessos(PROCESSOS[1]);
   assert.deepEqual(reiniciar(["painel"], { plataforma: "win32", executar: s.executar, pidProprio: 1 })[0].mortos, [11]);
   assert.throws(() => reiniciar([], { plataforma: "freebsd", executar: s.executar }), /só o Windows tem instalador/);
+  assert.throws(() => reiniciar([], { plataforma: "darwin", executar: s.executar }), /só o Windows tem instalador/);
 });
 
 test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de cada serviço", () => {
@@ -386,8 +387,8 @@ test("units do systemd: timers com o ritmo de cada rodada, todos Persistent, as 
   assert.match(t("timer"), /OnUnitActiveSec=1min/);
   assert.match(t("timer-lento"), /OnUnitActiveSec=15min/);
   assert.match(t("vigia"), /OnUnitActiveSec=5min/);
-  assert.match(t("resumo"), /OnCalendar=\*-\*-\* 08:00\n/);
-  assert.match(t("backup"), /OnCalendar=\*-\*-\* 02:30\n/);
+  assert.match(t("resumo"), /OnCalendar=\*-\*-\* 08:00 America\/Sao_Paulo\n/);
+  assert.match(t("backup"), /OnCalendar=\*-\*-\* 02:30 America\/Sao_Paulo\n/);
   for (const nome of ["timer", "timer-lento", "vigia", "resumo", "backup"]) {
     assert.match(t(nome), /Persistent=true/);
     assert.match(t(nome), /WantedBy=timers\.target/);
@@ -443,13 +444,6 @@ test("reiniciar no linux chama systemctl --user restart, sem caçar processo", (
   assert.equal(reiniciar(["gateway"], { plataforma: "linux", executar: falha.executar })[0].subiu, false);
   const nunca = () => assert.fail("não devia rodar");
   assert.throws(() => reiniciar(["outro"], { plataforma: "linux", executar: nunca }), /serviço desconhecido: outro/);
-});
-
-test("reiniciar no macOS pede ao launchd o kickstart do rótulo certo", () => {
-  const s = sistema();
-  const r = reiniciar(["gateway", "xvfb"], { plataforma: "darwin", executar: s.executar, uid: 501 });
-  assert.deepEqual(s.chamadas, [["launchctl", "kickstart", "-k", "gui/501/dev.gustavo-brain.gateway"]]);
-  assert.deepEqual(r.map((x) => x.subiu), [true, false]);
 });
 
 test("estado no linux lê o systemctl --user list-units e marca o que não está instalado", () => {

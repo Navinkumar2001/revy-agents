@@ -134,7 +134,7 @@ function lerEstado(raiz) {
 
 // Uma conferência com memória entre rodadas. `opcoes` vai para verificar() e para alertar().
 // Agente travado não espera a segunda rodada: o log é certeiro e só uma subida nova solta o banco.
-// `reiniciarGateway` é o reiniciar() do servico.mjs (systemd no Linux, launchd no macOS); os testes passam um falso.
+// `reiniciarGateway` é o reiniciar() do servico.mjs (systemd no Linux; onde não há reinício, ele lança e fica o aviso); os testes passam um falso.
 export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente, reiniciarGateway = async () => reiniciar(["gateway"]), ...opcoes }) {
   const problemas = await verificar({ raiz, agora, ambiente, ...opcoes });
   const estado = lerEstado(raiz);
