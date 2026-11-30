@@ -162,25 +162,32 @@ test('de ponta a ponta com o binário falso: passos ao vivo no arquivo, resposta
   assert.equal(passos.length, 6);
 });
 
-test('sandboxLigado: só o valor exato liga', () => {
-  assert.equal(sandboxLigado({ CLAUDE_CODE_SANDBOX: 'verificado' }), true);
-  for (const v of [undefined, '', '1', 'true', 'Verificado', ' verificado', 'verificado '])
-    assert.equal(sandboxLigado({ CLAUDE_CODE_SANDBOX: v }), false, String(v));
-  assert.equal(sandboxLigado(undefined), false);
+test('sandboxLigado: só "verificado:<versão>" com a versão que está rodando liga', () => {
+  const env = { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' };
+  assert.equal(sandboxLigado(env, '2.1.332'), true);
+  assert.equal(sandboxLigado(env, '2.1.333'), false, 'o claude se atualizou: a verificação não vale mais');
+  assert.equal(sandboxLigado(env, null), false, 'versão desconhecida');
+  assert.equal(sandboxLigado(env, ''), false);
+  for (const v of [undefined, '', '1', 'true', 'verificado', 'Verificado:2.1.332', ' verificado:2.1.332', 'verificado:2.1.332 '])
+    assert.equal(sandboxLigado({ CLAUDE_CODE_SANDBOX: v }, '2.1.332'), false, String(v));
+  assert.equal(sandboxLigado(undefined, '2.1.332'), false);
 });
 
 test('a sessão leva o sandbox quando ligado e os executores ficam fora quando não', async (t) => {
   const raiz = pasta(t);
   const recebido = {};
-  for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado' }], ['desligado', {}]]) {
-    const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; return ok(o); }, ciclo: cicloFalso() });
+  const versao = async () => '2.1.332';
+  for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }], ['desligado', {}], ['outraVersao', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.300' }]]) {
+    const cc = criarClaudeCode({ raiz, env, versao, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; return ok(o); }, ciclo: cicloFalso() });
     await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
   }
   assert.equal(recebido.ligado.sandbox.enabled, true);
   assert.ok(recebido.ligado.sandbox.filesystem.denyRead.includes(`${raiz.replace(/\\/g, '/')}/.env`));
   assert.ok(recebido.ligado.permissions.allow.includes('Bash(node --test:*)'));
-  assert.equal(recebido.desligado.sandbox, undefined);
-  assert.equal(recebido.desligado.permissions.allow.includes('Bash(node --test:*)'), false);
+  for (const nome of ['desligado', 'outraVersao']) {
+    assert.equal(recebido[nome].sandbox, undefined, nome);
+    assert.equal(recebido[nome].permissions.allow.includes('Bash(node --test:*)'), false, nome);
+  }
 });
 
 test('a nota diz que o servidor commita', async (t) => {

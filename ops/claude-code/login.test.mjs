@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estadoDoClaude } from './login.mjs';
+import { estadoDoClaude, versaoDoClaude } from './login.mjs';
+
+test('versaoDoClaude: lê "2.1.332 (Claude Code)"; qualquer outra coisa é null', async () => {
+  const com = (stdout, status = 0) => async () => ({ status, stdout });
+  assert.equal(await versaoDoClaude({ executar: com('2.1.332 (Claude Code)\n') }), '2.1.332');
+  assert.equal(await versaoDoClaude({ executar: com('') }), null);
+  assert.equal(await versaoDoClaude({ executar: com('Claude Code') }), null);
+  assert.equal(await versaoDoClaude({ executar: com('2.1.332 (Claude Code)', 1) }), null);
+  assert.equal(await versaoDoClaude({ executar: async () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); } }), null);
+});
 
 const AGORA = Date.parse('2026-11-30T12:00:00Z');
 const com = (saida) => async () => saida;

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
-import { estadoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
+import { estadoDoClaude, versaoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
 import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos } from '../../ops/claude-code/repos.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
@@ -24,14 +24,25 @@ const NOTA = (cwd, branch, ub) => ub
   ? '[Painel: conversa do Claude Code no repo-travado, que é SÓ LEITURA: não edite, não rode git push nem gh. Se algo não estiver permitido, diga o que precisaria.]'
   : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. Comandos git e gh com aspas, $ ou crase são negados: escreva sem eles. O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
-// O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs). Sem ele, os testes não rodam pelo Chat.
-export const sandboxLigado = (env) => env?.CLAUDE_CODE_SANDBOX === 'verificado';
+// O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
+// CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.
+export const sandboxLigado = (env, versao) => Boolean(versao) && env?.CLAUDE_CODE_SANDBOX === `verificado:${versao}`;
+const CACHE_VERSAO_MS = 10 * 60_000;
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, reposDir = pastaDeRepos(env), binario, binArgs = [] }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, reposDir = pastaDeRepos(env), binario, binArgs = [], versao }) {
   const bin = binario ?? BINARIO(env);
+  versao ??= () => versaoDoClaude({ bin });
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
   let cache = { quando: -Infinity, valor: null }, renovando = null;
+  let cacheVersao = { quando: -Infinity, valor: null };
+  // Só pergunta a versão quando o .env pede o sandbox; guardada por 10 min (um update do claude cai em até 10 min).
+  async function versaoAtual() {
+    if (!String(env?.CLAUDE_CODE_SANDBOX ?? '').startsWith('verificado:')) return null;
+    if (agora() - cacheVersao.quando < CACHE_VERSAO_MS) return cacheVersao.valor;
+    cacheVersao = { quando: agora(), valor: await versao() };
+    return cacheVersao.valor;
+  }
 
   // `rapido`: quem só pinta a bolinha (abrir o Chat) recebe o último valor na hora, mesmo velho, e a renovação corre em segundo plano.
   async function estado({ forcar = false, rapido = false } = {}) {
@@ -86,7 +97,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
       passo({ tipo: 'inicio' });
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env) ? { raiz } : null });
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir, sandbox: sandboxLigado(env, await versaoAtual()) ? { raiz } : null });
       let r;
       try {
         r = await rodar({ bin, binArgs, cwd: p.cwd, texto: p.primeira ? `${NOTA(p.cwd, p.branch, p.ub)}\n\n${texto}` : texto, sessao: id, primeira: p.primeira, settings, esforco: esforco ?? undefined, repoTravado: p.ub, sinal: parar.signal, aoEvento: passo,

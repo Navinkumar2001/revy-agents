@@ -19,6 +19,18 @@ export function executarSimples(bin, args, { tempo = TEMPO } = {}) {
   });
 }
 
+// A versão que está rodando ("2.1.332 (Claude Code)" -> "2.1.332"). O sandbox só vale para a versão verificada:
+// o claude da VPS se atualiza sozinho, e uma versão que ignore uma chave do settings ligaria os testes sem caixa.
+export async function versaoDoClaude({ executar = executarSimples, bin = BINARIO() } = {}) {
+  try {
+    const r = await executar(bin, ["--version"]);
+    if (r.status !== 0) return null;
+    return /^(\d+\.\d+\.\d+)\b/.exec(String(r.stdout).trim())?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now() } = {}) {
   let r;
   try { r = await executar(bin, ["auth", "status", "--json"]); }
