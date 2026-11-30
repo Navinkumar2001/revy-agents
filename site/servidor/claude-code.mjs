@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { estadoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
-import { acharRepo, garantirClone, listarLocais, pastaDeRepos } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos } from '../../ops/claude-code/repos.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
@@ -24,7 +24,7 @@ const NOTA = (cwd, branch, ub) => ub
   ? '[Painel: conversa do Claude Code no repo-travado, que é SÓ LEITURA: não edite, não rode git push nem gh. Se algo não estiver permitido, diga o que precisaria.]'
   : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, reposDir = pastaDeRepos(env), binario, binArgs = [] }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, reposDir = pastaDeRepos(env), binario, binArgs = [] }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
@@ -75,6 +75,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           repo = { nome: achado.nome, repoTravado, slug: achado.repo ?? null };
         }
       }
+      // O repo-travado é puxado pelo servidor a cada mensagem (só fast-forward); o Claude só lê. Falhar não impede a conversa.
+      let semPull = null;
+      if (repo?.repoTravado) {
+        const a = await atualizar({ pasta: join(reposDir, repo.nome), executar });
+        if (!a.ok) semPull = a.motivo || 'motivo desconhecido';
+      }
       const p = await ciclo.preparar({ conversa: id, repo, titulo: texto.split('\n')[0] });
       passo({ tipo: 'inicio' });
       const settings = configuracaoDaSessao({ repoTravado: p.ub, node: process.execPath, script: HOOK, reposDir });
@@ -95,6 +101,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       const f = await ciclo.fechar({ conversa: id });
       let mensagem = r.texto || '(sem texto)';
+      if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.mudou) {
         if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
         if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;

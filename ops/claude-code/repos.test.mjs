@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acharRepo, garantirClone, PUSHURL_INVALIDA } from './repos.mjs';
+import { acharRepo, atualizarRepoTravado, garantirClone, PUSHURL_INVALIDA } from './repos.mjs';
 
 const apelidos = { 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: ['repo travado'] }, crm: { repo: 'gacherubini/crm-exemplo', apelidos: ['crm'] } };
 const local = ['loja-exemplo', 'site'];
@@ -52,4 +52,20 @@ test('repo-travado: pushurl inválido logo depois do clone e também com o clone
 test('falha ao configurar o pushurl derruba a preparação (sem trava, sem sessão no repo-travado)', async () => {
   const executar = async (cmd, args) => (args.includes('config') ? { status: 1, stdout: '', stderr: 'x' } : { status: 0, stdout: '', stderr: '' });
   await assert.rejects(garantirClone({ nome: 'repo-travado', repo: 'AcmeLabs/repo-travado', reposDir: '/r', executar, existe: () => true }), /pushurl/);
+});
+
+test('repo-travado: o servidor puxa só fast-forward, sem hooks e sem prompt; falha não derruba a conversa', async () => {
+  const chamadas = [];
+  const executar = async (cmd, args, o = {}) => { chamadas.push([cmd, args, o.env]); return { status: 0, stdout: '', stderr: '' }; };
+  assert.deepEqual(await atualizarRepoTravado({ pasta: '/r/repo-travado', executar }), { ok: true });
+  const [cmd, args, env] = chamadas[0];
+  assert.equal(cmd, 'git');
+  assert.deepEqual(args.slice(0, 2), ['-C', '/r/repo-travado']);
+  assert.ok(args.some((a) => /^core\.hooksPath=/.test(a)), 'hooks desligados');
+  assert.deepEqual(args.slice(-3), ['pull', '--ff-only', '--no-rebase']);
+  assert.equal(env.GIT_TERMINAL_PROMPT, '0');
+  const falha = async () => ({ status: 1, stdout: '', stderr: 'fatal: Not possible to fast-forward, aborting.\nmais' });
+  assert.deepEqual(await atualizarRepoTravado({ pasta: '/r/repo-travado', executar: falha }), { ok: false, motivo: 'fatal: Not possible to fast-forward, aborting.' });
+  const quebra = async () => { throw new Error('spawn git ENOENT'); };
+  assert.deepEqual(await atualizarRepoTravado({ pasta: '/r/repo-travado', executar: quebra }), { ok: false, motivo: 'spawn git ENOENT' });
 });

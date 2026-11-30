@@ -53,3 +53,17 @@ export async function garantirClone({ nome, repo, reposDir, executar, existe = e
   }
   return pasta;
 }
+
+// O repo-travado anda sem o Gustavo: a cada mensagem o servidor puxa a branch atual antes de o Claude ler. Só fast-forward
+// (a pasta nunca tem commit local), hooks desligados e sem prompt de credencial. O Claude continua só com Read/Glob/Grep.
+// Falhou (rede, branch divergente): a conversa segue com o que está no disco e o motivo volta para o aviso.
+export async function atualizarRepoTravado({ pasta, executar }) {
+  const semHooks = `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`;
+  try {
+    const r = await executar("git", ["-C", pasta, "-c", semHooks, "pull", "--ff-only", "--no-rebase"], { env: { GIT_TERMINAL_PROMPT: "0" }, tempo: 60_000 });
+    if (r.status === 0) return { ok: true };
+    return { ok: false, motivo: String(r.stderr || (r.timeout ? "o pull passou de 60 s" : "git pull falhou")).trim().split("\n")[0].slice(0, 200) };
+  } catch (e) {
+    return { ok: false, motivo: String(e?.message ?? e).slice(0, 200) };
+  }
+}

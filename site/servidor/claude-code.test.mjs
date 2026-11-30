@@ -59,13 +59,28 @@ test('repo citado é clonado e fixo na conversa; repo-travado roda em modo leitu
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
   await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
   const clones = [], ciclo = cicloFalso(), chamadas = [];
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o.nome); } });
-  await cc.enviar({ texto: 'no repo-travado, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
+  const puxados = [];
+  let puxar = { ok: true };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o.nome); }, atualizar: async (o) => { puxados.push(o.pasta.replace(/\\/g, '/')); return puxar; } });
+  const r1 = await cc.enviar({ texto: 'no repo-travado, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(clones, ['repo-travado']);
   assert.equal(chamadas[0].settings.permissions.allow.includes('Edit'), false);
   assert.ok(chamadas[0].settings.permissions.deny.includes('Bash(gh:*)'));
-  await cc.enviar({ texto: 'e no crm?', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(puxados, [join(raiz, 'repos', 'repo-travado').replace(/\\/g, '/')],'puxa antes de o Claude ler');
+  assert.doesNotMatch(r1.mensagem, /atualizar o repo-travado/);
+  puxar = { ok: false, motivo: 'fatal: Not possible to fast-forward' };
+  const r2 = await cc.enviar({ texto: 'e no crm?', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(clones, ['repo-travado'], 'o repo da conversa não troca');
+  assert.equal(puxados.length, 2, 'puxa a cada mensagem');
+  assert.match(r2.mensagem, /Não consegui atualizar o repo-travado \(fatal: Not possible to fast-forward\)/);
+});
+
+test('conversa fora do repo-travado não puxa nada', async (t) => {
+  const raiz = pasta(t);
+  const puxados = [];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo: cicloFalso(), reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async (o) => { puxados.push(o); return { ok: true }; } });
+  await cc.enviar({ texto: 'resume o brain', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(puxados.length, 0);
 });
 
 test('falha ao clonar vira 400 sem rodar; erro do Claude vira 502; erro de login no result vira 503', async (t) => {
