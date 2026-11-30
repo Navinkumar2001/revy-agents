@@ -422,7 +422,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
           if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:agente.andamento(sessaoAtual.pessoa ?? undefined)}); }
           // A chave pública VAPID, para o navegador se inscrever no push.
           // Resultado de rotina, lembrete e alerta: o que o sino mostra além dos pedidos de aprovação.
-          if (caminho === '/api/avisos') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,lerAvisos(raiz)); }
+          if (caminho === '/api/avisos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); resposta.setHeader('Cache-Control','no-store'); return json(200,lerAvisos(raiz)); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
           if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS) : [],padrao:PADRAO_CONVERSA,csrf});
@@ -521,7 +521,7 @@ export function criarServidor({ raiz, senha, agora = () => Date.now(), env, agen
         if (caminho === '/api/pessoas/adicionar') { dono(); const r = adicionarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         if (caminho === '/api/pessoas/salvar') { dono(); const r = salvarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit([relativo.pessoas])}); }
         if (caminho === '/api/conversas/salvar') return json(200,await conversas.salvar(dono(),dados));
-        if (caminho === '/api/avisos/lidos') { dono(); marcarLidos(raiz); return json(200,{ok:true}); }
+        if (caminho === '/api/avisos/lidos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); marcarLidos(raiz); return json(200,{ok:true}); }
         if (caminho === '/api/push/inscrever') return json(200,await push.inscrever(dono(),dados));
         if (caminho === '/api/push/remover') return json(200,await push.remover(dono(),dados.endpoint));
         if (caminho === '/api/push/presenca') { await push.marcarPresenca(dono(),dados.endpoint,agora()); return json(200,{ok:true}); }
