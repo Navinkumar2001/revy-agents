@@ -12,7 +12,7 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
 import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
-import { cronsDe, ehDono, gravarNaHora, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
+import { cronsDe, ehDono, gravarDireto, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { paraPerfil } from "../pessoas/pessoa.mjs";
@@ -34,11 +34,14 @@ const texto = (descricao) => ({ type: "string", description: descricao });
 const PROVA = { type: "object", properties: { pergunta: texto("a pergunta que deu errado"), erro: texto("trecho curto da resposta errada") }, required: ["pergunta", "erro"], description: "só em correção: a pergunta que deu errado e o trecho errado" };
 // Para o dono a escrita é direta (spec 29 nov 2026, Parte 3): grava, commita e diz o que fez. As outras pessoas
 // seguem pela fila e esperam o sim do dono.
-const noGit = (f) => (f.commit === "pendente" ? " O commit sai na próxima rodada." : "");
-async function concluir(p, { gravado, enviado }) {
-  if (!ehDono(RAIZ, PESSOA)) return enviado;
-  const f = await gravarNaHora(RAIZ, p);
-  return `${gravado} Desfazer é pelo git.${noGit(f)}`;
+// `criar` chama o propor*. Dono: a proposta é gravada e commitada na hora, sem depender do banco. Falha real de git
+// volta como erro: o arquivo está gravado, mas não há ponto de desfazer.
+async function escrever(criar, { gravado, enviado }) {
+  if (!ehDono(RAIZ, PESSOA)) return enviado(await criar());
+  const { proposta: p, final: f, trilha } = await gravarDireto(RAIZ, criar);
+  if (f.commit === "falhou") throw new Error(`gravei o arquivo, mas o commit falhou: ${f.motivoCommit}`);
+  const desfazer = { feito: " Desfazer é pelo git.", "sem-mudanca": "", pendente: " O commit sai na próxima rodada do timer.", "sem-git": " Esta pasta não é um repositório git: não há como desfazer." }[f.commit];
+  return `${gravado(p)}${desfazer}${trilha ? "" : " A trilha no banco não foi registrada (banco fora do ar)."}`;
 }
 const TOOLS = [
   {
@@ -85,9 +88,11 @@ const TOOLS = [
       required: ["caminho", "texto"],
     },
     rodar: async (a) => {
-      const p = await propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, prova: a.prova, caso: a.caso });
-      const conflito = p.existentes.length ? ` Já existe algo parecido no destino: ${p.existentes.join(" | ")}` : "";
-      return concluir(p, { gravado: `Gravado em ${p.caminho}.${conflito}`, enviado: `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito}` });
+      const conflito = (p) => (p.existentes.length ? ` Já existe algo parecido no destino: ${p.existentes.join(" | ")}` : "");
+      return escrever(() => propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, prova: a.prova, caso: a.caso }), {
+        gravado: (p) => `Gravado em ${p.caminho}.${conflito(p)}`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito(p)}`,
+      });
     },
   },
   {
@@ -104,8 +109,10 @@ const TOOLS = [
       required: ["nome", "quando", "conteudo", "casos"],
     },
     rodar: async (a) => {
-      const p = await proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: ehDono(RAIZ, PESSOA) });
-      return concluir(p, { gravado: `Skill ${p.nome} gravada em Skills/${p.nome}/.`, enviado: `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.` });
+      return escrever(() => proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: ehDono(RAIZ, PESSOA) }), {
+        gravado: (p) => `Skill ${p.nome} gravada em Skills/${p.nome}/.`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.`,
+      });
     },
   },
   {
@@ -140,8 +147,10 @@ const TOOLS = [
       required: ["caminho", "conteudo"],
     },
     rodar: async (a) => {
-      const p = await proporEdicao(RAIZ, { pessoa: PESSOA, caminho: a.caminho, conteudo: a.conteudo, prova: a.prova });
-      return concluir(p, { gravado: `Editado ${p.caminho}.`, enviado: `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.` });
+      return escrever(() => proporEdicao(RAIZ, { pessoa: PESSOA, caminho: a.caminho, conteudo: a.conteudo, prova: a.prova }), {
+        gravado: (p) => `Editado ${p.caminho}.`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.`,
+      });
     },
   },
   {
@@ -174,8 +183,10 @@ const TOOLS = [
       required: ["horario", "pedido"],
     },
     rodar: async (a) => {
-      const p = await proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id });
-      return concluir(p, { gravado: `Rotina ${p.id} agendada (${p.horario}).`, enviado: `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.` });
+      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
+        gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o Gustavo recebe a pergunta e só roda com o sim dele.` : ""}`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`,
+      });
     },
   },
   {

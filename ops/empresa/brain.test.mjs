@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { lerErros } from "../comum/erros.mjs";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -992,7 +992,7 @@ test("MCP: propor_skill cria a pendência com a pessoa do ambiente e não grava 
     assert.match(tool.description, /vai para a fila/);
     const res = await s.chamar("propor_skill", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL, pessoa: "dono" });
     assert.equal(res.erro, false);
-    assert.match(res.texto, /^Proposta \S+ enviada para aprovação. Nada foi gravado ainda\./);
+    assert.match(res.texto, /^Proposta \S+ enviada para aprovação( \(.*\))?\. Nada foi gravado ainda\./);
     const [p] = await pendentes(r);
     assert.equal(p.tipo, "skill");
     assert.equal(p.pessoa, "ana");
@@ -1030,10 +1030,10 @@ test("MCP: propor_cron cria a pendência com a pessoa do ambiente e não agenda 
     assert.equal(sem.erro, false);
     assert.deepEqual((await pendentes(r)).at(-1).enviaPara, []);
     // Com projeto: o MCP repassa o slug e a pendência nasce amarrada a ele.
-    writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
-    projetoDeTeste(r);
+    writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {} }));
+    projetoDeTeste(r, "obra-alfa", { colaboradores: ["ana"] });
     const comProjeto = await s.chamar("propor_cron", { horario: "0 9 * * 1", pedido: "resumo da obra", projeto: "obra-alfa" });
-    assert.equal(comProjeto.erro, false);
+    assert.equal(comProjeto.erro, false, comProjeto.texto);
     assert.equal((await pendentes(r)).at(-1).projeto, "obra-alfa");
     const ruim = await s.chamar("propor_cron", { horario: "amanhã", pedido: "x" });
     assert.equal(ruim.erro, true);
@@ -1626,9 +1626,20 @@ test("gravarNaHora: git ocupado ou fora do ar não desfaz a gravação", async (
   const f = await gravarNaHora(r, p, { agora: T0, sincronizar: () => ({ status: "ocupado" }) });
   assert.equal(f.commit, "pendente");
   const p2 = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "outro fato", agora: T0 + 1 });
-  const f2 = await gravarNaHora(r, p2, { agora: T0, sincronizar: () => { throw new Error("não é repositório"); } });
+  const f2 = await gravarNaHora(r, p2, { agora: T0, sincronizar: () => { throw new Error("git rev-parse --git-dir falhou: fatal: not a git repository"); } });
   assert.equal(f2.commit, "sem-git");
   assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /outro fato/);
+  // Falha real de git (identidade ausente, index travado) não vira "sem-git": o motivo volta.
+  const p3 = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "terceiro fato", agora: T0 + 2 });
+  const f3 = await gravarNaHora(r, p3, { agora: T0, sincronizar: () => { throw new Error("git commit falhou: Author identity unknown"); } });
+  assert.equal(f3.commit, "falhou");
+  assert.match(f3.motivoCommit, /Author identity unknown/);
+  // Sem nada a commitar: não promete ponto de desfazer.
+  const p4 = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "quarto fato", agora: T0 + 3 });
+  assert.equal((await gravarNaHora(r, p4, { agora: T0, sincronizar: () => ({ status: "limpo" }) })).commit, "sem-mudanca");
+  // Com o sync de verdade numa pasta sem git: "sem-git".
+  const p5 = await propor(r, { pessoa: "gustavo", caminho: "MEMORY.md", texto: "quinto fato", agora: T0 + 4 });
+  assert.equal((await gravarNaHora(r, p5, { agora: T0 })).commit, "sem-git");
 });
 
 test("quem não é dono continua na fila: propor não grava", async () => {
@@ -1638,18 +1649,122 @@ test("quem não é dono continua na fila: propor não grava", async () => {
   assert.doesNotMatch(readFileSync(join(r, "MEMORY.md"), "utf8"), /bia/);
 });
 
-test("MCP: para o dono propor e propor_edicao gravam na hora e não deixam pendência", { skip: semBanco }, async (t) => {
+
+// O caminho do dono pelo MCP de verdade: repositório git real e Postgres de teste.
+function repoGit(r) {
+  const g = (...a) => execFileSync("git", a, { cwd: r, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  g("init", "-q", "-b", "main"); g("config", "user.name", "teste"); g("config", "user.email", "t@exemplo.invalid");
+  g("add", "-A"); g("commit", "-q", "-m", "base");
+  return g;
+}
+const soDono = (r) => writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+
+test("MCP dono: propor e propor_edicao gravam, commitam com o autor do agente e não deixam pendência", { skip: semBanco }, async (t) => {
   const { r, env } = await raizComBanco(t);
-  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  soDono(r);
+  const g = repoGit(r);
   const s = servidor(r, "ana", env);
   try {
     await s.pedir("initialize", {});
     const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "fecha às 18h" });
-    assert.equal(res.erro, false);
+    assert.equal(res.erro, false, res.texto);
     assert.match(res.texto, /^Gravado em MEMORY\.md\..*Desfazer é pelo git/);
     assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /18h/);
+    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
+    const novo = readFileSync(join(r, "MEMORY.md"), "utf8") + "- 2026-10-09: de edição.\n";
+    const ed = await s.chamar("propor_edicao", { caminho: "MEMORY.md", conteudo: novo });
+    assert.match(ed.texto, /^Editado MEMORY\.md\..*Desfazer é pelo git/);
+    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
     assert.equal((await pendentes(r)).length, 0);
-  } finally {
-    s.fechar();
-  }
+  } finally { s.fechar(); }
+});
+
+test("MCP dono: propor_skill reprovada no gate não grava e devolve o erro; aprovada grava e commita", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  soDono(r);
+  const g = repoGit(r);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const ruim = await s.chamar("propor_skill", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: "# sem contrato\n", casos: CASOS_SKILL });
+    assert.equal(ruim.erro, true);
+    assert.match(ruim.texto, /não passou no contrato/);
+    assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+    assert.equal((await pendentes(r)).length, 0);
+    const ok = await s.chamar("propor_skill", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL });
+    assert.equal(ok.erro, false, ok.texto);
+    assert.match(ok.texto, /^Skill enviar-orcamento gravada.*Desfazer é pelo git/);
+    assert.equal(existsSync(join(r, "Skills/enviar-orcamento/casos.json")), true);
+    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
+  } finally { s.fechar(); }
+});
+
+test("MCP dono: propor_cron agenda na hora, sem ação com efeito liberada", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  soDono(r);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor_cron", { horario: "0 8 * * 1-5", pedido: "mandar o resumo por e-mail", acoes: ["composio__GMAIL_SEND_EMAIL"] });
+    assert.equal(res.erro, false, res.texto);
+    assert.match(res.texto, /agendada.*não ficaram liberadas.*sim dele/);
+    const [c] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+    assert.equal(c.pessoa, "ana");
+    assert.deepEqual(c.acoes, []);
+    assert.equal((await pendentes(r)).length, 0);
+  } finally { s.fechar(); }
+});
+
+test("MCP dono: erro ao gravar volta como erro da tool e não deixa pendência", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  soDono(r);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const igual = await s.chamar("propor_edicao", { caminho: "MEMORY.md", conteudo: readFileSync(join(r, "MEMORY.md"), "utf8") });
+    assert.equal(igual.erro, true);
+    assert.equal((await pendentes(r)).length, 0);
+  } finally { s.fechar(); }
+});
+
+test("MCP dono: falha real de git volta como erro claro, com o arquivo gravado", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  soDono(r);
+  repoGit(r);
+  // Um index travado faz o git falhar de verdade, sem ser "não é repositório".
+  writeFileSync(join(r, ".git", "index.lock"), "");
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "index travado" });
+    assert.equal(res.erro, true);
+    assert.match(res.texto, /gravei o arquivo, mas o commit falhou/);
+    assert.doesNotMatch(res.texto, /Desfazer é pelo git/);
+    assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /index travado/);
+  } finally { s.fechar(); }
+});
+
+test("MCP dono: com o banco fora do ar grava e commita, e avisa que a trilha não foi registrada", async () => {
+  const r = raiz();
+  soDono(r);
+  const g = repoGit(r);
+  const s = servidor(r, "ana", { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/nada" });
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "escrevi sem banco" });
+    assert.equal(res.erro, false, res.texto);
+    assert.match(res.texto, /^Gravado em MEMORY\.md\..*Desfazer é pelo git.*trilha no banco não foi registrada/);
+    assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /escrevi sem banco/);
+    assert.equal(g("log", "-1", "--format=%an"), "agente via @ana");
+  } finally { s.fechar(); }
+});
+
+test("gravarNaHora: cron do dono nasce sem ações liberadas; o da fila mantém as ações", async () => {
+  const r = comDono(); const c = commits();
+  const direto = await proporCron(r, { pessoa: "gustavo", horario: "0 8 * * 1-5", pedido: "mandar resumo", acoes: ["composio__GMAIL_SEND_EMAIL"], agora: T0 });
+  await gravarNaHora(r, direto, { agora: T0, sincronizar: c.sincronizar });
+  assert.deepEqual(JSON.parse(readFileSync(join(r, relativo.crons), "utf8"))[0].acoes, []);
+  const fila = await proporCron(r, { pessoa: "bia", horario: "0 9 * * 1", pedido: "outro resumo", acoes: ["composio__GMAIL_SEND_EMAIL"], agora: T0 + 1 });
+  await aprovar(r, fila.id, { por: "gustavo", agora: T0 });
+  assert.deepEqual(JSON.parse(readFileSync(join(r, relativo.crons), "utf8")).find((x) => x.pessoa === "bia").acoes, ["composio__GMAIL_SEND_EMAIL"]);
 });

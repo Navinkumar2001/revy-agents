@@ -20,7 +20,7 @@ import { exigirSemTelefone, lerCrons, validarHorario } from "../aprovacao/crons.
 import { gravarAtomico } from "../comum/util.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
-import { criarFila } from "./fila.mjs";
+import { criarFila, filaEmMemoria } from "./fila.mjs";
 import { riscosDaRotina, validarAcoes, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { ehDesenvolvedor } from "../pessoas/pessoa.mjs";
@@ -695,12 +695,14 @@ function aplicarArquivo(raiz, proposta) {
 
 // Só registra o cron aprovado; quem executa é o timer (ops/aprovacao/crons.mjs), lendo este arquivo.
 // Caminho direto sob a raiz: ops/ não passa por `resolver` e segue fora do alcance do agente.
-function aplicarCron(raiz, proposta, { por, agora }) {
+function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   const rel = relativo.crons;
   const arquivo = arquivoCrons(raiz);
   const lista = lerCrons(raiz);
   const { id, pessoa, nome, pedido, enviaPara, projeto } = proposta;
-  const acoes = validarAcoes(proposta.acoes);
+  // Escrita direta do dono não tem o clique que aprovava as ações com efeito junto: a rotina nasce sem nenhuma
+  // liberada. Quando tentar uma, o executor pula e pergunta (ops/aprovacao/crons.mjs), e o "sim" libera (RULES.md 3).
+  const acoes = direto ? [] : validarAcoes(proposta.acoes);
   // Proposta guardada antes do validador estrito: falha aqui e continua pendente.
   const horario = validarHorario(proposta.horario);
   // O projeto pode ter sido arquivado entre a proposta e o "sim": falha clara, segue pendente.
@@ -738,7 +740,7 @@ function fechaDonoEDev(aprovacoes) {
   return aprovacoes.some((a, i) => tem(a, "dono") && aprovacoes.some((b, j) => i !== j && tem(b, "desenvolvedor")));
 }
 
-export async function aprovar(raiz, id, { por, agora = Date.now(), peloPainel = false }) {
+export async function aprovar(raiz, id, { por, agora = Date.now(), peloPainel = false, direto = false }) {
   exigirPessoa(por);
   exigirId(id);
   return filaDe(raiz).resolver(id, (proposta) => {
@@ -760,7 +762,7 @@ export async function aprovar(raiz, id, { por, agora = Date.now(), peloPainel = 
     }
     const aplicar = APLICAR[proposta.tipo ?? "linha"];
     if (!aplicar) throw new Error(`tipo de proposta desconhecido: ${proposta.tipo}`);
-    const mexidos = aplicar(raiz, proposta, { por, agora, aprovacoes });
+    const mexidos = aplicar(raiz, proposta, { por, agora, aprovacoes, direto });
     if (proposta.prova) mexidos.push(gravarProva(raiz, proposta, agora));
     return { estado: "aprovada", ...(aprovacoes ? { aprovacoes, aguardando: null } : {}), resolvidaPor: por, resolvidaEm: new Date(agora).toISOString(), mexidos };
   });
@@ -773,17 +775,43 @@ export async function aprovar(raiz, id, { por, agora = Date.now(), peloPainel = 
 export async function gravarNaHora(raiz, proposta, { agora = Date.now(), sincronizar = (opcoes) => esperarLivre(() => sync(opcoes), 1000) } = {}) {
   let final;
   try {
-    final = await aprovar(raiz, proposta.id, { por: proposta.pessoa, agora });
+    final = await aprovar(raiz, proposta.id, { por: proposta.pessoa, agora, direto: true });
   } catch (e) {
     await recusar(raiz, proposta.id, { por: proposta.pessoa, motivo: `não gravou: ${e.message}`, agora }).catch(() => {});
     throw e;
   }
-  let commit = "sem-git";
+  // "feito" (commit novo), "sem-mudanca" (nada a commitar), "pendente" (git ocupado: o timer commita depois, sem o autor),
+  // "sem-git" (a pasta não é um repositório: não há como desfazer) ou "falhou" (git quebrado: o arquivo está gravado, o commit não).
   try {
     const r = sincronizar({ raiz, autor: `agente via @${proposta.pessoa}`, apenas: final.mexidos });
-    commit = r.status === "ocupado" ? "pendente" : "feito";
-  } catch { /* fora de um repositório git: nada a commitar */ }
-  return { ...final, commit };
+    return { ...final, commit: r.status === "ocupado" ? "pendente" : r.status === "limpo" ? "sem-mudanca" : "feito" };
+  } catch (e) {
+    if (/not a git repository/i.test(e.message)) return { ...final, commit: "sem-git" };
+    return { ...final, commit: "falhou", motivoCommit: String(e.message).split(String.fromCharCode(10))[0].slice(0, 300) };
+  }
+}
+
+// Escrita direta do dono não depende do banco: a proposta nasce na fila, mas se o banco cair (503) a trilha passa a
+// valer só na memória deste processo e o resultado diz `trilha: false`. `criar` chama um dos propor*.
+export async function gravarDireto(raiz, criar, { agora = Date.now(), sincronizar } = {}) {
+  const real = filaDe(raiz), memoria = filaEmMemoria();
+  let caiu = false;
+  const via = (nome) => async (...args) => {
+    if (!caiu) {
+      try { return await real[nome](...args); } catch (e) { if (e.status !== 503) throw e; caiu = true; }
+    }
+    return memoria[nome](...args);
+  };
+  const ponte = Object.fromEntries(["pendentes", "inserir", "carregar", "marcarAvisada", "descartar", "resolver", "resolvidas"].map((n) => [n, via(n)]));
+  const chave = resolve(raiz), antes = filas.get(chave);
+  filas.set(chave, ponte);
+  try {
+    const proposta = await criar();
+    const final = await gravarNaHora(raiz, proposta, { agora, ...(sincronizar ? { sincronizar } : {}) });
+    return { proposta, final, trilha: !caiu };
+  } finally {
+    if (antes) filas.set(chave, antes); else filas.delete(chave);
+  }
 }
 
 // O texto que o dono lê antes de responder, começando pelo id.
