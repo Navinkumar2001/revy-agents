@@ -11,6 +11,7 @@ import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
+import { separarResumo } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
@@ -133,8 +134,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         if (/login|api key|auth/i.test(r.erro)) { await estado({ forcar: true }); throw erro(503, 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
-      const f = await ciclo.fechar({ conversa: id });
-      let mensagem = r.texto || '(sem texto)';
+      // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao Gustavo.
+      const { resposta, resumo } = separarResumo(r.texto);
+      const f = await ciclo.fechar({ conversa: id, resumo });
+      let mensagem = resposta || '(sem texto)';
       if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.mudou) {

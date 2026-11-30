@@ -198,6 +198,20 @@ test('a nota diz que o servidor commita', async (t) => {
   assert.doesNotMatch(textos[0], /commit longa vai por arquivo/);
 });
 
+test('a linha "Commit:" do fim da resposta vai ao fechar e sai da mensagem', async (t) => {
+  const raiz = pasta(t), fechados = [];
+  const ciclo = { ...cicloFalso(), fechar: async (o) => { fechados.push(o); return { mudou: false }; } };
+  const responde = (texto) => async (o) => ({ ...(await ok(o)), texto });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Mudei o README.\n\nCommit: Update README install steps'), ciclo });
+  const r = await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(r.mensagem, 'Mudei o README.');
+  assert.deepEqual(fechados[0], { conversa: CONVERSA, resumo: 'Update README install steps' });
+  const sem = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Só li.'), ciclo });
+  const r2 = await sem.enviar({ texto: 'lê o readme', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(r2.mensagem, 'Só li.');
+  assert.deepEqual(fechados[1], { conversa: CONVERSA, resumo: '' });
+});
+
 test('liberar: conversa inválida é 400; liberada aparece no estado da conversa', async (t) => {
   const raiz = pasta(t);
   const estados = new Map();
