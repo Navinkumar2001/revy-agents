@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { criarCiclo, ehProtegida } from './ciclo.mjs';
+import { criarCiclo } from './ciclo.mjs';
 import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
@@ -33,8 +33,8 @@ test('brain: worktree em .claude/worktrees a partir da branch atual, links escon
   const c = tudo(t), cl = ciclo(c);
   const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'cria skill' });
   assert.equal(p.cwd, join(c.raiz, '.claude', 'worktrees', ID).replace(/\\/g, '/'));
-  assert.equal(p.branch, `claude/${ID}`); assert.equal(p.primeira, true);
-  assert.equal(git(p.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), `claude/${ID}`);
+  assert.equal(p.branch, `gustavolacerda/cria-skill-${ID}`); assert.equal(p.primeira, true);
+  assert.equal(git(p.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), p.branch);
   assert.ok(!existsSync(join(p.cwd, 'node_modules')), 'sem link de node_modules: o modelo não grava código que o painel carrega');
   assert.ok(!existsSync(join(p.cwd, 'estado')), 'estado/ (tokens e o estado das conversas) fica fora do alcance do Claude');
   assert.equal(git(p.cwd, 'status', '--porcelain'), '');
@@ -50,7 +50,7 @@ test('outro repo: worktree fora do repo, a partir da branch padrão do origin; r
   repo(join(c.reposDir, 'crm')); git(join(c.reposDir, 'crm'), 'remote', 'add', 'origin', origem); git(join(c.reposDir, 'crm'), 'push', '-q', 'origin', 'main');
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
   assert.equal(p.cwd, join(c.reposDir, '.worktrees', 'crm', ID).replace(/\\/g, '/'));
-  assert.equal(git(p.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), `claude/${ID}`);
+  assert.equal(git(p.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), p.branch);
   const ubDir = join(c.reposDir, 'repo-travado'), ubOrigem = join(c.tmp, 'ub.git'); mkdirSync(ubOrigem); git(ubOrigem, 'init', '-q', '--bare', '-b', 'main');
   repo(ubDir); git(ubDir, 'remote', 'add', 'origin', ubOrigem); git(ubDir, 'push', '-q', 'origin', 'main');
   const ub = await cl.preparar({ conversa: '11111111-8a52-4b7e-9d3a-1c2b3a4d5e6f', repo: { nome: 'repo-travado', repoTravado: true } });
@@ -66,7 +66,7 @@ test('brain: sem mudança não faz nada; com mudança e portão verde junta na b
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.deepEqual([r.mudou, r.juntou, r.em], [true, true, 'feat/vps']);
   assert.equal(readFileSync(join(c.raiz, 'Skills', 'nova', 'SKILL.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'x\n');
-  assert.equal(git(c.raiz, 'log', '-1', '--format=%s', `claude/${ID}`), `Panel conversation ${ID}: update`, 'commit em inglês');
+  assert.equal(git(c.raiz, 'log', '-1', '--format=%s', p.branch), `Panel conversation ${ID}: update`, 'commit em inglês');
   // o checkout muda de branch: a próxima junção vai para a nova
   git(c.raiz, 'checkout', '-q', '-b', 'outra');
   skill(p.cwd, 'outra', 'y\n');
@@ -82,7 +82,7 @@ test('brain: portão vermelho não junta; o commit fica só na branch da convers
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.mudou, true); assert.equal(r.juntou, false); assert.match(r.erro, /lint falhou/);
   assert.ok(!existsSync(join(c.raiz, 'Skills', 'ruim', 'SKILL.md')));
-  assert.match(git(c.raiz, 'log', '--format=%s', `claude/${ID}`), /Panel conversation/);
+  assert.match(git(c.raiz, 'log', '--format=%s', p.branch), /Panel conversation/);
   // a próxima mensagem sem mudança nova ainda tenta juntar (o commit está adiante)
   const r2 = await ciclo(c, { portao: verde }).fechar({ conversa: CONVERSA });
   assert.equal(r2.juntou, true); assert.ok(existsSync(join(c.raiz, 'Skills', 'ruim', 'SKILL.md')));
@@ -119,14 +119,13 @@ test('outro repo: empurra a branch da conversa, abre um PR rascunho só uma vez,
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.pr, 'https://github.com/gacherubini/crm/pull/7');
-  assert.equal(git(origem, 'branch', '--list', `claude/${ID}`).includes(`claude/${ID}`), true);
+  assert.equal(git(origem, 'branch', '--list', p.branch).includes(p.branch), true);
   assert.equal(git(origem, 'rev-parse', 'main'), git(dir, 'rev-parse', 'main'), 'a main do origin não mexeu');
   const criar = gh.filter(a => a[1] === 'create'); assert.equal(criar.length, 1);
   assert.ok(criar[0].includes('--draft') && criar[0].includes('main') && !criar[0].includes('--web'));
   writeFileSync(join(p.cwd, 'm.txt'), '2\n');
   const r2 = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r2.pr, r.pr); assert.equal(gh.filter(a => a[1] === 'create').length, 1, 'atualiza, não abre outro');
-  assert.equal(ehProtegida('main', 'main'), true); assert.equal(ehProtegida('feat/x', 'main'), true); assert.equal(ehProtegida(`claude/${ID}`, 'main'), false);
 });
 
 test('worktree parada há mais de 7 dias sai e a branch fica; a recente fica', async (t) => {
@@ -141,7 +140,7 @@ test('worktree parada há mais de 7 dias sai e a branch fica; a recente fica', a
   assert.deepEqual(removidas, [velha.cwd]);
   assert.ok(!existsSync(velha.cwd)); assert.ok(existsSync(nova.cwd));
   assert.ok(existsSync(join(c.raiz, 'node_modules')), 'o link não apagou o destino');
-  assert.match(git(c.raiz, 'branch', '--list', `claude/${ID}`), new RegExp(`claude/${ID}`));
+  assert.match(git(c.raiz, 'branch', '--list', velha.branch), new RegExp(velha.branch));
   // voltar à conversa recria a worktree na mesma branch
   const volta = await prepararLiberado(cl, { conversa: CONVERSA });
   assert.ok(existsSync(volta.cwd));

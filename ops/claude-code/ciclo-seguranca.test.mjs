@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { criarCiclo, argumentosDoPush, ehConteudo, foraDoConteudo, destinoDoRemoto, portaoPadrao } from './ciclo.mjs';
+import { criarCiclo, argumentosDoPush, ehConteudo, foraDoConteudo, destinoDoRemoto, nomeDaBranch, portaoPadrao } from './ciclo.mjs';
 import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
@@ -29,10 +29,25 @@ const verde = async () => ({ ok: true });
 const liberado = async () => ({ ok: true, slug: 'gacherubini/crm' });
 const comOrigem = (c, dir) => { const origem = join(c.tmp, 'origin.git'); mkdirSync(origem); git(origem, 'init', '-q', '--bare', '-b', 'main'); repo(dir); git(dir, 'remote', 'add', 'origin', origem); git(dir, 'push', '-q', 'origin', 'main'); return origem; };
 
-test('argumentos do push: refspec explícito, --no-verify, e recusa main/master/branch fora do padrão claude/<id>', () => {
-  assert.deepEqual(argumentosDoPush(`claude/${ID}`, 'main'), ['push', '--no-verify', '-u', 'origin', `refs/heads/claude/${ID}:refs/heads/claude/${ID}`]);
-  for (const b of ['main', 'master', 'develop', 'feat/vps-telegram', 'claude/x', 'claude/7d4c1f0e/../main']) assert.throws(() => argumentosDoPush(b, 'main'), /protegida/, b);
-  assert.throws(() => argumentosDoPush('release', 'release'), /protegida/);
+test('argumentos do push: refspec explícito local:remota, --no-verify; recusa protegida, padrão e nome torto', () => {
+  const local = 'gustavolacerda/corrige-x-7d4c';
+  assert.deepEqual(argumentosDoPush({ local, remota: local, padrao: 'main' }), ['push', '--no-verify', '-u', 'origin', `refs/heads/${local}:refs/heads/${local}`]);
+  assert.deepEqual(argumentosDoPush({ local, remota: 'feat/x', padrao: 'main' }), ['push', '--no-verify', '-u', 'origin', `refs/heads/${local}:refs/heads/feat/x`], 'PR existente');
+  assert.deepEqual(argumentosDoPush({ local, remota: local, padrao: 'main', destino: 'https://github.com/AcmeLabs/repo-travado.git' })[3], 'https://github.com/AcmeLabs/repo-travado.git');
+  for (const remota of ['main', 'MAIN', 'master', 'Develop', 'trunk', 'release', 'protegida'])
+    assert.throws(() => argumentosDoPush({ local, remota, padrao: 'release', protegidas: ['protegida'] }), /protegida/, remota);
+  for (const ruim of ['a:b', 'x/../main', '', '-f', 'refs/heads/main', 'a b'])
+    assert.throws(() => argumentosDoPush({ local, remota: ruim, padrao: 'main' }), /protegida|inválida/, ruim);
+  assert.throws(() => argumentosDoPush({ local: 'main', remota: local, padrao: 'main' }), /inválida/, 'a local também é conferida');
+});
+
+test('nomeDaBranch: gustavolacerda/<assunto>-<8 hex do id>, ASCII minúsculo, até 40 no assunto', () => {
+  assert.equal(nomeDaBranch('Corrige o filtro de datas do relatório', CONVERSA), 'gustavolacerda/corrige-o-filtro-de-datas-do-relatorio-7d4c1f0e');
+  assert.equal(nomeDaBranch('', CONVERSA), 'gustavolacerda/update-7d4c1f0e');
+  assert.equal(nomeDaBranch('!!! ???', CONVERSA), 'gustavolacerda/update-7d4c1f0e');
+  const longo = nomeDaBranch('palavra '.repeat(40), CONVERSA);
+  const assunto = longo.slice('gustavolacerda/'.length, -'-7d4c1f0e'.length);
+  assert.ok(assunto.length <= 40 && !assunto.endsWith('-') && /^[a-z0-9-]+$/.test(assunto), longo);
 });
 
 test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo modelo não vale; credencial só no push', async (t) => {
@@ -41,17 +56,17 @@ test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo m
   const exe = async (cmd, args, o) => { chamadas.push([cmd, ...args]); return cmd === 'gh' ? { status: 0, stdout: 'https://x/pull/1', stderr: '' } : executar(cmd, args, o); };
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: liberado });
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
-  git(dir, 'config', 'remote.origin.push', `refs/heads/claude/${ID}:refs/heads/main`);
+  git(dir, 'config', 'remote.origin.push', `refs/heads/${p.branch}:refs/heads/main`);
   writeFileSync(join(p.cwd, 'm.txt'), '1');
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.ok(r.pr, JSON.stringify(r));
   const push = chamadas.find((a) => a[0] === 'git' && a.includes('push')).join(' ');
-  assert.ok(push.includes('--no-verify') && push.includes(`refs/heads/claude/${ID}:refs/heads/claude/${ID}`) && push.includes('core.hooksPath='));
+  assert.ok(push.includes('--no-verify') && push.includes(`refs/heads/${p.branch}:refs/heads/${p.branch}`) && push.includes('core.hooksPath='));
   assert.ok(!push.includes('credential.helper='));
   const commit = chamadas.find((a) => a[0] === 'git' && a.includes('commit')).join(' ');
   assert.ok(commit.includes('--no-verify') && commit.includes('credential.helper=') && commit.includes('core.hooksPath='));
   assert.equal(git(origem, 'rev-parse', 'main'), git(dir, 'rev-parse', 'main'), 'a main do origin não mexeu');
-  assert.ok(git(origem, 'branch', '--list', `claude/${ID}`).includes(ID));
+  assert.ok(git(origem, 'branch', '--list', p.branch).includes(p.branch));
 });
 
 // Revisão final do sandbox, C1: o .git de uma worktree é um arquivo dentro da pasta que o sandbox deixa gravar.
@@ -159,7 +174,7 @@ test('destino: repo público é recusado, o commit fica local e a mensagem diz',
   const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
   const f = falsos({ visivel: { isPrivate: false, owner: { login: 'gacherubini' } } });
   const { r, p } = await mensagem(c, f);
-  assert.equal(f.empurrou(), false); assert.match(r.erro, /Repo público ou de terceiros: commit ficou local em claude\/7d4c1f0e/);
+  assert.equal(f.empurrou(), false); assert.match(r.erro, /Repo público ou de terceiros: commit ficou local em gustavolacerda\/update-7d4c1f0e/);
   assert.match(git(p.cwd, 'log', '-1', '--format=%s'), /Panel conversation/);
 });
 
@@ -234,8 +249,8 @@ test('brain: conteúdo junta; qualquer outra coisa fica na branch e o portão (l
     fazer(p.cwd);
     const r = await cl.fechar({ conversa });
     assert.equal(r.juntou, false, rotulo);
-    assert.match(r.erro, new RegExp(`fora de conteúdo.*claude/${id}.*junte à mão`), rotulo);
-    assert.equal(git(c.raiz, 'log', '-1', '--format=%s', `claude/${id}`), `Panel conversation ${id}: update`);
+    assert.match(r.erro, new RegExp(`fora de conteúdo.*${p.branch}.*junte à mão`), rotulo);
+    assert.equal(git(c.raiz, 'log', '-1', '--format=%s', p.branch), `Panel conversation ${id}: update`);
   }
   assert.equal(runner.rodou, 0, 'o lint nunca rodou com arquivo fora da allowlist');
   assert.equal(git(c.raiz, 'status', '--porcelain'), '');

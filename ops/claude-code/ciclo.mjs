@@ -16,8 +16,20 @@ import { pegarTrava } from "../empresa/git-sync.mjs";
 
 const DIA = 86_400_000;
 export const DIAS_PARADA = 7;
-const PROTEGIDAS = new Set(["main", "master", "develop", "trunk"]);
-export const ehProtegida = (branch, padrao) => PROTEGIDAS.has(branch) || branch === padrao || !/^claude\/[0-9a-f]{8}$/.test(branch);
+// Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
+const PROTEGIDAS = ["main", "master", "develop", "trunk"];
+// Branch local de uma conversa: a antiga claude/<8 hex> ou a do padrão do Gustavo.
+const LOCAL = /^(?:claude\/[0-9a-f]{8}|gustavolacerda\/[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+// Nome de branch remota aceitável: sem ":" (refspec), sem "..", sem espaço, sem começar com "-" ou "refs/".
+const REMOTA = /^(?!-)(?!refs\/)(?!.*\.\.)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]+$/;
+
+// Branch nova da conversa no padrão do Gustavo (spec de 30 nov 2026): gustavolacerda/<assunto>-<8 hex do id>. Com 4,
+// duas conversas de mesmo assunto e mesmo começo de id dividiriam a branch (o teste do portão pegou).
+export function nomeDaBranch(titulo, conversa) {
+  const assunto = String(titulo ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "update";
+  return `gustavolacerda/${assunto}-${String(conversa).toLowerCase().slice(0, 8)}`;
+}
 const UUID_CONVERSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
 const AUTOR = { GIT_AUTHOR_NAME: "claude code via @gustavo", GIT_AUTHOR_EMAIL: "claude-code@gustavo-brain.invalid", GIT_COMMITTER_NAME: "claude code via @gustavo", GIT_COMMITTER_EMAIL: "claude-code@gustavo-brain.invalid" };
@@ -55,10 +67,15 @@ export function destinoDoRemoto(urlFetch, urlPush, esperado = null) {
   if (esperado && String(esperado).toLowerCase() !== `gacherubini/${f.nome}`) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
   return { ok: true, slug: `gacherubini/${f.nome}` };
 }
-// Push da branch da conversa, nunca outra coisa: refspec explícito (ignora remote.origin.push que o modelo possa ter gravado).
-export function argumentosDoPush(branch, padrao) {
-  if (ehProtegida(branch, padrao)) throw new Error("branch protegida: o servidor só empurra claude/<id>");
-  return ["push", "--no-verify", "-u", "origin", `refs/heads/${branch}:refs/heads/${branch}`];
+// Push da branch da conversa, nunca outra coisa: refspec explícito local:remota (ignora remote.origin.push que o modelo
+// possa ter gravado). `remota` é a própria branch da conversa ou a head de uma PR existente do Gustavo. Nunca --force.
+// `destino`: origin, ou a URL explícita do repo-travado.
+export function argumentosDoPush({ local, remota, padrao, protegidas = [], destino = "origin" }) {
+  if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
+  if (!REMOTA.test(String(remota))) throw new Error(`branch remota inválida: ${remota}`);
+  const baixa = String(remota).toLowerCase();
+  if (PROTEGIDAS.includes(baixa) || baixa === String(padrao ?? "").toLowerCase() || protegidas.some((p) => String(p).toLowerCase() === baixa)) throw new Error(`branch protegida: ${remota}`);
+  return ["push", "--no-verify", "-u", destino, `refs/heads/${local}:refs/heads/${remota}`];
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 
@@ -141,7 +158,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     e.modoVisto = modo;
     const principal = repo ? join(reposDir, repo.nome) : raiz;
     const wt = (repo ? join(reposDir, ".worktrees", repo.nome, id) : join(raiz, ".claude", "worktrees", id)).replace(/\\/g, "/");
-    const branch = e.branch ?? `claude/${id}`;
+    const branch = e.branch ?? nomeDaBranch(e.titulo, conversa);
     const nova = !existsSync(wt);
     if (nova) {
       mkdirSync(dirname(wt), { recursive: true });
@@ -237,7 +254,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const dest = await (verificarDestino ?? destinoPermitido)(e);
     if (!dest.ok) return { erro: dest.erro };
     let args;
-    try { args = argumentosDoPush(e.branch, e.padrao); } catch (x) { return { erro: `Branch protegida: não empurrei (${x.message}).` }; }
+    try { args = argumentosDoPush({ local: e.branch, remota: e.branchRemota ?? e.branch, padrao: e.padrao }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
     conferirPonteiro(e);
     const p = await gitWt(e, args, {}, { rede: true });
     if (p.status !== 0) return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
