@@ -135,7 +135,7 @@ test('brain: conflito aborta o merge e deixa a raiz limpa', async (t) => {
   skill(p.cwd, 'c', 'da conversa\n');
   skill(c.raiz, 'c', 'da raiz\n'); git(c.raiz, 'add', '-A'); git(c.raiz, 'commit', '-q', '-m', 'raiz mexeu');
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r.juntou, false); assert.match(r.erro, /Não consegui juntar/);
+  assert.equal(r.juntou, false); assert.match(r.erro, /conflito com feat\/vps/);
   assert.equal(git(c.raiz, 'status', '--porcelain'), '');
   assert.equal(readFileSync(join(c.raiz, 'Skills', 'c', 'SKILL.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'da raiz\n');
 });
@@ -502,4 +502,38 @@ test('brain: duas mensagens na mesma conversa com o portão real: o link de node
   assert.equal(r2.juntou, true);
   assert.ok(!git(c.raiz, 'ls-tree', '-r', '--name-only', p.branch).split('\n').some((n) => n.startsWith('node_modules')), 'node_modules fora da branch');
   assert.ok(existsSync(join(c.raiz, 'node_modules')) && !git(c.raiz, 'status', '--porcelain').includes('node_modules'));
+});
+
+const OUTRA = '8e5d2a1f-9b63-4c8f-ae4b-2d3c4b5e6f70';
+
+test('brain: o portão da conversa A roda numa árvore que já tem o que a B juntou antes, e A junta limpo', async (t) => {
+  const c = tudo(t);
+  const vistos = [];
+  const cl = ciclo(c, { portao: async ({ cwd }) => { vistos.push(existsSync(join(cwd, 'Skills', 'b', 'SKILL.md'))); return { ok: true }; } });
+  const a = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'conversa a' });
+  const b = await prepararLiberado(cl, { conversa: OUTRA, titulo: 'conversa b' });
+  skill(a.cwd, 'a', 'a\n'); skill(b.cwd, 'b', 'b\n');
+  assert.equal((await cl.fechar({ conversa: OUTRA })).juntou, true);
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, true);
+  assert.deepEqual(vistos, [true, true], 'o portão de A viu o arquivo da B');
+  assert.ok(existsSync(join(c.raiz, 'Skills', 'a', 'SKILL.md')) && existsSync(join(c.raiz, 'Skills', 'b', 'SKILL.md')));
+});
+
+test('brain: conflito com a branch da raiz aborta o merge, não roda o portão nem junta', async (t) => {
+  const c = tudo(t);
+  let rodou = 0;
+  const cl = ciclo(c, { portao: async () => { rodou++; return { ok: true }; } });
+  const a = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'conversa a' });
+  const b = await prepararLiberado(cl, { conversa: OUTRA, titulo: 'conversa b' });
+  writeFileSync(join(a.cwd, 'a.txt'), 'da A\n'); writeFileSync(join(b.cwd, 'a.txt'), 'da B\n');
+  assert.equal((await cl.fechar({ conversa: OUTRA })).juntou, true);
+  const antes = rodou;
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, false);
+  assert.match(r.erro, /conflito com feat\/vps/);
+  assert.match(r.erro, new RegExp(a.branch.replace(/[/]/g, '\/')));
+  assert.equal(rodou, antes, 'portão não rodou');
+  assert.equal(git(a.cwd, 'status', '--porcelain'), '', 'merge abortado, worktree limpa');
+  assert.equal(readFileSync(join(c.raiz, 'a.txt'), 'utf8'), 'da B\n');
 });

@@ -295,6 +295,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { sujo, adiante: Number(n) > 0, foraDoCommit };
   }
 
+  // Merge da branch atual da raiz na worktree da conversa. Conflito: aborta e devolve o erro (nada é juntado).
+  async function trazerDaRaiz(e) {
+    const alvo = await ramoAtualDaRaiz();
+    if (alvo === "HEAD") return { ok: true }; // juntarNoBrain explica
+    const m = await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, null)));
+    if (m.status === 0) return { ok: true };
+    await gitWt(e, ["merge", "--abort"]);
+    return { ok: false, erro: `conflito com ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho ficou na branch ${e.branch}.` };
+  }
+
   async function juntarNoBrain(e) {
     const alvo = await ramoAtualDaRaiz();
     if (alvo === "HEAD") return { juntou: false, erro: "O checkout do brain está sem branch (HEAD solto): não juntei. O trabalho está na branch " + e.branch + "." };
@@ -415,7 +425,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (!sujo && !adiante) return { mudou: false, ...aviso };
       let r;
       if (e.nome === null) {
-        const p = await portao({ cwd: e.worktree, raiz, executar });
+        // O portão olha o resultado da junção, não só a branch: traz o que entrou na branch da raiz para a worktree antes.
+        const t = await trazerDaRaiz(e);
+        const p = t.ok ? await portao({ cwd: e.worktree, raiz, executar }) : t;
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);
