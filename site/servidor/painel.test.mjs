@@ -144,7 +144,7 @@ test('/vps serve a tela da VPS com o item do trilho e o iframe do noVNC',async t
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
  const html=await (await fetch(url+'/vps',{headers})).text();
  assert.ok(!html.includes('<!--trilho-->'));assert.ok(html.includes('data-s="tela" aria-current="page"'));
- assert.ok(html.includes('src="/tela/vnc.html?path=tela/websockify&amp;autoconnect=true&amp;resize=scale&amp;reconnect=true"'));assert.ok(html.includes('title="Tela da VPS"'));
+ assert.ok(html.includes('data-src="/tela/vnc.html?path=tela/websockify&amp;autoconnect=true&amp;resize=scale&amp;reconnect=true"'));assert.ok(!/<iframe[^>]* src=/.test(html));assert.ok(/<iframe[^>]* hidden/.test(html));assert.ok(html.includes('<a href="/vps" data-s="tela" aria-current="page" hidden>')||/data-s="tela"[^>]*hidden/.test(html));assert.ok(html.includes('title="Tela da VPS"'));
 });
 test('perfis exibem papel, atividade observada e rotinas sem conteúdo privado', async t => {
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);

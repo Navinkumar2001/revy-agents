@@ -15,6 +15,7 @@
 .trilho{position:fixed;z-index:6;left:12px;top:12px;bottom:12px;width:76px;border-radius:14px;display:flex;flex-direction:column;align-items:stretch;padding:10px 6px 96px;gap:4px;overflow:auto}
 .trilho .marca{display:grid;place-items:center;height:44px;margin-bottom:8px}
 .trilho .marca img{width:32px;height:32px}
+.trilho a[hidden]{display:none}
 .trilho a{position:relative;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;color:var(--muted);cursor:pointer;text-decoration:none;transition:color .2s,background .2s}
 .trilho svg,.eu-menu svg,.fab-conversa svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .trilho a:hover{color:var(--ink);background:var(--raised)}
