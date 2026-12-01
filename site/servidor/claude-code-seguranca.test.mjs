@@ -25,6 +25,7 @@ function cicloFalso(cwd, { escrita = true } = {}) {
     preparar: async ({ conversa, repo }) => { const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd, branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita }; },
     iniciou: (c) => { const e = estados.get(c); if (e) e.iniciada = true; },
     fechar: async () => ({ mudou: false }), limparParadas: async () => [],
+    navegador: () => 'nenhum',
   };
 }
 
