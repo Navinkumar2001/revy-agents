@@ -116,3 +116,10 @@ test('páginas pedem pré-carregamento dos links do painel, nunca da Tela, do lo
   assert.ok(regras.prerender?.length, 'tem prerender');
   for (const fora of ['/vps', '/entrar', '/api/*', '/tela/*']) assert.ok(texto.includes(`"${fora}`), fora);
 });
+
+test('só a página /vps deixa o noVNC carregar imagens data: (JPEG do Tight); as outras páginas seguem sem data:', async t => {
+  const { url, cookie } = await montar(t);
+  const csp = async caminho => (await fetch(url + caminho, { headers: { cookie } })).headers.get('content-security-policy');
+  assert.match(await csp('/vps'), /img-src 'self' blob: data:/);
+  assert.ok(!(await csp('/conversa')).includes('data:'));
+});

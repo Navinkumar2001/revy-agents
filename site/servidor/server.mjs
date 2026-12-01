@@ -116,6 +116,9 @@ const LIMITE_CORPO_AUDIO = Math.ceil(MAX_AUDIO_BYTES * 4 / 3) + 1024;
 // Uma conversa inteira vai a cada gravação: 100 mensagens com passos passam de 256 KB.
 const LIMITE_CONVERSA = 2 * 1048576;
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+// O noVNC pinta os retângulos JPEG/PNG do servidor carregando-os como <img src="data:...">; sem data: a fila de
+// desenho trava e a tela fica cinza. Só /vps abre essa exceção.
+const CSP_VPS = CSP.replace("img-src 'self' blob:", "img-src 'self' blob: data:");
 const COOKIE = 'painel_sessao';
 const SESSAO_MS = 90 * 24 * 3600000, TENTATIVAS = 5, BLOQUEIO_MS = 60000;
 // Um IP pode errar mais que um usuário (escritório com vários donos atrás do mesmo IP), mas não sem limite.
@@ -723,6 +726,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       if (PAGINAS[caminho]) {
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
+        if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual)));
       }
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
