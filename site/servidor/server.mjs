@@ -51,7 +51,7 @@ const COMUM = resolve(PASTA, '../../ops/comum');
 // Páginas html: rota -> arquivo em site/publico/. Passam por pagina(), que encaixa o trilho.
 const PAGINAS = {
   '/': 'index.html', '/perfil': 'perfil.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
-  '/skill': 'skill.html', '/conversa': 'conversa.html',
+  '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html',
 };
 // Os dois módulos de navegador que ficam em ops/comum porque o backend também os importa.
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
@@ -77,7 +77,7 @@ function arquivoPublico(caminho) {
 }
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida.
-const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil' };
+const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela' };
 async function pagina(arquivo, caminho) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;

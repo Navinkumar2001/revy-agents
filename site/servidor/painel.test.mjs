@@ -140,6 +140,12 @@ test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item
   assert.equal(html.split('aria-current="page"').length,2,caminho);assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
  }
 });
+test('/vps serve a tela da VPS com o item do trilho e o iframe do noVNC',async t=>{
+ const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
+ const html=await (await fetch(url+'/vps',{headers})).text();
+ assert.ok(!html.includes('<!--trilho-->'));assert.ok(html.includes('data-s="tela" aria-current="page"'));
+ assert.ok(html.includes('src="/tela/vnc.html?path=tela/websockify&amp;autoconnect=true&amp;resize=scale&amp;reconnect=true"'));assert.ok(html.includes('title="Tela da VPS"'));
+});
 test('perfis exibem papel, atividade observada e rotinas sem conteúdo privado', async t => {
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);
  await gravar(relativo.pessoas,{ana:{dono:true,numero:'+5511999999999',github:{tokenId:'SEGREDO_TOKEN'}},bia:{}});

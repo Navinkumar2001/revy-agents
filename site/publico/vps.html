@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Tela · gustavo-revy-agent</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/vps.css">
+<script type="module" src="/vps.js"></script>
+</head>
+<body class="editor-page">
+<a class="skip" href="#tela-vps">Ir para a tela da VPS</a>
+<!--trilho-->
+<main class="vps vidro">
+<p id="vps-aviso" role="status" hidden>A tela da VPS não está respondendo.</p>
+<iframe id="tela-vps" title="Tela da VPS" src="/tela/vnc.html?path=tela/websockify&amp;autoconnect=true&amp;resize=scale&amp;reconnect=true"></iframe>
+</main>
+</body>
+</html>
