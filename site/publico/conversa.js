@@ -323,11 +323,29 @@ async function atualizarEscrita() {
   } catch { escritaLiberada = false; navegadoresDisp = []; }
   pintarEscrita(); pintarNavegador();
 }
+let navegadorPedindo = false;
 $('escolher-navegador').addEventListener('change', async (ev) => {
-  const novo = ev.target.value, antigo = navegadorAtual;
-  try { navegadorAtual = (await pedir('/api/claude-code/navegador', { conversa, navegador: novo })).navegador ?? novo; }
-  catch (e) { navegadorAtual = antigo; erroDoChat(e.message); }
-  pintarNavegador();
+  const sel = ev.target, novo = sel.value, antigo = navegadorAtual, daConversa = conversa;
+  navegadorPedindo = true; sel.disabled = true;
+  try {
+    const r = await pedir('/api/claude-code/navegador', { conversa: daConversa, navegador: novo });
+    if (conversa === daConversa) navegadorAtual = r.navegador ?? novo;
+  } catch (e) {
+    if (conversa === daConversa) { navegadorAtual = antigo; erroDoChat(e.message); }
+  } finally {
+    navegadorPedindo = false; sel.disabled = false;
+    if (conversa === daConversa) pintarNavegador();
+  }
+});
+// Ao focar, refaz a lista: o PC pode ter ligado ou caído desde a última leitura. Não mexe na escrita nem na escolha atual.
+$('escolher-navegador').addEventListener('focus', async () => {
+  if (navegadorPedindo || !ehClaudeCode(modeloAtual) || !conversa) return;
+  const daConversa = conversa;
+  try {
+    const e = await pedir(`/api/claude-code/estado?conversa=${encodeURIComponent(daConversa)}`);
+    if (conversa !== daConversa || navegadorPedindo || !Array.isArray(e.navegadores)) return;
+    navegadoresDisp = e.navegadores; pintarNavegador();
+  } catch { /* mantém a lista que já está */ }
 });
 $('cc-escrita-botao').addEventListener('click', async () => {
   const quer = escritaNoChat(escritaLiberada).ligar;

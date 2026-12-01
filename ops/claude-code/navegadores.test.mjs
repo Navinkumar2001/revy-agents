@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { NAVEGADORES, configMcp, disponiveis, portaDoPc } from './navegadores.mjs';
+import http from 'node:http';
+import net from 'node:net';
+import { NAVEGADORES, configMcp, disponiveis, portaDoPc, sondarHttp } from './navegadores.mjs';
 
 test('NAVEGADORES: os três ids com os nomes do seletor', () => {
   assert.deepEqual(NAVEGADORES.map(n => [n.id, n.nome]), [
@@ -14,7 +16,9 @@ test('configMcp: nenhum é null; vps usa o perfil do Claude Code e a tela :99; p
   assert.deepEqual(configMcp('vps-playwright', { raiz: '/srv/brain', env: {}, home: '/home/g', node: '/usr/bin/node' }), {
     mcpServers: { navegador: {
       command: '/usr/bin/node',
-      args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'), '--browser', 'chromium', '--user-data-dir', join('/home/g', '.local', 'share', 'gustavo-brain', 'navegador-claude-code')],
+      args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'), '--browser', 'chromium', '--user-data-dir', join('/home/g', '.local', 'share', 'gustavo-brain', 'navegador-claude-code'),
+        '--output-dir', join('/home/g', '.cache', 'gustavo-brain', 'navegador-claude-code'),
+        '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://127.0.0.1:18789;http://localhost:18789;http://127.0.0.1:6080;http://localhost:6080'],
       env: { DISPLAY: ':99' },
     } },
   });
@@ -48,4 +52,23 @@ test('disponiveis: no Windows a VPS fica indisponível; pc segue a sonda; nenhum
   const vps = await disponiveis({ env: { BRAIN_NAVEGADOR: 'perfil' }, plataforma: 'linux', sondar: sondaNo });
   assert.equal(vps[1].ok, true);
   assert.equal(vps[1].motivo, undefined);
+});
+
+test('configMcp vps: PAINEL_PORT entra nas origens bloqueadas', () => {
+  const args = configMcp('vps-playwright', { raiz: '/r', env: { PAINEL_PORT: '9999' }, home: '/h' }).mcpServers.navegador.args;
+  assert.ok(args.at(-1).includes("http://127.0.0.1:9999;http://localhost:9999"));
+});
+
+test('sondarHttp: qualquer resposta HTTP é no ar; porta fechada é fora do ar', async () => {
+  const srv = http.createServer((_q, r) => { r.statusCode = 405; r.end(); });
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  const { port } = srv.address();
+  try { assert.equal(await sondarHttp(port), true); } finally { await new Promise(ok => srv.close(ok)); }
+  assert.equal(await sondarHttp(port), false);
+});
+
+test('sondarHttp: aceita a conexão mas não responde (túnel morto) conta como fora do ar', async () => {
+  const socks = [], mudo = net.createServer(c => { socks.push(c); });
+  await new Promise(ok => mudo.listen(0, '127.0.0.1', ok));
+  try { assert.equal(await sondarHttp(mudo.address().port), false); } finally { socks.forEach(c => c.destroy()); await new Promise(ok => mudo.close(ok)); }
 });
