@@ -203,5 +203,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return ciclo.escolherNavegador({ conversa: conversa.toLowerCase(), id });
   }
 
-  return { estado, enviar, cancelar, andamento, liberar, escrita, navegador, escolherNavegador, limpar: () => ciclo.limparParadas() };
+  const listarNavegadores = () => disponiveis({ env });
+
+  return { estado, enviar, cancelar, andamento, liberar, escrita, navegador, escolherNavegador, listarNavegadores, limpar: () => ciclo.limparParadas() };
 }

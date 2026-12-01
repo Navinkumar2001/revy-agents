@@ -127,7 +127,7 @@ async function subir(t, pessoas, claudeCode, quem = Object.keys(pessoas)[0]) {
   const csrf = (await (await fetch(url + '/api/agente', { headers: auth })).json()).csrf;
   return { url, auth, csrf, get: (r) => fetch(url + r, { headers: auth }), post: (r, corpo) => fetch(url + r, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }) };
 }
-const falsoCC = (extra = {}) => ({ estado: async () => ({ estado: 'logado', dica: '' }), enviar: async (a) => ({ mensagem: 'ok ' + a.texto, custo: null, modelo: 'claude-code', uso: null }), cancelar: () => true, andamento: () => [], limpar: async () => [], ...extra });
+const falsoCC = (extra = {}) => ({ estado: async () => ({ estado: 'logado', dica: '' }), enviar: async (a) => ({ mensagem: 'ok ' + a.texto, custo: null, modelo: 'claude-code', uso: null }), cancelar: () => true, andamento: () => [], limpar: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], ...extra });
 
 test('rota: o dono vê a opção Claude Code com o estado (só dono loga no painel; a recusa 403 de quem não é dono é defesa)', async (t) => {
   const dono = await subir(t, { ana: { dono: true } }, falsoCC({ estado: async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }) }));
@@ -272,6 +272,31 @@ test('rota: liberar escrita só o dono, com CSRF, na conversa dele; o estado da 
   const e = await (await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).json();
   assert.equal(e.estado, 'logado'); assert.equal(e.escrita, true);
   assert.equal((await (await a.get('/api/claude-code/estado')).json()).escrita, undefined, 'sem conversa, só o login');
+});
+
+const LISTA_NAV = [{ id: 'nenhum', nome: 'nenhum', ok: true }, { id: 'vps-playwright', nome: 'VPS · Playwright', ok: true }, { id: 'pc-playwright', nome: 'PC · Playwright', ok: false, motivo: 'porta 9222 não responde' }];
+function navFalso() {
+  const escolhas = new Map();
+  return { escolhas, extra: { navegador: (c) => escolhas.get(c) ?? 'nenhum', listarNavegadores: async () => LISTA_NAV, escolherNavegador: ({ conversa, id }) => { if (!['nenhum', 'vps-playwright', 'pc-playwright'].includes(id)) throw Object.assign(new Error('Navegador desconhecido.'), { status: 400 }); escolhas.set(conversa, id); return { navegador: id }; } } };
+}
+
+test('/api/claude-code/estado?conversa= traz navegador e a lista com ok/motivo; colaborador recebe 403', async (t) => {
+  const { escolhas, extra } = navFalso(); escolhas.set(CONVERSA, 'vps-playwright');
+  const a = await subir(t, { ana: { dono: true } }, falsoCC(extra));
+  const e = await (await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).json();
+  assert.equal(e.navegador, 'vps-playwright');
+  assert.deepEqual(e.navegadores, LISTA_NAV);
+});
+
+test('POST /api/claude-code/navegador: dono grava; valor estranho é 400 e não muda; sem CSRF é 403', async (t) => {
+  const { escolhas, extra } = navFalso();
+  const a = await subir(t, { ana: { dono: true } }, falsoCC(extra));
+  const semCsrf = await fetch(a.url + '/api/claude-code/navegador', { method: 'POST', headers: { ...a.auth, 'content-type': 'application/json' }, body: JSON.stringify({ conversa: CONVERSA, navegador: 'vps-playwright' }) });
+  assert.equal(semCsrf.status, 403);
+  const r = await a.post('/api/claude-code/navegador', { conversa: CONVERSA, navegador: 'vps-playwright' });
+  assert.equal(r.status, 200); assert.equal(escolhas.get(CONVERSA), 'vps-playwright');
+  const ruim = await a.post('/api/claude-code/navegador', { conversa: CONVERSA, navegador: 'firefox' });
+  assert.equal(ruim.status, 400); assert.equal(escolhas.get(CONVERSA), 'vps-playwright');
 });
 
 test('PR citada só na primeira mensagem liberada; recusa vira aviso e o Claude roda; a própria PR rascunho e citações depois são ignoradas (revisão final, I4)', async (t) => {

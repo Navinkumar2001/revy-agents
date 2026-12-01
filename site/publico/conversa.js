@@ -286,7 +286,7 @@ function pintarModelo() {
 function pintarEstadoClaudeCode() {
   const el = $('cc-estado'), ligado = ehClaudeCode(modeloAtual);
   el.hidden = !ligado;
-  pintarEscrita();
+  pintarEscrita(); pintarNavegador();
   if (!ligado) return;
   const b = bolinha(estadoClaudeCode);
   el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude Code: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
@@ -301,11 +301,34 @@ function pintarEscrita() {
   $('cc-escrita-selo').hidden = !e.selo; $('cc-escrita-selo').textContent = e.selo ?? '';
   $('cc-escrita-botao').textContent = e.botao;
 }
-async function atualizarEscrita() {
-  if (!ehClaudeCode(modeloAtual) || !conversa) { escritaLiberada = false; pintarEscrita(); return; }
-  try { escritaLiberada = (await pedir(`/api/claude-code/estado?conversa=${encodeURIComponent(conversa)}`)).escrita === true; } catch { escritaLiberada = false; }
-  pintarEscrita();
+// Navegador do Claude Code nesta conversa. Opção fora do ar some da lista, menos a escolha atual (fica desabilitada, com o motivo).
+let navegadorAtual = 'nenhum', navegadoresDisp = [];
+function pintarNavegador() {
+  const caixa = $('cc-navegador'), sel = $('escolher-navegador'), visivel = ehClaudeCode(modeloAtual) && Boolean(conversa) && navegadoresDisp.length > 0;
+  caixa.hidden = !visivel;
+  if (!visivel) return;
+  sel.replaceChildren(...navegadoresDisp.filter(n => n.ok || n.id === navegadorAtual).map(n => {
+    const o = document.createElement('option');
+    o.value = n.id; o.textContent = n.nome;
+    if (!n.ok) { o.disabled = true; o.title = n.motivo ?? 'Indisponível'; }
+    return o;
+  }));
+  sel.value = navegadorAtual;
 }
+async function atualizarEscrita() {
+  if (!ehClaudeCode(modeloAtual) || !conversa) { escritaLiberada = false; navegadoresDisp = []; pintarEscrita(); pintarNavegador(); return; }
+  try {
+    const e = await pedir(`/api/claude-code/estado?conversa=${encodeURIComponent(conversa)}`);
+    escritaLiberada = e.escrita === true; navegadorAtual = e.navegador ?? 'nenhum'; navegadoresDisp = Array.isArray(e.navegadores) ? e.navegadores : [];
+  } catch { escritaLiberada = false; navegadoresDisp = []; }
+  pintarEscrita(); pintarNavegador();
+}
+$('escolher-navegador').addEventListener('change', async (ev) => {
+  const novo = ev.target.value, antigo = navegadorAtual;
+  try { navegadorAtual = (await pedir('/api/claude-code/navegador', { conversa, navegador: novo })).navegador ?? novo; }
+  catch (e) { navegadorAtual = antigo; erroDoChat(e.message); }
+  pintarNavegador();
+});
 $('cc-escrita-botao').addEventListener('click', async () => {
   const quer = escritaNoChat(escritaLiberada).ligar;
   try { escritaLiberada = (await pedir('/api/claude-code/escrita', { conversa, ligar: quer })).escrita === true; } catch (e) { erroDoChat(e.message); }
