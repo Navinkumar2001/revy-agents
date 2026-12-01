@@ -33,3 +33,11 @@ test("financeiro lê pelas tools pluggy__ e não por arquivo fora do workspace",
   assert.match(t, /pluggy__investimentos_xp/);
   assert.ok(!/~\/\.openclaw/.test(t.split(/^## Aprendizados/m)[0]));
 });
+
+test("rótulos de conta citados nas skills existem em config/integracoes.json", () => {
+  const contas = JSON.parse(readFileSync(join(RAIZ, "config", "integracoes.json"), "utf8")).composio.contas.map((c) => c.rotulo);
+  const t = readFileSync(join(SKILLS, "triagem-emails", "SKILL.md"), "utf8");
+  const citados = [...t.matchAll(/rótulo \(([^;)]+)/g)].flatMap((m) => [...m[1].matchAll(/`([a-z0-9-]+)`/g)].map((x) => x[1]));
+  assert.ok(citados.length > 0);
+  for (const r of citados) assert.ok(contas.includes(r), `rótulo ${r} não existe no config`);
+});
