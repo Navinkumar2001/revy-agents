@@ -156,15 +156,17 @@ function chaves() {
   const dono = agente?.dono || 'geral';
   return { antiga: `vb:conversas:${dono}`, atual: `vb:conversa-atual:${dono}` };
 }
+// O ponteiro da conversa ativa só pode ser lido depois que `agente` chegar: a chave leva o dono.
+function lerAtiva() {
+  try { const { antiga, atual } = chaves(); localStorage.removeItem(antiga); return localStorage.getItem(atual) || null; } catch { return null; /* sem armazenamento: abre conversa nova */ }
+}
 // A lista vem do banco; banco fora deixa a lista vazia e o aviso na tela.
 async function lerHist() {
-  let ativa = null;
-  try { const { antiga, atual } = chaves(); localStorage.removeItem(antiga); ativa = localStorage.getItem(atual) || null; } catch { /* sem armazenamento: abre conversa nova */ }
   try {
     const { conversas } = await pedir('/api/conversas');
     const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
-    return { ativa, itens };
-  } catch (e) { avisar(e.message); return { ativa, itens: [] }; }
+    return { itens };
+  } catch (e) { avisar(e.message); return { itens: [] }; }
 }
 function gravarHist() {
   try {
@@ -974,7 +976,7 @@ async function abrir() {
     $('agente-motivo').textContent = agente.motivo || 'O agente não está disponível.';
     // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
     skills = await skillsP; // sem skills: o `/` não abre a lista
-    hist = await histP;
+    hist = { ...(await histP), ativa: lerAtiva() };
     await adotarAndamento();
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
