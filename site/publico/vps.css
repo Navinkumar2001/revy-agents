@@ -14,3 +14,10 @@
 .vps-aviso button{min-height:36px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--raised);color:var(--ink);font:inherit;font-weight:650;cursor:pointer}
 .vps-aviso button:hover{background:var(--hover)}
 @media (max-width:760px){.vps{inset:8px 8px 84px 8px}}
+/* Último quadro da visita anterior: aparece na hora, embaixo do canvas, até o vivo conectar por cima. */
+.vps-quadro{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#282828}
+.vps-quadro[hidden],.vps-reconectando[hidden]{display:none}
+.vps-tela{position:relative;z-index:1}
+.vps-reconectando{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2;padding:6px 12px;border-radius:999px;background:rgba(16,22,36,.88);border:1px solid var(--line);color:var(--muted);font-size:13px}
+.vps-reconectando::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:var(--amber);vertical-align:1px;animation:vps-pisca 1s ease-in-out infinite}
+@keyframes vps-pisca{50%{opacity:.3}}
