@@ -7,6 +7,7 @@
     "lint": "node Skills/lint/scripts/lint.mjs",
     "skills:teste": "node ops/skills/skills-qualidade.mjs --estatico",
     "skills:teste:comportamental": "node ops/skills/skills-qualidade.mjs --comportamental",
+    "navegador:pc": "node --env-file=.env ops/operacao/navegador-pc.mjs",
     "painel": "node --env-file=.env site/servidor/server.mjs",
     "diagnostico": "node ops/operacao/diagnostico.mjs"
   },
