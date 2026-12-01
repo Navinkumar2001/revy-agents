@@ -394,3 +394,21 @@ test("pluggy: só entra com credenciais e só para o dono; os outros e a reflex�
   assert.ok(c.agents.entries.reflexao.tools.deny.includes("pluggy__*"));
   assert.equal(montarConfig({ ana }, {}, undefined, {}, Date.now(), false, false, true).mcp.servers.pluggy, undefined);
 });
+
+test("dono: exec e process liberados, fs fora do workspace", () => {
+  const c = montarConfig({ ana, gustavo: { dono: true } });
+  const g = c.agents.entries.gustavo.tools;
+  assert.ok(g.allow.includes("exec") && g.allow.includes("process"));
+  assert.ok(!g.deny.includes("exec") && !g.deny.includes("process"));
+  assert.equal(g.fs.workspaceOnly, false);
+  // Exec do dono roda no host do gateway e não pede aprovação (tools.exec.host/mode do OpenClaw).
+  assert.deepEqual(g.exec, { host: "gateway", mode: "full" });
+  // Os outros perfis e a reflexão não mudam.
+  for (const nome of ["ana", "reflexao"]) {
+    const t = c.agents.entries[nome].tools;
+    assert.ok(t.deny.includes("exec") && t.deny.includes("process"), nome);
+    assert.ok(!t.allow.includes("exec") && !t.allow.includes("process"), nome);
+    assert.equal(t.fs.workspaceOnly, true, nome);
+    assert.equal(t.exec, undefined, nome);
+  }
+});

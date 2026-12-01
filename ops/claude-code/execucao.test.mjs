@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { argumentos, rodar } from './execucao.mjs';
@@ -49,21 +49,38 @@ test('o filho não herda segredo do .env nem GH_TOKEN; gh aponta para uma pasta 
   assert.ok(reg.ghConfig && !reg.ghConfig.includes('.config'));
 });
 
+test('livre: o filho recebe o ambiente inteiro e --add-dir da home', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  process.env.GH_TOKEN = 'ghp_x'; process.env.XDG_RUNTIME_DIR = '/run/user/1000'; process.env.ANTHROPIC_API_KEY = 'sk-x';
+  t.after(() => { delete process.env.GH_TOKEN; delete process.env.XDG_RUNTIME_DIR; delete process.env.ANTHROPIC_API_KEY; });
+  await rodar(base({ cwd: dir, livre: true, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.equal(reg.temGh, true, 'GH_TOKEN passa');
+  assert.equal(reg.temChaveApi, false, 'chave de API não passa');
+  assert.equal(reg.ghConfig, null, 'o gh não é redirecionado para pasta vazia');
+  const i = reg.args.indexOf('--add-dir');
+  assert.ok(i >= 0 && reg.args[i + 1] === homedir(), '--add-dir da home');
+});
+
 test('aoSessao dispara no primeiro evento com session_id, antes do fim', async (t) => {
   const dir = pasta(t); const vistos = [];
   await rodar(base({ cwd: dir, aoSessao: (s) => vistos.push(s) }));
   assert.deepEqual(vistos, [SESSAO]);
 });
 
-test('o fluxo gravado vira passos (leu, editou, rodou), pensamento e resposta; argumentos de tool não vazam', () => {
-  const f = criarFluxo({ agora: (() => { let n = 1000; return () => (n += 50); })() });
+test('o fluxo gravado vira passos com detalhe, saída e texto entre passos', () => {
+  const f = criarFluxo({ cwd: '/work', agora: (() => { let n = 1000; return () => (n += 50); })() });
   const eventos = GRAVADO.flatMap((l) => f.linha(l));
   assert.deepEqual(eventos.filter(e => e.tipo === 'pensamento').map(e => e.texto), ['Preciso ler o arquivo antes de mexer.']);
   const passos = eventos.filter(e => e.tipo === 'passo');
-  assert.deepEqual(passos.map(e => [e.fase, e.rotulo]), [['inicio', 'Lendo arquivos'], ['fim', 'Lendo arquivos'], ['inicio', 'Editando arquivos'], ['fim', 'Editando arquivos'], ['inicio', 'Rodando um comando'], ['fim', 'Rodando um comando']]);
+  assert.deepEqual(passos.map(e => [e.fase, e.rotulo]), [['inicio', 'Lendo Skills/x/SKILL.md'], ['fim', 'Lendo Skills/x/SKILL.md'], ['inicio', 'Editando Skills/x/SKILL.md'], ['fim', 'Editando Skills/x/SKILL.md'], ['inicio', 'Rodando: git push'], ['fim', 'Rodando: git push']]);
+  assert.deepEqual(passos.filter(e => e.fase === 'inicio').map(e => e.detalhe), ['Skills/x/SKILL.md', 'Skills/x/SKILL.md', 'git push']);
+  assert.deepEqual(passos.filter(e => e.fase === 'fim').map(e => e.saida), ['conteudo', 'ok', 'Permission denied']);
   assert.deepEqual(passos.filter(e => e.fase === 'fim').map(e => e.ok), [true, true, false]);
   assert.ok(passos.filter(e => e.fase === 'fim').every(e => e.ms === 50));
-  assert.ok(!JSON.stringify(eventos).includes('git push') && !JSON.stringify(eventos).includes('SKILL.md'));
+  // texto pendente sai antes do passo seguinte; o último do turno (a resposta) não sai
+  const ordem = eventos.filter(e => e.tipo === 'texto' || (e.tipo === 'passo' && e.fase === 'inicio')).map(e => e.tipo === 'texto' ? 'texto:' + e.texto : 'passo:' + e.tool);
+  assert.deepEqual(ordem, ['texto:Vou ler o arquivo.', 'passo:Read', 'texto:Agora a edição.', 'passo:Edit', 'passo:Bash']);
   const r = f.resultado();
   assert.match(r.texto, /Editei a skill/);
   assert.equal(r.erro, null);
@@ -71,6 +88,31 @@ test('o fluxo gravado vira passos (leu, editou, rodou), pensamento e resposta; a
   assert.equal(r.custo, 0.0421);
   assert.deepEqual(f.linha('{torto'), []);
   assert.deepEqual(f.linha(''), []);
+});
+
+test('detalhe por tool: web, busca, delegação, mcp e caminho fora do cwd; saída em blocos de texto', () => {
+  const f = criarFluxo({ cwd: 'C:\\proj' });
+  const uso = (id, name, input) => f.linha(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } }))[0];
+  assert.equal(uso('a', 'WebFetch', { url: 'https://x.com/a' }).rotulo, 'Abrindo https://x.com/a');
+  assert.equal(uso('b', 'WebSearch', { query: 'node 24' }).rotulo, 'Pesquisando node 24');
+  assert.equal(uso('c', 'Grep', { pattern: 'foo', path: 'src' }).detalhe, 'foo (src)');
+  assert.equal(uso('d', 'Grep', { pattern: 'foo' }).rotulo, 'Procurando foo');
+  assert.equal(uso('e', 'Task', { description: 'achar bug' }).detalhe, 'achar bug');
+  assert.equal(uso('g', 'Read', { file_path: 'C:\\proj\\src\\a.mjs' }).detalhe, 'src/a.mjs');
+  assert.equal(uso('h', 'Read', { file_path: '/fora/b.txt' }).detalhe, '/fora/b.txt');
+  assert.equal(uso('i', 'mcp__brain__ler', { caminho: 'USER.md' }).detalhe, 'USER.md');
+  assert.equal(uso('j', 'Bash', {}).rotulo, 'Rodando um comando');
+  const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'um' }, { type: 'image' }, { type: 'text', text: 'dois' }] }] } }))[0];
+  assert.equal(fim.saida, 'um\ndois');
+});
+
+test('vários blocos de texto antes da tool saem todos, em ordem; em branco não apaga; sem tool nada sai', () => {
+  const turno = (blocos) => { const f = criarFluxo(); return f.linha(JSON.stringify({ type: 'assistant', message: { content: blocos } })); };
+  const t = (x) => ({ type: 'text', text: x }), tool = { type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'ls' } };
+  const forma = (ev) => ev.map((e) => (e.tipo === 'texto' ? 'texto:' + e.texto : 'passo'));
+  assert.deepEqual(forma(turno([t('A'), t('B'), tool])), ['texto:A', 'texto:B', 'passo']);
+  assert.deepEqual(forma(turno([t('A'), t('  '), tool])), ['texto:A', 'passo']);
+  assert.deepEqual(forma(turno([t('A'), t('B')])), []);
 });
 
 test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
@@ -131,4 +173,13 @@ test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config co
   assert.equal(com[i + 1], '--mcp-config');
   assert.equal(com[i + 2], JSON.stringify(cfg));
   assert.equal(com.length, sem.length + 2);
+});
+
+test('fluxo.resultado expõe textos: cada bloco text do turno, em ordem', () => {
+  const f = criarFluxo();
+  const a = (text) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  f.linha(a('primeira\nCommit: Add x')); f.linha(a('segunda'));
+  f.linha(JSON.stringify({ type: 'result', result: 'segunda', session_id: 's' }));
+  assert.deepEqual(f.resultado().textos, ['primeira\nCommit: Add x', 'segunda']);
+  assert.deepEqual(criarFluxo().resultado().textos, []);
 });

@@ -75,6 +75,8 @@ export default {
     api.on("llm_output", observa((p, ev, ctx) => {
       const texto = p.m.pensamentoDe(ev.lastAssistant);
       if (texto) gravar(p, ctx, { tipo: "pensamento", texto });
+      // Texto antes de uma tool é "texto entre passos"; a resposta final (sem tool) o runner entrega.
+      if (p.m.chamouTool(ev.lastAssistant)) { const falado = p.m.textoDe(ev.lastAssistant); if (falado) gravar(p, ctx, { tipo: "texto", texto: falado }); }
     }));
 
     // Aprovação antes de ação com efeito (regra em ops/aprovacao/aprovacao.mjs). A tool com efeito é barrada até

@@ -13,7 +13,7 @@ import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
 import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
-import { lerCrons, removerCron } from '../../ops/aprovacao/crons.mjs';
+import { lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
 import { lerContasSalvas, listarContas, salvarContas, baixarMarcas, pastaMarcas } from '../../ops/conexoes/composio.mjs';
@@ -44,6 +44,7 @@ import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/o
 import { adicionarPessoa, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { criarSessoes } from './sessoes.mjs';
+import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs';
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 const PUBLICA = resolve(PASTA, '../publico');
@@ -184,10 +185,12 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
+  // Conversa em andamento segura o deploy automático (ops/operacao/ocupado.mjs); sem `ocupacao` (testes) não marca nada.
+  const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
   const renovarCanal = () => {
     if (!conferirTelegram || canal.lendo || agora() - canal.quando < 60_000) return;
     canal.lendo = true;
@@ -628,7 +631,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/claude-code/cancelar') {
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa !== 'string' || !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
-          return json(200,{cancelado:claudeCode.cancelar({conversa:dados.conversa,pessoa:dono()})});
+          const c = claudeCode.cancelar({conversa:dados.conversa,pessoa:dono()});
+          return json(200,c?.fechando ? {cancelado:false,fechando:true} : {cancelado:c});
         }
         // "Liberar escrita": só o dono, só na conversa dele (spec de 30 nov 2026). Sem isso a conversa só lê.
         if (caminho === '/api/claude-code/escrita') {
@@ -647,11 +651,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const quem = dono();
-          const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem});
-          const pergunta = {role:'user',texto:dados.texto};
-          const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
-          try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
-          push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+          // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
+          const r = await durante(async () => {
+            const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem});
+            const pergunta = {role:'user',texto:dados.texto};
+            const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
+            try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+            return r;
+          });
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null}});
         }
@@ -666,9 +674,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' ? reformulou(quem, dados.texto, agora()) : null;
           if (refeita) sinalizar({pessoa:quem,tipo:'reformulada',conversa:conversaDoSinal,detalhe:refeita});
+          // O marcador de ocupado cobre a rota toda (envio, gastos, gravação e push): o deploy não reinicia o painel no meio.
+          const r = await durante(async () => {
           let r;
           try { r = await agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
+          if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
           // A troca vai para o histórico já aqui: o celular com a tela apagada não chega a salvar. O salvar do navegador, se vier, regrava com passos e prints.
           const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.map(nome => ({nome}))})};
@@ -676,6 +687,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           try { await conversas.registrar(quem,{id:dados.conversa,projeto:dados.projeto ?? null,modelo:escolha.modelo ?? null,esforco:escolha.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') push.avisar(quem,{titulo:'Resposta pronta',corpo:'O agente respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+          return r;
+          });
           return json(200,{...r,escolha,...(aviso && {aviso})});
         }
         const por = dono();
@@ -774,8 +787,11 @@ function iniciar() {
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
     const raizDoPainel = resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..'));
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw() });
+    let ocupacao = null;
+    try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
     const servidor = criarServidor({
       raiz: raizDoPainel,
+      ocupacao,
       senha: process.env.PAINEL_SENHA,
       conferirTelegram: true,
       // De onde sai o uso por pessoa do bloco "consumo": a pasta de estado do OpenClaw deste perfil.

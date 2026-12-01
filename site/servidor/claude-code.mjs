@@ -1,19 +1,20 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
-import { estadoDoClaude, versaoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
+import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
+import { estadoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
 import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { ambienteDaCaixa, cacheNpmDaCaixa, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
-import { separarResumo } from '../../ops/claude-code/commit.mjs';
+import { resumoDoTurno } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
@@ -24,32 +25,24 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
-// `livre`: sandbox ligado na conversa liberada, Bash sem lista (permissoes.mjs).
-// `leitura`: a conversa não foi liberada (ou é o repo-travado, que ainda não escreve). A nota vai na primeira mensagem
-// e de novo quando o modo muda.
-const NOTA = (cwd, branch, leitura, livre) => leitura
-  ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar, com rede (grava só na worktree e no cache do npm, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados.' : 'O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
+// `livre`: conversa liberada (repo-travado incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
+// `leitura`: a conversa não foi liberada . `brain`: a conversa é do próprio
+// brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda.
+const DEPOIS_DO_COMMIT = (brain) => brain
+  ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou."
+  : " O servidor envia para a main do repo (ou abre um PR rascunho se não der). Não diga que está pronto ou no ar: o painel acrescenta à resposta o que aconteceu.";
+const NOTA_PARADO = '[Painel: o turno anterior foi parado pelo Gustavo no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
+const NOTA = (cwd, branch, leitura, livre, brain) => leitura
+  ? "[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em \"Liberar escrita\".]"
+  : livre
+    ? `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e tem shell livre na VPS como o usuário gustavo, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${DEPOIS_DO_COMMIT(brain)}]`
+    : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
-// O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
-// CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.
-export const sandboxLigado = (env, versao) => Boolean(versao) && env?.CLAUDE_CODE_SANDBOX === `verificado:${versao}`;
-const CACHE_VERSAO_MS = 10 * 60_000;
-
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao, home = homedir(), disponiveis = disponiveisPadrao }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao }) {
   const bin = binario ?? BINARIO(env);
-  versao ??= () => versaoDoClaude({ bin });
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
   let cache = { quando: -Infinity, valor: null }, renovando = null;
-  let cacheVersao = { quando: -Infinity, valor: null };
-  // Só pergunta a versão quando o .env pede o sandbox; guardada por 10 min (um update do claude cai em até 10 min).
-  async function versaoAtual() {
-    if (!String(env?.CLAUDE_CODE_SANDBOX ?? '').startsWith('verificado:')) return null;
-    if (agora() - cacheVersao.quando < CACHE_VERSAO_MS) return cacheVersao.valor;
-    cacheVersao = { quando: agora(), valor: await versao() };
-    return cacheVersao.valor;
-  }
 
   // `rapido`: quem só pinta a bolinha (abrir o Chat) recebe o último valor na hora, mesmo velho, e a renovação corre em segundo plano.
   async function estado({ forcar = false, rapido = false } = {}) {
@@ -75,7 +68,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
 
     const parar = new AbortController();
-    ocupados.set(trava, { dono: pessoa, conversa: id, texto, desde: agora(), parar });
+    // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
+    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando' };
+    ocupados.set(trava, entrada);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora() });
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
@@ -128,8 +123,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
-      const caixa = sandboxLigado(env, await versaoAtual());
-      const livre = caixa && !leitura;
+      // Liberada: shell livre, sem sandbox (pedido do Gustavo, 01 dez 2026; repo-travado liberado também é livre).
+      const livre = !leitura;
       // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
       let mcpConfig = null, semNavegador = null;
       const escolhido = ciclo.navegador(id);
@@ -140,28 +135,38 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         if (vivo) mcpConfig = configMcp(escolhido, { raiz, env, home });
         else semNavegador = nome;
       }
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig), node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home, cwd: p.cwd, clone: p.estado?.principal ?? (repo ? join(reposDir, repo.nome) : raiz) } : null });
-      // Com caixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só dela (precisa existir antes).
-      if (livre) mkdirSync(cacheNpmDaCaixa(home), { recursive: true });
-      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig), node: process.execPath, script: HOOK, reposDir });
+      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre, !repo)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
+      if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, ...(livre && { env: ambienteDaCaixa(home) }), esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo,
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo,
           // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
           aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {
-        if (e?.cancelado) throw erro(499, 'Pedido cancelado.');
+        // Parado pelo botão: não é erro. O que já estava mexido vira commit na branch da conversa e a resposta diz isso;
+        // a pergunta e os passos ficam na conversa (antes sumiam, e o texto voltava ao campo).
+        if (e?.cancelado) {
+          ciclo.parou(id);
+          const g = await ciclo.guardar({ conversa: id, escrita: !leitura });
+          const nota = g.guardou
+            ? `_Parado a pedido. O que já estava feito ficou salvo num commit na branch \`${g.branch}\`; a próxima mensagem continua dali e junta tudo._`
+            : g.erro ? `_Parado a pedido. Não consegui salvar o que já estava feito (${g.erro}); os arquivos seguem na worktree ${p.cwd}._`
+            : '_Parado a pedido._';
+          return { mensagem: nota, parado: true, custo: null, modelo: CLAUDE_CODE.ref, ...(p.branch && { branch: p.branch }) };
+        }
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
         throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
       }
+      entrada.fase = 'fechando';
       ciclo.iniciou(id);
       if (r.erro) {
         if (/login|api key|auth/i.test(r.erro)) { await estado({ forcar: true }); throw erro(503, 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao Gustavo.
-      const { resposta, resumo } = separarResumo(r.texto);
+      const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
       let mensagem = resposta || '(sem texto)';
       if (semNavegador) mensagem += `
@@ -171,12 +176,15 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.foraDoCommit?.length) mensagem += `\n\n_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.slice(0, 5).join(', ')}${f.foraDoCommit.length > 5 ? ` e mais ${f.foraDoCommit.length - 5}` : ''}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`;
       if (f.mudou) {
-        if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
+        if (f.juntou && f.deploy) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._`;
+        else if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
         if (f.main) mensagem += `\n\n_Enviado para \`${f.main}\` (${f.commit})._`;
         if (f.aviso) mensagem += `\n\n_${f.aviso}_`;
         if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;
         if (f.erro) mensagem += `\n\n**${f.erro}**`;
       }
+      // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.
+      mensagem = mascarar(mensagem, segredos());
       return { mensagem, custo: null, modelo: CLAUDE_CODE.ref, uso: r.uso, ...(p.branch && { branch: p.branch }) };
     } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); }
   }
@@ -184,6 +192,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   function cancelar({ conversa, pessoa }) {
     const t = ocupados.get(`${pessoa}:${String(conversa).toLowerCase()}`);
     if (!t) return false;
+    // Depois que o Claude terminou, o que resta é lint, teste e junção: não dá para cortar sem deixar a main pela metade.
+    if (t.fase === 'fechando') return { fechando: true };
     t.parar.abort();
     return true;
   }

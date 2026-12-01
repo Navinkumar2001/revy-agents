@@ -16,6 +16,7 @@
 //   vigia     a cada 5 minutos
 //   resumo    uma vez por dia (padrão 08:00)
 //   backup    uma vez por dia (padrão 02:30); PC desligado na hora, roda quando ligar
+//   deploy    só no Linux (VPS), a cada minuto: puxa a main e reinicia só o que mudou (ops/operacao/deploy.mjs)
 //
 // As tarefas rodam na sessão do usuário que instalou, sem senha guardada: só existem
 // com ele logado. Para o PC voltar sozinho depois de uma queda de luz, ligue o logon
@@ -61,6 +62,7 @@ const SERVICOS = {
   vigia: { args: ["ops/operacao/vigia.mjs"] },
   resumo: { args: ["ops/operacao/vigia.mjs", "resumo"] },
   backup: { args: ["ops/operacao/backup.mjs"] },
+  deploy: { args: ["ops/operacao/deploy.mjs"] },
 };
 
 // Quando cada um roda. Não depende do sistema: quem traduz para o agendador é xmlDaTarefa.
@@ -375,6 +377,7 @@ const UNITS = {
   vigia: { cada: "5min", limiteMin: 10, descricao: "Vigia do gateway, do timer e do backup" },
   resumo: { diarioAs: "08:00", limiteMin: 10, descricao: "Resumo do dia" },
   backup: { diarioAs: "02:30", limiteMin: 60, descricao: "Backup noturno da pasta de estado do OpenClaw" },
+  deploy: { cada: "1min", limiteMin: 25, descricao: "Deploy automático: o que entra na main sobe sozinho (ops/operacao/deploy.mjs)" },
 };
 
 // % e $ têm sentido próprio no systemd; espaço pede aspas no ExecStart.

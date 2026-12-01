@@ -2,15 +2,20 @@
 // regra; o plugin só liga aos ganchos do gateway. No Telegram não há aviso de tarefa longa: só o agente
 // manda mensagem (o aviso saía pelo CLI e chegava depois da resposta, teste de 24 out 2026).
 //
-// Eventos vão para <estado>/passos/<sessão>.jsonl, uma linha cada. Nunca levam argumentos nem
-// resultado de tool (podem ter segredo): só rótulo, nome, duração e ok/erro. O pensamento do
-// modelo vai inteiro, mas o painel é a única tela que lê esses arquivos. O pedido de aprovação
+// Eventos vão para <estado>/passos/<sessão>.jsonl, uma linha cada. Os passos levam argumentos e
+// resultado da tool (detalhe, saida) e o texto entre passos (texto); registrarPasso mascara segredos
+// e corta cada campo antes de gravar. O pensamento do modelo vai inteiro, mas o painel é a única
+// tela que lê esses arquivos. O pedido de aprovação
 // (ops/aprovacao/aprovacao.mjs) leva o resumo do cartão, como para quem e assunto, e nunca campo de segredo.
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
+import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 
 export const MAX_ARQUIVO = 256 * 1024;
 export const MAX_PENSAMENTO = 8000;
+export const MAX_DETALHE = 300;
+export const MAX_SAIDA = 4096; // bytes, do fim
+export const MAX_TEXTO = 8000;
 
 // [padrão do nome da tool, rótulo no gerúndio]. A primeira que casar vale.
 const ROTULOS = [
@@ -41,10 +46,30 @@ export function rotuloDaTool(nome) {
 
 const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
 
+// Últimos `max` bytes de UTF-8, sem partir um caractere no meio.
+function fimEmBytes(texto, max) {
+  const buf = Buffer.from(texto, "utf8");
+  if (buf.length <= max) return texto;
+  let ini = buf.length - max;
+  while (ini < buf.length && (buf[ini] & 0xc0) === 0x80) ini++;
+  return buf.subarray(ini).toString("utf8");
+}
+
+// Mascara primeiro e só depois corta: um segredo na beira do corte não deixa pedaço.
+function limpar(evento, segredos) {
+  const e = { ...evento };
+  if (typeof e.rotulo === "string") e.rotulo = mascarar(e.rotulo, segredos).slice(0, 200); // o rótulo carrega o comando
+  if (typeof e.detalhe === "string") e.detalhe = mascarar(e.detalhe, segredos).slice(0, MAX_DETALHE);
+  if (typeof e.saida === "string") e.saida = fimEmBytes(mascarar(e.saida, segredos), MAX_SAIDA);
+  if (typeof e.texto === "string") e.texto = mascarar(e.texto, segredos).slice(0, MAX_TEXTO);
+  return e;
+}
+
 // Grava uma linha. Falha de disco nunca pode derrubar o turno do agente.
-export function registrarPasso(estado, sessao, evento, { agora = Date.now() } = {}) {
+export function registrarPasso(estado, sessao, evento, { agora = Date.now(), segredos } = {}) {
   if (!sessao) return;
   try {
+    evento = limpar(evento, segredos ?? segredosPadrao());
     const arquivo = arquivoDe(estado, sessao);
     mkdirSync(join(estado, "passos"), { recursive: true });
     if (evento.tipo === "inicio") { try { if (statSync(arquivo).size > MAX_ARQUIVO) truncateSync(arquivo, 0); } catch { /* ainda não existe */ } }
@@ -59,13 +84,64 @@ function skillLida(toolName, params) {
   return String(params?.caminho ?? params?.path ?? "").match(/^Skills\/([a-z0-9-]+)\/SKILL\.md$/)?.[1] ?? null;
 }
 
-export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params }) {
+const MAX_DETALHE_BRUTO = 4096; // só limita memória; o corte de verdade é do registrarPasso
+const MAX_SAIDA_BRUTA = 64 * 1024;
+const txt = (v) => (typeof v === "string" ? v : "");
+const primeiraString = (p) => Object.values(p && typeof p === "object" ? p : {}).find((v) => typeof v === "string" && v.trim()) ?? "";
+
+// Argumento principal de cada tool; "" quando não há (o rótulo cai no genérico).
+function detalheDe(nome, params) {
+  const i = params && typeof params === "object" ? params : {};
+  const n = String(nome ?? "");
+  let d;
+  if (/^(exec|process|bash)$/i.test(n)) d = txt(i.command) || txt(i.cmd);
+  else if (/^(read|write|edit)$/i.test(n)) d = txt(i.path);
+  else if (n === "web_fetch") d = txt(i.url);
+  else if (n === "web_search") d = txt(i.query);
+  else { const p = primeiraString(i); d = p ? `${n} ${p}` : n; }
+  return d.slice(0, MAX_DETALHE_BRUTO);
+}
+
+// Mesmos formatos do Claude Code (ops/claude-code/fluxo.mjs): com detalhe, o rótulo mostra o que a tool faz.
+const PREFIXOS = [[/^(exec|process|bash)$/i, "Rodando: "], [/^read$/i, "Lendo "], [/^(write|edit)$/i, "Editando "], [/^web_fetch$/, "Abrindo "], [/^web_search$/, "Pesquisando "]];
+function rotuloDetalhado(nome, detalhe) {
+  const pre = PREFIXOS.find(([re]) => re.test(nome))?.[1];
+  return detalhe && pre ? `${pre}${detalhe.split("\n")[0].slice(0, 200)}` : rotuloDaTool(nome);
+}
+
+function saidaDe(result) {
+  if (result == null) return undefined;
+  let t;
+  if (typeof result === "string") t = result;
+  else if (Array.isArray(result?.content)) t = result.content.filter((x) => x?.type === "text" && typeof x.text === "string").map((x) => x.text).join("\n");
+  else { try { t = JSON.stringify(result) ?? ""; } catch { t = ""; } }
+  return t.slice(-MAX_SAIDA_BRUTA);
+}
+
+export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }) {
   const skill = skillLida(toolName, params);
   // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
   const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
-  const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(dentro || toolName), ...(skill ? { skill } : {}) };
-  return fase === "inicio" ? base : { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error };
+  const nome = dentro || String(toolName ?? "");
+  // No envelope, o detalhe é a tool de dentro + o primeiro texto dos argumentos dela.
+  const detalhe = dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}) : detalheDe(toolName, params);
+  // Leitura de skill: só o nome da skill sai, nunca o caminho (nem no rótulo nem no detalhe).
+  const util = !skill && detalhe && detalhe !== nome ? detalhe : "";
+  const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDetalhado(nome, util), ...(util ? { detalhe: util } : {}), ...(skill ? { skill } : {}) };
+  if (fase === "inicio") return base;
+  const saida = saidaDe(result);
+  return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}) };
 }
+
+// Blocos `text` da última resposta do modelo, juntos (sem thinking nem chamadas de tool).
+export function textoDe(ultima) {
+  if (typeof ultima?.content === "string") return ultima.content.trim();
+  const blocos = Array.isArray(ultima?.content) ? ultima.content : [];
+  return blocos.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text.trim()).filter(Boolean).join("\n");
+}
+
+// A resposta chamou alguma tool? Então o texto dela é "texto entre passos"; sem tool é a resposta final.
+export const chamouTool = (ultima) => (Array.isArray(ultima?.content) ? ultima.content : []).some((b) => /^(tool_?use|tool_?call)$/i.test(String(b?.type ?? "")));
 
 // O texto de raciocínio que o modelo devolveu, se devolveu: blocos "thinking" da última resposta.
 export function pensamentoDe(ultima) {

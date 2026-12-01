@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { criarCiclo, argumentosDoPush, ehConteudo, foraDoConteudo, destinoDoRemoto, nomeDaBranch, portaoPadrao } from './ciclo.mjs';
+import { criarCiclo, argumentosDoPush, destinoDoRemoto, nomeDaBranch, portaoPadrao } from './ciclo.mjs';
 import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
@@ -215,60 +215,11 @@ test('destinoDoRemoto: formatos ssh e https, e recusas', () => {
     assert.equal(destinoDoRemoto(u, u).ok, false, u);
 });
 
-// ---------- portão de conteúdo ----------
-test('conteúdo: só markdown de Skills/Projects/Resources/Areas/Spaces e Skills/*/casos.json', () => {
-  for (const a of ['Skills/nova/SKILL.md', 'Skills/nova/references/x.md', 'Projects/p/INSTRUCOES.md', 'Resources/a/b.md', 'Areas/x.md', 'Spaces/y/z.md', 'Skills/nova/casos.json']) assert.equal(ehConteudo(a), true, a);
-  for (const a of ['ops/x.mjs', 'ops/claude-code/trava.mjs', 'Skills/lint/scripts/lint.mjs', 'Skills/nova/scripts/x.mjs', 'Skills/nova/x.json', 'Skills/nova/sub/casos.json', 'package.json', '.gitignore', 'site/servidor/server.mjs', 'README.md', 'Skills/../ops/x.md', 'Skills/x.mdx', '.claude/x.md']) assert.equal(ehConteudo(a), false, a);
-});
-
-test('foraDoConteudo: modo, rename (remoção + criação) e link simbólico', () => {
-  const l = (modoNovo, status, caminho) => `:100644 ${modoNovo} aaa bbb ${status}\0${caminho}\0`;
-  assert.deepEqual(foraDoConteudo(l('100644', 'A', 'Skills/x/SKILL.md')), []);
-  assert.deepEqual(foraDoConteudo(l('120000', 'A', 'Skills/x/SKILL.md')), ['Skills/x/SKILL.md'], 'symlink');
-  assert.deepEqual(foraDoConteudo(l('100755', 'M', 'Skills/x/SKILL.md')), ['Skills/x/SKILL.md'], 'executável');
-  assert.deepEqual(foraDoConteudo(l('000000', 'D', 'ops/claude-code/trava.mjs') + l('100644', 'A', 'Skills/x/a.md')), ['ops/claude-code/trava.mjs']);
-});
-
-test('brain: conteúdo junta; qualquer outra coisa fica na branch e o portão (lint) nem roda', async (t) => {
-  const c = tudo(t);
-  const runner = { rodou: 0 };
-  const portao = async () => { runner.rodou++; return { ok: true }; };
-  const casos = [
-    ['um .mjs em ops/ qualquer', (wt) => { mkdirSync(join(wt, 'ops', 'x'), { recursive: true }); writeFileSync(join(wt, 'ops', 'x', 'qualquer.mjs'), 'x'); }],
-    ['package.json', (wt) => writeFileSync(join(wt, 'package.json'), '{"a":1}')],
-    ['.gitignore', (wt) => writeFileSync(join(wt, '.gitignore'), 'x')],
-    ['script dentro de uma skill', (wt) => { mkdirSync(join(wt, 'Skills', 's', 'scripts'), { recursive: true }); writeFileSync(join(wt, 'Skills', 's', 'scripts', 'x.mjs'), 'x'); }],
-    ['markdown misturado com código', (wt) => { mkdirSync(join(wt, 'Skills', 's'), { recursive: true }); writeFileSync(join(wt, 'Skills', 's', 'SKILL.md'), 'x'); writeFileSync(join(wt, 'ops-x.mjs'), 'x'); }],
-    ['rename de infra para dentro da lista de conteúdo', (wt) => { mkdirSync(join(wt, 'Skills', 'x'), { recursive: true }); git(wt, 'mv', 'package.json', 'Skills/x/a.md'); }],
-    ['link simbólico .md', (wt) => { mkdirSync(join(wt, 'Skills', 's'), { recursive: true }); try { symlinkSync('../../package.json', join(wt, 'Skills', 's', 'SKILL.md')); } catch { writeFileSync(join(wt, 'ops-link.mjs'), 'x'); } }],
-  ];
-  let n = 0;
-  for (const [rotulo, fazer] of casos) {
-    const conversa = `0000000${n++}-8a52-4b7e-9d3a-1c2b3a4d5e6f`, id = conversa.slice(0, 8);
-    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, portao });
-    const p = await prepararLiberado(cl, { conversa });
-    fazer(p.cwd);
-    const r = await cl.fechar({ conversa });
-    assert.equal(r.juntou, false, rotulo);
-    assert.match(r.erro, new RegExp(`fora de conteúdo.*${p.branch}.*junte à mão`), rotulo);
-    assert.equal(git(c.raiz, 'log', '-1', '--format=%s', p.branch), 'Update files');
-  }
-  assert.equal(runner.rodou, 0, 'o lint nunca rodou com arquivo fora da allowlist');
-  assert.equal(git(c.raiz, 'status', '--porcelain'), '');
-  assert.ok(!existsSync(join(c.raiz, 'ops')));
-  // o caso normal junta e o portão roda
-  const conv = '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar, portao });
-  const p = await prepararLiberado(cl, { conversa: conv });
-  mkdirSync(join(p.cwd, 'Skills', 'resumo'), { recursive: true }); writeFileSync(join(p.cwd, 'Skills', 'resumo', 'SKILL.md'), '# x'); writeFileSync(join(p.cwd, 'Skills', 'resumo', 'casos.json'), '[]');
-  const r = await cl.fechar({ conversa: conv });
-  assert.equal(r.juntou, true); assert.ok(existsSync(join(c.raiz, 'Skills', 'resumo', 'SKILL.md'))); assert.equal(runner.rodou, 1);
-});
-
 test('portão do brain roda com ambiente por allowlist (nenhum segredo, GH_TOKEN fora)', async (t) => {
   process.env.SEGREDO_TESTE = 'x'; process.env.GITHUB_TOKEN = 'ghp_x'; t.after(() => { delete process.env.SEGREDO_TESTE; delete process.env.GITHUB_TOKEN; });
   const vistos = [];
   await portaoPadrao({ cwd: process.cwd(), executar: async (cmd, args, o) => { vistos.push(o); return { status: 0, stdout: '', stderr: '' }; } });
-  assert.equal(vistos.length, 2);
+  assert.equal(vistos.length, 3, "lint, skills:teste e node --test");
   for (const o of vistos) { assert.ok(o.ambiente); assert.ok(!('SEGREDO_TESTE' in o.ambiente) && !('GITHUB_TOKEN' in o.ambiente) && !('GH_TOKEN' in o.ambiente)); }
 });
 

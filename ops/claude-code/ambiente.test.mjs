@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ambienteDoFilho } from './ambiente.mjs';
+import { ambienteDoFilho, ambienteLivre } from './ambiente.mjs';
 
 const chavesDoEnvExample = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8')
   .split('\n').map((l) => /^#?\s*([A-Z][A-Z0-9_]+)=/.exec(l)?.[1]).filter(Boolean);
@@ -21,4 +21,12 @@ test('XDG_RUNTIME_DIR fica de fora (falaria com o systemd --user); config, data 
   const e = ambienteDoFilho({ XDG_RUNTIME_DIR: '/run/user/1000', XDG_CONFIG_HOME: '/c', XDG_DATA_HOME: '/d', XDG_CACHE_HOME: '/k', XDG_SESSION_ID: '3' }, { ghConfigDir: '/v' });
   assert.equal(Object.hasOwn(e, 'XDG_RUNTIME_DIR'), false); assert.equal(Object.hasOwn(e, 'XDG_SESSION_ID'), false);
   assert.deepEqual([e.XDG_CONFIG_HOME, e.XDG_DATA_HOME, e.XDG_CACHE_HOME], ['/c', '/d', '/k']);
+});
+
+test('ambienteLivre: passa tudo, menos chave de API', () => {
+  const cheio = { PATH: '/bin', XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', GH_TOKEN: 'gh', PAINEL_SENHA: 'x',
+    ANTHROPIC_API_KEY: 'a', ANTHROPIC_AUTH_TOKEN: 'b', CLAUDE_API_KEY: 'c', CLAUDE_CODE_OAUTH_TOKEN_API_KEY: 'd', SEM_VALOR: undefined };
+  const e = ambienteLivre(cheio);
+  for (const k of ['PATH', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'GH_TOKEN', 'PAINEL_SENHA']) assert.equal(e[k], cheio[k], k);
+  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN_API_KEY', 'SEM_VALOR']) assert.equal(Object.hasOwn(e, k), false, k);
 });

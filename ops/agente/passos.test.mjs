@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool } from "./passos.mjs";
+import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português, desconhecida com o nome", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo documentos");
@@ -28,12 +28,42 @@ test("tool_call ganha o rótulo da tool que ele chama, e sem id fica com o próp
   assert.equal(sem.rotulo, "Usando tool_call"); assert.equal(sem.tool, "tool_call");
 });
 
-test("evento de tool leva só rótulo, nome, duração e ok, nunca argumentos nem resultado", () => {
+test("evento de tool sem argumento conhecido leva só rótulo, nome, duração e ok", () => {
   const ini = eventoDeTool("inicio", { toolName: "web_search", toolCallId: "c1", params: { segredo: "X" } });
   assert.deepEqual(ini, { tipo: "passo", fase: "inicio", id: "c1", tool: "web_search", rotulo: "Pesquisando na web" });
-  const fim = eventoDeTool("fim", { toolName: "web_search", toolCallId: "c1", durationMs: 812.4, error: "falhou", result: "SEGREDO", params: { k: "SEGREDO" } });
+  const fim = eventoDeTool("fim", { toolName: "web_search", toolCallId: "c1", durationMs: 812.4, error: "falhou", params: { k: "SEGREDO" } });
   assert.equal(fim.ok, false); assert.equal(fim.ms, 812);
   assert.ok(!JSON.stringify(fim).includes("SEGREDO"));
+});
+
+test("eventoDeTool: exec traz o comando no rótulo e no detalhe", () => {
+  const ev = eventoDeTool("inicio", { toolName: "exec", toolCallId: "e1", params: { command: "ls -la\necho oi" } });
+  assert.equal(ev.rotulo, "Rodando: ls -la");
+  assert.equal(ev.detalhe, "ls -la\necho oi");
+  assert.equal(eventoDeTool("inicio", { toolName: "read", params: { path: "a/b.md" } }).rotulo, "Lendo a/b.md");
+  assert.equal(eventoDeTool("inicio", { toolName: "edit", params: { path: "a.md" } }).rotulo, "Editando a.md");
+  assert.equal(eventoDeTool("inicio", { toolName: "web_fetch", params: { url: "https://x.io" } }).rotulo, "Abrindo https://x.io");
+  assert.equal(eventoDeTool("inicio", { toolName: "web_search", params: { query: "gatos" } }).rotulo, "Pesquisando gatos");
+  const mcp = eventoDeTool("inicio", { toolName: "tool_call", params: { id: "mcp:composio:composio__GMAIL_SEND_EMAIL", args: { to: "a@b.c" } } });
+  assert.equal(mcp.rotulo, "Mandando o e-mail");
+  assert.ok(mcp.detalhe.startsWith("composio__GMAIL_SEND_EMAIL"));
+  const brain = eventoDeTool("inicio", { toolName: "brain_ana__ler", params: { caminho: "Spaces/x.md" } });
+  assert.equal(brain.detalhe, "brain_ana__ler Spaces/x.md");
+});
+
+test("eventoDeTool: fim traz a saída de result com content[].text", () => {
+  const f = (result) => eventoDeTool("fim", { toolName: "exec", toolCallId: "e", durationMs: 1, result, params: { command: "x" } });
+  assert.equal(f("ok").saida, "ok");
+  assert.equal(f({ content: [{ type: "text", text: "a" }, { type: "image" }, { type: "text", text: "b" }] }).saida, "a\nb");
+  assert.equal(f({ n: 1 }).saida, '{"n":1}');
+  assert.equal(f(undefined).saida, undefined);
+  assert.equal(f("x".repeat(100000)).saida.length, 64 * 1024);
+});
+
+test("textoDe: junta os blocos text e ignora thinking", () => {
+  assert.equal(textoDe({ content: [{ type: "thinking", thinking: "hm" }, { type: "text", text: "Vou ver." }, { type: "toolCall", name: "x" }, { type: "text", text: "Pronto." }] }), "Vou ver.\nPronto.");
+  assert.equal(textoDe({ content: "oi" }), "oi");
+  assert.equal(textoDe(undefined), "");
 });
 
 test("pensamento: só blocos thinking da resposta", () => {
@@ -100,4 +130,31 @@ test("print de acompanhamento que deu certo vira evento; com erro, com outro nom
   const ok = { toolName: "playwright__browser_take_screenshot", params: { filename: "prints/print-2026-10-19T01-16-15-277.png" } };
   assert.deepEqual(eventoDePrint(ok), { tipo: "print", nome: "prints/print-2026-10-19T01-16-15-277.png" });
   for (const ruim of [{ ...ok, error: "x" }, { ...ok, params: { filename: "tela.png" } }, { ...ok, params: { filename: "prints/../x.png" } }, { ...ok, toolName: "playwright__browser_click" }]) assert.equal(eventoDePrint(ruim), null);
+});
+
+test("registrarPasso mascara antes de cortar", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-mask-"));
+  const segredo = "Zq9XkL2mNp7RvT4wYb8H";
+  const saida = "a".repeat(4090) + segredo + "b".repeat(5000 - 4090 - segredo.length);
+  registrarPasso(estado, "s1", { tipo: "passo", rotulo: "x", detalhe: `cat .env ${segredo}`, saida }, { segredos: [segredo] });
+  const bruto = readFileSync(join(estado, "passos", "s1.jsonl"), "utf8");
+  for (let i = 0; i + 8 <= segredo.length; i++) assert.ok(!bruto.includes(segredo.slice(i, i + 8)));
+  assert.ok(bruto.includes("•••"));
+  const e = JSON.parse(bruto);
+  assert.ok(Buffer.byteLength(e.saida) <= 4096);
+});
+
+test("registrarPasso sem campos novos grava como antes", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-mask-"));
+  registrarPasso(estado, "s2", { tipo: "passo", rotulo: "Lendo documentos" }, { agora: 5, segredos: ["abcdefgh"] });
+  assert.equal(readFileSync(join(estado, "passos", "s2.jsonl"), "utf8"), '{"t":5,"tipo":"passo","rotulo":"Lendo documentos"}\n');
+});
+
+test("registrarPasso mascara o segredo que veio dentro do rótulo", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-mask-"));
+  const segredo = "Zq9XkL2mNp7RvT4wYb8H";
+  registrarPasso(estado, "s3", { tipo: "passo", fase: "fim", rotulo: `Rodando: curl -H "Authorization: ${segredo}"` }, { segredos: [segredo] });
+  const bruto = readFileSync(join(estado, "passos", "s3.jsonl"), "utf8");
+  for (let i = 0; i + 8 <= segredo.length; i++) assert.ok(!bruto.includes(segredo.slice(i, i + 8)));
+  assert.ok(bruto.includes("•••"));
 });

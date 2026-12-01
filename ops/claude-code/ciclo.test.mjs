@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { criarCiclo, argumentosDoPushNaPadrao } from './ciclo.mjs';
+import { criarCiclo, argumentosDoPushNaPadrao, portaoPadrao } from './ciclo.mjs';
 import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
@@ -135,7 +135,7 @@ test('brain: conflito aborta o merge e deixa a raiz limpa', async (t) => {
   skill(p.cwd, 'c', 'da conversa\n');
   skill(c.raiz, 'c', 'da raiz\n'); git(c.raiz, 'add', '-A'); git(c.raiz, 'commit', '-q', '-m', 'raiz mexeu');
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r.juntou, false); assert.match(r.erro, /Não consegui juntar/);
+  assert.equal(r.juntou, false); assert.match(r.erro, /conflito com feat\/vps/);
   assert.equal(git(c.raiz, 'status', '--porcelain'), '');
   assert.equal(readFileSync(join(c.raiz, 'Skills', 'c', 'SKILL.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'da raiz\n');
 });
@@ -412,4 +412,128 @@ test('com navegador: captura na raiz fica fora do commit; asset novo em subpasta
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.deepEqual(r.foraDoCommit, ['tela.png']);
   assert.deepEqual(git(p.cwd, 'show', '--name-only', '--format=', p.branch).split('\n').sort(), ['Skills/nova/SKILL.md', 'public/og.png'].sort());
+});
+
+test('guardar (pedido parado): commit só na branch da conversa, sem juntar no brain; sem liberação não commita', async (t) => {
+  const c = tudo(t), cl = ciclo(c);
+  const antes = git(c.raiz, 'rev-parse', 'HEAD');
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'meio caminho' });
+  skill(p.cwd, 'meia', '# meia\n');
+  const g = await cl.guardar({ conversa: CONVERSA, escrita: true });
+  assert.deepEqual([g.guardou, g.branch], [true, p.branch]);
+  assert.equal(git(p.cwd, 'log', '-1', '--format=%s'), 'Save work in progress');
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+  assert.equal(git(c.raiz, 'rev-parse', 'HEAD'), antes, 'a raiz não anda');
+  assert.equal((await cl.guardar({ conversa: CONVERSA, escrita: true })).guardou, false, 'nada novo, nada a commitar');
+  cl.liberar({ conversa: CONVERSA, ligar: false });
+  skill(p.cwd, 'outra', '# outra\n');
+  assert.equal((await cl.guardar({ conversa: CONVERSA, escrita: true })).guardou, false);
+});
+
+test('parou/consumirParado: o flag sobrevive a outras gravações e some depois de lido', async (t) => {
+  const c = tudo(t), cl = ciclo(c);
+  await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'parada' });
+  cl.parou(CONVERSA);
+  cl.iniciou(CONVERSA);
+  assert.equal(cl.estadoDe(CONVERSA).parado, true);
+  assert.equal(cl.consumirParado(CONVERSA), true);
+  assert.equal(cl.consumirParado(CONVERSA), false);
+  assert.equal(cl.estadoDe(CONVERSA).parado, undefined);
+});
+
+test('brain: mudança em ops/ passa pelo portão e junta', async (t) => {
+  const c = tudo(t); let rodou = 0;
+  const cl = ciclo(c, { portao: async () => { rodou++; return { ok: true }; } });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA });
+  mkdirSync(join(p.cwd, 'ops'), { recursive: true }); writeFileSync(join(p.cwd, 'ops', 'x.mjs'), 'export {};\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, true); assert.equal(r.deploy, true); assert.equal(rodou, 1);
+  assert.ok(existsSync(join(c.raiz, 'ops', 'x.mjs')));
+});
+
+test('brain: portão falhou, fica na branch e diz qual etapa', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: async () => ({ ok: false, erro: 'npm test falhou:\n✖ x' }) });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA });
+  mkdirSync(join(p.cwd, 'ops'), { recursive: true }); writeFileSync(join(p.cwd, 'ops', 'x.mjs'), 'export {};\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, false); assert.match(r.erro, /npm test falhou/);
+  assert.ok(!existsSync(join(c.raiz, 'ops', 'x.mjs')));
+});
+
+test('portaoPadrao: worktree sem node_modules ganha o link da raiz', async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'portao-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const raiz = join(tmp, 'raiz'), wt = join(tmp, 'wt');
+  for (const d of [raiz, wt]) { mkdirSync(d); writeFileSync(join(d, 'package-lock.json'), '{"a":1}'); }
+  mkdirSync(join(raiz, 'node_modules')); writeFileSync(join(raiz, 'node_modules', 'm.txt'), 'm');
+  const chamadas = []; let linkVisto = null;
+  const r = await portaoPadrao({ cwd: wt, raiz, executar: async (cmd, args) => { chamadas.push(args); linkVisto ??= existsSync(join(wt, 'node_modules', 'm.txt')); return { status: 0, stdout: '', stderr: '' }; } });
+  assert.deepEqual(r, { ok: true });
+  assert.equal(linkVisto, true, 'o link existe enquanto o portão roda');
+  assert.ok(!existsSync(join(wt, 'node_modules')), 'o link sai ao fim do portão');
+  assert.equal(chamadas.length, 3);
+  assert.ok(chamadas[2].includes('--test'));
+  assert.ok(!chamadas.some((a) => a.includes('ci')), 'lock igual: sem npm ci');
+});
+
+test('portaoPadrao: lock diferente roda npm ci na worktree; falha do npm test nomeia a etapa', async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'portao-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const raiz = join(tmp, 'raiz'), wt = join(tmp, 'wt');
+  mkdirSync(raiz); mkdirSync(wt); mkdirSync(join(raiz, 'node_modules'));
+  writeFileSync(join(raiz, 'package-lock.json'), '{"a":1}'); writeFileSync(join(wt, 'package-lock.json'), '{"a":2}');
+  const chamadas = [];
+  const r = await portaoPadrao({ cwd: wt, raiz, executar: async (cmd, args) => { chamadas.push([cmd, ...args]); return args.includes('--test') ? { status: 1, stdout: '✖ quebrou', stderr: '' } : { status: 0, stdout: '', stderr: '' }; } });
+  assert.ok(chamadas.some((a) => a.includes('ci')), 'npm ci');
+  assert.equal(r.ok, false); assert.match(r.erro, /npm test falhou/); assert.match(r.erro, /quebrou/);
+});
+
+test('brain: duas mensagens na mesma conversa com o portão real: o link de node_modules nunca entra no commit', async (t) => {
+  const c = tudo(t);
+  writeFileSync(join(c.raiz, 'package-lock.json'), '{"a":1}'); git(c.raiz, 'add', '-A'); git(c.raiz, 'commit', '-q', '-m', 'lock');
+  const falso = async () => ({ status: 0, stdout: '', stderr: '' });
+  const cl = ciclo(c, { portao: (o) => portaoPadrao({ ...o, executar: falso }) });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA });
+  skill(p.cwd, 'um', 'x');
+
+  assert.equal((await cl.fechar({ conversa: CONVERSA })).juntou, true);
+  skill(p.cwd, 'dois', 'y');
+  const r2 = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r2.juntou, true);
+  assert.ok(!git(c.raiz, 'ls-tree', '-r', '--name-only', p.branch).split('\n').some((n) => n.startsWith('node_modules')), 'node_modules fora da branch');
+  assert.ok(existsSync(join(c.raiz, 'node_modules')) && !git(c.raiz, 'status', '--porcelain').includes('node_modules'));
+});
+
+const OUTRA = '8e5d2a1f-9b63-4c8f-ae4b-2d3c4b5e6f70';
+
+test('brain: o portão da conversa A roda numa árvore que já tem o que a B juntou antes, e A junta limpo', async (t) => {
+  const c = tudo(t);
+  const vistos = [];
+  const cl = ciclo(c, { portao: async ({ cwd }) => { vistos.push(existsSync(join(cwd, 'Skills', 'b', 'SKILL.md'))); return { ok: true }; } });
+  const a = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'conversa a' });
+  const b = await prepararLiberado(cl, { conversa: OUTRA, titulo: 'conversa b' });
+  skill(a.cwd, 'a', 'a\n'); skill(b.cwd, 'b', 'b\n');
+  assert.equal((await cl.fechar({ conversa: OUTRA })).juntou, true);
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, true);
+  assert.deepEqual(vistos, [true, true], 'o portão de A viu o arquivo da B');
+  assert.ok(existsSync(join(c.raiz, 'Skills', 'a', 'SKILL.md')) && existsSync(join(c.raiz, 'Skills', 'b', 'SKILL.md')));
+});
+
+test('brain: conflito com a branch da raiz aborta o merge, não roda o portão nem junta', async (t) => {
+  const c = tudo(t);
+  let rodou = 0;
+  const cl = ciclo(c, { portao: async () => { rodou++; return { ok: true }; } });
+  const a = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'conversa a' });
+  const b = await prepararLiberado(cl, { conversa: OUTRA, titulo: 'conversa b' });
+  writeFileSync(join(a.cwd, 'a.txt'), 'da A\n'); writeFileSync(join(b.cwd, 'a.txt'), 'da B\n');
+  assert.equal((await cl.fechar({ conversa: OUTRA })).juntou, true);
+  const antes = rodou;
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, false);
+  assert.match(r.erro, /conflito com feat\/vps/);
+  assert.match(r.erro, new RegExp(a.branch.replace(/[/]/g, '\/')));
+  assert.equal(rodou, antes, 'portão não rodou');
+  assert.equal(git(a.cwd, 'status', '--porcelain'), '', 'merge abortado, worktree limpa');
+  assert.equal(readFileSync(join(c.raiz, 'a.txt'), 'utf8'), 'da B\n');
 });

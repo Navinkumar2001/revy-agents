@@ -24,6 +24,8 @@ import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 
 const DIA = 86_400_000;
+// Mensagem do commit de um pedido parado no meio (`guardar`).
+const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
 // Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
@@ -47,24 +49,6 @@ const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
 // org da Acme) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
 const GH = ambienteGit(SEM_PROMPT);
 // Hooks do repo e fsmonitor nunca rodam pelo servidor (o modelo pode ter gravado um): TRAVAS_GIT (git-seguro.mjs).
-// O portão só junta sozinho CONTEÚDO: markdown de Skills/Projects/Resources/Areas/Spaces e o casos.json de cada skill.
-// Qualquer outro arquivo (código, config, lint, package.json) fica na branch claude/<id> para o Gustavo juntar à mão,
-// e o portão nem roda, para nunca executar código que o modelo escreveu.
-const CONTEUDO = [/^(?:Skills|Projects|Resources|Areas|Spaces)\/(?:[^/]+\/)*[^/]+\.md$/, /^Skills\/[^/]+\/casos\.json$/];
-export const ehConteudo = (arquivo) => !arquivo.split("/").includes("..") && CONTEUDO.some((re) => re.test(arquivo));
-// Saída de `git diff --raw -z --no-renames`: ":modoA modoB shaA shaB status\0caminho\0". Só arquivo comum (100644) conta como conteúdo:
-// link simbólico, executável e submódulo ficam de fora. Rename aparece como remoção + criação (--no-renames).
-export function foraDoConteudo(rawZ) {
-  const partes = String(rawZ).split("\0").filter((x) => x !== "");
-  const fora = [];
-  for (let i = 0; i + 1 < partes.length; i += 2) {
-    const [, modoNovo, , , status] = partes[i].replace(/^:/, "").split(" ");
-    const caminho = partes[i + 1];
-    const comum = status === "D" || modoNovo === "100644";
-    if (!ehConteudo(caminho) || !comum) fora.push(caminho);
-  }
-  return fora;
-}
 // Para onde o servidor pode empurrar: o remoto de fetch e o de push têm que ser o MESMO repo github.com/gacherubini/<nome>
 // (e o esperado, se a conversa sabe qual é). Fecha o caminho "gravar o remoto do repo-travado no .git/config".
 // Âncora no começo: só https, ssh e scp-like do próprio github.com (sem âncora, ".../github.com/gacherubini/x" em qualquer URL passava).
@@ -97,14 +81,52 @@ export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) 
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 
-// Portão do brain: o mesmo que `npm run lint` e `npm run skills:teste`, chamado direto pelo node (npm.cmd não roda sem shell no Windows).
-export async function portaoPadrao({ cwd, executar = executarPadrao }) {
-  for (const [nome, args] of [["lint", ["Skills/lint/scripts/lint.mjs"]], ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"]]]) {
-    // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
-    const r = await executar(process.execPath, args, { cwd, tempo: 300_000, ambiente: ambienteDoFilho(process.env) });
-    if (r.status !== 0) return { ok: false, erro: `${nome} falhou:\n${fim(r.stdout || r.stderr)}` };
+// Portão do brain: o mesmo que `npm run lint`, `npm run skills:teste` e `npm test`, chamado direto pelo node (npm.cmd não roda sem shell
+// no Windows). A worktree não tem node_modules: liga ao da raiz quando o package-lock.json é o mesmo, senão `npm ci` nela.
+// Os dois testes que abrem o Chrome ficam para o `npm test` manual.
+const SEM_PORTAO = ["site/servidor/notificacoes-layout.test.mjs", "site/servidor/arquivos.test.mjs"];
+function testesDoPortao(cwd) {
+  const achar = (dir) => {
+    let itens = []; try { itens = readdirSync(join(cwd, dir), { withFileTypes: true }); } catch { return []; }
+    return itens.flatMap((i) => {
+      const rel = `${dir}/${i.name}`;
+      if (i.isDirectory()) return i.name === "node_modules" || i.name.startsWith(".") ? [] : achar(rel);
+      return i.name.endsWith(".test.mjs") && !SEM_PORTAO.includes(rel) ? [rel] : [];
+    });
+  };
+  return ["ops", "site", "Skills"].flatMap(achar);
+}
+export async function portaoPadrao({ cwd, raiz, executar = executarPadrao }) {
+  // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
+  const ambiente = () => ambienteDoFilho(process.env);
+  const link = join(cwd, "node_modules");
+  let criouLink = false;
+  try {
+    if (raiz && !existsSync(link) && existsSync(join(raiz, "node_modules"))) {
+      const lock = (d) => { try { return readFileSync(join(d, "package-lock.json"), "utf8"); } catch { return null; } };
+      if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
+        try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
+      } else {
+        const r = await executar(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { cwd, tempo: 300_000, ambiente: ambiente() });
+        if (r.status !== 0) return { ok: false, erro: `npm ci falhou:
+${fim(r.stdout || r.stderr)}` };
+      }
+    }
+    const etapas = [
+      ["lint", ["Skills/lint/scripts/lint.mjs"], 300_000],
+      ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"], 300_000],
+      ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
+    ];
+    for (const [nome, args, tempo] of etapas) {
+      const r = await executar(process.execPath, args, { cwd, tempo, ambiente: ambiente() });
+      if (r.status !== 0) return { ok: false, erro: `${nome} falhou:
+${fim(r.stdout || r.stderr)}` };
+    }
+    return { ok: true };
+  } finally {
+    // O link é só do portão: sem ele, o próximo "git add -A" da conversa commitaria um symlink "node_modules" na main.
+    if (criouLink) { try { unlinkSync(link); } catch { try { rmdirSync(link); } catch { /* já saiu */ } } }
   }
-  return { ok: true };
 }
 
 // `urlRepoTravado` e `conferirPR` são trocados nos testes (push num repositório local; PR fechada entre mensagens).
@@ -117,7 +139,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const gravar = (e, { liberacao = false } = {}) => {
     if (!liberacao) {
       const d = ler(e.conversa);
-      for (const k of ["escrita", "escritaEm", "navegador"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
+      for (const k of ["escrita", "escritaEm", "navegador", "parado"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
     }
     mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2));
   };
@@ -273,6 +295,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { sujo, adiante: Number(n) > 0, foraDoCommit };
   }
 
+  // Merge da branch atual da raiz na worktree da conversa. Conflito: aborta e devolve o erro (nada é juntado).
+  async function trazerDaRaiz(e) {
+    const alvo = await ramoAtualDaRaiz();
+    if (alvo === "HEAD") return { ok: true }; // juntarNoBrain explica
+    const m = await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, null)));
+    if (m.status === 0) return { ok: true };
+    await gitWt(e, ["merge", "--abort"]);
+    return { ok: false, erro: `conflito com ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho ficou na branch ${e.branch}.` };
+  }
+
   async function juntarNoBrain(e) {
     const alvo = await ramoAtualDaRaiz();
     if (alvo === "HEAD") return { juntou: false, erro: "O checkout do brain está sem branch (HEAD solto): não juntei. O trabalho está na branch " + e.branch + "." };
@@ -287,7 +319,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         await git(raiz, ["merge", "--abort"]);
         return { juntou: false, erro: `Não consegui juntar em ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho está na branch ${e.branch}.` };
       }
-      return { juntou: true, em: alvo };
+      return { juntou: true, em: alvo, deploy: true };
     } finally { rmSync(trava, { force: true }); }
   }
 
@@ -393,10 +425,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (!sujo && !adiante) return { mudou: false, ...aviso };
       let r;
       if (e.nome === null) {
-        const raw = await exigirWt(e, ["diff", "--raw", "-z", "--no-renames", `${e.base}...HEAD`]);
-        const fora = foraDoConteudo(raw);
-        if (fora.length) return { mudou: true, ...aviso, juntou: false, erro: `mudança fora de conteúdo (${fora.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
-        const p = await portao({ cwd: e.worktree, executar });
+        // O portão olha o resultado da junção, não só a branch: traz o que entrou na branch da raiz para a worktree antes.
+        const t = await trazerDaRaiz(e);
+        const p = t.ok ? await portao({ cwd: e.worktree, raiz, executar }) : t;
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);
@@ -404,6 +435,17 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       }
       return { mudou: true, ...aviso, ...r };
     } catch (erro) { return { mudou: true, erro: String(erro?.message ?? erro) }; }
+  }
+
+  // Pedido parado no meio (botão Parar): o que o Claude já mexeu vira um commit só na branch da conversa, sem juntar,
+  // empurrar nem abrir PR. Assim a limpeza de 7 dias não leva o trabalho, e a próxima mensagem junta tudo pelo `fechar`.
+  async function guardar({ conversa, escrita }) {
+    const e = ler(conversa);
+    if (!e || !e.worktree || e.escrita !== true || escrita === false) return { guardou: false };
+    try {
+      const { sujo, foraDoCommit } = await commitar(e, PARADO);
+      return { guardou: sujo, branch: e.branch, foraDoCommit };
+    } catch (erro) { return { guardou: false, erro: String(erro?.message ?? erro) }; }
   }
 
   // Worktree de conversa sem mensagem há 7 dias sai; a branch fica.
@@ -448,5 +490,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { id };
   }
 
-  return { preparar, fechar, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
+  function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
+  function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
+  return { preparar, fechar, guardar, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }
