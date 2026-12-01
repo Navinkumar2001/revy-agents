@@ -174,16 +174,44 @@ test("config/: gera a config do gateway sem reiniciar; package-lock: npm ci ante
   assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-gateway.service"));
 });
 
-test("não avança com commit local na raiz: deixa para o git-sync", async (t) => {
+test("commit local na raiz: não puxa, mas sobe o que está no HEAD", async (t) => {
   const c = montar(t), s = sistema();
   const { o } = opcoes(c, s);
   await rodarDeploy(o);
-  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Remote");
-  escrever(c.raiz, "Skills/x/SKILL.md", "# local\n");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;" }, "Remote");
+  escrever(c.raiz, "site/servidor/server.mjs", 'import "./a.mjs"; export const local = 1;');
   git(c.raiz, "commit", "-q", "-am", "Local");
+  const local = git(c.raiz, "rev-parse", "HEAD");
   const r = await rodarDeploy(o);
   assert.equal(r.puxou, "espera-o-git-sync");
-  assert.deepEqual(s.chamadas, [], "o commit local (só uma skill) não reinicia nada");
+  assert.equal(r.status, "ok");
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), local, "não puxou nem reescreveu nada");
+  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, local);
+});
+
+test("merge local na raiz sem fetch: a rodada seguinte reinicia o painel", async (t) => {
+  const c = montar(t), s = sistema();
+  const { o } = opcoes(c, s);
+  await rodarDeploy(o);
+  escrever(c.raiz, "site/servidor/server.mjs", 'import "./a.mjs"; export const merge = 1;');
+  git(c.raiz, "commit", "-q", "-am", "Merge panel branch");
+  const b = git(c.raiz, "rev-parse", "HEAD");
+  const r = await rodarDeploy(o);
+  assert.equal(r.status, "ok");
+  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, b);
+});
+
+test("raiz à frente do origin não é tratada como commit local que bloqueia", async (t) => {
+  const c = montar(t), s = sistema();
+  const { o } = opcoes(c, s);
+  await rodarDeploy(o);
+  escrever(c.raiz, "site/servidor/a.mjs", "export const a = 9;");
+  git(c.raiz, "commit", "-q", "-am", "Ahead");
+  const r = await rodarDeploy(o);
+  assert.notEqual(r.puxou, "espera-o-git-sync");
+  assert.equal(r.status, "ok");
 });
 
 test("sincronizarUnits: copia só o que mudou, liga a nova, reinicia o serviço de pé mudado", (t) => {
