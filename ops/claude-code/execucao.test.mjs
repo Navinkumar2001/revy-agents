@@ -106,6 +106,15 @@ test('detalhe por tool: web, busca, delegação, mcp e caminho fora do cwd; saí
   assert.equal(fim.saida, 'um\ndois');
 });
 
+test('vários blocos de texto antes da tool saem todos, em ordem; em branco não apaga; sem tool nada sai', () => {
+  const turno = (blocos) => { const f = criarFluxo(); return f.linha(JSON.stringify({ type: 'assistant', message: { content: blocos } })); };
+  const t = (x) => ({ type: 'text', text: x }), tool = { type: 'tool_use', id: 'x', name: 'Bash', input: { command: 'ls' } };
+  const forma = (ev) => ev.map((e) => (e.tipo === 'texto' ? 'texto:' + e.texto : 'passo'));
+  assert.deepEqual(forma(turno([t('A'), t('B'), tool])), ['texto:A', 'texto:B', 'passo']);
+  assert.deepEqual(forma(turno([t('A'), t('  '), tool])), ['texto:A', 'passo']);
+  assert.deepEqual(forma(turno([t('A'), t('B')])), []);
+});
+
 test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
   const f = criarFluxo();
   f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 2, cache_read_input_tokens: 8, cache_creation_input_tokens: 0 }, modelUsage: { 'claude-haiku-5-5': { contextWindow: 1000000 }, 'claude-opus-5-5': { contextWindow: 1000000 } } }));

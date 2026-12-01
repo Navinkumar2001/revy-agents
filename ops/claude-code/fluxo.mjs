@@ -49,7 +49,7 @@ const saidaDe = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter(
 
 export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
-  let final = null, sessao = null, ultimoTexto = "", pendente = null;
+  let final = null, sessao = null, ultimoTexto = "", pendentes = [];
   const textos = []; // cada bloco `text` do turno, em ordem
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
@@ -63,10 +63,10 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
     if (e.type === "assistant") {
       for (const b of blocos) {
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
-        else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); pendente = b.text.trim() ? b.text : null; }
+        else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) pendentes.push(b.text); }
         else if (b?.type === "tool_use" && typeof b.id === "string") {
           // Texto do mesmo turno antes de uma tool não é a resposta final: sai como "texto entre passos".
-          if (pendente !== null) { saida.push({ tipo: "texto", texto: pendente }); pendente = null; }
+          for (const t of pendentes.splice(0)) saida.push({ tipo: "texto", texto: t });
           const detalhe = detalheDe(b.name, b.input, cwd);
           const rotulo = rotuloDetalhado(b.name, detalhe);
           abertos.set(b.id, { rotulo, desde: agora() });

@@ -57,6 +57,7 @@ function fimEmBytes(texto, max) {
 // Mascara primeiro e só depois corta: um segredo na beira do corte não deixa pedaço.
 function limpar(evento, segredos) {
   const e = { ...evento };
+  if (typeof e.rotulo === "string") e.rotulo = mascarar(e.rotulo, segredos).slice(0, 200); // o rótulo carrega o comando
   if (typeof e.detalhe === "string") e.detalhe = mascarar(e.detalhe, segredos).slice(0, MAX_DETALHE);
   if (typeof e.saida === "string") e.saida = fimEmBytes(mascarar(e.saida, segredos), MAX_SAIDA);
   if (typeof e.texto === "string") e.texto = mascarar(e.texto, segredos).slice(0, MAX_TEXTO);

@@ -119,3 +119,12 @@ test("registrarPasso sem campos novos grava como antes", () => {
   registrarPasso(estado, "s2", { tipo: "passo", rotulo: "Lendo documentos" }, { agora: 5, segredos: ["abcdefgh"] });
   assert.equal(readFileSync(join(estado, "passos", "s2.jsonl"), "utf8"), '{"t":5,"tipo":"passo","rotulo":"Lendo documentos"}\n');
 });
+
+test("registrarPasso mascara o segredo que veio dentro do rótulo", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-mask-"));
+  const segredo = "Zq9XkL2mNp7RvT4wYb8H";
+  registrarPasso(estado, "s3", { tipo: "passo", fase: "fim", rotulo: `Rodando: curl -H "Authorization: ${segredo}"` }, { segredos: [segredo] });
+  const bruto = readFileSync(join(estado, "passos", "s3.jsonl"), "utf8");
+  for (let i = 0; i + 8 <= segredo.length; i++) assert.ok(!bruto.includes(segredo.slice(i, i + 8)));
+  assert.ok(bruto.includes("•••"));
+});
