@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { criarCiclo } from './ciclo.mjs';
+import { criarCiclo, argumentosDoPushNaPadrao } from './ciclo.mjs';
 import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
@@ -182,4 +182,12 @@ test('fechar só commita se a mensagem rodou liberada E continua liberada (revis
   cl.liberar({ conversa: CONVERSA, ligar: true });
   assert.deepEqual(await cl.fechar({ conversa: CONVERSA, escrita: false }), { mudou: false }, 'rodou só leitura: nada');
   assert.equal(git(p.cwd, 'rev-parse', 'HEAD'), antes, 'nenhum commit');
+});
+
+test('argumentosDoPushNaPadrao: refspec explícito para a padrão, sem force; branch local inválida lança', () => {
+  assert.deepEqual(argumentosDoPushNaPadrao({ local: 'gustavolacerda/muda-x', padrao: 'main' }),
+    ['push', '--no-verify', 'origin', 'refs/heads/gustavolacerda/muda-x:refs/heads/main']);
+  assert.throws(() => argumentosDoPushNaPadrao({ local: 'main', padrao: 'main' }), /branch local inválida/);
+  assert.throws(() => argumentosDoPushNaPadrao({ local: 'claude/1234abcd', padrao: 'x:y' }), /branch remota inválida/);
+  assert.ok(!argumentosDoPushNaPadrao({ local: 'claude/1234abcd', padrao: 'main' }).some(a => /force|^\+/.test(a)));
 });

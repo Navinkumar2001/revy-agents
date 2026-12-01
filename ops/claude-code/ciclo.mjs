@@ -86,6 +86,12 @@ export function argumentosDoPush({ local, remota, padrao, protegidas = [], desti
   if (PROTEGIDAS.includes(baixa) || baixa === String(padrao ?? "").toLowerCase() || protegidas.some((p) => String(p).toLowerCase() === baixa)) throw new Error(`branch protegida: ${remota}`);
   return ["push", "--no-verify", "-u", destino, `refs/heads/${local}:refs/heads/${remota}`];
 }
+// Push da branch da conversa direto na branch padrão de um repo pessoal: refspec explícito, nunca --force.
+export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) {
+  if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
+  if (!REMOTA.test(String(padrao))) throw new Error(`branch remota inválida: ${padrao}`);
+  return ["push", "--no-verify", destino, `refs/heads/${local}:refs/heads/${padrao}`];
+}
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 
 // Portão do brain: o mesmo que `npm run lint` e `npm run skills:teste`, chamado direto pelo node (npm.cmd não roda sem shell no Windows).
