@@ -115,8 +115,13 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   async function ferramentas({ id: ident, tipo = 'oauth' }) {
     const nome = id(ident);
     if (tipo === 'composio') {
-      const slugs = await doToolkit(nome), ligadas = new Set(ligadasDoToolkit(lerIntegracoes(raiz), nome));
-      return { id: nome, nome: nomeToolkit(nome), marca: marcaDaFonte(raiz, nome) ?? null, ferramentas: slugs.filter(t => daComposio(t, nome)).map(t => ({ nome: t, titulo: tituloDeToolkit(t, nome), ligada: ligadas.has(t), ...(ehLeituraComposio(t, nome) ? {} : { escrita: true }) })) };
+      const slugs = (await doToolkit(nome)).filter(t => daComposio(t, nome));
+      // App que nunca teve escolha salva entra com tudo ligado e já gravado: o Gustavo quer o app completo ao conectar.
+      // As escritas continuam pedindo "sim" na conversa (ops/aprovacao/aprovacao.mjs). Depois do primeiro save, vale o que ele marcar.
+      let salvas = ligadasDoToolkit(lerIntegracoes(raiz), nome);
+      if (!salvas.length && slugs.length) { await ligar({ id: nome, tipo, tools: slugs }); salvas = slugs; }
+      const ligadas = new Set(salvas);
+      return { id: nome, nome: nomeToolkit(nome), marca: marcaDaFonte(raiz, nome) ?? null, ferramentas: slugs.map(t => ({ nome: t, titulo: tituloDeToolkit(t, nome), ligada: ligadas.has(t), ...(ehLeituraComposio(t, nome) ? {} : { escrita: true }) })) };
     }
     if (!temConexao(raiz, nome)) throw erro(404, 'Entre no app primeiro.');
     const tools = await lerTools(nome), atual = lerIntegracoes(raiz)[nome], ligadas = new Set(atual?.tools ?? []);

@@ -317,6 +317,20 @@ test('fontes: ligar grava leituras e escritas do próprio app, por toolkit', asy
   await assert.rejects(f.ligar({ id: 'figma', tipo: 'composio', tools: [] }), /ao menos/);
 });
 
+test('fontes: app da Composio sem nada salvo abre com todas as tools do app ligadas e já gravadas', async t => {
+  const raiz = await mkdtemp(join(tmpdir(), 'ligar-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, relativo.conexoes), { recursive: true });
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', toolkits: { figma: ['FIGMA_GET_FILE_JSON'] } } }));
+  await writeFile(arquivoConexao(raiz, 'composio-tools'), JSON.stringify({ gmail: [{ slug: 'GMAIL_FETCH_EMAILS' }, { slug: 'GMAIL_LIST_LABELS' }, { slug: 'GMAIL_SEND_EMAIL', escrita: true }, { slug: 'COMPOSIO_REMOTE_BASH_TOOL' }], figma: [{ slug: 'FIGMA_GET_FILE_JSON' }], _escritas: ['gmail', 'figma'] }));
+  const { criarFontes } = await import('./fontes.mjs');
+  const f = criarFontes({ raiz, env: {}, buscar: async () => { throw new Error('sem rede'); } });
+  const r = await f.ferramentas({ id: 'gmail', tipo: 'composio' });
+  assert.deepEqual(r.ferramentas.map(x => [x.nome, x.ligada]), [['GMAIL_FETCH_EMAILS', true], ['GMAIL_LIST_LABELS', true], ['GMAIL_SEND_EMAIL', true]]);
+  assert.deepEqual(JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8')).composio.toolkits, { figma: ['FIGMA_GET_FILE_JSON'], gmail: ['GMAIL_FETCH_EMAILS', 'GMAIL_LIST_LABELS', 'GMAIL_SEND_EMAIL'] });
+  // Depois de salvo, a escolha do dono vale: abrir de novo não religa o que ele desligou.
+  await f.ligar({ id: 'gmail', tipo: 'composio', tools: ['GMAIL_FETCH_EMAILS'] });
+  assert.deepEqual((await f.ferramentas({ id: 'gmail', tipo: 'composio' })).ferramentas.filter(x => x.ligada).map(x => x.nome), ['GMAIL_FETCH_EMAILS']);
+});
+
 test('login de fonte: localhost volta por http; pelo túnel do domínio volta por https; o resto é recusado', async () => {
   const { enderecoDeRetorno } = await import('./server.mjs');
   assert.equal(enderecoDeRetorno({ host: '127.0.0.1:8787', dominio: null, doTunel: false }), 'http://127.0.0.1:8787/api/fontes/retorno');
