@@ -39,7 +39,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     for (const k of SEM_CHAVE) delete ambiente[k];
     let filho;
     try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
-    const fluxo = criarFluxo();
+    const fluxo = criarFluxo({ cwd });
     let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };
     // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.

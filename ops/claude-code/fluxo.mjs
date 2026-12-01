@@ -1,6 +1,7 @@
 // Traduz o `--output-format stream-json` do Claude Code nos eventos de passo do painel (ops/agente/passos.mjs).
 // Eventos do fluxo: system/init, assistant (blocos text, thinking, tool_use), user (blocos tool_result) e result.
-// Nunca sai argumento nem resultado de tool daqui: só rótulo, duração e ok/erro (podem ter segredo).
+// O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
+// ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
   [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando arquivos"],
@@ -13,10 +14,42 @@ const ROTULOS = [
 ];
 export const rotuloDoClaude = (nome) => ROTULOS.find(([re]) => re.test(String(nome ?? "")))?.[1] ?? `Usando ${String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 40) || "tool"}`;
 const MAX_PENSAMENTO = 8000;
+const MAX_SAIDA = 64 * 1024; // só limita memória; o corte de verdade é do registrarPasso
+const MAX_DETALHE = 4096;
+const texto = (v) => (typeof v === "string" ? v : "");
+const primeiraString = (input) => Object.values(input ?? {}).find((v) => typeof v === "string" && v.trim()) ?? "";
+const noCwd = (caminho, cwd) => {
+  const c = texto(caminho).replace(/\\/g, "/");
+  const base = texto(cwd).replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!c || !base) return c;
+  const igual = (a, b) => (/^[a-z]:/i.test(base) ? a.toLowerCase() === b.toLowerCase() : a === b);
+  return c.length > base.length && c[base.length] === "/" && igual(c.slice(0, base.length), base) ? c.slice(base.length + 1) : c;
+};
+// Argumento principal de cada tool; "" quando não há (o rótulo cai no genérico).
+function detalheDe(nome, input, cwd) {
+  const i = input && typeof input === "object" ? input : {};
+  const n = String(nome ?? "");
+  let d;
+  if (/^Bash/.test(n)) d = texto(i.command);
+  else if (/^(Read|NotebookRead|Edit|Write|MultiEdit|NotebookEdit)$/.test(n)) d = noCwd(i.file_path ?? i.notebook_path, cwd);
+  else if (/^(Grep|Glob)$/.test(n)) d = texto(i.pattern) && (i.path ? `${i.pattern} (${noCwd(i.path, cwd)})` : i.pattern);
+  else if (n === "WebFetch") d = texto(i.url);
+  else if (n === "WebSearch") d = texto(i.query);
+  else if (/^(Task|Agent)$/.test(n)) d = texto(i.description);
+  else d = primeiraString(i);
+  return String(d ?? "").slice(0, MAX_DETALHE);
+}
+const PREFIXOS = [[/^(Read|NotebookRead)$/, "Lendo "], [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando "], [/^(Glob|Grep)$/, "Procurando "], [/^Bash/, "Rodando: "], [/^WebFetch$/, "Abrindo "], [/^WebSearch$/, "Pesquisando "]];
+function rotuloDetalhado(nome, detalhe) {
+  const base = rotuloDoClaude(nome);
+  const pre = PREFIXOS.find(([re]) => re.test(String(nome ?? "")))?.[1];
+  return detalhe && pre ? `${pre}${detalhe.split("\n")[0].slice(0, 200)}` : base;
+}
+const saidaDe = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text" && typeof x.text === "string").map((x) => x.text).join("\n") : "").slice(-MAX_SAIDA);
 
-export function criarFluxo({ agora = Date.now } = {}) {
+export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
-  let final = null, sessao = null, ultimoTexto = "";
+  let final = null, sessao = null, ultimoTexto = "", pendente = null;
   const textos = []; // cada bloco `text` do turno, em ordem
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
@@ -30,11 +63,14 @@ export function criarFluxo({ agora = Date.now } = {}) {
     if (e.type === "assistant") {
       for (const b of blocos) {
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
-        else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); }
+        else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); pendente = b.text.trim() ? b.text : null; }
         else if (b?.type === "tool_use" && typeof b.id === "string") {
-          const rotulo = rotuloDoClaude(b.name);
+          // Texto do mesmo turno antes de uma tool não é a resposta final: sai como "texto entre passos".
+          if (pendente !== null) { saida.push({ tipo: "texto", texto: pendente }); pendente = null; }
+          const detalhe = detalheDe(b.name, b.input, cwd);
+          const rotulo = rotuloDetalhado(b.name, detalhe);
           abertos.set(b.id, { rotulo, desde: agora() });
-          saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool: String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60), rotulo });
+          saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool: String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60), rotulo, detalhe });
         }
       }
     } else if (e.type === "user") {
@@ -43,7 +79,7 @@ export function criarFluxo({ agora = Date.now } = {}) {
         const a = abertos.get(b.tool_use_id);
         if (!a) continue;
         abertos.delete(b.tool_use_id);
-        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true });
+        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: saidaDe(b.content) });
       }
     } else if (e.type === "result") {
       final = e;
