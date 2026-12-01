@@ -117,11 +117,14 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // O workspace de cada perfil é a área privada da pessoa, e o sandbox prende o
   // perfil a ela. A pasta do brain só chega pelas tools da
   // própria pessoa; as das outras ficam negadas.
-  // Sem exec: o agente não tem shell.
+  // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
+  // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
   const entries = {};
   for (const p of nomes) {
     const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`];
-    const deny = ["exec", "process", "code_execution", "browser"];
+    const eDono = pessoas[p].dono === true;
+    const deny = eDono ? ["code_execution", "browser"] : ["exec", "process", "code_execution", "browser"];
+    if (eDono) allow.push("exec", "process");
     // O navegador é só do dono (spec de 18 out): os outros perfis seguem negados.
     if (pessoas[p].dono !== true) deny.push("playwright__*"); else if (navegar) allow.push("playwright__*");
     if (escreve) (pessoas[p].dono === true ? allow : deny).push("github_escrita__*");
@@ -141,7 +144,9 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     }
     entries[p] = {
       workspace: `\${BRAIN_WORKSPACE}/privado/${p}`,
-      tools: { allow, deny, fs: { workspaceOnly: true } },
+      tools: eDono
+        ? { allow, deny, fs: { workspaceOnly: false }, exec: { host: "gateway", mode: "full" } }
+        : { allow, deny, fs: { workspaceOnly: true } },
     };
   }
 
