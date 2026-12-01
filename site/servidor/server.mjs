@@ -651,11 +651,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const quem = dono();
-          const r = await durante(() => claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem}));
-          const pergunta = {role:'user',texto:dados.texto};
-          const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
-          try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
-          push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+          // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
+          const r = await durante(async () => {
+            const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem});
+            const pergunta = {role:'user',texto:dados.texto};
+            const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
+            try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+            return r;
+          });
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null}});
         }
@@ -670,8 +674,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' ? reformulou(quem, dados.texto, agora()) : null;
           if (refeita) sinalizar({pessoa:quem,tipo:'reformulada',conversa:conversaDoSinal,detalhe:refeita});
+          // O marcador de ocupado cobre a rota toda (envio, gastos, gravação e push): o deploy não reinicia o painel no meio.
+          const r = await durante(async () => {
           let r;
-          try { r = await durante(() => agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined})); }
+          try { r = await agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
@@ -681,6 +687,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           try { await conversas.registrar(quem,{id:dados.conversa,projeto:dados.projeto ?? null,modelo:escolha.modelo ?? null,esforco:escolha.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') push.avisar(quem,{titulo:'Resposta pronta',corpo:'O agente respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+          return r;
+          });
           return json(200,{...r,escolha,...(aviso && {aviso})});
         }
         const por = dono();
