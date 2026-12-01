@@ -160,7 +160,8 @@ async function mensagem(c, f, { slug } = {}) {
 }
 
 test('destino: repo privado e de gacherubini empurra e abre o PR rascunho; o resultado fica na conversa', async (t) => {
-  const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
+  const c = tudo(t); const dir = repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD'); // o fetch falso não cria a ref da padrão
   const f = falsos();
   const { r } = await mensagem(c, f, { slug: 'gacherubini/crm' });
   assert.ok(f.empurrou()); assert.equal(r.main, 'main'); assert.equal(r.pr, undefined);

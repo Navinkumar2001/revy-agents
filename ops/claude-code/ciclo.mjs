@@ -281,12 +281,13 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Antes de qualquer push: o remoto de verdade (fetch e push) e o repo ser PRIVADO e de gacherubini (gh repo view). O resultado
   // fica na conversa (e.visto); o remoto é conferido a cada push, porque o .git/config pode ter mudado.
-  async function destinoPermitido(e) {
+  // `fresco`: ignora o cache e.visto (o push na padrão confere private+dono a cada vez; um repo pode virar público no meio).
+  async function destinoPermitido(e, fresco = false) {
     const f = await git(e.principal, ["config", "--get", "remote.origin.url"]);
     const p = await git(e.principal, ["remote", "get-url", "--push", "origin"]);
     const d = destinoDoRemoto(f.stdout.trim(), p.stdout.trim(), e.slug);
     if (!d.ok) return { ok: false, erro: `Remoto não confere (${d.motivo}): commit ficou local em ${e.branch}.` };
-    if (e.visto !== d.slug) {
+    if (fresco || e.visto !== d.slug) {
       const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
       if (g.status !== 0 || j?.isPrivate !== true || String(j?.owner?.login ?? "").toLowerCase() !== "gacherubini") return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
@@ -334,20 +335,24 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Repo pessoal sem PR fixada: o commit da conversa vai direto para a padrão do origin (rebase se ela andou, nunca force).
   // Qualquer impedimento volta ao PR rascunho, com aviso.
   async function enviarNaPadrao(e, resumo) {
-    const dest = await (verificarDestino ?? destinoPermitido)(e);
+    const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);
     if (!dest.ok) return { erro: dest.erro };
     const volta = async (motivo) => {
       const r = await abrirOuAtualizarPR(e.worktree, e, resumo);
       return r.pr ? { ...r, aviso: `Não enviei para a ${e.padrao}: ${motivo}. Abri o PR rascunho.` } : r;
     };
+    if (!e.padrao) return volta("não sei qual é a branch padrão deste repo");
     const alvo = `origin/${e.padrao}`;
     await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    if ((await git(e.principal, ["rev-parse", "--verify", "--quiet", alvo])).status !== 0) return volta(`não achei a branch padrão ${e.padrao} no GitHub`);
     const atras = Number((await gitWt(e, ["rev-list", "--count", `HEAD..${alvo}`])).stdout.trim()) || 0;
     if (atras > 0) {
       const rb = await gitWt(e, ["rebase", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
       if (rb.status !== 0) {
-        await gitWt(e, ["rebase", "--abort"]);
-        return volta("a main andou no GitHub com mudança que conflita com esta conversa");
+        const conflito = /CONFLICT/.test(rb.stdout + rb.stderr) || (await gitWt(e, ["diff", "--name-only", "--diff-filter=U"])).stdout.trim() !== "";
+        const ab = await gitWt(e, ["rebase", "--abort"]);
+        if (ab.status !== 0) return { erro: `Não consegui desfazer o rebase da conversa: ${fim(ab.stderr || ab.stdout, 200)}. Nada foi enviado.` };
+        return volta(conflito ? "a main andou no GitHub com mudança que conflita com esta conversa" : `o rebase sobre a ${e.padrao} falhou: ${fim(rb.stderr || rb.stdout, 200)}`);
       }
     }
     let args;

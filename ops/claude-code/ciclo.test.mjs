@@ -254,3 +254,88 @@ test('argumentosDoPushNaPadrao: refspec explícito para a padrão, sem force; br
   assert.throws(() => argumentosDoPushNaPadrao({ local: 'claude/1234abcd', padrao: 'x:y' }), /branch remota inválida/);
   assert.ok(!argumentosDoPushNaPadrao({ local: 'claude/1234abcd', padrao: 'main' }).some(a => /force|^\+/.test(a)));
 });
+
+// --- endurecimento do push na padrão (revisão final) ---
+import { pastaClaudeCode } from '../comum/caminhos.mjs';
+
+test('repo pessoal: rebase falha sem conflito → aviso "rebase ... falhou", não "conflita"', async (t) => {
+  const { origem, c, cl, outro, clonar } = pessoal(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  clonar(); writeFileSync(join(outro, 'b.txt'), 'b\n'); git(outro, 'add', '-A'); git(outro, 'commit', '-q', '-m', 'do outro'); git(outro, 'push', '-q', 'origin', 'main');
+  // rebase falso: falha sem CONFLICT nem caminhos não mesclados
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const exe = async (cmd, args, o) => cmd === 'git' && args.includes('--abort') ? { status: 0, stdout: '', stderr: '' } : cmd === 'git' && args.includes('rebase') ? { status: 1, stdout: '', stderr: 'fatal: algo quebrou no rebase' } : cmd === 'gh' ? { status: 0, stdout: args[1] === 'list' ? '' : 'https://github.com/gacherubini/crm/pull/7\n', stderr: '' } : executar(cmd, args, o);
+  const cl2 = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: async () => ({ ok: true, slug: 'gacherubini/crm' }) });
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  const r = await cl2.fechar({ conversa: CONVERSA });
+  assert.ok(r.pr, JSON.stringify(r)); assert.match(r.aviso, /rebase sobre a main falhou: .*algo quebrou/); assert.doesNotMatch(r.aviso, /conflita/);
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+});
+
+test('repo pessoal: rebase --abort falha → erro explícito, sem PR', async (t) => {
+  const { origem, c, cl, outro, clonar } = pessoal(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  clonar(); writeFileSync(join(outro, 'b.txt'), 'b\n'); git(outro, 'add', '-A'); git(outro, 'commit', '-q', '-m', 'do outro'); git(outro, 'push', '-q', 'origin', 'main');
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const gh = [];
+  const exe = async (cmd, args, o) => {
+    if (cmd === 'git' && args.includes('rebase')) return args.includes('--abort') ? { status: 1, stdout: '', stderr: 'fatal: sem abort' } : { status: 1, stdout: '', stderr: 'quebrou' };
+    if (cmd === 'gh') { gh.push(args); return { status: 0, stdout: 'https://github.com/gacherubini/crm/pull/7\n', stderr: '' }; }
+    return executar(cmd, args, o);
+  };
+  const cl2 = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: async () => ({ ok: true, slug: 'gacherubini/crm' }) });
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  const r = await cl2.fechar({ conversa: CONVERSA });
+  assert.match(r.erro, /Não consegui desfazer o rebase da conversa: .*sem abort.* Nada foi enviado\./);
+  assert.equal(r.pr, undefined); assert.equal(gh.length, 0);
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+});
+
+test('repo pessoal: origin só tem trunk e e.padrao é main → sem push, PR rascunho com aviso', async (t) => {
+  const { origem, dir, c, cl } = pessoal(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  git(origem, 'branch', '-m', 'main', 'trunk');
+  git(dir, 'update-ref', '-d', 'refs/remotes/origin/main');
+  const f = join(pastaClaudeCode(c.raiz), `${CONVERSA}.json`);
+  const e = JSON.parse(readFileSync(f, 'utf8')); e.padrao = 'main'; writeFileSync(f, JSON.stringify(e)); // estado velho: a padrão real virou trunk
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.ok(r.pr, JSON.stringify(r)); assert.match(r.aviso, /não achei a branch padrão main no GitHub/);
+  assert.equal(git(origem, 'branch', '--list', 'main'), '', 'main não foi criada no origin');
+});
+
+test('repo pessoal: e.padrao ausente no estado antigo → PR rascunho, nada vai para "undefined"', async (t) => {
+  const { origem, c, cl } = pessoal(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  const f = join(pastaClaudeCode(c.raiz), `${CONVERSA}.json`);
+  const e = JSON.parse(readFileSync(f, 'utf8')); delete e.padrao; writeFileSync(f, JSON.stringify(e));
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.main, undefined);
+  assert.equal(git(origem, 'branch', '--list', 'undefined'), '');
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+});
+
+test('repo pessoal: repo vira público na segunda mensagem → não empurra na main (checagem a cada push)', async (t) => {
+  let publico = false;
+  const gh = [];
+  const exe = async (cmd, args, o) => {
+    if (cmd === 'gh' && args[0] === 'repo') return { status: 0, stdout: JSON.stringify({ isPrivate: !publico, owner: { login: 'gacherubini' } }), stderr: '' };
+    if (cmd === 'gh') { gh.push(args); return { status: 0, stdout: args[1] === 'list' ? '' : 'https://github.com/gacherubini/crm/pull/7\n', stderr: '' }; }
+    if (cmd === 'git' && args.includes('get-url')) return { status: 0, stdout: 'https://github.com/gacherubini/crm.git\n', stderr: '' };
+    if (cmd === 'git' && args.includes('--get') && args.includes('remote.origin.url')) return { status: 0, stdout: 'https://github.com/gacherubini/crm.git\n', stderr: '' };
+    return executar(cmd, args, o);
+  };
+  const { origem, cl } = pessoal(t, { executar: exe, verificarDestino: undefined });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r1 = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r1.main, 'main', JSON.stringify(r1));
+  const mainDepois = git(origem, 'rev-parse', 'main');
+  publico = true;
+  writeFileSync(join(p.cwd, 'm.txt'), '2\n');
+  const r2 = await cl.fechar({ conversa: CONVERSA });
+  assert.match(r2.erro, /Repo público ou de terceiros/);
+  assert.equal(git(origem, 'rev-parse', 'main'), mainDepois);
+});
