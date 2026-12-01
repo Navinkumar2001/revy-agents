@@ -339,3 +339,20 @@ test('repo pessoal: repo vira público na segunda mensagem → não empurra na m
   assert.match(r2.erro, /Repo público ou de terceiros/);
   assert.equal(git(origem, 'rev-parse', 'main'), mainDepois);
 });
+
+test('escolherNavegador: grava, sobrevive ao preparar e a um liberar no meio; conversa antiga lê nenhum; id estranho lança', async (t) => {
+  const c = tudo(t), cl = ciclo(c);
+  assert.equal(cl.navegador(CONVERSA), 'nenhum');
+  assert.deepEqual(cl.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' }), { id: 'vps-playwright' });
+  assert.equal(cl.navegador(CONVERSA), 'vps-playwright');
+  await cl.preparar({ conversa: CONVERSA, repo: null });
+  assert.equal(cl.navegador(CONVERSA), 'vps-playwright');
+  cl.liberar({ conversa: CONVERSA, ligar: true });
+  assert.equal(cl.navegador(CONVERSA), 'vps-playwright');
+  await cl.preparar({ conversa: CONVERSA, repo: null });
+  assert.equal(cl.navegador(CONVERSA), 'vps-playwright');
+  assert.equal(cl.estadoDe(CONVERSA).escrita, true);
+  assert.throws(() => cl.escolherNavegador({ conversa: CONVERSA, id: 'chrome' }), /navegador/);
+  assert.throws(() => cl.escolherNavegador({ conversa: '../x', id: 'nenhum' }), /conversa inválida/);
+  assert.equal(cl.navegador('11111111-1111-4111-8111-111111111111'), 'nenhum');
+});

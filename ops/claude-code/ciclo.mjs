@@ -15,6 +15,7 @@ import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { mensagemDeCommit } from "./commit.mjs";
 import { conferirPR as conferirPRPadrao } from "./pr-existente.mjs";
 import { REPO_TRAVADO } from "./repos.mjs";
+import { NAVEGADORES } from "./navegadores.mjs";
 const URL_REPO_TRAVADO = "https://github.com/AcmeLabs/repo-travado.git";
 import { executar as executarPadrao } from "./proc.mjs";
 import { ambienteDoFilho } from "./ambiente.mjs";
@@ -115,7 +116,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const gravar = (e, { liberacao = false } = {}) => {
     if (!liberacao) {
       const d = ler(e.conversa);
-      for (const k of ["escrita", "escritaEm"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
+      for (const k of ["escrita", "escritaEm", "navegador"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
     }
     mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2));
   };
@@ -423,5 +424,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { escrita: ligar };
   }
 
-  return { preparar, fechar, iniciou, limparParadas, liberar, estadoDe: ler };
+  // Navegador do Chat: gravado como o `liberar` grava a escrita, e preservado pelo `gravar` pelo mesmo motivo.
+  const navegador = (conversa) => (UUID_CONVERSA.test(String(conversa)) ? ler(conversa)?.navegador : null) ?? "nenhum";
+  function escolherNavegador({ conversa, id }) {
+    if (!UUID_CONVERSA.test(String(conversa))) throw new Error("conversa inválida");
+    if (!NAVEGADORES.some((n) => n.id === id)) throw new Error(`navegador desconhecido: ${id}`);
+    const e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora() };
+    e.navegador = id;
+    gravar(e, { liberacao: true });
+    return { id };
+  }
+
+  return { preparar, fechar, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

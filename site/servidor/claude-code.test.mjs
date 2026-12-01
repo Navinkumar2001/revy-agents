@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode, sandboxLigado } from './claude-code.mjs';
+import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
@@ -26,6 +27,7 @@ function cicloFalso(extra = {}) {
     iniciou: (c) => { estados.get(c).iniciada = true; },
     fechar: async () => extra.fechar ?? { mudou: false },
     limparParadas: async () => [],
+    navegador: () => extra.navegador ?? 'nenhum',
   };
 }
 const logado = async () => ({ estado: 'logado', dica: '' });
@@ -343,4 +345,30 @@ test('fim da mensagem em repo pessoal: diz para onde foi; na volta ao PR, mostra
   const b = await monta({ mudou: true, pr: 'https://github.com/gacherubini/crm/pull/7', aviso }).enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
   assert.ok(b.mensagem.includes(`_${aviso}_`));
   assert.ok(b.mensagem.endsWith('_PR rascunho: https://github.com/gacherubini/crm/pull/7_'));
+});
+
+const sondaDe = (pc, vps) => async () => ['nenhum', 'vps-playwright', 'pc-playwright'].map((id) => ({ id, nome: { nenhum: 'nenhum', 'vps-playwright': 'VPS · Playwright', 'pc-playwright': 'PC · Playwright' }[id], ok: id === 'nenhum' || (id === 'pc-playwright' ? pc : vps), ...(((id === 'pc-playwright' && !pc) || (id === 'vps-playwright' && !vps)) && { motivo: 'fora do ar' }) }));
+
+test('enviar: com pc-playwright e sonda falhando roda sem --mcp-config e a resposta traz o aviso', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ navegador: 'pc-playwright' }), disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(chamadas[0].mcpConfig ?? null, null);
+  assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__navegador__*'));
+  assert.match(chamadas[0].texto, /\[Painel: o navegador PC · Playwright não respondeu; esta mensagem rodou sem navegador\.\]/);
+  assert.match(r.mensagem, /PC · Playwright/);
+  assert.match(r.mensagem, /sem navegador/);
+});
+
+test('enviar: com vps-playwright disponível o claude falso recebe --mcp-config do navegador', async (t) => {
+  const raiz = pasta(t), registro = join(raiz, 'reg.jsonl');
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz, navegador: 'vps-playwright' }), disponiveis: sondaDe(false, true), binario: process.execPath, binArgs: [FALSO], env: {}, rodar: (o) => rodarReal({ ...o, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }) });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.doesNotMatch(r.mensagem, /sem navegador/);
+  const { args } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0]);
+  const i = args.indexOf('--mcp-config');
+  assert.equal(args[i - 1], '--strict-mcp-config');
+  assert.ok(JSON.parse(args[i + 1]).mcpServers.navegador);
+  const s = JSON.parse(args[args.indexOf('--settings') + 1]);
+  assert.ok(s.permissions.allow.includes('mcp__navegador__*'));
 });

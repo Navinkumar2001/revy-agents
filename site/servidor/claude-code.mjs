@@ -11,6 +11,7 @@ import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRe
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { ambienteDaCaixa, cacheNpmDaCaixa, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { NAVEGADORES, configMcp, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { separarResumo } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
@@ -35,7 +36,7 @@ const NOTA = (cwd, branch, leitura, livre) => leitura
 export const sandboxLigado = (env, versao) => Boolean(versao) && env?.CLAUDE_CODE_SANDBOX === `verificado:${versao}`;
 const CACHE_VERSAO_MS = 10 * 60_000;
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao, home = homedir() }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao, home = homedir(), disponiveis = disponiveisPadrao }) {
   const bin = binario ?? BINARIO(env);
   versao ??= () => versaoDoClaude({ bin });
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
@@ -129,14 +130,24 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const leitura = p.escrita !== true;
       const caixa = sandboxLigado(env, await versaoAtual());
       const livre = caixa && !leitura;
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home, cwd: p.cwd, clone: p.estado?.principal ?? (repo ? join(reposDir, repo.nome) : raiz) } : null });
+      // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
+      let mcpConfig = null, semNavegador = null;
+      const escolhido = ciclo.navegador(id);
+      if (escolhido !== 'nenhum') {
+        const nome = NAVEGADORES.find((n) => n.id === escolhido)?.nome ?? escolhido;
+        let vivo = false;
+        try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* sonda falhou: tratado como fora do ar */ }
+        if (vivo) mcpConfig = configMcp(escolhido, { raiz, env, home });
+        else semNavegador = nome;
+      }
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig), node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home, cwd: p.cwd, clone: p.estado?.principal ?? (repo ? join(reposDir, repo.nome) : raiz) } : null });
       // Com caixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só dela (precisa existir antes).
       if (livre) mkdirSync(cacheNpmDaCaixa(home), { recursive: true });
-      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : [])];
+      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, ...(livre && { env: ambienteDaCaixa(home) }), esforco: esforco ?? undefined, leitura, sinal: parar.signal, aoEvento: passo,
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, ...(livre && { env: ambienteDaCaixa(home) }), esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo,
           // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
           aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {
@@ -153,6 +164,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const { resposta, resumo } = separarResumo(r.texto);
       const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
       let mensagem = resposta || '(sem texto)';
+      if (semNavegador) mensagem += `
+
+_O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`;
       if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.mudou) {
@@ -182,5 +196,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   }
   const escrita = (conversa) => typeof conversa === 'string' && UUID.test(conversa) && ciclo.estadoDe(conversa.toLowerCase())?.escrita === true;
 
-  return { estado, enviar, cancelar, andamento, liberar, escrita, limpar: () => ciclo.limparParadas() };
+  const navegador = (conversa) => (typeof conversa === 'string' && UUID.test(conversa) ? ciclo.navegador(conversa.toLowerCase()) : 'nenhum');
+  function escolherNavegador({ conversa, id }) {
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    if (!NAVEGADORES.some((n) => n.id === id)) throw erro(400, 'Navegador desconhecido.');
+    return ciclo.escolherNavegador({ conversa: conversa.toLowerCase(), id });
+  }
+
+  return { estado, enviar, cancelar, andamento, liberar, escrita, navegador, escolherNavegador, limpar: () => ciclo.limparParadas() };
 }

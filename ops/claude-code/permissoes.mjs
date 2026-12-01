@@ -71,7 +71,7 @@ export function blocoSandbox(raiz, { home = homedir(), cwd = null, clone = null 
 // verificado na VPS: Bash livre). Ligado, quem chama passa ambienteDaCaixa(home) ao rodar e cria a pasta do cache do npm.
 // `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). No repo-travado liberado o trabalho passa, mas o
 // deny do repo-travado (gh, API do GitHub, remoto) continua, e o hook recebe a marca --escrita.
-export function configuracaoDaSessao({ repoTravado = false, escrita = false, node, script, reposDir, sandbox = null }) {
+export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, node, script, reposDir, sandbox = null }) {
   const leitura = !escrita;
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
@@ -79,7 +79,7 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nod
   const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"])];
   const marca = repoTravado && escrita ? " --escrita" : "";
   return {
-    permissions: { allow: leitura ? SOMENTE_LEITURA : sandbox ? LIVRE : PERMITIDOS, deny },
+    permissions: { allow: [...(leitura ? SOMENTE_LEITURA : sandbox ? LIVRE : PERMITIDOS), ...(navegador ? ["mcp__navegador__*"] : [])], deny },
     ...(sandbox && !leitura ? { sandbox: blocoSandbox(barras(sandbox.raiz), { home: sandbox.home, cwd: sandbox.cwd, clone: sandbox.clone }) } : {}),
     hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${marca} || exit 2` }] }] },
   };

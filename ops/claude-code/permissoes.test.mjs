@@ -157,3 +157,14 @@ test('caixa sem pasta de trabalho ou clone conhecidos: não libera leitura nenhu
   const w = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: 'C:\\r', sandbox: { raiz: 'C:\\b', home: 'C:\\h', uid: 1, cwd: 'C:\\b\\.claude\\worktrees\\x', clone: 'C:\\b' } });
   assert.deepEqual(w.sandbox.filesystem.allowRead.slice(0, 2), ['C:/b/.claude/worktrees/x', 'C:/b/.git']);
 });
+
+test('navegador: true libera mcp__navegador__* em leitura e escrita; leitura continua negando Edit, Write e Bash', () => {
+  for (const escrita of [false, true]) {
+    const sem = configuracaoDaSessao({ repoTravado: false, escrita, ...hook, reposDir: '/home/g/repos' }).permissions;
+    assert.ok(!sem.allow.includes('mcp__navegador__*'));
+    const com = configuracaoDaSessao({ repoTravado: false, escrita, navegador: true, ...hook, reposDir: '/home/g/repos' }).permissions;
+    assert.ok(com.allow.includes('mcp__navegador__*'), `escrita=${escrita}`);
+  }
+  const { deny } = configuracaoDaSessao({ repoTravado: false, escrita: false, navegador: true, ...hook, reposDir: '/home/g/repos' }).permissions;
+  for (const t of ['Edit', 'Write', 'Bash']) assert.ok(deny.includes(t), t);
+});

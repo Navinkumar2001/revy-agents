@@ -108,3 +108,15 @@ test('argumentos: leitura usa só Read,Glob,Grep; escrita usa as tools de trabal
   const escrever = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: false });
   assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep');
 });
+
+test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config com o JSON logo depois de --strict-mcp-config', () => {
+  const sem = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
+  assert.deepEqual(argumentos({ sessao: SESSAO, primeira: true, settings: {}, mcpConfig: null }), sem);
+  assert.ok(!sem.includes('--mcp-config'));
+  const cfg = { mcpServers: { navegador: { type: 'http', url: 'http://127.0.0.1:8931/mcp' } } };
+  const com = argumentos({ sessao: SESSAO, primeira: true, settings: {}, mcpConfig: cfg });
+  const i = com.indexOf('--strict-mcp-config');
+  assert.equal(com[i + 1], '--mcp-config');
+  assert.equal(com[i + 2], JSON.stringify(cfg));
+  assert.equal(com.length, sem.length + 2);
+});
