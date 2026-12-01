@@ -29,7 +29,7 @@ export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'O
 export const PADRAO_CONVERSA = { modelo: MODELOS[0].ref, esforco: 'max' };
 // Claude Code (binário oficial na VPS, assinatura do dono): fora de MODELOS de propósito. Não passa pelo gateway,
 // não entra na config nem no catálogo, e tem rota própria (/api/claude-code/*).
-export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude Code', esforcos: claude, padrao: 'medium', contexto: 200000 };
+export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude Code', esforcos: claude, padrao: 'medium', contexto: 1000000 };
 export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref;
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
 // O modelo só é oferecido com a chave do provedor no ambiente do painel (veio da página Modelos, que saiu).

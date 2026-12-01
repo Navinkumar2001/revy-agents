@@ -56,9 +56,12 @@ export function criarFluxo({ agora = Date.now } = {}) {
     const u = final.usage ?? {};
     const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
     const contexto = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens].reduce((s, v) => s + (n(v) ?? 0), 0) || null;
+    // A janela é a que o próprio Claude Code informa por modelo (Opus 5.5 = 1M); sem ela, 1M, a dos modelos atuais.
+    const janelas = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
+    const janela = janelas.length ? Math.max(...janelas) : 1_000_000;
     return {
       texto: typeof final.result === "string" ? final.result : ultimoTexto, erro, sessao: final.session_id ?? sessao,
-      custo: n(final.total_cost_usd), uso: { contexto, janela: 200000, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
+      custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
     };
   }
   return { linha, resultado, sessao: () => sessao };

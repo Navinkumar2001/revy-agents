@@ -73,6 +73,18 @@ test('o fluxo gravado vira passos (leu, editou, rodou), pensamento e resposta; a
   assert.deepEqual(f.linha(''), []);
 });
 
+test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
+  const f = criarFluxo();
+  f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 2, cache_read_input_tokens: 8, cache_creation_input_tokens: 0 }, modelUsage: { 'claude-haiku-5-5': { contextWindow: 1000000 }, 'claude-opus-5-5': { contextWindow: 1000000 } } }));
+  assert.deepEqual(f.resultado().uso, { contexto: 10, janela: 1000000, cache: 0.8 });
+  const g = criarFluxo();
+  g.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 10 } }));
+  assert.equal(g.resultado().uso.janela, 1000000);
+  const h = criarFluxo();
+  h.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 10 }, modelUsage: { x: { contextWindow: 200000 } } }));
+  assert.equal(h.resultado().uso.janela, 200000);
+});
+
 test('result com is_error vira erro com a mensagem', () => {
   const f = criarFluxo();
   f.linha(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Invalid API key · Please run /login' }));
