@@ -330,6 +330,36 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { pr: c.stdout.trim().split("\n").pop() };
   }
 
+  // Repo pessoal sem PR fixada: o commit da conversa vai direto para a padrão do origin (rebase se ela andou, nunca force).
+  // Qualquer impedimento volta ao PR rascunho, com aviso.
+  async function enviarNaPadrao(e, resumo) {
+    const dest = await (verificarDestino ?? destinoPermitido)(e);
+    if (!dest.ok) return { erro: dest.erro };
+    const volta = async (motivo) => {
+      const r = await abrirOuAtualizarPR(e.worktree, e, resumo);
+      return r.pr ? { ...r, aviso: `Não enviei para a ${e.padrao}: ${motivo}. Abri o PR rascunho.` } : r;
+    };
+    const alvo = `origin/${e.padrao}`;
+    await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    const atras = Number((await gitWt(e, ["rev-list", "--count", `HEAD..${alvo}`])).stdout.trim()) || 0;
+    if (atras > 0) {
+      const rb = await gitWt(e, ["rebase", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      if (rb.status !== 0) {
+        await gitWt(e, ["rebase", "--abort"]);
+        return volta("a main andou no GitHub com mudança que conflita com esta conversa");
+      }
+    }
+    let args;
+    try { args = argumentosDoPushNaPadrao({ local: e.branch, padrao: e.padrao }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
+    conferirPonteiro(e);
+    const p = await gitWt(e, args, {}, { rede: true });
+    if (p.status !== 0) return volta(`o GitHub recusou o push na ${e.padrao}: ${fim(p.stderr, 200)}`);
+    await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    e.base = alvo; gravar(e);
+    const commit = (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim();
+    return { main: e.padrao, commit };
+  }
+
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
   // `resumo`: a linha "Commit: ..." que o Claude deu (commit.mjs); vira mensagem do commit e título da PR rascunho.
   // `escrita`: o modo em que a mensagem rodou (o que o preparar devolveu). Commita só se rodou liberada E continua liberada:
@@ -349,7 +379,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         const p = await portao({ cwd: e.worktree, executar });
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
-        r = await abrirOuAtualizarPR(e.worktree, e, resumo);
+        r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);
         if (r.pr && !e.pr) { e.prAberta = r.pr; gravar(e); }
       }
       return { mudou: true, ...r };

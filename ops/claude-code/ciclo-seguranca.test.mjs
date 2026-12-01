@@ -60,14 +60,14 @@ test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo m
   git(dir, 'config', 'remote.origin.push', `refs/heads/${p.branch}:refs/heads/main`);
   writeFileSync(join(p.cwd, 'm.txt'), '1');
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.ok(r.pr, JSON.stringify(r));
+  assert.equal(r.main, 'main', JSON.stringify(r));
   const push = chamadas.find((a) => a[0] === 'git' && a.includes('push')).join(' ');
-  assert.ok(push.includes('--no-verify') && push.includes(`refs/heads/${p.branch}:refs/heads/${p.branch}`) && push.includes('core.hooksPath='));
+  assert.ok(push.includes('--no-verify') && push.includes(`refs/heads/${p.branch}:refs/heads/main`) && push.includes('core.hooksPath='));
   assert.ok(!push.includes('credential.helper='));
   const commit = chamadas.find((a) => a[0] === 'git' && a.includes('commit')).join(' ');
   assert.ok(commit.includes('--no-verify') && commit.includes('credential.helper=') && commit.includes('core.hooksPath='));
-  assert.equal(git(origem, 'rev-parse', 'main'), git(dir, 'rev-parse', 'main'), 'a main do origin não mexeu');
-  assert.ok(git(origem, 'branch', '--list', p.branch).includes(p.branch));
+  assert.equal(git(origem, 'rev-parse', 'main'), git(p.cwd, 'rev-parse', 'HEAD'), 'a main do origin recebeu o commit da conversa');
+  assert.equal(git(origem, 'branch', '--list', p.branch), '', 'sem branch da conversa no origin');
 });
 
 // Revisão final do sandbox, C1: o .git de uma worktree é um arquivo dentro da pasta que o sandbox deixa gravar.
@@ -131,7 +131,7 @@ test('hook do repo (pre-commit) gravado pelo modelo não roda no commit do servi
   writeFileSync(join(p.cwd, 'm.txt'), '1');
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.ok(!existsSync(join(c.tmp, 'rodou')), 'o hook não rodou');
-  assert.ok(r.pr, JSON.stringify(r));
+  assert.equal(r.main, 'main', JSON.stringify(r));
 });
 
 // ---------- destino do push: privado e de gacherubini ----------
@@ -162,11 +162,9 @@ test('destino: repo privado e de gacherubini empurra e abre o PR rascunho; o res
   const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
   const f = falsos();
   const { r } = await mensagem(c, f, { slug: 'gacherubini/crm' });
-  assert.ok(f.empurrou()); assert.match(r.pr, /pull\/1/);
+  assert.ok(f.empurrou()); assert.equal(r.main, 'main'); assert.equal(r.pr, undefined);
   assert.ok(f.chamadas.some((a) => a[0] === 'gh' && a.slice(1, 4).join(' ') === 'repo view gacherubini/crm'));
-  const prs = f.chamadas.filter((a) => a[0] === 'gh' && a[1] === 'pr');
-  assert.ok(prs.length > 0);
-  for (const a of prs) assert.equal(a[a.indexOf('--repo') + 1], 'gacherubini/crm', `gh ${a.slice(1, 3).join(' ')} sem --repo`);
+  assert.equal(f.chamadas.filter((a) => a[0] === 'gh' && a[1] === 'pr').length, 0, 'sem PR no repo pessoal');
   const salvo = JSON.parse(execFileSync('node', ['-e', `console.log(require('fs').readFileSync(${JSON.stringify(join(c.raiz, 'estado', 'claude-code', CONVERSA + '.json'))}, 'utf8'))`], { encoding: 'utf8' }));
   assert.equal(salvo.visto, 'gacherubini/crm');
 });
@@ -462,7 +460,11 @@ test('.git da worktree que não é arquivo pequeno (pasta, arquivo enorme): recu
 
 test('o gh do servidor roda sem GITHUB_TOKEN/GH_TOKEN e fora da worktree (revisão final, I5)', async (t) => {
   const c = tudo(t);
-  comOrigem(c, join(c.reposDir, 'crm'));
+  const origem = comOrigem(c, join(c.reposDir, 'crm'));
+  writeFileSync(join(origem, 'hooks', 'pre-receive'), `#!/bin/sh
+while read o n ref; do [ "$ref" = refs/heads/main ] && exit 1; done
+exit 0
+`, { mode: 0o755 }); // main recusada: cai no PR e o gh roda
   const ghs = [];
   const exe = async (cmd, args, o) => { if (cmd === 'gh') { ghs.push(o); return { status: 0, stdout: 'https://github.com/gacherubini/crm/pull/1', stderr: '' }; } return executar(cmd, args, o); };
   const antes = { a: process.env.GITHUB_TOKEN, b: process.env.GH_TOKEN };

@@ -109,24 +109,85 @@ test('brain: conflito aborta o merge e deixa a raiz limpa', async (t) => {
   assert.equal(readFileSync(join(c.raiz, 'Skills', 'c', 'SKILL.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'da raiz\n');
 });
 
-test('outro repo: empurra a branch da conversa, abre um PR rascunho só uma vez, nunca a padrão', async (t) => {
+// Repo pessoal com origin bare; `gh` falso registra as chamadas.
+function pessoal(t, extra = {}) {
   const c = tudo(t);
   const origem = join(c.tmp, 'origin.git'); mkdirSync(origem); git(origem, 'init', '-q', '--bare', '-b', 'main');
   const dir = join(c.reposDir, 'crm'); repo(dir); git(dir, 'remote', 'add', 'origin', origem); git(dir, 'push', '-q', 'origin', 'main');
   const gh = [];
   const exe = async (cmd, args, o) => cmd === 'gh' ? (gh.push(args), { status: 0, stdout: args[1] === 'list' ? '' : 'https://github.com/gacherubini/crm/pull/7\n', stderr: '' }) : executar(cmd, args, o);
-  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: async () => ({ ok: true, slug: 'gacherubini/crm' }) });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: async () => ({ ok: true, slug: 'gacherubini/crm' }), ...extra });
+  const outro = join(c.tmp, 'outro'); // segundo clone, para a main andar no GitHub
+  const clonar = () => { git(c.tmp, 'clone', '-q', origem, outro); git(outro, 'config', 'user.email', 'o@x.invalid'); git(outro, 'config', 'user.name', 'o'); git(outro, 'config', 'commit.gpgsign', 'false'); };
+  return { c, origem, dir, gh, cl, outro, clonar };
+}
+
+test('repo pessoal: o commit vai para a main do origin, sem PR; a segunda mensagem empurra só o novo', async (t) => {
+  const { origem, gh, cl } = pessoal(t);
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' }, titulo: 'muda a mensagem' });
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const antes = Number(git(origem, 'rev-list', '--count', 'main'));
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r.pr, 'https://github.com/gacherubini/crm/pull/7');
-  assert.equal(git(origem, 'branch', '--list', p.branch).includes(p.branch), true);
-  assert.equal(git(origem, 'rev-parse', 'main'), git(dir, 'rev-parse', 'main'), 'a main do origin não mexeu');
-  const criar = gh.filter(a => a[1] === 'create'); assert.equal(criar.length, 1);
-  assert.ok(criar[0].includes('--draft') && criar[0].includes('main') && !criar[0].includes('--web'));
+  assert.equal(r.main, 'main'); assert.equal(r.pr, undefined);
+  assert.equal(r.commit, git(origem, 'rev-parse', '--short=7', 'main'));
+  assert.equal(Number(git(origem, 'rev-list', '--count', 'main')), antes + 1);
+  assert.equal(gh.filter(a => a[1] === 'create').length, 0);
   writeFileSync(join(p.cwd, 'm.txt'), '2\n');
   const r2 = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r2.pr, r.pr); assert.equal(gh.filter(a => a[1] === 'create').length, 1, 'atualiza, não abre outro');
+  assert.equal(Number(git(origem, 'rev-list', '--count', 'main')), antes + 2);
+  assert.equal(r2.pr, undefined); assert.equal(r2.main, 'main');
+});
+
+test('repo pessoal: main andou sem conflito → rebase e push; o commit da conversa fica por cima', async (t) => {
+  const { origem, cl, outro, clonar } = pessoal(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  clonar(); writeFileSync(join(outro, 'b.txt'), 'b\n'); git(outro, 'add', '-A'); git(outro, 'commit', '-q', '-m', 'do outro'); git(outro, 'push', '-q', 'origin', 'main');
+  const doOutro = git(outro, 'rev-parse', 'HEAD');
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.main, 'main', JSON.stringify(r));
+  const ls = git(origem, 'ls-tree', '--name-only', 'main').split('\n');
+  assert.ok(ls.includes('b.txt') && ls.includes('m.txt'));
+  assert.equal(git(origem, 'rev-parse', 'main~1'), doOutro);
+});
+
+test('repo pessoal: main andou com conflito → rebase abortado, worktree limpa, PR rascunho com aviso', async (t) => {
+  const { origem, cl, outro, clonar } = pessoal(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  clonar(); writeFileSync(join(outro, 'a.txt'), 'outro\n'); git(outro, 'add', '-A'); git(outro, 'commit', '-q', '-m', 'do outro'); git(outro, 'push', '-q', 'origin', 'main');
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  writeFileSync(join(p.cwd, 'a.txt'), 'conversa\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.ok(r.pr, JSON.stringify(r)); assert.match(r.aviso, /conflita/);
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+  const gd = git(p.cwd, 'rev-parse', '--absolute-git-dir');
+  assert.ok(!existsSync(join(gd, 'rebase-merge')) && !existsSync(join(gd, 'rebase-apply')));
+});
+
+test('repo pessoal: push recusado na main → PR rascunho com aviso, sem force', async (t) => {
+  const { origem, cl } = pessoal(t);
+  const hook = join(origem, 'hooks', 'pre-receive');
+  writeFileSync(hook, '#!/bin/sh\nwhile read o n ref; do\n  if [ "$ref" = "refs/heads/main" ]; then echo "main protegida" >&2; exit 1; fi\ndone\nexit 0\n', { mode: 0o755 });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.ok(r.pr, JSON.stringify(r)); assert.match(r.aviso, /recusou/);
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+});
+
+test('PR fixada e repo-travado nunca empurram na main', async (t) => {
+  const { origem, dir, cl } = pessoal(t, { conferirPR: async () => ({ ok: true }) });
+  git(dir, 'checkout', '-q', '-b', 'feat/x'); git(dir, 'push', '-q', 'origin', 'feat/x'); git(dir, 'checkout', '-q', 'main');
+  const url = 'https://github.com/gacherubini/crm/pull/7';
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' }, pr: { numero: 7, head: 'feat/x', url } });
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.pr, url); assert.equal(r.main, undefined);
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes, 'a main do origin não mexeu');
+  assert.ok(git(origem, 'ls-tree', '--name-only', 'feat/x').split('\n').includes('m.txt'));
 });
 
 test('worktree parada há mais de 7 dias sai e a branch fica; a recente fica', async (t) => {
