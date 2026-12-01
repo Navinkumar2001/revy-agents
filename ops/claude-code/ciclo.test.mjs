@@ -166,7 +166,7 @@ test('repo pessoal: main andou com conflito → rebase abortado, worktree limpa,
 });
 
 test('repo pessoal: push recusado na main → PR rascunho com aviso, sem force', async (t) => {
-  const { origem, cl } = pessoal(t);
+  const { origem, cl, gh } = pessoal(t);
   const hook = join(origem, 'hooks', 'pre-receive');
   writeFileSync(hook, '#!/bin/sh\nwhile read o n ref; do\n  if [ "$ref" = "refs/heads/main" ]; then echo "main protegida" >&2; exit 1; fi\ndone\nexit 0\n', { mode: 0o755 });
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
@@ -174,10 +174,12 @@ test('repo pessoal: push recusado na main → PR rascunho com aviso, sem force',
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.ok(r.pr, JSON.stringify(r)); assert.match(r.aviso, /recusou/);
+  const prs = gh.filter((a) => a[0] === 'pr'); assert.ok(prs.length > 0);
+  for (const a of prs) assert.equal(a[a.indexOf('--repo') + 1], 'gacherubini/crm', `gh ${a.slice(0, 2).join(' ')} sem --repo`);
   assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
 });
 
-test('PR fixada e repo-travado nunca empurram na main', async (t) => {
+test('PR fixada nunca empurra na main (repo-travado: só o guarda e.repoTravado no fechar, sem teste próprio)', async (t) => {
   const { origem, dir, cl } = pessoal(t, { conferirPR: async () => ({ ok: true }) });
   git(dir, 'checkout', '-q', '-b', 'feat/x'); git(dir, 'push', '-q', 'origin', 'feat/x'); git(dir, 'checkout', '-q', 'main');
   const url = 'https://github.com/gacherubini/crm/pull/7';

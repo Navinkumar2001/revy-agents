@@ -57,7 +57,7 @@ test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo m
   const exe = async (cmd, args, o) => { chamadas.push([cmd, ...args]); return cmd === 'gh' ? { status: 0, stdout: 'https://x/pull/1', stderr: '' } : executar(cmd, args, o); };
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, verificarDestino: liberado });
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm' } });
-  git(dir, 'config', 'remote.origin.push', `refs/heads/${p.branch}:refs/heads/main`);
+  git(dir, 'config', 'remote.origin.push', `refs/heads/${p.branch}:refs/heads/evil`);
   writeFileSync(join(p.cwd, 'm.txt'), '1');
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.main, 'main', JSON.stringify(r));
@@ -67,6 +67,7 @@ test('o servidor empurra com hooks desligados; remote.origin.push gravado pelo m
   const commit = chamadas.find((a) => a[0] === 'git' && a.includes('commit')).join(' ');
   assert.ok(commit.includes('--no-verify') && commit.includes('credential.helper=') && commit.includes('core.hooksPath='));
   assert.equal(git(origem, 'rev-parse', 'main'), git(p.cwd, 'rev-parse', 'HEAD'), 'a main do origin recebeu o commit da conversa');
+  assert.equal(git(origem, 'branch', '--list', 'evil'), '', 'o refspec hostil do .git/config não valeu');
   assert.equal(git(origem, 'branch', '--list', p.branch), '', 'sem branch da conversa no origin');
 });
 
