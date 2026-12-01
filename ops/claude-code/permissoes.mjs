@@ -71,12 +71,16 @@ export function blocoSandbox(raiz, { home = homedir(), cwd = null, clone = null 
 // verificado na VPS: Bash livre). Ligado, quem chama passa ambienteDaCaixa(home) ao rodar e cria a pasta do cache do npm.
 // `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). No repo-travado liberado o trabalho passa, mas o
 // deny do repo-travado (gh, API do GitHub, remoto) continua, e o hook recebe a marca --escrita.
+// Ferramentas do Playwright MCP que rodam Node fora da caixa ou leem arquivo local: o --caps só soma, então o corte é aqui.
+// run_code_unsafe executa JS no processo do MCP; file_upload e drop (paths) mandam qualquer arquivo da VPS para uma página.
+export const NAVEGADOR_NEGADO = ["mcp__navegador__browser_run_code_unsafe", "mcp__navegador__browser_file_upload", "mcp__navegador__browser_drop"];
+
 export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, node, script, reposDir, sandbox = null }) {
   const leitura = !escrita;
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
   const doUB = repoTravado ? REPO_TRAVADO : [];
-  const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"])];
+  const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, ...(leitura ? ["Edit", "Write", "Bash"] : repoTravado ? [] : ["Bash(*repo-travado*)"]), ...(navegador ? NAVEGADOR_NEGADO : [])];
   const marca = repoTravado && escrita ? " --escrita" : "";
   return {
     permissions: { allow: [...(leitura ? SOMENTE_LEITURA : sandbox ? LIVRE : PERMITIDOS), ...(navegador ? ["mcp__navegador__*"] : [])], deny },

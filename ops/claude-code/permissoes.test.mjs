@@ -168,3 +168,12 @@ test('navegador: true libera mcp__navegador__* em leitura e escrita; leitura con
   const { deny } = configuracaoDaSessao({ repoTravado: false, escrita: false, navegador: true, ...hook, reposDir: '/home/g/repos' }).permissions;
   for (const t of ['Edit', 'Write', 'Bash']) assert.ok(deny.includes(t), t);
 });
+
+test('navegador: run_code_unsafe, file_upload e drop ficam no deny com navegador e somem sem ele, em leitura e escrita', () => {
+  const nega = ['mcp__navegador__browser_run_code_unsafe', 'mcp__navegador__browser_file_upload', 'mcp__navegador__browser_drop'];
+  for (const escrita of [false, true]) {
+    const com = configuracaoDaSessao({ repoTravado: false, escrita, navegador: true, ...hook, reposDir: '/home/g/repos' }).permissions.deny;
+    const sem = configuracaoDaSessao({ repoTravado: false, escrita, ...hook, reposDir: '/home/g/repos' }).permissions.deny;
+    for (const t of nega) { assert.ok(com.includes(t), `${t} escrita=${escrita}`); assert.ok(!sem.includes(t), `${t} sem navegador`); }
+  }
+});
