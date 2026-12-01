@@ -125,7 +125,7 @@ async function subir(t, pessoas, claudeCode, quem = Object.keys(pessoas)[0]) {
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: quem, senha: `senha-de-${quem}-123` }) });
   const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
   const csrf = (await (await fetch(url + '/api/agente', { headers: auth })).json()).csrf;
-  return { url, auth, csrf, get: (r) => fetch(url + r, { headers: auth }), post: (r, corpo) => fetch(url + r, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }) };
+  return { raiz, url, auth, csrf, get: (r) => fetch(url + r, { headers: auth }), post: (r, corpo) => fetch(url + r, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }) };
 }
 const falsoCC = (extra = {}) => ({ estado: async () => ({ estado: 'logado', dica: '' }), enviar: async (a) => ({ mensagem: 'ok ' + a.texto, custo: null, modelo: 'claude-code', uso: null }), cancelar: () => true, andamento: () => [], limpar: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], ...extra });
 
@@ -286,6 +286,8 @@ test('/api/claude-code/estado?conversa= traz navegador e a lista com ok/motivo; 
   const e = await (await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).json();
   assert.equal(e.navegador, 'vps-playwright');
   assert.deepEqual(e.navegadores, LISTA_NAV);
+  await writeFile(arquivoPessoas(a.raiz), JSON.stringify({ ana: {} }));
+  assert.equal((await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).status, 403);
 });
 
 test('POST /api/claude-code/navegador: dono grava; valor estranho é 400 e não muda; sem CSRF é 403', async (t) => {
@@ -297,6 +299,9 @@ test('POST /api/claude-code/navegador: dono grava; valor estranho é 400 e não 
   assert.equal(r.status, 200); assert.equal(escolhas.get(CONVERSA), 'vps-playwright');
   const ruim = await a.post('/api/claude-code/navegador', { conversa: CONVERSA, navegador: 'firefox' });
   assert.equal(ruim.status, 400); assert.equal(escolhas.get(CONVERSA), 'vps-playwright');
+  await writeFile(arquivoPessoas(a.raiz), JSON.stringify({ ana: {} }));
+  assert.equal((await a.post('/api/claude-code/navegador', { conversa: CONVERSA, navegador: 'nenhum' })).status, 403);
+  assert.equal(escolhas.get(CONVERSA), 'vps-playwright');
 });
 
 test('PR citada só na primeira mensagem liberada; recusa vira aviso e o Claude roda; a própria PR rascunho e citações depois são ignoradas (revisão final, I4)', async (t) => {
