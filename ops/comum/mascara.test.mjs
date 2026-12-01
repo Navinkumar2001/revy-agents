@@ -8,7 +8,7 @@ import { mascarar, segredosDoEnv, segredosDoProcesso } from "./mascara.mjs";
 test("valor do .env vira •••; valor curto fica", () => {
   const dir = mkdtempSync(join(tmpdir(), "mascara-"));
   const env = join(dir, ".env");
-  writeFileSync(env, '# comentário\n\nPORTA=3000\nSENHA_X="valor-bem-longo-123"\nOUTRO=\'abcdefgh\'\n');
+  writeFileSync(env, '# comentário\n\nPORTA=3000\nSENHA_X="valor-bem-longo-123"\nOUTRO_TOKEN=\'abcdefgh\'\n');
   const segredos = segredosDoEnv(env);
   assert.deepEqual(segredos.sort(), ["abcdefgh", "valor-bem-longo-123"]);
   assert.equal(mascarar("usa valor-bem-longo-123 e abcdefgh na porta 3000", segredos), "usa ••• e ••• na porta 3000");
@@ -48,4 +48,18 @@ test("segredo com aspas e barra também some na forma escapada de JSON", () => {
   const s = 'ab"cd\efgh1234';
   const saida = mascarar(JSON.stringify({ x: s }), [s]);
   assert.ok(!saida.includes("efgh1234"));
+});
+
+test(".env: só chave com cara de segredo (ou _URL) vira segredo; o resto fica visível", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mascara-"));
+  const env = join(dir, ".env");
+  writeFileSync(env, "BRAIN_ENTREGA=telegram\nPAINEL_DOMINIO=painel.exemplo.com.br\nBACKUP_DESTINO=/srv/backup/x\nGITHUB_TOKEN=ghp_abcdefghijk123\nBACKUP_S3_SEGREDO=abcdefgh12345678\nBRAIN_DB_URL=postgres://u:senhaSecreta1@h/db\n");
+  const segredos = segredosDoEnv(env);
+  assert.deepEqual(segredos.sort(), ["abcdefgh12345678", "ghp_abcdefghijk123", "postgres://u:senhaSecreta1@h/db"]);
+  const saida = mascarar("telegram painel.exemplo.com.br /srv/backup/x ghp_abcdefghijk123 abcdefgh12345678", segredos);
+  assert.equal(saida, "telegram painel.exemplo.com.br /srv/backup/x ••• •••");
+});
+
+test("GIT_AUTHOR_NAME do processo não é segredo", () => {
+  assert.deepEqual(segredosDoProcesso({ GIT_AUTHOR_NAME: "gacherubini12", GIT_COMMITTER_EMAIL: "gacherubini@x.com" }), []);
 });

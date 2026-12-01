@@ -6,14 +6,17 @@ import { acharSegredos } from "../empresa/git-sync.mjs";
 
 export const MASCARA = "•••";
 const MINIMO = 8;
+// Nome de variável com cara de segredo. AUTH não pega AUTHOR (GIT_AUTHOR_NAME é nome de gente, não segredo).
+const NOME_SECRETO = /KEY|TOKEN|SECRET|SEGREDO|PASS|SENHA|CHAVE|AUTH(?!OR)|COOKIE|CREDENTIAL/i;
+const nomeEhSegredo = (nome) => NOME_SECRETO.test(nome) || /_URL$/i.test(nome); // URL pode embutir usuário e senha
 const cache = new Map(); // caminho -> { mtime, valores }
 
 function valoresDe(texto) {
   const valores = [];
   for (const linha of texto.split(/\r?\n/)) {
-    const m = linha.match(/^\s*(?:export\s+)?[A-Za-z_][\w.-]*\s*=\s*(.*)$/);
-    if (!m || linha.trimStart().startsWith("#")) continue;
-    let v = m[1].trim();
+    const m = linha.match(/^\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*(.*)$/);
+    if (!m || !nomeEhSegredo(m[1]) || linha.trimStart().startsWith("#")) continue;
+    let v = m[2].trim();
     if (/^(".*"|'.*')$/.test(v)) v = v.slice(1, -1);
     else v = v.replace(/\s+#.*$/, "").trim(); // comentário no fim da linha, só em valor sem aspas
     if (v.length >= MINIMO) valores.push(v);
@@ -21,7 +24,7 @@ function valoresDe(texto) {
   return [...new Set(valores)];
 }
 
-// Valores do .env com 8+ caracteres, sem aspas. Arquivo ausente: []. Relido quando o mtime muda.
+// Valores do .env com 8+ caracteres, só de chave com nome de segredo (ou _URL), sem aspas. Arquivo ausente: []. Relido quando o mtime muda.
 export function segredosDoEnv(caminho) {
   try {
     const mtime = statSync(caminho).mtimeMs;
@@ -36,11 +39,9 @@ export function segredosDoEnv(caminho) {
   }
 }
 
-const NOME_SECRETO = /KEY|TOKEN|SECRET|PASS|SENHA|CHAVE|AUTH|COOKIE|CREDENTIAL/i;
-
 // Valores (8+ caracteres) das variáveis de ambiente do processo cujo nome parece segredo.
 export function segredosDoProcesso(ambiente = process.env) {
-  return [...new Set(Object.entries(ambiente).filter(([k, v]) => NOME_SECRETO.test(k) && typeof v === "string" && v.length >= MINIMO).map(([, v]) => v))];
+  return [...new Set(Object.entries(ambiente).filter(([k, v]) => nomeEhSegredo(k) && typeof v === "string" && v.length >= MINIMO).map(([, v]) => v))];
 }
 
 const envDoWorkspace = () => join(process.env.BRAIN_WORKSPACE || process.env.BRAIN_RAIZ || process.cwd(), ".env");
