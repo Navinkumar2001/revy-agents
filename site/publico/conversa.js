@@ -767,7 +767,7 @@ function digitando(naTela = true) {
 
 // Passos e pensamento do turno (ops/agente/passos.mjs): ao vivo na mensagem pendente, recolhidos na final.
 function passosValidos(m) {
-  const passos = Array.isArray(m.passos) ? m.passos.filter(p => p && typeof p.rotulo === 'string').slice(0, 60).map(p => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false })) : [];
+  const passos = Array.isArray(m.passos) ? m.passos.filter(p => p && (typeof p.rotulo === 'string' || (typeof p.texto === 'string' && p.texto))).slice(0, 200).map(p => typeof p.texto === 'string' && p.texto ? { texto: p.texto.slice(0, 8000), ok: true } : { rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }) }) : []; // a saída fica só na tela, não vai pro banco
   const pensamento = typeof m.pensamento === 'string' ? m.pensamento.slice(0, 8000) : '';
   const aprovacoes = Array.isArray(m.aprovacoes) ? m.aprovacoes.map(aprovacaoValida).filter(Boolean).slice(-10) : [];
   const prints = Array.isArray(m.prints) ? m.prints.filter(n => typeof n === 'string' && PRINT.test(n)).slice(-MAX_PRINTS) : [];
@@ -887,15 +887,26 @@ function chamarAtencao(a) {
     n.onclick = () => { window.focus(); n.close(); };
   }
 }
-function listaDePassos(passos, rodando) {
+function listaDePassos(passos, rodando = false) {
   const ul = elemento('ul', undefined, 'cv-passos-lista');
-  for (const p of passos) {
+  // Ao vivo, o último passo com saída fica aberto até o próximo começar.
+  const ultimo = rodando ? passos.findLastIndex(p => !p.texto) : -1;
+  passos.forEach((p, i) => {
+    if (p.texto) { const li = elemento('li', undefined, 'cv-passo-texto'); renderTexto(li, p.texto); ul.append(li); return; }
     const feito = p.ok !== undefined;
     const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
-    li.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'));
-    if (feito && p.ms != null) li.append(elemento('span', duracao(p.ms), 'cv-passo-tempo'));
+    const linha = elemento('span', undefined, 'cv-passo-linha');
+    linha.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'));
+    if (feito && p.ms != null) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo'));
+    const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('div', p.detalhe, 'cv-passo-detalhe') : null;
+    if (p.saida) {
+      const d = elemento('details', undefined, 'cv-passo-saida'); d.open = i === ultimo;
+      const sum = elemento('summary'); sum.append(linha); d.append(sum);
+      if (detalhe) d.append(detalhe);
+      d.append(elemento('pre', p.saida)); li.append(d);
+    } else { li.append(linha); if (detalhe) li.append(detalhe); }
     ul.append(li);
-  }
+  });
   return ul;
 }
 // Print do navegador, servido pela rota de arquivos da pessoa.
@@ -917,7 +928,7 @@ function anexarPassos(div, { passos, pensamento, prints }) {
     blocos.push(d);
   }
   if (passos?.length) {
-    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', `Passos (${passos.length})`)); d.append(listaDePassos(passos.map(p => ({ ...p, ok: p.ok !== false }))));
+    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', `Passos (${passos.filter(p => !p.texto).length})`)); d.append(listaDePassos(passos.map(p => ({ ...p, ok: p.ok !== false }))));
     blocos.push(d);
   }
   corpo.prepend(...blocos);
@@ -931,7 +942,7 @@ function acompanhar(pendente, id) {
     vivo.replaceChildren();
     const ultimo = estado.prints.at(-1);
     if (ultimo) { const q = elemento('figure', undefined, 'cv-quadro'); q.append(quadro(ultimo, 'Tela do navegador agora'), elemento('figcaption', 'Navegador, último print')); vivo.append(q); }
-    if (estado.passos.length) vivo.append(listaDePassos(estado.passos));
+    if (estado.passos.length) vivo.append(listaDePassos(estado.passos, true));
     if (pendente.isConnected) rolar();
   };
   const puxar = async () => {
@@ -1090,7 +1101,7 @@ async function enviar(evento, daFila) {
 // Resposta (ou o "parado" do botão Parar) entra na conversa com os passos que andaram.
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
-  const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok }) => ({ rotulo, ms, ok })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
+  const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto }) => ({ rotulo, ms, ok, detalhe, texto })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
@@ -1259,7 +1270,7 @@ async function terminarRemoto(id, t) {
   const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
-    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok }) => ({ rotulo, ms, ok })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
+    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto }) => ({ rotulo, ms, ok, detalhe, texto })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
     const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];

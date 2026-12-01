@@ -1,11 +1,12 @@
 // Passos do turno no navegador: junta os eventos que o painel recebe (ops/agente/passos.mjs) num estado simples.
-// Estado: { passos: [{ id, rotulo, ms, ok }], pensamento, fim, aprovacoes }. Passo sem `ok` ainda está rodando.
+// Estado: { passos: [{ id, rotulo, ms, ok, detalhe?, saida? } | { id: 'texto-<n>', texto, ok: true }], pensamento, fim, aprovacoes }. Passo sem `ok` ainda está rodando.
 // `aprovacoes` são os pedidos de "sim" do turno (ops/aprovacao/aprovacao.mjs), um por id. `prints`, os prints de
 // acompanhamento do navegador (arquivos/prints/), em ordem; o último é o quadro ao vivo.
 // `envoltos` guarda os tool_call que saíram da lista porque a tool de dentro já aparece (eventos chegam repetidos).
 export const novoPassos = () => ({ passos: [], pensamento: '', fim: false, aprovacoes: [], prints: [], envoltos: [] });
 export const PRINT = /^prints\/print-[\w-]+\.(png|jpeg)$/;
 export const MAX_PRINTS = 20;
+export const MAX_TEXTO = 8000;
 
 export function juntar(estado, eventos) {
   for (const e of eventos ?? []) {
@@ -13,6 +14,7 @@ export function juntar(estado, eventos) {
     else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
     else if (e.tipo === 'aprovacao') { const a = aprovacaoValida(e); if (a) estado.aprovacoes = [...estado.aprovacoes.filter(x => x.id !== a.id), a]; }
     else if (e.tipo === 'pensamento' && typeof e.texto === 'string') estado.pensamento = estado.pensamento ? `${estado.pensamento}\n\n${e.texto}` : e.texto;
+    else if (e.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) estado.passos.push({ id: `texto-${estado.passos.length}`, texto: e.texto.slice(0, MAX_TEXTO), ok: true });
     else if (e.tipo === 'fim') estado.fim = true;
     else if (e.tipo === 'passo' && !(estado.envoltos ??= []).includes(e.id)) {
       const p = estado.passos.find(x => x.id && (x.id === e.id || x.juntos?.includes(e.id)));
@@ -26,11 +28,12 @@ export function juntar(estado, eventos) {
         if (aberto) { estado.passos = estado.passos.filter(x => x !== aberto); estado.envoltos.push(aberto.id); }
         // Mesmo rótulo logo em seguida (procurar e descrever a tool) é um passo só.
         const ultimo = estado.passos.at(-1);
-        if (!envelope && ultimo?.ok === true && ultimo.rotulo === rotulo) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
-        else estado.passos.push({ id: e.id, rotulo, ms: null, ok: undefined, ...(envelope ? { envelope } : {}) });
+        if (!envelope && ultimo?.ok === true && !ultimo.texto && ultimo.rotulo === rotulo) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
+        else estado.passos.push({ id: e.id, rotulo, ms: null, ok: undefined, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
       } else if (e.fase === 'fim') {
+        if (p && typeof e.saida === 'string' && e.saida) p.saida = e.saida;
         if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; }
-        else estado.passos.push({ id: e.id, rotulo, ms: e.ms ?? null, ok: e.ok !== false });
+        else estado.passos.push({ id: e.id, rotulo, ms: e.ms ?? null, ok: e.ok !== false, ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }) });
       }
     }
   }

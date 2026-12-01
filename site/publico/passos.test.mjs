@@ -102,3 +102,32 @@ test('juntar: prints de acompanhamento em ordem, sem repetir, só no formato, e 
   juntar(e, [{ tipo: 'inicio' }]);
   assert.deepEqual(e.prints, []);
 });
+
+test('juntar: texto entre passos fica na ordem', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' },
+    { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo x' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo x', ms: 10, ok: true },
+    { tipo: 'texto', texto: 'Achei o arquivo.' },
+    { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Rodando: npm test' }, { tipo: 'passo', fase: 'fim', id: 'b', rotulo: 'Rodando: npm test', ms: 20, ok: true },
+    { tipo: 'texto', texto: 'Passou.' }]);
+  assert.deepEqual(e.passos.map(p => p.texto ?? p.rotulo), ['Lendo x', 'Achei o arquivo.', 'Rodando: npm test', 'Passou.']);
+  assert.deepEqual(e.passos.filter(p => p.texto).map(p => p.id), ['texto-1', 'texto-3']);
+  assert.equal(rotuloAtual(e), null);
+});
+
+test('juntar: detalhe e saída vão para o passo pelo id', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Bash', rotulo: 'Rodando: ls', detalhe: 'ls -la' },
+    { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando: ls', ms: 5, ok: true, saida: 'total 0' }]);
+  assert.equal(e.passos[0].detalhe, 'ls -la');
+  assert.equal(e.passos[0].saida, 'total 0');
+  assert.equal(e.passos.length, 1);
+});
+
+test('juntar: dois Bash seguidos com comandos diferentes não se juntam', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' },
+    { tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Bash', rotulo: 'Rodando: ls' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando: ls', ms: 5, ok: true },
+    { tipo: 'passo', fase: 'inicio', id: 'b', tool: 'Bash', rotulo: 'Rodando: pwd' }, { tipo: 'passo', fase: 'fim', id: 'b', rotulo: 'Rodando: pwd', ms: 5, ok: true }]);
+  assert.deepEqual(e.passos.map(p => p.rotulo), ['Rodando: ls', 'Rodando: pwd']);
+});
