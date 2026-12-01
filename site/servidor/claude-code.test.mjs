@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarClaudeCode, sandboxLigado } from './claude-code.mjs';
+import { criarClaudeCode } from './claude-code.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
@@ -55,7 +55,7 @@ test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo
   assert.equal(chamadas[1].primeira, false); assert.equal(chamadas[1].texto, 'mais uma');
   const ev = lerPassos(raiz, CONVERSA, 0).eventos.map(e => e.tipo);
   assert.deepEqual(ev.slice(0, 3), ['inicio', 'passo', 'fim']);
-  assert.equal(chamadas[0].settings.hooks.PreToolUse[0].matcher, 'Bash');
+  assert.equal(chamadas[0].settings.hooks, undefined, 'liberada fora do repo-travado: sem hook');
 });
 
 test('repo citado é clonado e fixo na conversa; repo-travado roda em modo leitura', async (t) => {
@@ -169,48 +169,24 @@ test('de ponta a ponta com o binário falso: passos ao vivo no arquivo, resposta
   assert.equal(passos.length, 6);
 });
 
-test('sandboxLigado: só "verificado:<versão>" com a versão que está rodando liga', () => {
-  const env = { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' };
-  assert.equal(sandboxLigado(env, '2.1.332'), true);
-  assert.equal(sandboxLigado(env, '2.1.333'), false, 'o claude se atualizou: a verificação não vale mais');
-  assert.equal(sandboxLigado(env, null), false, 'versão desconhecida');
-  assert.equal(sandboxLigado(env, ''), false);
-  for (const v of [undefined, '', '1', 'true', 'verificado', 'Verificado:2.1.332', ' verificado:2.1.332', 'verificado:2.1.332 '])
-    assert.equal(sandboxLigado({ CLAUDE_CODE_SANDBOX: v }, '2.1.332'), false, String(v));
-  assert.equal(sandboxLigado(undefined, '2.1.332'), false);
-});
-
-test('a sessão leva o sandbox e o Bash livre quando ligado; sem ele, lista curta sem executores', async (t) => {
-  const raiz = pasta(t);
-  const recebido = {}, ambientes = {};
-  const versao = async () => '2.1.332';
-  for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }], ['desligado', {}], ['outraVersao', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.300' }]]) {
-    const cc = criarClaudeCode({ raiz, env, versao, home: raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o.settings; ambientes[nome] = o.env; return ok(o); }, ciclo: cicloFalso() });
+test('a conversa liberada roda livre, sem sandbox; só leitura não', async (t) => {
+  const raiz = pasta(t), recebido = {};
+  for (const [nome, escrita] of [['liberada', true], ['leitura', false]]) {
+    const cc = criarClaudeCode({ raiz, env: { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }, home: raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { recebido[nome] = o; return ok(o); }, ciclo: cicloFalso({ escrita }) });
     await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
   }
-  assert.equal(recebido.ligado.sandbox.enabled, true);
-  assert.ok(recebido.ligado.sandbox.filesystem.denyRead.includes(`${raiz.replace(/\\/g, '/')}/.env`));
-  assert.ok(recebido.ligado.permissions.allow.includes('Bash'), 'ligado: Bash livre');
-  const cache = `${raiz.replace(/\\/g, '/')}/.cache/claude-code-sandbox/npm`;
-  assert.deepEqual(ambientes.ligado, { NODE_USE_ENV_PROXY: '1', npm_config_cache: cache }, 'ligado: fetch pelo proxy e cache do npm da caixa');
-  assert.ok(existsSync(cache), 'a pasta do cache existe antes da sessão');
-  assert.deepEqual(recebido.ligado.sandbox.filesystem.allowWrite, [cache]);
-  // C1: a caixa nega a home e o /tmp; volta só a worktree da conversa e o .git do clone dela (aqui o brain).
-  const { denyRead, allowRead } = recebido.ligado.sandbox.filesystem;
-  assert.ok(denyRead.includes('~') && !denyRead.includes('/tmp'), 'a home negada; o /tmp não (proxy de rede da caixa)');
-  assert.deepEqual(recebido.ligado.sandbox.filesystem.denyWrite, [`${raiz.replace(/\\/g, '/')}/.git`], 'o .git do clone não é gravável');
-  assert.deepEqual(allowRead.slice(0, 2), ['/w', `${raiz.replace(/\\/g, '/')}/.git`]);
-  for (const nome of ['desligado', 'outraVersao']) assert.equal(ambientes[nome]?.NODE_USE_ENV_PROXY, undefined, nome);
-  for (const nome of ['desligado', 'outraVersao']) {
-    assert.equal(recebido[nome].permissions.allow.includes('Bash'), false, nome);
-    assert.equal(recebido[nome].sandbox, undefined, nome);
-    assert.equal(recebido[nome].permissions.allow.includes('Bash(node --test:*)'), false, nome);
-  }
+  assert.equal(recebido.liberada.livre, true);
+  assert.equal(recebido.liberada.settings.sandbox, undefined, 'CLAUDE_CODE_SANDBOX não é mais lido');
+  assert.deepEqual(recebido.liberada.settings.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
+  assert.equal(recebido.liberada.env, undefined);
+  assert.equal(Boolean(recebido.leitura.livre), false);
+  assert.deepEqual(recebido.leitura.settings.permissions.allow, ['Read', 'Glob', 'Grep']);
 });
 
-test('a nota diz que o servidor commita', async (t) => {
+test('a nota diz que o servidor commita (repo-travado liberado, que segue restrito)', async (t) => {
   const raiz = pasta(t), textos = [];
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos.push(o.texto); return ok(o); }, ciclo: cicloFalso() });
+  const base = cicloFalso(), ub = { ...base, preparar: async (o) => ({ ...(await base.preparar(o)), ub: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos.push(o.texto); return ok(o); }, ciclo: ub });
   await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
   assert.match(textos[0], /Não commite: o servidor commita/);
   assert.doesNotMatch(textos[0], /commit longa vai por arquivo/);
@@ -227,17 +203,20 @@ test('a nota da conversa liberada pede a linha Commit:; a só leitura não fala 
   assert.doesNotMatch(textos.leitura, /commit/i);
 });
 
-test('a nota diz ao Claude que o Bash é livre só quando o sandbox está ligado', async (t) => {
+test('a nota da conversa liberada diz que o shell é livre, sem sandbox; no brain fala do portão, fora dele do push', async (t) => {
   const raiz = pasta(t), textos = {};
-  const versao = async () => '2.1.332';
-  for (const [nome, env] of [['ligado', { CLAUDE_CODE_SANDBOX: 'verificado:2.1.332' }], ['desligado', {}]]) {
-    const cc = criarClaudeCode({ raiz, env, versao, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos[nome] = o.texto; return ok(o); }, ciclo: cicloFalso() });
+  const crm = { ...cicloFalso(), estadoDe: () => ({ nome: 'crm', repoTravado: false, escrita: true, modoVisto: 'escrita' }) };
+  for (const [nome, ciclo] of [['brain', cicloFalso()], ['outro', crm]]) {
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos[nome] = o.texto; return ok(o); }, ciclo });
     await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
   }
-  assert.match(textos.ligado, /Bash livre dentro do sandbox/);
-  assert.doesNotMatch(textos.ligado, /O que não estiver nas permissões é negado/);
-  assert.doesNotMatch(textos.desligado, /Bash livre/);
-  assert.match(textos.desligado, /O que não estiver nas permissões é negado/);
+  const comum = '[Painel: conversa do Claude Code. Você trabalha numa worktree própria (branch claude/7d4c1f0e) e tem shell livre na VPS como o usuário gustavo, sem sandbox: systemctl --user, logs, .env, qualquer pasta. O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.';
+  assert.ok(textos.brain.startsWith(comum), textos.brain);
+  assert.ok(textos.brain.includes(' No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou.]'));
+  assert.ok(textos.outro.startsWith(comum), textos.outro);
+  assert.doesNotMatch(textos.outro, /No brain|deploy automático/);
+  assert.match(textos.outro, /push na padrão|PR rascunho/);
+  assert.doesNotMatch(textos.brain + textos.outro, /Bash livre dentro do sandbox|O que não estiver nas permissões/);
 });
 
 test('a linha "Commit:" do fim da resposta vai ao fechar e sai da mensagem', async (t) => {

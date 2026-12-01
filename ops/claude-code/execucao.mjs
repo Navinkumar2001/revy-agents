@@ -2,7 +2,8 @@
 // Só o binário oficial, logado com a assinatura do dono. Nada de Agent SDK nem de chave de API (termos da Anthropic).
 import { spawn } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
-import { ambienteDoFilho } from "./ambiente.mjs";
+import { homedir } from "node:os";
+import { ambienteDoFilho, ambienteLivre } from "./ambiente.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
 const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
@@ -29,14 +30,15 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, mcpConfig = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
-    const ambiente = { ...ambienteDoFilho(process.env), ...env };
+    // `livre` (conversa liberada, sem sandbox): o ambiente inteiro do painel e a home como pasta de trabalho extra.
+    const ambiente = { ...(livre ? ambienteLivre(process.env) : ambienteDoFilho(process.env)), ...env };
     for (const k of SEM_CHAVE) delete ambiente[k];
     let filho;
-    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs, leitura, mcpConfig })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo();
     let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };

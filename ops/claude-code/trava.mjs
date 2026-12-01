@@ -54,8 +54,8 @@ export function analisar(comando, { cwd = "", remoto = "" , escrita = false } = 
     if (algum(GIT_ALTERA_REMOTO)) return { bloqueado: true, motivo: "o remoto do repo-travado não pode ser mexido (push desligado)." };
   }
   // gh só lê PR. Aspas, variável e substituição em git/gh passam (pedido do Gustavo, 30 nov 2026): um push escondido
-  // (git pu''sh) não é pego aqui; o que o impede é a sessão não alcançar credencial nenhuma (sandbox: sem ~/.config/gh,
-  // ~/.ssh, ~/.git-credentials; ambiente sem token; conferido por verificar-sandbox.mjs).
+  // (git pu''sh) não é pego aqui; o que o impede é a sessão não alcançar credencial nenhuma (ambiente sem token e sem ~/.config/gh
+  // na sessão restrita do repo-travado).
   for (const p of partes) {
     for (const m of p.matchAll(GH)) if (!GH_LEITURA.test(p.slice(m.index + m[1].length))) return { bloqueado: true, motivo: "gh só pode ler PR (gh pr view/list/diff/checks/status); escrita é do servidor." };
   }

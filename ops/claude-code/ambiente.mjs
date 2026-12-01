@@ -17,6 +17,15 @@ let vazia = null;
 // Pasta vazia, só para o `gh` do filho não achar o login do Gustavo (GH_TOKEN e GITHUB_TOKEN também ficam de fora).
 export const pastaGhVazia = () => (vazia ??= mkdtempSync(join(tmpdir(), "cc-gh-vazio-")));
 
+// Sessão liberada fora do repo-travado (sem sandbox, pedido do Gustavo, 01 dez 2026): o ambiente inteiro do painel, menos
+// chave de API (o Claude Code cobraria da API em vez da assinatura). Mantém XDG_RUNTIME_DIR, DBUS e GH_TOKEN.
+const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
+export function ambienteLivre(env = process.env) {
+  const saida = {};
+  for (const [k, v] of Object.entries(env)) if (typeof v === "string" && !SEM_CHAVE.includes(k)) saida[k] = v;
+  return saida;
+}
+
 export function ambienteDoFilho(env = process.env, { ghConfigDir = pastaGhVazia() } = {}) {
   const saida = {};
   for (const [k, v] of Object.entries(env)) {

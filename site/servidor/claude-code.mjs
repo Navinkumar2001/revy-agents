@@ -1,16 +1,16 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
-import { estadoDoClaude, versaoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
+import { estadoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
 import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { ambienteDaCaixa, cacheNpmDaCaixa, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { separarResumo } from '../../ops/claude-code/commit.mjs';
@@ -24,32 +24,23 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
-// `livre`: sandbox ligado na conversa liberada, Bash sem lista (permissoes.mjs).
-// `leitura`: a conversa não foi liberada (ou é o repo-travado, que ainda não escreve). A nota vai na primeira mensagem
-// e de novo quando o modo muda.
-const NOTA = (cwd, branch, leitura, livre) => leitura
-  ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar, com rede (grava só na worktree e no cache do npm, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados.' : 'O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
+// `livre`: conversa liberada fora do repo-travado, sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
+// `leitura`: a conversa não foi liberada (ou é o repo-travado, que ainda não escreve). `brain`: a conversa é do próprio
+// brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda.
+const DEPOIS_DO_COMMIT = (brain) => brain
+  ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou."
+  : " O servidor envia para a main do repo (ou abre um PR rascunho se não der). Não diga que está pronto ou no ar: o painel acrescenta à resposta o que aconteceu.";
+const NOTA = (cwd, branch, leitura, livre, brain) => leitura
+  ? "[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em \"Liberar escrita\".]"
+  : livre
+    ? `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e tem shell livre na VPS como o usuário gustavo, sem sandbox: systemctl --user, logs, .env, qualquer pasta. O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${DEPOIS_DO_COMMIT(brain)}]`
+    : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
-// O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
-// CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.
-export const sandboxLigado = (env, versao) => Boolean(versao) && env?.CLAUDE_CODE_SANDBOX === `verificado:${versao}`;
-const CACHE_VERSAO_MS = 10 * 60_000;
-
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], versao, home = homedir(), disponiveis = disponiveisPadrao }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao }) {
   const bin = binario ?? BINARIO(env);
-  versao ??= () => versaoDoClaude({ bin });
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
   let cache = { quando: -Infinity, valor: null }, renovando = null;
-  let cacheVersao = { quando: -Infinity, valor: null };
-  // Só pergunta a versão quando o .env pede o sandbox; guardada por 10 min (um update do claude cai em até 10 min).
-  async function versaoAtual() {
-    if (!String(env?.CLAUDE_CODE_SANDBOX ?? '').startsWith('verificado:')) return null;
-    if (agora() - cacheVersao.quando < CACHE_VERSAO_MS) return cacheVersao.valor;
-    cacheVersao = { quando: agora(), valor: await versao() };
-    return cacheVersao.valor;
-  }
 
   // `rapido`: quem só pinta a bolinha (abrir o Chat) recebe o último valor na hora, mesmo velho, e a renovação corre em segundo plano.
   async function estado({ forcar = false, rapido = false } = {}) {
@@ -128,8 +119,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
-      const caixa = sandboxLigado(env, await versaoAtual());
-      const livre = caixa && !leitura;
+      // Liberada fora do repo-travado: shell livre, sem sandbox (pedido do Gustavo, 01 dez 2026). O repo-travado liberado segue restrito.
+      const livre = !leitura && !p.ub;
       // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
       let mcpConfig = null, semNavegador = null;
       const escolhido = ciclo.navegador(id);
@@ -140,14 +131,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         if (vivo) mcpConfig = configMcp(escolhido, { raiz, env, home });
         else semNavegador = nome;
       }
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig), node: process.execPath, script: HOOK, reposDir, sandbox: caixa ? { raiz, home, cwd: p.cwd, clone: p.estado?.principal ?? (repo ? join(reposDir, repo.nome) : raiz) } : null });
-      // Com caixa: fetch do Node pelo proxy do sandbox e cache do npm numa pasta só dela (precisa existir antes).
-      if (livre) mkdirSync(cacheNpmDaCaixa(home), { recursive: true });
-      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig), node: process.execPath, script: HOOK, reposDir });
+      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre, !repo)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, ...(livre && { env: ambienteDaCaixa(home) }), esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo,
+        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo,
           // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
           aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {
