@@ -68,7 +68,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
 
     const parar = new AbortController();
-    ocupados.set(trava, { dono: pessoa, conversa: id, texto, desde: agora(), parar });
+    // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
+    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando' };
+    ocupados.set(trava, entrada);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora() });
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
@@ -157,6 +159,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
         throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
       }
+      entrada.fase = 'fechando';
       ciclo.iniciou(id);
       if (r.erro) {
         if (/login|api key|auth/i.test(r.erro)) { await estado({ forcar: true }); throw erro(503, 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
@@ -189,6 +192,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   function cancelar({ conversa, pessoa }) {
     const t = ocupados.get(`${pessoa}:${String(conversa).toLowerCase()}`);
     if (!t) return false;
+    // Depois que o Claude terminou, o que resta é lint, teste e junção: não dá para cortar sem deixar a main pela metade.
+    if (t.fase === 'fechando') return { fechando: true };
     t.parar.abort();
     return true;
   }

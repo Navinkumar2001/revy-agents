@@ -631,7 +631,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/claude-code/cancelar') {
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa !== 'string' || !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
-          return json(200,{cancelado:claudeCode.cancelar({conversa:dados.conversa,pessoa:dono()})});
+          const c = claudeCode.cancelar({conversa:dados.conversa,pessoa:dono()});
+          return json(200,c?.fechando ? {cancelado:false,fechando:true} : {cancelado:c});
         }
         // "Liberar escrita": só o dono, só na conversa dele (spec de 30 nov 2026). Sem isso a conversa só lê.
         if (caminho === '/api/claude-code/escrita') {

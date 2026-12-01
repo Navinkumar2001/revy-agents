@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { atalhoDeEnvio, criarFilas } from './fila-envio.mjs';
+import { atalhoDeEnvio, criarFilas, ehConversaOcupada, tentarDeNovo, MAX_TENTATIVAS_OCUPADA } from './fila-envio.mjs';
 
 // localStorage falso, em memória.
 const guardarFalso = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
@@ -120,4 +120,14 @@ test('atalhoDeEnvio', () => {
   assert.equal(atalhoDeEnvio({ key: 'Enter' }, { selecionado: false, ocupada: true }), 'fila');
   assert.equal(atalhoDeEnvio({ key: 'Enter', shiftKey: true }, { selecionado: false, ocupada: true }), null);
   assert.equal(atalhoDeEnvio({ key: 'Enter' }, { selecionado: false, ocupada: false }), null);
+});
+
+test('tentarDeNovo: só a conversa ocupada, e só até o máximo', () => {
+  const ocupada = new Error('Esta conversa ainda está respondendo. Aguarde ou abra outra.');
+  assert.equal(ehConversaOcupada(ocupada), true);
+  assert.equal(ehConversaOcupada(new Error('Texto inválido.')), false);
+  assert.equal(tentarDeNovo(ocupada, 0), true);
+  assert.equal(tentarDeNovo(ocupada, MAX_TENTATIVAS_OCUPADA - 1), true);
+  assert.equal(tentarDeNovo(ocupada, MAX_TENTATIVAS_OCUPADA), false);
+  assert.equal(tentarDeNovo(new Error('Texto inválido.'), 0), false);
 });

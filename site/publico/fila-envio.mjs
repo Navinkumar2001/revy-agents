@@ -114,3 +114,11 @@ export function atalhoDeEnvio(e, { selecionado = false, ocupada = false } = {}) 
   if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) return ocupada ? 'fila' : null;
   return null;
 }
+
+// Item da fila que bateu na conversa ainda respondendo (503 "ainda está respondendo": o turno anterior fecha lint, teste
+// e junção depois de o Claude terminar). Não é falha do item: volta para a frente e tenta de novo, sem parar a fila.
+export const MAX_TENTATIVAS_OCUPADA = 12;
+export const ESPERA_OCUPADA_MS = 5000;
+export const ehConversaOcupada = e => /ainda está respondendo/.test(String(e?.message ?? ''));
+// `tentativas`: quantas vezes este item já voltou por isso. Passou do máximo, cai no comportamento de antes (parar a fila).
+export const tentarDeNovo = (e, tentativas) => ehConversaOcupada(e) && tentativas < MAX_TENTATIVAS_OCUPADA;

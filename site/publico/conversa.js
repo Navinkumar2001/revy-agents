@@ -5,7 +5,7 @@ import { arquivar } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
-import { atalhoDeEnvio, criarFilas } from './fila-envio.mjs';
+import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fila-envio.mjs';
 import { bolinha, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 
@@ -21,7 +21,7 @@ const ocupada = () => emCurso.has(conversa);
 // termina (respondida ou parada). Erro para a fila daquela conversa até a pessoa retomar. Fica no localStorage
 // (sobrevive ao recarregar) e cada item tem dono: a aba que o pôs; ver fila-envio.mjs.
 const filas = criarFilas();
-// Batida da aba a cada 20 s; a retomada pega itens de uma aba que morreu (recarregar) quando passam os 60 s.
+// Batida da aba a cada 20 s; a retomada pega itens de uma aba que morreu (recarregar) quando passam os 180 s.
 setInterval(() => { filas.bater(); seguirFila(conversa); }, 20_000);
 // Aba escondida tem timer contido: bate ao voltar e ao sair (o 'saiu' deixa o id ser reassumido após recarregar).
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { filas.bater(); seguirFila(conversa); } else filas.bater(); });
@@ -65,6 +65,8 @@ function elemento(tag, texto, classe) {
   if (classe) n.className = classe;
   return n;
 }
+const NOTA_FECHANDO = 'Terminando: rodando testes e juntando na main…';
+const limparFechando = () => { if ($('mensagem-status').textContent === NOTA_FECHANDO) avisar(''); };
 function avisar(texto) { $('mensagem-status').textContent = texto; $('mensagem-status').hidden = !texto; }
 function expirou(texto) { location.href = '/entrar'; avisar(texto); }
 function ajustar() {
@@ -1048,6 +1050,8 @@ async function abrir() {
   for (const e of $('historico').querySelectorAll('.hist-esqueleto')) e.remove(); // se a abertura falhou antes do renderHist
   $('workspace').classList.remove('carregando');
 }
+// Quantas vezes o item da fila de cada conversa voltou por "ainda está respondendo" (ver o catch do enviar).
+const tentativasOcupada = new Map();
 // `daFila`: {texto, skill} que estava esperando na fila; não mexe no campo, que pode ter outra mensagem sendo escrita.
 async function enviar(evento, daFila) {
   evento?.preventDefault();
@@ -1074,13 +1078,26 @@ async function enviar(evento, daFila) {
   emCurso.set(id, { abortar, pendente, passos, claudeCode: viaClaudeCode }); controles(); persistir();
   try {
     const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    limparFechando();
     await concluir(id, r, { passos, pendente, guardados });
   } catch (e) {
+    limparFechando();
     // Rede caiu (celular com a tela apagada) ou o túnel cortou o pedido longo: o agente segue no servidor. A página passa a perguntar por ele.
     if ((e instanceof TypeError || e.caminho) && emCurso.has(id)) { emCurso.get(id).remoto = true; vigiarRemotos(); return; }
     // Parar não apaga nada: a pergunta fica, com os passos que andaram, e a fila segue para a próxima.
     if (emCurso.get(id)?.cancelado && (e.name === 'AbortError' || e.status === 499)) { await concluir(id, { mensagem: '_Parado a pedido._', parado: true }, { passos, pendente, guardados }); return; }
     passos.parar(); pendente.remove(); emCurso.delete(id);
+    // Item da fila que bateu no turno anterior ainda fechando (lint, teste, junção): volta para a frente sem parar a fila e
+    // tenta de novo em 5 s, até 12 vezes; depois disso vale o comportamento de antes (a fila para).
+    if (daFila && tentarDeNovo(e, tentativasOcupada.get(id) ?? 0)) {
+      tentativasOcupada.set(id, (tentativasOcupada.get(id) ?? 0) + 1);
+      hist.itens = hist.itens.map(x => x.id === id && x.mensagens.at(-1)?.role === 'user' ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
+      if (conversa === id) { atuais.pop(); (usuario.isConnected ? usuario : [...$('conversa').querySelectorAll('.cv-msg.user')].at(-1))?.remove(); inicio(); }
+      filas.adiantar(id, daFila); pintarFila(); controles();
+      setTimeout(() => seguirFila(id), ESPERA_OCUPADA_MS);
+      return;
+    }
+    tentativasOcupada.delete(id);
     const motivo = e.name === 'AbortError' ? 'Pedido cancelado.' : e.message;
     // A pergunta sai da cópia da lista (o banco nunca a recebeu: salvarEntrada a deixa de fora).
     hist.itens = hist.itens.map(x => x.id === id && x.mensagens.at(-1)?.role === 'user' ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
@@ -1435,10 +1452,16 @@ $('cancelar').addEventListener('click', () => {
   if (!t) return;
   if (t.cancelado) return;
   t.cancelado = true; controles();
-  if (!t.resumindo) pedir(rotaDeCancelar(t.claudeCode), { conversa }).catch(e => erroDoChat(e.message));
+  const id = conversa;
+  const enviado = t.resumindo ? Promise.resolve(null) : pedir(rotaDeCancelar(t.claudeCode), { conversa }).catch(e => { erroDoChat(e.message); return null; });
+  // O agente devolve 499 e não tem o que esperar: corta já. Parar só corta esta mensagem: a fila segue.
+  if (!t.claudeCode || t.resumindo) { t.abortar?.abort(); return; }
   // O Claude Code responde ao parar, depois de salvar o que estava feito (e diz onde): espera essa resposta, com um
-  // limite. O agente devolve 499 e não tem o que esperar. Parar só corta esta mensagem: a fila segue.
-  if (t.claudeCode && !t.resumindo) setTimeout(() => t.abortar?.abort(), 30_000); else t.abortar?.abort();
+  // limite. Se ele já terminou e está no lint, teste e junção (`fechando`), não há o que parar: segue esperando o fim.
+  enviado.then(r => {
+    if (r?.fechando) { t.cancelado = false; if (conversa === id) { controles(); avisar(NOTA_FECHANDO); } return; }
+    setTimeout(() => t.abortar?.abort(), 30_000);
+  });
 });
 $('agora').addEventListener('click', agoraJa);
 // Esc, ou Ctrl/Cmd+C sem nada selecionado, com a conversa respondendo: para e manda a próxima já.

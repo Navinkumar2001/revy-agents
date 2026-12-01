@@ -448,3 +448,19 @@ test('a resposta final sai mascarada: valor do .env no texto do Claude vira •�
   assert.ok(!r.mensagem.includes('valor-secreto-123'));
   assert.match(r.mensagem, /o token é •••, ok/);
 });
+
+test('parar durante o portão e a junção: devolve {fechando:true}, não corta nada e o turno termina normal', async (t) => {
+  const raiz = pasta(t); let liberar;
+  const ciclo = cicloFalso();
+  ciclo.fechar = () => new Promise((res) => { liberar = () => res({ mudou: true, juntou: true, em: 'main' }); });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar: ok });
+  const turno = cc.enviar({ texto: 'faz', conversa: CONVERSA, pessoa: 'ana' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), { fechando: true });
+  assert.equal(cc.andamento('ana').length, 1);
+  liberar();
+  const r = await turno;
+  assert.equal(r.parado, undefined);
+  assert.match(r.mensagem, /Juntado em `main`/);
+  assert.equal(ciclo.chamadas.some((c) => c[0] === 'guardar'), false);
+});
