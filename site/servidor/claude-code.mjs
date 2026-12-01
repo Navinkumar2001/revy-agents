@@ -169,6 +169,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
 _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`;
       if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
+      if (f.foraDoCommit?.length) mensagem += `\n\n_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.join(', ')}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`;
       if (f.mudou) {
         if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
         if (f.main) mensagem += `\n\n_Enviado para \`${f.main}\` (${f.commit})._`;

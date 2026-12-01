@@ -41,7 +41,7 @@ export function nomeDaBranch(titulo, conversa) {
 }
 const UUID_CONVERSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMAGEM_DE_CAPTURA = /\.(png|jpe?g|webp)$/i;
-const idCurto =(conversa) => String(conversa).toLowerCase().slice(0, 8);
+const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
 // gh do servidor: ambiente por allowlist (sem GITHUB_TOKEN/GH_TOKEN do .env, que ganhariam do login do gh e não alcançam a
 // org da Acme) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
@@ -254,13 +254,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   async function commitar(e, resumo) {
     conferirPonteiro(e);
     let sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
+    let foraDoCommit = [];
     if (sujo) {
       await exigirWt(e, ["add", "-A"]);
       // Com navegador na conversa, o MCP grava captura de nome explícito na raiz do cliente (a worktree: o Claude Code
       // manda a worktree como root e ela vence o cwd do processo). Imagem nova fica fora do commit, solta na worktree.
       if (navegador(e.conversa) !== "nenhum") {
         const novas = (await exigirWt(e, ["diff", "--cached", "--name-only", "--diff-filter=A", "-z"])).split("\0").filter((f) => IMAGEM_DE_CAPTURA.test(f));
-        if (novas.length) await exigirWt(e, ["reset", "-q", "--", ...novas]);
+        // `:(literal)`: o nome da captura não é glob (a*.png).
+        if (novas.length) { await exigirWt(e, ["reset", "-q", "--", ...novas.map((n) => `:(literal)${n}`)]); foraDoCommit = novas; }
       }
       // Só imagens novas: nada ficou no índice, não há o que commitar.
       sujo = (await exigirWt(e, ["diff", "--cached", "--name-only"])).length > 0;
@@ -268,7 +270,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     }
     const base = e.base;
     const n = (await gitWt(e, ["rev-list", "--count", `${base}..HEAD`])).stdout.trim();
-    return { sujo, adiante: Number(n) > 0 };
+    return { sujo, adiante: Number(n) > 0, foraDoCommit };
   }
 
   async function juntarNoBrain(e) {
@@ -385,20 +387,22 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     // Sem a liberação do dono nada é commitado, empurrado ou juntado, mesmo com a worktree suja.
     if (!e || !e.worktree || e.escrita !== true || escrita === false) return { mudou: false };
     try {
-      const { sujo, adiante } = await commitar(e, resumo);
-      if (!sujo && !adiante) return { mudou: false };
+      const { sujo, adiante, foraDoCommit } = await commitar(e, resumo);
+      // Avisa o dono: a imagem fica solta na worktree e some na limpeza de 7 dias.
+      const aviso = foraDoCommit.length ? { foraDoCommit } : {};
+      if (!sujo && !adiante) return { mudou: false, ...aviso };
       let r;
       if (e.nome === null) {
         const raw = await exigirWt(e, ["diff", "--raw", "-z", "--no-renames", `${e.base}...HEAD`]);
         const fora = foraDoConteudo(raw);
-        if (fora.length) return { mudou: true, juntou: false, erro: `mudança fora de conteúdo (${fora.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
+        if (fora.length) return { mudou: true, ...aviso, juntou: false, erro: `mudança fora de conteúdo (${fora.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
         const p = await portao({ cwd: e.worktree, executar });
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);
         if (r.pr && !e.pr) { e.prAberta = r.pr; gravar(e); }
       }
-      return { mudou: true, ...r };
+      return { mudou: true, ...aviso, ...r };
     } catch (erro) { return { mudou: true, erro: String(erro?.message ?? erro) }; }
   }
 

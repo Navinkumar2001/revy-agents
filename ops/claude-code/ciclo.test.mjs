@@ -64,7 +64,7 @@ test('com navegador: só captura nova não vira commit nem junção', async (t) 
   const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'so captura' });
   const antes = git(p.cwd, 'rev-parse', 'HEAD');
   writeFileSync(join(p.cwd, 'tela.png'), 'png');
-  assert.deepEqual(await cl.fechar({ conversa: CONVERSA }), { mudou: false });
+  assert.deepEqual(await cl.fechar({ conversa: CONVERSA }), { mudou: false, foraDoCommit: ['tela.png'] });
   assert.equal(git(p.cwd, 'rev-parse', 'HEAD'), antes);
 });
 
@@ -386,4 +386,17 @@ test('escolherNavegador: grava, sobrevive ao preparar e a um liberar no meio; co
   assert.throws(() => cl.escolherNavegador({ conversa: CONVERSA, id: 'chrome' }), /navegador/);
   assert.throws(() => cl.escolherNavegador({ conversa: '../x', id: 'nenhum' }), /conversa inválida/);
   assert.equal(cl.navegador('11111111-1111-4111-8111-111111111111'), 'nenhum');
+});
+
+test('com navegador: o resultado do fechar lista as capturas deixadas de fora; nome com * não vira glob', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: verde });
+  cl.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'glob' });
+  writeFileSync(join(p.cwd, 'a1.png'), 'x'); writeFileSync(join(p.cwd, 'b.png'), 'y');
+  skill(p.cwd, 'nova', 'x\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.deepEqual(r.foraDoCommit.sort(), ['a1.png', 'b.png']);
+  assert.deepEqual(git(p.cwd, 'show', '--name-only', '--format=', p.branch).split('\n'), ['Skills/nova/SKILL.md']);
+  const g = await cl.fechar({ conversa: CONVERSA });
+  assert.deepEqual(g.foraDoCommit, ['a1.png', 'b.png'], 'segue avisando enquanto soltas');
 });
