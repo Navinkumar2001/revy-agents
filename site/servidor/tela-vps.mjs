@@ -3,6 +3,8 @@ import net from 'node:net';
 // Proxy da tela da VPS: repassa o noVNC (HTTP) e o WebSocket para o websockify local.
 // Só valida caminho e repassa; auth e Origin ficam no server.mjs.
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'";
+// Credenciais do painel não vão para o websockify.
+const SEM_REPASSE = new Set(['cookie', 'authorization', 'origin']);
 const PERMITIDO = /^[A-Za-z0-9._/-]+$/;
 
 function responder(resposta, status, texto) {
@@ -18,7 +20,8 @@ export function criarTela({ host = '127.0.0.1', porta = 6080, conectar = net.con
       try { resto = decodeURIComponent(String(caminho).split(/[?#]/)[0].slice('/tela/'.length)); } catch { return responder(resposta, 400, 'Caminho inválido.'); }
       if (!String(caminho).startsWith('/tela/') || !PERMITIDO.test(resto) || resto.includes('..') || resto.includes('//')) return responder(resposta, 400, 'Caminho inválido.');
       try {
-        const r = await buscar(`http://${host}:${porta}/${resto}`, { method: pedido.method, signal: AbortSignal.timeout(10000) });
+        const r = await buscar(`http://${host}:${porta}/${resto}`, { method: pedido.method, redirect: 'manual', signal: AbortSignal.timeout(10000) });
+        if (r.status >= 300 && r.status < 400) return responder(resposta, 502, 'A tela da VPS não respondeu.');
         const corpo = Buffer.from(await r.arrayBuffer());
         const cab = { 'Content-Security-Policy': CSP, 'Content-Length': corpo.length };
         const tipo = r.headers.get('content-type');
@@ -43,6 +46,7 @@ export function criarTela({ host = '127.0.0.1', porta = 6080, conectar = net.con
         const linhas = ['GET /websockify HTTP/1.1'];
         for (let i = 0; i < pedido.rawHeaders.length; i += 2) {
           const nome = pedido.rawHeaders[i];
+          if (SEM_REPASSE.has(nome.toLowerCase())) continue;
           linhas.push(`${nome}: ${nome.toLowerCase() === 'host' ? `${host}:${porta}` : pedido.rawHeaders[i + 1]}`);
         }
         alvo.write(linhas.join('\r\n') + '\r\n\r\n');

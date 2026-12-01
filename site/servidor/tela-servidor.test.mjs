@@ -8,7 +8,7 @@ import { relativo } from '../../ops/comum/caminhos.mjs';
 
 const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) });
 
-async function montar(t) {
+async function montar(t, { manter = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'tela-srv-'));
   t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true });
@@ -20,7 +20,7 @@ async function montar(t) {
   const chamadas = { http: [], upgrade: [] };
   const telaVps = {
     async http(pedido, resposta, caminho) { chamadas.http.push(caminho); resposta.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'self'" }); resposta.end('TELA-FALSA'); },
-    upgrade(pedido, socket) { chamadas.upgrade.push(pedido.url); socket.end('HTTP/1.1 200 OK\r\n\r\n'); },
+    upgrade(pedido, socket) { chamadas.upgrade.push(pedido.url); if (manter) { socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'); return; } socket.end('HTTP/1.1 200 OK\r\n\r\n'); },
     async disponivel() { return true; },
   };
   const { criarServidor } = await import('./server.mjs');
@@ -76,4 +76,19 @@ test('/api/tela/estado do dono devolve o disponivel da tela falsa', async t => {
   assert.deepEqual(await r.json(), { disponivel: true });
   await gravar(relativo.pessoas, { ana: {} });
   assert.equal((await fetch(url + '/api/tela/estado', { headers: { cookie } })).status, 403);
+});
+
+test('/sair derruba o stream da tela aberto com aquela sessão', async t => {
+  const { porta, url, cookie } = await montar(t, { manter: true });
+  const socket = await new Promise((resolver, rejeitar) => {
+    const r = http.request({ host: '127.0.0.1', port: porta, path: '/tela/websockify', headers: { Connection: 'Upgrade', Upgrade: 'websocket', cookie, Origin: url } });
+    r.on('upgrade', (res, s) => resolver(s));
+    r.on('error', rejeitar);
+    r.end();
+  });
+  t.after(() => socket.destroy());
+  const fechou = new Promise(r => socket.on('close', r));
+  const sair = await fetch(url + '/sair', { method: 'POST', redirect: 'manual', headers: { cookie, Origin: url } });
+  assert.equal(sair.status, 303);
+  await Promise.race([fechou, new Promise((_, rej) => setTimeout(() => rej(new Error('socket não fechou')), 2000))]);
 });

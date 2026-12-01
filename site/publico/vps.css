@@ -1,6 +1,7 @@
 /* A tela da VPS: o iframe do noVNC ocupa a área de conteúdo. */
 .vps{position:fixed;inset:12px 12px 12px 100px;display:flex;flex-direction:column;padding:0;overflow:hidden}
-.vps iframe{flex:1;width:100%;border:0;background:#000}
-.vps iframe[hidden]{display:none}
+.vps-tela{flex:1;width:100%;background:#000;overflow:hidden}
+.vps-tela[hidden]{display:none}
+#vps-aviso button{margin-left:12px}
 #vps-aviso{margin:auto;padding:24px;text-align:center}
 @media (max-width:760px){.vps{inset:8px 8px 84px 8px}}

@@ -140,11 +140,13 @@ test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item
   assert.equal(html.split('aria-current="page"').length,2,caminho);assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
  }
 });
-test('/vps serve a tela da VPS com o item do trilho e o iframe do noVNC',async t=>{
+test('/vps serve a tela da VPS com o item do trilho e o contêiner do noVNC',async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
  const html=await (await fetch(url+'/vps',{headers})).text();
  assert.ok(!html.includes('<!--trilho-->'));assert.ok(html.includes('data-s="tela" aria-current="page"'));
- assert.ok(html.includes('data-src="/tela/vnc.html?path=tela/websockify&amp;autoconnect=true&amp;resize=scale&amp;reconnect=true"'));assert.ok(!/<iframe[^>]* src=/.test(html));assert.ok(/<iframe[^>]* hidden/.test(html));assert.ok(html.includes('<a href="/vps" data-s="tela" aria-current="page" hidden>')||/data-s="tela"[^>]*hidden/.test(html));assert.ok(html.includes('title="Tela da VPS"'));
+ assert.ok(!/<iframe/.test(html));assert.ok(/<div id="vps-tela" class="vps-tela" hidden><\/div>/.test(html));assert.ok(html.includes('id="vps-aviso"'));
+ assert.ok(html.includes('<script type="module" src="/vps.js"></script>'));
+ assert.ok(/data-s="tela"[^>]*hidden/.test(html));
 });
 test('perfis exibem papel, atividade observada e rotinas sem conteúdo privado', async t => {
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);
@@ -340,6 +342,7 @@ test('todo módulo importado pelas páginas existe em publico/ (ou em ops/comum,
   for (const f of (await readdir(publica)).filter(f => /\.(js|mjs)$/.test(f) && !/\.test\.mjs$/.test(f))) {
     const fonte = await readFile(join(publica, f), 'utf8');
     for (const [, p] of fonte.matchAll(/(?:from|import\() *'\.?(\/[^']+)'/g)) {
+      if (p.startsWith('/tela/')) continue; // servido pelo proxy do noVNC, não por publico/
       const noComum = servidor.includes(`'${p}': '${p.slice(1)}'`);
       await access(noComum ? join(comum, p) : join(publica, p)).catch(() => assert.fail(`${f} importa ${p} sem arquivo para servir`));
     }

@@ -239,6 +239,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     try { return lerPessoas(raiz)[sessao.pessoa ?? agente.estado(undefined).dono]?.dono === true; } catch { return false; }
   };
 
+  // Streams da tela abertos: token da sessão -> sockets. Caem no /sair, na expiração e se a sessão deixa de ser do dono.
+  const telasAbertas = new Map();
+  const fecharTelas = token => { for (const s of telasAbertas.get(token) ?? []) s.destroy(); telasAbertas.delete(token); };
+  const varrerTelas = setInterval(() => {
+    for (const token of [...telasAbertas.keys()]) { const sessao = sessoes.get(token); if (!(sessao?.validade > agora()) || !donoDaSessao(sessao)) fecharTelas(token); }
+  }, 60000);
+  varrerTelas.unref();
+
   const servidor = createServer(async (pedido, resposta) => {
     proteger(resposta);
     const terminar = (status, texto) => {
@@ -297,6 +305,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (pedido.method !== 'POST') { resposta.setHeader('Allow','POST'); return terminar(405, 'Método não permitido.'); }
         if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
         sessoes.delete(token);
+        fecharTelas(token);
         resposta.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
         return ir(303, '/entrar');
       }
@@ -707,11 +716,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
 
   servidor.on('upgrade', (pedido, socket, cabeca) => {
     const recusar = linha => { socket.on('error', () => {}); socket.end(`HTTP/1.1 ${linha}\r\nConnection: close\r\n\r\n`, () => socket.destroy()); };
-    const sessao = sessoes.get(cookieSessao(pedido.headers.cookie));
+    const token = cookieSessao(pedido.headers.cookie);
+    const sessao = sessoes.get(token);
     if (!(sessao?.validade > agora())) return recusar('401 Unauthorized');
     if (!permitida(pedido) || !donoDaSessao(sessao)) return recusar('403 Forbidden');
     telaVps.upgrade(pedido, socket, cabeca);
+    if (socket.destroyed) return;
+    if (!telasAbertas.has(token)) telasAbertas.set(token, new Set());
+    telasAbertas.get(token).add(socket);
+    socket.once('close', () => { const set = telasAbertas.get(token); set?.delete(socket); if (set?.size === 0) telasAbertas.delete(token); });
   });
+  servidor.on('close', () => clearInterval(varrerTelas));
   return servidor;
 }
 

@@ -99,10 +99,10 @@ test('tela: POST é 405', async (t) => {
 });
 
 // cliente cru: manda o upgrade e devolve o socket
-function clienteUpgrade(t, porta, caminho) {
+function clienteUpgrade(t, porta, caminho, extra = '') {
   return new Promise((resolve) => {
     const c = net.connect(porta, '127.0.0.1', () => {
-      c.write(`GET ${caminho} HTTP/1.1\r\nHost: painel\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
+      c.write(`GET ${caminho} HTTP/1.1\r\nHost: painel\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${extra}\r\n`);
       resolve(c);
     });
     t.after(() => c.destroy());
@@ -153,4 +153,25 @@ test('tela: disponivel() true com o alvo de pé, false sem ele', async (t) => {
   const porta = await ouvir(srv);
   await fechar(srv);
   assert.equal(await criarTela({ porta }).disponivel(), false);
+});
+
+test('tela: upgrade não repassa cookie, authorization nem origin ao alvo', async (t) => {
+  let cab;
+  const alvo = await alvoFalso(t, (q, sock) => { cab = q.headers; sock.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'); });
+  const porta = await painel(t, criarTela({ porta: alvo.porta }));
+  const c = await clienteUpgrade(t, porta, '/tela/websockify', 'Cookie: sessao=segredo\r\nAuthorization: Bearer x\r\nOrigin: http://painel\r\nSec-WebSocket-Key: abc\r\n');
+  let r = ''; c.on('data', (d) => { r += d; });
+  for (let i = 0; i < 100 && !/101/.test(r); i++) await new Promise((x) => setTimeout(x, 20));
+  assert.ok(cab);
+  assert.equal(cab.cookie, undefined); assert.equal(cab.authorization, undefined); assert.equal(cab.origin, undefined);
+  assert.equal(cab['sec-websocket-key'], 'abc');
+});
+
+test('tela: redirect do alvo não é seguido e vira 502', async (t) => {
+  let opcoes;
+  const buscar = async (u, o) => { opcoes = o; return { status: 302, headers: new Headers({ location: 'http://x' }), arrayBuffer: async () => new ArrayBuffer(0) }; };
+  const tela = criarTela({ buscar });
+  const r = await viaHttp(t, tela, 'GET', '/tela/vnc.html');
+  assert.equal(r.status, 502);
+  assert.equal(opcoes.redirect, 'manual');
 });
