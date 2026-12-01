@@ -333,3 +333,14 @@ test('o rodar recebe leitura: true na conversa não liberada e false na liberada
   }
   assert.deepEqual(modos, { liberada: false, leitura: true });
 });
+
+test('fim da mensagem em repo pessoal: diz para onde foi; na volta ao PR, mostra o aviso e o link', async (t) => {
+  const raiz = pasta(t);
+  const monta = (fechar) => criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo: cicloFalso({ fechar }) });
+  const a = await monta({ mudou: true, main: 'main', commit: 'abc1234' }).enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(a.mensagem.endsWith('_Enviado para `main` (abc1234)._'));
+  const aviso = 'Não enviei para a main: x. Abri o PR rascunho.';
+  const b = await monta({ mudou: true, pr: 'https://github.com/gacherubini/crm/pull/7', aviso }).enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(b.mensagem.includes(`_${aviso}_`));
+  assert.ok(b.mensagem.endsWith('_PR rascunho: https://github.com/gacherubini/crm/pull/7_'));
+});

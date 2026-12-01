@@ -28,7 +28,7 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // e de novo quando o modo muda.
 const NOTA = (cwd, branch, leitura, livre) => leitura
   ? '[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em "Liberar escrita".]'
-  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor empurra a branch e abre o PR. No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar, com rede (grava só na worktree e no cache do npm, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados.' : 'O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
+  : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ''}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). No brain, o painel roda lint e skills:teste ao fim e só junta se passarem. ${livre ? 'Bash livre dentro do sandbox: rode o que precisar, com rede (grava só na worktree e no cache do npm, sem ler .env nem credenciais). git add, git commit, push e gh de escrita são negados.' : 'O que não estiver nas permissões é negado: diga o que precisaria.'}]`;
 
 // O sandbox liga só depois de verificado na VPS (ops/claude-code/verificar-sandbox.mjs), e só para a versão verificada:
 // CLAUDE_CODE_SANDBOX=verificado:<versão>. O claude se atualizou: desliga até verificar de novo. Sem ele, os testes não rodam pelo Chat.
@@ -157,6 +157,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.mudou) {
         if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
+        if (f.main) mensagem += `\n\n_Enviado para \`${f.main}\` (${f.commit})._`;
+        if (f.aviso) mensagem += `\n\n_${f.aviso}_`;
         if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;
         if (f.erro) mensagem += `\n\n**${f.erro}**`;
       }

@@ -2,8 +2,9 @@
 //  - brain: worktree em <raiz>/.claude/worktrees/<id> (ignorada pelo git, para o git-sync não pegar trabalho pela metade).
 //    Ao fim de cada mensagem que mudou algo: lint + skills:teste; passou, commita e junta na branch em que o checkout do
 //    brain está agora (lida na hora, nunca `main` fixo); falhou, o commit fica só na branch da conversa e o erro volta.
-//  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; o servidor empurra a branch e mantém um PR rascunho.
-//    Nunca push na branch padrão, nunca merge. O Claude em si nunca empurra (permissoes.mjs).
+//  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; repo privado do gacherubini (fora o repo-travado, sem PR fixo):
+//    o servidor envia para a branch padrão; com conflito ou push recusado, cai no PR rascunho. PR fixo e repo-travado seguem
+//    só com o PR rascunho. Nunca merge. O Claude em si nunca empurra (permissoes.mjs).
 //  - repo-travado: worktree como os outros; só leitura até o dono liberar. Liberado, o servidor empurra para a URL
 //    explícita do AcmeLabs/repo-travado (o clone mantém pushurl inválido).
 //  - toda conversa começa só leitura (worktree, Read/Glob/Grep, nada commitado) até o dono clicar em Liberar escrita.
