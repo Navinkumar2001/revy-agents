@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
 
 test('juntar: início, fim por id e rótulo do que está rodando', () => {
   const e = novoPassos();
@@ -130,4 +130,12 @@ test('juntar: dois Bash seguidos com comandos diferentes não se juntam', () => 
     { tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Bash', rotulo: 'Rodando: ls' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando: ls', ms: 5, ok: true },
     { tipo: 'passo', fase: 'inicio', id: 'b', tool: 'Bash', rotulo: 'Rodando: pwd' }, { tipo: 'passo', fase: 'fim', id: 'b', rotulo: 'Rodando: pwd', ms: 5, ok: true }]);
   assert.deepEqual(e.passos.map(p => p.rotulo), ['Rodando: ls', 'Rodando: pwd']);
+});
+
+test('abertoAoVivo: escolha da pessoa vale mais que o padrão do último passo', () => {
+  const vazio = new Set();
+  assert.equal(abertoAoVivo('a', 2, 2, vazio, vazio), true);
+  assert.equal(abertoAoVivo('a', 1, 2, vazio, vazio), false);
+  assert.equal(abertoAoVivo('a', 1, 2, new Set(['a']), vazio), true);
+  assert.equal(abertoAoVivo('a', 2, 2, vazio, new Set(['a'])), false);
 });

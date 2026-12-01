@@ -72,3 +72,6 @@ export function situacaoDaAprovacao(a, agora) {
   if (a.estado === 'recusado') return { pendente: false, texto: 'Recusado' };
   return { pendente: false, texto: 'Expirou, não foi feito' };
 }
+
+// Saída aberta ao vivo: o que a pessoa abriu fica aberto, o que fechou fica fechado; sem escolha, só o último passo abre.
+export const abertoAoVivo = (id, i, ultimo, abertos, fechados) => !!abertos?.has(id) || (i === ultimo && !fechados?.has(id));

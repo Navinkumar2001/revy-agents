@@ -1,5 +1,5 @@
 import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
-import { MAX_PRINTS, PRINT, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
@@ -887,7 +887,7 @@ function chamarAtencao(a) {
     n.onclick = () => { window.focus(); n.close(); };
   }
 }
-function listaDePassos(passos, rodando = false) {
+function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = new Set()) {
   const ul = elemento('ul', undefined, 'cv-passos-lista');
   // Ao vivo, o último passo com saída fica aberto até o próximo começar.
   const ultimo = rodando ? passos.findLastIndex(p => !p.texto) : -1;
@@ -900,7 +900,10 @@ function listaDePassos(passos, rodando = false) {
     if (feito && p.ms != null) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo'));
     const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('div', p.detalhe, 'cv-passo-detalhe') : null;
     if (p.saida) {
-      const d = elemento('details', undefined, 'cv-passo-saida'); d.open = i === ultimo;
+      const d = elemento('details', undefined, 'cv-passo-saida'); d.open = abertoAoVivo(p.id, i, ultimo, abertos, fechados);
+      // O toggle também dispara quando o código abre; só conta o que muda o estado que pusemos.
+      let esperado = d.open;
+      d.addEventListener('toggle', () => { if (d.open === esperado) return; esperado = d.open; (d.open ? abertos : fechados).add(p.id); (d.open ? fechados : abertos).delete(p.id); });
       const sum = elemento('summary'); sum.append(linha); d.append(sum);
       if (detalhe) d.append(detalhe);
       d.append(elemento('pre', p.saida)); li.append(d);
@@ -935,14 +938,14 @@ function anexarPassos(div, { passos, pensamento, prints }) {
 }
 // Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
 function acompanhar(pendente, id) {
-  const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo');
+  const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), abertos = new Set(), fechados = new Set();
   let pos = 0, parado = false, ocupado = false;
   // Ao vivo: o print mais novo do navegador fica no alto, como um quadro da tela, e os passos embaixo.
   const desenharVivo = () => {
     vivo.replaceChildren();
     const ultimo = estado.prints.at(-1);
     if (ultimo) { const q = elemento('figure', undefined, 'cv-quadro'); q.append(quadro(ultimo, 'Tela do navegador agora'), elemento('figcaption', 'Navegador, último print')); vivo.append(q); }
-    if (estado.passos.length) vivo.append(listaDePassos(estado.passos, true));
+    if (estado.passos.length) vivo.append(listaDePassos(estado.passos, true, abertos, fechados));
     if (pendente.isConnected) rolar();
   };
   const puxar = async () => {
