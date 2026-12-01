@@ -949,9 +949,16 @@ function pintarExemplos(exemplos) {
     const b = elemento('button', e.texto); b.type = 'button'; b.dataset.texto = e.texto; return b;
   }));
 }
+// A abertura pinta uma vez só: os pedidos saem juntos, e histórico, sugestões e conversa aparecem no mesmo quadro
+// (antes, cada resposta repintava a tela: sugestões fixas, as do servidor, as da tela de origem, e o histórico por último).
 async function abrir() {
   try {
-    const dados = await pedir('/api/agente' + (new URLSearchParams(location.search).get('de') ? location.search : ''));
+    const agenteP = pedir('/api/agente' + (new URLSearchParams(location.search).get('de') ? location.search : ''));
+    const skillsP = pedir('/api/skills/lista').then(r => r.skills, () => skills);
+    const histP = lerHist(), projetosP = pedir('/api/projetos').then(r => r.projetos, () => null);
+    // Sem isso, uma falha do /api/agente deixaria as outras promessas rejeitando sem ninguém ouvir.
+    skillsP.catch(() => {}); histP.catch(() => {});
+    const dados = await agenteP;
     csrf = dados.csrf; agente = dados.agente;
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null);
@@ -964,8 +971,8 @@ async function abrir() {
     $('agente-motivo').hidden = agente.disponivel;
     $('agente-motivo').textContent = agente.motivo || 'O agente não está disponível.';
     // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
-    try { skills = (await pedir('/api/skills/lista')).skills; } catch { /* sem skills: o `/` não abre a lista */ }
-    hist = await lerHist();
+    skills = await skillsP; // sem skills: o `/` não abre a lista
+    hist = await histP;
     await adotarAndamento();
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
@@ -974,7 +981,7 @@ async function abrir() {
       atuais = [];
     }
     hist.ativa = conversa;
-    try { projetos = Object.fromEntries((await pedir('/api/projetos')).projetos.map(p => [p.slug, { nome: p.nome, icone: p.icone, cor: p.cor }])); } catch { /* sem projetos: tudo vira "sem projeto" no envio */ }
+    try { projetos = Object.fromEntries((await projetosP).map(p => [p.slug, { nome: p.nome, icone: p.icone, cor: p.cor }])); } catch { /* sem projetos: tudo vira "sem projeto" no envio */ }
     gravarHist(); renderHist(); pintarProjeto();
     // Criação começa sempre em conversa nova: a que estava aberta vai para o histórico.
     const tipo = tipoDeCriacao(location.search), deTela = new URLSearchParams(location.search).get('de');
@@ -1001,6 +1008,8 @@ async function abrir() {
     pintarGasto();
   } catch (e) { avisar(e.message); }
   controles();
+  for (const e of $('historico').querySelectorAll('.hist-esqueleto')) e.remove(); // se a abertura falhou antes do renderHist
+  $('workspace').classList.remove('carregando');
 }
 async function enviar(evento) {
   evento.preventDefault();

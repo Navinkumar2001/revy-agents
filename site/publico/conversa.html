@@ -17,14 +17,14 @@
   <a class="skip" href="#pedido">Ir para a mensagem</a>
   <!--trilho-->
   <p id="mensagem-status" class="editor-status problem" role="status" hidden></p>
-  <main class="conversa-workspace" id="workspace">
+  <main class="conversa-workspace carregando" id="workspace">
     <aside class="cv-lado" id="trilha" aria-label="Histórico de conversas">
       <div class="cv-lado-in">
         <div class="cv-lado-topo">
           <button id="nova-conversa" class="cv-nova" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova conversa</button>
           <button id="fechar-hist" class="cv-icone cv-so-movel" type="button" aria-label="Fechar histórico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
-        <ul id="historico" class="hist-lista"></ul>
+        <ul id="historico" class="hist-lista"><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li></ul>
         <button id="hist-limpar" class="text-button" type="button" title="Apagar tudo, menos a conversa atual" hidden>Apagar histórico</button>
         <span id="hist-conta" class="visually-hidden"></span>
       </div>

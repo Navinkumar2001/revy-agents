@@ -389,3 +389,8 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .cv-cc-escrita{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .editor-page .cv-cc-escrita[hidden],.editor-page .cv-cc-selo[hidden]{display:none}
 .editor-page .cv-cc-selo{font-size:.78rem;padding:2px 8px;border-radius:999px;background:var(--accent-soft,rgba(217,154,30,.15));color:var(--ink,inherit)}
+/* Abertura: até os pedidos voltarem, o histórico mostra linhas pulsando e o centro fica vazio; tudo aparece junto. */
+.hist-esqueleto{height:44px;margin:4px 0;border-radius:10px;background:var(--raised);animation:hist-pulso 1.2s ease-in-out infinite}
+.hist-esqueleto:nth-child(2){animation-delay:.15s}.hist-esqueleto:nth-child(3){animation-delay:.3s}.hist-esqueleto:nth-child(4){animation-delay:.45s}
+.conversa-workspace .cv-rolagem,.conversa-workspace #historico{transition:opacity .25s var(--mola)}
+.conversa-workspace.carregando .cv-rolagem{opacity:0}
