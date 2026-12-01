@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool } from "./passos.mjs";
@@ -100,4 +100,22 @@ test("print de acompanhamento que deu certo vira evento; com erro, com outro nom
   const ok = { toolName: "playwright__browser_take_screenshot", params: { filename: "prints/print-2026-10-19T01-16-15-277.png" } };
   assert.deepEqual(eventoDePrint(ok), { tipo: "print", nome: "prints/print-2026-10-19T01-16-15-277.png" });
   for (const ruim of [{ ...ok, error: "x" }, { ...ok, params: { filename: "tela.png" } }, { ...ok, params: { filename: "prints/../x.png" } }, { ...ok, toolName: "playwright__browser_click" }]) assert.equal(eventoDePrint(ruim), null);
+});
+
+test("registrarPasso mascara antes de cortar", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-mask-"));
+  const segredo = "Zq9XkL2mNp7RvT4wYb8H";
+  const saida = "a".repeat(4090) + segredo + "b".repeat(5000 - 4090 - segredo.length);
+  registrarPasso(estado, "s1", { tipo: "passo", rotulo: "x", detalhe: `cat .env ${segredo}`, saida }, { segredos: [segredo] });
+  const bruto = readFileSync(join(estado, "passos", "s1.jsonl"), "utf8");
+  for (let i = 0; i + 8 <= segredo.length; i++) assert.ok(!bruto.includes(segredo.slice(i, i + 8)));
+  assert.ok(bruto.includes("•••"));
+  const e = JSON.parse(bruto);
+  assert.ok(Buffer.byteLength(e.saida) <= 4096);
+});
+
+test("registrarPasso sem campos novos grava como antes", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-mask-"));
+  registrarPasso(estado, "s2", { tipo: "passo", rotulo: "Lendo documentos" }, { agora: 5, segredos: ["abcdefgh"] });
+  assert.equal(readFileSync(join(estado, "passos", "s2.jsonl"), "utf8"), '{"t":5,"tipo":"passo","rotulo":"Lendo documentos"}\n');
 });

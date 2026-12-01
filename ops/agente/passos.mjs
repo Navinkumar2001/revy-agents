@@ -8,9 +8,13 @@
 // (ops/aprovacao/aprovacao.mjs) leva o resumo do cartão, como para quem e assunto, e nunca campo de segredo.
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
+import { mascarar, segredosDoEnv } from "../comum/mascara.mjs";
 
 export const MAX_ARQUIVO = 256 * 1024;
 export const MAX_PENSAMENTO = 8000;
+export const MAX_DETALHE = 300;
+export const MAX_SAIDA = 4096; // bytes, do fim
+export const MAX_TEXTO = 8000;
 
 // [padrão do nome da tool, rótulo no gerúndio]. A primeira que casar vale.
 const ROTULOS = [
@@ -41,10 +45,31 @@ export function rotuloDaTool(nome) {
 
 const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
 
+// Últimos `max` bytes de UTF-8, sem partir um caractere no meio.
+function fimEmBytes(texto, max) {
+  const buf = Buffer.from(texto, "utf8");
+  if (buf.length <= max) return texto;
+  let ini = buf.length - max;
+  while (ini < buf.length && (buf[ini] & 0xc0) === 0x80) ini++;
+  return buf.subarray(ini).toString("utf8");
+}
+
+// Mascara primeiro e só depois corta: um segredo na beira do corte não deixa pedaço.
+function limpar(evento, segredos) {
+  const e = { ...evento };
+  if (typeof e.detalhe === "string") e.detalhe = mascarar(e.detalhe, segredos).slice(0, MAX_DETALHE);
+  if (typeof e.saida === "string") e.saida = fimEmBytes(mascarar(e.saida, segredos), MAX_SAIDA);
+  if (typeof e.texto === "string") e.texto = mascarar(e.texto, segredos).slice(0, MAX_TEXTO);
+  return e;
+}
+
+const envDoWorkspace = () => join(process.env.BRAIN_WORKSPACE || process.env.BRAIN_RAIZ || process.cwd(), ".env");
+
 // Grava uma linha. Falha de disco nunca pode derrubar o turno do agente.
-export function registrarPasso(estado, sessao, evento, { agora = Date.now() } = {}) {
+export function registrarPasso(estado, sessao, evento, { agora = Date.now(), segredos } = {}) {
   if (!sessao) return;
   try {
+    evento = limpar(evento, segredos ?? segredosDoEnv(envDoWorkspace()));
     const arquivo = arquivoDe(estado, sessao);
     mkdirSync(join(estado, "passos"), { recursive: true });
     if (evento.tipo === "inicio") { try { if (statSync(arquivo).size > MAX_ARQUIVO) truncateSync(arquivo, 0); } catch { /* ainda não existe */ } }
