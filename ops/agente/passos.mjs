@@ -2,13 +2,14 @@
 // regra; o plugin só liga aos ganchos do gateway. No Telegram não há aviso de tarefa longa: só o agente
 // manda mensagem (o aviso saía pelo CLI e chegava depois da resposta, teste de 24 out 2026).
 //
-// Eventos vão para <estado>/passos/<sessão>.jsonl, uma linha cada. Nunca levam argumentos nem
-// resultado de tool (podem ter segredo): só rótulo, nome, duração e ok/erro. O pensamento do
-// modelo vai inteiro, mas o painel é a única tela que lê esses arquivos. O pedido de aprovação
+// Eventos vão para <estado>/passos/<sessão>.jsonl, uma linha cada. Os passos levam argumentos e
+// resultado da tool (detalhe, saida) e o texto entre passos (texto); registrarPasso mascara segredos
+// e corta cada campo antes de gravar. O pensamento do modelo vai inteiro, mas o painel é a única
+// tela que lê esses arquivos. O pedido de aprovação
 // (ops/aprovacao/aprovacao.mjs) leva o resumo do cartão, como para quem e assunto, e nunca campo de segredo.
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
-import { mascarar, segredosDoEnv } from "../comum/mascara.mjs";
+import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 
 export const MAX_ARQUIVO = 256 * 1024;
 export const MAX_PENSAMENTO = 8000;
@@ -64,13 +65,11 @@ function limpar(evento, segredos) {
   return e;
 }
 
-const envDoWorkspace = () => join(process.env.BRAIN_WORKSPACE || process.env.BRAIN_RAIZ || process.cwd(), ".env");
-
 // Grava uma linha. Falha de disco nunca pode derrubar o turno do agente.
 export function registrarPasso(estado, sessao, evento, { agora = Date.now(), segredos } = {}) {
   if (!sessao) return;
   try {
-    evento = limpar(evento, segredos ?? segredosDoEnv(envDoWorkspace()));
+    evento = limpar(evento, segredos ?? segredosPadrao());
     const arquivo = arquivoDe(estado, sessao);
     mkdirSync(join(estado, "passos"), { recursive: true });
     if (evento.tipo === "inicio") { try { if (statSync(arquivo).size > MAX_ARQUIVO) truncateSync(arquivo, 0); } catch { /* ainda não existe */ } }
