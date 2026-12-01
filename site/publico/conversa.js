@@ -317,10 +317,12 @@ function pintarNavegador() {
 }
 async function atualizarEscrita() {
   if (!ehClaudeCode(modeloAtual) || !conversa) { escritaLiberada = false; navegadoresDisp = []; pintarEscrita(); pintarNavegador(); return; }
+  const daConversa = conversa;
   try {
-    const e = await pedir(`/api/claude-code/estado?conversa=${encodeURIComponent(conversa)}`);
+    const e = await pedir(`/api/claude-code/estado?conversa=${encodeURIComponent(daConversa)}`);
+    if (conversa !== daConversa) return; // a pessoa trocou de conversa: a resposta é da outra
     escritaLiberada = e.escrita === true; navegadorAtual = e.navegador ?? 'nenhum'; navegadoresDisp = Array.isArray(e.navegadores) ? e.navegadores : [];
-  } catch { escritaLiberada = false; navegadoresDisp = []; }
+  } catch { if (conversa !== daConversa) return; escritaLiberada = false; navegadoresDisp = []; }
   pintarEscrita(); pintarNavegador();
 }
 let navegadorPedindo = false;
@@ -1202,7 +1204,7 @@ function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('ped
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto(); escritaLiberada = false; atualizarEscrita();
+  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto(); escritaLiberada = false;
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }) }));
@@ -1215,6 +1217,8 @@ function mostrar(entrada) {
   if (andamento?.pendente) $('conversa').append(andamento.pendente);
   fecharTroca();
   if (modelos.length) usarModelo(entrada.modelo, entrada.esforco);
+  // Só depois de o modelo da conversa valer: antes, modeloAtual ainda era o da tela anterior e a lista de navegadores era zerada.
+  atualizarEscrita();
   pintarContexto();
 }
 // O resumo que abre uma conversa continuada: etiqueta acima do texto, para não parecer resposta.
