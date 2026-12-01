@@ -71,7 +71,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
     const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando' };
     ocupados.set(trava, entrada);
-    const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora() });
+    const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
       const salvo = ciclo.estadoDe(id);

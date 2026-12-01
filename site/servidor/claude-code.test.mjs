@@ -48,7 +48,7 @@ test('login expirado ou binário ausente: 503 com a dica, e nada roda', async (t
 test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo do painel; resposta volta', async (t) => {
   const raiz = pasta(t), chamadas = [];
   const rodar = async (o) => { chamadas.push(o); o.aoEvento({ tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Read', rotulo: 'Lendo arquivos' }); return ok(o); };
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo: cicloFalso({ fechar: { mudou: true, juntou: true, em: 'feat/vps-telegram' } }) });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, segredos: () => [], ciclo: cicloFalso({ fechar: { mudou: true, juntou: true, em: 'feat/vps-telegram' } }) });
   const r = await cc.enviar({ texto: 'cria uma skill', conversa: CONVERSA, pessoa: 'ana', esforco: 'high' });
   assert.match(r.mensagem, /feito/); assert.match(r.mensagem, /Juntado em `feat\/vps-telegram`/); assert.equal(r.modelo, 'claude-code');
   assert.equal(chamadas[0].primeira, true); assert.equal(chamadas[0].sessao, CONVERSA); assert.equal(chamadas[0].esforco, 'high');
