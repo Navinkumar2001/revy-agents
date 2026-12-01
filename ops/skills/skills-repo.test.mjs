@@ -59,6 +59,18 @@ test("rotina-trabalho: Doc pela tool de leitura do Docs, Drive ausente cai para 
   assert.match(t, /GITHUB_GET_A_REPOSITORY[^\n]*PRs indisponível/);
 });
 
+test("rotina-trabalho: link em tudo, assunto entre parênteses, só PRs do Gustavo, tools nomeadas e mensagem curta", () => {
+  const t = readFileSync(join(SKILLS, "rotina-trabalho", "SKILL.md"), "utf8");
+  assert.match(t, /\[UTI-\d+\]\(url\) \([^)]+\)/, "exemplo de ticket com link e assunto entre parênteses");
+  assert.match(t, /\[#\d+\]\(url\) \([^)]+\)/, "exemplo de PR com link e assunto entre parênteses");
+  assert.match(t, /PR de outra pessoa que não pede nada a ele não entra/);
+  assert.ok(!/outros:/.test(t), "o formato não lista PRs dos outros");
+  for (const s of ["GMAIL_FETCH_EMAILS", "GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS", "GITHUB_FIND_PULL_REQUESTS", "list_issues"]) assert.ok(t.includes(s), `falta a tool ${s}`);
+  assert.match(t, /2\.500 caracteres/);
+  const formato = /## Formato de saída\n```\n([\s\S]+?)```/.exec(t)[1];
+  assert.ok(!formato.includes("—"), "sem travessão no formato");
+});
+
 test("mapa de rótulos em Resources/contas.md só cita rótulos do config", () => {
   const contas = JSON.parse(readFileSync(join(RAIZ, "config", "integracoes.json"), "utf8")).composio.contas.map((c) => c.rotulo);
   const linha = readFileSync(join(RAIZ, "Resources", "contas.md"), "utf8").split("\n").find((l) => l.includes("Rótulos do parâmetro"));
