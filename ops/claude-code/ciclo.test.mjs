@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { criarCiclo, argumentosDoPushNaPadrao } from './ciclo.mjs';
+import { criarCiclo, argumentosDoPushNaPadrao, portaoPadrao } from './ciclo.mjs';
 import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
@@ -428,4 +428,50 @@ test('guardar (pedido parado): commit só na branch da conversa, sem juntar no b
   cl.liberar({ conversa: CONVERSA, ligar: false });
   skill(p.cwd, 'outra', '# outra\n');
   assert.equal((await cl.guardar({ conversa: CONVERSA, escrita: true })).guardou, false);
+});
+
+test('brain: mudança em ops/ passa pelo portão e junta', async (t) => {
+  const c = tudo(t); let rodou = 0;
+  const cl = ciclo(c, { portao: async () => { rodou++; return { ok: true }; } });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA });
+  mkdirSync(join(p.cwd, 'ops'), { recursive: true }); writeFileSync(join(p.cwd, 'ops', 'x.mjs'), 'export {};\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, true); assert.equal(r.deploy, true); assert.equal(rodou, 1);
+  assert.ok(existsSync(join(c.raiz, 'ops', 'x.mjs')));
+});
+
+test('brain: portão falhou, fica na branch e diz qual etapa', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: async () => ({ ok: false, erro: 'npm test falhou:\n✖ x' }) });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA });
+  mkdirSync(join(p.cwd, 'ops'), { recursive: true }); writeFileSync(join(p.cwd, 'ops', 'x.mjs'), 'export {};\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r.juntou, false); assert.match(r.erro, /npm test falhou/);
+  assert.ok(!existsSync(join(c.raiz, 'ops', 'x.mjs')));
+});
+
+test('portaoPadrao: worktree sem node_modules ganha o link da raiz', async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'portao-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const raiz = join(tmp, 'raiz'), wt = join(tmp, 'wt');
+  for (const d of [raiz, wt]) { mkdirSync(d); writeFileSync(join(d, 'package-lock.json'), '{"a":1}'); }
+  mkdirSync(join(raiz, 'node_modules')); writeFileSync(join(raiz, 'node_modules', 'm.txt'), 'm');
+  const chamadas = [];
+  const r = await portaoPadrao({ cwd: wt, raiz, executar: async (cmd, args) => { chamadas.push(args); return { status: 0, stdout: '', stderr: '' }; } });
+  assert.deepEqual(r, { ok: true });
+  assert.equal(readFileSync(join(wt, 'node_modules', 'm.txt'), 'utf8'), 'm');
+  assert.equal(chamadas.length, 3);
+  assert.ok(chamadas[2].includes('--test'));
+  assert.ok(!chamadas.some((a) => a.includes('ci')), 'lock igual: sem npm ci');
+});
+
+test('portaoPadrao: lock diferente roda npm ci na worktree; falha do npm test nomeia a etapa', async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'portao-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const raiz = join(tmp, 'raiz'), wt = join(tmp, 'wt');
+  mkdirSync(raiz); mkdirSync(wt); mkdirSync(join(raiz, 'node_modules'));
+  writeFileSync(join(raiz, 'package-lock.json'), '{"a":1}'); writeFileSync(join(wt, 'package-lock.json'), '{"a":2}');
+  const chamadas = [];
+  const r = await portaoPadrao({ cwd: wt, raiz, executar: async (cmd, args) => { chamadas.push([cmd, ...args]); return args.includes('--test') ? { status: 1, stdout: '✖ quebrou', stderr: '' } : { status: 0, stdout: '', stderr: '' }; } });
+  assert.ok(chamadas.some((a) => a.includes('ci')), 'npm ci');
+  assert.equal(r.ok, false); assert.match(r.erro, /npm test falhou/); assert.match(r.erro, /quebrou/);
 });

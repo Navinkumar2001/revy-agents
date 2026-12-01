@@ -145,3 +145,12 @@ test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config co
   assert.equal(com[i + 2], JSON.stringify(cfg));
   assert.equal(com.length, sem.length + 2);
 });
+
+test('fluxo.resultado expõe textos: cada bloco text do turno, em ordem', () => {
+  const f = criarFluxo();
+  const a = (text) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  f.linha(a('primeira\nCommit: Add x')); f.linha(a('segunda'));
+  f.linha(JSON.stringify({ type: 'result', result: 'segunda', session_id: 's' }));
+  assert.deepEqual(f.resultado().textos, ['primeira\nCommit: Add x', 'segunda']);
+  assert.deepEqual(criarFluxo().resultado().textos, []);
+});

@@ -49,24 +49,6 @@ const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
 // org da Acme) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
 const GH = ambienteGit(SEM_PROMPT);
 // Hooks do repo e fsmonitor nunca rodam pelo servidor (o modelo pode ter gravado um): TRAVAS_GIT (git-seguro.mjs).
-// O portão só junta sozinho CONTEÚDO: markdown de Skills/Projects/Resources/Areas/Spaces e o casos.json de cada skill.
-// Qualquer outro arquivo (código, config, lint, package.json) fica na branch claude/<id> para o Gustavo juntar à mão,
-// e o portão nem roda, para nunca executar código que o modelo escreveu.
-const CONTEUDO = [/^(?:Skills|Projects|Resources|Areas|Spaces)\/(?:[^/]+\/)*[^/]+\.md$/, /^Skills\/[^/]+\/casos\.json$/];
-export const ehConteudo = (arquivo) => !arquivo.split("/").includes("..") && CONTEUDO.some((re) => re.test(arquivo));
-// Saída de `git diff --raw -z --no-renames`: ":modoA modoB shaA shaB status\0caminho\0". Só arquivo comum (100644) conta como conteúdo:
-// link simbólico, executável e submódulo ficam de fora. Rename aparece como remoção + criação (--no-renames).
-export function foraDoConteudo(rawZ) {
-  const partes = String(rawZ).split("\0").filter((x) => x !== "");
-  const fora = [];
-  for (let i = 0; i + 1 < partes.length; i += 2) {
-    const [, modoNovo, , , status] = partes[i].replace(/^:/, "").split(" ");
-    const caminho = partes[i + 1];
-    const comum = status === "D" || modoNovo === "100644";
-    if (!ehConteudo(caminho) || !comum) fora.push(caminho);
-  }
-  return fora;
-}
 // Para onde o servidor pode empurrar: o remoto de fetch e o de push têm que ser o MESMO repo github.com/gacherubini/<nome>
 // (e o esperado, se a conversa sabe qual é). Fecha o caminho "gravar o remoto do repo-travado no .git/config".
 // Âncora no começo: só https, ssh e scp-like do próprio github.com (sem âncora, ".../github.com/gacherubini/x" em qualquer URL passava).
@@ -99,12 +81,42 @@ export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) 
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 
-// Portão do brain: o mesmo que `npm run lint` e `npm run skills:teste`, chamado direto pelo node (npm.cmd não roda sem shell no Windows).
-export async function portaoPadrao({ cwd, executar = executarPadrao }) {
-  for (const [nome, args] of [["lint", ["Skills/lint/scripts/lint.mjs"]], ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"]]]) {
-    // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
-    const r = await executar(process.execPath, args, { cwd, tempo: 300_000, ambiente: ambienteDoFilho(process.env) });
-    if (r.status !== 0) return { ok: false, erro: `${nome} falhou:\n${fim(r.stdout || r.stderr)}` };
+// Portão do brain: o mesmo que `npm run lint`, `npm run skills:teste` e `npm test`, chamado direto pelo node (npm.cmd não roda sem shell
+// no Windows). A worktree não tem node_modules: liga ao da raiz quando o package-lock.json é o mesmo, senão `npm ci` nela.
+// Os dois testes que abrem o Chrome ficam para o `npm test` manual.
+const SEM_PORTAO = ["site/servidor/notificacoes-layout.test.mjs", "site/servidor/arquivos.test.mjs"];
+function testesDoPortao(cwd) {
+  const achar = (dir) => {
+    let itens = []; try { itens = readdirSync(join(cwd, dir), { withFileTypes: true }); } catch { return []; }
+    return itens.flatMap((i) => {
+      const rel = `${dir}/${i.name}`;
+      if (i.isDirectory()) return i.name === "node_modules" || i.name.startsWith(".") ? [] : achar(rel);
+      return i.name.endsWith(".test.mjs") && !SEM_PORTAO.includes(rel) ? [rel] : [];
+    });
+  };
+  return ["ops", "site", "Skills"].flatMap(achar);
+}
+export async function portaoPadrao({ cwd, raiz, executar = executarPadrao }) {
+  // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
+  if (raiz && !existsSync(join(cwd, "node_modules")) && existsSync(join(raiz, "node_modules"))) {
+    const lock = (d) => { try { return readFileSync(join(d, "package-lock.json"), "utf8"); } catch { return null; } };
+    if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
+      try { symlinkSync(join(raiz, "node_modules"), join(cwd, "node_modules"), "junction"); } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
+    } else {
+      const r = await executar(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { cwd, tempo: 300_000, ambiente: ambienteDoFilho(process.env) });
+      if (r.status !== 0) return { ok: false, erro: `npm ci falhou:
+${fim(r.stdout || r.stderr)}` };
+    }
+  }
+  const etapas = [
+    ["lint", ["Skills/lint/scripts/lint.mjs"], 300_000],
+    ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"], 300_000],
+    ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
+  ];
+  for (const [nome, args, tempo] of etapas) {
+    const r = await executar(process.execPath, args, { cwd, tempo, ambiente: ambienteDoFilho(process.env) });
+    if (r.status !== 0) return { ok: false, erro: `${nome} falhou:
+${fim(r.stdout || r.stderr)}` };
   }
   return { ok: true };
 }
@@ -289,7 +301,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         await git(raiz, ["merge", "--abort"]);
         return { juntou: false, erro: `Não consegui juntar em ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho está na branch ${e.branch}.` };
       }
-      return { juntou: true, em: alvo };
+      return { juntou: true, em: alvo, deploy: true };
     } finally { rmSync(trava, { force: true }); }
   }
 
@@ -395,10 +407,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (!sujo && !adiante) return { mudou: false, ...aviso };
       let r;
       if (e.nome === null) {
-        const raw = await exigirWt(e, ["diff", "--raw", "-z", "--no-renames", `${e.base}...HEAD`]);
-        const fora = foraDoConteudo(raw);
-        if (fora.length) return { mudou: true, ...aviso, juntou: false, erro: `mudança fora de conteúdo (${fora.slice(0, 3).join(", ")}): ficou na branch ${e.branch}, junte à mão.` };
-        const p = await portao({ cwd: e.worktree, executar });
+        const p = await portao({ cwd: e.worktree, raiz, executar });
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);

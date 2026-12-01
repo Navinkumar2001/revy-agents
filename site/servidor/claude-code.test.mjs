@@ -413,3 +413,13 @@ test('parar sem nada a salvar, ou com o commit falhando, diz isso', async (t) =>
   assert.equal((await parar({ guardou: false })).mensagem, '_Parado a pedido._');
   assert.match((await parar({ guardou: false, erro: 'git travou' })).mensagem, /Não consegui salvar o que já estava feito \(git travou\); os arquivos seguem na worktree \/w/);
 });
+
+test('brain: Commit: numa fala anterior do turno vira o resumo; código juntado avisa do deploy', async (t) => {
+  const raiz = pasta(t); let resumoVisto = null;
+  const ciclo = cicloFalso(); ciclo.fechar = async ({ resumo }) => { resumoVisto = resumo; return { mudou: true, juntou: true, deploy: true, em: 'main' }; };
+  const rodar = async (o) => ({ ...(await ok(o)), texto: 'último aviso', textos: ['feito\nCommit: Add auto deploy', 'último aviso'] });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo });
+  const r = await cc.enviar({ texto: 'muda', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(resumoVisto, 'Add auto deploy');
+  assert.match(r.mensagem, /Juntado em `main`: lint e testes passaram\. Sobe na VPS em até 1 min\./);
+});

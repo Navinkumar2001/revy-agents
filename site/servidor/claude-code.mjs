@@ -13,7 +13,7 @@ import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
-import { separarResumo } from '../../ops/claude-code/commit.mjs';
+import { resumoDoTurno } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
@@ -159,7 +159,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao Gustavo.
-      const { resposta, resumo } = separarResumo(r.texto);
+      const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
       let mensagem = resposta || '(sem texto)';
       if (semNavegador) mensagem += `
@@ -169,7 +169,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
       if (f.foraDoCommit?.length) mensagem += `\n\n_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.slice(0, 5).join(', ')}${f.foraDoCommit.length > 5 ? ` e mais ${f.foraDoCommit.length - 5}` : ''}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`;
       if (f.mudou) {
-        if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
+        if (f.juntou && f.deploy) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._`;
+        else if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
         if (f.main) mensagem += `\n\n_Enviado para \`${f.main}\` (${f.commit})._`;
         if (f.aviso) mensagem += `\n\n_${f.aviso}_`;
         if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;

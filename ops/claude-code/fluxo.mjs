@@ -17,6 +17,7 @@ const MAX_PENSAMENTO = 8000;
 export function criarFluxo({ agora = Date.now } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
   let final = null, sessao = null, ultimoTexto = "";
+  const textos = []; // cada bloco `text` do turno, em ordem
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
     if (!s) return [];
@@ -29,7 +30,7 @@ export function criarFluxo({ agora = Date.now } = {}) {
     if (e.type === "assistant") {
       for (const b of blocos) {
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
-        else if (b?.type === "text" && typeof b.text === "string") ultimoTexto = b.text;
+        else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); }
         else if (b?.type === "tool_use" && typeof b.id === "string") {
           const rotulo = rotuloDoClaude(b.name);
           abertos.set(b.id, { rotulo, desde: agora() });
@@ -51,7 +52,7 @@ export function criarFluxo({ agora = Date.now } = {}) {
   }
   // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude.
   function resultado() {
-    if (!final) return { texto: ultimoTexto, erro: null, sessao, custo: null, uso: null, completo: false };
+    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false };
     const erro = final.is_error === true ? String(final.result || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
     const u = final.usage ?? {};
     const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
@@ -60,7 +61,7 @@ export function criarFluxo({ agora = Date.now } = {}) {
     const janelas = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
     const janela = janelas.length ? Math.max(...janelas) : 1_000_000;
     return {
-      texto: typeof final.result === "string" ? final.result : ultimoTexto, erro, sessao: final.session_id ?? sessao,
+      texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao,
       custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
     };
   }
