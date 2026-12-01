@@ -455,10 +455,11 @@ test('portaoPadrao: worktree sem node_modules ganha o link da raiz', async (t) =
   const raiz = join(tmp, 'raiz'), wt = join(tmp, 'wt');
   for (const d of [raiz, wt]) { mkdirSync(d); writeFileSync(join(d, 'package-lock.json'), '{"a":1}'); }
   mkdirSync(join(raiz, 'node_modules')); writeFileSync(join(raiz, 'node_modules', 'm.txt'), 'm');
-  const chamadas = [];
-  const r = await portaoPadrao({ cwd: wt, raiz, executar: async (cmd, args) => { chamadas.push(args); return { status: 0, stdout: '', stderr: '' }; } });
+  const chamadas = []; let linkVisto = null;
+  const r = await portaoPadrao({ cwd: wt, raiz, executar: async (cmd, args) => { chamadas.push(args); linkVisto ??= existsSync(join(wt, 'node_modules', 'm.txt')); return { status: 0, stdout: '', stderr: '' }; } });
   assert.deepEqual(r, { ok: true });
-  assert.equal(readFileSync(join(wt, 'node_modules', 'm.txt'), 'utf8'), 'm');
+  assert.equal(linkVisto, true, 'o link existe enquanto o portão roda');
+  assert.ok(!existsSync(join(wt, 'node_modules')), 'o link sai ao fim do portão');
   assert.equal(chamadas.length, 3);
   assert.ok(chamadas[2].includes('--test'));
   assert.ok(!chamadas.some((a) => a.includes('ci')), 'lock igual: sem npm ci');
@@ -474,4 +475,20 @@ test('portaoPadrao: lock diferente roda npm ci na worktree; falha do npm test no
   const r = await portaoPadrao({ cwd: wt, raiz, executar: async (cmd, args) => { chamadas.push([cmd, ...args]); return args.includes('--test') ? { status: 1, stdout: '✖ quebrou', stderr: '' } : { status: 0, stdout: '', stderr: '' }; } });
   assert.ok(chamadas.some((a) => a.includes('ci')), 'npm ci');
   assert.equal(r.ok, false); assert.match(r.erro, /npm test falhou/); assert.match(r.erro, /quebrou/);
+});
+
+test('brain: duas mensagens na mesma conversa com o portão real: o link de node_modules nunca entra no commit', async (t) => {
+  const c = tudo(t);
+  writeFileSync(join(c.raiz, 'package-lock.json'), '{"a":1}'); git(c.raiz, 'add', '-A'); git(c.raiz, 'commit', '-q', '-m', 'lock');
+  const falso = async () => ({ status: 0, stdout: '', stderr: '' });
+  const cl = ciclo(c, { portao: (o) => portaoPadrao({ ...o, executar: falso }) });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA });
+  skill(p.cwd, 'um', 'x');
+
+  assert.equal((await cl.fechar({ conversa: CONVERSA })).juntou, true);
+  skill(p.cwd, 'dois', 'y');
+  const r2 = await cl.fechar({ conversa: CONVERSA });
+  assert.equal(r2.juntou, true);
+  assert.ok(!git(c.raiz, 'ls-tree', '-r', '--name-only', p.branch).split('\n').some((n) => n.startsWith('node_modules')), 'node_modules fora da branch');
+  assert.ok(existsSync(join(c.raiz, 'node_modules')) && !git(c.raiz, 'status', '--porcelain').includes('node_modules'));
 });

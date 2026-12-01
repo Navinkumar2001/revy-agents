@@ -98,27 +98,35 @@ function testesDoPortao(cwd) {
 }
 export async function portaoPadrao({ cwd, raiz, executar = executarPadrao }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
-  if (raiz && !existsSync(join(cwd, "node_modules")) && existsSync(join(raiz, "node_modules"))) {
-    const lock = (d) => { try { return readFileSync(join(d, "package-lock.json"), "utf8"); } catch { return null; } };
-    if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
-      try { symlinkSync(join(raiz, "node_modules"), join(cwd, "node_modules"), "junction"); } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
-    } else {
-      const r = await executar(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { cwd, tempo: 300_000, ambiente: ambienteDoFilho(process.env) });
-      if (r.status !== 0) return { ok: false, erro: `npm ci falhou:
+  const ambiente = () => ambienteDoFilho(process.env);
+  const link = join(cwd, "node_modules");
+  let criouLink = false;
+  try {
+    if (raiz && !existsSync(link) && existsSync(join(raiz, "node_modules"))) {
+      const lock = (d) => { try { return readFileSync(join(d, "package-lock.json"), "utf8"); } catch { return null; } };
+      if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
+        try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
+      } else {
+        const r = await executar(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { cwd, tempo: 300_000, ambiente: ambiente() });
+        if (r.status !== 0) return { ok: false, erro: `npm ci falhou:
+${fim(r.stdout || r.stderr)}` };
+      }
+    }
+    const etapas = [
+      ["lint", ["Skills/lint/scripts/lint.mjs"], 300_000],
+      ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"], 300_000],
+      ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
+    ];
+    for (const [nome, args, tempo] of etapas) {
+      const r = await executar(process.execPath, args, { cwd, tempo, ambiente: ambiente() });
+      if (r.status !== 0) return { ok: false, erro: `${nome} falhou:
 ${fim(r.stdout || r.stderr)}` };
     }
+    return { ok: true };
+  } finally {
+    // O link é só do portão: sem ele, o próximo "git add -A" da conversa commitaria um symlink "node_modules" na main.
+    if (criouLink) { try { unlinkSync(link); } catch { try { rmdirSync(link); } catch { /* já saiu */ } } }
   }
-  const etapas = [
-    ["lint", ["Skills/lint/scripts/lint.mjs"], 300_000],
-    ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"], 300_000],
-    ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
-  ];
-  for (const [nome, args, tempo] of etapas) {
-    const r = await executar(process.execPath, args, { cwd, tempo, ambiente: ambienteDoFilho(process.env) });
-    if (r.status !== 0) return { ok: false, erro: `${nome} falhou:
-${fim(r.stdout || r.stderr)}` };
-  }
-  return { ok: true };
 }
 
 // `urlRepoTravado` e `conferirPR` são trocados nos testes (push num repositório local; PR fechada entre mensagens).
