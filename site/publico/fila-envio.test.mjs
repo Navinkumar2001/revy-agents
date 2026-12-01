@@ -28,6 +28,29 @@ test('devolver põe na frente e proxima devolve null até retomar', () => {
   assert.equal(f.proxima('c1').texto, 'b');
 });
 
+test('recarregar mantém o id da aba e a fila volta na hora', () => {
+  const guardar = guardarFalso(), sessao = guardarFalso(), t = relogio();
+  const antes = criarFilas({ guardar, sessao, agora: t });
+  antes.por('c1', { texto: 'um' });
+  antes.sair(); // pagehide
+  t.t += 1_000;
+  const depois = criarFilas({ guardar, sessao, agora: t });
+  assert.equal(depois.aba, antes.aba);
+  assert.equal(depois.proxima('c1').texto, 'um');
+});
+
+test('aba duplicada (sessionStorage copiado, original viva) ganha id novo', () => {
+  const guardar = guardarFalso(), t = relogio();
+  const sessaoA = guardarFalso();
+  const a = criarFilas({ guardar, sessao: sessaoA, agora: t });
+  a.por('c1', { texto: 'da A' });
+  const sessaoB = guardarFalso(); sessaoB.setItem('vb:fila-aba-id', a.aba); // duplicar copia o sessionStorage
+  t.t += 5_000;
+  const b = criarFilas({ guardar, sessao: sessaoB, agora: t });
+  assert.notEqual(b.aba, a.aba);
+  assert.equal(b.proxima('c1'), null);
+});
+
 test('adiantar põe na frente sem parar a fila', () => {
   const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
   f.por('c1', { texto: 'b' });
@@ -43,22 +66,22 @@ test('itens e a parada sobrevivem a um criarFilas novo (recarregar)', () => {
   antes.por('c1', { texto: 'um', skill: 'x' });
   antes.devolver('c1', { texto: 'zero' });
   const depois = criarFilas({ guardar, aba: 'A2', agora: t });
-  t.t += 61_000; // a aba antiga morreu junto com o recarregamento
+  t.t += 181_000; // a aba antiga morreu junto com o recarregamento
   assert.deepEqual(depois.itens('c1').map(i => i.texto), ['zero', 'um']);
   assert.equal(depois.itens('c1')[1].skill, 'x');
   assert.equal(depois.parada('c1'), true);
 });
 
-test('aba B não recebe item da aba A viva; sem batida há 61 s, adota', () => {
+test('aba B não recebe item da aba A viva; sem batida há 181 s, adota', () => {
   const guardar = guardarFalso(), t = relogio();
   const a = criarFilas({ guardar, aba: 'A', agora: t });
   const b = criarFilas({ guardar, aba: 'B', agora: t });
   a.por('c1', { texto: 'da A' });
   assert.equal(b.proxima('c1'), null);
   assert.equal(a.itens('c1').length, 1);
-  t.t += 30_000; b.bater();
-  assert.equal(b.proxima('c1'), null, 'A ainda dentro dos 60 s');
-  t.t += 31_000; b.bater(); // 61 s desde a última batida da A
+  t.t += 179_000; b.bater();
+  assert.equal(b.proxima('c1'), null, 'A ainda dentro dos 180 s');
+  t.t += 2_000; b.bater(); // 181 s desde a última batida da A
   assert.equal(b.proxima('c1').texto, 'da A');
 });
 
@@ -67,7 +90,7 @@ test('batida da aba mantém os itens dela', () => {
   const a = criarFilas({ guardar, aba: 'A', agora: t });
   const b = criarFilas({ guardar, aba: 'B', agora: t });
   a.por('c1', { texto: 'x' });
-  for (let i = 0; i < 6; i++) { t.t += 20_000; a.bater(); }
+  for (let i = 0; i < 20; i++) { t.t += 20_000; a.bater(); }
   assert.equal(b.proxima('c1'), null);
 });
 

@@ -1,6 +1,8 @@
 // Fila de mensagens do chat: guardada no localStorage (sobrevive ao recarregar) e com dono por aba, para duas abas
 // abertas na mesma conversa não mandarem o mesmo item. Sem `window`/`document` aqui: `guardar` e o relógio vêm de fora.
-const VIVA_MS = 60_000; // aba sem batida há mais que isso não existe mais: quem abrir a conversa adota os itens
+// Aba sem batida há mais que isso não existe mais: quem abrir a conversa adota os itens. Larga de propósito: aba
+// escondida tem timer contido (cerca de 1 por minuto) e aba suspensa no celular para de vez.
+const VIVA_MS = 180_000;
 
 const lerJson = (guardar, chave) => { try { const t = guardar.getItem(chave); return t ? JSON.parse(t) : null; } catch { return null; } };
 
@@ -8,7 +10,8 @@ export function criarFilas({
   guardar = globalThis.localStorage,
   chave = id => `vb:fila:${id}`,
   chaveAba = a => `vb:fila-aba:${a}`,
-  aba = globalThis.crypto?.randomUUID?.() ?? String(Math.random()),
+  sessao = globalThis.sessionStorage,
+  aba: abaFixa,
   agora = () => Date.now(),
 } = {}) {
   const gravar = (k, v) => { try { guardar.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* sem espaço ou bloqueado: a fila fica só na memória */ } };
@@ -23,10 +26,25 @@ export function criarFilas({
     if (!fila.itens.length) { memoria.delete(id); try { guardar.removeItem(chave(id)); } catch { /* ok */ } return; }
     gravar(chave(id), fila);
   };
-  const viva = outra => {
-    const batida = Number(lerJson(guardar, chaveAba(outra)));
-    return Number.isFinite(batida) && batida > 0 && agora() - batida <= VIVA_MS;
+  // Batida: {t, nonce, saiu}. Texto puro (só o número) também vale.
+  const batidaDe = outra => {
+    const b = lerJson(guardar, chaveAba(outra));
+    return typeof b === 'number' ? { t: b } : (b ?? {});
   };
+  const viva = outra => { const { t } = batidaDe(outra); return Number.isFinite(t) && t > 0 && agora() - t <= VIVA_MS; };
+  // O id da aba fica no sessionStorage: recarregar mantém o id (a fila volta a ser dela na hora), outra aba não o
+  // compartilha. "Duplicar aba" copia o sessionStorage: se a batida do id é recente, de outra carga e a aba não disse
+  // que saiu (pagehide), há duas abas vivas com o mesmo id, e esta ganha um id novo.
+  const nonce = globalThis.crypto?.randomUUID?.() ?? String(Math.random());
+  const novoId = () => globalThis.crypto?.randomUUID?.() ?? String(Math.random());
+  const aba = abaFixa ?? (() => {
+    let id = null;
+    try { id = sessao.getItem('vb:fila-aba-id'); } catch { /* sem sessionStorage */ }
+    if (id) { const b = batidaDe(id); if (viva(id) && b.nonce && b.nonce !== nonce && !b.saiu) id = null; }
+    id ??= novoId();
+    try { sessao.setItem('vb:fila-aba-id', id); } catch { /* ok */ }
+    return id;
+  })();
   // Lê a fila já com os itens de abas mortas adotados por esta.
   const ler = id => {
     const fila = abrir(id);
@@ -40,12 +58,14 @@ export function criarFilas({
     if (mudou) salvar(id, fila);
     return fila;
   };
-  const bater = () => gravar(chaveAba(aba), String(agora()));
+  const bater = (saiu = false) => gravar(chaveAba(aba), { t: agora(), nonce, saiu });
   bater();
 
   return {
     aba,
-    bater,
+    bater: () => bater(),
+    // Página saindo (recarregar ou fechar): a próxima carga com este id pode reassumir a fila sem esperar.
+    sair: () => bater(true),
     por(id, { texto, skill = null }) {
       const fila = ler(id);
       fila.itens.push({ texto, skill, aba });

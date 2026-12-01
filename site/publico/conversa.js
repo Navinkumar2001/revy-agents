@@ -23,6 +23,9 @@ const ocupada = () => emCurso.has(conversa);
 const filas = criarFilas();
 // Batida da aba a cada 20 s; a retomada pega itens de uma aba que morreu (recarregar) quando passam os 60 s.
 setInterval(() => { filas.bater(); seguirFila(conversa); }, 20_000);
+// Aba escondida tem timer contido: bate ao voltar e ao sair (o 'saiu' deixa o id ser reassumido após recarregar).
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { filas.bater(); seguirFila(conversa); } else filas.bater(); });
+addEventListener('pagehide', () => filas.sair());
 // Skill chamada com `/`: skills do projeto, a escolhida (chip) e o item destacado no popover.
 let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
 let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
