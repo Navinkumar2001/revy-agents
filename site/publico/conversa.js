@@ -1194,7 +1194,7 @@ async function terminarRemoto(id, t) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; aprovZap = []; $('canal-zap').hidden = true; pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; atualizarEscrita();
+  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; aprovZap = []; $('canal-zap').hidden = true; pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
@@ -1206,7 +1206,7 @@ function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('ped
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto(); escritaLiberada = false;
+  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }) }));
