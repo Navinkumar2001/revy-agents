@@ -104,3 +104,15 @@ test('o item Tela do trilho já vem visível para o dono e some para o colaborad
   const html = await (await fetch(url + '/conversa', { headers: { cookie } })).text();
   assert.ok(!html.includes('data-s="tela"'));
 });
+
+test('páginas pedem pré-carregamento dos links do painel, nunca da Tela, do login, das APIs nem do noVNC', async t => {
+  const { url, cookie } = await montar(t);
+  const pagina = await fetch(url + '/conversa', { headers: { cookie } });
+  assert.equal(pagina.headers.get('speculation-rules'), '"/especulacao.json"');
+  const r = await fetch(url + '/especulacao.json', { headers: { cookie } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /^application\/speculationrules\+json/);
+  const regras = await r.json(), texto = JSON.stringify(regras);
+  assert.ok(regras.prerender?.length, 'tem prerender');
+  for (const fora of ['/vps', '/entrar', '/api/*', '/tela/*']) assert.ok(texto.includes(`"${fora}`), fora);
+});

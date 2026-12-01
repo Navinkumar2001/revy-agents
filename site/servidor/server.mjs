@@ -75,6 +75,15 @@ function arquivoPublico(caminho) {
   if (!arquivo.startsWith(PUBLICA + sep)) return null;
   return { arquivo, tipo };
 }
+// Pré-carregamento (Speculation Rules): passar o mouse num link do painel já monta a página ao fundo, e o clique troca
+// na hora. A Tela fica fora (abriria a conexão do noVNC à toa), assim como o login, as APIs e o noVNC. Página
+// pré-carregada fica oculta, então o ping de presença do push não roda; os POSTs do painel só saem com clique.
+const ESPECULACAO = JSON.stringify({
+  prerender: [{
+    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/vps', '/vps\\?*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
+    eagerness: 'moderate',
+  }],
+});
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
@@ -707,8 +716,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
         return terminar(200, img);
       }
+      if (caminho === '/especulacao.json') {
+        resposta.setHeader('Content-Type', 'application/speculationrules+json');
+        return terminar(200, ESPECULACAO);
+      }
       if (PAGINAS[caminho]) {
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
+        resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
         return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual)));
       }
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);

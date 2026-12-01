@@ -119,3 +119,9 @@ html{background:var(--bg)}
   .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Troca de página sem piscar: o navegador segura a página velha até a nova pintar e cruza as duas; menu, avatar,
+   sino e Chat têm nome próprio, então ficam parados em vez de sumir e voltar. */
+@view-transition{navigation:auto}
+.trilho{view-transition-name:trilho}.eu{view-transition-name:eu}.notif-sino{view-transition-name:sino}.fab-conversa{view-transition-name:chat}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
+@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}
