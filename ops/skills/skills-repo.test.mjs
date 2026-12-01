@@ -41,3 +41,12 @@ test("rótulos de conta citados nas skills existem em config/integracoes.json", 
   assert.ok(citados.length > 0);
   for (const r of citados) assert.ok(contas.includes(r), `rótulo ${r} não existe no config`);
 });
+
+test("rotina-trabalho: só leitura, Gmail trabalho, Gemini com transcrição e queda marcada", () => {
+  const t = readFileSync(join(SKILLS, "rotina-trabalho", "SKILL.md"), "utf8");
+  const tools = /^tools:\s*(.+)$/m.exec(t)[1].split(",").map((s) => s.trim());
+  assert.deepEqual(tools.sort(), ["calendar", "drive", "email", "github", "linear"]);
+  for (const s of ["`trabalho`", "Notes by Gemini", "só resumo do Gemini", "AcmeLabs/repo-travado", "ATS workstream", "último dia útil"]) assert.ok(t.includes(s), `falta ${s}`);
+  const ordem = ["Começar por", "Pra daily", "Calls", "Agenda", "PRs", "Linear"].map((s) => t.indexOf(s));
+  assert.deepEqual([...ordem].sort((a, b) => a - b), ordem, "seções fora da ordem do spec");
+});
