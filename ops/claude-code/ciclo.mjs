@@ -139,7 +139,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const gravar = (e, { liberacao = false } = {}) => {
     if (!liberacao) {
       const d = ler(e.conversa);
-      for (const k of ["escrita", "escritaEm", "navegador"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
+      for (const k of ["escrita", "escritaEm", "navegador", "parado"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
     }
     mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2));
   };
@@ -478,5 +478,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { id };
   }
 
-  return { preparar, fechar, guardar, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
+  function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
+  function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
+  return { preparar, fechar, guardar, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

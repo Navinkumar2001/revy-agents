@@ -213,11 +213,11 @@ test('fechar a aba não para o agente; o botão de parar para e não vira falha 
  liberar();
  for (let i = 0; i < 100 && (await (await get('/api/agente/andamento')).json()).andamento.length; i++) await new Promise(r => setTimeout(r, 20));
  assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 200);
- // O botão de parar corta o turno: a página recebe 499 e o agente fica livre.
+ // O botão de parar corta o turno: a página recebe a resposta como parada e o agente fica livre.
  const segunda = lenta('outra demora');
  for (let i = 0; i < 100 && sinais.length < 2; i++) await new Promise(r => setTimeout(r, 20));
  assert.deepEqual(await (await post('/api/agente/cancelar', { conversa: CONVERSA })).json(), { cancelado: true });
- assert.equal((await segunda).status, 499); assert.equal(sinais[1].aborted, true);
+ const parada = await segunda; assert.equal(parada.status, 200); assert.equal((await parada.json()).parado, true); assert.equal(sinais[1].aborted, true);
  assert.deepEqual(await (await post('/api/agente/cancelar', { conversa: CONVERSA })).json(), { cancelado: false });
  assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 200);
  assert.deepEqual(readdirSync(join(raiz, 'estado')).filter(n => n.startsWith('erros-')), []);
@@ -369,7 +369,9 @@ test('sinais: pergunta refeita logo depois e turno cortado viram sinal; recusar 
  const pedido = post('isso demora muito');
  await new Promise(r => setTimeout(r, 150));
  await fetch(url + '/api/agente/cancelar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ conversa: CONVERSA }) });
- assert.equal((await pedido).status, 499);
+ const parado = await pedido;
+ assert.equal(parado.status, 200);
+ assert.equal((await parado.json()).parado, true);
  assert.ok(gravados.some(g => g.tipo === 'cortado'));
 });
 
@@ -433,4 +435,35 @@ test('conversa que continua outra: o primeiro envio leva o resumo como nota; res
  assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa continua outra. Resumo: Objetivo: fechar a folha.]\n\ne agora?`);
  for (const resumo of ['a'.repeat(8001), 'sk-' + 'a'.repeat(30), 5, '  ']) assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, resumo })).status, 400, String(resumo).slice(0, 20));
  assert.equal(chamadas.length, 1);
+});
+
+test('cancelar: a resposta volta como parada, não como erro, e a próxima mensagem leva a nota', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ const { criarAgente } = await import('./agente.mjs');
+ const pedidos = [];
+ const perguntar = async (p, texto, c, sinal) => { pedidos.push(texto); if (texto.includes('demora')) await new Promise((ok, falha) => sinal.addEventListener('abort', () => falha(new Error('x')))); return 'ok'; };
+ const agente = criarAgente({ raiz, perguntar, env: {} });
+ const primeiro = agente.enviar({ texto: 'isso demora', conversa: CONVERSA, escolha: { modelo: 'm1' } });
+ await new Promise(r => setTimeout(r, 30));
+ assert.equal(agente.cancelar({ conversa: CONVERSA }), true);
+ assert.deepEqual(await primeiro, { mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: 'm1' });
+ await agente.enviar({ texto: 'continua', conversa: CONVERSA });
+ assert.match(pedidos.at(-1), /\[Painel: o turno anterior foi parado pelo Gustavo no meio\.\]\n\n[^]*continua/);
+ await agente.enviar({ texto: 'de novo', conversa: CONVERSA });
+ assert.doesNotMatch(pedidos.at(-1), /turno anterior foi parado/);
+});
+
+test('aborto da conexão (sem o botão) continua 499 e não deixa nota', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ const { criarAgente } = await import('./agente.mjs');
+ const pedidos = [];
+ const perguntar = async (p, texto, c, sinal) => { pedidos.push(texto); if (texto.includes('demora')) await new Promise((ok, falha) => sinal.addEventListener('abort', () => falha(new Error('x')))); return 'ok'; };
+ const agente = criarAgente({ raiz, perguntar, env: {} });
+ const conexao = new AbortController();
+ const primeiro = agente.enviar({ texto: 'isso demora', conversa: CONVERSA, sinal: conexao.signal });
+ await new Promise(r => setTimeout(r, 30));
+ conexao.abort();
+ await assert.rejects(primeiro, e => e.status === 499);
+ await agente.enviar({ texto: 'continua', conversa: CONVERSA });
+ assert.doesNotMatch(pedidos.at(-1), /turno anterior foi parado/);
 });

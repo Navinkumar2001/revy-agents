@@ -672,6 +672,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           let r;
           try { r = await durante(() => agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined})); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
+          if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
           // A troca vai para o histórico já aqui: o celular com a tela apagada não chega a salvar. O salvar do navegador, se vier, regrava com passos e prints.
           const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.map(nome => ({nome}))})};

@@ -30,6 +30,7 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 const DEPOIS_DO_COMMIT = (brain) => brain
   ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou."
   : " O servidor envia para a main do repo (ou abre um PR rascunho se não der). Não diga que está pronto ou no ar: o painel acrescenta à resposta o que aconteceu.";
+const NOTA_PARADO = '[Painel: o turno anterior foi parado pelo Gustavo no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 const NOTA = (cwd, branch, leitura, livre, brain) => leitura
   ? "[Painel: conversa do Claude Code SÓ LEITURA (o Gustavo não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em \"Liberar escrita\".]"
   : livre
@@ -133,6 +134,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig), node: process.execPath, script: HOOK, reposDir });
       const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre, !repo)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
+      if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r;
       try {
@@ -143,6 +145,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         // Parado pelo botão: não é erro. O que já estava mexido vira commit na branch da conversa e a resposta diz isso;
         // a pergunta e os passos ficam na conversa (antes sumiam, e o texto voltava ao campo).
         if (e?.cancelado) {
+          ciclo.parou(id);
           const g = await ciclo.guardar({ conversa: id, escrita: !leitura });
           const nota = g.guardou
             ? `_Parado a pedido. O que já estava feito ficou salvo num commit na branch \`${g.branch}\`; a próxima mensagem continua dali e junta tudo._`

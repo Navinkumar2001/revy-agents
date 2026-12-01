@@ -18,6 +18,7 @@ const LIMITE_TEXTO = 4000;
 const MAX_FONTES_NOTA = 5;
 const LIMITE_TRECHO_FONTES = 500;
 // O agente também atende pelo Telegram: só o painel avisa que markdown rende.
+const NOTA_PARADO = '[Painel: o turno anterior foi parado pelo Gustavo no meio.]';
 const NOTA_PAINEL = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
 // O botão de navegador da conversa (spec do banco, seção 5). No PC do escritório a pessoa não vê a tela:
 // o print depois de cada ação com efeito é o que o painel mostra ao vivo (arquivos/prints/).
@@ -144,6 +145,8 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
   // e uma pessoa não espera a outra. A chave guarda o turno em andamento: a pergunta, para o painel redesenhar quem
   // voltou à página no meio, e o AbortController, que só o botão de parar aciona (fechar a aba não para o agente).
   const ocupados = new Map();
+  // Conversas cujo último turno foi parado pelo botão: a próxima mensagem avisa o modelo e limpa o flag.
+  const paradas = new Set();
   const chave = (dono, conversa) => `${dono}:${conversa.toLowerCase()}`;
   const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 
@@ -202,12 +205,13 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
       pedido = `[Painel: esta conversa é do projeto "${p.nome}" (Projects/${p.slug}/). Antes de responder, leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/ quando o pedido tocar neles.${skills}${fontes} Fatos novos do projeto vão por brain__propor para Projects/${p.slug}/MEMORY.md.]\n\n${pedido}`;
     }
     if (nomes.length) pedido = `${pedido.trim() ? pedido : '(sem texto)'}\n\n${notaDeAnexos(nomes)}`;
+    if (paradas.delete(chave(atual.dono, conversa))) pedido = `${NOTA_PARADO}\n\n${pedido}`;
     pedido = `${NOTA_PAINEL}\n${navegador ? `${NOTA_NAVEGADOR[navegador]}\n` : ''}${pedido}`;
     const trava = chave(atual.dono, conversa);
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     const parar = new AbortController();
     if (sinal) sinal.addEventListener('abort', () => parar.abort(), { once: true });
-    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar });
+    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false });
     sinal = parar.signal;
     try {
       const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha);
@@ -216,7 +220,14 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
       return { mensagem: resposta.texto, custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
     } catch (e) {
-      if (sinal?.aborted) throw erro(499, 'Pedido cancelado.');
+      if (sinal?.aborted) {
+        // Só o botão (cancelar) vira resposta parada; a conexão que caiu segue como 499.
+        if (ocupados.get(trava)?.pedidoParar) {
+          paradas.add(trava);
+          return { mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: escolha?.modelo ?? null };
+        }
+        throw erro(499, 'Pedido cancelado.');
+      }
       console.error(`Painel: o agente falhou: ${e?.message ?? e}`);
       registrarErro(raiz, { pessoa: atual.dono, origem: 'agente', tipo: 'painel', frase: 'gateway não respondeu ao painel' });
       // Depois de um reinício o gateway leva uns 3 min para aceitar conversa: não é defeito, é espera.
@@ -291,6 +302,7 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     const turno = ocupados.get(chave(atual.dono, conversa));
     if (!turno?.parar) return false;
+    turno.pedidoParar = true;
     turno.parar.abort();
     return true;
   }

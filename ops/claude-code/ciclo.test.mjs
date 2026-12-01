@@ -430,6 +430,17 @@ test('guardar (pedido parado): commit só na branch da conversa, sem juntar no b
   assert.equal((await cl.guardar({ conversa: CONVERSA, escrita: true })).guardou, false);
 });
 
+test('parou/consumirParado: o flag sobrevive a outras gravações e some depois de lido', async (t) => {
+  const c = tudo(t), cl = ciclo(c);
+  await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'parada' });
+  cl.parou(CONVERSA);
+  cl.iniciou(CONVERSA);
+  assert.equal(cl.estadoDe(CONVERSA).parado, true);
+  assert.equal(cl.consumirParado(CONVERSA), true);
+  assert.equal(cl.consumirParado(CONVERSA), false);
+  assert.equal(cl.estadoDe(CONVERSA).parado, undefined);
+});
+
 test('brain: mudança em ops/ passa pelo portão e junta', async (t) => {
   const c = tudo(t); let rodou = 0;
   const cl = ciclo(c, { portao: async () => { rodou++; return { ok: true }; } });

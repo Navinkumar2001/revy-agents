@@ -23,8 +23,10 @@ function cicloFalso(extra = {}) {
   return {
     chamadas,
     estadoDe: (c) => estados.get(c) ?? null,
-    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
+    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada, ...(estados.get(conversa)?.parado && { parado: true }) }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
     iniciou: (c) => { estados.get(c).iniciada = true; },
+    parou: (c) => { estados.get(c).parado = true; },
+    consumirParado: (c) => { const e = estados.get(c); const v = e?.parado === true; if (e) delete e.parado; return v; },
     guardar: async ({ conversa, escrita }) => { chamadas.push(['guardar', conversa, escrita]); return extra.guardar ?? { guardou: true, branch: 'claude/7d4c1f0e' }; },
     fechar: async () => extra.fechar ?? { mudou: false },
     limparParadas: async () => [],
@@ -422,4 +424,18 @@ test('brain: Commit: numa fala anterior do turno vira o resumo; código juntado 
   const r = await cc.enviar({ texto: 'muda', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(resumoVisto, 'Add auto deploy');
   assert.match(r.mensagem, /Juntado em `main`: lint e testes passaram\. Sobe na VPS em até 1 min\./);
+});
+
+test('parar: a resposta volta como parada e a próxima mensagem leva a nota do commit', async (t) => {
+  const raiz = pasta(t); const textos = [];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: (o) => { textos.push(o.texto); if (!o.texto.includes('longa')) return ok(o); return new Promise((res, rej) => { o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true }))); }); } });
+  const p = cc.enviar({ texto: 'longa', conversa: CONVERSA, pessoa: 'ana' });
+  await new Promise((r) => setTimeout(r, 20));
+  cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal((await p).parado, true);
+  await cc.enviar({ texto: 'segue', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(textos.at(-1).includes('[Painel: o turno anterior foi parado pelo Gustavo no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]'));
+  assert.ok(textos.at(-1).endsWith('segue'));
+  await cc.enviar({ texto: 'outra', conversa: CONVERSA, pessoa: 'ana' });
+  assert.doesNotMatch(textos.at(-1), /turno anterior foi parado/);
 });
