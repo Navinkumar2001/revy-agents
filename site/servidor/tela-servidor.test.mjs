@@ -8,7 +8,7 @@ import { relativo } from '../../ops/comum/caminhos.mjs';
 
 const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) });
 
-async function montar(t, { manter = false } = {}) {
+async function montar(t, { manter = false, extras = {} } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'tela-srv-'));
   t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true });
@@ -24,13 +24,13 @@ async function montar(t, { manter = false } = {}) {
     async disponivel() { return true; },
   };
   const { criarServidor } = await import('./server.mjs');
-  const s = criarServidor({ raiz, agora: () => Date.now(), buscar, telaVps });
+  const s = criarServidor({ raiz, agora: () => Date.now(), buscar, telaVps, ...extras });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   t.after(() => new Promise(r => s.close(r)));
   const porta = s.address().port, url = `http://127.0.0.1:${porta}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const cookie = entrada.headers.get('set-cookie').split(';')[0];
-  return { raiz, gravar, url, porta, cookie, chamadas };
+  return { raiz, gravar, url, porta, cookie, chamadas, s };
 }
 
 function upgrade(porta, headers = {}) {
@@ -123,4 +123,35 @@ test('só a página /vps deixa o noVNC carregar imagens data: (JPEG do Tight); a
   assert.match(await csp('/vps'), /img-src 'self' blob: data:/);
   assert.equal((await csp('/vps')).replace("img-src 'self' blob: data:", "img-src 'self' blob:"), await csp('/conversa'), 'só o img-src muda na /vps');
   assert.ok(!(await csp('/conversa')).includes('data:'));
+});
+
+// Abre o stream da tela com o cookie e devolve o socket e uma promessa que resolve quando ele fecha.
+async function abrirTela(t, { porta, url, cookie }) {
+  const socket = await new Promise((resolver, rejeitar) => {
+    const r = http.request({ host: '127.0.0.1', port: porta, path: '/tela/websockify', headers: { Connection: 'Upgrade', Upgrade: 'websocket', cookie, Origin: url } });
+    r.on('upgrade', (res, s) => resolver(s));
+    r.on('error', rejeitar);
+    r.end();
+  });
+  t.after(() => socket.destroy());
+  return { fechou: new Promise(r => socket.on('close', r)) };
+}
+const em = (promessa, ms, msg) => Promise.race([promessa, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+
+test('a varredura fecha a tela de uma sessão vencida', async t => {
+  let relogio = Date.now();
+  const m = await montar(t, { manter: true, extras: { agora: () => relogio, periodoVarredura: 20 } });
+  const { fechou } = await abrirTela(t, m);
+  await new Promise(r => setTimeout(r, 80));
+  const aberta = await Promise.race([fechou.then(() => false), new Promise(r => setTimeout(() => r(true), 50))]);
+  assert.equal(aberta, true, 'a tela não deve fechar com a sessão válida');
+  relogio += 400 * 24 * 3600 * 1000;
+  await em(fechou, 2000, 'a varredura não fechou a tela da sessão vencida');
+});
+
+test('a varredura fecha a tela de quem perdeu o dono', async t => {
+  const m = await montar(t, { manter: true, extras: { periodoVarredura: 20 } });
+  const { fechou } = await abrirTela(t, m);
+  await m.gravar(relativo.pessoas, { ana: {} });
+  await em(fechou, 2000, 'a varredura não fechou a tela');
 });

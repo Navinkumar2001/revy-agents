@@ -184,7 +184,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -259,7 +259,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const fecharTelas = token => { for (const s of telasAbertas.get(token) ?? []) s.destroy(); telasAbertas.delete(token); };
   const varrerTelas = setInterval(() => {
     for (const token of [...telasAbertas.keys()]) { const sessao = sessoes.get(token); if (!(sessao?.validade > agora()) || !donoDaSessao(sessao)) fecharTelas(token); }
-  }, 60000);
+  }, periodoVarredura);
   varrerTelas.unref();
 
   const servidor = createServer(async (pedido, resposta) => {
@@ -742,7 +742,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   });
 
   servidor.on('upgrade', (pedido, socket, cabeca) => {
-    const recusar = linha => { socket.on('error', () => {}); socket.end(`HTTP/1.1 ${linha}\r\nConnection: close\r\n\r\n`, () => socket.destroy()); };
+    const recusar = linha => { socket.on('error', () => {}); /* cliente que não lê não segura o socket aberto */ socket.setTimeout(2000, () => socket.destroy()); socket.end(`HTTP/1.1 ${linha}\r\nConnection: close\r\n\r\n`, () => socket.destroy()); };
     const token = cookieSessao(pedido.headers.cookie);
     const sessao = sessoes.get(token);
     if (!(sessao?.validade > agora())) return recusar('401 Unauthorized');
