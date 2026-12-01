@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { configDoTelegram, consultarBot, enviarTelegram, partirTexto } from "./telegram.mjs";
+import { configDoTelegram, consultarBot, enviarTelegram, markdownParaHtml, partirTexto } from "./telegram.mjs";
 
 const pessoas = {
   gustavo: { dono: true, telegram: { id: 555, grupo: -100123, topicos: { rotinas: 7, alertas: 9 } } },
@@ -59,6 +59,34 @@ test("dono vai para o privado sem thread", async () => {
   const pedidos = [];
   await enviarTelegram(cfg, { para: "dono", texto: "oi" }, { buscar: falso(pedidos) });
   assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: 555, text: "oi" });
+});
+
+test("markdownParaHtml: negrito, link e código viram HTML do Telegram; o resto é escapado", () => {
+  assert.equal(
+    markdownParaHtml("☀️ **Trabalho · seg**\n• [UTI-186](https://linear.app/x/issue/UTI-186/a) (migrar DNS) a<b & `x<y`"),
+    '☀️ <b>Trabalho · seg</b>\n• <a href="https://linear.app/x/issue/UTI-186/a">UTI-186</a> (migrar DNS) a&lt;b &amp; <code>x&lt;y</code>',
+  );
+  assert.equal(markdownParaHtml('[a"b](https://x.com/?q="1"&r=2)'), '<a href="https://x.com/?q=&quot;1&quot;&amp;r=2">a&quot;b</a>');
+  // link sem https não vira link
+  assert.equal(markdownParaHtml("[x](javascript:alert(1))"), "[x](javascript:alert(1))");
+});
+
+test("texto com Markdown vai como HTML e sem prévia de link; texto puro segue igual", async () => {
+  const pedidos = [];
+  await enviarTelegram(cfg, { para: "dono", texto: "**Oi** [#480](https://github.com/o/r/pull/480)" }, { buscar: falso(pedidos) });
+  assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: 555, text: '<b>Oi</b> <a href="https://github.com/o/r/pull/480">#480</a>', parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+});
+
+test("HTML recusado pelo Telegram volta em texto puro, sem perder a mensagem", async () => {
+  const pedidos = [];
+  const buscar = async (url, init) => {
+    pedidos.push(JSON.parse(init.body));
+    if (pedidos.length === 1) return { ok: false, status: 400, json: async () => ({ description: "Bad Request: can't parse entities" }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 7 } }) };
+  };
+  const r = await enviarTelegram(cfg, { para: "dono", texto: "**Oi**" }, { buscar });
+  assert.deepEqual(r.ids, [7]);
+  assert.deepEqual(pedidos[1], { chat_id: 555, text: "**Oi**" });
 });
 
 test("texto longo vai em partes, em sequência, e ids junta os message_id", async () => {

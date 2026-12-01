@@ -31,6 +31,22 @@ export function partirTexto(texto, max = LIMITE_TELEGRAM) {
   return partes;
 }
 
+// O agente escreve Markdown (a conversa direta passa pelo OpenClaw, que já converte). Aqui, na entrega dos crons,
+// só o pedaço que as rotinas usam: **negrito**, [texto](https://…) e `código`. Todo o resto é escapado.
+const PECA_MD = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|`[^`\n]+`)/;
+const escapar = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export function markdownParaHtml(texto) {
+  return texto.split(new RegExp(PECA_MD.source, "g")).map((p, i) => {
+    if (i % 2 === 0) return escapar(p);
+    if (p.startsWith("**")) return `<b>${escapar(p.slice(2, -2))}</b>`;
+    if (p.startsWith("`")) return `<code>${escapar(p.slice(1, -1))}</code>`;
+    const [, rotulo, url] = /^\[([^\]]+)\]\((.+)\)$/.exec(p);
+    return `<a href="${escapar(url)}">${escapar(rotulo)}</a>`;
+  }).join("");
+}
+// Parte com folga quando vai como HTML: as tags somam caracteres depois do corte.
+const LIMITE_MD = 3500;
+
 function destino(cfg, para) {
   if (para === "dono") return { chat_id: cfg.dono };
   if (para !== "rotinas" && para !== "alertas") throw new Error(`destino do Telegram desconhecido: ${para}`);
@@ -44,19 +60,27 @@ function destino(cfg, para) {
 export async function enviarTelegram(cfg, { para, texto }, { buscar = fetch, tempoMs = 20_000 } = {}) {
   const base = destino(cfg, para);
   const ids = [];
-  for (const parte of partirTexto(texto)) {
+  const comMarkdown = PECA_MD.test(texto);
+  const mandar = async (corpoDoPedido) => {
     let resposta;
     try {
       resposta = await buscar(`${API}/bot${cfg.token}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...base, text: parte }),
+        body: JSON.stringify(corpoDoPedido),
         signal: AbortSignal.timeout(tempoMs),
       });
     } catch (err) {
       throw new Error(err?.name === "TimeoutError" || err?.name === "AbortError" ? "Telegram: tempo esgotado" : "Telegram: falha de rede");
     }
-    const corpo = await resposta.json().catch(() => ({}));
+    return { resposta, corpo: await resposta.json().catch(() => ({})) };
+  };
+  for (const parte of partirTexto(texto, comMarkdown ? LIMITE_MD : LIMITE_TELEGRAM)) {
+    let { resposta, corpo } = comMarkdown
+      ? await mandar({ ...base, text: markdownParaHtml(parte), parse_mode: "HTML", link_preview_options: { is_disabled: true } })
+      : await mandar({ ...base, text: parte });
+    // HTML recusado (entidade que o Telegram não entende): a mensagem vai crua, mas vai.
+    if (comMarkdown && resposta.status === 400) ({ resposta, corpo } = await mandar({ ...base, text: parte }));
     if (!resposta.ok) throw new Error(`Telegram ${resposta.status}: ${corpo.description ?? "sem descrição"}`);
     const id = corpo.result?.message_id;
     if (id == null) throw new Error("Telegram: resposta inesperada");
