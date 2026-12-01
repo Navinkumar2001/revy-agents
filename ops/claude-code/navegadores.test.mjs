@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
-import { NAVEGADORES, configMcp, disponiveis, portaDoPc, sondarHttp } from './navegadores.mjs';
+import { NAVEGADORES, configMcp, disponiveis, portaCdpVps, portaDoPc, sondarHttp } from './navegadores.mjs';
 
 test('NAVEGADORES: os três ids com os nomes do seletor', () => {
   assert.deepEqual(NAVEGADORES.map(n => [n.id, n.nome]), [
@@ -11,15 +11,15 @@ test('NAVEGADORES: os três ids com os nomes do seletor', () => {
   ]);
 });
 
-test('configMcp: nenhum é null; vps usa o perfil do Claude Code e a tela :99; pc aponta para a porta do túnel; id estranho lança', () => {
+test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc aponta para a porta do túnel; id estranho lança', () => {
   assert.equal(configMcp('nenhum', { raiz: '/srv/brain', env: {} }), null);
   assert.deepEqual(configMcp('vps-playwright', { raiz: '/srv/brain', env: {}, home: '/home/g', node: '/usr/bin/node' }), {
     mcpServers: { navegador: {
       command: '/usr/bin/node',
-      args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'), '--browser', 'chromium', '--user-data-dir', join('/home/g', '.local', 'share', 'gustavo-brain', 'navegador-claude-code'),
+      args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'),
+        '--cdp-endpoint', 'http://127.0.0.1:9222',
         '--output-dir', join('/home/g', '.cache', 'gustavo-brain', 'navegador-claude-code'),
         '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://127.0.0.1:18789;http://localhost:18789;http://127.0.0.1:6080;http://localhost:6080'],
-      env: { DISPLAY: ':99' },
     } },
   });
   assert.deepEqual(configMcp('pc-playwright', { raiz: '/srv/brain', env: { NAVEGADOR_PC_PORTA: '9000' } }), {
@@ -36,22 +36,29 @@ test('portaDoPc: padrão 8931; valor fora da faixa ou não inteiro volta ao padr
   assert.equal(portaDoPc({ NAVEGADOR_PC_PORTA: '65535' }), 65535);
 });
 
-test('disponiveis: no Windows a VPS fica indisponível; pc segue a sonda; nenhum sempre ok', async () => {
-  const portas = [];
-  const sondaOk = async p => { portas.push(p); return true; };
-  const sondaNo = async () => false;
-  const win = await disponiveis({ env: { BRAIN_NAVEGADOR: 'perfil' }, plataforma: 'win32', sondar: sondaOk });
-  assert.deepEqual(win.map(n => [n.id, n.ok]), [['nenhum', true], ['vps-playwright', false], ['pc-playwright', true]]);
-  assert.ok(win[1].motivo);
-  assert.deepEqual(portas, [8931]);
+test('portaCdpVps: padrão 9222; NAVEGADOR_VPS_CDP_PORTA com a mesma validação da porta do PC', () => {
+  assert.equal(portaCdpVps({}), 9222);
+  assert.equal(portaCdpVps({ NAVEGADOR_VPS_CDP_PORTA: '9333' }), 9333);
+  for (const v of ['80', '70000', '12.5', 'abc', '']) assert.equal(portaCdpVps({ NAVEGADOR_VPS_CDP_PORTA: v }), 9222, v);
+  const args = configMcp('vps-playwright', { raiz: '/r', env: { NAVEGADOR_VPS_CDP_PORTA: '9333' }, home: '/h' }).mcpServers.navegador.args;
+  assert.equal(args[args.indexOf('--cdp-endpoint') + 1], 'http://127.0.0.1:9333');
+});
 
-  const sem = await disponiveis({ env: {}, plataforma: 'linux', sondar: sondaNo });
+test('disponiveis: vps segue a sonda do CDP (/json/version, 2xx); pc segue a sonda do túnel; nenhum sempre ok', async () => {
+  const chamadas = [];
+  const sonda = vivos => async (p, op = {}) => { chamadas.push([p, op.caminho, op.soSucesso]); return vivos.includes(p); };
+  const todos = await disponiveis({ env: {}, sondar: sonda([9222, 8931]) });
+  assert.deepEqual(todos.map(n => [n.id, n.ok]), [['nenhum', true], ['vps-playwright', true], ['pc-playwright', true]]);
+  assert.deepEqual(chamadas, [[9222, '/json/version', true], [8931, undefined, undefined]]);
+
+  const sem = await disponiveis({ env: {}, sondar: async () => false });
   assert.deepEqual(sem.map(n => n.ok), [true, false, false]);
+  assert.equal(sem[1].motivo, 'Navegador da VPS desligado: ligue o serviço gustavo-brain-navegador.');
   assert.equal(sem[2].motivo, 'PC desconectado: rode o navegador-pc no Windows.');
 
-  const vps = await disponiveis({ env: { BRAIN_NAVEGADOR: 'perfil' }, plataforma: 'linux', sondar: sondaNo });
-  assert.equal(vps[1].ok, true);
-  assert.equal(vps[1].motivo, undefined);
+  const soVps = await disponiveis({ env: { NAVEGADOR_VPS_CDP_PORTA: '9333' }, sondar: sonda([9333]) });
+  assert.deepEqual(soVps.map(n => n.ok), [true, true, false]);
+  assert.equal(soVps[1].motivo, undefined);
 });
 
 test('configMcp vps: PAINEL_PORT entra nas origens bloqueadas', () => {
@@ -71,4 +78,15 @@ test('sondarHttp: aceita a conexão mas não responde (túnel morto) conta como 
   const socks = [], mudo = net.createServer(c => { socks.push(c); });
   await new Promise(ok => mudo.listen(0, '127.0.0.1', ok));
   try { assert.equal(await sondarHttp(mudo.address().port), false); } finally { socks.forEach(c => c.destroy()); await new Promise(ok => mudo.close(ok)); }
+});
+
+test('sondarHttp soSucesso: 2xx no caminho pedido é no ar; 404 não é', async () => {
+  const srv = http.createServer((q, r) => { r.statusCode = q.url === '/json/version' ? 200 : 404; r.end('{}'); });
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  const { port } = srv.address();
+  try {
+    assert.equal(await sondarHttp(port, { caminho: '/json/version', soSucesso: true }), true);
+    assert.equal(await sondarHttp(port, { caminho: '/outro', soSucesso: true }), false);
+    assert.equal(await sondarHttp(port, { caminho: '/outro' }), true);
+  } finally { await new Promise(ok => srv.close(ok)); }
 });

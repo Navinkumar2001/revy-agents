@@ -356,13 +356,14 @@ test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gat
 const UNIT = { raiz: "/r", node: "/n" };
 
 test("units do systemd: o que fica de pé reinicia sempre, a cada 10 s, e liga no login", () => {
-  for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc"]) {
+  for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"]) {
     const u = unitDoServico(nome, UNIT);
     assert.match(u.service, /Restart=always\nRestartSec=10\n/);
     assert.match(u.service, /WantedBy=default\.target/);
     assert.equal(u.timer, null);
   }
   assert.match(unitDoServico("novnc", UNIT).service, /After=gustavo-brain-xvfb\.service/);
+  assert.match(unitDoServico("navegador", UNIT).service, /After=gustavo-brain-xvfb\.service/);
 });
 
 test("units do systemd: comando, pasta e fuso de todo serviço", () => {
@@ -377,7 +378,7 @@ test("units do systemd: comando, pasta e fuso de todo serviço", () => {
 });
 
 test("units do systemd: PATH com a pasta do node primeiro (o node vem do nvm e o gateway.sh, o openclaw e os MCPs o chamam pelo PATH)", () => {
-  for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc", "timer", "vigia", "backup"]) {
+  for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc", "navegador", "timer", "vigia", "backup"]) {
     const { service } = unitDoServico(nome, { raiz: "/r", node: "/home/g/.nvm/versions/node/v24/bin/node" });
     assert.match(service, /\nEnvironment=PATH=\/home\/g\/\.nvm\/versions\/node\/v24\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin\n/);
   }
@@ -411,14 +412,14 @@ test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .en
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
   const nomes = (feitos) => feitos.map((f) => f.nome);
   const sem = gerarUnits({ raiz, node: "/n/node" });
-  assert.deepEqual(nomes(sem), ["gateway", "painel", "xvfb", "novnc", "timer", "timer-lento", "vigia", "resumo", "backup"]);
+  assert.deepEqual(nomes(sem), ["gateway", "painel", "xvfb", "novnc", "navegador", "timer", "timer-lento", "vigia", "resumo", "backup"]);
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=\nOUTRA=1\n");
   assert.ok(!nomes(gerarUnits({ raiz, node: "/n/node" })).includes("tunel"));
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=segredo\n");
   const com = gerarUnits({ raiz, node: "/n/node" });
   assert.deepEqual(nomes(com).slice(0, 3), ["gateway", "painel", "tunel"]);
   assert.deepEqual(readdirSync(join(raiz, "estado", "systemd")).sort(), [
-    ...["gateway", "painel", "tunel", "xvfb", "novnc"].map((n) => `gustavo-brain-${n}.service`),
+    ...["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"].map((n) => `gustavo-brain-${n}.service`),
     ...["timer", "timer-lento", "vigia", "resumo", "backup"].flatMap((n) => [`gustavo-brain-${n}.service`, `gustavo-brain-${n}.timer`]),
   ].sort());
   const timer = com.find((f) => f.nome === "timer");

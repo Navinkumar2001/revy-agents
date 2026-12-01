@@ -11,13 +11,21 @@ export const NAVEGADORES = Object.freeze([
 const PORTA_PADRAO = 8931;
 const PORTA_PAINEL_PADRAO = 8787;
 
-// Porta local do túnel que leva ao navegador do PC. Valor fora de 1024-65535 ou não inteiro volta ao padrão.
-export function portaDoPc(env = process.env) {
-  const bruto = String(env.NAVEGADOR_PC_PORTA ?? "");
-  if (!/^\d+$/.test(bruto)) return PORTA_PADRAO;
+const PORTA_CDP_PADRAO = 9222;
+
+// Valor fora de 1024-65535 ou não inteiro volta ao padrão.
+function lerPorta(bruto, padrao) {
+  bruto = String(bruto ?? "");
+  if (!/^\d+$/.test(bruto)) return padrao;
   const n = Number(bruto);
-  return n >= 1024 && n <= 65535 ? n : PORTA_PADRAO;
+  return n >= 1024 && n <= 65535 ? n : padrao;
 }
+
+// Porta local do túnel que leva ao navegador do PC.
+export const portaDoPc = (env = process.env) => lerPorta(env.NAVEGADOR_PC_PORTA, PORTA_PADRAO);
+
+// Porta do CDP (loopback) do Chromium da VPS, mantido pelo serviço gustavo-brain-navegador.
+export const portaCdpVps = (env = process.env) => lerPorta(env.NAVEGADOR_VPS_CDP_PORTA, PORTA_CDP_PADRAO);
 
 // Config de MCP (vai em --mcp-config) para o navegador escolhido; `nenhum` não leva MCP.
 export function configMcp(id, { raiz, env = process.env, home = homedir(), node = process.execPath } = {}) {
@@ -30,33 +38,36 @@ export function configMcp(id, { raiz, env = process.env, home = homedir(), node 
       .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]).join(";");
     return { mcpServers: { navegador: {
       command: node,
-      args: [join(raiz, "node_modules", "@playwright", "mcp", "cli.js"), "--browser", "chromium",
-        "--user-data-dir", join(home, ".local", "share", "gustavo-brain", "navegador-claude-code"),
+      args: [join(raiz, "node_modules", "@playwright", "mcp", "cli.js"),
+        // O Chromium é externo (serviço navegador, na tela :99) e sobrevive ao fim do MCP.
+        "--cdp-endpoint", `http://127.0.0.1:${portaCdpVps(env)}`,
         // Capturas e rastros automáticos ficam fora da worktree (o Claude Code roda `git add -A` nela).
         "--output-dir", join(home, ".cache", "gustavo-brain", "navegador-claude-code"),
         "--blocked-origins", bloqueadas],
-      env: { DISPLAY: ":99" },
     } } };
   }
   if (id === "pc-playwright") return { mcpServers: { navegador: { type: "http", url: `http://127.0.0.1:${portaDoPc(env)}/mcp` } } };
   throw new Error(`navegador desconhecido: ${id}`);
 }
 
-// Pede http://127.0.0.1:<porta>/mcp; qualquer status conta como no ar, erro de rede ou 1000 ms sem resposta, não.
+// Pede http://127.0.0.1:<porta><caminho>; erro de rede ou 1000 ms sem resposta é fora do ar.
+// Por padrão qualquer status conta como no ar; `soSucesso` exige 2xx.
 // Só conectar não basta: com o PC fora da rede o sshd da VPS pode manter o listener do -R aberto sem ninguém do outro lado.
-export async function sondarHttp(porta) {
+export async function sondarHttp(porta, { caminho = "/mcp", soSucesso = false } = {}) {
   try {
-    const r = await fetch(`http://127.0.0.1:${porta}/mcp`, { signal: AbortSignal.timeout(1000) });
+    const r = await fetch(`http://127.0.0.1:${porta}${caminho}`, { signal: AbortSignal.timeout(1000) });
     r.body?.cancel().catch(() => {});
-    return true;
+    return soSucesso ? r.ok : true;
   } catch { return false; }
 }
 
-export async function disponiveis({ env = process.env, plataforma = process.platform, sondar = sondarHttp } = {}) {
-  const vpsOk = plataforma === "linux" && env.BRAIN_NAVEGADOR === "perfil";
-  const pcOk = await sondar(portaDoPc(env));
+export async function disponiveis({ env = process.env, sondar = sondarHttp } = {}) {
+  const [vpsOk, pcOk] = await Promise.all([
+    sondar(portaCdpVps(env), { caminho: "/json/version", soSucesso: true }),
+    sondar(portaDoPc(env)),
+  ]);
   return NAVEGADORES.map(({ id, nome }) => {
-    if (id === "vps-playwright" && !vpsOk) return { id, nome, ok: false, motivo: "Navegador da VPS indisponível: precisa de Linux com BRAIN_NAVEGADOR=perfil." };
+    if (id === "vps-playwright" && !vpsOk) return { id, nome, ok: false, motivo: "Navegador da VPS desligado: ligue o serviço gustavo-brain-navegador." };
     if (id === "pc-playwright" && !pcOk) return { id, nome, ok: false, motivo: "PC desconectado: rode o navegador-pc no Windows." };
     return { id, nome, ok: true };
   });
