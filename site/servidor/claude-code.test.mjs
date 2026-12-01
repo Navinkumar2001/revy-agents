@@ -185,13 +185,17 @@ test('a conversa liberada roda livre, sem sandbox; só leitura não', async (t) 
   assert.deepEqual(recebido.leitura.settings.permissions.allow, ['Read', 'Glob', 'Grep']);
 });
 
-test('a nota diz que o servidor commita (repo-travado liberado, que segue restrito)', async (t) => {
-  const raiz = pasta(t), textos = [];
+test('repo-travado liberado: shell livre, sem hook, nota livre (o servidor ainda empurra e abre o PR)', async (t) => {
+  const raiz = pasta(t), chamadas = []; await mkdir(join(raiz, 'config'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
   const base = cicloFalso(), ub = { ...base, preparar: async (o) => ({ ...(await base.preparar(o)), ub: true }) };
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos.push(o.texto); return ok(o); }, ciclo: ub });
-  await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
-  assert.match(textos[0], /Não commite: o servidor commita/);
-  assert.doesNotMatch(textos[0], /commit longa vai por arquivo/);
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: ub, reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async () => ({ ok: true }) });
+  await cc.enviar({ texto: 'no repo-travado, muda o readme', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(chamadas[0].livre, true);
+  assert.equal(chamadas[0].settings.hooks, undefined);
+  assert.ok(chamadas[0].settings.permissions.allow.includes('Bash'));
+  assert.match(chamadas[0].texto, /shell livre na VPS/);
+  assert.match(chamadas[0].texto, /PR rascunho/);
 });
 
 test('a nota da conversa liberada pede a linha Commit:; a só leitura não fala de commit', async (t) => {

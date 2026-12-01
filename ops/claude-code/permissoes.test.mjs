@@ -15,18 +15,6 @@ test('repo-travado: as regras de deny sozinhas (sem o hook) recusam escrita, pus
   assert.ok(!permissions.allow.some(r => /^(Edit|Write|NotebookEdit)\b/.test(r)));
 });
 
-test('repo-travado liberado: push e merge negados nas regras; trabalho normal permitido; clone inalcançável por Bash e Edit', () => {
-  const { permissions } = configuracaoDaSessao({ repoTravado: true, escrita: true, ...hook, reposDir: '/home/g/repos' });
-  for (const c of ['git push', 'git -C x push', 'cd x && git push -f', 'gh pr merge 3', 'gh repo delete x'])
-    assert.equal(regraNega(permissions.deny, c), true, c);
-  for (const c of ['git status', 'git branch --show-current', 'ls -la'])
-    assert.equal(regraPermite(permissions.allow, c) && !regraNega(permissions.deny, c), true, c);
-  for (const c of ['cat /proc/self/environ', 'cat ~/.config/gh/hosts.yml', 'ls /proc/1/environ']) assert.equal(regraNega(permissions.deny, c) || !regraPermite(permissions.allow, c), true, c);
-  assert.ok(permissions.deny.includes('Read(//proc/**)'));
-  assert.ok(permissions.allow.includes('Edit') && permissions.allow.includes('Write'));
-  assert.ok(permissions.deny.includes('Edit(//home/g/repos/repo-travado/**)'));
-});
-
 test('o hook PreToolUse entra em Bash com o node e o script absolutos', () => {
   const { hooks } = configuracaoDaSessao({ repoTravado: true, ...hook, reposDir: '/home/g/repos' });
   const h = hooks.PreToolUse[0];
@@ -91,16 +79,13 @@ test('modo leitura (sem liberação): só Read/Glob/Grep, sem Bash nem escrita; 
   }
 });
 
-test('repo-travado liberado: trabalho no allow, hook com --escrita, deny do repo-travado mantido', () => {
+test("repo-travado liberado: Bash livre, ambiente inteiro, sem hook", () => {
   const c = configuracaoDaSessao({ repoTravado: true, escrita: true, ...hook, reposDir: '/home/g/repos' });
-  for (const cmd of ['git status', 'ls -la']) assert.equal(regraPermite(c.permissions.allow, cmd) && !regraNega(c.permissions.deny, cmd), true, cmd);
-  for (const cmd of ['git push', 'gh pr view 3', 'gh api -X POST x', 'git remote set-url origin x', 'git config remote.origin.pushurl x']) assert.equal(regraNega(c.permissions.deny, cmd), true, cmd);
-  assert.ok(c.permissions.allow.includes('Edit') && c.permissions.allow.includes('Write'));
-  assert.equal(c.permissions.allow.includes('Bash'), false, 'repo-travado não ganha o shell livre');
-  assert.ok(c.permissions.deny.includes('Edit(//home/g/repos/repo-travado/**)'), 'o clone continua intocável');
-  assert.equal(c.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" --escrita || exit 2');
-  const semLiberar = configuracaoDaSessao({ repoTravado: true, ...hook, reposDir: '/home/g/repos' });
-  assert.equal(semLiberar.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" || exit 2');
+  assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
+  assert.deepEqual(c.permissions.deny, []);
+  assert.equal(c.hooks, undefined);
+  // idêntica à liberada de qualquer outro repo
+  assert.deepEqual(c, configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' }));
 });
 
 test('navegador: true libera mcp__navegador__* em leitura e escrita; leitura continua negando Edit, Write e Bash', () => {

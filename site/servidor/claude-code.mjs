@@ -25,8 +25,8 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
-// `livre`: conversa liberada fora do repo-travado, sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
-// `leitura`: a conversa não foi liberada (ou é o repo-travado, que ainda não escreve). `brain`: a conversa é do próprio
+// `livre`: conversa liberada (repo-travado incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
+// `leitura`: a conversa não foi liberada . `brain`: a conversa é do próprio
 // brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda.
 const DEPOIS_DO_COMMIT = (brain) => brain
   ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou."
@@ -123,8 +123,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
-      // Liberada fora do repo-travado: shell livre, sem sandbox (pedido do Gustavo, 01 dez 2026). O repo-travado liberado segue restrito.
-      const livre = !leitura && !p.ub;
+      // Liberada: shell livre, sem sandbox (pedido do Gustavo, 01 dez 2026; repo-travado liberado também é livre).
+      const livre = !leitura;
       // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
       let mcpConfig = null, semNavegador = null;
       const escolhido = ciclo.navegador(id);
