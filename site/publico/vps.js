@@ -12,7 +12,7 @@ let pronta = false, encerrada = false;
 const rfbModulo = import('/tela/core/rfb.js');
 rfbModulo.catch(() => {});
 
-// A CSP não aceita data: em img, então o quadro guardado volta como blob.
+// O quadro guardado volta como blob: a CSP padrão do painel não aceita data: em img (só a de /vps aceita, por causa do noVNC).
 function mostrarQuadroGuardado() {
   let dados;
   try { dados = sessionStorage.getItem(CHAVE_QUADRO); } catch { return; }
