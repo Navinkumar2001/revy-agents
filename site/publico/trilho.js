@@ -42,8 +42,3 @@ document.getElementById('fab-conversa')?.addEventListener('click', e => {
   else if (p === '/') de.set('de', location.hash === '#rotinas' ? 'rotinas' : 'mapa');
   if (de.size) { e.preventDefault(); location.href = '/conversa?' + de; }
 });
-
-// O item Tela só aparece para o dono, quando a VPS tem a tela. Qualquer erro deixa escondido.
-fetch('/api/tela/estado', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(e => {
-  if (e?.disponivel === true) document.querySelector('#trilho a[data-s="tela"]')?.removeAttribute('hidden');
-}).catch(() => {});

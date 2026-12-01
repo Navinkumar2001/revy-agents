@@ -15,9 +15,10 @@
 <body class="editor-page">
 <a class="skip" href="#vps-tela">Ir para a tela da VPS</a>
 <!--trilho-->
-<main class="vps vidro">
-<p id="vps-aviso" role="status" hidden>A tela da VPS não está respondendo.</p>
-<div id="vps-tela" class="vps-tela" hidden></div>
+<main class="vps vidro" aria-busy="true">
+<div id="vps-tela" class="vps-tela"></div>
+<div id="vps-carregando" class="vps-carregando" role="status"><span class="vps-marca"><img src="/marca.svg" alt=""></span>Conectando à tela da VPS…</div>
+<p id="vps-aviso" class="vps-aviso" role="alert" hidden></p>
 </main>
 </body>
 </html>

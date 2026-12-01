@@ -92,3 +92,15 @@ test('/sair derruba o stream da tela aberto com aquela sessão', async t => {
   assert.equal(sair.status, 303);
   await Promise.race([fechou, new Promise((_, rej) => setTimeout(() => rej(new Error('socket não fechou')), 2000))]);
 });
+
+test('o item Tela do trilho já vem visível para o dono e some para o colaborador, sem esperar fetch', async t => {
+  const { gravar, url, cookie } = await montar(t);
+  for (const caminho of ['/', '/conversa', '/vps']) {
+    const html = await (await fetch(url + caminho, { headers: { cookie } })).text();
+    assert.ok(/<a href="\/vps" data-s="tela"[^>]*>/.test(html), caminho);
+    assert.ok(!/data-s="tela"[^>]*hidden/.test(html), caminho);
+  }
+  await gravar(relativo.pessoas, { ana: {} });
+  const html = await (await fetch(url + '/conversa', { headers: { cookie } })).text();
+  assert.ok(!html.includes('data-s="tela"'));
+});

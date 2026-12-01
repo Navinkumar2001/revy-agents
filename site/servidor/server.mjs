@@ -76,12 +76,15 @@ function arquivoPublico(caminho) {
   return { arquivo, tipo };
 }
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
-// acendendo o item da página pedida.
+// acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
+// para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
 const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela' };
-async function pagina(arquivo, caminho) {
+async function pagina(arquivo, caminho, dono = false) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
-  const trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8'), ativo = TRILHO_ATIVO[caminho];
+  let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
+  trilho = dono ? trilho.replace('data-s="tela" hidden', 'data-s="tela"') : trilho.replace(/^<a href="\/vps" data-s="tela".*\r?\n/m, '');
+  const ativo = TRILHO_ATIVO[caminho];
   return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
 }
 // O manifest e os ícones são buscados sem cookie pelo navegador, e a página de entrar usa a fonte e a malha; o service worker precisa da raiz
@@ -700,7 +703,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       }
       if (PAGINAS[caminho]) {
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return terminar(200, await pagina(PAGINAS[caminho], caminho));
+        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual)));
       }
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
       if (!estatico) return terminar(404, 'Página não encontrada.');

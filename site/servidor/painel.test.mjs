@@ -140,13 +140,13 @@ test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item
   assert.equal(html.split('aria-current="page"').length,2,caminho);assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
  }
 });
-test('/vps serve a tela da VPS com o item do trilho e o contêiner do noVNC',async t=>{
+test('/vps serve o contêiner do noVNC com o carregamento à mostra; sem dono, o trilho não traz o item Tela',async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
  const html=await (await fetch(url+'/vps',{headers})).text();
- assert.ok(!html.includes('<!--trilho-->'));assert.ok(html.includes('data-s="tela" aria-current="page"'));
- assert.ok(!/<iframe/.test(html));assert.ok(/<div id="vps-tela" class="vps-tela" hidden><\/div>/.test(html));assert.ok(html.includes('id="vps-aviso"'));
+ assert.ok(!html.includes('<!--trilho-->'));assert.ok(!html.includes('data-s="tela"'));
+ assert.ok(!/<iframe/.test(html));assert.ok(html.includes('<div id="vps-tela" class="vps-tela"></div>'));
+ assert.ok(/<div id="vps-carregando"[^>]*role="status"/.test(html));assert.ok(/<p id="vps-aviso"[^>]*hidden>/.test(html));
  assert.ok(html.includes('<script type="module" src="/vps.js"></script>'));
- assert.ok(/data-s="tela"[^>]*hidden/.test(html));
 });
 test('perfis exibem papel, atividade observada e rotinas sem conteúdo privado', async t => {
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);

@@ -417,7 +417,9 @@ const SECOES={
 };
 // Redesenha a seção aberta. Na leitura a cada 5 s mantém o foco do teclado e não repete a entrada das linhas.
 function renderSecao(entrando) {
-  if(!secao||!estado)return;
+  if(!secao)return;
+  // Aberta pelo endereço antes da primeira leitura: título já certo, conteúdo chega com o estado.
+  if(!estado){$('secao-titulo').textContent=SECOES[secao].titulo;$('secao-resumo').textContent='Carregando…';$('secao-resumo').dataset.estado='';$('corpo').replaceChildren();return;}
   const corpo=$('corpo'),foco=corpo.contains(document.activeElement)?document.activeElement.dataset.k:null,rolagem=corpo.scrollTop;
   corpo.replaceChildren();corpo.classList.toggle('entra',entrando);
   const r=SECOES[secao].render(corpo);
@@ -476,6 +478,7 @@ async function atualizar() {
   } catch {
     $('erro').textContent='Não foi possível atualizar. Confira se o servidor está aberto e tente novamente.';$('erro').hidden=false;
     $('atualizacao').textContent=estado?'Exibindo a última leitura':'Leitura indisponível';
+    if(!estado&&secao)$('secao-resumo').textContent='Leitura indisponível.';
   } finally {ocupado=false;$('atualizar').disabled=false;}
 }
 $('atualizar').addEventListener('click',atualizar);
@@ -501,8 +504,9 @@ addEventListener('keydown',e=>{
   if(e.key==='/'){e.preventDefault();busca.focus();busca.select();return;}
   const v=VISTAS[Number(e.key)-1];if(v)trocarVista(v);
 });
-// As outras páginas apontam para uma seção daqui pelo endereço: /#skills abre Skills.
-function abrirDoEndereco() {const id=location.hash.slice(1);if(estado&&Object.hasOwn(SECOES,id)&&!document.querySelector(`#trilho [data-s="${id}"],#abas [data-s="${id}"]`)?.hidden)abrirSecao(id,true);}
+// As outras páginas apontam para uma seção daqui pelo endereço: /#skills abre Skills. Abre já na carga,
+// sem esperar /api/estado, para o menu não acender Painel e só depois trocar para a seção pedida.
+function abrirDoEndereco() {const id=location.hash.slice(1);if(Object.hasOwn(SECOES,id)&&!document.querySelector(`#trilho [data-s="${id}"],#abas [data-s="${id}"]`)?.hidden)abrirSecao(id,true);}
 addEventListener('hashchange',abrirDoEndereco);
 // A volta do login de um app (/?fonte=<id>) abre Conexões e segue para o resumo das ferramentas.
 function voltaDoLogin() {
@@ -512,4 +516,4 @@ function voltaDoLogin() {
   if(!q.has('fonte')&&!q.has('fonte_erro'))return;
   history.replaceState(null,'','/');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte'));
 }
-atualizar().then(abrirDoEndereco).then(voltaDoLogin);setInterval(()=>{if(!document.hidden)atualizar();},5000);
+abrirDoEndereco();delete document.documentElement.dataset.secao;atualizar().then(voltaDoLogin);setInterval(()=>{if(!document.hidden)atualizar();},5000);
