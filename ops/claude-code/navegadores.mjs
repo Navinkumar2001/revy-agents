@@ -35,7 +35,7 @@ export function configMcp(id, { raiz, env = process.env, home = homedir(), node 
     // O Chromium do MCP roda fora do sandbox do Claude Code: bloqueia painel, gateway e noVNC.
     // O Playwright casa origem exata (esquema + host + porta) e não olha redirecionamento: é filtro, não fronteira.
     const bloqueadas = [...new Set([painel, 18789, 6080])]
-      .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]).join(";");
+      .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`]).join(";");
     return { mcpServers: { navegador: {
       command: node,
       args: [join(raiz, "node_modules", "@playwright", "mcp", "cli.js"),

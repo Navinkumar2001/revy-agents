@@ -19,7 +19,7 @@ test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc apon
       args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'),
         '--cdp-endpoint', 'http://127.0.0.1:9222',
         '--output-dir', join('/home/g', '.cache', 'gustavo-brain', 'navegador-claude-code'),
-        '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://127.0.0.1:18789;http://localhost:18789;http://127.0.0.1:6080;http://localhost:6080'],
+        '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080'],
     } },
   });
   assert.deepEqual(configMcp('pc-playwright', { raiz: '/srv/brain', env: { NAVEGADOR_PC_PORTA: '9000' } }), {
