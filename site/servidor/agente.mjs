@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { lerPessoas, textoDaResposta } from '../../ops/pessoas/pessoa.mjs';
 import { registrarErro } from '../../ops/comum/erros.mjs';
+import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { acharBash } from '../../ops/operacao/servico.mjs';
 import { validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { erro, validarTexto, listarSkill } from './skills.mjs';
@@ -138,7 +139,7 @@ function trechoFontes(fontes) {
   return itens.length ? `${abre}${itens.join(', ')}${fecha}` : '';
 }
 
-export function criarAgente({ raiz, perguntar, env = process.env }) {
+export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao }) {
   const conferirEnv = !perguntar;
   perguntar ||= perguntarAoGateway(raiz);
   // Uma resposta por vez em cada conversa (é uma sessão do gateway): a pessoa pode ter várias andando juntas,
@@ -218,7 +219,7 @@ export function criarAgente({ raiz, perguntar, env = process.env }) {
       // O falso dos testes devolve só o texto.
       const resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
-      return { mensagem: resposta.texto, custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
+      return { mensagem: mascarar(resposta.texto, segredos()), custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
     } catch (e) {
       if (sinal?.aborted) {
         // Só o botão (cancelar) vira resposta parada; a conexão que caiu segue como 499.

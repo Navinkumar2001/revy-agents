@@ -467,3 +467,14 @@ test('aborto da conexão (sem o botão) continua 499 e não deixa nota', async t
  await agente.enviar({ texto: 'continua', conversa: CONVERSA });
  assert.doesNotMatch(pedidos.at(-1), /turno anterior foi parado/);
 });
+
+test('a resposta do agente sai mascarada: valor do .env vira •••', async t => {
+ const raiz = await fixture(t);
+ const { criarAgente } = await import('./agente.mjs');
+ const agente = criarAgente({ raiz, perguntar: async () => 'a senha é valor-secreto-123 ok', env: {}, segredos: () => ['valor-secreto-123'] });
+ const { post } = await subir(t, raiz, { agente });
+ const r = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA });
+ assert.equal(r.status, 200);
+ const corpo = await r.json();
+ assert.equal(corpo.mensagem, 'a senha é ••• ok');
+});

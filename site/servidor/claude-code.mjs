@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
+import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { estadoDoClaude, BINARIO } from '../../ops/claude-code/login.mjs';
 import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
@@ -37,7 +38,7 @@ const NOTA = (cwd, branch, leitura, livre, brain) => leitura
     ? `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e tem shell livre na VPS como o usuário gustavo, sem sandbox: systemctl --user, logs, .env, qualquer pasta. O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${DEPOIS_DO_COMMIT(brain)}]`
     : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o Gustavo não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). O que não estiver nas permissões é negado: diga o que precisaria.]`;
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
@@ -179,6 +180,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
         if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;
         if (f.erro) mensagem += `\n\n**${f.erro}**`;
       }
+      // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.
+      mensagem = mascarar(mensagem, segredos());
       return { mensagem, custo: null, modelo: CLAUDE_CODE.ref, uso: r.uso, ...(p.branch && { branch: p.branch }) };
     } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); }
   }

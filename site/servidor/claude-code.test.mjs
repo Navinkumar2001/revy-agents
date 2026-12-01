@@ -439,3 +439,12 @@ test('parar: a resposta volta como parada e a próxima mensagem leva a nota do c
   await cc.enviar({ texto: 'outra', conversa: CONVERSA, pessoa: 'ana' });
   assert.doesNotMatch(textos.at(-1), /turno anterior foi parado/);
 });
+
+test('a resposta final sai mascarada: valor do .env no texto do Claude vira •••', async (t) => {
+  const raiz = pasta(t);
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), segredos: () => ['valor-secreto-123'],
+    rodar: async (o) => ({ ...(await ok(o)), texto: 'o token é valor-secreto-123, ok' }) });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.ok(!r.mensagem.includes('valor-secreto-123'));
+  assert.match(r.mensagem, /o token é •••, ok/);
+});
