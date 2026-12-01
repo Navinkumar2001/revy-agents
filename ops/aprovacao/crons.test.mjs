@@ -515,3 +515,15 @@ test("rodarDevidos: rotina de quem não é dono entrega, mas não vai para o sin
   assert.deepEqual(envios, [["ana", "SEGREDO_DA_ANA"]]);
   assert.equal(lerAvisos(r).avisos.length, 0);
 });
+
+test("config/crons.json: rotina-trabalho às 9h só de segunda a sexta, no tópico Rotinas", () => {
+  const raiz = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const c = lerCrons(raiz).find((x) => x.id === "rotina-trabalho");
+  assert.ok(c, "rotina-trabalho não está em config/crons.json");
+  assert.equal(c.horario, "0 9 * * 1-5");
+  assert.equal(validarHorario(c.horario), "0 9 * * 1-5");
+  assert.deepEqual(c.enviaPara, ["rotinas"]);
+  assert.match(c.pedido, /Skills\/rotina-trabalho\/SKILL\.md/);
+  assert.equal(casa(c.horario, new Date("2026-12-01T12:00:00Z")), true); // ter 09:00 SP
+  assert.equal(casa(c.horario, new Date("2026-12-05T12:00:00Z")), false); // sáb 09:00 SP
+});
