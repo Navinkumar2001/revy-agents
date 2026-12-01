@@ -256,3 +256,24 @@ test("ocupação: o arquivo existe enquanto há chamada; pid morto vale como liv
   assert.equal(painelOcupado(arquivo, { vivo: () => false }).ocupado, false);
   assert.equal(painelOcupado(arquivo, { vivo: () => true }).ocupado, true);
 });
+
+test("unit do painel mudada com o painel ocupado: não copia, não reinicia, não anota o HEAD; livre, copia e reinicia", async (t) => {
+  const c = montar(t), s = sistema();
+  let ocupado = true;
+  const destino = join(c.tmp, "units");
+  mkdirSync(destino);
+  writeFileSync(join(destino, "gustavo-brain-painel.service"), "velho\n");
+  const gerar = ({ saida }) => { const a = join(saida, "gustavo-brain-painel.service"); writeFileSync(a, "novo\n"); return [{ nome: "painel", arquivos: [a] }]; };
+  const { o } = opcoes(c, s, { gerar, ocupado: () => (ocupado ? { ocupado: true, desde: "x" } : { ocupado: false }) });
+  await rodarDeploy(o);
+  c.empurrar({ "ops/operacao/servico.mjs": "export const sv = 2;\n" }, "Change units");
+  assert.equal((await rodarDeploy(o)).status, "esperando");
+  assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "velho\n");
+  assert.deepEqual(s.chamadas, []);
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha === git(c.raiz, "rev-parse", "HEAD"), false);
+  ocupado = false;
+  const r = await rodarDeploy(o);
+  assert.equal(r.status, "ok");
+  assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "novo\n");
+  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+});

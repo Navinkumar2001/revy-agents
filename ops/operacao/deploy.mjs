@@ -17,7 +17,9 @@
 //        fecho de servico.mjs: gera as units, copia as que mudaram, `daemon-reload`, liga as novas
 //      Timers (timer, vigia, backup...) rodam processo novo a cada vez: não há o que reiniciar.
 //   4. com conversa em andamento no painel (.git/brain-painel-ocupado.json, ops/operacao/ocupado.mjs) e painel ou
-//      gateway na lista, espera a próxima rodada.
+//      gateway na lista (inclusive por mudança de unit, conferida num ensaio antes de copiar), espera a próxima
+//      rodada sem copiar unit nem anotar o HEAD. Limite: turno do Telegram dentro do gateway não põe esse marcador,
+//      então reiniciar o gateway pode cortar uma resposta do Telegram no meio.
 //   5. confere a sintaxe dos arquivos mudados e importa as entradas do painel e do navegador; falhou, nada reinicia, o
 //      que roda segue como estava e o alerta vai para o tópico Alertas. O mesmo HEAD só é tentado de novo em 15 min.
 //   6. reinicia, espera alguns segundos e confere `is-active`. Deu certo: uma linha no tópico Alertas dizendo o quê.
@@ -114,7 +116,8 @@ export function planejar(raiz, mudados, { ler = lerTexto } = {}) {
 // Gera as units numa pasta temporária e copia para `destino` só as que mudaram. Nova: liga (o .timer quando há,
 // senão o .service), como `comandosSystemd`. Mudada: .timer reinicia o timer; .service de serviço sempre de pé volta
 // na lista `reiniciar`; .service de timer não pede nada (a próxima rodada já usa a nova).
-export function sincronizarUnits({ raiz, destino, node = process.execPath, executar, gerar = gerarUnits }) {
+// `soVer`: ensaio, só devolve o que mudaria, sem copiar nem chamar o systemctl (o deploy usa para decidir se espera).
+export function sincronizarUnits({ raiz, destino, node = process.execPath, executar, gerar = gerarUnits, soVer = false }) {
   const temp = mkdtempSync(join(tmpdir(), "brain-units-"));
   try {
     const feitos = gerar({ raiz, saida: temp, node });
@@ -137,7 +140,7 @@ export function sincronizarUnits({ raiz, destino, node = process.execPath, execu
       }
       if (nova) r.novas.push(basename(f.arquivos.find((a) => a.endsWith(".timer")) ?? f.arquivos[0]));
     }
-    if (!copiar.length) return r;
+    if (!copiar.length || soVer) return r;
     mkdirSync(destino, { recursive: true });
     for (const a of copiar) copyFileSync(a, join(destino, basename(a)));
     const systemctl = (...args) => {
@@ -228,7 +231,14 @@ export async function rodarDeploy({
   const curto = head.slice(0, 7);
   const assuntos = git(["log", "--format=%s", "-n", "5", `${estado.sha}..${head}`]).stdout.trim().split("\n").filter(Boolean);
 
-  if (plano.npm || plano.reiniciar.some((n) => n === "painel" || n === "gateway")) {
+  // Unit mudada de serviço sempre de pé também reinicia: entra na conta de "ocupado" antes de copiar qualquer coisa.
+  let previaUnits = { reiniciar: [] };
+  if (plano.units) {
+    try {
+      previaUnits = sincronizarUnits({ raiz, destino: destinoUnits, node, executar, gerar, soVer: true });
+    } catch { /* o erro de verdade aparece na cópia, mais abaixo */ }
+  }
+  if (plano.npm || [...plano.reiniciar, ...previaUnits.reiniciar].some((n) => n === "painel" || n === "gateway")) {
     const o = ocupado(arquivoDoMarcador(gitDir));
     if (o.ocupado) {
       const esperando = estado.esperando?.sha === head ? estado.esperando : { sha: head, quando };
