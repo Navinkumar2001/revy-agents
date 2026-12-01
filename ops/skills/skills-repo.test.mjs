@@ -50,3 +50,19 @@ test("rotina-trabalho: só leitura, Gmail trabalho, Gemini com transcrição e q
   const ordem = ["Começar por", "Pra daily", "Calls", "Agenda", "PRs", "Linear"].map((s) => t.indexOf(s));
   assert.deepEqual([...ordem].sort((a, b) => a - b), ordem, "seções fora da ordem do spec");
 });
+
+test("rotina-trabalho: Doc pela tool de leitura do Docs, Drive ausente cai para o email, repo checado antes dos PRs", () => {
+  const t = readFileSync(join(SKILLS, "rotina-trabalho", "SKILL.md"), "utf8");
+  assert.ok(t.includes("GOOGLEDOCS_GET_DOCUMENT_BY_ID"), "Doc tem de ser lido pela tool de leitura do Docs (download/export contam como escrita)");
+  assert.ok(!/DOWNLOAD|EXPORT/.test(t), "download/export são escrita");
+  assert.match(t, /Docs sem conexão[^\n]*só resumo do Gemini/);
+  assert.match(t, /GITHUB_GET_A_REPOSITORY[^\n]*PRs indisponível/);
+});
+
+test("mapa de rótulos em Resources/contas.md só cita rótulos do config", () => {
+  const contas = JSON.parse(readFileSync(join(RAIZ, "config", "integracoes.json"), "utf8")).composio.contas.map((c) => c.rotulo);
+  const linha = readFileSync(join(RAIZ, "Resources", "contas.md"), "utf8").split("\n").find((l) => l.includes("Rótulos do parâmetro"));
+  const citados = [...linha.matchAll(/`([a-z0-9-]+)` =/g)].map((m) => m[1]);
+  assert.ok(citados.length > 0);
+  for (const r of citados) assert.ok(contas.includes(r), `rótulo ${r} não existe no config`);
+});
