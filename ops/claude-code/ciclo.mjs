@@ -40,7 +40,8 @@ export function nomeDaBranch(titulo, conversa) {
   return `gustavolacerda/${assunto}-${String(conversa).toLowerCase().slice(0, 8)}`;
 }
 const UUID_CONVERSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
+const IMAGEM_DE_CAPTURA = /\.(png|jpe?g|webp)$/i;
+const idCurto =(conversa) => String(conversa).toLowerCase().slice(0, 8);
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
 // gh do servidor: ambiente por allowlist (sem GITHUB_TOKEN/GH_TOKEN do .env, que ganhariam do login do gh e não alcançam a
 // org da Acme) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
@@ -252,10 +253,18 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const slugDe = (e) => (e.repoTravado ? REPO_TRAVADO : e.slug ?? null);
   async function commitar(e, resumo) {
     conferirPonteiro(e);
-    const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
+    let sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     if (sujo) {
       await exigirWt(e, ["add", "-A"]);
-      await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      // Com navegador na conversa, o MCP grava captura de nome explícito na raiz do cliente (a worktree: o Claude Code
+      // manda a worktree como root e ela vence o cwd do processo). Imagem nova fica fora do commit, solta na worktree.
+      if (navegador(e.conversa) !== "nenhum") {
+        const novas = (await exigirWt(e, ["diff", "--cached", "--name-only", "--diff-filter=A", "-z"])).split("\0").filter((f) => IMAGEM_DE_CAPTURA.test(f));
+        if (novas.length) await exigirWt(e, ["reset", "-q", "--", ...novas]);
+      }
+      // Só imagens novas: nada ficou no índice, não há o que commitar.
+      sujo = (await exigirWt(e, ["diff", "--cached", "--name-only"])).length > 0;
+      if (sujo) await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
     }
     const base = e.base;
     const n = (await gitWt(e, ["rev-list", "--count", `${base}..HEAD`])).stdout.trim();

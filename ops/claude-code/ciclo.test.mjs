@@ -45,6 +45,37 @@ test('brain: worktree em .claude/worktrees a partir da branch atual, links escon
   assert.equal(q.cwd, p.cwd); assert.equal(q.primeira, false);
 });
 
+// O MCP do Playwright resolve `filename` contra a raiz do cliente (a worktree); o ciclo não deixa a imagem entrar no commit.
+test('com navegador: captura nova (png/jpeg) fica fora do commit; texto junto vai; imagem já rastreada continua', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: verde });
+  cl.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'com captura' });
+  writeFileSync(join(p.cwd, 'tela.png'), 'png'); writeFileSync(join(p.cwd, 'tela.JPEG'), 'jpg');
+  skill(p.cwd, 'nova', 'x\n');
+  await cl.fechar({ conversa: CONVERSA });
+  const arquivos = git(p.cwd, 'show', '--name-only', '--format=', p.branch).split('\n');
+  assert.deepEqual(arquivos, ['Skills/nova/SKILL.md']);
+  assert.ok(existsSync(join(p.cwd, 'tela.png')), 'a captura segue solta na worktree');
+});
+
+test('com navegador: só captura nova não vira commit nem junção', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: verde });
+  cl.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'so captura' });
+  const antes = git(p.cwd, 'rev-parse', 'HEAD');
+  writeFileSync(join(p.cwd, 'tela.png'), 'png');
+  assert.deepEqual(await cl.fechar({ conversa: CONVERSA }), { mudou: false });
+  assert.equal(git(p.cwd, 'rev-parse', 'HEAD'), antes);
+});
+
+test('sem navegador: imagem nova continua indo no commit', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: verde });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'imagem' });
+  writeFileSync(join(p.cwd, 'logo.png'), 'png');
+  await cl.fechar({ conversa: CONVERSA });
+  assert.equal(git(p.cwd, 'show', '--name-only', '--format=', p.branch), 'logo.png');
+});
+
 test('outro repo: worktree fora do repo, a partir da branch padrão do origin; repo-travado também em worktree', async (t) => {
   const c = tudo(t), cl = ciclo(c);
   const origem = join(c.tmp, 'origin.git'); mkdirSync(origem); git(origem, 'init', '-q', '--bare', '-b', 'main');
