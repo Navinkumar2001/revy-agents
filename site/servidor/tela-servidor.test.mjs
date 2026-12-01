@@ -121,5 +121,6 @@ test('só a página /vps deixa o noVNC carregar imagens data: (JPEG do Tight); a
   const { url, cookie } = await montar(t);
   const csp = async caminho => (await fetch(url + caminho, { headers: { cookie } })).headers.get('content-security-policy');
   assert.match(await csp('/vps'), /img-src 'self' blob: data:/);
+  assert.equal((await csp('/vps')).replace("img-src 'self' blob: data:", "img-src 'self' blob:"), await csp('/conversa'), 'só o img-src muda na /vps');
   assert.ok(!(await csp('/conversa')).includes('data:'));
 });
