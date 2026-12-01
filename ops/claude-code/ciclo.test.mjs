@@ -400,3 +400,16 @@ test('com navegador: o resultado do fechar lista as capturas deixadas de fora; n
   const g = await cl.fechar({ conversa: CONVERSA });
   assert.deepEqual(g.foraDoCommit, ['a1.png', 'b.png'], 'segue avisando enquanto soltas');
 });
+
+test('com navegador: captura na raiz fica fora do commit; asset novo em subpasta segue no commit', async (t) => {
+  const c = tudo(t), cl = ciclo(c, { portao: verde });
+  cl.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'raiz-e-subpasta' });
+  writeFileSync(join(p.cwd, 'tela.png'), 'x');
+  mkdirSync(join(p.cwd, 'public'));
+  writeFileSync(join(p.cwd, 'public', 'og.png'), 'y');
+  skill(p.cwd, 'nova', 'x\n');
+  const r = await cl.fechar({ conversa: CONVERSA });
+  assert.deepEqual(r.foraDoCommit, ['tela.png']);
+  assert.deepEqual(git(p.cwd, 'show', '--name-only', '--format=', p.branch).split('\n').sort(), ['Skills/nova/SKILL.md', 'public/og.png'].sort());
+});

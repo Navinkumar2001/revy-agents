@@ -258,9 +258,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (sujo) {
       await exigirWt(e, ["add", "-A"]);
       // Com navegador na conversa, o MCP grava captura de nome explícito na raiz do cliente (a worktree: o Claude Code
-      // manda a worktree como root e ela vence o cwd do processo). Imagem nova fica fora do commit, solta na worktree.
+      // manda a worktree como root e ela vence o cwd do processo). Imagem nova fica fora do commit, solta na worktree. Só na raiz: asset novo em subpasta (public/og.png) segue no commit.
       if (navegador(e.conversa) !== "nenhum") {
-        const novas = (await exigirWt(e, ["diff", "--cached", "--name-only", "--diff-filter=A", "-z"])).split("\0").filter((f) => IMAGEM_DE_CAPTURA.test(f));
+        const novas = (await exigirWt(e, ["diff", "--cached", "--name-only", "--diff-filter=A", "-z"])).split("\0").filter((f) => IMAGEM_DE_CAPTURA.test(f) && !f.includes("/"));
         // `:(literal)`: o nome da captura não é glob (a*.png).
         if (novas.length) { await exigirWt(e, ["reset", "-q", "--", ...novas.map((n) => `:(literal)${n}`)]); foraDoCommit = novas; }
       }

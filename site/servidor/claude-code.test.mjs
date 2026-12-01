@@ -409,3 +409,12 @@ test('capturas deixadas fora do commit viram um aviso na mensagem, com a worktre
   const r = await cc.enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
   assert.match(r.mensagem, /_Imagens novas ficaram fora do commit \(navegador ligado\): a\.png, b\.png\. Estão na worktree .+; peça para commitar se forem de propósito\._$/);
 });
+
+test('capturas fora do commit: a mensagem lista só as 5 primeiras e conta o resto', async (t) => {
+  const raiz = pasta(t);
+  const nomes = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png', 'g.png'];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo: cicloFalso({ fechar: { mudou: false, foraDoCommit: nomes } }) });
+  const r = await cc.enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r.mensagem, /: a\.png, b\.png, c\.png, d\.png, e\.png e mais 2\. /);
+  assert.doesNotMatch(r.mensagem, /f\.png/);
+});
