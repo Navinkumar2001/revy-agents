@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { atalhoDeEnvio, criarFilas } from './fila-envio.mjs';
+
+// localStorage falso, em memória.
+const guardarFalso = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
+const relogio = (t = 1_000_000) => { const r = () => r.t; r.t = t; return r; };
+
+test('por três itens: proxima devolve na ordem', () => {
+  const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
+  for (const texto of ['um', 'dois', 'tres']) f.por('c1', { texto, skill: null });
+  assert.deepEqual(f.itens('c1').map(i => i.texto), ['um', 'dois', 'tres']);
+  assert.equal(f.proxima('c1').texto, 'um');
+  assert.equal(f.proxima('c1').texto, 'dois');
+  assert.equal(f.proxima('c1').texto, 'tres');
+  assert.equal(f.proxima('c1'), null);
+});
+
+test('devolver põe na frente e proxima devolve null até retomar', () => {
+  const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
+  f.por('c1', { texto: 'b' });
+  f.devolver('c1', { texto: 'a' });
+  assert.equal(f.parada('c1'), true);
+  assert.equal(f.proxima('c1'), null);
+  f.retomar('c1');
+  assert.equal(f.parada('c1'), false);
+  assert.equal(f.proxima('c1').texto, 'a');
+  assert.equal(f.proxima('c1').texto, 'b');
+});
+
+test('adiantar põe na frente sem parar a fila', () => {
+  const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
+  f.por('c1', { texto: 'b' });
+  f.adiantar('c1', { texto: 'a' });
+  assert.equal(f.parada('c1'), false);
+  assert.equal(f.proxima('c1').texto, 'a');
+});
+
+test('itens e a parada sobrevivem a um criarFilas novo (recarregar)', () => {
+  const guardar = guardarFalso();
+  const t = relogio();
+  const antes = criarFilas({ guardar, aba: 'A', agora: t });
+  antes.por('c1', { texto: 'um', skill: 'x' });
+  antes.devolver('c1', { texto: 'zero' });
+  const depois = criarFilas({ guardar, aba: 'A2', agora: t });
+  t.t += 61_000; // a aba antiga morreu junto com o recarregamento
+  assert.deepEqual(depois.itens('c1').map(i => i.texto), ['zero', 'um']);
+  assert.equal(depois.itens('c1')[1].skill, 'x');
+  assert.equal(depois.parada('c1'), true);
+});
+
+test('aba B não recebe item da aba A viva; sem batida há 61 s, adota', () => {
+  const guardar = guardarFalso(), t = relogio();
+  const a = criarFilas({ guardar, aba: 'A', agora: t });
+  const b = criarFilas({ guardar, aba: 'B', agora: t });
+  a.por('c1', { texto: 'da A' });
+  assert.equal(b.proxima('c1'), null);
+  assert.equal(a.itens('c1').length, 1);
+  t.t += 30_000; b.bater();
+  assert.equal(b.proxima('c1'), null, 'A ainda dentro dos 60 s');
+  t.t += 31_000; b.bater(); // 61 s desde a última batida da A
+  assert.equal(b.proxima('c1').texto, 'da A');
+});
+
+test('batida da aba mantém os itens dela', () => {
+  const guardar = guardarFalso(), t = relogio();
+  const a = criarFilas({ guardar, aba: 'A', agora: t });
+  const b = criarFilas({ guardar, aba: 'B', agora: t });
+  a.por('c1', { texto: 'x' });
+  for (let i = 0; i < 6; i++) { t.t += 20_000; a.bater(); }
+  assert.equal(b.proxima('c1'), null);
+});
+
+test('tirar remove por posição e limpa a parada quando esvazia', () => {
+  const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
+  f.por('c1', { texto: 'a' }); f.por('c1', { texto: 'b' });
+  f.devolver('c1', { texto: 'z' });
+  assert.equal(f.tirar('c1', 1).texto, 'a');
+  f.tirar('c1', 0); f.tirar('c1', 0);
+  assert.equal(f.itens('c1').length, 0);
+  assert.equal(f.parada('c1'), false);
+});
+
+test('guardar quebrado não derruba a fila', () => {
+  const ruim = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() { throw new Error('x'); } };
+  const f = criarFilas({ guardar: ruim, aba: 'A', agora: relogio() });
+  f.por('c1', { texto: 'a' });
+  assert.equal(f.proxima('c1').texto, 'a');
+});
+
+test('atalhoDeEnvio', () => {
+  assert.equal(atalhoDeEnvio({ key: 'Escape' }, { selecionado: false, ocupada: true }), 'agora');
+  assert.equal(atalhoDeEnvio({ key: 'c', ctrlKey: true }, { selecionado: true, ocupada: true }), null);
+  assert.equal(atalhoDeEnvio({ key: 'c', ctrlKey: true }, { selecionado: false, ocupada: false }), null);
+  assert.equal(atalhoDeEnvio({ key: 'c', ctrlKey: true }, { selecionado: false, ocupada: true }), 'agora');
+  assert.equal(atalhoDeEnvio({ key: 'c', metaKey: true }, { selecionado: false, ocupada: true }), 'agora');
+  assert.equal(atalhoDeEnvio({ key: 'Enter' }, { selecionado: false, ocupada: true }), 'fila');
+  assert.equal(atalhoDeEnvio({ key: 'Enter', shiftKey: true }, { selecionado: false, ocupada: true }), null);
+  assert.equal(atalhoDeEnvio({ key: 'Enter' }, { selecionado: false, ocupada: false }), null);
+});

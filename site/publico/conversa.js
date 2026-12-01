@@ -5,6 +5,7 @@ import { arquivar } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
+import { atalhoDeEnvio, criarFilas } from './fila-envio.mjs';
 import { bolinha, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 
@@ -17,8 +18,11 @@ const emCurso = new Map();
 const prontas = new Set(), falhas = new Map();
 const ocupada = () => emCurso.has(conversa);
 // Mensagens escritas enquanto a conversa responde: id -> [{texto, skill}]. Saem uma por vez, na ordem, quando a anterior
-// termina (respondida ou parada). Erro para a fila daquela conversa (`paradas`) até a pessoa retomar. Só nesta aba.
-const filas = new Map(), paradas = new Set();
+// termina (respondida ou parada). Erro para a fila daquela conversa até a pessoa retomar. Fica no localStorage
+// (sobrevive ao recarregar) e cada item tem dono: a aba que o pôs; ver fila-envio.mjs.
+const filas = criarFilas();
+// Batida da aba a cada 20 s; a retomada pega itens de uma aba que morreu (recarregar) quando passam os 60 s.
+setInterval(() => { filas.bater(); seguirFila(conversa); }, 20_000);
 // Skill chamada com `/`: skills do projeto, a escolhida (chip) e o item destacado no popover.
 let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
 let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
@@ -73,6 +77,9 @@ function controles() {
   $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
+  // Com o turno em curso, "Na fila" e "Agora" tomam o lugar do botão de enviar.
+  $('enviar').hidden = ocupada(); $('envio-duplo').hidden = !ocupada();
+  $('na-fila').disabled = $('enviar').disabled; $('agora').disabled = Boolean(emCurso.get(conversa)?.cancelado);
   const rotuloEnviar = ocupada() ? 'Pôr na fila (Enter)' : 'Enviar (Enter)';
   $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() ? 'Pôr mensagem na fila' : 'Enviar mensagem');
   $('anexar').disabled = !livre || pend.length >= MAX_ANEXOS;
@@ -1100,45 +1107,51 @@ async function concluir(id, r, { passos, pendente, guardados }) {
 
 // ---- fila ----
 function porNaFila(id, item) {
-  filas.set(id, [...(filas.get(id) ?? []), item]);
+  filas.por(id, item);
   $('pedido').value = ''; escolher(null); fecharSlash();
   pintarFila(); controles();
 }
 function devolverAFila(id, item, motivo) {
-  filas.set(id, [item, ...(filas.get(id) ?? [])]);
-  paradas.add(id);
+  filas.devolver(id, item);
   if (motivo && conversa !== id) falhas.set(id, { texto: '', skill: null, guardados: [], motivo: `${motivo} A fila desta conversa parou.` });
   pintarFila();
 }
+// "Agora": o que está no campo vai para a frente da fila e o turno em curso é parado (o mesmo Parar dos dois agentes).
+// Quando a resposta parada chega, `concluir` chama `seguirFila` e o primeiro item sai. Campo e fila vazios: só para.
+function agoraJa() {
+  if (!ocupada() || emCurso.get(conversa)?.cancelado) return;
+  const texto = $('pedido').value.trim();
+  if (texto && !$('enviar').disabled) { filas.adiantar(conversa, { texto, skill: skillEscolhida }); $('pedido').value = ''; escolher(null); fecharSlash(); pintarFila(); }
+  $('cancelar').click();
+}
 // Manda a próxima da fila quando a conversa está aberta e livre.
 function seguirFila(id) {
-  const fila = filas.get(id);
-  if (!fila?.length || paradas.has(id) || conversa !== id || emCurso.has(id) || !agente?.disponivel || somenteLeitura) return;
-  const item = fila.shift();
-  if (!fila.length) filas.delete(id);
+  if (conversa !== id || emCurso.has(id) || !agente?.disponivel || somenteLeitura) return;
+  const item = filas.proxima(id);
+  if (!item) return;
   pintarFila();
   enviar(null, item);
 }
 function pintarFila() {
-  const lista = $('fila-envio'), fila = filas.get(conversa) ?? [];
+  const lista = $('fila-envio'), fila = filas.itens(conversa);
   const itens = fila.map((item, i) => {
     const li = elemento('li', undefined, 'cv-fila-item');
     const editar = elemento('button', 'Editar', 'cv-fila-editar'); editar.type = 'button'; editar.title = 'Tirar da fila e voltar ao campo';
     editar.addEventListener('click', () => {
-      const [tirado] = fila.splice(i, 1); if (!fila.length) { filas.delete(conversa); paradas.delete(conversa); }
+      const tirado = filas.tirar(conversa, i); if (!tirado) return;
       const campo = $('pedido'); campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
       if (tirado.skill && !skillEscolhida) escolher(tirado.skill);
       pintarFila(); controles(); campo.focus();
     });
     const tirar = elemento('button', '×', 'cv-fila-tirar'); tirar.type = 'button'; tirar.setAttribute('aria-label', 'Tirar da fila'); tirar.title = 'Tirar da fila';
-    tirar.addEventListener('click', () => { fila.splice(i, 1); if (!fila.length) { filas.delete(conversa); paradas.delete(conversa); } pintarFila(); controles(); });
+    tirar.addEventListener('click', () => { filas.tirar(conversa, i); pintarFila(); controles(); });
     li.append(elemento('span', `${i + 1}.`, 'cv-fila-n'), elemento('span', (item.skill ? `/${item.skill} ` : '') + item.texto, 'cv-fila-texto'), editar, tirar);
     return li;
   });
-  if (fila.length && paradas.has(conversa)) {
+  if (fila.length && filas.parada(conversa)) {
     const li = elemento('li', undefined, 'cv-fila-item cv-fila-parada');
     const retomar = elemento('button', 'Retomar', 'cv-fila-editar'); retomar.type = 'button';
-    retomar.addEventListener('click', () => { const id = conversa; paradas.delete(id); $('chat-erro').hidden = true; pintarFila(); seguirFila(id); });
+    retomar.addEventListener('click', () => { const id = conversa; filas.retomar(id); $('chat-erro').hidden = true; pintarFila(); seguirFila(id); });
     li.append(elemento('span', 'A fila parou depois de um erro.', 'cv-fila-texto'), retomar);
     itens.unshift(li);
   }
@@ -1409,6 +1422,14 @@ $('cancelar').addEventListener('click', () => {
   // O Claude Code responde ao parar, depois de salvar o que estava feito (e diz onde): espera essa resposta, com um
   // limite. O agente devolve 499 e não tem o que esperar. Parar só corta esta mensagem: a fila segue.
   if (t.claudeCode && !t.resumindo) setTimeout(() => t.abortar?.abort(), 30_000); else t.abortar?.abort();
+});
+$('agora').addEventListener('click', agoraJa);
+// Esc, ou Ctrl/Cmd+C sem nada selecionado, com a conversa respondendo: para e manda a próxima já.
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || !ocupada() || e.target.closest?.('dialog, select, #troca-modelo')) return;
+  if (!$('lista-projetos').hidden || (movel.matches && $('workspace').classList.contains('drawer'))) return;
+  const selecionado = Boolean(window.getSelection()?.toString()) || (e.target.selectionStart != null && e.target.selectionStart !== e.target.selectionEnd);
+  if (atalhoDeEnvio(e, { selecionado, ocupada: true }) === 'agora') { e.preventDefault(); agoraJa(); }
 });
 $('nova-conversa').addEventListener('click', nova);
 $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidden ? abrirMenuProjetos() : fecharMenuProjetos()));

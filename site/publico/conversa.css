@@ -270,6 +270,12 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-fila-item{display:flex;align-items:center;gap:8px;min-height:30px;padding:2px 4px 2px 10px;border:1px dashed var(--line);border-radius:10px;background:var(--poco);font-size:.86rem;animation:entra .22s var(--mola)}
 .cv-fila-n{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
 .cv-fila-texto{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-envio-duplo{display:inline-flex;align-items:center;gap:6px}
+.cv-envio-duplo[hidden]{display:none}
+.editor-page .cv-envio-texto{min-height:34px;padding:0 12px;border-radius:999px;font-size:.84rem;background:transparent;border:1px solid var(--line);color:inherit}
+.editor-page .cv-envio-texto:hover:not(:disabled){background:var(--hover)}
+.editor-page .cv-envio-texto:disabled{opacity:.5}
+.editor-page .cv-envio-agora{border-color:currentColor}
 .cv-fila-parada{border-style:solid;color:var(--muted)}
 .editor-page .cv-fila-editar,.editor-page .cv-fila-tirar{flex:none;min-height:26px;padding:0 8px;border-radius:8px;font-size:.8rem;background:transparent;border:1px solid var(--line);color:inherit}
 .editor-page .cv-fila-tirar{width:26px;padding:0;font-size:1rem;line-height:1}
