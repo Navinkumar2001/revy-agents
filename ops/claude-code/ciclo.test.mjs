@@ -413,3 +413,19 @@ test('com navegador: captura na raiz fica fora do commit; asset novo em subpasta
   assert.deepEqual(r.foraDoCommit, ['tela.png']);
   assert.deepEqual(git(p.cwd, 'show', '--name-only', '--format=', p.branch).split('\n').sort(), ['Skills/nova/SKILL.md', 'public/og.png'].sort());
 });
+
+test('guardar (pedido parado): commit só na branch da conversa, sem juntar no brain; sem liberação não commita', async (t) => {
+  const c = tudo(t), cl = ciclo(c);
+  const antes = git(c.raiz, 'rev-parse', 'HEAD');
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'meio caminho' });
+  skill(p.cwd, 'meia', '# meia\n');
+  const g = await cl.guardar({ conversa: CONVERSA, escrita: true });
+  assert.deepEqual([g.guardou, g.branch], [true, p.branch]);
+  assert.equal(git(p.cwd, 'log', '-1', '--format=%s'), 'Save work in progress');
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+  assert.equal(git(c.raiz, 'rev-parse', 'HEAD'), antes, 'a raiz não anda');
+  assert.equal((await cl.guardar({ conversa: CONVERSA, escrita: true })).guardou, false, 'nada novo, nada a commitar');
+  cl.liberar({ conversa: CONVERSA, ligar: false });
+  skill(p.cwd, 'outra', '# outra\n');
+  assert.equal((await cl.guardar({ conversa: CONVERSA, escrita: true })).guardou, false);
+});

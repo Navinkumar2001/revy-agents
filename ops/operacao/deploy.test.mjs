@@ -1,0 +1,230 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fecho, entradasDoGateway, planejar, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
+
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
+const escrever = (raiz, rel, texto) => { mkdirSync(dirname(join(raiz, rel)), { recursive: true }); writeFileSync(join(raiz, rel), texto); };
+
+// Um brain de mentira com o formato das entradas de verdade.
+const ARVORE = {
+  "site/servidor/server.mjs": 'import { a } from "./a.mjs";\nimport { u } from "../../ops/comum/util.mjs";\nexport const s = a + u;\n',
+  "site/servidor/a.mjs": "export const a = 1;\n",
+  "site/publico/app.js": "console.log(1);\n",
+  "ops/comum/util.mjs": "export const u = 2;\n",
+  "ops/agente/plugin/index.js": 'const modulo = (nome) => import(nome);\nmodulo("canal/telegram.mjs");\nimport(pathToFileURL(join(RAIZ, "ops", "agente", "passos.mjs")).href);\n',
+  "ops/canal/telegram.mjs": "export const t = 1;\n",
+  "ops/agente/passos.mjs": "export const p = 1;\n",
+  "ops/agente/config.mjs": 'import "./modelo.mjs";\nconst x = { args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"] };\n',
+  "ops/agente/modelo.mjs": "export const m = 1;\n",
+  "ops/empresa/brain-mcp.mjs": 'import "./brain.mjs";\n',
+  "ops/empresa/brain.mjs": "export const b = 1;\n",
+  "ops/operacao/navegador-vps.mjs": "export const n = 1;\n",
+  "ops/operacao/novnc.sh": "#!/bin/sh\n",
+  "ops/operacao/servico.mjs": "export const sv = 1;\n",
+  "Skills/x/SKILL.md": "# x\n",
+  "config/pessoas.json": "{}\n",
+  "package-lock.json": "{}\n",
+};
+
+function montar(t) {
+  const tmp = mkdtempSync(join(tmpdir(), "deploy-"));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const origem = join(tmp, "origem.git"), raiz = join(tmp, "brain"), outro = join(tmp, "outro");
+  git(tmp, "init", "-q", "--bare", "-b", "main", origem);
+  for (const d of [raiz, outro]) {
+    git(tmp, "clone", "-q", origem, d);
+    git(d, "config", "user.email", "g@x.invalid"); git(d, "config", "user.name", "g"); git(d, "config", "commit.gpgsign", "false");
+  }
+  git(raiz, "checkout", "-q", "-b", "main");
+  for (const [rel, texto] of Object.entries(ARVORE)) escrever(raiz, rel, texto);
+  git(raiz, "add", "-A"); git(raiz, "commit", "-q", "-m", "base"); git(raiz, "push", "-q", "origin", "main");
+  git(outro, "pull", "-q", "origin", "main");
+  // Do GitHub: um commit novo na main, empurrado de outro lugar.
+  const empurrar = (arquivos, mensagem) => {
+    for (const [rel, texto] of Object.entries(arquivos)) escrever(outro, rel, texto);
+    git(outro, "add", "-A"); git(outro, "commit", "-q", "-m", mensagem); git(outro, "push", "-q", "origin", "HEAD:main");
+  };
+  return { tmp, raiz, empurrar };
+}
+
+// git e node de verdade; systemctl, npm e bash gravados.
+function sistema({ falhar = () => false } = {}) {
+  const chamadas = [];
+  const executar = (cmd, args, o = {}) => {
+    if (cmd === "git" || cmd === process.execPath) {
+      const r = spawnSync(cmd, args, { cwd: o.cwd, env: o.env ?? process.env, encoding: "utf8" });
+      return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+    }
+    chamadas.push([cmd, ...args].join(" "));
+    return { status: falhar(cmd, args) ? 1 : 0, stdout: "", stderr: falhar(cmd, args) ? "deu ruim" : "" };
+  };
+  return { chamadas, executar };
+}
+
+const opcoes = (c, s, extra = {}) => {
+  const alertas = [];
+  return { alertas, o: { raiz: c.raiz, executar: s.executar, alertar: async (a) => { alertas.push(a); return "enviado"; }, destinoUnits: join(c.tmp, "units"), ocupado: () => ({ ocupado: false }), esperarMs: 0, dormir: async () => {}, gerar: () => [], ...extra } };
+};
+
+test("fecho segue import relativo, modulo() e join(RAIZ, ...) do plugin; ignora pacote", (t) => {
+  const c = montar(t);
+  assert.deepEqual([...fecho(c.raiz, ["site/servidor/server.mjs"])].sort(), ["ops/comum/util.mjs", "site/servidor/a.mjs", "site/servidor/server.mjs"]);
+  const g = fecho(c.raiz, entradasDoGateway(c.raiz));
+  for (const f of ["ops/agente/plugin/index.js", "ops/canal/telegram.mjs", "ops/agente/passos.mjs", "ops/empresa/brain-mcp.mjs", "ops/empresa/brain.mjs"]) assert.ok(g.has(f), f);
+  assert.ok(!g.has("ops/agente/config.mjs"), "a config é gerada, não carregada pelo processo do gateway");
+});
+
+test("planejar: cada mudança reinicia só o que a carrega", (t) => {
+  const c = montar(t);
+  const p = (...m) => planejar(c.raiz, m);
+  assert.deepEqual(p("site/servidor/a.mjs").reiniciar, ["painel"]);
+  assert.deepEqual(p("ops/comum/util.mjs").checar, ["ops/comum/util.mjs"]);
+  assert.deepEqual(p("ops/canal/telegram.mjs").reiniciar, ["gateway"]);
+  assert.deepEqual(p("ops/empresa/brain.mjs").reiniciar, ["gateway"]);
+  assert.deepEqual(p("ops/operacao/novnc.sh").reiniciar, ["novnc"]);
+  assert.deepEqual(p("site/publico/app.js", "Skills/x/SKILL.md").reiniciar, [], "estático e skill são lidos do disco");
+  const cfg = p("config/pessoas.json");
+  assert.deepEqual([cfg.reiniciar, cfg.configDoGateway], [[], true]);
+  assert.equal(p("ops/agente/modelo.mjs").configDoGateway, true);
+  assert.equal(p("ops/agente/plugin/index.js", "config/pessoas.json").configDoGateway, false, "o gateway gera a config ao subir");
+  const npm = p("package-lock.json");
+  assert.deepEqual([npm.npm, npm.reiniciar], [true, ["gateway", "navegador", "painel"]]);
+  assert.equal(p("ops/operacao/servico.mjs").units, true);
+  assert.deepEqual(p("site/servidor/a.mjs").importar, ["site/servidor/server.mjs"]);
+});
+
+test("primeira rodada só anota o HEAD; depois puxa a main e reinicia o painel", async (t) => {
+  const c = montar(t), s = sistema();
+  const { alertas, o } = opcoes(c, s);
+  const inicio = await rodarDeploy(o);
+  assert.equal(inicio.status, "inicio");
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, git(c.raiz, "rev-parse", "HEAD"));
+  assert.equal((await rodarDeploy(o)).status, "em-dia");
+
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 3;\n" }, "Change a");
+  const r = await rodarDeploy(o);
+  assert.equal(r.puxou, "puxou");
+  assert.equal(r.status, "ok");
+  assert.equal(git(c.raiz, "log", "-1", "--format=%s"), "Change a");
+  assert.deepEqual(s.chamadas, ["systemctl --user restart gustavo-brain-painel.service", "systemctl --user is-active --quiet gustavo-brain-painel.service"]);
+  assert.match(alertas[0].assunto, /reiniciei painel/);
+  assert.deepEqual(alertas[0].linhas, ["- Change a"]);
+  assert.equal((await rodarDeploy(o)).status, "em-dia");
+});
+
+test("conversa em andamento no painel segura o restart; livre, segue", async (t) => {
+  const c = montar(t), s = sistema();
+  let ocupado = true;
+  const { o } = opcoes(c, s, { ocupado: () => (ocupado ? { ocupado: true, desde: "x" } : { ocupado: false }) });
+  await rodarDeploy(o);
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 4;\n" }, "Change a");
+  assert.equal((await rodarDeploy(o)).status, "esperando");
+  assert.deepEqual(s.chamadas, []);
+  ocupado = false;
+  assert.equal((await rodarDeploy(o)).status, "ok");
+});
+
+test("erro de sintaxe: nada reinicia, alerta, e o mesmo HEAD só é tentado de novo depois", async (t) => {
+  const c = montar(t), s = sistema();
+  let agora = Date.parse("2026-12-01T12:00:00Z");
+  const { alertas, o } = opcoes(c, s);
+  await rodarDeploy({ ...o, agora });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = ;\n" }, "Break a");
+  const r = await rodarDeploy({ ...o, agora });
+  assert.equal(r.status, "falhou");
+  assert.match(r.motivo, /site\/servidor\/a\.mjs não passou no node --check/);
+  assert.deepEqual(s.chamadas, []);
+  assert.match(alertas[0].assunto, /não subiu/);
+  assert.equal((await rodarDeploy({ ...o, agora: agora + 60_000 })).status, "falhou-antes");
+  // O conserto chega: o diff vem do último deploy bom, então o painel reinicia.
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Fix a");
+  agora += 120_000;
+  const ok = await rodarDeploy({ ...o, agora });
+  assert.equal(ok.status, "ok");
+  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+});
+
+test("serviço que não volta depois do restart vira alerta, e o HEAD fica anotado", async (t) => {
+  const c = montar(t), s = sistema({ falhar: (cmd, args) => cmd === "systemctl" && args.includes("is-active") });
+  const { alertas, o } = opcoes(c, s);
+  await rodarDeploy(o);
+  c.empurrar({ "ops/canal/telegram.mjs": "export const t = 2;\n" }, "Change telegram");
+  const r = await rodarDeploy(o);
+  assert.deepEqual([r.status, r.caidos], ["caiu", ["gateway"]]);
+  assert.match(alertas[0].assunto, /gateway não voltou/);
+  assert.equal((await rodarDeploy(o)).status, "em-dia");
+});
+
+test("config/: gera a config do gateway sem reiniciar; package-lock: npm ci antes", async (t) => {
+  const c = montar(t), s = sistema();
+  const { o } = opcoes(c, s);
+  await rodarDeploy(o);
+  c.empurrar({ "config/pessoas.json": '{"a":1}\n' }, "Change pessoas");
+  await rodarDeploy(o);
+  assert.deepEqual(s.chamadas, ["bash ops/agente/gateway.sh config validate"]);
+  s.chamadas.length = 0;
+  c.empurrar({ "package-lock.json": '{"v":2}\n' }, "Bump lock");
+  await rodarDeploy(o);
+  assert.equal(s.chamadas[0], "npm ci --no-audit --no-fund");
+  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-gateway.service"));
+});
+
+test("não avança com commit local na raiz: deixa para o git-sync", async (t) => {
+  const c = montar(t), s = sistema();
+  const { o } = opcoes(c, s);
+  await rodarDeploy(o);
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Remote");
+  escrever(c.raiz, "Skills/x/SKILL.md", "# local\n");
+  git(c.raiz, "commit", "-q", "-am", "Local");
+  const r = await rodarDeploy(o);
+  assert.equal(r.puxou, "espera-o-git-sync");
+  assert.deepEqual(s.chamadas, [], "o commit local (só uma skill) não reinicia nada");
+});
+
+test("sincronizarUnits: copia só o que mudou, liga a nova, reinicia o serviço de pé mudado", (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "units-"));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const destino = join(tmp, "user");
+  mkdirSync(destino);
+  writeFileSync(join(destino, "gustavo-brain-painel.service"), "velho\n");
+  writeFileSync(join(destino, "gustavo-brain-vigia.service"), "igual\n");
+  writeFileSync(join(destino, "gustavo-brain-vigia.timer"), "velho\n");
+  const gerar = ({ saida }) => {
+    const f = (nome, tipos) => ({ nome, arquivos: Object.entries(tipos).map(([tipo, texto]) => { const a = join(saida, `gustavo-brain-${nome}.${tipo}`); writeFileSync(a, texto); return a; }) });
+    return [f("painel", { service: "novo\n" }), f("vigia", { service: "igual\n", timer: "novo\n" }), f("deploy", { service: "d\n", timer: "t\n" })];
+  };
+  const s = sistema();
+  const r = sincronizarUnits({ raiz: tmp, destino, executar: s.executar, gerar });
+  assert.deepEqual(r, { novas: ["gustavo-brain-deploy.timer"], mudadas: ["gustavo-brain-painel.service", "gustavo-brain-vigia.timer"], reiniciar: ["painel"] });
+  assert.deepEqual(s.chamadas, ["systemctl --user daemon-reload", "systemctl --user enable --now gustavo-brain-deploy.timer", "systemctl --user restart gustavo-brain-vigia.timer"]);
+  assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "novo\n");
+  assert.ok(existsSync(join(destino, "gustavo-brain-deploy.service")));
+  s.chamadas.length = 0;
+  assert.deepEqual(sincronizarUnits({ raiz: tmp, destino, executar: s.executar, gerar }), { novas: [], mudadas: [], reiniciar: [] });
+  assert.deepEqual(s.chamadas, []);
+});
+
+test("ocupação: o arquivo existe enquanto há chamada; pid morto vale como livre", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "ocupado-"));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const arquivo = join(tmp, "m.json");
+  writeFileSync(arquivo, "sobra");
+  const oc = criarOcupacao(arquivo);
+  assert.ok(!existsSync(arquivo), "sobra do painel anterior sai ao subir");
+  let soltar;
+  const longa = oc.durante(() => new Promise((ok) => { soltar = ok; }));
+  const curta = oc.durante(async () => painelOcupado(arquivo).ocupado);
+  assert.equal(await curta, true);
+  assert.ok(existsSync(arquivo), "a longa ainda roda");
+  soltar();
+  await longa;
+  assert.ok(!existsSync(arquivo));
+  writeFileSync(arquivo, JSON.stringify({ pid: 999999999 }));
+  assert.equal(painelOcupado(arquivo, { vivo: () => false }).ocupado, false);
+  assert.equal(painelOcupado(arquivo, { vivo: () => true }).ocupado, true);
+});

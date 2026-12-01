@@ -151,7 +151,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
           aoSessao: () => ciclo.iniciou(id) });
       } catch (e) {
-        if (e?.cancelado) throw erro(499, 'Pedido cancelado.');
+        // Parado pelo botão: não é erro. O que já estava mexido vira commit na branch da conversa e a resposta diz isso;
+        // a pergunta e os passos ficam na conversa (antes sumiam, e o texto voltava ao campo).
+        if (e?.cancelado) {
+          const g = await ciclo.guardar({ conversa: id, escrita: !leitura });
+          const nota = g.guardou
+            ? `_Parado a pedido. O que já estava feito ficou salvo num commit na branch \`${g.branch}\`; a próxima mensagem continua dali e junta tudo._`
+            : g.erro ? `_Parado a pedido. Não consegui salvar o que já estava feito (${g.erro}); os arquivos seguem na worktree ${p.cwd}._`
+            : '_Parado a pedido._';
+          return { mensagem: nota, parado: true, custo: null, modelo: CLAUDE_CODE.ref, ...(p.branch && { branch: p.branch }) };
+        }
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
         throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
       }

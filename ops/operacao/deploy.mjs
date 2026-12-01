@@ -1,0 +1,312 @@
+#!/usr/bin/env node
+// Deploy automático na VPS: o que entra na main sobe sozinho, sem SSH.
+//
+// Roda a cada minuto pelo systemd (`gustavo-brain-deploy.timer`, gerado por `servico.mjs units`), numa unit própria:
+// reiniciar o painel daqui não mata o próprio deploy. Cada rodada:
+//
+//   1. puxa: `fetch` e `merge --ff-only origin/<ramo>` no checkout da raiz, com a mesma trava do git-sync. Se não dá
+//      para avançar sem rebase (commit local, arquivo sujo no caminho), não mexe: o git-sync da rodada lenta integra.
+//   2. compara o HEAD com o último deploy (.git/brain-deploy.json). A primeira rodada só anota o HEAD.
+//   3. decide pelo que mudou entre os dois (`planejar`):
+//        painel     arquivo no fecho de imports de site/servidor/server.mjs (site/publico é lido do disco a cada pedido)
+//        gateway    plugin, gateway.sh ou fecho dos MCPs que a config do gateway sobe
+//        navegador  fecho de ops/operacao/navegador-vps.mjs; novnc: ops/operacao/novnc.sh
+//        config/ ou fecho de ops/agente/config.mjs: gera a config do gateway de novo (`gateway.sh config validate`); o
+//                   gateway relê o openclaw.json sozinho, sem restart
+//        package-lock.json: `npm ci` e restart dos serviços em node
+//        fecho de servico.mjs: gera as units, copia as que mudaram, `daemon-reload`, liga as novas
+//      Timers (timer, vigia, backup...) rodam processo novo a cada vez: não há o que reiniciar.
+//   4. com conversa em andamento no painel (.git/brain-painel-ocupado.json, ops/operacao/ocupado.mjs) e painel ou
+//      gateway na lista, espera a próxima rodada.
+//   5. confere a sintaxe dos arquivos mudados e importa as entradas do painel e do navegador; falhou, nada reinicia, o
+//      que roda segue como estava e o alerta vai para o tópico Alertas. O mesmo HEAD só é tentado de novo em 15 min.
+//   6. reinicia, espera alguns segundos e confere `is-active`. Deu certo: uma linha no tópico Alertas dizendo o quê.
+//
+// Uso:
+//   node --env-file=.env ops/operacao/deploy.mjs            o que a unit chama
+//   node --env-file=.env ops/operacao/deploy.mjs --plano    só diz o que faria do último deploy até o HEAD
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, join, posix, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { pastaDeEstado } from "../aprovacao/crons.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
+import { pegarTrava } from "../empresa/git-sync.mjs";
+import { alertar as alertarDeVerdade } from "./alerta.mjs";
+import { arquivoDoMarcador, painelOcupado } from "./ocupado.mjs";
+import { gerarUnits } from "./servico.mjs";
+
+const UNIT = (nome) => `gustavo-brain-${nome}.service`;
+// Ordem do restart: o painel por último, que é por onde o Gustavo acompanha.
+const ORDEM = ["gateway", "navegador", "novnc", "painel"];
+const EM_NODE = ["gateway", "navegador", "painel"];
+const REPETIR_FALHA_MS = 15 * 60 * 1000;
+const AVISAR_ESPERA_MS = 2 * 60 * 60 * 1000;
+
+// ---- fecho de imports ----
+// Só caminhos relativos: pacote do node_modules muda pelo package-lock. O plugin do gateway importa por
+// `join(RAIZ, "ops", ...)` e por `modulo("x/y.mjs")` (ops/agente/plugin/index.js); os dois entram também.
+const IMPORTS = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.{1,2}\/[^"']+)\1/g;
+const MODULO_DO_PLUGIN = /\bmodulo\(\s*["']([^"']+)["']\s*\)/g;
+const JOIN_RAIZ = /\bjoin\(\s*RAIZ\s*((?:,\s*["'][^"']+["']\s*)+)\)/g;
+const MCP_DO_GATEWAY = /\$\{BRAIN_WORKSPACE\}\/(ops\/[^"'`\s]+\.mjs)/g;
+
+const lerTexto = (arquivo) => readFileSync(arquivo, "utf8");
+
+// Os arquivos (relativos à raiz, com /) que as entradas carregam, elas incluídas. Arquivo que não existe fica de fora.
+export function fecho(raiz, entradas, { ler = lerTexto } = {}) {
+  const vistos = new Set();
+  const fila = [...entradas];
+  while (fila.length) {
+    const rel = posix.normalize(fila.pop());
+    if (vistos.has(rel) || rel.startsWith("..")) continue;
+    let texto;
+    try {
+      texto = ler(join(raiz, rel));
+    } catch {
+      continue;
+    }
+    vistos.add(rel);
+    if (!/\.(mjs|js|cjs)$/.test(rel)) continue;
+    const pasta = posix.dirname(rel);
+    for (const m of texto.matchAll(IMPORTS)) fila.push(posix.join(pasta, m[2]));
+    for (const m of texto.matchAll(MODULO_DO_PLUGIN)) fila.push(posix.join("ops", m[1]));
+    for (const m of texto.matchAll(JOIN_RAIZ)) fila.push(posix.join(...[...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1])));
+  }
+  return vistos;
+}
+
+// O que o processo do gateway carrega: o script, o plugin e os servidores MCP que a config manda subir.
+export function entradasDoGateway(raiz, { ler = lerTexto } = {}) {
+  let config = "";
+  try {
+    config = ler(join(raiz, "ops", "agente", "config.mjs"));
+  } catch {
+    // sem config.mjs: só o plugin
+  }
+  const mcps = [...new Set([...config.matchAll(MCP_DO_GATEWAY)].map((m) => m[1]))].sort();
+  return ["ops/agente/gateway.sh", "ops/agente/plugin/index.js", "ops/agente/plugin/estado.js", "ops/agente/plugin/openclaw.plugin.json", "ops/agente/plugin/package.json", ...mcps];
+}
+
+// O que fazer com esta lista de arquivos mudados. Lê os arquivos da árvore atual (o HEAD novo).
+export function planejar(raiz, mudados, { ler = lerTexto } = {}) {
+  const lista = new Set(mudados);
+  const toca = (conjunto) => [...lista].some((f) => conjunto.has(f));
+  const npm = lista.has("package-lock.json");
+  const servicos = {
+    gateway: fecho(raiz, entradasDoGateway(raiz, { ler }), { ler }),
+    navegador: fecho(raiz, ["ops/operacao/navegador-vps.mjs"], { ler }),
+    novnc: fecho(raiz, ["ops/operacao/novnc.sh"], { ler }),
+    painel: fecho(raiz, ["site/servidor/server.mjs"], { ler }),
+  };
+  const reiniciar = ORDEM.filter((n) => (npm && EM_NODE.includes(n)) || toca(servicos[n]));
+  // Com o gateway reiniciando, o gateway.sh já gera a config ao subir.
+  const configDoGateway = !reiniciar.includes("gateway") && ([...lista].some((f) => f.startsWith("config/")) || toca(fecho(raiz, ["ops/agente/config.mjs"], { ler })));
+  const units = toca(fecho(raiz, ["ops/operacao/servico.mjs"], { ler }));
+  const checar = [...lista].filter((f) => /\.(mjs|js)$/.test(f) && reiniciar.some((n) => servicos[n].has(f))).sort();
+  // Importar de verdade pega o export que sumiu, que o --check não vê. Só as entradas com guarda de `main`.
+  const importar = [["painel", "site/servidor/server.mjs"], ["navegador", "ops/operacao/navegador-vps.mjs"]].filter(([n]) => reiniciar.includes(n)).map(([, f]) => f);
+  return { npm, reiniciar, configDoGateway, units, checar, importar };
+}
+
+// ---- units ----
+// Gera as units numa pasta temporária e copia para `destino` só as que mudaram. Nova: liga (o .timer quando há,
+// senão o .service), como `comandosSystemd`. Mudada: .timer reinicia o timer; .service de serviço sempre de pé volta
+// na lista `reiniciar`; .service de timer não pede nada (a próxima rodada já usa a nova).
+export function sincronizarUnits({ raiz, destino, node = process.execPath, executar, gerar = gerarUnits }) {
+  const temp = mkdtempSync(join(tmpdir(), "brain-units-"));
+  try {
+    const feitos = gerar({ raiz, saida: temp, node });
+    const r = { novas: [], mudadas: [], reiniciar: [] };
+    const copiar = [];
+    for (const f of feitos) {
+      const temTimer = f.arquivos.some((a) => a.endsWith(".timer"));
+      let nova = false;
+      for (const a of f.arquivos) {
+        const alvo = join(destino, basename(a));
+        const texto = readFileSync(a, "utf8");
+        const antigo = existsSync(alvo) ? readFileSync(alvo, "utf8") : null;
+        if (antigo === texto) continue;
+        copiar.push(a);
+        if (antigo === null) nova = true;
+        else {
+          r.mudadas.push(basename(a));
+          if (a.endsWith(".service") && !temTimer) r.reiniciar.push(f.nome);
+        }
+      }
+      if (nova) r.novas.push(basename(f.arquivos.find((a) => a.endsWith(".timer")) ?? f.arquivos[0]));
+    }
+    if (!copiar.length) return r;
+    mkdirSync(destino, { recursive: true });
+    for (const a of copiar) copyFileSync(a, join(destino, basename(a)));
+    const systemctl = (...args) => {
+      const s = executar("systemctl", ["--user", ...args], {});
+      if (s.status !== 0) throw new Error(`systemctl --user ${args.join(" ")} falhou: ${ultimaLinha(s)}`);
+    };
+    systemctl("daemon-reload");
+    for (const u of r.novas) systemctl("enable", "--now", u);
+    for (const u of r.mudadas.filter((m) => m.endsWith(".timer"))) systemctl("restart", u);
+    return r;
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+// ---- rodada ----
+function executarDeVerdade(comando, args, { cwd, env, timeout = 120_000 } = {}) {
+  const r = spawnSync(comando, args, { cwd, env: env ?? process.env, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024 });
+  return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? (r.error ? r.error.message : "") };
+}
+
+const ultimaLinha = (r) => ((r.stderr || r.stdout || "").trim().split("\n").pop() || `código ${r.status}`).slice(0, 300);
+
+function lerEstado(arquivo) {
+  try {
+    return JSON.parse(readFileSync(arquivo, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+// Avança a raiz até origin/<ramo> se der sem rebase. Devolve o que aconteceu, em uma palavra.
+function puxar({ gitDir, git, agora }) {
+  if (existsSync(join(gitDir, "brain-sync-pausado"))) return "pausado";
+  if (existsSync(join(gitDir, "rebase-merge")) || existsSync(join(gitDir, "rebase-apply")) || existsSync(join(gitDir, "MERGE_HEAD"))) return "git-no-meio";
+  const ramo = git(["symbolic-ref", "--short", "HEAD"]);
+  if (ramo.status !== 0) return "sem-ramo";
+  const trava = join(gitDir, "brain-sync.lock");
+  if (!pegarTrava(trava, agora)) return "git-ocupado";
+  try {
+    if (git(["fetch", "-q", "origin"]).status !== 0) return "offline";
+    const alvo = `origin/${ramo.stdout.trim()}`;
+    if (git(["rev-parse", "-q", "--verify", `refs/remotes/${alvo}`]).status !== 0) return "sem-remoto";
+    if (!(Number(git(["rev-list", "--count", `HEAD..${alvo}`]).stdout.trim()) > 0)) return "em-dia";
+    return git(["merge", "--ff-only", "-q", alvo]).status === 0 ? "puxou" : "espera-o-git-sync";
+  } finally {
+    rmSync(trava, { force: true });
+  }
+}
+
+export async function rodarDeploy({
+  raiz,
+  agora = Date.now(),
+  executar = executarDeVerdade,
+  alertar = (o) => alertarDeVerdade(raiz, { ...o, agora }),
+  destinoUnits = join(homedir(), ".config", "systemd", "user"),
+  ocupado = (arquivo) => painelOcupado(arquivo),
+  esperarMs = 8000,
+  dormir = (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  node = process.execPath,
+  gerar = gerarUnits,
+  soPlano = false,
+}) {
+  raiz = resolve(raiz);
+  const gitDir = pastaDeEstado(raiz);
+  const arquivo = join(gitDir, "brain-deploy.json");
+  const estado = lerEstado(arquivo);
+  const quando = new Date(agora).toISOString();
+  const gravar = (novo) => gravarAtomico(arquivo, JSON.stringify(novo, null, 2) + "\n");
+  const git = (args) => executar("git", args, { cwd: raiz, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+
+  const puxou = soPlano ? "nao-puxou" : puxar({ gitDir, git, agora });
+  const head = git(["rev-parse", "HEAD"]).stdout.trim();
+  if (!head) return { status: "sem-head", puxou };
+  if (!estado.sha) {
+    if (!soPlano) gravar({ sha: head, quando });
+    return { status: "inicio", puxou, sha: head };
+  }
+  if (estado.sha === head) return { status: "em-dia", puxou };
+  if (!soPlano && estado.falhou?.sha === head && agora - Date.parse(estado.falhou.quando) < REPETIR_FALHA_MS) return { status: "falhou-antes", puxou, motivo: estado.falhou.motivo };
+
+  const diff = git(["diff", "--name-only", "-z", estado.sha, head]);
+  // O último deploy sumiu do histórico (força na main): vale como se tudo tivesse mudado.
+  const mudados = (diff.status === 0 ? diff.stdout : git(["ls-files", "-z"]).stdout).split("\0").filter(Boolean);
+  const plano = planejar(raiz, mudados);
+  if (soPlano) return { status: "plano", de: estado.sha, para: head, mudados: mudados.length, ...plano };
+
+  const curto = head.slice(0, 7);
+  const assuntos = git(["log", "--format=%s", "-n", "5", `${estado.sha}..${head}`]).stdout.trim().split("\n").filter(Boolean);
+
+  if (plano.npm || plano.reiniciar.some((n) => n === "painel" || n === "gateway")) {
+    const o = ocupado(arquivoDoMarcador(gitDir));
+    if (o.ocupado) {
+      const esperando = estado.esperando?.sha === head ? estado.esperando : { sha: head, quando };
+      gravar({ ...estado, esperando });
+      if (agora - Date.parse(esperando.quando) >= AVISAR_ESPERA_MS) {
+        await alertar({ chave: `deploy:esperando:${head}`, assunto: `deploy ${curto} esperando o painel`, linhas: [`Há conversa em andamento no painel desde ${o.desde ?? "?"}; o deploy de ${curto} espera ela terminar para reiniciar.`] });
+      }
+      return { status: "esperando", puxou, sha: head, desde: o.desde ?? null };
+    }
+  }
+
+  const falhar = async (motivo) => {
+    gravar({ sha: estado.sha, quando: estado.quando, falhou: { sha: head, quando, motivo } });
+    await alertar({ chave: `deploy:falhou:${head}`, assunto: `deploy ${curto} não subiu`, linhas: [motivo, "O que estava rodando continua como estava. Corrija na main; o deploy tenta de novo sozinho."] });
+    return { status: "falhou", puxou, sha: head, motivo };
+  };
+
+  if (plano.npm) {
+    const r = executar("npm", ["ci", "--no-audit", "--no-fund"], { cwd: raiz, timeout: 15 * 60 * 1000 });
+    if (r.status !== 0) return falhar(`npm ci falhou: ${ultimaLinha(r)}`);
+  }
+  for (const f of plano.checar) {
+    const r = executar(node, ["--check", f], { cwd: raiz });
+    if (r.status !== 0) return falhar(`${f} não passou no node --check: ${ultimaLinha(r)}`);
+  }
+  for (const f of plano.importar) {
+    const r = executar(node, ["-e", "import(process.env.BRAIN_DEPLOY_MODULO).then(() => process.exit(0), (e) => { console.error(e?.message ?? e); process.exit(1); })"], { cwd: raiz, env: { ...process.env, BRAIN_DEPLOY_MODULO: pathToFileURL(join(raiz, f)).href }, timeout: 60_000 });
+    if (r.status !== 0) return falhar(`${f} não carrega: ${ultimaLinha(r)}`);
+  }
+
+  let units = { novas: [], mudadas: [], reiniciar: [] };
+  if (plano.units) {
+    try {
+      units = sincronizarUnits({ raiz, destino: destinoUnits, node, executar, gerar });
+    } catch (e) {
+      return falhar(`units: ${e.message}`);
+    }
+  }
+  if (plano.configDoGateway) {
+    const r = executar("bash", ["ops/agente/gateway.sh", "config", "validate"], { cwd: raiz });
+    if (r.status !== 0) return falhar(`a config nova do gateway não passou: ${ultimaLinha(r)}`);
+  }
+
+  const reiniciar = ORDEM.filter((n) => plano.reiniciar.includes(n) || units.reiniciar.includes(n));
+  const naoReiniciou = reiniciar.filter((n) => executar("systemctl", ["--user", "restart", UNIT(n)], {}).status !== 0);
+  if (reiniciar.length) await dormir(esperarMs);
+  const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", UNIT(n)], {}).status !== 0);
+
+  // Aplicado mesmo com serviço caído: tentar de novo o mesmo HEAD não ajuda, o conserto vem num commit novo.
+  gravar({ sha: head, quando });
+  const feito = [
+    reiniciar.length && `reiniciei ${reiniciar.join(", ")}`,
+    plano.npm && "rodei npm ci",
+    units.novas.length && `liguei ${units.novas.join(", ")}`,
+    units.mudadas.length && `atualizei ${units.mudadas.join(", ")}`,
+    plano.configDoGateway && "gerei a config do gateway",
+  ].filter(Boolean);
+  if (caidos.length) {
+    await alertar({ chave: `deploy:caiu:${head}`, assunto: `deploy ${curto}: ${caidos.join(", ")} não voltou`, linhas: [`Depois do deploy de ${curto}, ${caidos.join(", ")} não está de pé.`, ...assuntos.map((a) => `- ${a}`), "Veja .git/brain-servico-<nome>.log na VPS; o conserto entra como commit novo na main."] });
+  } else if (feito.length) {
+    await alertar({ chave: `deploy:ok:${head}`, assunto: `deploy ${curto}: ${feito.join("; ")}`, linhas: assuntos.map((a) => `- ${a}`) });
+  }
+  return { status: caidos.length ? "caiu" : "ok", puxou, sha: head, de: estado.sha, feito, caidos };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.platform !== "linux") {
+    console.error("deploy automático só na VPS (Linux, systemd --user)");
+    process.exit(0);
+  }
+  const raiz = resolve(process.argv[1], "..", "..", "..");
+  try {
+    const r = await rodarDeploy({ raiz, soPlano: process.argv.includes("--plano") });
+    // Rodada sem novidade não enche o log: uma por minuto.
+    if (!(r.status === "em-dia" && ["em-dia", "offline"].includes(r.puxou))) console.log(JSON.stringify({ quando: new Date().toISOString(), ...r }));
+    process.exit(r.status === "falhou" || r.status === "caiu" ? 2 : 0);
+  } catch (e) {
+    console.error(`deploy: ${e.message}`);
+    process.exit(1);
+  }
+}

@@ -24,6 +24,8 @@ import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 
 const DIA = 86_400_000;
+// Mensagem do commit de um pedido parado no meio (`guardar`).
+const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
 // Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
@@ -406,6 +408,17 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { mudou: true, erro: String(erro?.message ?? erro) }; }
   }
 
+  // Pedido parado no meio (botão Parar): o que o Claude já mexeu vira um commit só na branch da conversa, sem juntar,
+  // empurrar nem abrir PR. Assim a limpeza de 7 dias não leva o trabalho, e a próxima mensagem junta tudo pelo `fechar`.
+  async function guardar({ conversa, escrita }) {
+    const e = ler(conversa);
+    if (!e || !e.worktree || e.escrita !== true || escrita === false) return { guardou: false };
+    try {
+      const { sujo, foraDoCommit } = await commitar(e, PARADO);
+      return { guardou: sujo, branch: e.branch, foraDoCommit };
+    } catch (erro) { return { guardou: false, erro: String(erro?.message ?? erro) }; }
+  }
+
   // Worktree de conversa sem mensagem há 7 dias sai; a branch fica.
   async function limparParadas() {
     const removidas = [];
@@ -448,5 +461,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { id };
   }
 
-  return { preparar, fechar, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

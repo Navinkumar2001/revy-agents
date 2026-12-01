@@ -24,7 +24,7 @@ function cicloFalso(cwd, { escrita = true } = {}) {
     estadoDe: (c) => estados.get(c) ?? null,
     preparar: async ({ conversa, repo }) => { const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd, branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita }; },
     iniciou: (c) => { const e = estados.get(c); if (e) e.iniciada = true; },
-    fechar: async () => ({ mudou: false }), limparParadas: async () => [],
+    fechar: async () => ({ mudou: false }), guardar: async () => ({ guardou: false }), limparParadas: async () => [],
     navegador: () => 'nenhum',
   };
 }
@@ -37,7 +37,7 @@ test('cancelar a primeira mensagem depois do init: a segunda usa --resume, não 
   const primeira = cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   await new Promise((r) => setTimeout(r, 250));
   assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
-  await assert.rejects(primeira, (e) => e.status === 499);
+  assert.equal((await primeira).parado, true, 'parar responde normal, sem 499');
   cfg = { registro };
   const r = await cc.enviar({ texto: 'de novo', conversa: CONVERSA, pessoa: 'ana' });
   assert.match(r.mensagem, /Editei a skill/);

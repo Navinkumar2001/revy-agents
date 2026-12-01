@@ -25,6 +25,7 @@ function cicloFalso(extra = {}) {
     estadoDe: (c) => estados.get(c) ?? null,
     preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
     iniciou: (c) => { estados.get(c).iniciada = true; },
+    guardar: async ({ conversa, escrita }) => { chamadas.push(['guardar', conversa, escrita]); return extra.guardar ?? { guardou: true, branch: 'claude/7d4c1f0e' }; },
     fechar: async () => extra.fechar ?? { mudou: false },
     limparParadas: async () => [],
     navegador: () => extra.navegador ?? 'nenhum',
@@ -94,15 +95,19 @@ test('falha ao clonar vira 400 sem rodar; erro do Claude vira 502; erro de login
   await assert.rejects(mk({ rodar: async (o) => ({ ...(await ok(o)), erro: 'Invalid API key · Please run /login' }) }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && /\/login/.test(e.message));
 });
 
-test('uma mensagem por vez por conversa; cancelar aborta e devolve 499', async (t) => {
+test('uma mensagem por vez por conversa; parar corta o Claude, salva o que estava feito e responde normal', async (t) => {
   const raiz = pasta(t); let soltar;
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: (o) => new Promise((res, rej) => { o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true }))); soltar = res; }) });
+  const ciclo = cicloFalso();
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar: (o) => new Promise((res, rej) => { o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true }))); soltar = res; }) });
   const primeira = cc.enviar({ texto: 'longa', conversa: CONVERSA, pessoa: 'ana' });
   await new Promise(r => setTimeout(r, 20));
   assert.equal(cc.andamento('ana').length, 1);
   await assert.rejects(cc.enviar({ texto: 'outra', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503);
   assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
-  await assert.rejects(primeira, (e) => e.status === 499);
+  const r = await primeira;
+  assert.equal(r.parado, true);
+  assert.match(r.mensagem, /Parado a pedido\. O que já estava feito ficou salvo num commit na branch `claude\/7d4c1f0e`/);
+  assert.deepEqual(ciclo.chamadas.find((c) => c[0] === 'guardar'), ['guardar', CONVERSA, true]);
   assert.equal(cc.andamento('ana').length, 0);
   assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), false);
 });
@@ -417,4 +422,15 @@ test('capturas fora do commit: a mensagem lista só as 5 primeiras e conta o res
   const r = await cc.enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
   assert.match(r.mensagem, /: a\.png, b\.png, c\.png, d\.png, e\.png e mais 2\. /);
   assert.doesNotMatch(r.mensagem, /f\.png/);
+});
+
+test('parar sem nada a salvar, ou com o commit falhando, diz isso', async (t) => {
+  const raiz = pasta(t);
+  const parar = (guardar) => {
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ guardar }), rodar: (o) => new Promise((res, rej) => { o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true }))); }) });
+    const p = cc.enviar({ texto: 'longa', conversa: CONVERSA, pessoa: 'ana' });
+    return new Promise((ok) => setTimeout(ok, 20)).then(() => { cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }); return p; });
+  };
+  assert.equal((await parar({ guardou: false })).mensagem, '_Parado a pedido._');
+  assert.match((await parar({ guardou: false, erro: 'git travou' })).mensagem, /Não consegui salvar o que já estava feito \(git travou\); os arquivos seguem na worktree \/w/);
 });
