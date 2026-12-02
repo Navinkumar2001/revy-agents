@@ -19,6 +19,7 @@ import { paraPerfil } from "../pessoas/pessoa.mjs";
 import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
+import { criarProspeccao } from "../conexoes/prospeccao.mjs";
 
 const RAIZ = resolve(process.env.BRAIN_RAIZ || resolve(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 const PESSOA = process.env.BRAIN_PESSOA;
@@ -43,7 +44,53 @@ async function escrever(criar, { gravado, enviado }) {
   const desfazer = { feito: " Desfazer é pelo git.", "sem-mudanca": "", pendente: " O commit sai na próxima rodada do timer.", "sem-git": " Esta pasta não é um repositório git: não há como desfazer." }[f.commit];
   return `${gravado(p)}${desfazer}${trilha ? "" : " A trilha no banco não foi registrada (banco fora do ar)."}`;
 }
+// Prospecção da Lacerda (servidor local na VPS): só o dono. Recusa do serviço volta como texto normal, para o
+// modelo contar ao dono; só quem não é o dono recebe erro.
+const soDono = () => { if (!ehDono(RAIZ, PESSOA)) throw new Error("só o dono pode usar a prospecção"); };
+const quando = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(d).replace(", ", " ");
+};
+const jaRodando = (atual) => atual?.inicio ? `já tem um rodando desde ${quando(atual.inicio)}` : "já tem um rodando (não sei desde quando)";
+const erroDaProspeccao = (erro, atual) => ({
+  fora: "o serviço da prospecção está fora do ar",
+  "sem-token": "falta o PROSPECCAO_TOKEN no .env",
+  "token-invalido": "o PROSPECCAO_TOKEN está errado: confira nos dois .env (brain e servidor da prospecção)",
+  "agente-desligado": "o serviço da prospecção está sem agente configurado",
+  "entrada-invalida": "o pedido veio vazio",
+  "pedido-rodando": jaRodando(atual),
+  "agente-rodando": jaRodando(atual),
+}[erro] ?? `o serviço recusou (${erro})`);
+const linhaPedido = (rotulo, p) => p ? `${rotulo}: "${p.texto}", ${p.situacao}${p.situacao === "rodando" && p.inicio ? ` desde ${quando(p.inicio)}` : ""}${p.resumo ? `. ${p.resumo}` : ""}` : "";
 const TOOLS = [
+  {
+    name: "prospeccao_pedir",
+    description: "Manda ao servidor da prospecção da Lacerda o pedido do dono, com as palavras dele (\"roda a prospecção\", \"caiu o PIX de X\", \"devolve X\"). Só o dono. Devolve o recibo ou o motivo da recusa; os avisos chegam no Telegram.",
+    inputSchema: { type: "object", properties: { texto: texto("o pedido do dono, literal") }, required: ["texto"] },
+    rodar: async (a) => {
+      soDono();
+      const prospeccao = criarProspeccao({ env: process.env });
+      const r = await prospeccao.pedir(String(a.texto ?? ""));
+      if (r.ok && r.pedido) return `Pedido ${r.pedido.id} recebido, situação: ${r.pedido.situacao}. Os avisos chegam no Telegram.`;
+      const atual = ["pedido-rodando", "agente-rodando"].includes(r.erro) ? (await prospeccao.pedido()).atual : undefined;
+      return `Não enviei: ${erroDaProspeccao(r.erro, atual)}.`;
+    },
+  },
+  {
+    name: "prospeccao_estado",
+    description: "Estado da prospecção da Lacerda: WhatsApp e o pedido atual ou o último. Só o dono.",
+    inputSchema: { type: "object", properties: {} },
+    rodar: async () => {
+      soDono();
+      const e = await criarProspeccao({ env: process.env }).estado();
+      if (e.erro) return `Não consegui o estado: ${erroDaProspeccao(e.erro)}.`;
+      if (e.whatsapp === "fora") return "A prospecção está fora do ar.";
+      const zap = { conectado: "conectado", qr: "esperando leitura do QR", carregando: "carregando" }[e.whatsapp] ?? e.whatsapp;
+      const { atual, ultimo } = e.pedido ?? {};
+      return [`WhatsApp ${zap}.`, linhaPedido("Rodando", atual) || linhaPedido("Último", ultimo) || "Nenhum pedido ainda."].join("\n");
+    },
+  },
   {
     name: "ler",
     description: "Lê um arquivo da pasta do brain: regras, memória, espaços (Spaces/), projetos, referência e skills. Caminho relativo, por exemplo RULES.md ou Spaces/_indice.md.",

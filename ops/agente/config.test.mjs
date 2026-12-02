@@ -412,3 +412,17 @@ test("dono: exec e process liberados, fs fora do workspace", () => {
     assert.equal(t.exec, undefined, nome);
   }
 });
+
+test("prospeccao: só o brain do dono recebe o token e a porta, por referência", () => {
+  const pessoas = { ana, gustavo };
+  const c = montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, false, ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"]);
+  assert.equal(c.mcp.servers.brain_gustavo.env.PROSPECCAO_TOKEN, "${PROSPECCAO_TOKEN}");
+  assert.equal(c.mcp.servers.brain_gustavo.env.PROSPECCAO_PORTA, "${PROSPECCAO_PORTA}");
+  assert.ok(!JSON.stringify(c.mcp.servers.brain_ana).includes("PROSPECCAO"));
+  const soToken = montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, false, ["PROSPECCAO_TOKEN"]);
+  assert.equal(soToken.mcp.servers.brain_gustavo.env.PROSPECCAO_PORTA, undefined);
+  // Sem token não entra referência nenhuma: um ${VAR} vazio deixaria a config inválida.
+  for (const sem of [montarConfig(pessoas), montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, false, ["PROSPECCAO_PORTA"])]) {
+    assert.ok(!JSON.stringify(sem).includes("PROSPECCAO"));
+  }
+});

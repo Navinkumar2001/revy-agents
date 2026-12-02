@@ -56,7 +56,8 @@ function validar(pessoas) {
 // agora: o dia que decide se uma exceção de config/pessoas.json ainda vale.
 // github: true quando GITHUB_TOKEN existe (ops/conexoes/github-mcp.mjs); só o dono recebe as tools de escrita.
 // pluggy: true quando as credenciais da Pluggy existem (ops/conexoes/pluggy-mcp.mjs, só leitura); só o dono recebe as tools.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, pluggy = false) {
+// prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, pluggy = false, prospeccao = []) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -69,11 +70,13 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // A revisão automática de skill e script (ops/skills/scripts-checagem.mjs) roda no brain com a chave do
   // OpenCode Go. Só entra quando o modelo usa esse provedor: fora dele a variável pode faltar e invalidar a config.
   const revisor = [modelo.primary, ...(modelo.fallbacks ?? [])].some((m) => String(m).startsWith("opencode-go/")) ? { OPENCODE_API_KEY: "${OPENCODE_API_KEY}" } : {};
+  // Prospecção da Lacerda: o token (e a porta, se houver) vão por referência só ao brain do dono. Sem token, nada.
+  const comProspeccao = prospeccao.includes("PROSPECCAO_TOKEN") ? { PROSPECCAO_TOKEN: "${PROSPECCAO_TOKEN}", ...(prospeccao.includes("PROSPECCAO_PORTA") ? { PROSPECCAO_PORTA: "${PROSPECCAO_PORTA}" } : {}) } : {};
   for (const p of nomes) {
     servers[`brain_${p}`] = {
       command: "node",
       args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
-      env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor },
+      env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor, ...(p === dono ? comProspeccao : {}) },
     };
   }
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) servers[nome] = modo === 'leitura'
@@ -341,7 +344,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : resolve(dirname(process.argv[1]), "..", "..");
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), !!(process.env.PLUGGY_CLIENT_ID?.trim() && process.env.PLUGGY_CLIENT_SECRET?.trim())), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), !!(process.env.PLUGGY_CLIENT_ID?.trim() && process.env.PLUGGY_CLIENT_SECRET?.trim()), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim())), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);
