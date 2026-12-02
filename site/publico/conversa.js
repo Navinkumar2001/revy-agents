@@ -1200,7 +1200,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
 function porNaFila(id, item) {
   filas.por(id, item);
   $('pedido').value = ''; escolher(null); fecharSlash();
-  pintarFila(); controles();
+  pintarFila(); controles(); rolar(true); // a bolha nova aparece no fim da conversa
 }
 function devolverAFila(id, item, motivo) {
   filas.devolver(id, item);

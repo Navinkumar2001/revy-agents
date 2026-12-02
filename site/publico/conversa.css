@@ -363,7 +363,8 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-cartao-topo:hover .cv-cartao-ver::after{color:var(--ink)}
 .cv-cartao-dentro{display:grid;gap:8px;padding:2px 12px 12px;border-top:1px solid var(--line);padding-top:10px}
 .cv-cartao-dentro .cv-passo-detalhe{font-family:var(--mono);font-size:12px}
-.cv-aprov.esperando{border-color:var(--amber)}
+.cv-aprov.pendente.esperando{border-color:var(--amber);box-shadow:0 0 0 4px color-mix(in srgb,var(--amber) 8%,transparent)}
+@media(max-width:520px){.cv-cartao[data-estado=trabalhando] .cv-cartao-ver{font-size:0}.cv-cartao[data-estado=trabalhando] .cv-cartao-ver::after{font-size:14px}}
 .cv-cartao-tela{flex:none;border:1px solid var(--line);background:var(--raised);color:var(--claro);border-radius:8px;padding:2px 8px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
 .cv-cartao-tela:hover{color:var(--ink)}
 .cv-msg.digitando.com-cartao .typing-dots{display:none}
