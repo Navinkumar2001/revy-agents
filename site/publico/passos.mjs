@@ -26,9 +26,10 @@ export function juntar(estado, eventos) {
         const abertos = envelope ? [] : estado.passos.filter(x => x.envelope && x.ok === undefined);
         const aberto = abertos.find(x => x.rotulo === rotulo) ?? abertos[0];
         if (aberto) { estado.passos = estado.passos.filter(x => x !== aberto); estado.envoltos.push(aberto.id); }
-        // Mesmo rótulo logo em seguida (procurar e descrever a tool) é um passo só.
+        // Mesmo rótulo e mesmo detalhe logo em seguida (procurar e descrever a tool) é um passo só. O rótulo não
+        // leva mais o argumento: dois comandos diferentes têm o mesmo rótulo e só o detalhe os separa.
         const ultimo = estado.passos.at(-1);
-        if (!envelope && ultimo?.ok === true && !ultimo.texto && ultimo.rotulo === rotulo) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
+        if (!envelope && ultimo?.ok === true && !ultimo.texto && ultimo.rotulo === rotulo && (ultimo.detalhe ?? '') === (typeof e.detalhe === 'string' ? e.detalhe : '')) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
         else estado.passos.push({ id: e.id, rotulo, ms: null, ok: undefined, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
       } else if (e.fase === 'fim') {
         if (p && typeof e.saida === 'string' && e.saida) p.saida = e.saida;
@@ -73,5 +74,5 @@ export function situacaoDaAprovacao(a, agora) {
   return { pendente: false, texto: 'Expirou, não foi feito' };
 }
 
-// Saída aberta ao vivo: o que a pessoa abriu fica aberto, o que fechou fica fechado; sem escolha, só o último passo abre.
-export const abertoAoVivo = (id, i, ultimo, abertos, fechados) => !!abertos?.has(id) || (i === ultimo && !fechados?.has(id));
+// Saída aberta ao vivo: só o que a pessoa abriu. Nada abre sozinho (o chat fica legível de relance).
+export const abertoAoVivo = (id, i, ultimo, abertos) => !!abertos?.has(id);

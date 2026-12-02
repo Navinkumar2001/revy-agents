@@ -132,10 +132,17 @@ test('juntar: dois Bash seguidos com comandos diferentes não se juntam', () => 
   assert.deepEqual(e.passos.map(p => p.rotulo), ['Rodando: ls', 'Rodando: pwd']);
 });
 
-test('abertoAoVivo: escolha da pessoa vale mais que o padrão do último passo', () => {
+test('abertoAoVivo: sem escolha da pessoa, nada abre sozinho', () => {
   const vazio = new Set();
-  assert.equal(abertoAoVivo('a', 2, 2, vazio, vazio), true);
+  assert.equal(abertoAoVivo('a', 2, 2, vazio, vazio), false);
   assert.equal(abertoAoVivo('a', 1, 2, vazio, vazio), false);
   assert.equal(abertoAoVivo('a', 1, 2, new Set(['a']), vazio), true);
   assert.equal(abertoAoVivo('a', 2, 2, vazio, new Set(['a'])), false);
+});
+
+test('juntar: mesmo rótulo com detalhes diferentes não se junta', () => {
+  const e = juntar(novoPassos(), [
+    { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando', detalhe: 'ls' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando um comando', detalhe: 'ls', ms: 5 },
+    { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Rodando um comando', detalhe: 'pwd' }, { tipo: 'passo', fase: 'fim', id: 'b', rotulo: 'Rodando um comando', detalhe: 'pwd', ms: 5 }]);
+  assert.deepEqual(e.passos.map(p => p.detalhe), ['ls', 'pwd']);
 });

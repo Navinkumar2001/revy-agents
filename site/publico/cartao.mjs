@@ -1,0 +1,73 @@
+// Cartão de status de cada resposta do agente: estado, frase do momento e resumo, a partir dos passos do turno
+// (passos.mjs). Sem `document` aqui: conversa.js desenha. Spec: docs/superpowers/specs/2026-12-02-chat-legivel-design.md.
+import { situacaoDaAprovacao } from './passos.mjs';
+
+export const PILULA = { trabalhando: 'Trabalhando', esperando: 'Esperando você', pronto: 'Pronto', erro: 'Deu erro', parado: 'Parado' };
+
+// Frase do passo (a mesma dos servidores: ops/agente/passos.mjs e ops/claude-code/fluxo.mjs) -> fonte no resumo.
+const FONTES = {
+  'Olhando a agenda': 'agenda',
+  'Lendo o e-mail': 'e-mail', 'Mandando o e-mail': 'e-mail',
+  'Olhando o GitHub': 'GitHub', 'Mexendo no GitHub': 'GitHub',
+  'Olhando o Linear': 'Linear',
+  'Olhando o LinkedIn': 'LinkedIn',
+  'Olhando o Drive': 'Drive',
+  'Lendo as anotações': 'anotações', 'Anotando': 'anotações',
+  'Olhando os lembretes': 'lembretes',
+  'Propondo uma skill': 'skills',
+  'Lendo arquivos': 'arquivos', 'Editando arquivos': 'arquivos', 'Procurando nos arquivos': 'arquivos', 'Gerando o arquivo': 'arquivos',
+  'Rodando um comando': 'comandos',
+  'Pesquisando na web': 'web', 'Lendo uma página': 'web',
+  'Usando o navegador': 'navegador',
+  'Pedindo à prospecção': 'prospecção', 'Olhando a prospecção': 'prospecção',
+  'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Organizando as tarefas': null,
+};
+// Rótulos gravados antes de 2 dez 2026 (histórico do banco).
+const LEGADO = {
+  'Lendo documentos': 'Lendo as anotações', 'Propondo uma alteração': 'Anotando', 'Mexendo nos arquivos': 'Editando arquivos',
+  'Lendo uma página da web': 'Lendo uma página', 'Consultando o e-mail': 'Lendo o e-mail', 'Consultando o Drive': 'Olhando o Drive',
+  'Consultando a agenda': 'Olhando a agenda', 'Consultando a prospecção': 'Olhando a prospecção',
+};
+// Rótulo antigo com o argumento colado ("Rodando: git status", "Lendo a/b.md").
+const PREFIXOS = [['Rodando: ', 'Rodando um comando'], ['Lendo ', 'Lendo arquivos'], ['Editando ', 'Editando arquivos'], ['Abrindo ', 'Lendo uma página'], ['Pesquisando ', 'Pesquisando na web'], ['Procurando ', 'Procurando nos arquivos']];
+
+export function fraseDoPasso(rotulo) {
+  const r = typeof rotulo === 'string' ? rotulo : '';
+  if (Object.hasOwn(FONTES, r)) return r;
+  if (r.startsWith('Usando a skill ')) return r;
+  if (Object.hasOwn(LEGADO, r)) return LEGADO[r];
+  return PREFIXOS.find(([p]) => r.startsWith(p))?.[1] ?? 'Trabalhando';
+}
+
+export const fonteDoPasso = rotulo => FONTES[fraseDoPasso(rotulo)] ?? null;
+
+// Passo de texto (o modelo escrevendo entre passos) nunca conta.
+const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto);
+
+export function fontesDoResumo(passos) {
+  const feitos = daTool(passos);
+  const fontes = [...new Set(feitos.map(p => fonteDoPasso(p.rotulo)).filter(Boolean))];
+  if (!fontes.length) return feitos.length === 1 ? '1 passo' : `${feitos.length} passos`;
+  if (fontes.length === 1) return fontes[0];
+  if (fontes.length <= 3) return `${fontes.slice(0, -1).join(', ')} e ${fontes.at(-1)}`;
+  return `${fontes.slice(0, 2).join(', ')} e mais ${fontes.length - 2}`;
+}
+
+export function fraseAoVivo(passos) {
+  const rodando = daTool(passos).findLast(p => p.ok === undefined);
+  return rodando ? `${fraseDoPasso(rodando.rotulo)}…` : 'Pensando…';
+}
+
+export function estadoDoCartao({ passos, fim, parado, aprovacoes, agora }) {
+  const feitos = daTool(passos);
+  if (!feitos.length) return null;
+  if ((aprovacoes ?? []).some(a => a && situacaoDaAprovacao(a, agora).pendente)) return 'esperando';
+  if (!fim) return 'trabalhando';
+  if (parado) return 'parado';
+  return feitos.at(-1).ok === false ? 'erro' : 'pronto';
+}
+
+export function tempoDoTurno(ms) {
+  if (!Number.isFinite(ms)) return '';
+  return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
+}
