@@ -264,26 +264,22 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 }
 @media(prefers-reduced-motion:reduce){.cv-lado,.cv-msg,.cv-rolar-fim,.cv-fundo{transition:none!important;animation:none!important}.typing-dots>span{animation:none!important;opacity:.7}.cv-mic.gravando svg{animation:none}}
 
-/* fila: mensagens escritas enquanto a conversa responde */
-.cv-fila{order:-2;flex:0 0 100%;min-width:0;display:flex;flex-direction:column;gap:4px;margin:0 0 6px;padding:0;list-style:none;max-height:9.5em;overflow-y:auto}
+/* fila: mensagens escritas enquanto a conversa responde. Ficam na conversa, depois do turno em curso, como no Claude. */
+.cv-fila{margin:-12px 0 28px;padding:0;list-style:none;display:grid;gap:10px;justify-items:end}
 .cv-fila[hidden]{display:none}
-.cv-fila-item{display:flex;align-items:center;gap:8px;min-height:30px;padding:2px 4px 2px 10px;border:1px dashed var(--line);border-radius:10px;background:var(--poco);font-size:.86rem;animation:entra .22s var(--mola)}
-.cv-fila-n{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
-.cv-fila-texto{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Com texto e turno em curso: um controle só, "Na fila | Agora". Na fila é o Enter (destaque); Agora interrompe. */
-.cv-envio-duplo{display:inline-flex;align-items:stretch;height:34px;border:1px solid var(--line);border-radius:999px;background:var(--raised);overflow:hidden}
-.cv-envio-duplo[hidden]{display:none}
-.editor-page .cv-envio-texto{padding:0 13px;border:0;border-radius:0;background:transparent;color:var(--ink);font-size:13px;font-weight:650;white-space:nowrap}
-.editor-page .cv-envio-texto+.cv-envio-texto{border-left:1px solid var(--line)}
-.editor-page .cv-envio-texto:hover:not(:disabled){background:var(--hover)}
-.editor-page .cv-envio-texto:focus-visible{outline:2px solid var(--claro);outline-offset:-2px}
-.editor-page .cv-envio-texto:disabled{opacity:.45}
-.editor-page .cv-envio-agora{color:var(--muted)}
-.editor-page .cv-envio-agora:hover:not(:disabled){color:var(--ink)}
-.cv-fila-parada{border-style:solid;color:var(--muted)}
-.editor-page .cv-fila-editar,.editor-page .cv-fila-tirar{flex:none;min-height:26px;padding:0 8px;border-radius:8px;font-size:.8rem;background:transparent;border:1px solid var(--line);color:inherit}
-.editor-page .cv-fila-tirar{width:26px;padding:0;font-size:1rem;line-height:1}
-.editor-page .cv-fila-editar:hover,.editor-page .cv-fila-tirar:hover{background:var(--hover)}
+.cv-fila-item{max-width:85%;min-width:0;display:grid;gap:6px;justify-items:end;animation:entra .22s var(--mola)}
+.editor-page .cv-fila-bolha{display:grid;gap:2px;max-width:100%;min-width:0;padding:9px 16px;text-align:left;border:1px dashed #394762;border-radius:20px 20px 6px 20px;background:transparent;color:var(--muted);font:inherit;font-size:15px;line-height:1.6;cursor:pointer}
+.editor-page .cv-fila-bolha:hover{border-color:var(--muted)}
+.cv-fila-texto{white-space:pre-wrap;overflow-wrap:anywhere}
+.cv-fila-dica{font-size:11.5px;line-height:1.4;color:#6f7d99}
+.cv-fila-acoes{display:none;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cv-fila-item.aberto .cv-fila-acoes{display:flex}
+.editor-page .cv-fila-acoes button{min-height:30px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:600;background:var(--raised);border:1px solid var(--line);color:var(--ink)}
+.editor-page .cv-fila-acoes button:hover{background:var(--hover)}
+.editor-page .cv-fila-acoes .cv-fila-agora{background:var(--acao);border-color:var(--acao);color:#fff}
+.editor-page .cv-fila-acoes .cv-fila-agora:hover{background:var(--azul)}
+.editor-page .cv-fila-parada .cv-fila-bolha{border-style:solid;cursor:default}
+@media (prefers-reduced-motion:reduce){.cv-fila-item{animation:none}}
 
 /* anexos: prévia no compositor, miniaturas na mensagem, lightbox */
 .cv-pane{position:relative}

@@ -63,6 +63,7 @@
           <p id="criar-nota" class="criar-nota"></p>
           <p id="criar-passo" class="criar-passo"></p>
         </div>
+        <ul id="fila-envio" class="cv-fila" aria-label="Mensagens na fila" hidden></ul>
       </div>
       <div class="cv-rodape">
         <button id="rolar-fim" class="cv-rolar-fim" type="button" aria-label="Ir para a última mensagem" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
@@ -89,7 +90,6 @@
           <button id="resumir" class="cv-proj-botao cv-resumir" type="button" hidden>Resumir e continuar em conversa nova</button>
         </div>
         <form id="chat-form" class="cv-composer">
-          <ul id="fila-envio" class="cv-fila" aria-label="Mensagens na fila" aria-live="polite" hidden></ul>
           <ul id="anexos" class="cv-anexos-previa" aria-label="Anexos" hidden></ul>
           <ul id="slash" class="slash" role="listbox" aria-label="Skills" hidden></ul>
           <label class="visually-hidden" for="pedido">Sua mensagem para o agente</label>
@@ -100,10 +100,6 @@
             <button id="anexar" class="cv-icone" type="button" aria-label="Anexar arquivo" title="Anexar prints ou PDFs" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.6 8.6a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 4.8 4.8L9.2 17.4a1.7 1.7 0 0 1-2.4-2.4L15 6.8"/></svg></button>
             <button id="gravar" class="cv-icone cv-mic" type="button" aria-label="Gravar áudio" title="Gravar áudio" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="cv-mic-t"></span></button>
             <button id="enviar" class="cv-enviar" type="submit" aria-label="Enviar mensagem" title="Enviar (Enter)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
-            <span id="envio-duplo" class="cv-envio-duplo" hidden>
-              <button id="na-fila" class="cv-envio-texto" type="submit" title="Pôr na fila (Enter): sai quando a resposta terminar">Na fila</button>
-              <button id="agora" class="cv-envio-texto cv-envio-agora" type="button" title="Parar e mandar já (Esc)">Agora</button>
-            </span>
             <button id="cancelar" class="cv-enviar cv-parar" type="button" aria-label="Parar" title="Parar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
           </div>
         </form>

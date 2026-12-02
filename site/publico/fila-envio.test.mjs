@@ -112,7 +112,13 @@ test('guardar quebrado não derruba a fila', () => {
 });
 
 test('atalhoDeEnvio', () => {
+  // Esc sem fila para o turno (como hoje); com fila, mostra "Rodar agora" no primeiro item, e de novo esconde.
   assert.equal(atalhoDeEnvio({ key: 'Escape' }, { selecionado: false, ocupada: true }), 'agora');
+  assert.equal(atalhoDeEnvio({ key: 'Escape' }, { ocupada: true, temFila: false }), 'agora');
+  assert.equal(atalhoDeEnvio({ key: 'Escape' }, { ocupada: true, temFila: true, mostrando: false }), 'mostrar');
+  assert.equal(atalhoDeEnvio({ key: 'Escape' }, { ocupada: true, temFila: true, mostrando: true }), 'esconder');
+  assert.equal(atalhoDeEnvio({ key: 'c', ctrlKey: true }, { selecionado: false, ocupada: true, temFila: true }), 'agora');
+  assert.equal(atalhoDeEnvio({ key: 'Enter' }, { ocupada: true, temFila: true }), 'fila');
   assert.equal(atalhoDeEnvio({ key: 'c', ctrlKey: true }, { selecionado: true, ocupada: true }), null);
   assert.equal(atalhoDeEnvio({ key: 'c', ctrlKey: true }, { selecionado: false, ocupada: false }), null);
   assert.equal(atalhoDeEnvio({ key: 'c', ctrlKey: true }, { selecionado: false, ocupada: true }), 'agora');

@@ -83,10 +83,8 @@ function controles() {
   $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
-  // Com o turno em curso, "Na fila" e "Agora" tomam o lugar do botão de enviar.
-  // Campo vazio: só o Parar. Com texto, "Na fila | Agora" decide o destino dele.
-  $('enviar').hidden = ocupada(); $('envio-duplo').hidden = !ocupada() || !$('pedido').value.trim();
-  $('na-fila').disabled = $('enviar').disabled; $('agora').disabled = Boolean(emCurso.get(conversa)?.cancelado);
+  // Com o turno em curso, o botão é só o Parar: Enter sempre põe na fila (como no Claude); a fila aparece na conversa.
+  $('enviar').hidden = ocupada();
   const rotuloEnviar = ocupada() ? 'Pôr na fila (Enter)' : 'Enviar (Enter)';
   $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() ? 'Pôr mensagem na fila' : 'Enviar mensagem');
   $('anexar').disabled = !livre || pend.length >= MAX_ANEXOS;
@@ -1225,32 +1223,60 @@ function seguirFila(id) {
   pintarFila();
   enviar(null, item);
 }
+// "Rodar agora" de um item da fila: ele vai para a frente e o turno em curso para guardando o trabalho; quando a
+// resposta parada chega, `concluir` chama `seguirFila` e ele sai. Sem turno em curso (fila parada), sai já.
+function rodarAgora(i) {
+  const item = filas.tirar(conversa, i); if (!item) return;
+  filas.adiantar(conversa, item); filaAberta = -1;
+  if (filas.parada(conversa)) { filas.retomar(conversa); $('chat-erro').hidden = true; }
+  pintarFila(); controles();
+  if (ocupada()) { if (!emCurso.get(conversa)?.cancelado) $('cancelar').click(); } else seguirFila(conversa);
+}
+// A fila aparece na conversa, como no Claude: cada item é uma bolha tracejada depois do turno em curso. Clique
+// (ou Esc, no primeiro) abre nela Rodar agora, Editar e Tirar. `filaAberta` é o índice aberto (-1: nenhum).
+let filaAberta = -1;
 function pintarFila() {
   const lista = $('fila-envio'), fila = filas.itens(conversa);
+  if (filaAberta >= fila.length) filaAberta = -1;
+  const botao = (texto, classe, acao) => { const b = elemento('button', texto, classe); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); acao(); }); return b; };
   const itens = fila.map((item, i) => {
-    const li = elemento('li', undefined, 'cv-fila-item');
-    const editar = elemento('button', 'Editar', 'cv-fila-editar'); editar.type = 'button'; editar.title = 'Tirar da fila e voltar ao campo';
-    editar.addEventListener('click', () => {
-      const tirado = filas.tirar(conversa, i); if (!tirado) return;
-      const campo = $('pedido'); campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
-      if (tirado.skill && !skillEscolhida) escolher(tirado.skill);
-      pintarFila(); controles(); campo.focus();
-    });
-    const tirar = elemento('button', '×', 'cv-fila-tirar'); tirar.type = 'button'; tirar.setAttribute('aria-label', 'Tirar da fila'); tirar.title = 'Tirar da fila';
-    tirar.addEventListener('click', () => { filas.tirar(conversa, i); pintarFila(); controles(); });
-    li.append(elemento('span', `${i + 1}.`, 'cv-fila-n'), elemento('span', (item.skill ? `/${item.skill} ` : '') + item.texto, 'cv-fila-texto'), editar, tirar);
+    const li = elemento('li', undefined, `cv-fila-item${i === filaAberta ? ' aberto' : ''}`);
+    const bolha = elemento('button', undefined, 'cv-fila-bolha'); bolha.type = 'button'; bolha.setAttribute('aria-expanded', String(i === filaAberta));
+    bolha.append(elemento('span', (item.skill ? `/${item.skill} ` : '') + item.texto, 'cv-fila-texto'), elemento('small', ocupada() ? 'Na fila · Esc para rodar agora' : 'Na fila', 'cv-fila-dica'));
+    bolha.addEventListener('click', () => { filaAberta = filaAberta === i ? -1 : i; pintarFila(); });
+    const acoes = elemento('div', undefined, 'cv-fila-acoes');
+    acoes.append(
+      botao('Rodar agora', 'cv-fila-agora', () => rodarAgora(i)),
+      botao('Editar', 'cv-fila-editar', () => {
+        const tirado = filas.tirar(conversa, i); if (!tirado) return;
+        const campo = $('pedido'); campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
+        if (tirado.skill && !skillEscolhida) escolher(tirado.skill);
+        filaAberta = -1; pintarFila(); controles(); campo.focus();
+      }),
+      botao('Tirar', 'cv-fila-tirar', () => { filas.tirar(conversa, i); filaAberta = -1; pintarFila(); controles(); }),
+    );
+    li.append(bolha, acoes);
     return li;
   });
   if (fila.length && filas.parada(conversa)) {
-    const li = elemento('li', undefined, 'cv-fila-item cv-fila-parada');
-    const retomar = elemento('button', 'Retomar', 'cv-fila-editar'); retomar.type = 'button';
-    retomar.addEventListener('click', () => { const id = conversa; filas.retomar(id); $('chat-erro').hidden = true; pintarFila(); seguirFila(id); });
-    li.append(elemento('span', 'A fila parou depois de um erro.', 'cv-fila-texto'), retomar);
+    const li = elemento('li', undefined, 'cv-fila-item cv-fila-parada aberto');
+    const bolha = elemento('div', undefined, 'cv-fila-bolha'); bolha.append(elemento('span', 'A fila parou depois de um erro.', 'cv-fila-texto'));
+    const acoes = elemento('div', undefined, 'cv-fila-acoes');
+    acoes.append(botao('Retomar', 'cv-fila-editar', () => { const id = conversa; filas.retomar(id); $('chat-erro').hidden = true; pintarFila(); seguirFila(id); }));
+    li.append(bolha, acoes);
     itens.unshift(li);
   }
   lista.replaceChildren(...itens);
   lista.hidden = !fila.length;
+  if (lista.nextElementSibling) $('conversa').append(lista);
 }
+// Esc com fila: abre (ou fecha) o primeiro item e leva o foco ao "Rodar agora".
+function mostrarFila(abrir) {
+  filaAberta = abrir ? 0 : -1; pintarFila();
+  if (abrir) $('fila-envio').querySelector('.cv-fila-item.aberto .cv-fila-agora')?.focus();
+}
+// A fila fica sempre depois da última mensagem: o que entra na conversa depois dela a empurra para o fim.
+new MutationObserver(() => { const lista = $('fila-envio'); if (lista.nextElementSibling) $('conversa').append(lista); }).observe($('conversa'), { childList: true });
 // A resposta pode ter se perdido no caminho (celular com a tela apagada) depois que o servidor já
 // gravou a troca no histórico. Se o banco tem mais do que a tela, a tela adota a versão de lá; sem isso,
 // o próximo salvar regravaria a conversa sem a troca.
@@ -1522,13 +1548,15 @@ $('cancelar').addEventListener('click', () => {
     setTimeout(() => t.abortar?.abort(), 30_000);
   });
 });
-$('agora').addEventListener('click', agoraJa);
-// Esc, ou Ctrl/Cmd+C sem nada selecionado, com a conversa respondendo: para e manda a próxima já.
+// Com a conversa respondendo: Esc sem fila (ou Ctrl/Cmd+C sem nada selecionado) para e manda a próxima já;
+// Esc com fila mostra "Rodar agora" no primeiro item (e de novo esconde), como no Claude.
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || !ocupada() || e.target.closest?.('dialog, select, #troca-modelo')) return;
   if (!$('lista-projetos').hidden || (movel.matches && $('workspace').classList.contains('drawer'))) return;
   const selecionado = Boolean(window.getSelection()?.toString()) || (e.target.selectionStart != null && e.target.selectionStart !== e.target.selectionEnd);
-  if (atalhoDeEnvio(e, { selecionado, ocupada: true }) === 'agora') { e.preventDefault(); agoraJa(); }
+  const acao = atalhoDeEnvio(e, { selecionado, ocupada: true, temFila: filas.itens(conversa).length > 0, mostrando: filaAberta >= 0 });
+  if (acao === 'agora') { e.preventDefault(); agoraJa(); }
+  else if (acao === 'mostrar' || acao === 'esconder') { e.preventDefault(); mostrarFila(acao === 'mostrar'); }
 });
 $('nova-conversa').addEventListener('click', nova);
 $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidden ? abrirMenuProjetos() : fecharMenuProjetos()));

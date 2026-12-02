@@ -105,11 +105,12 @@ export function criarFilas({
   };
 }
 
-// O que uma tecla significa no campo: 'fila' (Enter com a conversa ocupada), 'agora' (Esc, ou Ctrl/Cmd+C sem texto
-// selecionado com a conversa ocupada: parar e mandar já), ou null.
-export function atalhoDeEnvio(e, { selecionado = false, ocupada = false } = {}) {
+// O que uma tecla significa no campo: 'fila' (Enter com a conversa ocupada), 'agora' (Esc sem fila, ou Ctrl/Cmd+C
+// sem texto selecionado com a conversa ocupada: parar e mandar já), 'mostrar'/'esconder' (Esc com fila: o botão
+// "Rodar agora" no primeiro item, como no Claude), ou null.
+export function atalhoDeEnvio(e, { selecionado = false, ocupada = false, temFila = false, mostrando = false } = {}) {
   if (e.isComposing) return null;
-  if (e.key === 'Escape') return 'agora';
+  if (e.key === 'Escape') return temFila ? (mostrando ? 'esconder' : 'mostrar') : 'agora';
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'C')) return ocupada && !selecionado ? 'agora' : null;
   if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) return ocupada ? 'fila' : null;
   return null;
