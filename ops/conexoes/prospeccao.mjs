@@ -35,6 +35,10 @@ export function criarProspeccao({ env = process.env, buscar = fetch, tempoMs = 5
       if (typeof status.corpo?.whatsapp !== "string") return { whatsapp: "fora" };
       const resultado = { whatsapp: status.corpo.whatsapp };
       if (status.corpo.painel !== undefined) resultado.painel = status.corpo.painel;
+      const respostas = status.corpo.respostas;
+      if (respostas && typeof respostas === "object") {
+        resultado.respostas = { ligado: respostas.ligado === true, esperando: Number(respostas.esperando) || 0 };
+      }
       const pedido = await chamar("/pedido");
       if (pedido.erro === "token-invalido") return { whatsapp: "fora", erro: "token-invalido" };
       if (!pedido.erro) resultado.pedido = { atual: pedido.corpo?.atual, ultimo: pedido.corpo?.ultimo };
@@ -53,6 +57,26 @@ export function criarProspeccao({ env = process.env, buscar = fetch, tempoMs = 5
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ texto }),
+      });
+      return r.erro ? { erro: r.erro } : r.corpo;
+    },
+
+    async respostas(ligar) {
+      if (!token) return { erro: "sem-token" };
+      const r = await chamar("/respostas", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ligar: Boolean(ligar) }),
+      });
+      return r.erro ? { erro: r.erro } : r.corpo;
+    },
+
+    async parar() {
+      if (!token) return { erro: "sem-token" };
+      const r = await chamar("/parar", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
       });
       return r.erro ? { erro: r.erro } : r.corpo;
     },

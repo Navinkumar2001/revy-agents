@@ -52,15 +52,12 @@ const quando = (iso) => {
   if (Number.isNaN(d.getTime())) return "";
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(", ", " ");
 };
-const jaRodando = (atual) => atual?.inicio ? `já tem um rodando desde ${quando(atual.inicio)}` : "já tem um rodando (não sei desde quando)";
-const erroDaProspeccao = (erro, atual) => ({
+const erroDaProspeccao = (erro) => ({
   fora: "o serviço da prospecção está fora do ar",
   "sem-token": "falta o PROSPECCAO_TOKEN no .env",
   "token-invalido": "o PROSPECCAO_TOKEN está errado: confira nos dois .env (brain e servidor da prospecção)",
   "agente-desligado": "o serviço da prospecção está sem agente configurado",
   "entrada-invalida": "o pedido veio vazio",
-  "pedido-rodando": jaRodando(atual),
-  "agente-rodando": "o agente está respondendo lojas agora; tente em alguns minutos",
 }[erro] ?? `o serviço recusou (${erro ?? "resposta-inesperada"})`);
 const linhaPedido = (rotulo, p) => p ? `${rotulo}: "${p.texto}", ${p.situacao}${p.situacao === "rodando" && p.inicio ? ` desde ${quando(p.inicio)}` : ""}${p.resumo ? `. ${p.resumo}` : ""}` : "";
 const TOOLS = [
@@ -72,14 +69,56 @@ const TOOLS = [
       soDono();
       const prospeccao = criarProspeccao({ env: process.env });
       const r = await prospeccao.pedir(String(a.texto ?? ""));
-      if (r.ok && r.pedido) return `Pedido ${r.pedido.id} recebido, situação: ${r.pedido.situacao}. Os avisos chegam no Telegram.`;
-      const atual = r.erro === "pedido-rodando" ? (await prospeccao.pedido()).atual : undefined;
-      return `Não enviei: ${erroDaProspeccao(r.erro, atual)}.`;
+      if (r.ok && r.pedido) {
+        const id = String(r.pedido.id ?? "").slice(0, 8);
+        const recibo = [`Pedido ${id} recebido, ${r.pedido.situacao ?? "rodando"}.`, "Respostas ligadas."];
+        if (r.substituido) recibo.push(`Parei o anterior: "${r.substituido.texto}".`);
+        recibo.push("Os avisos chegam no Telegram.");
+        return recibo.join(" ");
+      }
+      return `Não enviei: ${erroDaProspeccao(r.erro)}.`;
+    },
+  },
+  {
+    name: "prospeccao_respostas",
+    description: "Liga ou desliga o agente de respostas da prospecção da Lacerda. Ligado, ele responde as lojas que escreverem (o pedido também liga). Só o dono.",
+    inputSchema: {
+      type: "object",
+      properties: { ligar: { type: "boolean", description: "true liga, false desliga" } },
+      required: ["ligar"],
+    },
+    rodar: async (a) => {
+      soDono();
+      const r = await criarProspeccao({ env: process.env }).respostas(a.ligar === true);
+      if (r.erro) return `Não mudei as respostas: ${erroDaProspeccao(r.erro)}.`;
+      if (!r.ligado) return "Respostas desligadas.";
+      return `Respostas ligadas. ${Number(r.esperando) || 0} lojas esperando.`;
+    },
+  },
+  {
+    name: "prospeccao_parar",
+    description: "Para tudo na prospecção da Lacerda: o pedido, o agente de respostas e o construtor, e deixa as respostas desligadas. Só o dono.",
+    inputSchema: { type: "object", properties: {} },
+    rodar: async () => {
+      soDono();
+      const prospeccao = criarProspeccao({ env: process.env });
+      const r = await prospeccao.parar();
+      if (r.erro) return `Não parei: ${erroDaProspeccao(r.erro)}.`;
+      const parou = r.parou ?? {};
+      const partes = [];
+      if (parou.pedido) {
+        const p = await prospeccao.pedido();
+        const texto = p.ultimo?.id === parou.pedido ? p.ultimo.texto : String(parou.pedido);
+        partes.push(`pedido "${texto}"`);
+      }
+      if (parou.respostas) partes.push("respostas");
+      if (parou.construtor) partes.push("construtor");
+      return `Parei: ${partes.length ? partes.join(", ") : "nada estava rodando"}. Respostas desligadas.`;
     },
   },
   {
     name: "prospeccao_estado",
-    description: "Estado da prospecção da Lacerda: WhatsApp e o pedido atual ou o último. Só o dono.",
+    description: "Estado da prospecção da Lacerda: WhatsApp, respostas ligadas ou não e o pedido atual ou o último. Só o dono.",
     inputSchema: { type: "object", properties: {} },
     rodar: async () => {
       soDono();
@@ -87,10 +126,18 @@ const TOOLS = [
       if (e.erro) return `Não consegui o estado: ${erroDaProspeccao(e.erro)}.`;
       if (e.whatsapp === "fora") return "A prospecção está fora do ar.";
       const zap = { conectado: "conectado", qr: "esperando leitura do QR", carregando: "carregando" }[e.whatsapp] ?? e.whatsapp;
+      const linhas = [`WhatsApp ${zap}.`];
+      if (e.respostas) {
+        linhas.push(`Respostas ${e.respostas.ligado ? "ligadas" : "desligadas"}, ${e.respostas.esperando} lojas esperando.`);
+      }
       // Sem `pedido`, o /pedido falhou: não dá para dizer que não houve pedido.
-      if (!e.pedido) return [`WhatsApp ${zap}.`, "Pedido: não consegui ler o pedido no serviço; tente de novo."].join("\n");
+      if (!e.pedido) {
+        linhas.push("Pedido: não consegui ler o pedido no serviço; tente de novo.");
+        return linhas.join("\n");
+      }
       const { atual, ultimo } = e.pedido;
-      return [`WhatsApp ${zap}.`, linhaPedido("Rodando", atual) || linhaPedido("Último", ultimo) || "Nenhum pedido ainda."].join("\n");
+      linhas.push(linhaPedido("Rodando", atual) || linhaPedido("Último", ultimo) || "Nenhum pedido ainda.");
+      return linhas.join("\n");
     },
   },
   {

@@ -126,3 +126,60 @@ test("/status 200 e /pedido 401 (tokens diferentes) vira token-invalido, não um
   const { buscar } = espiar([resposta({ whatsapp: "qr", painel: "ligado" }), resposta({ erro: "token-invalido" }, 401)]);
   assert.deepEqual(await criarProspeccao({ env: env(), buscar }).estado(), { whatsapp: "fora", erro: "token-invalido" });
 });
+
+test("estado inclui respostas quando o /status traz", async () => {
+  const { buscar, chamadas } = espiar([
+    resposta({ whatsapp: "conectado", respostas: { ligado: true, esperando: 3 } }),
+    resposta({ atual: null, ultimo: null }),
+  ]);
+  const prospeccao = criarProspeccao({ env: env(), buscar });
+  assert.deepEqual(await prospeccao.estado(), {
+    whatsapp: "conectado",
+    respostas: { ligado: true, esperando: 3 },
+    pedido: { atual: null, ultimo: null },
+  });
+  assert.deepEqual(chamadas.map((c) => c.url), [
+    "http://127.0.0.1:4777/status",
+    "http://127.0.0.1:4777/pedido",
+  ]);
+});
+
+test("respostas liga e desliga pelo POST /respostas, com o token e o corpo", async () => {
+  const { buscar, chamadas } = espiar([
+    resposta({ ok: true, ligado: true, esperando: 2 }),
+    resposta({ ok: true, ligado: false, esperando: 0 }),
+  ]);
+  const prospeccao = criarProspeccao({ env: env(), buscar });
+  assert.deepEqual(await prospeccao.respostas(true), { ok: true, ligado: true, esperando: 2 });
+  assert.deepEqual(await prospeccao.respostas(false), { ok: true, ligado: false, esperando: 0 });
+  assert.deepEqual(chamadas.map((c) => [c.url, c.opcoes.method, JSON.parse(c.opcoes.body)]), [
+    ["http://127.0.0.1:4777/respostas", "POST", { ligar: true }],
+    ["http://127.0.0.1:4777/respostas", "POST", { ligar: false }],
+  ]);
+  for (const chamada of chamadas) assert.equal(chamada.cabecalhos.get("authorization"), "Bearer token-ficticio");
+});
+
+test("parar chama o POST /parar e devolve o que parou", async () => {
+  const { buscar, chamadas } = espiar([resposta({ ok: true, parou: { pedido: "abc", respostas: true, construtor: false } })]);
+  const prospeccao = criarProspeccao({ env: env(), buscar });
+  assert.deepEqual(await prospeccao.parar(), { ok: true, parou: { pedido: "abc", respostas: true, construtor: false } });
+  assert.equal(chamadas[0].url, "http://127.0.0.1:4777/parar");
+  assert.equal(chamadas[0].opcoes.method, "POST");
+});
+
+test("respostas e parar normalizam falha de rede e 401", async () => {
+  const caido = criarProspeccao({ env: env(), buscar: async () => { throw new TypeError("fetch failed"); } });
+  assert.deepEqual(await caido.respostas(true), { erro: "fora" });
+  assert.deepEqual(await caido.parar(), { erro: "fora" });
+  const semAuth = criarProspeccao({ env: env(), buscar: async () => resposta({}, 401) });
+  assert.deepEqual(await semAuth.respostas(false), { erro: "token-invalido" });
+  assert.deepEqual(await semAuth.parar(), { erro: "token-invalido" });
+});
+
+test("respostas e parar sem token nem chamam a rede", async () => {
+  let chamadas = 0;
+  const prospeccao = criarProspeccao({ env: {}, buscar: async () => { chamadas += 1; } });
+  assert.deepEqual(await prospeccao.respostas(true), { erro: "sem-token" });
+  assert.deepEqual(await prospeccao.parar(), { erro: "sem-token" });
+  assert.equal(chamadas, 0);
+});

@@ -76,12 +76,14 @@ async function portaFechada() {
 }
 
 test("prospeccao_pedir: o dono manda o texto literal, com o token, e recebe o recibo", async (t) => {
-  const f = await falso(t, { "POST /pedido": { json: { ok: true, pedido: { id: 7, texto: "roda a prospecção", situacao: "rodando" } } } });
+  const f = await falso(t, {
+    "POST /pedido": { json: { ok: true, pedido: { id: "3f2a9c1e-aaaa-bbbb", texto: "roda a prospecção", situacao: "rodando" }, substituido: null } },
+  });
   const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
   const r = await chamar("prospeccao_pedir", { texto: "caiu o PIX da loja Lua & Sol" });
   assert.equal(r.erro, false);
-  assert.match(r.texto, /Pedido 7 recebido/);
-  assert.match(r.texto, /rodando/);
+  assert.match(r.texto, /Pedido 3f2a9c1e recebido, rodando/);
+  assert.match(r.texto, /Respostas ligadas/);
   assert.match(r.texto, /Telegram/);
   const post = f.pedidos.find((p) => p.metodo === "POST");
   assert.equal(post.caminho, "/pedido");
@@ -90,25 +92,39 @@ test("prospeccao_pedir: o dono manda o texto literal, com o token, e recebe o re
   assert.ok(!r.texto.includes(TOKEN_FALSO));
 });
 
-test("prospeccao_pedir: colaborador é recusado e o servidor não recebe nada", async (t) => {
-  const f = await falso(t, { "POST /pedido": { json: { ok: true, pedido: { id: 1, situacao: "rodando" } } } });
+test("prospeccao_pedir: pedido que substitui outro diz qual parou", async (t) => {
+  const f = await falso(t, {
+    "POST /pedido": {
+      json: {
+        ok: true,
+        pedido: { id: "abcdef12-3456", texto: "caiu o PIX da Lua", situacao: "rodando" },
+        substituido: { id: "pedido-antigo", texto: "roda o dia" },
+      },
+    },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_pedir", { texto: "caiu o PIX da Lua" });
+  assert.equal(r.erro, false);
+  assert.match(r.texto, /Pedido abcdef12 recebido, rodando/);
+  assert.match(r.texto, /Respostas ligadas/);
+  assert.match(r.texto, /Parei o anterior: "roda o dia"/);
+  assert.match(r.texto, /Telegram/);
+});
+
+test("prospeccao_pedir, _respostas, _parar e _estado: colaborador é recusado e o servidor não recebe nada", async (t) => {
+  const f = await falso(t, {});
   const chamar = mcp(t, "ana", { PROSPECCAO_PORTA: String(f.porta) });
-  for (const [nome, args] of [["prospeccao_pedir", { texto: "roda" }], ["prospeccao_estado", {}]]) {
+  for (const [nome, args] of [
+    ["prospeccao_pedir", { texto: "roda" }],
+    ["prospeccao_estado", {}],
+    ["prospeccao_respostas", { ligar: true }],
+    ["prospeccao_parar", {}],
+  ]) {
     const r = await chamar(nome, args);
     assert.equal(r.erro, true);
     assert.match(r.texto, /só o dono/);
   }
   assert.equal(f.pedidos.length, 0);
-});
-
-test("prospeccao_pedir: pedido-rodando diz que já tem um rodando, com o início", async (t) => {
-  const f = await falso(t, {
-    "POST /pedido": { json: { ok: false, erro: "pedido-rodando" } },
-    "GET /pedido": { json: { atual: { id: 3, texto: "prospecta hoje", inicio: "2026-12-01T15:30:00.000Z", situacao: "rodando" } } },
-  });
-  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
-  const r = await chamar("prospeccao_pedir", { texto: "roda a prospecção" });
-  assert.match(r.texto, /já tem um rodando desde 01\/12.*12:30/);
 });
 
 test("prospeccao_pedir: serviço fora do ar vira texto claro", async (t) => {
@@ -167,12 +183,73 @@ test("prospeccao_estado: /pedido falhou por outro motivo: não diz que não há 
   assert.doesNotMatch(r.texto, /Nenhum pedido/);
 });
 
-test("prospeccao_pedir: agente-rodando diz que o agente está respondendo lojas, sem inventar um pedido", async (t) => {
-  const f = await falso(t, { "POST /pedido": { json: { ok: false, erro: "agente-rodando" } } });
+test("prospeccao_respostas: liga e diz quantas lojas esperam", async (t) => {
+  const f = await falso(t, {
+    "POST /respostas": { json: { ok: true, ligado: true, esperando: 2 } },
+  });
   const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
-  const r = await chamar("prospeccao_pedir", { texto: "roda a prospecção" });
-  assert.match(r.texto, /o agente está respondendo lojas agora; tente em alguns minutos/);
-  assert.doesNotMatch(r.texto, /não sei desde quando/);
+  const r = await chamar("prospeccao_respostas", { ligar: true });
+  assert.equal(r.erro, false);
+  assert.equal(r.texto, "Respostas ligadas. 2 lojas esperando.");
+  const post = f.pedidos.find((p) => p.metodo === "POST");
+  assert.equal(post.caminho, "/respostas");
+  assert.equal(post.auth, `Bearer ${TOKEN_FALSO}`);
+  assert.deepEqual(JSON.parse(post.corpo), { ligar: true });
+});
+
+test("prospeccao_respostas: desliga", async (t) => {
+  const f = await falso(t, {
+    "POST /respostas": { json: { ok: true, ligado: false, esperando: 0 } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_respostas", { ligar: false });
+  assert.equal(r.erro, false);
+  assert.equal(r.texto, "Respostas desligadas.");
+  assert.deepEqual(JSON.parse(f.pedidos[0].corpo), { ligar: false });
+});
+
+test("prospeccao_parar: diz o pedido que parou e as respostas desligadas", async (t) => {
+  const f = await falso(t, {
+    "POST /parar": { json: { ok: true, parou: { pedido: "abc12345", respostas: true, construtor: false } } },
+    "GET /pedido": { json: { atual: null, ultimo: { id: "abc12345", texto: "roda o dia", situacao: "interrompido" } } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_parar", {});
+  assert.equal(r.erro, false);
+  assert.equal(r.texto, 'Parei: pedido "roda o dia", respostas. Respostas desligadas.');
+  assert.equal(f.pedidos.find((p) => p.metodo === "POST").caminho, "/parar");
+});
+
+test("prospeccao_parar: sem nada rodando, só desliga as respostas", async (t) => {
+  const f = await falso(t, {
+    "POST /parar": { json: { ok: true, parou: { pedido: null, respostas: false, construtor: false } } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_parar", {});
+  assert.equal(r.erro, false);
+  assert.equal(r.texto, "Parei: nada estava rodando. Respostas desligadas.");
+});
+
+test("prospeccao_estado: mostra respostas ligadas e lojas esperando", async (t) => {
+  const f = await falso(t, {
+    "GET /status": { json: { whatsapp: "conectado", respostas: { ligado: true, esperando: 3 } } },
+    "GET /pedido": { json: { atual: null, ultimo: null } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_estado");
+  assert.equal(r.erro, false);
+  assert.match(r.texto, /WhatsApp conectado/);
+  assert.match(r.texto, /Respostas ligadas, 3 lojas esperando/);
+});
+
+test("prospeccao_estado: respostas desligadas", async (t) => {
+  const f = await falso(t, {
+    "GET /status": { json: { whatsapp: "conectado", respostas: { ligado: false, esperando: 0 } } },
+    "GET /pedido": { json: { atual: null, ultimo: null } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_estado");
+  assert.match(r.texto, /Respostas desligadas, 0 lojas esperando/);
 });
 
 test("prospeccao_pedir: recusa sem o campo erro vira resposta-inesperada, nunca undefined", async (t) => {
@@ -183,12 +260,4 @@ test("prospeccao_pedir: recusa sem o campo erro vira resposta-inesperada, nunca 
   assert.doesNotMatch(r.texto, /undefined/);
 });
 
-test("prospeccao_pedir: o horário do início é 00:05 à meia-noite, não 24:05", async (t) => {
-  const f = await falso(t, {
-    "POST /pedido": { json: { ok: false, erro: "pedido-rodando" } },
-    "GET /pedido": { json: { atual: { id: 3, texto: "prospecta hoje", inicio: "2026-12-01T03:05:00.000Z", situacao: "rodando" } } },
-  });
-  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
-  const r = await chamar("prospeccao_pedir", { texto: "roda a prospecção" });
-  assert.match(r.texto, /desde 01\/12 00:05/);
-});
+
