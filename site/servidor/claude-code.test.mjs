@@ -468,3 +468,37 @@ test('parar durante o portão e a junção: devolve {fechando:true}, não corta 
   assert.match(r.mensagem, /Juntado em `main`/);
   assert.equal(ciclo.chamadas.some((c) => c[0] === 'guardar'), false);
 });
+
+function registroDeMcp(t, { dono, navegador = 'nenhum' }) {
+  const raiz = pasta(t), registro = join(raiz, 'reg.jsonl');
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz, navegador }), disponiveis: sondaDe(false, true), binario: process.execPath, binArgs: [FALSO], env: { PROSPECCAO_TOKEN: 'tok', OPENCODE_API_KEY: 'sk-nao' }, rodar: (o) => rodarReal({ ...o, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }) });
+  return { cc, ler: () => { const { args } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0]); const i = args.indexOf('--mcp-config'); return { mcp: i < 0 ? null : JSON.parse(args[i + 1]), settings: JSON.parse(args[args.indexOf('--settings') + 1]) }; } };
+}
+
+test('enviar: o dono sem navegador leva o MCP da prospecção, com Claude como modelo e sem outros segredos', async (t) => {
+  const { cc, ler } = registroDeMcp(t, {});
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' });
+  const { mcp, settings } = ler();
+  assert.deepEqual(Object.keys(mcp.mcpServers), ['prospeccao']);
+  assert.equal(mcp.mcpServers.prospeccao.env.BRAIN_PESSOA, 'gustavo');
+  assert.equal(mcp.mcpServers.prospeccao.env.BRAIN_MCP_MODELO_PROSPECCAO, 'claude');
+  assert.equal(mcp.mcpServers.prospeccao.env.PROSPECCAO_TOKEN, 'tok');
+  assert.ok(!JSON.stringify(mcp).includes('sk-nao'));
+  assert.ok(settings.permissions.allow.includes('mcp__prospeccao__*'));
+});
+
+test('enviar: o dono com navegador leva os dois MCPs; quem não é dono não leva o da prospecção', async (t) => {
+  const a = registroDeMcp(t, { navegador: 'vps-playwright' });
+  await a.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' });
+  assert.deepEqual(Object.keys(a.ler().mcp.mcpServers).sort(), ['navegador', 'prospeccao']);
+  const b = registroDeMcp(t, { navegador: 'vps-playwright' });
+  await b.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  const r = b.ler();
+  assert.deepEqual(Object.keys(r.mcp.mcpServers), ['navegador']);
+  assert.ok(!r.settings.permissions.allow.includes('mcp__prospeccao__*'));
+  const c = registroDeMcp(t, {});
+  await c.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(c.ler().mcp, null);
+});
