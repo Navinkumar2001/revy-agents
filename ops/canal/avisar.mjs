@@ -11,8 +11,9 @@ import { enviarTelegram, configDoTelegram } from "./telegram.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 
 // Devolve { ok: true } ou { ok: false, erro }: "entrada-invalida" (texto vazio), "sem-telegram"
-// (sem token, dono ou tópico alertas) ou "falhou" (o Telegram recusou ou a rede caiu). Nunca lança.
-export async function avisar({ titulo = "", texto } = {}, { env = process.env, buscar = fetch, pessoas = {}, aoFalhar } = {}) {
+// (sem token, dono ou tópico alertas) ou "falhou" (o Telegram recusou ou a rede caiu; `detalhe` leva a
+// causa, sem o token). Nunca lança.
+export async function avisar({ titulo = "", texto } = {}, { env = process.env, buscar = fetch, pessoas = {} } = {}) {
   if (typeof texto !== "string" || !texto.trim()) return { ok: false, erro: "entrada-invalida" };
   const cfg = configDoTelegram(env, pessoas);
   if (!cfg || cfg.grupo == null || cfg.topicos?.alertas == null) return { ok: false, erro: "sem-telegram" };
@@ -21,8 +22,8 @@ export async function avisar({ titulo = "", texto } = {}, { env = process.env, b
     await enviarTelegram(cfg, { para: "alertas", texto: corpo }, { buscar });
     return { ok: true };
   } catch (err) {
-    aoFalhar?.(err); // a mensagem do enviarTelegram não leva o token
-    return { ok: false, erro: "falhou" };
+    // a mensagem do enviarTelegram não leva o token
+    return { ok: false, erro: "falhou", detalhe: err.message };
   }
 }
 
@@ -44,7 +45,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     // pessoas.json ilegível: cai em sem-telegram
   }
   const [titulo, texto] = process.argv.slice(2);
-  const r = await avisar({ titulo, texto }, { pessoas, aoFalhar: (err) => console.error(err.message) });
-  if (!r.ok) console.error(`avisar: ${r.erro}`);
+  const r = await avisar({ titulo, texto }, { pessoas });
+  if (!r.ok) console.error(`avisar: ${r.erro}${r.detalhe ? ` (${r.detalhe.replace(/\s+/g, " ")})` : ""}`);
   process.exit(r.ok ? 0 : 1);
 }
