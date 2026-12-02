@@ -142,3 +142,53 @@ test("prospeccao_estado: sem token diz que falta o token", async (t) => {
   const r = await chamar("prospeccao_estado");
   assert.match(r.texto, /PROSPECCAO_TOKEN/);
 });
+
+test("prospeccao_estado: /status responde mas o /pedido dá 401 (tokens diferentes): diz que o token está errado", async (t) => {
+  const f = await falso(t, {
+    "GET /status": { json: { whatsapp: "qr" } },
+    "GET /pedido": { status: 401, json: { erro: "token-invalido" } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_estado");
+  assert.match(r.texto, /PROSPECCAO_TOKEN está errado/);
+  assert.doesNotMatch(r.texto, /Nenhum pedido/);
+  assert.ok(!r.texto.includes(TOKEN_FALSO));
+});
+
+test("prospeccao_estado: /pedido falhou por outro motivo: não diz que não há pedido", async (t) => {
+  const f = await falso(t, {
+    "GET /status": { json: { whatsapp: "conectado" } },
+    "GET /pedido": { status: 500, json: { ok: false, erro: "falhou" } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_estado");
+  assert.match(r.texto, /WhatsApp conectado/);
+  assert.match(r.texto, /não consegui ler o pedido/);
+  assert.doesNotMatch(r.texto, /Nenhum pedido/);
+});
+
+test("prospeccao_pedir: agente-rodando diz que o agente está respondendo lojas, sem inventar um pedido", async (t) => {
+  const f = await falso(t, { "POST /pedido": { json: { ok: false, erro: "agente-rodando" } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_pedir", { texto: "roda a prospecção" });
+  assert.match(r.texto, /o agente está respondendo lojas agora; tente em alguns minutos/);
+  assert.doesNotMatch(r.texto, /não sei desde quando/);
+});
+
+test("prospeccao_pedir: recusa sem o campo erro vira resposta-inesperada, nunca undefined", async (t) => {
+  const f = await falso(t, { "POST /pedido": { json: { ok: false } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_pedir", { texto: "roda a prospecção" });
+  assert.match(r.texto, /resposta-inesperada/);
+  assert.doesNotMatch(r.texto, /undefined/);
+});
+
+test("prospeccao_pedir: o horário do início é 00:05 à meia-noite, não 24:05", async (t) => {
+  const f = await falso(t, {
+    "POST /pedido": { json: { ok: false, erro: "pedido-rodando" } },
+    "GET /pedido": { json: { atual: { id: 3, texto: "prospecta hoje", inicio: "2026-12-01T03:05:00.000Z", situacao: "rodando" } } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_pedir", { texto: "roda a prospecção" });
+  assert.match(r.texto, /desde 01\/12 00:05/);
+});

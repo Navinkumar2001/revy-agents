@@ -50,7 +50,7 @@ const soDono = () => { if (!ehDono(RAIZ, PESSOA)) throw new Error("só o dono po
 const quando = (iso) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(d).replace(", ", " ");
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(", ", " ");
 };
 const jaRodando = (atual) => atual?.inicio ? `já tem um rodando desde ${quando(atual.inicio)}` : "já tem um rodando (não sei desde quando)";
 const erroDaProspeccao = (erro, atual) => ({
@@ -60,8 +60,8 @@ const erroDaProspeccao = (erro, atual) => ({
   "agente-desligado": "o serviço da prospecção está sem agente configurado",
   "entrada-invalida": "o pedido veio vazio",
   "pedido-rodando": jaRodando(atual),
-  "agente-rodando": jaRodando(atual),
-}[erro] ?? `o serviço recusou (${erro})`);
+  "agente-rodando": "o agente está respondendo lojas agora; tente em alguns minutos",
+}[erro] ?? `o serviço recusou (${erro ?? "resposta-inesperada"})`);
 const linhaPedido = (rotulo, p) => p ? `${rotulo}: "${p.texto}", ${p.situacao}${p.situacao === "rodando" && p.inicio ? ` desde ${quando(p.inicio)}` : ""}${p.resumo ? `. ${p.resumo}` : ""}` : "";
 const TOOLS = [
   {
@@ -73,7 +73,7 @@ const TOOLS = [
       const prospeccao = criarProspeccao({ env: process.env });
       const r = await prospeccao.pedir(String(a.texto ?? ""));
       if (r.ok && r.pedido) return `Pedido ${r.pedido.id} recebido, situação: ${r.pedido.situacao}. Os avisos chegam no Telegram.`;
-      const atual = ["pedido-rodando", "agente-rodando"].includes(r.erro) ? (await prospeccao.pedido()).atual : undefined;
+      const atual = r.erro === "pedido-rodando" ? (await prospeccao.pedido()).atual : undefined;
       return `Não enviei: ${erroDaProspeccao(r.erro, atual)}.`;
     },
   },
@@ -87,7 +87,9 @@ const TOOLS = [
       if (e.erro) return `Não consegui o estado: ${erroDaProspeccao(e.erro)}.`;
       if (e.whatsapp === "fora") return "A prospecção está fora do ar.";
       const zap = { conectado: "conectado", qr: "esperando leitura do QR", carregando: "carregando" }[e.whatsapp] ?? e.whatsapp;
-      const { atual, ultimo } = e.pedido ?? {};
+      // Sem `pedido`, o /pedido falhou: não dá para dizer que não houve pedido.
+      if (!e.pedido) return [`WhatsApp ${zap}.`, "Pedido: não consegui ler o pedido no serviço; tente de novo."].join("\n");
+      const { atual, ultimo } = e.pedido;
       return [`WhatsApp ${zap}.`, linhaPedido("Rodando", atual) || linhaPedido("Último", ultimo) || "Nenhum pedido ainda."].join("\n");
     },
   },
