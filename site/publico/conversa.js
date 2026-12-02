@@ -1,5 +1,5 @@
 import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
-import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, estadoDoCartao, fontesDoResumo, fraseAoVivo, fraseDoPasso, tempoDoTurno } from './cartao.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar } from './historico.mjs';
@@ -990,13 +990,23 @@ function anexarPassos(div, m) {
 // Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
 function acompanhar(pendente, id) {
   const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), abertos = new Set(), fechados = new Set();
-  let pos = 0, parado = false, ocupado = false;
-  // Ao vivo: o print mais novo do navegador fica no alto, como um quadro da tela, e os passos embaixo.
+  let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null;
+  // Ao vivo: um cartão só (cartão de status), criado no primeiro passo; até lá ficam os três pontinhos.
+  // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
+  const dados = () => ({ passos: estado.passos, pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, desde: Number(pendente.dataset.desde), abertos, fechados });
   const desenharVivo = () => {
-    vivo.replaceChildren();
-    const ultimo = estado.prints.at(-1);
-    if (ultimo) { const q = elemento('figure', undefined, 'cv-quadro'); q.append(quadro(ultimo, 'Tela do navegador agora'), elemento('figcaption', 'Navegador, último print')); vivo.append(q); }
-    if (estado.passos.length) vivo.append(listaDePassos(estado.passos, true, abertos, fechados));
+    if (card) atualizarCartao(card, dados());
+    else {
+      card = cartaoDoTurno(dados()); if (!card) return;
+      vivo.replaceChildren(card); pendente.classList.add('com-cartao');
+      relogioCartao = setInterval(() => pintarTempo(card), 1000);
+    }
+    // Com o navegador em uso, "Ver tela" amplia o último print; a faixa de prints fica dentro de "Ver passos".
+    if (estado.prints.length && !card.querySelector('.cv-cartao-tela')) {
+      const ver = elemento('button', 'Ver tela', 'cv-cartao-tela'); ver.type = 'button';
+      ver.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ampliar(urlDoPrint(estado.prints.at(-1)), 'Tela do navegador agora'); });
+      card.querySelector('.cv-cartao-tempo').before(ver);
+    }
     if (pendente.isConnected) rolar();
   };
   const puxar = async () => {
@@ -1010,7 +1020,7 @@ function acompanhar(pendente, id) {
   const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, 700);
   return {
     estado,
-    async parar() { parado = true; clearInterval(timer); await pronto; ocupado = false; await puxar(); return estado; },
+    async parar() { parado = true; clearInterval(timer); clearInterval(relogioCartao); await pronto; ocupado = false; await puxar(); return estado; },
   };
 }
 async function pedir(url, dados, signal) {
