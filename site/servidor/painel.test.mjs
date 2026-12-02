@@ -616,10 +616,10 @@ test('rede de casa: PAINEL_HOST valida o IP e o login por IP da LAN funciona em 
  assert.equal((await post({host:lan,origin:'http://192.168.0.99:8787'})).statusCode,403);
  assert.equal((await post({host:lan,origin:'https://evil.invalid'})).statusCode,403);
 });
-test('WhatsApp saiu do painel: /whatsapp e /api/whatsapp dão 404, mesmo com sessão', async t => {
+test('WhatsApp volta ao painel só pela página /whatsapp: o html cru e a rota solta seguem em 404', async t => {
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
- for(const caminho of ['/whatsapp','/whatsapp.js','/whatsapp.html','/whatsapp.css','/api/whatsapp','/api/whatsapp/qr']) assert.equal((await fetch(url+caminho,{headers})).status,404,caminho);
- assert.ok(!(await (await fetch(url+'/',{headers})).text()).includes('data-s="whatsapp"'));
+ for(const caminho of ['/whatsapp.html','/api/whatsapp']) assert.equal((await fetch(url+caminho,{headers})).status,404,caminho);
+ assert.equal((await fetch(url+'/whatsapp',{headers})).status,200);
 });
 test('/api/telegram: só o dono; conectado vem do getMe injetado, em cache, sem token na resposta', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true,telegram:{id:700700700}}}); await writeFile(join(raiz,'.env'),'x');
