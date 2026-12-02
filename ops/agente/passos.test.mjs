@@ -5,19 +5,31 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
-test("rótulos: tools conhecidas em português, desconhecida com o nome", () => {
-  assert.equal(rotuloDaTool("brain__listar"), "Lendo documentos");
-  assert.equal(rotuloDaTool("brain__propor"), "Propondo uma alteração");
+test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
+  assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
+  assert.equal(rotuloDaTool("brain_gustavo__ler"), "Lendo as anotações");
+  assert.equal(rotuloDaTool("brain__propor"), "Anotando");
   assert.equal(rotuloDaTool("brain_gustavo__propor_skill"), "Propondo uma skill");
+  assert.equal(rotuloDaTool("brain_gustavo__gerar_arquivo"), "Gerando o arquivo");
+  assert.equal(rotuloDaTool("brain_gustavo__rodar"), "Rodando um comando");
+  assert.equal(rotuloDaTool("brain_gustavo__crons"), "Olhando os lembretes");
   assert.equal(rotuloDaTool("web_search"), "Pesquisando na web");
-  assert.equal(rotuloDaTool("web_fetch"), "Lendo uma página da web");
-  assert.equal(rotuloDaTool("read"), "Lendo documentos");
-  assert.equal(rotuloDaTool("GMAIL_FETCH_EMAILS"), "Consultando o e-mail");
+  assert.equal(rotuloDaTool("web_fetch"), "Lendo uma página");
+  assert.equal(rotuloDaTool("read"), "Lendo arquivos");
+  assert.equal(rotuloDaTool("GMAIL_FETCH_EMAILS"), "Lendo o e-mail");
   assert.equal(rotuloDaTool("composio__gmail_send_email"), "Mandando o e-mail");
   assert.equal(rotuloDaTool("GMAIL_REPLY_TO_THREAD"), "Mandando o e-mail");
+  assert.equal(rotuloDaTool("GOOGLECALENDAR_LIST_EVENTS"), "Olhando a agenda");
+  assert.equal(rotuloDaTool("GITHUB_LIST_PULL_REQUESTS"), "Olhando o GitHub");
+  assert.equal(rotuloDaTool("GITHUB_CREATE_AN_ISSUE"), "Mexendo no GitHub");
+  assert.equal(rotuloDaTool("github_escrita__abrir_pr"), "Mexendo no GitHub");
+  assert.equal(rotuloDaTool("LINEAR_LIST_ISSUES"), "Olhando o Linear");
+  assert.equal(rotuloDaTool("LINKEDIN_GET_MY_INFO"), "Olhando o LinkedIn");
+  assert.equal(rotuloDaTool("GOOGLEDRIVE_FIND_FILE"), "Olhando o Drive");
+  assert.equal(rotuloDaTool("exec"), "Rodando um comando");
   assert.equal(rotuloDaTool("gerar_pdf"), "Gerando o arquivo");
-  assert.equal(rotuloDaTool("coisa_nova"), "Usando coisa_nova");
-  assert.equal(rotuloDaTool("x<script>"), "Usando xscript");
+  assert.equal(rotuloDaTool("coisa_nova"), "Trabalhando");
+  assert.equal(rotuloDaTool("x<script>"), "Trabalhando");
   assert.equal(rotuloDaTool("tool_search"), "Procurando a ferramenta");
   assert.equal(rotuloDaTool("tool_describe"), "Procurando a ferramenta");
 });
@@ -25,7 +37,7 @@ test("rótulos: tools conhecidas em português, desconhecida com o nome", () => 
 test("tool_call ganha o rótulo da tool que ele chama, e sem id fica com o próprio nome", () => {
   assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "c", params: { id: "mcp:composio:composio__GMAIL_SEND_EMAIL", args: { subject: "x" } } }).rotulo, "Mandando o e-mail");
   const sem = eventoDeTool("fim", { toolName: "tool_call", toolCallId: "c", durationMs: 5, error: "x" });
-  assert.equal(sem.rotulo, "Usando tool_call"); assert.equal(sem.tool, "tool_call");
+  assert.equal(sem.rotulo, "Trabalhando"); assert.equal(sem.tool, "tool_call");
 });
 
 test("evento de tool sem argumento conhecido leva só rótulo, nome, duração e ok", () => {
@@ -36,20 +48,20 @@ test("evento de tool sem argumento conhecido leva só rótulo, nome, duração e
   assert.ok(!JSON.stringify(fim).includes("SEGREDO"));
 });
 
-test("eventoDeTool: exec traz o comando no rótulo e no detalhe", () => {
+test("eventoDeTool: o argumento vai só no detalhe, o rótulo fica em português comum", () => {
   const ev = eventoDeTool("inicio", { toolName: "exec", toolCallId: "e1", params: { command: "ls -la\necho oi" } });
-  assert.equal(ev.rotulo, "Rodando: ls -la");
+  assert.equal(ev.rotulo, "Rodando um comando");
   assert.equal(ev.detalhe, "ls -la\necho oi");
-  assert.equal(eventoDeTool("inicio", { toolName: "read", params: { path: "a/b.md" } }).rotulo, "Lendo a/b.md");
-  assert.equal(eventoDeTool("inicio", { toolName: "edit", params: { path: "a.md" } }).rotulo, "Editando a.md");
-  assert.equal(eventoDeTool("inicio", { toolName: "web_fetch", params: { url: "https://x.io" } }).rotulo, "Abrindo https://x.io");
-  assert.equal(eventoDeTool("inicio", { toolName: "web_search", params: { query: "gatos" } }).rotulo, "Pesquisando gatos");
+  assert.equal(eventoDeTool("inicio", { toolName: "read", params: { path: "a/b.md" } }).rotulo, "Lendo arquivos");
+  assert.equal(eventoDeTool("inicio", { toolName: "edit", params: { path: "a.md" } }).rotulo, "Editando arquivos");
+  assert.equal(eventoDeTool("inicio", { toolName: "web_fetch", params: { url: "https://x.io" } }).rotulo, "Lendo uma página");
+  assert.equal(eventoDeTool("inicio", { toolName: "web_search", params: { query: "gatos" } }).rotulo, "Pesquisando na web");
   const mcp = eventoDeTool("inicio", { toolName: "tool_call", params: { id: "mcp:composio:composio__GMAIL_SEND_EMAIL", args: { to: "a@b.c" } } });
   assert.equal(mcp.rotulo, "Mandando o e-mail");
   assert.equal(mcp.detalhe, "a@b.c");
   const brain = eventoDeTool("inicio", { toolName: "brain_ana__ler", params: { caminho: "Spaces/x.md" } });
   assert.equal(brain.detalhe, "Spaces/x.md");
-  assert.equal(brain.rotulo, "Usando ler");
+  assert.equal(brain.rotulo, "Lendo as anotações");
   assert.equal(eventoDeTool("inicio", { toolName: "brain_gustavo__prospeccao_pedir", params: { texto: "roda" } }).rotulo, "Pedindo à prospecção");
 });
 

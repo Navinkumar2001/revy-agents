@@ -17,35 +17,43 @@ export const MAX_DETALHE = 300;
 export const MAX_SAIDA = 4096; // bytes, do fim
 export const MAX_TEXTO = 8000;
 
-// [padrão do nome da tool, rótulo no gerúndio]. A primeira que casar vale.
+// [padrão do nome da tool, frase em português comum]. A primeira que casar vale. A frase vai para o cartão do chat
+// (site/publico/cartao.mjs tem a mesma lista com a fonte de cada uma); nome de tool e argumento ficam só no detalhe.
+// As tools do brain chegam como brain_<pessoa>__<nome> (ou brain__<nome>).
+const BRAIN = (nomes) => new RegExp(`^brain_[a-z0-9-]*__?(${nomes})$`, "i");
 const ROTULOS = [
   [/prospeccao_pedir/i, "Pedindo à prospecção"],
-  [/prospeccao_estado/i, "Consultando a prospecção"],
+  [/prospeccao_estado/i, "Olhando a prospecção"],
   [/^tool_(search|describe)$/i, "Procurando a ferramenta"],
   [/(gerar|criar|exportar).*(pdf|docx|xlsx|pptx|html|arquivo|relatorio)|^(pdf|docx|xlsx|pptx)/i, "Gerando o arquivo"],
-  [/brain__listar|brain__ler|^read$|^memory/i, "Lendo documentos"],
-  [/propor_?skill/i, "Propondo uma skill"],
-  [/brain__propor|propor_/i, "Propondo uma alteração"],
-  [/brain__|^write$|^edit$|^apply_patch$/i, "Mexendo nos arquivos"],
+  [BRAIN("ler|ler_documento|listar|buscar"), "Lendo as anotações"],
+  [/^memory/i, "Lendo as anotações"],
+  [BRAIN("rodar"), "Rodando um comando"],
+  [BRAIN("crons"), "Olhando os lembretes"],
+  [/^read$/i, "Lendo arquivos"],
+  [/propor_?(skill|script)/i, "Propondo uma skill"],
+  [BRAIN("propor\\w*|anotar_log|registrar_falha"), "Anotando"],
+  [/^write$|^edit$|^apply_patch$/i, "Editando arquivos"],
   [/web_search/i, "Pesquisando na web"],
-  [/web_fetch/i, "Lendo uma página da web"],
-  [/gmail.*(send|reply)/i, "Mandando o e-mail"],
-  [/gmail/i, "Consultando o e-mail"],
-  [/drive|docs|sheets|slides/i, "Consultando o Drive"],
-  [/calendar/i, "Consultando a agenda"],
-  [/composio/i, "Consultando uma conta conectada"],
+  [/web_fetch/i, "Lendo uma página"],
+  [/(gmail|outlook).*(send|reply)/i, "Mandando o e-mail"],
+  [/gmail|outlook/i, "Lendo o e-mail"],
+  [/calendar/i, "Olhando a agenda"],
+  [/github_escrita|github.*(create|update|merge|push|comment|delete|add)/i, "Mexendo no GitHub"],
+  [/github/i, "Olhando o GitHub"],
+  [/linear/i, "Olhando o Linear"],
+  [/linkedin/i, "Olhando o LinkedIn"],
+  [/drive|docs|sheets|slides/i, "Olhando o Drive"],
   [/^exec$|^bash$|^process$/i, "Rodando um comando"],
   [/browser|playwright/i, "Usando o navegador"],
 ];
 
 const nomeCurto = (nome) => String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60) || "tool";
-// Na tela, sem o prefixo do servidor MCP do brain (brain_<pessoa>__): o resto é o nome da ferramenta.
-const nomeNaTela = (nome) => nomeCurto(nome).replace(/^brain_[a-z0-9-]+__/i, "") || "tool";
 
 export function rotuloDaTool(nome) {
   const n = String(nome ?? "");
   for (const [padrao, rotulo] of ROTULOS) if (padrao.test(n)) return rotulo;
-  return `Usando ${nomeNaTela(n)}`;
+  return "Trabalhando";
 }
 
 const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
@@ -106,12 +114,6 @@ function detalheDe(nome, params) {
   return d.slice(0, MAX_DETALHE_BRUTO);
 }
 
-// Mesmos formatos do Claude Code (ops/claude-code/fluxo.mjs): com detalhe, o rótulo mostra o que a tool faz.
-const PREFIXOS = [[/^(exec|process|bash)$/i, "Rodando: "], [/^read$/i, "Lendo "], [/^(write|edit)$/i, "Editando "], [/^web_fetch$/, "Abrindo "], [/^web_search$/, "Pesquisando "]];
-function rotuloDetalhado(nome, detalhe) {
-  const pre = PREFIXOS.find(([re]) => re.test(nome))?.[1];
-  return detalhe && pre ? `${pre}${detalhe.split("\n")[0].slice(0, 200)}` : rotuloDaTool(nome);
-}
 
 function saidaDe(result) {
   if (result == null) return undefined;
@@ -131,7 +133,7 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   const detalhe = dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}) : detalheDe(toolName, params);
   // Leitura de skill: só o nome da skill sai, nunca o caminho (nem no rótulo nem no detalhe).
   const util = !skill && detalhe && detalhe !== nome ? detalhe : "";
-  const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDetalhado(nome, util), ...(util ? { detalhe: util } : {}), ...(skill ? { skill } : {}) };
+  const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(util ? { detalhe: util } : {}), ...(skill ? { skill } : {}) };
   if (fase === "inicio") return base;
   const saida = saidaDe(result);
   return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}) };
