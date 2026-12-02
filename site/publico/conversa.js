@@ -1,5 +1,6 @@
 import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { PILULA, estadoDoCartao, fontesDoResumo, fraseAoVivo, fraseDoPasso, tempoDoTurno } from './cartao.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
@@ -758,6 +759,7 @@ function travarPerguntas() {
 }
 function digitando(naTela = true) {
   const div = elemento('div', undefined, 'cv-msg assistant digitando');
+  div.dataset.desde = String(Date.now()); // começo do turno: o cartão conta o tempo daqui
   const corpo = elemento('div', undefined, 'cv-corpo');
   const bolhas = elemento('span', undefined, 'typing-dots');
   for (let i = 0; i < 3; i++) { const b = document.createElement('span'); b.setAttribute('aria-hidden', 'true'); bolhas.append(b); }
@@ -775,7 +777,10 @@ function passosValidos(m) {
   const pensamento = typeof m.pensamento === 'string' ? m.pensamento.slice(0, 8000) : '';
   const aprovacoes = Array.isArray(m.aprovacoes) ? m.aprovacoes.map(aprovacaoValida).filter(Boolean).slice(-10) : [];
   const prints = Array.isArray(m.prints) ? m.prints.filter(n => typeof n === 'string' && PRINT.test(n)).slice(-MAX_PRINTS) : [];
-  return { ...(passos.length && { passos }), ...(pensamento && { pensamento }), ...(aprovacoes.length && { aprovacoes }), ...(prints.length && { prints }) };
+  // Duração do turno e se ele foi parado, para o cartão. Histórico de antes de 2 dez só tem o texto do Parar.
+  const duracaoDoTurno = Number.isFinite(m.duracao) && m.duracao >= 0 ? Math.round(m.duracao) : null;
+  const parado = m.parado === true || (typeof m.texto === 'string' && m.texto.startsWith('_Parado a pedido._'));
+  return { ...(passos.length && { passos }), ...(pensamento && { pensamento }), ...(aprovacoes.length && { aprovacoes }), ...(prints.length && { prints }), ...(duracaoDoTurno != null && { duracao: duracaoDoTurno }), ...(parado && { parado: true }) };
 }
 // Cartão de aprovação (ops/aprovacao/aprovacao.mjs), abaixo da fala do agente. Pendente pulsa e conta o tempo;
 // Aceitar/Recusar decidem no painel e mandam a mensagem visível para o agente retomar.
@@ -805,6 +810,8 @@ function pintarAprovacao(card, a) {
   card.querySelector('.cv-aprov-selo').textContent = s.pendente ? 'Precisa da sua aprovação' : 'Pedido de aprovação';
   card.querySelector('.cv-aprov-tempo').textContent = s.texto;
   for (const b of card.querySelectorAll('button')) b.hidden = !s.pendente;
+  card.classList.toggle('esperando', s.pendente);
+  repintarCartoes(); // o âmbar do cartão de status segue a aprovação: decidida ou vencida, volta a Pronto
 }
 function anexarAprovacoes(div, aprovacoes) {
   if (!aprovacoes?.length) return;
@@ -924,28 +931,61 @@ function quadro(nome, rotulo) {
   img.addEventListener('click', () => ampliar(img.src, rotulo));
   return img;
 }
-// Fechado, o bloco diz o essencial numa linha: o passo único pelo nome, vários pela conta (e quantos deram erro).
-function resumoDosPassos(passos) {
-  const feitos = passos.filter(p => !p.texto), erros = feitos.filter(p => p.ok === false).length;
-  const base = feitos.length === 1 ? `1 passo: ${feitos[0].rotulo}` : `${feitos.length} passos`;
-  return erros ? `${base}, ${erros} com erro` : base;
+// ---- cartão de status do turno (cartao.mjs; spec 2026-12-02-chat-legivel) ----
+// Topo numa linha: pílula, frase e tempo. Dentro de "Ver passos", tudo o que é técnico: pensamento, passos com o
+// detalhe (comando, arquivo), texto entre passos e prints. `t` = { passos, pensamento, prints, aprovacoes, fim,
+// parado, duracao, desde, abertos, fechados }; o cartão guarda `t` para repintar quando uma aprovação muda.
+function fraseDoCartao(estado, t) {
+  const feitos = (t.passos ?? []).filter(p => !p.texto);
+  if (estado === 'trabalhando') return fraseAoVivo(t.passos);
+  if (estado === 'esperando') return t.aprovacoes?.findLast(a => situacaoDaAprovacao(a, Date.now()).pendente)?.titulo ?? '';
+  if (estado === 'erro') { const n = feitos.length, m = feitos.filter(p => p.ok === false).length; return `${n === 1 ? '1 passo' : `${n} passos`}, ${m} com erro`; }
+  return fontesDoResumo(t.passos);
 }
-function anexarPassos(div, { passos, pensamento, prints }) {
-  const corpo = div.querySelector('.cv-corpo'), blocos = [];
-  if (prints?.length) {
-    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', `Prints do navegador (${prints.length})`));
-    const faixa = elemento('div', undefined, 'cv-prints'); for (const n of prints) faixa.append(quadro(n, 'Print do navegador'));
-    d.append(faixa); blocos.push(d);
-  }
-  if (pensamento) {
-    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', 'Pensamento')); d.append(elemento('div', pensamento, 'cv-pensamento'));
-    blocos.push(d);
-  }
-  if (passos?.length) {
-    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', resumoDosPassos(passos))); d.append(listaDePassos(passos.map(p => ({ ...p, ok: p.ok !== false }))));
-    blocos.push(d);
-  }
-  corpo.prepend(...blocos);
+function pintarCartao(card) {
+  const t = card._t, estado = estadoDoCartao({ ...t, agora: Date.now() });
+  if (!estado) return;
+  card.dataset.estado = estado;
+  card.querySelector('.cv-pilula').textContent = PILULA[estado];
+  const frase = fraseDoCartao(estado, t), alvo = card.querySelector('.cv-cartao-frase');
+  if (alvo.textContent !== frase) { alvo.textContent = frase; alvo.title = frase; }
+  pintarTempo(card);
+}
+function pintarTempo(card) {
+  const t = card._t, vivo = !t.fim && Number.isFinite(t.desde);
+  card.querySelector('.cv-cartao-tempo').textContent = tempoDoTurno(vivo ? Date.now() - t.desde : t.duracao);
+}
+function repintarCartoes() { for (const c of $('conversa').querySelectorAll('.cv-cartao')) if (c._t) pintarCartao(c); }
+// O que fica dentro de "Ver passos". Ao vivo, as saídas abertas pela pessoa seguem abertas (abertos/fechados).
+function conteudoDoCartao(t) {
+  const dentro = elemento('div', undefined, 'cv-cartao-dentro');
+  if (t.pensamento) { const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', 'Pensamento'), elemento('div', t.pensamento, 'cv-pensamento')); dentro.append(d); }
+  const passos = (t.passos ?? []).map(p => (p.texto ? p : { ...p, rotulo: fraseDoPasso(p.rotulo), ...(t.fim && { ok: p.ok !== false }) }));
+  if (passos.length) dentro.append(listaDePassos(passos, !t.fim, t.abertos, t.fechados));
+  if (t.prints?.length) { const faixa = elemento('div', undefined, 'cv-prints'); for (const n of t.prints) faixa.append(quadro(n, 'Print do navegador')); dentro.append(faixa); }
+  return dentro;
+}
+function cartaoDoTurno(t) {
+  if (!estadoDoCartao({ ...t, agora: Date.now() })) return null;
+  const card = elemento('section', undefined, 'cv-cartao'); card._t = t;
+  const det = elemento('details', undefined, 'cv-cartao-passos'), topo = elemento('summary', undefined, 'cv-cartao-topo');
+  topo.append(elemento('span', undefined, 'cv-pilula'), elemento('span', undefined, 'cv-cartao-frase'), elemento('span', undefined, 'cv-cartao-tempo'), elemento('span', 'Ver passos', 'cv-cartao-ver'));
+  det.append(topo);
+  // O conteúdo só é montado quando abre (e remontado ao vivo enquanto aberto): fechado, o cartão é só uma linha.
+  det.addEventListener('toggle', () => { det.querySelector('.cv-cartao-dentro')?.remove(); if (det.open) det.append(conteudoDoCartao(card._t)); });
+  card.append(det);
+  pintarCartao(card);
+  return card;
+}
+// Novo estado do mesmo turno (ao vivo): troca o `t`, repinta o topo e, se aberto, remonta o que está dentro.
+function atualizarCartao(card, t) {
+  card._t = t; pintarCartao(card);
+  const det = card.querySelector('.cv-cartao-passos');
+  if (det.open) { det.querySelector('.cv-cartao-dentro')?.remove(); det.append(conteudoDoCartao(t)); }
+}
+function anexarPassos(div, m) {
+  const card = cartaoDoTurno({ passos: m.passos, pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao });
+  if (card) div.querySelector('.cv-corpo').prepend(card);
 }
 // Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
 function acompanhar(pendente, id) {
@@ -1130,7 +1170,7 @@ async function enviar(evento, daFila) {
 // Resposta (ou o "parado" do botão Parar) entra na conversa com os passos que andaram.
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
-  const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto }) => ({ rotulo, ms, ok, detalhe, texto })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
+  const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto }) => ({ rotulo, ms, ok, detalhe, texto })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
@@ -1299,7 +1339,7 @@ async function terminarRemoto(id, t) {
   const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
-    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto }) => ({ rotulo, ms, ok, detalhe, texto })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints });
+    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto }) => ({ rotulo, ms, ok, detalhe, texto })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(t.pendente.dataset.desde) });
     const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
