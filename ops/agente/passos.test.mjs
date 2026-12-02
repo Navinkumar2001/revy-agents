@@ -172,3 +172,10 @@ test("registrarPasso mascara o segredo que veio dentro do rótulo", () => {
   for (let i = 0; i + 8 <= segredo.length; i++) assert.ok(!bruto.includes(segredo.slice(i, i + 8)));
   assert.ok(bruto.includes("•••"));
 });
+
+test("tool sem frase própria: o nome dela vai no detalhe, antes do argumento", () => {
+  assert.equal(eventoDeTool("inicio", { toolName: "pluggy__listar_contas", toolCallId: "p", params: {} }).detalhe, "pluggy__listar_contas");
+  assert.equal(eventoDeTool("inicio", { toolName: "pluggy__extrato", toolCallId: "p", params: { conta: "itau" } }).detalhe, "pluggy__extrato · itau");
+  assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "p", params: { id: "mcp:composio:composio__NOTION_SEARCH", args: { query: "ata" } } }).detalhe, "composio__NOTION_SEARCH · ata");
+  assert.equal(eventoDeTool("inicio", { toolName: "web_search", toolCallId: "p", params: { query: "x" } }).detalhe, "x");
+});

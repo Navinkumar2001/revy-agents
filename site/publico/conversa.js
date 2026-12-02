@@ -1,6 +1,6 @@
 import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, situacaoDaAprovacao } from './passos.mjs';
-import { PILULA, estadoDoCartao, fontesDoResumo, fraseAoVivo, fraseDoPasso, tempoDoTurno } from './cartao.mjs';
+import { PILULA, estadoDoCartao, fontesDoResumo, fraseAoVivo, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
@@ -777,7 +777,7 @@ function passosValidos(m) {
   const prints = Array.isArray(m.prints) ? m.prints.filter(n => typeof n === 'string' && PRINT.test(n)).slice(-MAX_PRINTS) : [];
   // Duração do turno e se ele foi parado, para o cartão. Histórico de antes de 2 dez só tem o texto do Parar.
   const duracaoDoTurno = Number.isFinite(m.duracao) && m.duracao >= 0 ? Math.round(m.duracao) : null;
-  const parado = m.parado === true || (typeof m.texto === 'string' && m.texto.startsWith('_Parado a pedido._'));
+  const parado = paradoDe(m);
   return { ...(passos.length && { passos }), ...(pensamento && { pensamento }), ...(aprovacoes.length && { aprovacoes }), ...(prints.length && { prints }), ...(duracaoDoTurno != null && { duracao: duracaoDoTurno }), ...(parado && { parado: true }) };
 }
 // Cartão de aprovação (ops/aprovacao/aprovacao.mjs), abaixo da fala do agente. Pendente pulsa e conta o tempo;
@@ -914,8 +914,8 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       // O toggle também dispara quando o código abre; só conta o que muda o estado que pusemos.
       let esperado = d.open;
       d.addEventListener('toggle', () => { if (d.open === esperado) return; esperado = d.open; (d.open ? abertos : fechados).add(p.id); (d.open ? fechados : abertos).delete(p.id); });
-      const sum = elemento('summary'); sum.append(linha); d.append(sum);
-      if (detalhe) d.append(detalhe);
+      // O comando ou arquivo fica à vista no resumo, com a saída fechada: dois "Rodando um comando" se distinguem.
+      const sum = elemento('summary'); sum.append(linha); if (detalhe) sum.append(detalhe); d.append(sum);
       d.append(elemento('pre', p.saida)); li.append(d);
     } else { li.append(linha); if (detalhe) li.append(detalhe); }
     ul.append(li);
@@ -958,7 +958,7 @@ function repintarCartoes() { for (const c of $('conversa').querySelectorAll('.cv
 function conteudoDoCartao(t) {
   const dentro = elemento('div', undefined, 'cv-cartao-dentro');
   if (t.pensamento) { const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', 'Pensamento'), elemento('div', t.pensamento, 'cv-pensamento')); dentro.append(d); }
-  const passos = (t.passos ?? []).map(p => (p.texto ? p : { ...p, rotulo: fraseDoPasso(p.rotulo), ...(t.fim && { ok: p.ok !== false }) }));
+  const passos = (t.passos ?? []).map(p => (p.texto ? p : { ...passoNaLista(p), ...(t.fim && { ok: p.ok !== false }) }));
   if (passos.length) dentro.append(listaDePassos(passos, !t.fim, t.abertos, t.fechados));
   if (t.prints?.length) { const faixa = elemento('div', undefined, 'cv-prints'); for (const n of t.prints) faixa.append(quadro(n, 'Print do navegador')); dentro.append(faixa); }
   return dentro;
@@ -997,7 +997,7 @@ function acompanhar(pendente, id) {
     else {
       card = cartaoDoTurno(dados()); if (!card) return;
       vivo.replaceChildren(card); pendente.classList.add('com-cartao');
-      relogioCartao = setInterval(() => pintarTempo(card), 1000);
+      if (!parado) relogioCartao = setInterval(() => pintarTempo(card), 1000); // a última puxada depois do parar() não liga relógio
     }
     // Com o navegador em uso, "Ver tela" amplia o último print; a faixa de prints fica dentro de "Ver passos".
     if (estado.prints.length && !card.querySelector('.cv-cartao-tela')) {

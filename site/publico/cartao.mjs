@@ -41,6 +41,22 @@ export function fraseDoPasso(rotulo) {
 
 export const fonteDoPasso = rotulo => FONTES[fraseDoPasso(rotulo)] ?? null;
 
+// Passo como aparece dentro de "Ver passos": a frase amigável no nome e, se o rótulo antigo dizia mais do que a
+// frase ("Usando GITHUB_LIST_PULL_REQUESTS") e não havia detalhe, esse rótulo vira o detalhe (nada se perde).
+export function passoNaLista(p) {
+  if (!p || p.texto) return p;
+  const frase = fraseDoPasso(p.rotulo);
+  if (frase === p.rotulo) return p;
+  const r = typeof p.rotulo === 'string' ? p.rotulo : '';
+  const prefixo = PREFIXOS.find(([x]) => r.startsWith(x))?.[0];
+  const antigo = Object.hasOwn(LEGADO, r) ? '' : prefixo ? r.slice(prefixo.length) : r.replace(/^Usando /, '');
+  return { ...p, rotulo: frase, ...(!p.detalhe && antigo && { detalhe: antigo }) };
+}
+
+// Turno parado pelo dono: o campo novo, ou o texto que os dois agentes gravam ao parar ("_Parado a pedido._" do
+// agente; "_Parado a pedido. O que já…_" e "_Parado a pedido. Não consegui…_" do Claude Code).
+export const paradoDe = m => m?.parado === true || (typeof m?.texto === 'string' && /^_Parado a pedido[._ ]/.test(m.texto));
+
 // Passo de texto (o modelo escrevendo entre passos) nunca conta.
 const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto);
 

@@ -68,10 +68,13 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
         else if (b?.type === "tool_use" && typeof b.id === "string") {
           // Texto do mesmo turno antes de uma tool não é a resposta final: sai como "texto entre passos".
           for (const t of pendentes.splice(0)) saida.push({ tipo: "texto", texto: t });
-          const detalhe = detalheDe(b.name, b.input, cwd);
           const rotulo = rotuloDoClaude(b.name);
+          // Sem frase própria, o nome da tool vai na frente do detalhe (como no agente, ops/agente/passos.mjs).
+          const tool = String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
+          const arg = detalheDe(b.name, b.input, cwd);
+          const detalhe = rotulo === "Trabalhando" ? [tool, arg].filter(Boolean).join(" · ") : arg;
           abertos.set(b.id, { rotulo, desde: agora() });
-          saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool: String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60), rotulo, detalhe });
+          saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
         }
       }
     } else if (e.type === "user") {

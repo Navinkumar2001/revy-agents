@@ -133,7 +133,10 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   const detalhe = dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}) : detalheDe(toolName, params);
   // Leitura de skill: só o nome da skill sai, nunca o caminho (nem no rótulo nem no detalhe).
   const util = !skill && detalhe && detalhe !== nome ? detalhe : "";
-  const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(util ? { detalhe: util } : {}), ...(skill ? { skill } : {}) };
+  const rotulo = rotuloDaTool(nome);
+  // Sem frase própria ("Trabalhando"), o nome da tool vai no detalhe: em "Ver passos" nada fica sem nome.
+  const det = !skill && rotulo === "Trabalhando" ? [nomeCurto(nome), util].filter(Boolean).join(" · ") : util;
+  const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo, ...(det ? { detalhe: det } : {}), ...(skill ? { skill } : {}) };
   if (fase === "inicio") return base;
   const saida = saidaDe(result);
   return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}) };

@@ -107,6 +107,9 @@ test('detalhe por tool: web, busca, delegação, mcp e caminho fora do cwd; saí
   assert.equal(uso('m', 'mcp__github__list_pull_requests', {}).rotulo, 'Olhando o GitHub');
   assert.equal(uso('n', 'TodoWrite', {}).rotulo, 'Organizando as tarefas');
   assert.equal(uso('o', 'Xyz', {}).rotulo, 'Trabalhando');
+  assert.equal(uso('o2', 'Xyz', {}).detalhe, 'Xyz');
+  assert.equal(uso('o3', 'mcp__pluggy__extrato', { conta: 'itau' }).detalhe, 'mcp__pluggy__extrato · itau');
+  assert.equal(uso('o4', 'Bash', { command: 'ls' }).detalhe, 'ls');
   const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'um' }, { type: 'image' }, { type: 'text', text: 'dois' }] }] } }))[0];
   assert.equal(fim.saida, 'um\ndois');
 });

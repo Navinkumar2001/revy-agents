@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PILULA, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseAoVivo, fraseDoPasso, tempoDoTurno } from './cartao.mjs';
+import { PILULA, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseAoVivo, fraseDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 
 test('fraseDoPasso: nova, legado e desconhecida', () => {
   assert.equal(fraseDoPasso('Olhando o GitHub'), 'Olhando o GitHub');
@@ -71,4 +71,23 @@ test('tempoDoTurno', () => {
 
 test('PILULA: as cinco palavras do cartão', () => {
   assert.deepEqual(PILULA, { trabalhando: 'Trabalhando', esperando: 'Esperando você', pronto: 'Pronto', erro: 'Deu erro', parado: 'Parado' });
+});
+
+test('paradoDe: campo novo e os textos do Parar dos dois agentes', () => {
+  assert.equal(paradoDe({ parado: true, texto: 'x' }), true);
+  assert.equal(paradoDe({ texto: '_Parado a pedido._' }), true);
+  assert.equal(paradoDe({ texto: '_Parado a pedido. O que já foi feito ficou salvo._' }), true);
+  assert.equal(paradoDe({ texto: '_Parado a pedido. Não consegui guardar._' }), true);
+  assert.equal(paradoDe({ texto: 'Parado a pedido' }), false);
+  assert.equal(paradoDe({ texto: 'Pronto.' }), false);
+  assert.equal(paradoDe({}), false);
+});
+
+test('passoNaLista: frase amigável, e o nome antigo vira detalhe quando não havia detalhe', () => {
+  assert.deepEqual(passoNaLista({ rotulo: 'Usando GITHUB_LIST_PULL_REQUESTS', ok: true }), { rotulo: 'Trabalhando', ok: true, detalhe: 'GITHUB_LIST_PULL_REQUESTS' });
+  assert.deepEqual(passoNaLista({ rotulo: 'Rodando: git status', detalhe: 'git status', ok: true }), { rotulo: 'Rodando um comando', detalhe: 'git status', ok: true });
+  assert.deepEqual(passoNaLista({ rotulo: 'Consultando a agenda', ok: true }), { rotulo: 'Olhando a agenda', ok: true });
+  assert.deepEqual(passoNaLista({ rotulo: 'Olhando o GitHub', ok: true }), { rotulo: 'Olhando o GitHub', ok: true });
+  const texto = { texto: 'oi', ok: true };
+  assert.equal(passoNaLista(texto), texto);
 });
