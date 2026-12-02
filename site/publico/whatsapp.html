@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>WhatsApp · gustavo-revy-agent</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/whatsapp.css">
+<script type="module" src="/whatsapp.js"></script>
+</head>
+<body class="editor-page">
+<a class="skip" href="#zap-estado">Ir para o estado do WhatsApp</a>
+<!--trilho-->
+<main class="zap vidro">
+<header class="cabeca"><h1>WhatsApp</h1></header>
+<section class="zap-bloco" aria-labelledby="zap-t-conexao">
+<h2 id="zap-t-conexao">Conexão</h2>
+<p id="zap-estado" class="zap-estado" role="status">Carregando…</p>
+<p id="zap-dica" class="zap-dica" hidden></p>
+<img id="zap-qr" class="zap-qr" alt="QR do WhatsApp para parear" width="256" height="256" hidden>
+</section>
+<section class="zap-bloco" aria-labelledby="zap-t-pedido">
+<h2 id="zap-t-pedido">Pedido de prospecção</h2>
+<div id="zap-pedidos" class="zap-pedidos"></div>
+</section>
+<section class="zap-bloco" aria-labelledby="zap-t-agente">
+<h2 id="zap-t-agente">Agente</h2>
+<div class="zap-agente" role="group" aria-label="Agente da prospecção">
+<label><input type="radio" name="agente" checked> Agente: Claude</label>
+<label class="zap-off"><input type="radio" name="agente" disabled> DeepSeek <small>vem com o projeto 2</small></label>
+</div>
+</section>
+</main>
+</body>
+</html>

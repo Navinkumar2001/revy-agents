@@ -39,6 +39,8 @@ import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
 import { criarClaudeCode } from './claude-code.mjs';
 import { criarTela } from './tela-vps.mjs';
+import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
+import QRCode from 'qrcode';
 import { PADRAO_CONVERSA, ehClaude, escolhaDaConversa, opcoesDaConversa } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { adicionarPessoa, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
@@ -52,7 +54,7 @@ const COMUM = resolve(PASTA, '../../ops/comum');
 // Páginas html: rota -> arquivo em site/publico/. Passam por pagina(), que encaixa o trilho.
 const PAGINAS = {
   '/': 'index.html', '/perfil': 'perfil.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
-  '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html',
+  '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
 };
 // Os dois módulos de navegador que ficam em ops/comum porque o backend também os importa.
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
@@ -81,19 +83,20 @@ function arquivoPublico(caminho) {
 // pré-carregada fica oculta, então o ping de presença do push não roda; os POSTs do painel só saem com clique.
 const ESPECULACAO = JSON.stringify({
   prerender: [{
-    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/vps', '/vps\\?*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
+    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/vps', '/vps\\?*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
     eagerness: 'moderate',
   }],
 });
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela' };
+const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp' };
 async function pagina(arquivo, caminho, dono = false) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
   let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
-  trilho = dono ? trilho.replace('data-s="tela" hidden', 'data-s="tela"') : trilho.replace(/^<a href="\/vps" data-s="tela".*\r?\n/m, '');
+  // Itens só do dono (Tela, WhatsApp) levam data-dono: visíveis para o dono, sem a linha para os outros.
+  trilho = dono ? trilho.replace(/(<a [^>]*) data-dono hidden>/g, '$1>') : trilho.replace(/^<a [^>]*data-dono.*\r?\n/gm, '');
   const ativo = TRILHO_ATIVO[caminho];
   return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
 }
@@ -185,7 +188,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -331,6 +334,20 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!donoDaSessao(sessaoAtual)) return json(403, { erro: 'Só o dono vê a tela da VPS.' });
         resposta.setHeader('Cache-Control', 'no-store');
         return json(200, { disponivel: await telaVps.disponivel() });
+      }
+      // WhatsApp da prospecção: só o estado da conexão e o pedido do dono. Nunca conversa.
+      if ((caminho === '/api/whatsapp/estado' || caminho === '/api/whatsapp/qr') && leitura) {
+        if (!donoDaSessao(sessaoAtual)) return json(403, { erro: 'Só o dono vê o WhatsApp.' });
+        resposta.setHeader('Cache-Control', 'no-store');
+        try {
+          if (caminho === '/api/whatsapp/estado') return json(200, await prospeccao.estado());
+          const qr = await prospeccao.qr();
+          if (!qr) return json(404, { erro: 'Sem QR agora.' });
+          resposta.setHeader('Content-Type', 'image/svg+xml');
+          return terminar(200, await QRCode.toString(qr, { type: 'svg' }));
+        } catch {
+          return json(502, { erro: 'O WhatsApp não respondeu.' });
+        }
       }
       if (caminho.startsWith('/tela/')) {
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
