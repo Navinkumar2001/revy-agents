@@ -19,6 +19,8 @@ export const MAX_TEXTO = 8000;
 
 // [padrão do nome da tool, rótulo no gerúndio]. A primeira que casar vale.
 const ROTULOS = [
+  [/prospeccao_pedir/i, "Pedindo à prospecção"],
+  [/prospeccao_estado/i, "Consultando a prospecção"],
   [/^tool_(search|describe)$/i, "Procurando a ferramenta"],
   [/(gerar|criar|exportar).*(pdf|docx|xlsx|pptx|html|arquivo|relatorio)|^(pdf|docx|xlsx|pptx)/i, "Gerando o arquivo"],
   [/brain__listar|brain__ler|^read$|^memory/i, "Lendo documentos"],
@@ -37,11 +39,13 @@ const ROTULOS = [
 ];
 
 const nomeCurto = (nome) => String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60) || "tool";
+// Na tela, sem o prefixo do servidor MCP do brain (brain_<pessoa>__): o resto é o nome da ferramenta.
+const nomeNaTela = (nome) => nomeCurto(nome).replace(/^brain_[a-z0-9-]+__/i, "") || "tool";
 
 export function rotuloDaTool(nome) {
   const n = String(nome ?? "");
   for (const [padrao, rotulo] of ROTULOS) if (padrao.test(n)) return rotulo;
-  return `Usando ${nomeCurto(n)}`;
+  return `Usando ${nomeNaTela(n)}`;
 }
 
 const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
@@ -98,7 +102,7 @@ function detalheDe(nome, params) {
   else if (/^(read|write|edit)$/i.test(n)) d = txt(i.path);
   else if (n === "web_fetch") d = txt(i.url);
   else if (n === "web_search") d = txt(i.query);
-  else { const p = primeiraString(i); d = p ? `${n} ${p}` : n; }
+  else d = primeiraString(i) || n; // o rótulo já diz a ferramenta: o detalhe é só o argumento
   return d.slice(0, MAX_DETALHE_BRUTO);
 }
 

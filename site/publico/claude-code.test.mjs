@@ -24,8 +24,8 @@ test('só logado envia; o corpo leva texto, conversa e esforço e nada do agente
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
 });
 
-test('escritaNoChat: botão e selo da liberação', () => {
-  assert.deepEqual(escritaNoChat(false), { selo: null, botao: 'Liberar escrita', ligar: true });
-  assert.deepEqual(escritaNoChat(true), { selo: 'escrita liberada', botao: 'Desligar escrita', ligar: false });
-  assert.deepEqual(escritaNoChat(undefined), { selo: null, botao: 'Liberar escrita', ligar: true });
+test('escritaNoChat: um interruptor só, o rótulo diz o estado', () => {
+  assert.deepEqual([escritaNoChat(false).ligada, escritaNoChat(false).rotulo, escritaNoChat(false).ligar], [false, 'Só leitura', true]);
+  assert.deepEqual([escritaNoChat(true).ligada, escritaNoChat(true).rotulo, escritaNoChat(true).ligar], [true, 'Escrita liberada', false]);
+  assert.equal(escritaNoChat(undefined).ligada, false);
 });

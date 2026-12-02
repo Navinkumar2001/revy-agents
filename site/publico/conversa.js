@@ -83,7 +83,8 @@ function controles() {
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
   // Com o turno em curso, "Na fila" e "Agora" tomam o lugar do botão de enviar.
-  $('enviar').hidden = ocupada(); $('envio-duplo').hidden = !ocupada();
+  // Campo vazio: só o Parar. Com texto, "Na fila | Agora" decide o destino dele.
+  $('enviar').hidden = ocupada(); $('envio-duplo').hidden = !ocupada() || !$('pedido').value.trim();
   $('na-fila').disabled = $('enviar').disabled; $('agora').disabled = Boolean(emCurso.get(conversa)?.cancelado);
   const rotuloEnviar = ocupada() ? 'Pôr na fila (Enter)' : 'Enviar (Enter)';
   $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() ? 'Pôr mensagem na fila' : 'Enviar mensagem');
@@ -320,9 +321,10 @@ function pintarEscrita() {
   const caixa = $('cc-escrita'), visivel = ehClaudeCode(modeloAtual) && Boolean(conversa);
   caixa.hidden = !visivel;
   if (!visivel) return;
-  const e = escritaNoChat(escritaLiberada);
-  $('cc-escrita-selo').hidden = !e.selo; $('cc-escrita-selo').textContent = e.selo ?? '';
-  $('cc-escrita-botao').textContent = e.botao;
+  // Um interruptor só, sempre no mesmo lugar: liga e desliga no mesmo clique.
+  const e = escritaNoChat(escritaLiberada), b = $('cc-escrita-botao');
+  b.setAttribute('aria-checked', String(e.ligada)); b.title = e.dica;
+  b.querySelector('.cv-escrita-t').textContent = e.rotulo;
 }
 // Navegador do Claude Code nesta conversa. Opção fora do ar some da lista, menos a escolha atual (fica desabilitada, com o motivo).
 let navegadorAtual = 'nenhum', navegadoresDisp = [];
@@ -899,8 +901,9 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
     linha.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'));
-    if (feito && p.ms != null) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo'));
+    if (feito && p.ms != null && p.ms >= 1000) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo')); // abaixo de 1 s é ruído
     const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('div', p.detalhe, 'cv-passo-detalhe') : null;
+    if (detalhe) detalhe.title = p.detalhe; // a linha corta com reticências; o texto inteiro fica no title
     if (p.saida) {
       const d = elemento('details', undefined, 'cv-passo-saida'); d.open = abertoAoVivo(p.id, i, ultimo, abertos, fechados);
       // O toggle também dispara quando o código abre; só conta o que muda o estado que pusemos.
@@ -921,6 +924,12 @@ function quadro(nome, rotulo) {
   img.addEventListener('click', () => ampliar(img.src, rotulo));
   return img;
 }
+// Fechado, o bloco diz o essencial numa linha: o passo único pelo nome, vários pela conta (e quantos deram erro).
+function resumoDosPassos(passos) {
+  const feitos = passos.filter(p => !p.texto), erros = feitos.filter(p => p.ok === false).length;
+  const base = feitos.length === 1 ? `1 passo: ${feitos[0].rotulo}` : `${feitos.length} passos`;
+  return erros ? `${base}, ${erros} com erro` : base;
+}
 function anexarPassos(div, { passos, pensamento, prints }) {
   const corpo = div.querySelector('.cv-corpo'), blocos = [];
   if (prints?.length) {
@@ -933,7 +942,7 @@ function anexarPassos(div, { passos, pensamento, prints }) {
     blocos.push(d);
   }
   if (passos?.length) {
-    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', `Passos (${passos.filter(p => !p.texto).length})`)); d.append(listaDePassos(passos.map(p => ({ ...p, ok: p.ok !== false }))));
+    const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', resumoDosPassos(passos))); d.append(listaDePassos(passos.map(p => ({ ...p, ok: p.ok !== false }))));
     blocos.push(d);
   }
   corpo.prepend(...blocos);

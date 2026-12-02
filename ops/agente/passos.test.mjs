@@ -46,9 +46,11 @@ test("eventoDeTool: exec traz o comando no rótulo e no detalhe", () => {
   assert.equal(eventoDeTool("inicio", { toolName: "web_search", params: { query: "gatos" } }).rotulo, "Pesquisando gatos");
   const mcp = eventoDeTool("inicio", { toolName: "tool_call", params: { id: "mcp:composio:composio__GMAIL_SEND_EMAIL", args: { to: "a@b.c" } } });
   assert.equal(mcp.rotulo, "Mandando o e-mail");
-  assert.ok(mcp.detalhe.startsWith("composio__GMAIL_SEND_EMAIL"));
+  assert.equal(mcp.detalhe, "a@b.c");
   const brain = eventoDeTool("inicio", { toolName: "brain_ana__ler", params: { caminho: "Spaces/x.md" } });
-  assert.equal(brain.detalhe, "brain_ana__ler Spaces/x.md");
+  assert.equal(brain.detalhe, "Spaces/x.md");
+  assert.equal(brain.rotulo, "Usando ler");
+  assert.equal(eventoDeTool("inicio", { toolName: "brain_gustavo__prospeccao_pedir", params: { texto: "roda" } }).rotulo, "Pedindo à prospecção");
 });
 
 test("eventoDeTool: fim traz a saída de result com content[].text", () => {

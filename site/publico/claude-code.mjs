@@ -21,6 +21,7 @@ export function bolinha(estado) {
 export const podeEnviar = estado => estado?.estado === 'logado';
 
 // "Liberar escrita": a conversa começa só lendo; o clique do dono deixa o Claude editar e o servidor commitar e empurrar.
+// Um interruptor só (o botão não muda de lugar): o rótulo diz o estado, o clique troca.
 export const escritaNoChat = escrita => escrita === true
-  ? { selo: 'escrita liberada', botao: 'Desligar escrita', ligar: false }
-  : { selo: null, botao: 'Liberar escrita', ligar: true };
+  ? { ligada: true, rotulo: 'Escrita liberada', ligar: false, dica: 'Ligada: o Claude Code edita, roda testes e o servidor commita e empurra. Clique para voltar a só ler.' }
+  : { ligada: false, rotulo: 'Só leitura', ligar: true, dica: 'O Claude Code só lê. Clique para liberar editar, commitar e empurrar.' };
