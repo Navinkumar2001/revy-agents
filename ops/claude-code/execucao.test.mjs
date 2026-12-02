@@ -73,7 +73,7 @@ test('o fluxo gravado vira passos com detalhe, saída e texto entre passos', () 
   const eventos = GRAVADO.flatMap((l) => f.linha(l));
   assert.deepEqual(eventos.filter(e => e.tipo === 'pensamento').map(e => e.texto), ['Preciso ler o arquivo antes de mexer.']);
   const passos = eventos.filter(e => e.tipo === 'passo');
-  assert.deepEqual(passos.map(e => [e.fase, e.rotulo]), [['inicio', 'Lendo Skills/x/SKILL.md'], ['fim', 'Lendo Skills/x/SKILL.md'], ['inicio', 'Editando Skills/x/SKILL.md'], ['fim', 'Editando Skills/x/SKILL.md'], ['inicio', 'Rodando: git push'], ['fim', 'Rodando: git push']]);
+  assert.deepEqual(passos.map(e => [e.fase, e.rotulo]), [['inicio', 'Lendo arquivos'], ['fim', 'Lendo arquivos'], ['inicio', 'Editando arquivos'], ['fim', 'Editando arquivos'], ['inicio', 'Rodando um comando'], ['fim', 'Rodando um comando']]);
   assert.deepEqual(passos.filter(e => e.fase === 'inicio').map(e => e.detalhe), ['Skills/x/SKILL.md', 'Skills/x/SKILL.md', 'git push']);
   assert.deepEqual(passos.filter(e => e.fase === 'fim').map(e => e.saida), ['conteudo', 'ok', 'Permission denied']);
   assert.deepEqual(passos.filter(e => e.fase === 'fim').map(e => e.ok), [true, true, false]);
@@ -93,15 +93,20 @@ test('o fluxo gravado vira passos com detalhe, saída e texto entre passos', () 
 test('detalhe por tool: web, busca, delegação, mcp e caminho fora do cwd; saída em blocos de texto', () => {
   const f = criarFluxo({ cwd: 'C:\\proj' });
   const uso = (id, name, input) => f.linha(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } }))[0];
-  assert.equal(uso('a', 'WebFetch', { url: 'https://x.com/a' }).rotulo, 'Abrindo https://x.com/a');
-  assert.equal(uso('b', 'WebSearch', { query: 'node 24' }).rotulo, 'Pesquisando node 24');
+  assert.equal(uso('a', 'WebFetch', { url: 'https://x.com/a' }).rotulo, 'Lendo uma página');
+  assert.equal(uso('b', 'WebSearch', { query: 'node 24' }).rotulo, 'Pesquisando na web');
   assert.equal(uso('c', 'Grep', { pattern: 'foo', path: 'src' }).detalhe, 'foo (src)');
-  assert.equal(uso('d', 'Grep', { pattern: 'foo' }).rotulo, 'Procurando foo');
+  assert.equal(uso('d', 'Grep', { pattern: 'foo' }).rotulo, 'Procurando nos arquivos');
   assert.equal(uso('e', 'Task', { description: 'achar bug' }).detalhe, 'achar bug');
   assert.equal(uso('g', 'Read', { file_path: 'C:\\proj\\src\\a.mjs' }).detalhe, 'src/a.mjs');
   assert.equal(uso('h', 'Read', { file_path: '/fora/b.txt' }).detalhe, '/fora/b.txt');
   assert.equal(uso('i', 'mcp__brain__ler', { caminho: 'USER.md' }).detalhe, 'USER.md');
   assert.equal(uso('j', 'Bash', {}).rotulo, 'Rodando um comando');
+  assert.equal(uso('k', 'mcp__playwright__browser_click', {}).rotulo, 'Usando o navegador');
+  assert.equal(uso('l', 'mcp__brain__ler', {}).rotulo, 'Lendo as anotações');
+  assert.equal(uso('m', 'mcp__github__list_pull_requests', {}).rotulo, 'Olhando o GitHub');
+  assert.equal(uso('n', 'TodoWrite', {}).rotulo, 'Organizando as tarefas');
+  assert.equal(uso('o', 'Xyz', {}).rotulo, 'Trabalhando');
   const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'um' }, { type: 'image' }, { type: 'text', text: 'dois' }] }] } }))[0];
   assert.equal(fim.saida, 'um\ndois');
 });

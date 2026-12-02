@@ -2,17 +2,24 @@
 // Eventos do fluxo: system/init, assistant (blocos text, thinking, tool_use), user (blocos tool_result) e result.
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
+// O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
+import { rotuloDaTool } from "../agente/passos.mjs";
+
 const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
   [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando arquivos"],
   [/^(Glob|Grep|LS)$/, "Procurando nos arquivos"],
   [/^Bash/, "Rodando um comando"],
-  [/^(WebFetch)$/, "Lendo uma página da web"],
+  [/^(WebFetch)$/, "Lendo uma página"],
   [/^(WebSearch)$/, "Pesquisando na web"],
   [/^(Task|Agent)$/, "Delegando uma parte"],
   [/^Todo/, "Organizando as tarefas"],
 ];
-export const rotuloDoClaude = (nome) => ROTULOS.find(([re]) => re.test(String(nome ?? "")))?.[1] ?? `Usando ${String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 40) || "tool"}`;
+// Tools de MCP (mcp__<servidor>__<tool>) usam a tabela do agente: mcp__brain__ler vira brain__ler, mcp__github__x vira github__x.
+export const rotuloDoClaude = (nome) => {
+  const n = String(nome ?? "");
+  return ROTULOS.find(([re]) => re.test(n))?.[1] ?? (n.startsWith("mcp__") ? rotuloDaTool(n.slice(5)) : "Trabalhando");
+};
 const MAX_PENSAMENTO = 8000;
 const MAX_SAIDA = 64 * 1024; // só limita memória; o corte de verdade é do registrarPasso
 const MAX_DETALHE = 4096;
@@ -39,12 +46,6 @@ function detalheDe(nome, input, cwd) {
   else d = primeiraString(i);
   return String(d ?? "").slice(0, MAX_DETALHE);
 }
-const PREFIXOS = [[/^(Read|NotebookRead)$/, "Lendo "], [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando "], [/^(Glob|Grep)$/, "Procurando "], [/^Bash/, "Rodando: "], [/^WebFetch$/, "Abrindo "], [/^WebSearch$/, "Pesquisando "]];
-function rotuloDetalhado(nome, detalhe) {
-  const base = rotuloDoClaude(nome);
-  const pre = PREFIXOS.find(([re]) => re.test(String(nome ?? "")))?.[1];
-  return detalhe && pre ? `${pre}${detalhe.split("\n")[0].slice(0, 200)}` : base;
-}
 const saidaDe = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text" && typeof x.text === "string").map((x) => x.text).join("\n") : "").slice(-MAX_SAIDA);
 
 export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
@@ -68,7 +69,7 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
           // Texto do mesmo turno antes de uma tool não é a resposta final: sai como "texto entre passos".
           for (const t of pendentes.splice(0)) saida.push({ tipo: "texto", texto: t });
           const detalhe = detalheDe(b.name, b.input, cwd);
-          const rotulo = rotuloDetalhado(b.name, detalhe);
+          const rotulo = rotuloDoClaude(b.name);
           abertos.set(b.id, { rotulo, desde: agora() });
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool: String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60), rotulo, detalhe });
         }
