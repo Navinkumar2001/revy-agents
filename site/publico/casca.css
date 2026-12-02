@@ -77,7 +77,7 @@ html{background:var(--bg)}
 .editor-page .editor-heading>span{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 .editor-page .editor-heading h1{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
 .editor-page .save-actions{gap:12px}
-.editor-page .primary-button,.editor-page .zap-acoes .zap-principal,.editor-page .composer-bottom button[type=submit]{color:#fff}
+.editor-page .primary-button,.editor-page .composer-bottom button[type=submit]{color:#fff}
 .editor-page .editor-status,.editor-page .conflict-bar{border:1px solid;border-radius:8px;padding:9px 12px;font-size:12px;flex-shrink:0}
 .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:1;width:auto;height:auto;min-height:0;max-width:none;margin:0;padding:0;gap:12px}
 .editor-page .document-pane,.editor-page .chat-pane,.editor-page .conversa-workspace>.chat-pane,.editor-page .trilha{background:rgba(16,22,36,.82);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -86,7 +86,7 @@ html{background:var(--bg)}
 .editor-page .conversa-workspace.trilha-fechada .trilha{border-width:0}
 .editor-page .document-toolbar,.editor-page .document-footer{background:none}
 .editor-page .document-content pre,.editor-page .edit-content textarea{background:none}
-.editor-page .hist-head h2,.editor-page .chat-title h2,.editor-page .propostas-pop h2,.editor-page .zap-estado h2{font-size:17px;font-weight:650;letter-spacing:-.025em}
+.editor-page .hist-head h2,.editor-page .chat-title h2,.editor-page .propostas-pop h2{font-size:17px;font-weight:650;letter-spacing:-.025em}
 .editor-page .chat-intro h3{font-size:17px;font-weight:650;letter-spacing:-.025em}
 .editor-page .view-switch{display:flex;background:none;padding:0;margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .editor-page .view-switch button{border:0;border-radius:0;min-height:36px;padding:8px 13px;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);transition:color .2s,background .25s}
@@ -96,8 +96,6 @@ html{background:var(--bg)}
 .editor-page .chat-composer{border-color:var(--line);background:var(--poco);border-radius:10px}
 .editor-page .chat-composer:focus-within{border-color:var(--claro)}
 .editor-page .propostas-pop{background:rgba(16,22,36,.96);backdrop-filter:blur(14px);border-radius:14px}
-.editor-page .zap{width:100%;max-width:600px;margin:0 auto;padding:16px 0 40px;overflow:auto}
-.editor-page .zap-card{background:rgba(16,22,36,.82);backdrop-filter:blur(14px);border-radius:14px}
 
 /* Na Conversa o sino fica fixo no canto, como nas outras páginas: a área do chat deixa a calha à direita. */
 .editor-page:has(.fab-conversa[aria-current]){padding-right:68px}
