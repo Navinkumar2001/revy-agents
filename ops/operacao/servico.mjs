@@ -37,7 +37,7 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
@@ -387,7 +387,47 @@ const argumentoUnit = (v) => {
   return /[\s"'\\]/.test(t) ? `"${t.replace(/(["\\])/g, "\\$1")}"` : t;
 };
 
-export function unitDoServico(nome, { raiz, node = process.execPath }) {
+// ---- Prospecção da Lacerda ----
+// NÃO é um processo do brain: roda o servidor do clone do lacerda-tech (prospeccao/servidor.mjs), por isso a unit
+// não leva o prefixo gustavo-brain- e não passa por `servico.mjs rodar`. Fica fora de `rodar`, `reiniciar` e `estado`
+// (só olham UNITS e o prefixo): quem liga e reinicia é o systemctl, ver docs/operacao.md.
+const LACERDA_UNIT = "lacerda-prospeccao";
+const lacerdaDir = (lacerda, casa) => {
+  const dir = lacerda ?? process.env.LACERDA_DIR ?? join(casa, "servicos", "lacerda-tech");
+  return isAbsolute(dir) ? dir : resolve(dir);
+};
+
+function unitDaLacerda({ raiz, node, lacerda, casa }) {
+  const dir = lacerdaDir(lacerda, casa);
+  // O servidor carrega o .env do clone sozinho (variável já definida no ambiente vence o arquivo), então sem --env-file
+  // e sem segredo na unit: o PROSPECCAO_TOKEN fica só no .env do clone.
+  // O aviso (PROSPECCAO_AVISO_CMD) é separado por espaço e rodado sem shell: caminho com espaço não funciona aqui.
+  const path = paraUnit([dirname(node), join(casa, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
+  const aviso = paraUnit(`${node} ${join(raiz, "ops", "canal", "avisar.mjs")}`);
+  const quote = (v) => (/[\s"'\\]/.test(v) ? `"${v.replace(/(["\\])/g, "\\$1")}"` : v);
+  const service = `[Unit]
+Description=Servidor de prospecção da Lacerda (WhatsApp)
+
+[Service]
+Type=simple
+Environment=TZ=America/Sao_Paulo
+Environment=${quote(`PATH=${path}`)}
+Environment=PROSPECCAO_PAINEL=nenhum
+Environment=PROSPECCAO_AGENTE=claude
+Environment=${quote(`PROSPECCAO_AVISO_CMD=${aviso}`)}
+WorkingDirectory=${paraUnit(dir)}
+ExecStart=${[node, "prospeccao/servidor.mjs"].map(argumentoUnit).join(" ")}
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+`;
+  return { service, timer: null };
+}
+
+export function unitDoServico(nome, { raiz, node = process.execPath, lacerda, casa = homedir() } = {}) {
+  if (nome === LACERDA_UNIT) return unitDaLacerda({ raiz, node, lacerda, casa });
   const def = UNITS[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(UNITS).join(", ")})`);
   const exec = [node, `--env-file=${join(raiz, ".env")}`, join(raiz, "ops", "operacao", "servico.mjs"), "rodar", nome].map(argumentoUnit).join(" ");
@@ -432,13 +472,15 @@ function temTunelToken(raiz) {
 }
 
 // Escreve as units em `saida` (padrão estado/systemd/). Não toca no systemd.
-export function gerarUnits({ raiz, saida = join(raiz, "estado", "systemd"), node = process.execPath }) {
+// A da Lacerda só entra com o clone no lugar (senão ficaria em loop de falha) e leva o nome sem prefixo.
+export function gerarUnits({ raiz, saida = join(raiz, "estado", "systemd"), node = process.execPath, lacerda, casa = homedir() }) {
   mkdirSync(saida, { recursive: true });
   const comTunel = temTunelToken(raiz);
-  return Object.keys(UNITS).filter((nome) => nome !== "tunel" || comTunel).map((nome) => {
-    const u = unitDoServico(nome, { raiz, node });
+  const comLacerda = existsSync(join(lacerdaDir(lacerda, casa), "prospeccao", "servidor.mjs"));
+  return [...Object.keys(UNITS), LACERDA_UNIT].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== LACERDA_UNIT || comLacerda)).map((nome) => {
+    const u = unitDoServico(nome, { raiz, node, lacerda, casa });
     const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
-      const arquivo = join(saida, `${UNIT_PREFIXO}${nome}.${tipo}`);
+      const arquivo = join(saida, `${nome === LACERDA_UNIT ? "" : UNIT_PREFIXO}${nome}.${tipo}`);
       writeFileSync(arquivo, texto);
       return arquivo;
     });
