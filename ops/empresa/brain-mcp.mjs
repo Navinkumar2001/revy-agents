@@ -56,7 +56,7 @@ const erroDaProspeccao = (erro) => ({
   fora: "o serviço da prospecção está fora do ar",
   "sem-token": "falta o PROSPECCAO_TOKEN no .env",
   "token-invalido": "o PROSPECCAO_TOKEN está errado: confira nos dois .env (brain e servidor da prospecção)",
-  "agente-desligado": "o serviço da prospecção está sem agente configurado",
+  "agente-desligado": "o serviço da prospecção está sem agente pronto para esse modelo (o DeepSeek não subiu? reinicie o serviço da prospecção)",
   "entrada-invalida": "o pedido veio vazio ou com modelo inválido",
 }[erro] ?? `o serviço recusou (${erro ?? "resposta-inesperada"})`);
 // Modelo que o serviço usa: o da chamada, senão o padrão do ambiente (o Claude Code do painel define), senão nenhum.

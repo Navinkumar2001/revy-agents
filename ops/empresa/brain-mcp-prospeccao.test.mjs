@@ -322,6 +322,14 @@ test("entrada-invalida cobre pedido vazio e modelo inválido", async (t) => {
   assert.match(r.texto, /o pedido veio vazio ou com modelo inválido/);
 });
 
+test("agente-desligado diz que falta agente pronto para o modelo e manda reiniciar o serviço", async (t) => {
+  const f = await falso(t, { "POST /pedido": { json: { ok: false, erro: "agente-desligado" } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_pedir", { texto: "roda" });
+  assert.match(r.texto, /sem agente pronto para esse modelo/);
+  assert.match(r.texto, /reinicie o serviço da prospecção/);
+});
+
 test("BRAIN_MCP_SO=prospeccao: tools/list só tem as quatro prospeccao_* e outras tools falham", async (t) => {
   const p = spawn(process.execPath, [SERVIDOR], {
     env: { ...process.env, BRAIN_RAIZ: raiz(), BRAIN_PESSOA: "gustavo", BRAIN_MCP_SO: "prospeccao" },
