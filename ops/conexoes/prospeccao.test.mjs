@@ -121,3 +121,8 @@ test("200 com corpo que não é objeto vira fora", async () => {
     assert.deepEqual(await prospeccao.pedir("x"), { erro: "fora" });
   }
 });
+
+test("/status 200 e /pedido 401 (tokens diferentes) vira token-invalido, não um QR para ler", async () => {
+  const { buscar } = espiar([resposta({ whatsapp: "qr", painel: "ligado" }), resposta({ erro: "token-invalido" }, 401)]);
+  assert.deepEqual(await criarProspeccao({ env: env(), buscar }).estado(), { whatsapp: "fora", erro: "token-invalido" });
+});

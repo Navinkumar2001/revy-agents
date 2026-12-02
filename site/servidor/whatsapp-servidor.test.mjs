@@ -90,3 +90,20 @@ test('o item WhatsApp do trilho aparece só para o dono', async t => {
   const colab = await (await fetch(url + '/projetos', { headers: { cookie } })).text();
   assert.ok(!colab.includes('href="/whatsapp"')); assert.ok(!colab.includes('href="/vps"'));
 });
+
+test('ponta a ponta: /status 200 e /pedido 401 no serviço viram token-invalido na página, sem QR', async t => {
+  const { createServer } = await import('node:http');
+  const { criarProspeccao } = await import('../../ops/conexoes/prospeccao.mjs');
+  const servico = createServer((req, res) => {
+    const pedido = req.url === '/pedido';
+    res.writeHead(pedido ? 401 : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(pedido ? { erro: 'token-invalido' } : { whatsapp: 'qr', painel: 'ligado' }));
+  });
+  await new Promise(r => servico.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => servico.close(r)));
+  const prospeccao = criarProspeccao({ env: { PROSPECCAO_TOKEN: 'token-ficticio', PROSPECCAO_PORTA: String(servico.address().port) } });
+  const { url, cookie } = await montar(t, prospeccao);
+  const r = await fetch(url + '/api/whatsapp/estado', { headers: { cookie } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { whatsapp: 'fora', erro: 'token-invalido' });
+});

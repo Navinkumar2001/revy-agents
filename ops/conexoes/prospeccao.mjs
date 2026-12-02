@@ -25,7 +25,9 @@ export function criarProspeccao({ env = process.env, buscar = fetch, tempoMs = 5
 
   return {
     // O /status não exige token no servidor, mas o cliente só fala com o token configurado.
-    // O /pedido é tentativa extra: falhar nele não derruba o estado que o /status já deu.
+    // O /pedido é tentativa extra: falhar nele não derruba o estado que o /status já deu, e `pedido`
+    // fica ausente (quem lê sabe que não deu para ler). Só o 401 nele derruba: com tokens diferentes
+    // o /status ainda responde, e a página mostraria "Leia o QR" com um QR que o token não abre.
     async estado() {
       if (!token) return { whatsapp: "fora", erro: "sem-token" };
       const status = await chamar("/status");
@@ -34,6 +36,7 @@ export function criarProspeccao({ env = process.env, buscar = fetch, tempoMs = 5
       const resultado = { whatsapp: status.corpo.whatsapp };
       if (status.corpo.painel !== undefined) resultado.painel = status.corpo.painel;
       const pedido = await chamar("/pedido");
+      if (pedido.erro === "token-invalido") return { whatsapp: "fora", erro: "token-invalido" };
       if (!pedido.erro) resultado.pedido = { atual: pedido.corpo?.atual, ultimo: pedido.corpo?.ultimo };
       return resultado;
     },
