@@ -351,3 +351,43 @@ test("BRAIN_MCP_SO=prospeccao: tools/list só tem as quatro prospeccao_* e outra
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /tool indisponível/);
 });
+
+test("prospeccao_respostas: desligar não manda o modelo padrão do env", async (t) => {
+  const f = await falso(t, { "POST /respostas": { json: { ok: true, ligado: false, esperando: 0 } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta), BRAIN_MCP_MODELO_PROSPECCAO: "claude" });
+  const r = await chamar("prospeccao_respostas", { ligar: false });
+  assert.equal(r.texto, "Respostas desligadas.");
+  assert.deepEqual(JSON.parse(f.pedidos[0].corpo), { ligar: false });
+});
+
+async function descricaoDoModelo(t, env) {
+  const p = spawn(process.execPath, [SERVIDOR], {
+    env: { ...process.env, BRAIN_RAIZ: raiz(), BRAIN_PESSOA: "gustavo", BRAIN_MCP_SO: "prospeccao", ...env },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  t.after(() => p.kill());
+  const lista = await new Promise((ok) => {
+    let buffer = "";
+    p.stdout.on("data", (d) => {
+      buffer += d;
+      const i = buffer.indexOf("\n");
+      if (i >= 0) ok(JSON.parse(buffer.slice(0, i)));
+    });
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) + "\n");
+  });
+  const tools = Object.fromEntries(lista.result.tools.map((x) => [x.name, x]));
+  return ["prospeccao_pedir", "prospeccao_respostas"].map((n) => tools[n].inputSchema.properties.modelo.description);
+}
+
+test("schema do modelo cita o padrão efetivo: BRAIN_MCP_MODELO_PROSPECCAO válido, senão DeepSeek", async (t) => {
+  for (const d of await descricaoDoModelo(t, { BRAIN_MCP_MODELO_PROSPECCAO: "claude" })) {
+    assert.match(d, /o padrão é Claude/);
+    assert.match(d, /"deepseek"/);
+  }
+  for (const valor of ["", "gpt"]) {
+    for (const d of await descricaoDoModelo(t, { BRAIN_MCP_MODELO_PROSPECCAO: valor })) {
+      assert.match(d, /o padrão é DeepSeek/);
+      assert.match(d, /"claude"/);
+    }
+  }
+});

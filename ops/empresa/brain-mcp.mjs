@@ -60,12 +60,20 @@ const erroDaProspeccao = (erro) => ({
   "entrada-invalida": "o pedido veio vazio ou com modelo inválido",
 }[erro] ?? `o serviço recusou (${erro ?? "resposta-inesperada"})`);
 // Modelo que o serviço usa: o da chamada, senão o padrão do ambiente (o Claude Code do painel define), senão nenhum.
+// `padrao: false` (desligar as respostas) não aplica o do ambiente: desligar não troca o modelo.
 const MODELOS = { deepseek: "DeepSeek", claude: "Claude" };
-const modeloDe = (a) => {
-  const valor = a.modelo ?? process.env.BRAIN_MCP_MODELO_PROSPECCAO;
+const modeloDe = (a, { padrao = true } = {}) => {
+  const valor = a.modelo ?? (padrao ? process.env.BRAIN_MCP_MODELO_PROSPECCAO : undefined);
   return Object.hasOwn(MODELOS, valor) ? valor : undefined;
 };
-const SCHEMA_MODELO = { type: "string", enum: Object.keys(MODELOS), description: "só quando o dono disser Claude: \"claude\". Sem isso, não mande: o padrão é DeepSeek" };
+// A descrição diz o padrão de verdade: o do ambiente quando válido, senão DeepSeek.
+const PADRAO_PROSPECCAO = Object.hasOwn(MODELOS, process.env.BRAIN_MCP_MODELO_PROSPECCAO) ? process.env.BRAIN_MCP_MODELO_PROSPECCAO : "deepseek";
+const OUTRO_PROSPECCAO = PADRAO_PROSPECCAO === "claude" ? "deepseek" : "claude";
+const SCHEMA_MODELO = {
+  type: "string",
+  enum: Object.keys(MODELOS),
+  description: `só quando o dono disser ${MODELOS[OUTRO_PROSPECCAO]}: "${OUTRO_PROSPECCAO}". Sem isso, não mande: o padrão é ${MODELOS[PADRAO_PROSPECCAO]}`,
+};
 const linhaPedido = (rotulo, p) => p ? `${rotulo}: "${p.texto}", ${p.situacao}${p.situacao === "rodando" && p.inicio ? ` desde ${quando(p.inicio)}` : ""}${p.resumo ? `. ${p.resumo}` : ""}` : "";
 const TOOLS = [
   {
@@ -97,7 +105,7 @@ const TOOLS = [
     },
     rodar: async (a) => {
       soDono();
-      const r = await criarProspeccao({ env: process.env }).respostas(a.ligar === true, modeloDe(a));
+      const r = await criarProspeccao({ env: process.env }).respostas(a.ligar === true, modeloDe(a, { padrao: a.ligar === true }));
       if (r.erro) return `Não mudei as respostas: ${erroDaProspeccao(r.erro)}.`;
       if (!r.ligado) return "Respostas desligadas.";
       return `Respostas ligadas. ${Number(r.esperando) || 0} lojas esperando${MODELOS[r.modelo] ? ` (${MODELOS[r.modelo]})` : ""}.`;
