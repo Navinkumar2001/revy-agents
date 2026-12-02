@@ -56,22 +56,38 @@ const erroDaProspeccao = (erro) => ({
   fora: "o serviço da prospecção está fora do ar",
   "sem-token": "falta o PROSPECCAO_TOKEN no .env",
   "token-invalido": "o PROSPECCAO_TOKEN está errado: confira nos dois .env (brain e servidor da prospecção)",
-  "agente-desligado": "o serviço da prospecção está sem agente configurado",
-  "entrada-invalida": "o pedido veio vazio",
+  "agente-desligado": "o serviço da prospecção está sem agente pronto para esse modelo (o DeepSeek não subiu? reinicie o serviço da prospecção)",
+  "entrada-invalida": "o pedido veio vazio ou com modelo inválido",
 }[erro] ?? `o serviço recusou (${erro ?? "resposta-inesperada"})`);
+// Modelo que o serviço usa: o da chamada, senão o padrão do ambiente (o Claude Code do painel define), senão nenhum.
+// `padrao: false` (desligar as respostas) não aplica o do ambiente: desligar não troca o modelo.
+const MODELOS = { deepseek: "DeepSeek", claude: "Claude" };
+const modeloDe = (a, { padrao = true } = {}) => {
+  const valor = a.modelo ?? (padrao ? process.env.BRAIN_MCP_MODELO_PROSPECCAO : undefined);
+  return Object.hasOwn(MODELOS, valor) ? valor : undefined;
+};
+// A descrição diz o padrão de verdade: o do ambiente quando válido, senão DeepSeek.
+const PADRAO_PROSPECCAO = Object.hasOwn(MODELOS, process.env.BRAIN_MCP_MODELO_PROSPECCAO) ? process.env.BRAIN_MCP_MODELO_PROSPECCAO : "deepseek";
+const OUTRO_PROSPECCAO = PADRAO_PROSPECCAO === "claude" ? "deepseek" : "claude";
+const SCHEMA_MODELO = {
+  type: "string",
+  enum: Object.keys(MODELOS),
+  description: `só quando o dono disser ${MODELOS[OUTRO_PROSPECCAO]}: "${OUTRO_PROSPECCAO}". Sem isso, não mande: o padrão é ${MODELOS[PADRAO_PROSPECCAO]}`,
+};
 const linhaPedido = (rotulo, p) => p ? `${rotulo}: "${p.texto}", ${p.situacao}${p.situacao === "rodando" && p.inicio ? ` desde ${quando(p.inicio)}` : ""}${p.resumo ? `. ${p.resumo}` : ""}` : "";
 const TOOLS = [
   {
     name: "prospeccao_pedir",
     description: "Manda ao servidor da prospecção da Lacerda o pedido do dono, com as palavras dele (\"roda a prospecção\", \"caiu o PIX de X\", \"devolve X\"). Só o dono. Devolve o recibo ou o motivo da recusa; os avisos chegam no Telegram.",
-    inputSchema: { type: "object", properties: { texto: texto("o pedido do dono, literal") }, required: ["texto"] },
+    inputSchema: { type: "object", properties: { texto: texto("o pedido do dono, literal"), modelo: SCHEMA_MODELO }, required: ["texto"] },
     rodar: async (a) => {
       soDono();
       const prospeccao = criarProspeccao({ env: process.env });
-      const r = await prospeccao.pedir(String(a.texto ?? ""));
+      const r = await prospeccao.pedir(String(a.texto ?? ""), modeloDe(a));
       if (r.ok && r.pedido) {
         const id = String(r.pedido.id ?? "").slice(0, 8);
-        const recibo = [`Pedido ${id} recebido, ${r.pedido.situacao ?? "rodando"}.`, "Respostas ligadas."];
+        const usado = MODELOS[r.pedido.modelo];
+        const recibo = [`Pedido ${id} recebido, ${r.pedido.situacao ?? "rodando"}${usado ? `, no ${usado}` : ""}.`, "Respostas ligadas."];
         if (r.substituido) recibo.push(`Parei o anterior: "${r.substituido.texto}".`);
         recibo.push("Os avisos chegam no Telegram.");
         return recibo.join(" ");
@@ -84,15 +100,15 @@ const TOOLS = [
     description: "Liga ou desliga o agente de respostas da prospecção da Lacerda. Ligado, ele responde as lojas que escreverem (o pedido também liga). Só o dono.",
     inputSchema: {
       type: "object",
-      properties: { ligar: { type: "boolean", description: "true liga, false desliga" } },
+      properties: { ligar: { type: "boolean", description: "true liga, false desliga" }, modelo: SCHEMA_MODELO },
       required: ["ligar"],
     },
     rodar: async (a) => {
       soDono();
-      const r = await criarProspeccao({ env: process.env }).respostas(a.ligar === true);
+      const r = await criarProspeccao({ env: process.env }).respostas(a.ligar === true, modeloDe(a, { padrao: a.ligar === true }));
       if (r.erro) return `Não mudei as respostas: ${erroDaProspeccao(r.erro)}.`;
       if (!r.ligado) return "Respostas desligadas.";
-      return `Respostas ligadas. ${Number(r.esperando) || 0} lojas esperando.`;
+      return `Respostas ligadas. ${Number(r.esperando) || 0} lojas esperando${MODELOS[r.modelo] ? ` (${MODELOS[r.modelo]})` : ""}.`;
     },
   },
   {
@@ -128,7 +144,7 @@ const TOOLS = [
       const zap = { conectado: "conectado", qr: "esperando leitura do QR", carregando: "carregando" }[e.whatsapp] ?? e.whatsapp;
       const linhas = [`WhatsApp ${zap}.`];
       if (e.respostas) {
-        linhas.push(`Respostas ${e.respostas.ligado ? "ligadas" : "desligadas"}, ${e.respostas.esperando} lojas esperando.`);
+        linhas.push(`Respostas ${e.respostas.ligado ? "ligadas" : "desligadas"}, ${e.respostas.esperando} lojas esperando${MODELOS[e.respostas.modelo] ? ` (${MODELOS[e.respostas.modelo]})` : ""}.`);
       }
       // Sem `pedido`, o /pedido falhou: não dá para dizer que não houve pedido.
       if (!e.pedido) {
@@ -353,6 +369,10 @@ const TOOLS = [
   },
 ];
 
+// BRAIN_MCP_SO=prospeccao: o Claude Code do painel só enxerga as tools da prospecção. Outro valor, ignora.
+const SO_PROSPECCAO = process.env.BRAIN_MCP_SO === "prospeccao";
+const visivel = (t) => !SO_PROSPECCAO || t.name.startsWith("prospeccao_");
+
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 }
@@ -370,11 +390,13 @@ createInterface({ input: process.stdin }).on("line", async (linha) => {
   } else if (msg.method === "ping") {
     enviar({ id: msg.id, result: {} });
   } else if (msg.method === "tools/list") {
-    enviar({ id: msg.id, result: { tools: TOOLS.map(({ rodar, ...t }) => t) } });
+    enviar({ id: msg.id, result: { tools: TOOLS.filter(visivel).map(({ rodar, ...t }) => t) } });
   } else if (msg.method === "tools/call") {
     const tool = TOOLS.find((t) => t.name === msg.params?.name);
+    const bloqueada = tool && !visivel(tool);
     let saida;
     try {
+      if (bloqueada) throw new Error("tool indisponível");
       if (!tool) throw new Error("tool desconhecida");
       saida = { content: [{ type: "text", text: await tool.rodar(msg.params.arguments ?? {}) }], isError: false };
     } catch (err) {

@@ -107,3 +107,12 @@ test('navegador: run_code_unsafe, file_upload e drop ficam no deny com navegador
     for (const t of nega) { assert.ok(com.includes(t), `${t} escrita=${escrita}`); assert.ok(!sem.includes(t), `${t} sem navegador`); }
   }
 });
+
+test('prospeccao: true libera mcp__prospeccao__* em leitura e escrita; sem a flag não libera', () => {
+  for (const escrita of [false, true]) {
+    const sem = configuracaoDaSessao({ repoTravado: false, escrita, ...hook, reposDir: '/home/g/repos' }).permissions;
+    assert.ok(!sem.allow.includes('mcp__prospeccao__*'));
+    const com = configuracaoDaSessao({ repoTravado: false, escrita, prospeccao: true, ...hook, reposDir: '/home/g/repos' }).permissions;
+    assert.ok(com.allow.includes('mcp__prospeccao__*'), `escrita=${escrita}`);
+  }
+});
