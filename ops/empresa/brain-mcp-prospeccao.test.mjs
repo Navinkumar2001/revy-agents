@@ -260,4 +260,94 @@ test("prospeccao_pedir: recusa sem o campo erro vira resposta-inesperada, nunca 
   assert.doesNotMatch(r.texto, /undefined/);
 });
 
+const NOMES_PROSPECCAO = ["prospeccao_pedir", "prospeccao_respostas", "prospeccao_parar", "prospeccao_estado"];
 
+test("prospeccao_pedir: modelo claude na chamada vai no corpo e o recibo diz no Claude", async (t) => {
+  const f = await falso(t, { "POST /pedido": { json: { ok: true, pedido: { id: "3f2a9c1e-aaaa", situacao: "rodando", modelo: "claude" } } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_pedir", { texto: "roda", modelo: "claude" });
+  assert.match(r.texto, /Pedido 3f2a9c1e recebido, rodando, no Claude\./);
+  assert.match(r.texto, /Respostas ligadas/);
+  assert.deepEqual(JSON.parse(f.pedidos[0].corpo), { texto: "roda", modelo: "claude" });
+});
+
+test("prospeccao_pedir: sem modelo e sem env, não manda modelo; recibo diz o modelo do serviço", async (t) => {
+  const f = await falso(t, { "POST /pedido": { json: { ok: true, pedido: { id: "3f2a9c1e-aaaa", situacao: "rodando", modelo: "deepseek" } } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta), BRAIN_MCP_MODELO_PROSPECCAO: "" });
+  const r = await chamar("prospeccao_pedir", { texto: "roda" });
+  assert.match(r.texto, /rodando, no DeepSeek\./);
+  assert.deepEqual(JSON.parse(f.pedidos[0].corpo), { texto: "roda" });
+});
+
+test("prospeccao_pedir: sem modelo na chamada usa BRAIN_MCP_MODELO_PROSPECCAO; valor inválido é ignorado", async (t) => {
+  const f = await falso(t, { "POST /pedido": { json: { ok: true, pedido: { id: "3f2a9c1e-aaaa", situacao: "rodando" } } } });
+  const claude = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta), BRAIN_MCP_MODELO_PROSPECCAO: "claude" });
+  const r = await claude("prospeccao_pedir", { texto: "roda" });
+  assert.deepEqual(JSON.parse(f.pedidos[0].corpo), { texto: "roda", modelo: "claude" });
+  assert.doesNotMatch(r.texto, /, no /);
+  const ruim = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta), BRAIN_MCP_MODELO_PROSPECCAO: "gpt" });
+  await ruim("prospeccao_pedir", { texto: "roda" });
+  assert.deepEqual(JSON.parse(f.pedidos[1].corpo), { texto: "roda" });
+});
+
+test("prospeccao_respostas: modelo repassado e confirmação cita o modelo", async (t) => {
+  const f = await falso(t, { "POST /respostas": { json: { ok: true, ligado: true, esperando: 2, modelo: "claude" } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_respostas", { ligar: true, modelo: "claude" });
+  assert.equal(r.texto, "Respostas ligadas. 2 lojas esperando (Claude).");
+  assert.deepEqual(JSON.parse(f.pedidos[0].corpo), { ligar: true, modelo: "claude" });
+});
+
+test("prospeccao_respostas: env vira modelo padrão", async (t) => {
+  const f = await falso(t, { "POST /respostas": { json: { ok: true, ligado: true, esperando: 0 } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta), BRAIN_MCP_MODELO_PROSPECCAO: "claude" });
+  await chamar("prospeccao_respostas", { ligar: true });
+  assert.deepEqual(JSON.parse(f.pedidos[0].corpo), { ligar: true, modelo: "claude" });
+});
+
+test("prospeccao_estado: cita o modelo das respostas", async (t) => {
+  const f = await falso(t, {
+    "GET /status": { json: { whatsapp: "conectado", respostas: { ligado: true, esperando: 3, modelo: "deepseek" } } },
+    "GET /pedido": { json: { atual: null, ultimo: null } },
+  });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_estado");
+  assert.match(r.texto, /Respostas ligadas, 3 lojas esperando.*DeepSeek/);
+});
+
+test("entrada-invalida cobre pedido vazio e modelo inválido", async (t) => {
+  const f = await falso(t, { "POST /pedido": { json: { ok: false, erro: "entrada-invalida" } } });
+  const chamar = mcp(t, "gustavo", { PROSPECCAO_PORTA: String(f.porta) });
+  const r = await chamar("prospeccao_pedir", { texto: "roda" });
+  assert.match(r.texto, /o pedido veio vazio ou com modelo inválido/);
+});
+
+test("BRAIN_MCP_SO=prospeccao: tools/list só tem as quatro prospeccao_* e outras tools falham", async (t) => {
+  const p = spawn(process.execPath, [SERVIDOR], {
+    env: { ...process.env, BRAIN_RAIZ: raiz(), BRAIN_PESSOA: "gustavo", BRAIN_MCP_SO: "prospeccao" },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  t.after(() => p.kill());
+  let buffer = "";
+  const espera = new Map();
+  p.stdout.on("data", (d) => {
+    buffer += d;
+    let i;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const msg = JSON.parse(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+      espera.get(msg.id)?.(msg);
+    }
+  });
+  let seq = 0;
+  const rpc = (method, params = {}) => new Promise((ok) => {
+    const id = ++seq;
+    espera.set(id, ok);
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+  });
+  const lista = await rpc("tools/list");
+  assert.deepEqual(lista.result.tools.map((x) => x.name).sort(), [...NOMES_PROSPECCAO].sort());
+  const r = await rpc("tools/call", { name: "registrar_falha", arguments: { frase: "x" } });
+  assert.equal(r.result.isError, true);
+  assert.match(r.result.content[0].text, /tool indisponível/);
+});

@@ -183,3 +183,27 @@ test("respostas e parar sem token nem chamam a rede", async () => {
   assert.deepEqual(await prospeccao.parar(), { erro: "sem-token" });
   assert.equal(chamadas, 0);
 });
+
+test("pedir e respostas mandam modelo só quando definido", async () => {
+  const { buscar, chamadas } = espiar([
+    resposta({ ok: true }), resposta({ ok: true }), resposta({ ok: true }), resposta({ ok: true }),
+  ]);
+  const prospeccao = criarProspeccao({ env: env(), buscar });
+  await prospeccao.pedir("roda", "claude");
+  await prospeccao.pedir("roda");
+  await prospeccao.respostas(true, "deepseek");
+  await prospeccao.respostas(false);
+  const corpos = chamadas.map((c) => JSON.parse(c.opcoes.body));
+  assert.deepEqual(corpos, [{ texto: "roda", modelo: "claude" }, { texto: "roda" }, { ligar: true, modelo: "deepseek" }, { ligar: false }]);
+  assert.equal("modelo" in corpos[1], false);
+  assert.equal("modelo" in corpos[3], false);
+});
+
+test("estado devolve respostas.modelo quando o serviço manda", async () => {
+  const { buscar } = espiar([
+    resposta({ whatsapp: "conectado", respostas: { ligado: true, esperando: 1, modelo: "claude" } }),
+    resposta({ atual: null, ultimo: null }),
+  ]);
+  const e = await criarProspeccao({ env: env(), buscar }).estado();
+  assert.deepEqual(e.respostas, { ligado: true, esperando: 1, modelo: "claude" });
+});

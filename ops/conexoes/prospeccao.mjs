@@ -38,6 +38,7 @@ export function criarProspeccao({ env = process.env, buscar = fetch, tempoMs = 5
       const respostas = status.corpo.respostas;
       if (respostas && typeof respostas === "object") {
         resultado.respostas = { ligado: respostas.ligado === true, esperando: Number(respostas.esperando) || 0 };
+        if (typeof respostas.modelo === "string") resultado.respostas.modelo = respostas.modelo;
       }
       const pedido = await chamar("/pedido");
       if (pedido.erro === "token-invalido") return { whatsapp: "fora", erro: "token-invalido" };
@@ -51,22 +52,22 @@ export function criarProspeccao({ env = process.env, buscar = fetch, tempoMs = 5
       return !r.erro && typeof r.corpo?.qr === "string" ? r.corpo.qr : null;
     },
 
-    async pedir(texto) {
+    async pedir(texto, modelo) {
       if (!token) return { erro: "sem-token" };
       const r = await chamar("/pedido", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ texto }),
+        body: JSON.stringify(modelo ? { texto, modelo } : { texto }),
       });
       return r.erro ? { erro: r.erro } : r.corpo;
     },
 
-    async respostas(ligar) {
+    async respostas(ligar, modelo) {
       if (!token) return { erro: "sem-token" };
       const r = await chamar("/respostas", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ligar: Boolean(ligar) }),
+        body: JSON.stringify(modelo ? { ligar: Boolean(ligar), modelo } : { ligar: Boolean(ligar) }),
       });
       return r.erro ? { erro: r.erro } : r.corpo;
     },
