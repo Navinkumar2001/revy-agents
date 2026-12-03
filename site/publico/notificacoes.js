@@ -21,7 +21,7 @@ function gruposDaColheita(g) {
 if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto) n.textContent = texto; if (classe) n.className = classe; return n; };
   let csrf = '', conhecidas = null, fila = null, gaveta, painel, fundo, avisos, caixa, aprovCaixa;
-  // Pedidos de aprovaAA�o pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o nA�mero do sino soma os dois.
+  // Pedidos de aprovação pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o número do sino soma os dois.
   let aprovacoes = [], nPropostas = 0;
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` são os que chegaram depois da última abertura da gaveta.
   let feed = [], novosAvisos = 0, avisosVistos = null, avisosCaixa;
@@ -52,7 +52,7 @@ if (botao) {
     aprovCaixa.replaceChildren(); aprovCaixa.hidden = !lista.length;
     vigiarPrazo();
     if (!lista.length) return;
-    aprovCaixa.append(el('h3', 'Esperando sua aprovação', 'notif-aprov-titulo'));
+    aprovCaixa.append(el('h3', 'Esperando sua aprovação', 'notif-secao'));
     for (const a of lista) {
       const min = Math.max(0, Math.ceil((a.expira - Date.now()) / 60000));
       aprovCaixa.append(pedidoDeAprovacao(a, min > 90 ? `expira em ${Math.round(min / 60)} h` : `expira em ${min} min`));
@@ -83,16 +83,39 @@ if (botao) {
     return caixaPedido;
   }
   const ROTULO_AVISO = { rotina: 'Rotina', lembrete: 'Lembrete', alerta: 'Alerta' };
+  // Lista por dia, mais recente primeiro; os que chegaram desde a última abertura ganham o ponto aceso.
+  let avisosMostrar = 8, destaque = 0;
+  const diaDe = q => { const d = new Date(q); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  function rotuloDia(q) {
+    const hoje = diaDe(Date.now()), dia = diaDe(q);
+    if (dia === hoje) return 'Hoje';
+    if (dia === hoje - 864e5) return 'Ontem';
+    return new Date(q).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '');
+  }
   function pintarAvisos() {
     if (!avisosCaixa) return;
     avisosCaixa.replaceChildren(); avisosCaixa.hidden = !feed.length;
     if (!feed.length) return;
-    avisosCaixa.append(el('h3', 'Avisos', 'notif-aprov-titulo'));
-    for (const a of feed.slice(0, 15)) {
-      const d = el('details', undefined, 'notif-aviso'), r = el('summary');
-      r.append(el('b', ROTULO_AVISO[a.tipo] ?? 'Aviso'), ' ' + a.titulo, el('small', ' ' + new Date(a.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
-      d.append(r, el('p', a.texto || 'Sem texto.'));
-      avisosCaixa.append(d);
+    const cab = el('h3', 'Avisos', 'notif-secao');
+    if (destaque) cab.append(el('span', destaque === 1 ? '1 novo' : `${destaque} novos`, 'notif-secao-n'));
+    avisosCaixa.append(cab);
+    let dia = null, lista = null;
+    feed.slice(0, avisosMostrar).forEach((a, i) => {
+      if (diaDe(a.quando) !== dia) {
+        dia = diaDe(a.quando);
+        avisosCaixa.append(el('p', rotuloDia(a.quando), 'notif-dia'));
+        lista = avisosCaixa.appendChild(el('ul', undefined, 'notif-avisos-dia'));
+      }
+      const item = el('li'), d = el('details', undefined, `notif-aviso ${ROTULO_AVISO[a.tipo] ? a.tipo : 'alerta'}${i < destaque ? ' novo' : ''}`), r = el('summary');
+      const meta = el('small', `${ROTULO_AVISO[a.tipo] ?? 'Aviso'} · ${new Date(a.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
+      r.append(el('i'), el('span', a.titulo, 'notif-aviso-titulo'), meta);
+      d.append(r, el('p', a.texto || 'Sem detalhes.'));
+      item.append(d); lista.append(item);
+    });
+    if (feed.length > avisosMostrar) {
+      const mais = el('button', `Mostrar mais ${Math.min(feed.length - avisosMostrar, 20)}`, 'notif-mais'); mais.type = 'button';
+      mais.addEventListener('click', () => { avisosMostrar += 20; pintarAvisos(); avisosCaixa.querySelectorAll('summary')[avisosMostrar - 20]?.focus(); });
+      avisosCaixa.append(mais);
     }
   }
   async function lerAvisos() {
@@ -136,6 +159,46 @@ if (botao) {
       if (gaveta?.classList.contains('aberta')) fila?.atualizar();
     } catch {}
   }
+  const SINO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15Z"/><path d="M10 21h4"/></svg>';
+  // O que fazer em cada falha de ativarPush (push.js). Os passos técnicos mostram o erro do navegador por baixo.
+  const MOTIVO_PUSH = {
+    negado: 'O navegador bloqueou os avisos deste site. Clique no cadeado ao lado do endereço, ponha Notificações em Permitir e recarregue.',
+    'sem-resposta': 'O pedido de permissão não foi respondido. No Chrome ele às vezes aparece só como um sino riscado na barra de endereço: clique nele e escolha Permitir.',
+    registro: 'O navegador não registrou o serviço de avisos do painel. Recarregue a página e tente outra vez.',
+    chave: 'O painel não entregou a chave dos avisos.',
+    inscricao: 'O serviço de push do navegador recusou a inscrição. No Brave, ligue "Usar serviços do Google para mensagens push" em brave://settings/privacy.',
+    servidor: 'O painel não guardou a inscrição deste aparelho.',
+  };
+  function montarCartaoPush(caixaPush, ativarPush) {
+    const bloqueado = Notification.permission === 'denied';
+    const icone = el('span', undefined, 'notif-push-icone'); icone.innerHTML = SINO;
+    const texto = el('div', undefined, 'notif-push-texto');
+    texto.append(el('strong', bloqueado ? 'Avisos bloqueados neste aparelho' : 'Avisos neste aparelho'),
+      el('p', bloqueado ? MOTIVO_PUSH.negado : 'Pedidos de aprovação e propostas chegam mesmo com o painel fechado.'));
+    const msg = el('p', undefined, 'notif-push-msg'); msg.setAttribute('role', 'status'); msg.hidden = true;
+    caixaPush.replaceChildren(icone, texto);
+    if (!bloqueado) {
+      const acoes = el('div', undefined, 'notif-push-acoes');
+      const ativar = el('button', 'Ativar', 'notif-push-ativar'), depois = el('button', 'Agora não', 'notif-push-depois');
+      ativar.type = depois.type = 'button';
+      depois.addEventListener('click', () => { try { localStorage.setItem('notif-push-depois', String(Date.now())); } catch {} caixaPush.hidden = true; });
+      ativar.addEventListener('click', async () => {
+        ativar.disabled = true; ativar.textContent = 'Ativando…'; msg.hidden = true; caixaPush.classList.remove('erro');
+        const r = await ativarPush({ csrf: pegarCsrf, pedirPermissao: true }).catch(e => ({ ok: false, motivo: 'registro', detalhe: String(e) }));
+        if (r.ok) {
+          caixaPush.classList.add('ok'); texto.replaceChildren(el('strong', 'Avisos ativados'), el('p', 'Este aparelho recebe aprovações e propostas com o painel fechado.')); acoes.remove();
+          setTimeout(() => { caixaPush.hidden = true; }, 6000); return;
+        }
+        if (r.motivo === 'negado') { montarCartaoPush(caixaPush, ativarPush); return; }
+        caixaPush.classList.add('erro'); ativar.disabled = false; ativar.textContent = 'Tentar de novo';
+        msg.replaceChildren(MOTIVO_PUSH[r.motivo] ?? 'Não deu para ativar.');
+        if (r.detalhe) msg.append(el('code', r.detalhe));
+        msg.hidden = false;
+      });
+      acoes.append(ativar, depois); caixaPush.append(acoes, msg);
+    }
+    caixaPush.hidden = false;
+  }
   async function montar() {
     fundo = el('div', undefined, 'notif-fundo'); gaveta = el('aside', undefined, 'notif vidro');
     gaveta.setAttribute('role', 'dialog'); gaveta.setAttribute('aria-modal', 'true'); gaveta.setAttribute('aria-labelledby', 'notif-titulo'); gaveta.tabIndex = -1;
@@ -166,19 +229,12 @@ if (botao) {
       } catch { corpoColheita.replaceChildren(el('p', 'Não deu para montar a colheita agora. Feche e abra de novo.')); }
     });
     // Ativar avisos: o iPhone só aceita o pedido de permissão vindo de um toque, então é um botão.
-    const avisoPush = el('div', undefined, 'notif-push'); avisoPush.hidden = true;
-    import('/push.js').then(({ pushPossivel, inscreverPush }) => {
-      if (!pushPossivel() || Notification.permission === 'granted') return;
-      if (Notification.permission === 'denied') { avisoPush.append(el('p', 'Os avisos estão bloqueados neste aparelho. Libere nos ajustes do navegador para receber propostas com o painel fechado.')); avisoPush.hidden = false; return; }
-      const b = el('button', 'Ativar avisos neste aparelho', 'acao'); b.type = 'button';
-      const msg = el('small'); msg.setAttribute('role', 'status');
-      b.addEventListener('click', async () => {
-        b.disabled = true;
-        const ok = await inscreverPush({ csrf: pegarCsrf, pedirPermissao: true }).catch(() => false);
-        if (ok) { avisoPush.replaceChildren(el('p', 'Avisos ativados. Propostas novas chegam mesmo com o painel fechado.')); return; }
-        b.disabled = false; msg.textContent = Notification.permission === 'denied' ? 'Permissão negada. Libere nos ajustes do navegador.' : 'Não deu para ativar agora. Tente de novo.';
-      });
-      avisoPush.append(el('p', 'Receba propostas e pedidos de aprovação com o painel fechado.'), b, msg); avisoPush.hidden = false;
+    const avisoPush = el('section', undefined, 'notif-push'); avisoPush.hidden = true;
+    import('/push.js').then(async ({ pushPossivel, pushAtivo, ativarPush }) => {
+      if (!pushPossivel() || await pushAtivo()) return;
+      let adiado = 0; try { adiado = Number(localStorage.getItem('notif-push-depois')) || 0; } catch {}
+      if (Notification.permission !== 'denied' && Date.now() - adiado < 14 * 864e5) return;
+      montarCartaoPush(avisoPush, ativarPush);
     }).catch(() => {});
     const rolagem = el('div', undefined, 'notif-scroll');
     avisosCaixa = el('div', undefined, 'notif-avisos-lista'); avisosCaixa.hidden = true;
@@ -198,7 +254,7 @@ if (botao) {
   async function abrir() {
     if (!gaveta) await montar();
     fundo.classList.add('aberta'); gaveta.classList.add('aberta'); botao.setAttribute('aria-expanded', 'true');
-    document.body.classList.add('notif-aberta'); fila.atualizar(); marcarAvisosLidos(); gaveta.querySelector('.notif-x').focus();
+    document.body.classList.add('notif-aberta'); destaque = novosAvisos; avisosMostrar = 8; pintarAvisos(); fila.atualizar(); marcarAvisosLidos(); gaveta.querySelector('.notif-x').focus();
   }
   function fechar() {
     if (!gaveta?.classList.contains('aberta')) return;

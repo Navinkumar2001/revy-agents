@@ -111,7 +111,7 @@ test('Tab sai do botão fechar e alcança a colheita quando não há propostas',
   assert.equal(await p.evaluate(() => document.activeElement?.className), 'notif-x');
   await p.keyboard.press('Tab');
   // Com push possível e sem permissão, o botão de ativar avisos vem antes da colheita.
-  if (await p.evaluate(() => document.activeElement?.closest('.notif-push') !== null)) await p.keyboard.press('Tab');
+  while (await p.evaluate(() => document.activeElement?.closest('.notif-push') !== null)) await p.keyboard.press('Tab');
   assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'SUMMARY');
 });
 
@@ -126,6 +126,6 @@ test('o sino conta e mostra o aviso de rotina; abrir a gaveta zera o contador', 
   await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
   await p.click('#notif-botao');
   await p.waitForSelector('.notif-aviso');
-  assert.match(await p.locator('.notif-aviso').first().textContent(), /Rotina.*Resumo das horas/);
+  assert.match(await p.locator('.notif-aviso').first().textContent(), /Resumo das horas.*Rotina/);
   await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true || document.querySelector('#notif-n')?.textContent === '');
 });

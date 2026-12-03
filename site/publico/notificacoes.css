@@ -32,14 +32,8 @@
 @keyframes notif-entra{from{opacity:0;transform:translateY(-8px)}}
 @media(max-width:700px){.notif{left:8px;right:8px;top:56px;bottom:12px;width:auto}.notif-sino{right:8px;top:8px}}
 @media(prefers-reduced-motion:reduce){.notif,.notif-fundo,.notif-toast,.notif-sino svg{transition:none;animation:none}}
-.notif-aprovs{display:grid;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
-.notif-push{display:grid;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
-.notif-push[hidden]{display:none}
-.notif-push p{margin:0;font-size:13px;color:var(--ink)}
-.notif-push button{justify-self:start;font:inherit;font-size:13px;font-weight:650;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px;cursor:pointer}
-.notif-push button:disabled{opacity:.6;cursor:default}
-.notif-push small{font-size:12px;color:var(--amber)}
-.notif-aprov-titulo{margin:0;font-size:14px;font-weight:650;letter-spacing:-.01em;line-height:1.4;color:var(--claro)}
+.notif-aprovs{display:grid;gap:8px;padding:16px 16px 4px}
+.notif-aprovs[hidden]{display:none}
 .notif-aprov{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--ink);text-decoration:none;font-size:13px}
 .notif-aprov:hover,.notif-aprov:focus-visible{border-color:var(--claro)}
 .notif-aprov span{color:var(--muted);font-size:12px}
@@ -86,4 +80,62 @@
   .notif .fila-quando{margin-left:0;width:100%}
   .notif .fila-fato{grid-template-columns:minmax(0,1fr);gap:0}
 }
-.notif-avisos-lista{display:grid;gap:6px;margin:0 0 14px}.notif-aviso{border:1px solid var(--linha,rgba(128,128,128,.25));border-radius:10px;padding:8px 10px;font-size:13px}.notif-aviso summary{cursor:pointer;line-height:1.4}.notif-aviso small{opacity:.65}.notif-aviso p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+/* Rótulo de seção da gaveta (aprovações, avisos): monoespaçada em maiúsculas, como os rótulos de grupo do painel. */
+.notif-secao{margin:0;display:flex;align-items:center;gap:10px;font:600 11px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.notif-secao-n{font:650 11px/1.7 Manrope,system-ui,sans-serif;letter-spacing:0;text-transform:none;padding:0 8px;border-radius:999px;color:var(--gelo);background:color-mix(in srgb,var(--acao) 45%,transparent)}
+/* Cartão de ativar avisos: ícone, texto e ações numa faixa só; erro diz o motivo e o erro cru do navegador. */
+.notif-push{display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 12px;align-items:start;margin:14px 16px 0;padding:14px;border:1px solid color-mix(in srgb,var(--claro) 28%,var(--line));border-radius:12px;background:linear-gradient(135deg,color-mix(in srgb,var(--acao) 16%,var(--poco)),var(--poco) 70%)}
+.notif-push[hidden]{display:none}
+.notif-push-icone{grid-row:span 2;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--claro);background:color-mix(in srgb,var(--acao) 22%,transparent)}
+.notif-push-icone svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.notif-push-texto{display:grid;gap:2px;min-width:0}
+.notif-push-texto strong{font-size:13px;font-weight:650;letter-spacing:-.01em;color:var(--ink)}
+.notif-push-texto p{margin:0;font-size:12px;line-height:1.55;color:var(--muted)}
+.notif-push-acoes{grid-column:2;display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.notif-push-acoes button{min-height:40px;padding:0 16px;border-radius:8px;font:650 13px Manrope,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.notif-push-ativar{border:1px solid var(--acao);background:var(--acao);color:#fff}
+.notif-push-ativar:hover:not(:disabled){background:#1d4fd8}
+.notif-push-ativar:disabled{opacity:.7;cursor:progress}
+.notif-push-depois{border:1px solid transparent;background:none;color:var(--muted)}
+.notif-push-depois:hover{color:var(--ink);background:var(--raised)}
+.notif-push-acoes button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.notif-push-msg{grid-column:2;margin:10px 0 0;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--amber) 9%,var(--poco));border:1px solid color-mix(in srgb,var(--amber) 30%,transparent);font-size:12px;line-height:1.55;color:var(--ink)}
+.notif-push-msg code{display:block;margin-top:6px;font:11px/1.5 var(--mono);color:var(--amber);overflow-wrap:anywhere}
+.notif-push.erro{border-color:color-mix(in srgb,var(--amber) 35%,var(--line))}
+.notif-push.erro .notif-push-icone{color:var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent)}
+.notif-push.ok .notif-push-icone{color:var(--green);background:color-mix(in srgb,var(--green) 14%,transparent)}
+.notif-push.ok{border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:var(--poco)}
+/* Avisos: lista por dia, uma linha por aviso; abrir mostra o texto inteiro. */
+.notif-avisos-lista{display:grid;padding:16px 16px 4px}
+.notif-avisos-lista[hidden]{display:none}
+.notif-dia{margin:14px 0 4px;font:600 11px var(--mono);color:var(--muted);opacity:.8;text-transform:capitalize}
+.notif-secao+.notif-dia{margin-top:10px}
+.notif-avisos-dia{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--poco);overflow:hidden}
+.notif-avisos-dia>li+li{border-top:1px solid var(--line)}
+.notif-aviso{--c:var(--claro)}
+.notif-aviso.rotina{--c:var(--amber)}.notif-aviso.lembrete{--c:var(--green)}
+.notif-aviso>summary{list-style:none;display:grid;grid-template-columns:8px minmax(0,1fr) auto 12px;align-items:center;gap:10px;min-height:44px;padding:0 12px;cursor:pointer;font-size:13px;color:var(--ink);transition:background .15s}
+.notif-aviso>summary::-webkit-details-marker{display:none}
+.notif-aviso>summary:hover{background:var(--raised)}
+.notif-aviso>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:10px}
+.notif-aviso>summary>i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--c);box-sizing:border-box}
+.notif-aviso.novo>summary>i{background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 18%,transparent)}
+.notif-aviso-titulo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.notif-aviso.novo .notif-aviso-titulo{font-weight:650}
+.notif-aviso>summary>small{font:11px var(--mono);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.notif-aviso>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .2s var(--mola);justify-self:center}
+.notif-aviso[open]>summary::after{transform:rotate(45deg)}
+.notif-aviso[open]>summary{background:var(--raised)}
+.notif-aviso[open] .notif-aviso-titulo{white-space:normal}
+.notif-aviso>p{margin:0;padding:4px 14px 14px 30px;background:var(--raised);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.65;color:var(--muted)}
+.notif-mais{justify-self:start;margin-top:10px;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--claro);font:650 12px Manrope,system-ui,sans-serif;cursor:pointer}
+.notif-mais:hover{background:var(--raised);border-color:var(--claro)}
+.notif-mais:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.notif-aviso>summary::after{transition:none}}
+@media(max-width:520px){
+  .notif-aviso>summary{grid-template-columns:8px minmax(0,1fr) 12px;row-gap:1px;padding:9px 12px}
+  .notif-aviso>summary>i{grid-row:1}
+  .notif-aviso>summary>small{grid-column:2;grid-row:2}
+  .notif-aviso>summary::after{grid-column:3;grid-row:1/span 2}
+  .notif-aviso>p{padding-left:30px}
+}
