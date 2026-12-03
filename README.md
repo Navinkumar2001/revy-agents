@@ -32,6 +32,7 @@ BRAIN_WORKSPACE=/caminho/do/workspace npm test
 
 A VPS segue o canal de `config/cliente.json` (`canalMotor`): `estavel` anda até a tag `estavel`; `main` segue
 a main. O deploy (`ops/operacao/deploy.mjs`) guarda em `~/motor-patches/` o que foi mexido à mão no motor da
-VPS e volta ao oficial.
+VPS e volta ao oficial. No canal `main`, commit novo espera 10 min antes de entrar no motor da VPS, com aviso no
+tópico Alertas; um revert nesse meio recomeça a contagem.
 
 A VPS do primeiro cliente roda este repo em `~/motor` desde 03/12/2026.
