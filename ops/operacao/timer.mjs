@@ -46,6 +46,7 @@ import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
 import { lerPessoas, sincronizar, textoDaResposta } from "../pessoas/pessoa.mjs";
+import { raizDoWorkspace, raizDoMotor } from "../comum/raizes.mjs";
 
 const INTERVALO_MINIMO_S = 30;
 
@@ -254,7 +255,10 @@ function avisarPropostas(raiz) {
 // (limpar a parada há 2 h, compactar a grande); "lenta",
 // a cada 15 minutos, o resto. "tudo" faz as duas, na ordem de sempre.
 export const PARTES = ["tudo", "rapida", "lenta"];
-export async function rodada({ raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = process.env.BRAIN_ENTREGA === "telegram" ? entregarPeloTelegram(raiz) : undefined, orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = existsSync(join(raiz, "ops", "agente", "gateway.sh")) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = existsSync(join(raiz, "ops", "agente", "gateway.sh")) ? conferirPermissoes(raiz) : undefined }) {
+// O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
+// nas sessões nem nas permissões do gateway.
+const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = process.env.BRAIN_ENTREGA === "telegram" ? entregarPeloTelegram(raiz) : undefined, orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -321,7 +325,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const i = process.argv.indexOf(nome);
     return i > 0 ? process.argv[i + 1] : undefined;
   };
-  const raiz = resolve(arg("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(arg("--raiz") ?? raizDoWorkspace());
 
   if (process.argv.includes("--a-cada")) {
     const segundos = Number(arg("--a-cada"));
@@ -332,7 +336,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     // A espera só começa depois que a rodada termina: duas nunca se sobrepõem.
     for (;;) {
       try {
-        const r = await rodada({ raiz });
+        const r = await rodada({ raiz, motor: raizDoMotor() });
         avisar(r);
         await avisarPorEmail(raiz, r);
         if (r.sync.status !== "limpo" || r.alertas.length || r.expiradas.length || r.permissoes?.regenerada) console.log(JSON.stringify(r));
@@ -344,7 +348,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   } else {
     const parte = arg("--parte") ?? "tudo";
     if (!PARTES.includes(parte)) { console.error(`uso: timer.mjs --parte ${PARTES.join("|")}`); process.exit(1); }
-    const r = await rodada({ raiz, parte });
+    const r = await rodada({ raiz, motor: raizDoMotor(), parte });
     console.log(JSON.stringify(r));
     avisar(r);
     await avisarPorEmail(raiz, r);

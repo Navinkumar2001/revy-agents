@@ -8,8 +8,10 @@ import { fileURLToPath } from "node:url";
 import ExcelJS from "exceljs";
 import { strFromU8, unzipSync } from "fflate";
 import { encontrarChrome, gerarArquivo, htmlDoModelo, lerTokens } from "./arquivos.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const REPO = raizDoWorkspace();
+const MOTOR = raizDoMotor();
 const CHROME = encontrarChrome();
 
 function raiz() {
@@ -284,7 +286,7 @@ test("pdf: capa, sumário, cabeçalho e número de página", { skip: !CHROME }, 
 test("tool gerar_arquivo pelo MCP devolve a linha MEDIA", async () => {
   const r = raiz();
   mkdirSync(join(r, "fila"), { recursive: true });
-  const p = spawn(process.execPath, [join(REPO, "ops", "empresa", "brain-mcp.mjs")], { env: { ...process.env, BRAIN_RAIZ: r, BRAIN_PESSOA: "ana" }, stdio: ["pipe", "pipe", "inherit"] });
+  const p = spawn(process.execPath, [join(MOTOR, "ops", "empresa", "brain-mcp.mjs")], { env: { ...process.env, BRAIN_RAIZ: r, BRAIN_PESSOA: "ana" }, stdio: ["pipe", "pipe", "inherit"] });
   try {
     const resposta = new Promise((ok) => p.stdout.once("data", (d) => ok(JSON.parse(String(d)))));
     p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "gerar_arquivo", arguments: { formato: "csv", conteudo } } }) + "\n");

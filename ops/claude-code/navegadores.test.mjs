@@ -12,8 +12,8 @@ test('NAVEGADORES: os três ids com os nomes do seletor', () => {
 });
 
 test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc aponta para a porta do túnel; id estranho lança', () => {
-  assert.equal(configMcp('nenhum', { raiz: '/srv/brain', env: {} }), null);
-  assert.deepEqual(configMcp('vps-playwright', { raiz: '/srv/brain', env: {}, home: '/home/g', node: '/usr/bin/node' }), {
+  assert.equal(configMcp('nenhum', { motor: '/srv/brain', env: {} }), null);
+  assert.deepEqual(configMcp('vps-playwright', { motor: '/srv/brain', env: {}, home: '/home/g', node: '/usr/bin/node' }), {
     mcpServers: { navegador: {
       command: '/usr/bin/node',
       args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'),
@@ -22,10 +22,10 @@ test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc apon
         '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080'],
     } },
   });
-  assert.deepEqual(configMcp('pc-playwright', { raiz: '/srv/brain', env: { NAVEGADOR_PC_PORTA: '9000' } }), {
+  assert.deepEqual(configMcp('pc-playwright', { motor: '/srv/brain', env: { NAVEGADOR_PC_PORTA: '9000' } }), {
     mcpServers: { navegador: { type: 'http', url: 'http://127.0.0.1:9000/mcp' } },
   });
-  assert.throws(() => configMcp('firefox', { raiz: '/srv/brain', env: {} }));
+  assert.throws(() => configMcp('firefox', { motor: '/srv/brain', env: {} }));
 });
 
 test('portaDoPc: padrão 8931; valor fora da faixa ou não inteiro volta ao padrão', () => {

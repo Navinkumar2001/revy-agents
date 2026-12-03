@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ambienteDeAutor, identidadeDe } from './identidade.mjs';
+import { raizDoWorkspace } from "./raizes.mjs";
 
 function raiz(t, conteudo) {
   const r = mkdtempSync(join(tmpdir(), 'identidade-'));
@@ -32,7 +33,7 @@ test('ambienteDeAutor: autor e committer iguais', () => {
 });
 
 test('o config do repo tem as identidades do Gustavo', () => {
-  const r = join(import.meta.dirname, '..', '..');
+  const r = raizDoWorkspace();
   assert.deepEqual(identidadeDe(r, 'AcmeLabs/repo-travado'), { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' });
   assert.deepEqual(identidadeDe(r, null), { nome: 'gacherubini', email: 'dono@exemplo.invalid' });
 });

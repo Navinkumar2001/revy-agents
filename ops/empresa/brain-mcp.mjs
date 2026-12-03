@@ -20,8 +20,9 @@ import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { criarProspeccao } from "../conexoes/prospeccao.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
-const RAIZ = resolve(process.env.BRAIN_RAIZ || resolve(dirname(fileURLToPath(import.meta.url)), "..", ".."));
+const RAIZ = raizDoWorkspace();
 const PESSOA = process.env.BRAIN_PESSOA;
 if (!PESSOA || !/^[a-z][a-z0-9-]*$/.test(PESSOA)) {
   console.error("BRAIN_PESSOA ausente ou inválida");

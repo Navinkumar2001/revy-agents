@@ -134,7 +134,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         const nome = NAVEGADORES.find((n) => n.id === escolhido)?.nome ?? escolhido;
         let vivo = false;
         try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* sonda falhou: tratado como fora do ar */ }
-        if (vivo) mcpConfig = configMcp(escolhido, { raiz, env, home });
+        if (vivo) mcpConfig = configMcp(escolhido, { env, home });
         else semNavegador = nome;
       }
       // A prospecção (só o dono) vai sempre, com ou sem navegador; o disparo sai com Claude como modelo padrão.

@@ -21,6 +21,7 @@ import { pathToFileURL } from "node:url";
 import { PERFIL_REFLEXAO } from "./pessoa-base.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
 // não tem Telegram nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
@@ -235,7 +236,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const i = args.indexOf(nome);
     return i >= 0 ? args[i + 1] : undefined;
   };
-  const raiz = resolve(opcao("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(opcao("--raiz") ?? raizDoWorkspace());
   const [comando, pessoa] = args;
   const numero = opcao("--numero");
   try {

@@ -53,13 +53,13 @@ test("semana sem candidatos dá uma linha só", () => {
 
 test("falha do gate de skills entra na colheita", () => {
   const r = pasta();
-  mkdirSync(join(r, "ops/evals/resultados"), { recursive: true });
-  writeFileSync(join(r, "ops/evals/resultados/skills-2026-10-21.json"), JSON.stringify({
+  mkdirSync(join(r, "estado/evals-resultados"), { recursive: true });
+  writeFileSync(join(r, "estado/evals-resultados/skills-2026-10-21.json"), JSON.stringify({
     skills: [{ nome: "fonte", estado: "falhou", itens: [{ caso: "fato da pasta", estado: "falhou" }] }],
   }));
   const c = colherSem(r);
   assert.equal(c.candidatos[0].fonte, "skill");
-  assert.match(formatar(c), /Skill fonte: caso\(s\) fato da pasta falharam \(ops\/evals\/resultados\/skills-2026-10-21\.json\)/);
+  assert.match(formatar(c), /Skill fonte: caso\(s\) fato da pasta falharam \(estado\/evals-resultados\/skills-2026-10-21\.json\)/);
 });
 
 test("resolver esconde o grupo e ocorrência nova depois da data o traz de volta", () => {

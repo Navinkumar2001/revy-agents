@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function resultado(r) {
@@ -137,7 +138,7 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
 }
 
 async function iniciar() {
-  const raiz = resolve(process.env.BRAIN_RAIZ || resolve(import.meta.dirname, '..', '..'));
+  const raiz = raizDoWorkspace();
   const i = validarIntegracoes(lerIntegracoes(raiz)).composio;
   if (!i || i.modo !== 'leitura') throw new Error('Composio de leitura não configurada');
   const appDe = Object.fromEntries(Object.entries(i.toolkits ?? {}).flatMap(([app, ts]) => ts.map(t => [t, app])));

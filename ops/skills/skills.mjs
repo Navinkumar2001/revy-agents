@@ -270,7 +270,7 @@ export function gravarCache(raiz, cache = new Map()) {
 export function gravarResultado(raiz, r, extra = {}) {
   const valido = (v) => typeof v === "string" && /^[a-z0-9-]+$/.test(v);
   const sufixo = valido(extra.skill) ? `-${extra.skill}` : "";
-  const arq = join(raiz, "ops", "evals", "resultados", `skills-${r.em.slice(0, 10)}${sufixo}.json`);
+  const arq = join(raiz, "estado", "evals-resultados", `skills-${r.em.slice(0, 10)}${sufixo}.json`);
   mkdirSync(dirname(arq), { recursive: true });
   writeFileSync(arq, JSON.stringify({ ...extra, ...r }, null, 2) + "\n");
   return arq;
@@ -279,7 +279,7 @@ export function gravarResultado(raiz, r, extra = {}) {
 // ---- skills-semanal ----
 // Rodada semanal do gate comportamental: dispara `--todas` uma vez por semana,
 // fora do timer, e guarda a marca para não repetir. O resultado fica em
-// ops/evals/resultados/ e a colheita lê as falhas de lá.
+// estado/evals-resultados/ e a colheita lê as falhas de lá.
 const SEMANA_MS = 7 * 24 * 60 * 60 * 1000;
 const ARQUIVO = ["privado", "evals", "skills-semanal.json"];
 

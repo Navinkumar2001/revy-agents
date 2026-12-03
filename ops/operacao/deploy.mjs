@@ -38,6 +38,7 @@ import { pegarTrava } from "../empresa/git-sync.mjs";
 import { alertar as alertarDeVerdade } from "./alerta.mjs";
 import { arquivoDoMarcador, painelOcupado } from "./ocupado.mjs";
 import { gerarUnits } from "./servico.mjs";
+import { raizDoMotor } from "../comum/raizes.mjs";
 
 const UNIT = (nome) => `gustavo-brain-${nome}.service`;
 // Ordem do restart: o painel por último, que é por onde o Gustavo acompanha.
@@ -56,8 +57,8 @@ const MCP_DO_GATEWAY = /\$\{BRAIN_MOTOR\}\/(ops\/[^"'`\s]+\.mjs)/g;
 
 const lerTexto = (arquivo) => readFileSync(arquivo, "utf8");
 
-// Os arquivos (relativos à raiz, com /) que as entradas carregam, elas incluídas. Arquivo que não existe fica de fora.
-export function fecho(raiz, entradas, { ler = lerTexto } = {}) {
+// Os arquivos (relativos à raiz do motor, com /) que as entradas carregam, elas incluídas. Arquivo que não existe fica de fora.
+export function fecho(motor, entradas, { ler = lerTexto } = {}) {
   const vistos = new Set();
   const fila = [...entradas];
   while (fila.length) {
@@ -65,7 +66,7 @@ export function fecho(raiz, entradas, { ler = lerTexto } = {}) {
     if (vistos.has(rel) || rel.startsWith("..")) continue;
     let texto;
     try {
-      texto = ler(join(raiz, rel));
+      texto = ler(join(motor, rel));
     } catch {
       continue;
     }
@@ -80,10 +81,10 @@ export function fecho(raiz, entradas, { ler = lerTexto } = {}) {
 }
 
 // O que o processo do gateway carrega: o script, o plugin e os servidores MCP que a config manda subir.
-export function entradasDoGateway(raiz, { ler = lerTexto } = {}) {
+export function entradasDoGateway(motor, { ler = lerTexto } = {}) {
   let config = "";
   try {
-    config = ler(join(raiz, "ops", "agente", "config.mjs"));
+    config = ler(join(motor, "ops", "agente", "config.mjs"));
   } catch {
     // sem config.mjs: só o plugin
   }
@@ -92,20 +93,20 @@ export function entradasDoGateway(raiz, { ler = lerTexto } = {}) {
 }
 
 // O que fazer com esta lista de arquivos mudados. Lê os arquivos da árvore atual (o HEAD novo).
-export function planejar(raiz, mudados, { ler = lerTexto } = {}) {
+export function planejar(motor, mudados, { ler = lerTexto } = {}) {
   const lista = new Set(mudados);
   const toca = (conjunto) => [...lista].some((f) => conjunto.has(f));
   const npm = lista.has("package-lock.json");
   const servicos = {
-    gateway: fecho(raiz, entradasDoGateway(raiz, { ler }), { ler }),
-    navegador: fecho(raiz, ["ops/operacao/navegador-vps.mjs"], { ler }),
-    novnc: fecho(raiz, ["ops/operacao/novnc.sh"], { ler }),
-    painel: fecho(raiz, ["site/servidor/server.mjs"], { ler }),
+    gateway: fecho(motor, entradasDoGateway(motor, { ler }), { ler }),
+    navegador: fecho(motor, ["ops/operacao/navegador-vps.mjs"], { ler }),
+    novnc: fecho(motor, ["ops/operacao/novnc.sh"], { ler }),
+    painel: fecho(motor, ["site/servidor/server.mjs"], { ler }),
   };
   const reiniciar = ORDEM.filter((n) => (npm && EM_NODE.includes(n)) || toca(servicos[n]));
   // Com o gateway reiniciando, o gateway.sh já gera a config ao subir.
-  const configDoGateway = !reiniciar.includes("gateway") && ([...lista].some((f) => f.startsWith("config/")) || toca(fecho(raiz, ["ops/agente/config.mjs"], { ler })));
-  const units = toca(fecho(raiz, ["ops/operacao/servico.mjs"], { ler }));
+  const configDoGateway = !reiniciar.includes("gateway") && ([...lista].some((f) => f.startsWith("config/")) || toca(fecho(motor, ["ops/agente/config.mjs"], { ler })));
+  const units = toca(fecho(motor, ["ops/operacao/servico.mjs"], { ler }));
   const checar = [...lista].filter((f) => /\.(mjs|js)$/.test(f) && reiniciar.some((n) => servicos[n].has(f))).sort();
   // Importar de verdade pega o export que sumiu, que o --check não vê. Só as entradas com guarda de `main`.
   const importar = [["painel", "site/servidor/server.mjs"], ["navegador", "ops/operacao/navegador-vps.mjs"]].filter(([n]) => reiniciar.includes(n)).map(([, f]) => f);
@@ -309,7 +310,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error("deploy automático só na VPS (Linux, systemd --user)");
     process.exit(0);
   }
-  const raiz = resolve(process.argv[1], "..", "..", "..");
+  const raiz = raizDoMotor();
   try {
     const r = await rodarDeploy({ raiz, soPlano: process.argv.includes("--plano") });
     // Rodada sem novidade não enche o log: uma por minuto.

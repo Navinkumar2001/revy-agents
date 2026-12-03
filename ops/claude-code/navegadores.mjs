@@ -1,6 +1,7 @@
 // Navegadores que o Claude Code do painel pode usar (seletor do chat). Módulo puro: quem chama injeta env, plataforma e sonda.
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { raizDoMotor } from "../comum/raizes.mjs";
 
 export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "nenhum", nome: "nenhum" }),
@@ -28,7 +29,7 @@ export const portaDoPc = (env = process.env) => lerPorta(env.NAVEGADOR_PC_PORTA,
 export const portaCdpVps = (env = process.env) => lerPorta(env.NAVEGADOR_VPS_CDP_PORTA, PORTA_CDP_PADRAO);
 
 // Config de MCP (vai em --mcp-config) para o navegador escolhido; `nenhum` não leva MCP.
-export function configMcp(id, { raiz, env = process.env, home = homedir(), node = process.execPath } = {}) {
+export function configMcp(id, { motor = raizDoMotor(), env = process.env, home = homedir(), node = process.execPath } = {}) {
   if (id === "nenhum") return null;
   if (id === "vps-playwright") {
     const painel = Number(env.PAINEL_PORT) || PORTA_PAINEL_PADRAO;
@@ -38,7 +39,7 @@ export function configMcp(id, { raiz, env = process.env, home = homedir(), node 
       .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`]).join(";");
     return { mcpServers: { navegador: {
       command: node,
-      args: [join(raiz, "node_modules", "@playwright", "mcp", "cli.js"),
+      args: [join(motor, "node_modules", "@playwright", "mcp", "cli.js"),
         // O Chromium é externo (serviço navegador, na tela :99) e sobrevive ao fim do MCP.
         "--cdp-endpoint", `http://127.0.0.1:${portaCdpVps(env)}`,
         // Capturas e rastros automáticos ficam fora da worktree (o Claude Code roda `git add -A` nela).

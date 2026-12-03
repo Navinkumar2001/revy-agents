@@ -1,5 +1,5 @@
 // Procura um app para virar fonte: primeiro o registro oficial de MCP (só o servidor do próprio dono do domínio),
-// depois a Composio. Também guarda a logo do app em site/publico/marcas/fontes/ (fora do git).
+// depois a Composio. Também guarda a logo do app em estado/marcas/fontes/ do workspace (fora do git).
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -80,8 +80,8 @@ export async function conectarNaComposio({ toolkit, chamar }) {
 
 // Logos: a do registro, senão o ícone do próprio domínio. Limite de tamanho como em composio.mjs.
 const MAX = 200_000, TIPOS = [[/^image\/svg\+xml/, 'svg'], [/^image\/png/, 'png'], [/^image\/(x-icon|vnd\.microsoft\.icon)/, 'ico']];
-export const pastaFontes = raiz => join(raiz, 'site/publico/marcas/fontes');
-export const marcaDaFonte = (raiz, id) => /^[a-z][a-z0-9_]{0,40}$/.test(id) ? ['svg', 'png', 'ico'].map(e => `/marcas/fontes/${id}.${e}`).find(c => existsSync(join(raiz, 'site/publico', c))) : undefined;
+export const pastaFontes = raiz => join(raiz, 'estado', 'marcas', 'fontes');
+export const marcaDaFonte = (raiz, id) => /^[a-z][a-z0-9_]{0,40}$/.test(id) ? ['svg', 'png', 'ico'].filter(e => existsSync(join(pastaFontes(raiz), `${id}.${e}`))).map(e => `/marcas/fontes/${id}.${e}`)[0] : undefined;
 export async function baixarMarcaFonte({ raiz, id, icone, dominio, buscar = fetch }) {
   if (marcaDaFonte(raiz, id)) return marcaDaFonte(raiz, id);
   const candidatos = [icone];

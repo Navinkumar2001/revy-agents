@@ -30,6 +30,7 @@ import { checarProposta, chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { revisarSkill, problemasDaSkill, validarCasoRegressao } from "../skills/skills.mjs";
 import { paradas, repetidas } from "./limpeza.mjs";
 import { relativo, arquivoCrons, arquivoPessoas, PASTAS_INTERNAS } from "../comum/caminhos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 // O que um agente alcança. Área privada, fila, segredos e código ficam de fora
 // por não estarem aqui, e não por uma lista do que é proibido.
@@ -187,7 +188,7 @@ function gravarPendente(raiz, proposta) {
 }
 
 // `prova` (opcional, da reflexão noturna): a pergunta que deu errado e um trecho da resposta errada.
-// Aprovada a correção, vira um caso em ops/evals/casos-aprendizado.json: a mesma pergunta não repete o erro.
+// Aprovada a correção, vira um caso em config/evals-aprendizado.json: a mesma pergunta não repete o erro.
 const MAX_PROVA = 300;
 function validarProva(prova) {
   if (prova === undefined || prova === null) return null;
@@ -198,7 +199,7 @@ function validarProva(prova) {
   return { pergunta: pergunta.trim(), erro: erro.trim() };
 }
 
-const CASOS_APRENDIDOS = "ops/evals/casos-aprendizado.json";
+const CASOS_APRENDIDOS = "config/evals-aprendizado.json";
 const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function gravarProva(raiz, proposta, agora) {
   const arquivo = join(raiz, CASOS_APRENDIDOS);
@@ -968,7 +969,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const i = process.argv.indexOf(nome);
     return i > 0 ? process.argv[i + 1] : undefined;
   };
-  const raiz = resolve(arg("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(arg("--raiz") ?? raizDoWorkspace());
   try {
     if (comando === "fila") {
       for (const p of await pendentes(raiz)) console.log(rascunho(p, raiz));

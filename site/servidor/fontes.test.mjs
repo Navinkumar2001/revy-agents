@@ -138,13 +138,13 @@ test('humanizarTool: título do app ou nome em frase', () => {
 
 test('fontes/remover: só oauth, só o dono com CSRF, tira só essa entrada e os arquivos, revoga se der', async t => {
   const raiz = await mkdtemp(join(tmpdir(), 'rem-')); t.after(() => rm(raiz, { recursive: true, force: true }));
-  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, relativo.conexoes), { recursive: true }); await mkdir(join(raiz, 'site/publico/marcas/fontes'), { recursive: true });
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, relativo.conexoes), { recursive: true }); await mkdir(join(raiz, 'estado/marcas/fontes'), { recursive: true });
   const oauth = u => ({ ativa: true, login: 'oauth', nome: 'X', url: u, tools: ['a'] });
   const outras = { composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', tools: ['GMAIL_FETCH_EMAILS'] }, linear: oauth('https://mcp.linear.app/mcp'), notion: oauth('https://mcp.notion.com/mcp') };
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(arquivoIntegracoes(raiz), JSON.stringify(outras, null, 2) + '\n'); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoConexao(raiz, 'linear'), JSON.stringify({ clientId: 'c1', refresh: 'R', revogacao: 'https://auth.linear.app/revoke' }));
   await writeFile(arquivoConexao(raiz, 'notion'), JSON.stringify({ clientId: 'c2', refresh: 'R2' }));
-  await writeFile(join(raiz, 'site/publico/marcas/fontes/linear.ico'), 'x'); await writeFile(join(raiz, 'site/publico/marcas/fontes/notion.ico'), 'x');
+  await writeFile(join(raiz, 'estado/marcas/fontes/linear.ico'), 'x'); await writeFile(join(raiz, 'estado/marcas/fontes/notion.ico'), 'x');
   const chamadas = []; let revogaOk = true;
   const rede2 = async (u, o) => { chamadas.push([u, String(o.body)]); return revogaOk ? j({}) : Promise.reject(new Error('fora')); };
   const { criarServidor } = await import('./server.mjs');
@@ -164,8 +164,8 @@ test('fontes/remover: só oauth, só o dono com CSRF, tira só essa entrada e os
   assert.equal(chamadas.length, 1); assert.equal(chamadas[0][0], 'https://auth.linear.app/revoke'); assert.match(chamadas[0][1], /token=R&client_id=c1/);
   const { linear, ...resto } = outras;
   assert.equal(await readFile(arquivoIntegracoes(raiz), 'utf8'), JSON.stringify(resto, null, 2) + '\n');
-  await assert.rejects(stat(arquivoConexao(raiz, 'linear'))); await assert.rejects(stat(join(raiz, 'site/publico/marcas/fontes/linear.ico')));
-  await stat(arquivoConexao(raiz, 'notion')); await stat(join(raiz, 'site/publico/marcas/fontes/notion.ico'));
+  await assert.rejects(stat(arquivoConexao(raiz, 'linear'))); await assert.rejects(stat(join(raiz, 'estado/marcas/fontes/linear.ico')));
+  await stat(arquivoConexao(raiz, 'notion')); await stat(join(raiz, 'estado/marcas/fontes/notion.ico'));
   // sem endpoint: remove sem revogar; endpoint que falha: ignora
   assert.deepEqual(await (await post('/api/fontes/remover', { id: 'notion' }, ok)).json(), { id: 'notion', revogado: false });
   assert.equal(chamadas.length, 1);

@@ -23,6 +23,7 @@ import { destinatariosDe, ehArriscada, nivelDeRisco } from "./aprovacao.mjs";
 import { lerCrons } from "./crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 export const EXECUCOES_COM_SIM = 5;
 export const MAX_ACOES = 20;
@@ -239,7 +240,7 @@ export const perguntaDeLiberar = (cron, puladas) => `Na rotina "${cron.nome || c
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [comando, id, tool] = process.argv.slice(2);
   const i = process.argv.indexOf("--por");
-  const raiz = resolve(import.meta.dirname, "..", "..");
+  const raiz = raizDoWorkspace();
   try {
     if (comando !== "liberar" || !id || !tool) throw new Error("uso: node ops/aprovacao/rotinas.mjs liberar <cron> <tool> --por <dono>");
     const { lerPessoas } = await import("../pessoas/pessoa.mjs");

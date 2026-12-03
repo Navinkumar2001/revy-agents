@@ -23,8 +23,10 @@ import { ERRO_FIXTURE, categoriaNaoFazer, fixtureValida, gravarCache, gravarResu
 import { CATALOGO_MODELOS, defaultsModelo } from "../agente/modelo.mjs";
 import { acharBash } from "../operacao/servico.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
+import { raizDoWorkspace, raizDoMotor } from "../comum/raizes.mjs";
 
-const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const RAIZ = raizDoWorkspace();
+const MOTOR = raizDoMotor();
 const HASH = (texto) => createHash("sha256").update(texto).digest("hex").slice(0, 16);
 const MODELO_SKILLS = process.env.BRAIN_SKILLS_MODELO || "opencode-go/deepseek-v4.1-flash";
 const MAX_CASOS = 3;
@@ -216,7 +218,7 @@ export function chaveDoCache({ raiz = RAIZ, skill, caso, modelo = MODELO_SKILLS 
     modelo,
     // Mudança no runner, no que ele aplica ou no que o agente vê (tools, prompt,
     // passos) muda o resultado: o hash desses arquivos invalida o cache inteiro.
-    runner: ARQUIVOS_DO_RUNNER.map((rel) => hashArquivo(join(RAIZ, rel))).join(":"),
+    runner: ARQUIVOS_DO_RUNNER.map((rel) => hashArquivo(join(MOTOR, rel))).join(":"),
     skill,
     skillMd: hashArquivo(join(raiz, "Skills", skill, "SKILL.md")),
     skillsMd: hashArquivo(join(raiz, "SKILLS.md")),
@@ -318,7 +320,7 @@ export function prepararPerfilDoCaso({ raiz = RAIZ, staging, caso, modelo = MODE
   gravarPessoas(staging, { ...registro, [nome]: perfilDoCaso });
   adicionar(staging, nome);
 
-  const config = gerarConfigSkills({ raiz, staging, perfil: nome, modelo });
+  const config = gerarConfigSkills({ staging, perfil: nome, modelo });
   const arquivo = join(raiz, "privado", "evals", `skills-${nome}.json5`);
   mkdirSync(dirname(arquivo), { recursive: true });
   writeFileSync(arquivo, JSON.stringify(config, null, 2) + "\n");
@@ -334,7 +336,7 @@ function portaDoPerfil(perfil) {
   return 18800 + (Number.parseInt(HASH(perfil).slice(0, 4), 16) % 90);
 }
 
-export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODELO_SKILLS } = {}) {
+export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MODELO_SKILLS } = {}) {
   if (!staging || !perfil) throw new Error("staging e perfil são obrigatórios");
   // Cada caso roda num perfil/gateway isolado; nomes curtos preservam o prefixo
   // real das tools na projeção MCP do OpenClaw.
@@ -342,7 +344,7 @@ export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODEL
   const servidores = {
     [brain]: {
       command: "node",
-      args: [paraPosix(join(raiz, "ops", "empresa", "brain-mcp.mjs"))],
+      args: [paraPosix(join(motor, "ops", "empresa", "brain-mcp.mjs"))],
       env: { BRAIN_PESSOA: perfil, BRAIN_RAIZ: paraPosix(staging) },
     },
   };
@@ -369,7 +371,7 @@ export function gerarConfigSkills({ raiz = RAIZ, staging, perfil, modelo = MODEL
       },
     },
     plugins: {
-      load: { paths: [paraPosix(join(raiz, "ops", "agente", "plugin"))] },
+      load: { paths: [paraPosix(join(motor, "ops", "agente", "plugin"))] },
       entries: { "memory-core": { config: { dreaming: { enabled: false } } }, "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } } },
     },
   };

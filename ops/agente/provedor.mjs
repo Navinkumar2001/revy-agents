@@ -24,6 +24,7 @@ import { lerModelo } from "./modelo.mjs";
 import { lerTetos, pastaDoBrain, validarTetos } from "../operacao/consumo.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe } from "../comum/erros.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const FUSO = "America/Sao_Paulo";
 const SALDO_MS = 15 * 60 * 1000;
@@ -191,7 +192,7 @@ export function problemasDoProvedor(raiz) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const i = process.argv.indexOf("--raiz");
-  const raiz = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : raizDoWorkspace());
   await medirProvedores({ raiz, forcar: process.argv.includes("--forcar") });
   console.log(JSON.stringify(situacaoDosProvedores(raiz), null, 2));
   const problemas = problemasDoProvedor(raiz);

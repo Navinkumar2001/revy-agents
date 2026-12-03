@@ -29,6 +29,7 @@ import { diaDe, lerErros } from "../comum/erros.mjs";
 import { medirProvedores, problemasDoProvedor } from "../agente/provedor.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { reiniciar } from "./servico.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const URL_PADRAO = "http://127.0.0.1:18789";
 const TIMER_MAX_PADRAO_MS = 20 * 60 * 1000;
@@ -206,7 +207,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const i = process.argv.indexOf(nome);
     return i > 0 ? process.argv[i + 1] : undefined;
   };
-  const raiz = resolve(arg("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(arg("--raiz") ?? raizDoWorkspace());
   const opcoes = { raiz, url: arg("--url") ?? URL_PADRAO };
   const minutos = Number(arg("--timer-max-min"));
   if (Number.isFinite(minutos) && minutos > 0) opcoes.timerMaxMs = minutos * 60 * 1000;

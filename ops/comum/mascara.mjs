@@ -3,6 +3,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { acharSegredos } from "../empresa/git-sync.mjs";
+import { raizDoWorkspace } from "./raizes.mjs";
 
 export const MASCARA = "•••";
 const MINIMO = 8;
@@ -44,7 +45,7 @@ export function segredosDoProcesso(ambiente = process.env) {
   return [...new Set(Object.entries(ambiente).filter(([k, v]) => nomeEhSegredo(k) && typeof v === "string" && v.length >= MINIMO).map(([, v]) => v))];
 }
 
-const envDoWorkspace = () => join(process.env.BRAIN_WORKSPACE || process.env.BRAIN_RAIZ || process.cwd(), ".env");
+const envDoWorkspace = () => join(raizDoWorkspace(), ".env");
 
 // Lista padrão de quem registra passo ou devolve resposta: .env do workspace + ambiente do processo.
 export function segredosPadrao() {

@@ -15,6 +15,7 @@ import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { arquivoConexao, gravarConexao } from './mcp-login.mjs';
+import { raizDoWorkspace, raizDoMotor } from "../comum/raizes.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 export const TOKEN_NAVEGADOR = /^[A-Za-z0-9._~+/=-]{8,512}$/;
@@ -90,7 +91,7 @@ export function perfilNavegador(raiz, env = process.env, casa = homedir()) {
 // Teto da pasta temporária: passando dele, o Playwright apaga os arquivos mais antigos.
 export const TETO_RASCUNHO_NAVEGADOR = 20 * 1024 * 1024;
 
-export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(raiz, 'node_modules/@playwright/mcp/cli.js'), stdio = 'inherit', temporaria = tmpdir() }) {
+export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(raizDoMotor(), 'node_modules/@playwright/mcp/cli.js'), stdio = 'inherit', temporaria = tmpdir() }) {
   const proprio = modoPerfil(env);
   // No modo perfil não há extensão para aprovar: nenhum token vai para o filho.
   const token = proprio ? null : lerTokenNavegador(raiz, pessoa) ?? env[VARIAVEL_NAVEGADOR]?.trim();
@@ -113,7 +114,7 @@ export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(r
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const raiz = resolve(process.env.BRAIN_RAIZ || resolve(import.meta.dirname, '..', '..'));
+  const raiz = raizDoWorkspace();
   const filho = iniciarNavegador({ raiz, pessoa: process.env.BRAIN_PESSOA ?? '' });
   filho.on('error', () => { console.error('Navegador indisponível'); process.exitCode = 1; });
   filho.on('exit', (codigo, sinal) => { process.exitCode = codigo ?? (sinal ? 1 : 0); });

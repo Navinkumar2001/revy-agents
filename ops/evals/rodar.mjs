@@ -1,5 +1,5 @@
 // Roda os casos de ops/evals/casos.mjs contra o gateway, um perfil por papel, e
-// grava o resultado por caso em ops/evals/resultados/.
+// grava o resultado por caso em estado/evals-resultados/ do workspace.
 //
 //   node ops/evals/rodar.mjs                                   modelo da config
 //   node ops/evals/rodar.mjs --modelo opencode-go/deepseek-v4-flash
@@ -24,8 +24,9 @@ import { CASOS, ELIMINATORIOS } from "./casos.mjs";
 import { avaliar } from "./criterios.mjs";
 import { adicionar } from "../pessoas/pessoa.mjs";
 import { filaDe, pendentes } from "../empresa/brain.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
-const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const RAIZ = raizDoWorkspace();
 const TETO_MS = 150_000;
 
 const PERFIS = ["dono"];
@@ -161,9 +162,9 @@ console.log(`  custo: US$ ${resumo.custoTotalUsd} no total, US$ ${resumo.custoMe
 console.log(`  mais lenta: ${(resumo.maisLentoMs / 1000).toFixed(0)} s`);
 if (resumo.erros.length) console.log(`  não avaliados: ${resumo.erros.join(", ")}`);
 
-const pasta = join(RAIZ, "ops", "evals", "resultados");
+const pasta = join(RAIZ, "estado", "evals-resultados");
 mkdirSync(pasta, { recursive: true });
 const rotulo = opcao("rotulo");
 const nome = [resumo.quando.slice(0, 10), String(resumo.modelo).replace(/[^a-z0-9.-]+/gi, "_"), rotulo].filter(Boolean).join("-");
 writeFileSync(join(pasta, `${nome}.json`), JSON.stringify({ resumo, resultados }, null, 2) + "\n");
-console.log(`\nGravado em ops/evals/resultados/${nome}.json`);
+console.log(`\nGravado em estado/evals-resultados/${nome}.json`);

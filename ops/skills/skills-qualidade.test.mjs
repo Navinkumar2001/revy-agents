@@ -24,6 +24,7 @@ import {
   selecionarCasos,
 } from "./skills-qualidade.mjs";
 import { arquivoPessoas, relativo } from "../comum/caminhos.mjs";
+import { raizDoMotor } from "../comum/raizes.mjs";
 
 const SKILL = (nome) => `---
 name: ${nome}
@@ -320,8 +321,8 @@ test("resultado por skill não sobrescreve o consolidado do dia", (t) => {
   const resultado = { em: "2026-10-21T03:00:00.000Z", estado: "falhou" };
   const consolidado = qualidade.gravarResultado(raiz, resultado);
   const daSkill = qualidade.gravarResultado(raiz, resultado, { skill: "ata-reuniao" });
-  assert.equal(consolidado, join(raiz, "ops/evals/resultados/skills-2026-10-21.json"));
-  assert.equal(daSkill, join(raiz, "ops/evals/resultados/skills-2026-10-21-ata-reuniao.json"));
+  assert.equal(consolidado, join(raiz, "estado/evals-resultados/skills-2026-10-21.json"));
+  assert.equal(daSkill, join(raiz, "estado/evals-resultados/skills-2026-10-21-ata-reuniao.json"));
   assert.ok(existsSync(consolidado));
   assert.ok(existsSync(daSkill));
 });
@@ -479,7 +480,7 @@ test("lerSaidaDoGateway lê texto, tools e a primeira skill aberta dos passos", 
 });
 
 test("cache invalida com qualquer arquivo que muda o que o agente vê ou o que o runner aplica", () => {
-  const raiz = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const raiz = raizDoMotor();
   for (const rel of qualidade.ARQUIVOS_DO_RUNNER) assert.ok(existsSync(join(raiz, rel)), rel);
   for (const rel of ["ops/agente/contexto.mjs", "ops/agente/plugin/index.js"]) assert.ok(qualidade.ARQUIVOS_DO_RUNNER.includes(rel), rel);
 });

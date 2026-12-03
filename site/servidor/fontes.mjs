@@ -5,7 +5,7 @@ import { erro } from './skills.mjs';
 import { gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from '../../ops/conexoes/integracoes.mjs';
 import { descobrirEscritas, descobrirLeituras, lerCatalogo, salvarCatalogo, chamarComposio, removerToolkit, CATALOGO, nomeToolkit, baixarMarcas } from '../../ops/conexoes/composio.mjs';
-import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
+import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { clienteMcp, cabecalhoDaConexao, listarTools, soLeitura } from '../../ops/conexoes/mcp-conexao.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/conexoes/navegador-mcp.mjs';
@@ -209,7 +209,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(resto, null, 2) + '\n');
     rmSync(arquivoConexao(raiz, nome), { force: true });
-    const marcas = join(raiz, 'site/publico/marcas/fontes');
+    const marcas = pastaFontes(raiz);
     try { for (const f of readdirSync(marcas)) if (/^[a-z0-9_]+\.(svg|png|ico)$/.test(f) && f.slice(0, f.lastIndexOf('.')) === nome) rmSync(join(marcas, f), { force: true }); } catch {}
     return { id: nome, revogado };
   }

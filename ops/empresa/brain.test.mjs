@@ -1523,8 +1523,8 @@ test("correção com prova: aprovada, vira caso de eval que barra o erro antigo;
   await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fecha às 17h", prova: { pergunta: "x" } }), /prova/);
   const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "o escritório fecha às 17h", prova: { pergunta: "que horas fecha?", erro: "fecha às 18h (sexta)" }, agora: T0 });
   const ok = await aprovar(r, p.id, { por: "dono", agora: T0 + 1 });
-  assert.deepEqual(ok.mexidos, ["MEMORY.md", "ops/evals/casos-aprendizado.json"]);
-  const [caso] = JSON.parse(readFileSync(join(r, "ops/evals/casos-aprendizado.json"), "utf8"));
+  assert.deepEqual(ok.mexidos, ["MEMORY.md", "config/evals-aprendizado.json"]);
+  const [caso] = JSON.parse(readFileSync(join(r, "config/evals-aprendizado.json"), "utf8"));
   assert.equal(caso.grupo, "aprendizado"); assert.equal(caso.pergunta, "que horas fecha?");
   assert.ok(new RegExp(caso.espera.naoCitar[0]).test("o escritório fecha às 18h (sexta), viu"));
 });
@@ -1616,7 +1616,7 @@ test("gravarNaHora: skill passa pelo contrato e grava sem parecer pago; skill in
 test("mensagemDaProposta: uma mensagem em inglês por tipo, sem citar agente nem pessoa", () => {
   const casos = [
     [{ pessoa: "ana", caminho: "privado/ana/memory/2026-11-30.md", mexidos: ["privado/ana/memory/2026-11-30.md"] }, "Update privado/ana/memory/2026-11-30.md"],
-    [{ tipo: "linha", pessoa: "ana", caminho: "Skills/x/SKILL.md", mexidos: ["Skills/x/SKILL.md", "Skills/x/casos.json", "ops/evals/casos-aprendizado.json"] }, "Update Skills/x/SKILL.md"],
+    [{ tipo: "linha", pessoa: "ana", caminho: "Skills/x/SKILL.md", mexidos: ["Skills/x/SKILL.md", "Skills/x/casos.json", "config/evals-aprendizado.json"] }, "Update Skills/x/SKILL.md"],
     [{ tipo: "skill", pessoa: "ana", nome: "emails-recrutamento", mexidos: ["Skills/emails-recrutamento/SKILL.md", "SKILLS.md"] }, "Add skill emails-recrutamento"],
     [{ tipo: "script", pessoa: "ana", skill: "notas", acao: "baixar", mexidos: [] }, "Add script notas/baixar"],
     [{ tipo: "edicao", pessoa: "ana", caminho: "MEMORY.md", mexidos: ["MEMORY.md"] }, "Update MEMORY.md"],

@@ -19,6 +19,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, registrarErro } from "../comum/erros.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { arquivoTetos } from "../comum/caminhos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NOME_DE_MODELO = /^[a-z0-9._-]{1,60}$/i;
@@ -355,7 +356,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const i = process.argv.indexOf(nome);
     return i > 0 ? process.argv[i + 1] : undefined;
   };
-  const raiz = resolve(arg("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(arg("--raiz") ?? raizDoWorkspace());
   const pessoas = lerPessoas(raiz);
   const tetos = lerTetos(raiz);
   const uso = await usoDoDia({ raiz, estado: arg("--estado") ?? estadoDoOpenClaw(), pessoas: Object.keys(pessoas), maxIdadeMs: 0 });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { configMcpProspeccao } from './prospeccao-mcp.mjs';
 
 test('configMcpProspeccao: só as quatro tools da prospecção e Claude como modelo padrão', () => {
-  const c = configMcpProspeccao({ raiz: '/srv/brain', pessoa: 'gustavo', env: { PROSPECCAO_TOKEN: 't', PROSPECCAO_PORTA: '9000' }, node: '/usr/bin/node' });
+  const c = configMcpProspeccao({ raiz: '/srv/brain', motor: '/srv/brain', pessoa: 'gustavo', env: { PROSPECCAO_TOKEN: 't', PROSPECCAO_PORTA: '9000' }, node: '/usr/bin/node' });
   assert.deepEqual(c, { prospeccao: {
     command: '/usr/bin/node',
     args: [join('/srv/brain', 'ops', 'empresa', 'brain-mcp.mjs')],

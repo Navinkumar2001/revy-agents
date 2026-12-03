@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { lstatSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
-const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const RAIZ = raizDoWorkspace();
 const SKILLS = join(RAIZ, "Skills");
 const nomes = readdirSync(SKILLS);
 

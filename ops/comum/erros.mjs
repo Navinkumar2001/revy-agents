@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { acharSegredos } from "../empresa/git-sync.mjs";
 import { arquivoErros } from "./caminhos.mjs";
+import { raizDoWorkspace } from "./raizes.mjs";
 
 const FUSO = "America/Sao_Paulo";
 const ORIGENS = ["tool", "cron", "timer", "agente"];
@@ -105,7 +106,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (i < 0) return undefined;
     return args.splice(i, 2)[1];
   };
-  const raiz = resolve(opcao("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(opcao("--raiz") ?? raizDoWorkspace());
   const filtros = { mes: opcao("--mes"), pessoa: opcao("--pessoa"), origem: opcao("--origem") };
   for (const k of Object.keys(filtros)) if (filtros[k] === undefined) delete filtros[k];
   const [comando] = args;

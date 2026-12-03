@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { gravarAtomico } from "../comum/util.mjs";
 import { lerPessoas } from "./pessoa.mjs";
 import { relConexao, arquivoConexao } from "../comum/caminhos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 export const ARQUIVO_SENHAS = relConexao("senhas");
 export const MIN_SENHA = 10;
@@ -100,7 +101,7 @@ function lerEscondido(pergunta) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const raiz = resolve(dirname(process.argv[1]), "..", "..");
+  const raiz = raizDoWorkspace();
   const [comando, pessoa] = process.argv.slice(2);
   try {
     if (comando === "definir" && pessoa) {

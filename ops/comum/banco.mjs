@@ -20,9 +20,11 @@ const SEM_URL = "Banco não configurado: falta BRAIN_DB_URL no .env.";
 // Trava de migração entre processos (painel, timer e MCP sobem juntos).
 const TRAVA = 4_207_190;
 
-export function urlDoBanco({ raiz = resolve(PASTA, "..", ".."), env = process.env } = {}) {
+// Sem `raiz`, só o ambiente: este arquivo não importa ops/comum/raizes.mjs porque o gateway o roda de uma cópia.
+export function urlDoBanco({ raiz, env = process.env } = {}) {
   const doAmbiente = String(env.BRAIN_DB_URL ?? "").trim();
   if (doAmbiente) return doAmbiente;
+  if (!raiz) return null;
   const arquivo = join(raiz, ".env");
   if (!existsSync(arquivo)) return null;
   const linha = readFileSync(arquivo, "utf8").split(/\r?\n/).find((l) => l.startsWith("BRAIN_DB_URL="));
@@ -86,11 +88,11 @@ export async function saude(banco) {
 // Um banco por processo, aberto e migrado no primeiro uso. Sem URL, cada uso responde 503.
 // BRAIN_DB_ESQUEMA só existe nos testes: o processo filho (MCP) usa o schema do teste que o subiu.
 // No gateway este arquivo roda de uma cópia que leva os .mjs e não os .sql: sem a pasta ao lado,
-// as migrações vêm de `raiz`.
+// as migrações vêm de `motor` (a raiz do código; `raiz` é a do workspace, que não tem ops/).
 export function bancoPreguicoso(opcoes = {}) {
   let pronto = null;
   const esquema = String((opcoes.env ?? process.env).BRAIN_DB_ESQUEMA ?? "");
-  const pasta = existsSync(MIGRACOES) || !opcoes.raiz ? MIGRACOES : join(opcoes.raiz, "ops", "comum", "banco", "migracoes");
+  const pasta = existsSync(MIGRACOES) || !opcoes.motor ? MIGRACOES : join(opcoes.motor, "ops", "comum", "banco", "migracoes");
   return async () => {
     if (!pronto) {
       const banco = abrir(urlDoBanco(opcoes), /^t_[a-z0-9_]+$/.test(esquema) ? { esquema } : {});
@@ -104,7 +106,8 @@ async function principal(argv) {
   const [comando] = argv;
   if (!["migrar", "saude"].includes(comando)) { console.error("Uso: node ops/comum/banco.mjs migrar|saude"); return 2; }
   let banco;
-  try { banco = abrir(urlDoBanco()); } catch (e) { console.error(e.message); return 2; }
+  const { raizDoWorkspace } = await import("./raizes.mjs");
+  try { banco = abrir(urlDoBanco({ raiz: raizDoWorkspace() })); } catch (e) { console.error(e.message); return 2; }
   try {
     if (comando === "saude") { const ok = await saude(banco); console.log(ok ? "banco: ok" : FORA_DO_AR); return ok ? 0 : 1; }
     const novas = await migrar(banco);

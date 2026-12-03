@@ -16,10 +16,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { raizDoMotor } from "./raizes.mjs";
 
-const RAIZ_PADRAO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const RAIZ_PADRAO = raizDoMotor();
 const PASTAS = ["ops", "site", "Skills"];  // Skills/*/scripts importam de ops/
-const IGNORAR = ["node_modules", "site/publico/fonts", "site/publico/marcas", "ops/evals/resultados"];
+const IGNORAR = ["node_modules", "site/publico/fonts", "site/publico/marcas"];
 
 const posix = (p) => p.split(sep).join("/");
 

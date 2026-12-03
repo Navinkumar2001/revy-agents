@@ -12,6 +12,7 @@ import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerModelo, CHAVES_MODELO } from "../agente/modelo.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 export function verificarMcp(raiz, pessoa) {
   if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return { estado: "erro", tools: [] };
@@ -102,7 +103,7 @@ export async function conferirBanco(raiz, ambiente = process.env) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
-  const raiz = resolve(i >= 0 && args[i + 1] ? args[i + 1] : resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(i >= 0 && args[i + 1] ? args[i + 1] : raizDoWorkspace());
   const resultado = diagnosticar(raiz, { mcp: args.includes("--mcp") });
   const banco = await conferirBanco(raiz);
   if (banco) { resultado.verificacoes.push(banco); resultado.pronto &&= banco.estado === "ok"; }

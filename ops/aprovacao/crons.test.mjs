@@ -9,6 +9,7 @@ import { lerErros } from "../comum/erros.mjs";
 import { PREAMBULO, casa, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, ultimasExecucoes, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { lerAvisos } from "../operacao/avisos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
 const ERRO = /horário inválido: use os 5 campos do cron, por exemplo "0 8 \* \* 1-5"/;
@@ -517,7 +518,7 @@ test("rodarDevidos: rotina de quem não é dono entrega, mas não vai para o sin
 });
 
 test("config/crons.json: rotina-trabalho às 9h só de segunda a sexta, no tópico Rotinas", () => {
-  const raiz = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const raiz = raizDoWorkspace();
   const c = lerCrons(raiz).find((x) => x.id === "rotina-trabalho");
   assert.ok(c, "rotina-trabalho não está em config/crons.json");
   assert.equal(c.horario, "0 9 * * 1-5");

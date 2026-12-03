@@ -12,6 +12,7 @@ import { diaDe } from "../comum/erros.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
 import { arquivoPessoas, arquivoTetos } from "../comum/caminhos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 // 12h em São Paulo. Ontem às 23h de lá é 02h UTC do mesmo dia.
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -233,7 +234,7 @@ test("tetos.json inválido não desliga a guarda: vale o padrão", () => {
 
 test("o tetos.json do repo é válido e o plugin aponta os ganchos que a guarda atende", () => {
   const aqui = new URL(".", import.meta.url);
-  assert.doesNotThrow(() => validarTetos(JSON.parse(readFileSync(new URL("../../config/tetos.json", aqui), "utf8"))));
+  assert.doesNotThrow(() => validarTetos(JSON.parse(readFileSync(join(raizDoWorkspace(), "config", "tetos.json"), "utf8"))));
   const plugin = readFileSync(new URL("../agente/plugin/index.js", aqui), "utf8");
   for (const gancho of ["before_agent_reply", "before_tool_call", "agent_end", "before_prompt_build"]) assert.ok(plugin.includes(`"${gancho}"`), gancho);
   // O OpenClaw carrega o plugin com require(): import estático de ops/ quebraria a carga.

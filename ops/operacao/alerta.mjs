@@ -28,6 +28,7 @@ import { diaDe, limparFrase } from "../comum/erros.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { registrarAviso } from "./avisos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const ENDERECO = /^[^\s<>@]+@[^\s<>@]+$/;
 const TEMPO_MS = 20_000;
@@ -199,7 +200,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error("uso: node --env-file=.env ops/operacao/alerta.mjs teste");
     process.exit(1);
   }
-  const raiz = resolve(dirname(process.argv[1]), "..", "..");
+  const raiz = raizDoWorkspace();
   const canal = canalDoAlerta(raiz);
   if (!canal) {
     console.error("alerta não configurado: TELEGRAM_BOT_TOKEN com grupo e tópico alertas em config/pessoas.json, ou ALERTA_PARA, ALERTA_SMTP_HOST, ALERTA_SMTP_USUARIO e ALERTA_SMTP_SENHA no .env");

@@ -15,6 +15,7 @@ import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const FUSO = "America/Sao_Paulo";
 const JANELA_MAX_MS = 60 * 60 * 1000;
@@ -358,7 +359,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
-  const raiz = resolve(i >= 0 ? args[i + 1] : resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(i >= 0 ? args[i + 1] : raizDoWorkspace());
   if (i >= 0) args.splice(i, 2);
   const [comando, arg] = args;
   try {

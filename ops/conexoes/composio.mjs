@@ -133,10 +133,11 @@ export function salvarCatalogo(raiz, catalogo) {
 }
 
 // ---- marcas ----
-// Logos oficiais das contas da Composio: baixadas só a pedido do botão e guardadas em disco.
+// Logos oficiais das contas da Composio: baixadas só a pedido do botão e guardadas em estado/ do workspace
+// (dado baixado não mora no código do motor).
 
 const SLUG = /^[a-z0-9_]+$/, MAX = 200_000;
-export const pastaMarcas = raiz => join(raiz, 'site/publico/marcas/composio');
+export const pastaMarcas = raiz => join(raiz, 'estado', 'marcas', 'composio');
 export const temMarca = (raiz, slug) => SLUG.test(slug) && existsSync(join(pastaMarcas(raiz), slug + '.svg'));
 
 export async function baixarMarcas({ raiz, slugs, buscar = fetch }) {

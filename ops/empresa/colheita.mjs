@@ -17,6 +17,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { lerErros } from "../comum/erros.mjs";
 import { lint as lintar } from "../../Skills/lint/scripts/lint.mjs";
 import { arquivoColheitaEstado } from "../comum/caminhos.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const FUSO = "America/Sao_Paulo";
 const JANELA_MS = 7 * 24 * 60 * 60 * 1000;
@@ -55,7 +56,7 @@ function errosDaJanela(raiz, agora) {
 // acabado agora.
 function falhasDeSkills(raiz) {
   try {
-    const pasta = join(raiz, "ops", "evals", "resultados");
+    const pasta = join(raiz, "estado", "evals-resultados");
     const arquivos = readdirSync(pasta).filter((n) => /^skills-\d{4}-\d{2}-\d{2}\.json$/.test(n)).sort();
     const ultimo = arquivos.at(-1);
     if (!ultimo) return [];
@@ -66,7 +67,7 @@ function falhasDeSkills(raiz) {
       .map((s) => ({
         chave: `skill:${s.nome}:${ultimo}`, fonte: "skill", nome: s.nome,
         casos: (Array.isArray(s.itens) ? s.itens : []).filter((i) => i.estado === "falhou").map((i) => i.caso).slice(0, 3),
-        arquivo: `ops/evals/resultados/${ultimo}`,
+        arquivo: `estado/evals-resultados/${ultimo}`,
       }));
   } catch {
     return [];
@@ -153,7 +154,7 @@ export function resolver(raiz, chave, { agora = Date.now() } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(caminho(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
-  const raiz = caminho(i < 0 ? caminho(dirname(process.argv[1]), "..", "..") : args.splice(i, 2)[1] ?? ".");
+  const raiz = caminho(i < 0 ? raizDoWorkspace() : args.splice(i, 2)[1] ?? ".");
   const uso = () => { console.error("uso: colheita.mjs [--json] | resolver <numero|chave>  [--raiz <dir>]"); process.exit(1); };
   const [comando, alvo] = args;
   if (args.length === 0 || (args.length === 1 && comando === "--json")) {

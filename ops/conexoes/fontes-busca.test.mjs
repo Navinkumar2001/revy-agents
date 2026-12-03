@@ -75,7 +75,7 @@ test('logo: usa o ícone do registro, cai no favicon do próprio domínio e resp
   assert.equal(await baixarMarcaFonte({ raiz, id: 'linear', icone: 'https://linear.app/icon.svg', dominio: 'linear.app', buscar }), '/marcas/fontes/linear.ico');
   assert.ok(vistos.every(u => !u.includes('google.com')));
   assert.equal(marcaDaFonte(raiz, 'linear'), '/marcas/fontes/linear.ico');
-  assert.equal(readFileSync(join(raiz, 'site/publico/marcas/fontes/linear.ico'), 'utf8'), 'ico');
+  assert.equal(readFileSync(join(raiz, 'estado/marcas/fontes/linear.ico'), 'utf8'), 'ico');
   const grande = async () => ({ ok: true, headers: new Headers({ 'content-type': 'image/png' }), text: async () => '', arrayBuffer: async () => Buffer.alloc(300_000) });
   assert.equal(await baixarMarcaFonte({ raiz, id: 'outro', dominio: 'outro.com', buscar: grande }), undefined);
 });

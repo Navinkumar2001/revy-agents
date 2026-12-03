@@ -93,7 +93,7 @@ export default {
     const barrados = new Set();
     const marcarBarrado = (ctx, ev) => { const chave = ctx?.runId ? `${ctx.runId}:${ev?.toolName ?? ""}` : null; if (chave) barrados.add(chave); };
     const porteiro = Promise.all([modulo("aprovacao/permissoes.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/uso.mjs"), modulo("comum/banco.mjs")])
-      .then(([perm, p, u, b]) => perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE })), barrados }));
+      .then(([perm, p, u, b]) => perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados }));
     porteiro.catch((erro) => api.logger?.error?.(`brain-tetos: permissões desligadas, ops/aprovacao/permissoes.mjs não carregou (integração fica barrada): ${erro?.message}`));
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
       let p;
@@ -110,7 +110,7 @@ export default {
 
     const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs")])
       .then(([a, b, r, c, p, push, s, ap, br, se]) => {
-        const abrir = b.bancoPreguicoso({ raiz: WORKSPACE });
+        const abrir = b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR });
         return { ...a, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se };
       });
     // Pedido novo também vai por push para quem está sem o painel aberto (ops/operacao/push.mjs). Falhar aqui não muda a decisão.

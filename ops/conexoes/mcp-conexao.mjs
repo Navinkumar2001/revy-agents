@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 import { lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -67,7 +68,7 @@ export function criarLeituras({ tools, rpc }) {
 }
 
 async function iniciar() {
-  const raiz = resolve(process.env.BRAIN_RAIZ || resolve(import.meta.dirname, '..', '..')), nome = process.env.CONEXAO ?? '';
+  const raiz = raizDoWorkspace(), nome = process.env.CONEXAO ?? '';
   const i = validarIntegracoes(lerIntegracoes(raiz))[nome];
   if (!i || i.login !== 'oauth') throw new Error('Conexão não configurada');
   const leituras = criarLeituras({ tools: i.tools, rpc: clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }) });

@@ -8,8 +8,10 @@ import { gerarArquivo } from "./arquivos.mjs";
 import { lerDocumento } from "./documentos.mjs";
 import { linkOuPular } from "../testes/teste-fs.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const REPO = raizDoWorkspace();
+const MOTOR = raizDoMotor();
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const conteudo = {
   titulo: "Relatório Zeta",

@@ -42,6 +42,7 @@ import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 
 const PREFIXO = "brain-";
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -160,13 +161,13 @@ const xml = (texto) => String(texto).replace(/&/g, "&amp;").replace(/</g, "&lt;"
 const entreAspas = (caminho) => `"${caminho}"`;
 
 // A linha que a tarefa executa: conhost --headless dá um console sem janela ao node.
-export function acaoDaTarefa(nome, { raiz, node, conhost }) {
-  return { comando: conhost, argumentos: ["--headless", entreAspas(node), entreAspas(join(raiz, "ops", "operacao", "servico.mjs")), "rodar", nome, "--raiz", entreAspas(raiz)].join(" "), pasta: raiz };
+export function acaoDaTarefa(nome, { raiz, motor = raiz, node, conhost }) {
+  return { comando: conhost, argumentos: ["--headless", entreAspas(node), entreAspas(join(motor, "ops", "operacao", "servico.mjs")), "rodar", nome, "--raiz", entreAspas(raiz)].join(" "), pasta: raiz };
 }
 
 // A definição da tarefa no formato do Agendador do Windows (schtasks /Create /XML).
-export function xmlDaTarefa(tarefa, { raiz, node, conhost, usuario }) {
-  const acao = acaoDaTarefa(tarefa.nome, { raiz, node, conhost });
+export function xmlDaTarefa(tarefa, { raiz, motor = raiz, node, conhost, usuario }) {
+  const acao = acaoDaTarefa(tarefa.nome, { raiz, motor, node, conhost });
   const gatilhos = [];
   if (tarefa.noLogon) gatilhos.push(`    <LogonTrigger>\n      <Enabled>true</Enabled>\n      <UserId>${xml(usuario)}</UserId>\n    </LogonTrigger>`);
   // Início no passado e repetição sem fim: vale a partir de agora, e depois de cada religada.
@@ -232,7 +233,7 @@ const linhaDe = (args) => ["schtasks", ...args.map((a) => (/\s/.test(a) ? entreA
 
 // Registra as tarefas e sobe o gateway. Com `seco`, só devolve o que faria: não grava arquivo nem
 // registra nada (o `whoami` roda, é leitura). Devolve { passos, avisos, xmls }; lança na primeira falha.
-export function instalar({ raiz, seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir() }) {
+export function instalar({ raiz, motor = raiz, seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir() }) {
   exigirWindows(plataforma);
   const avisos = [];
   // O túnel só entra montado: sem o config.yml ele não sabe para onde apontar.
@@ -249,9 +250,9 @@ export function instalar({ raiz, seco = false, horarios, node = process.execPath
   try {
     for (const tarefa of montarTarefas({ ...horarios, tunel })) {
       const arquivo = join(pasta, `${tarefa.nome}.xml`);
-      xmls[tarefa.nome] = xmlDaTarefa(tarefa, { raiz, node, conhost, usuario });
+      xmls[tarefa.nome] = xmlDaTarefa(tarefa, { raiz, motor, node, conhost, usuario });
       const args = ["/Create", "/TN", PREFIXO + tarefa.nome, "/XML", arquivo, "/F"];
-      passos.push({ tarefa, acao: acaoDaTarefa(tarefa.nome, { raiz, node, conhost }), linha: linhaDe(args) });
+      passos.push({ tarefa, acao: acaoDaTarefa(tarefa.nome, { raiz, motor, node, conhost }), linha: linhaDe(args) });
       if (seco) continue;
       // O schtasks lê UTF-16 com BOM; em UTF-8 ele recusa acento.
       writeFileSync(arquivo, "\ufeff" + xmls[tarefa.nome], "utf16le");
@@ -315,13 +316,14 @@ const ANTIGO_MAC = "ai.openclaw.gateway";
 
 const strXml = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function plistDoServico(nome, { raiz, node = process.execPath, pathBase = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", diarioAs } = {}) {
+export function plistDoServico(nome, { raiz, motor = raiz, node = process.execPath, pathBase = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", diarioAs } = {}) {
   const def = SERVICOS_MAC[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(SERVICOS_MAC).join(", ")})`);
   const hora = diarioAs ?? def.diarioAs;
   if (hora && !HORA.test(hora)) throw new Error(`horário inválido: ${hora} (use HH:MM)`);
   const log = join(raiz, "estado", "logs", `${nome}.log`);
-  const args = [node, `--env-file=${join(raiz, ".env")}`, join(raiz, "ops", "operacao", "servico.mjs"), "rodar", def.rodar];
+  const envFile = `--env-file=${join(raiz, ".env")}`;
+  const args = [node, envFile, join(motor, "ops", "operacao", "servico.mjs"), "rodar", def.rodar];
   const path = [dirname(node), ...pathBase.split(":")].filter((p, i, t) => p && t.indexOf(p) === i).join(":");
   const chave = (k, v) => `\t<key>${k}</key>\n\t${v}\n`;
   const quando = def.keepAlive ? chave("RunAtLoad", "<true/>") + chave("KeepAlive", "<true/>") + chave("ThrottleInterval", "<integer>10</integer>")
@@ -337,12 +339,12 @@ ${chave("Label", `<string>${LABEL_MAC}${nome}</string>`)}${chave("ProgramArgumen
 }
 
 // Escreve um plist por serviço em `saida` (padrão estado/launchd/). Não toca no launchd.
-export function gerarPlists({ raiz, saida = join(raiz, "estado", "launchd"), node = process.execPath, pathBase } = {}) {
+export function gerarPlists({ raiz, motor = raiz, saida = join(raiz, "estado", "launchd"), node = process.execPath, pathBase } = {}) {
   mkdirSync(saida, { recursive: true });
   mkdirSync(join(raiz, "estado", "logs"), { recursive: true });
   return Object.keys(SERVICOS_MAC).map((nome) => {
     const arquivo = join(saida, `${LABEL_MAC}${nome}.plist`);
-    writeFileSync(arquivo, plistDoServico(nome, { raiz, node, pathBase }));
+    writeFileSync(arquivo, plistDoServico(nome, { raiz, motor, node, pathBase }));
     return { nome, label: LABEL_MAC + nome, arquivo };
   });
 }
@@ -397,13 +399,13 @@ const lacerdaDir = (lacerda, casa) => {
   return isAbsolute(dir) ? dir : resolve(dir);
 };
 
-function unitDaLacerda({ raiz, node, lacerda, casa }) {
+function unitDaLacerda({ raiz, motor = raiz, node, lacerda, casa }) {
   const dir = lacerdaDir(lacerda, casa);
   // O servidor carrega o .env do clone sozinho (variável já definida no ambiente vence o arquivo), então sem --env-file
   // e sem segredo na unit: o PROSPECCAO_TOKEN fica só no .env do clone.
   // O aviso (PROSPECCAO_AVISO_CMD) é separado por espaço e rodado sem shell: caminho com espaço não funciona aqui.
   const path = paraUnit([dirname(node), join(casa, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
-  const aviso = paraUnit(`${node} ${join(raiz, "ops", "canal", "avisar.mjs")}`);
+  const aviso = paraUnit(`${node} ${join(motor, "ops", "canal", "avisar.mjs")}`);
   const quote = (v) => (/[\s"'\\]/.test(v) ? `"${v.replace(/(["\\])/g, "\\$1")}"` : v);
   const service = `[Unit]
 Description=Servidor de prospecção da Lacerda (WhatsApp)
@@ -426,11 +428,12 @@ WantedBy=default.target
   return { service, timer: null };
 }
 
-export function unitDoServico(nome, { raiz, node = process.execPath, lacerda, casa = homedir() } = {}) {
-  if (nome === LACERDA_UNIT) return unitDaLacerda({ raiz, node, lacerda, casa });
+export function unitDoServico(nome, { raiz, motor = raiz, node = process.execPath, lacerda, casa = homedir() } = {}) {
+  if (nome === LACERDA_UNIT) return unitDaLacerda({ raiz, motor, node, lacerda, casa });
   const def = UNITS[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(UNITS).join(", ")})`);
-  const exec = [node, `--env-file=${join(raiz, ".env")}`, join(raiz, "ops", "operacao", "servico.mjs"), "rodar", nome].map(argumentoUnit).join(" ");
+  const envFile = `--env-file=${join(raiz, ".env")}`;
+  const exec = [node, envFile, join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome].map(argumentoUnit).join(" ");
   // O node vem do nvm: gateway.sh, o openclaw (#!/usr/bin/env node) e os MCPs o chamam pelo PATH, e a unit não tem login shell.
   const path = paraUnit([dirname(node), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
   const ambientePath = /[\s"'\\]/.test(path) ? `Environment="PATH=${path.replace(/(["\\])/g, "\\$1")}"` : `Environment=PATH=${path}`;
@@ -473,12 +476,12 @@ function temTunelToken(raiz) {
 
 // Escreve as units em `saida` (padrão estado/systemd/). Não toca no systemd.
 // A da Lacerda só entra com o clone no lugar (senão ficaria em loop de falha) e leva o nome sem prefixo.
-export function gerarUnits({ raiz, saida = join(raiz, "estado", "systemd"), node = process.execPath, lacerda, casa = homedir() }) {
+export function gerarUnits({ raiz, motor = raiz, saida = join(raiz, "estado", "systemd"), node = process.execPath, lacerda, casa = homedir() }) {
   mkdirSync(saida, { recursive: true });
   const comTunel = temTunelToken(raiz);
   const comLacerda = existsSync(join(lacerdaDir(lacerda, casa), "prospeccao", "servidor.mjs"));
   return [...Object.keys(UNITS), LACERDA_UNIT].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== LACERDA_UNIT || comLacerda)).map((nome) => {
-    const u = unitDoServico(nome, { raiz, node, lacerda, casa });
+    const u = unitDoServico(nome, { raiz, motor, node, lacerda, casa });
     const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
       const arquivo = join(saida, `${nome === LACERDA_UNIT ? "" : UNIT_PREFIXO}${nome}.${tipo}`);
       writeFileSync(arquivo, texto);
@@ -571,22 +574,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const i = args.indexOf(nome);
     return i >= 0 ? args[i + 1] : undefined;
   };
-  const raiz = resolve(arg("--raiz") ?? resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(arg("--raiz") ?? raizDoWorkspace());
   const seco = args.includes("--dry-run");
   try {
     if (args[0] === "rodar") process.exit(rodar(args[1], { raiz }));
     else if (args[0] === "plists") {
-      const feitos = gerarPlists({ raiz, saida: arg("--saida") && resolve(arg("--saida")) });
+      const feitos = gerarPlists({ raiz, motor: raizDoMotor(), saida: arg("--saida") && resolve(arg("--saida")) });
       for (const f of feitos) console.log(`escrito ${f.arquivo}`);
       console.log("\nNada foi carregado. Para virar o gateway e subir os serviços, rode você mesmo:\n");
       for (const c of comandosLaunchd(feitos)) console.log(c);
     } else if (args[0] === "units") {
-      const feitos = gerarUnits({ raiz, saida: arg("--saida") && resolve(arg("--saida")) });
+      const feitos = gerarUnits({ raiz, motor: raizDoMotor(), saida: arg("--saida") && resolve(arg("--saida")) });
       for (const f of feitos) for (const a of f.arquivos) console.log(`escrito ${a}`);
       console.log("\nNada foi carregado. Para subir os serviços, rode você mesmo:\n");
       for (const c of comandosSystemd(feitos)) console.log(c);
     } else if (args[0] === "instalar") {
-      const r = instalar({ raiz, seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
+      const r = instalar({ raiz, motor: raizDoMotor(), seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
       console.log(seco ? `Simulação: nada foi registrado. Usuário das tarefas: ${r.usuario}` : `Tarefas registradas para ${r.usuario}.`);
       for (const p of r.passos) {
         if (p.tarefa) {

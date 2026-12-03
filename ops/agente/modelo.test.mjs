@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { CATALOGO_MODELOS, MODELO_PADRAO, lerModelo, salvarModelo, validarModelo } from './modelo.mjs';
 import { montarConfig } from './config.mjs';
 import { arquivoModelo, arquivoPessoas } from '../comum/caminhos.mjs';
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 test('a escolha do painel permanece na config após uma nova geração', t => {
   const raiz = mkdtempSync(join(tmpdir(), 'modelo-'));
@@ -76,7 +77,7 @@ test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deeps
   assert.deepEqual(MODELO_PADRAO.fallbacks, ["deepseek/deepseek-flash"]);
   assert.ok(!MODELO_PADRAO.fallbacks.includes("deepseek/deepseek-v4.1-flash"));
   assert.equal(lerModelo(raiz).primary, "opencode-go/deepseek-v4.1-flash");
-  const arq = JSON.parse(readFileSync(new URL("../../config/modelo.json", import.meta.url), "utf8"));
+  const arq = JSON.parse(readFileSync(join(raizDoWorkspace(), "config", "modelo.json"), "utf8"));
   assert.deepEqual(validarModelo(arq).fallbacks, [], "a VPS roda sem reserva: o DeepSeek direto saiu da config");
   const ds = CATALOGO_MODELOS.providers.deepseek.models.find(m => m.id === "deepseek-flash");
   assert.equal(ds.contextWindow, 400000);

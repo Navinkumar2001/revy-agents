@@ -47,6 +47,7 @@ import { adicionarPessoa, estadoPessoas, pessoaValida, salvarPessoa } from './pe
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { criarSessoes } from './sessoes.mjs';
 import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs';
+import { raizDoWorkspace } from "../../ops/comum/raizes.mjs";
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 const PUBLICA = resolve(PASTA, '../publico');
@@ -802,7 +803,7 @@ function iniciar() {
   try {
     const porta = Number(process.env.PAINEL_PORT || 8787);
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
-    const raizDoPainel = resolve(process.env.BRAIN_RAIZ || resolve(PASTA, '../..'));
+    const raizDoPainel = raizDoWorkspace();
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw() });
     let ocupacao = null;
     try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }

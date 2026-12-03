@@ -50,6 +50,7 @@ import { configDaNuvem, enviarArquivo, podarNuvem, sufixoDo } from "./nuvem.mjs"
 import { diaDe } from "../comum/erros.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { cifrar, decifrar, validarChave } from "./cifra.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const MANTER_PADRAO = 14;
 // npm/ são os pacotes dos plugins: 1,2 GB e 92 mil arquivos nesta máquina (medido em 10 out 2026), tudo reinstalável.
@@ -303,7 +304,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     process.exit(0);
   }
   const i = process.argv.indexOf("--raiz");
-  const raiz = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : resolve(dirname(process.argv[1]), "..", ".."));
+  const raiz = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : raizDoWorkspace());
   const r = await rodadaDoBackup({ raiz });
   if (r.status === "sem-destino") {
     console.error("backup não configurado: preencha BACKUP_DESTINO no .env");

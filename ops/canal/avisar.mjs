@@ -9,6 +9,7 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { enviarTelegram, configDoTelegram } from "./telegram.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 // Devolve { ok: true } ou { ok: false, erro }: "entrada-invalida" (texto vazio), "sem-telegram"
 // (sem token, dono ou tópico alertas) ou "falhou" (o Telegram recusou ou a rede caiu; `detalhe` leva a
@@ -28,7 +29,7 @@ export async function avisar({ titulo = "", texto } = {}, { env = process.env, b
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const raiz = resolve(dirname(process.argv[1]), "..", "..");
+  const raiz = raizDoWorkspace();
   const arquivoEnv = resolve(raiz, ".env");
   if (existsSync(arquivoEnv)) {
     // loadEnvFile não sobrescreve variável já definida no ambiente
