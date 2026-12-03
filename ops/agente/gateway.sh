@@ -23,7 +23,7 @@ PERFIL_ARGS=()
 # OpenClaw 2026.9.9 exige Node >= 24.16: o Node do sistema serve.
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=16)?0:1)' || { echo "precisa de Node >= 24.16" >&2; exit 1; }
 
-[ -f "$WS/.env" ] || { echo "falta $WS/.env (veja .env.example)" >&2; exit 1; }
+[ -f "$WS/.env" ] || { echo "falta $WS/.env (modelo em $MOTOR/.env.example)" >&2; exit 1; }
 # O que já veio do ambiente vale mais que o .env: uma linha vazia lá (COMPOSIO_MCP_URL=)
 # apagaria o valor que os evals passam.
 AMBIENTE="$(export -p)"

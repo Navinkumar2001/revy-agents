@@ -5,9 +5,11 @@
 // carrega o .env inteiro de propósito, e nenhuma outra variável é lida daqui.
 // Banco fora do ar vira erro com status 503 e frase fixa: quem chama mostra e não grava em outro lugar.
 //
-// Uso:
+// Uso (com BRAIN_WORKSPACE apontando o workspace):
+//   node ops/comum/banco.mjs subir      docker compose up -d com o projeto de config/cliente.json (projetoBanco)
 //   node ops/comum/banco.mjs migrar     aplica as migrações pendentes
 //   node ops/comum/banco.mjs saude      sai com 0 se o banco responde
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -102,11 +104,26 @@ export function bancoPreguicoso(opcoes = {}) {
   };
 }
 
+// O nome do projeto do compose (e do container, <projeto>-banco-1) vem só de config/cliente.json. Ele vai como
+// BRAIN_DB_PROJETO no ambiente, que vence o --env-file; o compose.yml recusa subir sem ele.
+export function comandoDeSubir({ workspace, projeto }) {
+  return {
+    args: ["compose", "--env-file", join(workspace, ".env"), "-f", join(PASTA, "banco", "compose.yml"), "up", "-d"],
+    env: { BRAIN_DB_PROJETO: projeto },
+  };
+}
+
 async function principal(argv) {
   const [comando] = argv;
-  if (!["migrar", "saude"].includes(comando)) { console.error("Uso: node ops/comum/banco.mjs migrar|saude"); return 2; }
+  if (!["subir", "migrar", "saude"].includes(comando)) { console.error("Uso: node ops/comum/banco.mjs subir|migrar|saude"); return 2; }
   let banco;
   const { raizDoWorkspace } = await import("./raizes.mjs");
+  if (comando === "subir") {
+    const { lerCliente } = await import("./cliente.mjs");
+    const { args, env } = comandoDeSubir({ workspace: raizDoWorkspace(), projeto: lerCliente().projetoBanco });
+    console.log(`docker ${args.join(" ")} (projeto ${env.BRAIN_DB_PROJETO})`);
+    return spawnSync("docker", args, { stdio: "inherit", env: { ...process.env, ...env } }).status ?? 1;
+  }
   try { banco = abrir(urlDoBanco({ raiz: raizDoWorkspace() })); } catch (e) { console.error(e.message); return 2; }
   try {
     if (comando === "saude") { const ok = await saude(banco); console.log(ok ? "banco: ok" : FORA_DO_AR); return ok ? 0 : 1; }

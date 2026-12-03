@@ -26,7 +26,7 @@ function lerPorta(bruto, padrao) {
 // Porta local do túnel que leva ao navegador do PC.
 export const portaDoPc = (env = process.env) => lerPorta(env.NAVEGADOR_PC_PORTA, PORTA_PADRAO);
 
-// Porta do CDP (loopback) do Chromium da VPS, mantido pelo serviço gustavo-brain-navegador.
+// Porta do CDP (loopback) do Chromium da VPS, mantido pelo serviço <prefixoUnits>navegador.
 export const portaCdpVps = (env = process.env) => lerPorta(env.NAVEGADOR_VPS_CDP_PORTA, PORTA_CDP_PADRAO);
 
 // Config de MCP (vai em --mcp-config) para o navegador escolhido; `nenhum` não leva MCP.

@@ -5,7 +5,7 @@
 // renascer: o .env e o estado/ do repositório, o perfil do navegador (BRAIN_NAVEGADOR=perfil; sem
 // as pastas de cache), ~/.claude/.credentials.json e ~/.config/gh/ (logins do Claude Code e do gh). Com BRAIN_DB_URL no ambiente, o mesmo
 // arquivo leva um pg_dump do banco do brain (brain-banco.dump, formato custom), tirado
-// de dentro do container (BRAIN_DB_CONTAINER, padrão gustavo-banco-banco-1).
+// de dentro do container (BRAIN_DB_CONTAINER, padrão <projetoBanco de config/cliente.json>-banco-1).
 //
 // O ARQUIVO GERADO CONTÉM CREDENCIAIS, por isso é cifrado (ops/operacao/cifra.mjs, AES-256-GCM) com o
 // BACKUP_CHAVE: sai openclaw[-<perfil>]-AAAA-MM-DD.tgz.gbb e o .tgz claro é apagado. Na VPS (linux) sem
@@ -39,7 +39,7 @@
 // Restaurar: na pasta ficam o estado do OpenClaw na raiz (credentials/, agents/...), .env e estado/ do
 // repositório, e .claude/, .config/gh/, .local/share/... com o caminho relativo à casa. Com o gateway parado,
 // copie cada parte para o lugar dela (a do OpenClaw vai para ~/.openclaw[-<perfil>]).
-// O banco: com o Postgres de pé (compose up), docker exec -i gustavo-banco-banco-1 pg_restore -U brain -d brain --clean --if-exists < brain-banco.dump
+// O banco: com o Postgres de pé (node ops/comum/banco.mjs subir), docker exec -i <projetoBanco>-banco-1 pg_restore -U brain -d brain --clean --if-exists < brain-banco.dump
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";

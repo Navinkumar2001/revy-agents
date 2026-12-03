@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { abrir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
+import { abrir, comandoDeSubir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
 import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
 
 test("URL: ambiente primeiro; senão só a linha BRAIN_DB_URL do .env", (t) => {
@@ -60,4 +60,12 @@ test("bancoPreguicoso acha as migrações pelo motor quando o banco.mjs roda de 
   const aberto = await bancoPreguicoso({ raiz, motor: raiz, env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } })();
   t.after(() => aberto.fechar());
   assert.ok((await aberto.consultar("select nome from migracoes")).rows.some((r) => r.nome === "001-conversas.sql"));
+});
+
+test("subir: projeto do cliente.json no ambiente, .env do workspace, compose do motor", () => {
+  const { args, env } = comandoDeSubir({ workspace: join("/w"), projeto: "gustavo-banco" });
+  assert.deepEqual(env, { BRAIN_DB_PROJETO: "gustavo-banco" });
+  assert.deepEqual(args.slice(0, 3), ["compose", "--env-file", join("/w", ".env")]);
+  assert.equal(args[4], join(import.meta.dirname, "banco", "compose.yml"));
+  assert.deepEqual(args.slice(-2), ["up", "-d"]);
 });

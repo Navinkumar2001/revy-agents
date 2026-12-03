@@ -1,6 +1,6 @@
 # Postgres do brain (spec 2026-10-19-spec-banco-e-aprendizado.md). Só escuta em 127.0.0.1.
-# Subir: docker compose --env-file .env -f ops/comum/banco/compose.yml up -d
-name: ${BRAIN_DB_PROJETO:-brain-banco}
+# Subir: node ops/comum/banco.mjs subir (com BRAIN_WORKSPACE). O projeto vem de config/cliente.json (projetoBanco).
+name: ${BRAIN_DB_PROJETO:?suba com node ops/comum/banco.mjs subir, que lê projetoBanco de config/cliente.json}
 services:
   banco:
     image: pgvector/pgvector:pg16

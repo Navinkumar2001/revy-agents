@@ -95,7 +95,7 @@ export async function conferirBanco(raiz, ambiente = process.env) {
   if (!url) return null;
   const banco = abrir(url);
   try {
-    return { id: "banco", estado: (await saude(banco)) ? "ok" : "erro", detalhe: "o banco do brain responde; suba com docker compose (ops/comum/banco/compose.yml)" };
+    return { id: "banco", estado: (await saude(banco)) ? "ok" : "erro", detalhe: "o banco do brain responde; suba com node ops/comum/banco.mjs subir" };
   } finally {
     await banco.fechar().catch(() => {});
   }
