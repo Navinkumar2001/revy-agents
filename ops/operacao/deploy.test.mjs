@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fecho, entradasDoGateway, guardarMexido, planejar, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
@@ -404,4 +404,40 @@ test("estado sem motor: primeira rodada só anota", async (t) => {
   assert.equal((await rodarDeploy(o)).status, "inicio");
   assert.deepEqual(s.chamadas, []);
   assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor, git(c.raiz, "rev-parse", "HEAD"));
+});
+
+test("pastas separadas: o painel ocupado é o marcado no workspace, onde o painel grava", async (t) => {
+  const { c, s, ws, o } = separados(t, { ocupado: undefined });
+  await rodarDeploy(o);
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 9;\n" }, "painel");
+  const oc = criarOcupacao(join(ws.dir, ".git", "brain-painel-ocupado.json"));
+  const r = await oc.durante(async () => rodarDeploy(o));
+  assert.equal(r.status, "esperando");
+  assert.deepEqual(s.chamadas, []);
+});
+
+test("pastas separadas: commit local no motor vira patch, o motor volta à main oficial e alerta", async (t) => {
+  const { c, ws, o, alertas } = separados(t);
+  await rodarDeploy(o);
+  escrever(c.raiz, "ops/comum/util.mjs", "commit feito na VPS\n");
+  git(c.raiz, "add", "-A"); git(c.raiz, "commit", "-q", "-m", "local");
+  c.empurrar({ "Skills/x/SKILL.md": "# x3\n" }, "oficial");
+  await rodarDeploy(o);
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), git(c.raiz, "rev-parse", "origin/main"));
+  assert.equal(git(c.raiz, "symbolic-ref", "--short", "HEAD"), "main");
+  assert.equal(alertas.length, 1);
+  assert.equal(alertas[0].chave, "motor-mexido");
+  assert.match(alertas[0].linhas.join("\n"), /1 commit\(s\) local\(is\) em .*commits/);
+  assert.ok(readdirSync(ws.patches).some((d) => d.endsWith("-commits")));
+});
+
+test("pastas separadas, canal main: checkout destacado volta para a main", async (t) => {
+  const { c, o, alertas } = separados(t);
+  await rodarDeploy(o);
+  git(c.raiz, "checkout", "-q", "--detach", "HEAD");
+  c.empurrar({ "Skills/x/SKILL.md": "# x4\n" }, "oficial");
+  await rodarDeploy(o);
+  assert.equal(git(c.raiz, "symbolic-ref", "--short", "HEAD"), "main");
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), git(c.raiz, "rev-parse", "origin/main"));
+  assert.equal(alertas.length, 1);
 });

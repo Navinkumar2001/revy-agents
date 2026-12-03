@@ -221,6 +221,27 @@ export function puxarMotor({ git, gitDir, canal, agora, travado = false }) {
   return git(["checkout", "-q", "--detach", "estavel"]).status === 0 ? "puxou" : "espera-o-git-sync";
 }
 
+// Pastas separadas, canal main: commit local ou checkout fora da main travaria o deploy em silêncio (o git-sync não
+// cuida do motor). Os commits locais vão para <pastaPatches>/<data>-commits (format-patch) e o motor volta a
+// origin/main. Sem desvio, null.
+export function realinharComMain({ git, pastaPatches, agora = Date.now() }) {
+  if (git(["fetch", "-q", "origin"]).status !== 0) return null;
+  if (git(["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).status !== 0) return null;
+  const ramo = git(["symbolic-ref", "-q", "--short", "HEAD"]).stdout.trim();
+  const commits = Number(git(["rev-list", "--count", "origin/main..HEAD"]).stdout.trim()) || 0;
+  if (ramo === "main" && !commits) return null;
+  let pasta = null;
+  if (commits) {
+    pasta = join(pastaPatches, `${new Date(agora).toISOString().slice(0, 16).replace(":", "-")}-commits`);
+    mkdirSync(pasta, { recursive: true });
+    const r = git(["format-patch", "-q", "-o", pasta, "origin/main..HEAD"]);
+    if (r.status !== 0) throw new Error(`git format-patch falhou: ${ultimaLinha(r)}`);
+  }
+  const r = git(["checkout", "-q", "-B", "main", "origin/main"]);
+  if (r.status !== 0) throw new Error(`git checkout -B main origin/main falhou: ${ultimaLinha(r)}`);
+  return { commits, pasta };
+}
+
 // Pastas separadas: o motor da VPS é só cópia do oficial. O que foi mexido nele (arquivo novo e binário inclusive;
 // o ignorado, como node_modules, fica) vai para um .patch em `pastaPatches` e o checkout volta ao HEAD.
 export function guardarMexido({ git, pastaPatches, agora = Date.now() }) {
@@ -280,14 +301,23 @@ export async function rodarDeploy({
     const trava = join(gitDir, "brain-sync.lock");
     if (!pegarTrava(trava, agora)) puxou = "git-ocupado";
     else {
-      let mexido = null;
+      let mexido = null, desvio = null;
       try {
         mexido = guardarMexido({ git, pastaPatches, agora });
         puxou = puxarMotor({ git, gitDir, canal: cliente.canalMotor, agora, travado: true });
+        if (cliente.canalMotor === "main" && puxou !== "offline") {
+          desvio = realinharComMain({ git, pastaPatches, agora });
+          if (desvio) puxou = "realinhou";
+        }
       } finally {
         rmSync(trava, { force: true });
       }
-      if (mexido) await alertar({ chave: "motor-mexido", assunto: `${cliente.nome}: motor mexido`, linhas: [`${mexido.quantos} arquivo(s) em ${mexido.arquivo}`, "motor voltou ao oficial"] });
+      const linhas = [
+        mexido && `${mexido.quantos} arquivo(s) em ${mexido.arquivo}`,
+        desvio?.commits && `${desvio.commits} commit(s) local(is) em ${desvio.pasta}`,
+        desvio && !desvio.commits && "checkout estava fora da main",
+      ].filter(Boolean);
+      if (linhas.length) await alertar({ chave: "motor-mexido", assunto: `${cliente.nome}: motor mexido`, linhas: [...linhas, "motor voltou ao oficial"] });
     }
   }
   const head = git(["rev-parse", "HEAD"]).stdout.trim();
@@ -333,7 +363,8 @@ export async function rodarDeploy({
     } catch { /* o erro de verdade aparece na cópia, mais abaixo */ }
   }
   if (plano.npm || [...plano.reiniciar, ...previaUnits.reiniciar].some((n) => n === "painel" || n === "gateway")) {
-    const o = ocupado(arquivoDoMarcador(gitDir));
+    // O painel marca a ocupação no .git do workspace (site/servidor/server.mjs): é lá que se olha.
+    const o = ocupado(arquivoDoMarcador(pastaDeEstado(ws)));
     if (o.ocupado) {
       const esperando = estado.esperando?.sha === chave ? estado.esperando : { sha: chave, quando };
       gravar({ ...estado, esperando });
