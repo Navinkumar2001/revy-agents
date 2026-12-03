@@ -87,6 +87,8 @@ const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 // no Windows). A worktree não tem node_modules: liga ao da raiz quando o package-lock.json é o mesmo, senão `npm ci` nela.
 // Os dois testes que abrem o Chrome ficam para o `npm test` manual.
 const SEM_PORTAO = ["site/servidor/notificacoes-layout.test.mjs", "site/servidor/arquivos.test.mjs"];
+// O que o deploy (ops/operacao/deploy.mjs) aplica e reinicia; o resto o brain lê do disco.
+const APLICADO_NO_DEPLOY = /^(?:ops\/|site\/|config\/|mcps\/|package(?:-lock)?\.json$)/;
 function testesDoPortao(cwd) {
   const achar = (dir) => {
     let itens = []; try { itens = readdirSync(join(cwd, dir), { withFileTypes: true }); } catch { return []; }
@@ -96,7 +98,7 @@ function testesDoPortao(cwd) {
       return i.name.endsWith(".test.mjs") && !SEM_PORTAO.includes(rel) ? [rel] : [];
     });
   };
-  return ["ops", "site", "Skills"].flatMap(achar);
+  return ["ops", "site", "Skills", "mcps"].flatMap(achar);
 }
 export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
@@ -317,12 +319,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     for (let i = 0; i < tentativasTrava && !(pegou = pegarTrava(trava, agora())); i++) await new Promise((ok) => setTimeout(ok, pausaTrava));
     if (!pegou) return { juntou: false, erro: "O git do brain está ocupado (sincronização em andamento). Tente de novo; o trabalho está na branch " + e.branch + "." };
     try {
+      const antes = String(await exigir(raiz, ["rev-parse", "HEAD"])).trim();
       const m = await git(raiz, ["merge", "--no-verify", "--no-edit", e.branch], ambienteDeAutor(identidadeDe(raiz, null)));
       if (m.status !== 0) {
         await git(raiz, ["merge", "--abort"]);
         return { juntou: false, erro: `Não consegui juntar em ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho está na branch ${e.branch}.` };
       }
-      return { juntou: true, em: alvo, deploy: true };
+      // "Sobe na VPS" só quando a junção mexe no que o deploy aplica: código (repo único) ou config/ e mcps/ do workspace.
+      // Skill, projeto e memória são lidos do disco e já valem.
+      const mudados = (await git(raiz, ["diff", "--name-only", antes, "HEAD"])).stdout.split("\n").filter(Boolean);
+      return { juntou: true, em: alvo, deploy: mudados.some((f) => APLICADO_NO_DEPLOY.test(f)) };
     } finally { rmSync(trava, { force: true }); }
   }
 

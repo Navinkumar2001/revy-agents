@@ -1,6 +1,7 @@
 // As duas raízes do brain. Motor: onde está o código (ops/, site/, package.json). Workspace: onde estão os dados
 // do cliente (config/, estado/, .env, Skills/, privado/...). Sem variável, as duas são a mesma pasta (um repo só).
 // Regra: lê ou grava dado → raizDoWorkspace(); acha código → raizDoMotor(). Este é o único arquivo que sobe pastas.
+import { realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,8 +17,10 @@ export function raizDoWorkspace({ env = process.env } = {}) {
   return escolhida ? resolve(escolhida) : MOTOR;
 }
 
+// Pelo caminho real: workspace que é link para o motor é o mesmo repo, e o deploy não pode tratá-lo como motor e limpá-lo.
+const real = (p) => { try { return realpathSync(p); } catch { return p; } };
 export function mesmaPasta({ env = process.env } = {}) {
-  return raizDoWorkspace({ env }) === MOTOR;
+  return real(raizDoWorkspace({ env })) === real(MOTOR);
 }
 
 // Caminho absoluto de um script do motor (`rel` com "/"): processo filho roda com cwd no workspace, que não tem ops/.

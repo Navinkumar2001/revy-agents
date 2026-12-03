@@ -158,6 +158,7 @@ test("serviço que não volta depois do restart vira alerta, e o HEAD fica anota
   const r = await rodarDeploy(o);
   assert.deepEqual([r.status, r.caidos], ["caiu", ["gateway"]]);
   assert.match(alertas[0].assunto, /gateway não voltou/);
+  assert.ok(alertas[0].linhas.some((l) => l.includes(join(".git", "brain-servico-gateway.log"))), "aponta o log pelo caminho inteiro");
   assert.equal((await rodarDeploy(o)).status, "em-dia");
 });
 
@@ -440,4 +441,15 @@ test("pastas separadas, canal main: checkout destacado volta para a main", async
   assert.equal(git(c.raiz, "symbolic-ref", "--short", "HEAD"), "main");
   assert.equal(git(c.raiz, "rev-parse", "HEAD"), git(c.raiz, "rev-parse", "origin/main"));
   assert.equal(alertas.length, 1);
+});
+
+test("planejar: arquivo importado por um MCP do workspace também reinicia o gateway", (t) => {
+  const c = montar(t);
+  const ws = mkdtempSync(join(tmpdir(), "deploy-ws-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  escrever(ws, "config/mcps.json", JSON.stringify({ banco: { arquivo: "mcps/banco-mcp.mjs", env: [], quem: "dono" } }));
+  escrever(ws, "mcps/banco-mcp.mjs", 'import { x } from "./lib/cliente.mjs";\n');
+  escrever(ws, "mcps/lib/cliente.mjs", 'import "../../fora.mjs";\nexport const x = 1;\n');
+  assert.deepEqual(planejar(c.raiz, ["mcps/lib/cliente.mjs"], { workspace: ws }).reiniciar, ["gateway"]);
+  assert.deepEqual(planejar(c.raiz, ["mcps/outro.mjs"], { workspace: ws }).reiniciar, []);
 });

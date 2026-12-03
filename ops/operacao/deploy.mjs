@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deploy automático na VPS: o que entra na main sobe sozinho, sem SSH.
 //
-// Roda a cada minuto pelo systemd (`gustavo-brain-deploy.timer`, gerado por `servico.mjs units`), numa unit própria:
+// Roda a cada minuto pelo systemd (`<prefixoUnits>deploy.timer`, `brain-deploy.timer` por padrão, gerado por `servico.mjs units`), numa unit própria:
 // reiniciar o painel daqui não mata o próprio deploy. Cada rodada:
 //
 //   1. puxa: `fetch` e `merge --ff-only origin/<ramo>` no checkout da raiz, com a mesma trava do git-sync. Se não dá
@@ -112,8 +112,8 @@ export function planejar(motor, mudados, { ler = lerTexto, workspace = motor } =
   const toca = (conjunto) => [...lista].some((f) => conjunto.has(f));
   const npm = lista.has("package-lock.json");
   const servicos = {
-    // Os MCPs do workspace entram pelo nome: com pastas separadas o fecho, que lê do motor, não os acha.
-    gateway: new Set([...fecho(motor, entradasDoGateway(motor, { ler, workspace }), { ler }), "config/mcps.json", ...mcpsDoWorkspace(workspace, ler)]),
+    // Os MCPs do workspace e o que eles importam, lidos no workspace: com pastas separadas o fecho do motor não os acha.
+    gateway: new Set([...fecho(motor, entradasDoGateway(motor, { ler, workspace }), { ler }), "config/mcps.json", ...fecho(workspace, mcpsDoWorkspace(workspace, ler), { ler })]),
     navegador: fecho(motor, ["ops/operacao/navegador-vps.mjs"], { ler }),
     novnc: fecho(motor, ["ops/operacao/novnc.sh"], { ler }),
     painel: fecho(motor, ["site/servidor/server.mjs"], { ler }),
@@ -345,8 +345,8 @@ export async function rodarDeploy({
     return (diff.status === 0 ? diff.stdout : g(["ls-files", "-z"]).stdout).split("\0").filter(Boolean);
   };
   const doMotor = motorMudou ? nomes(git, estado.motor, head) : [];
-  // Do workspace só interessa o que o motor carrega: config/* e os MCPs declarados em config/mcps.json.
-  const declarados = new Set(mcpsDoWorkspace(ws, lerTexto));
+  // Do workspace só interessa o que o motor carrega: config/* e os MCPs de config/mcps.json, com o que eles importam.
+  const declarados = fecho(ws, mcpsDoWorkspace(ws, lerTexto));
   const doWorkspace = wsMudou ? nomes(gitWs, estado.workspace, headWs).filter((f) => f.startsWith("config/") || declarados.has(f)) : [];
   const mudados = [...new Set([...doMotor, ...doWorkspace])];
   const plano = planejar(motor, mudados, { workspace: ws });
@@ -422,7 +422,7 @@ export async function rodarDeploy({
     plano.configDoGateway && "gerei a config do gateway",
   ].filter(Boolean);
   if (caidos.length) {
-    await alertar({ chave: `deploy:caiu:${head}`, assunto: `deploy ${curto}: ${caidos.join(", ")} não voltou`, linhas: [`Depois do deploy de ${curto}, ${caidos.join(", ")} não está de pé.`, ...assuntos.map((a) => `- ${a}`), "Veja .git/brain-servico-<nome>.log na VPS; o conserto entra como commit novo na main."] });
+    await alertar({ chave: `deploy:caiu:${head}`, assunto: `deploy ${curto}: ${caidos.join(", ")} não voltou`, linhas: [`Depois do deploy de ${curto}, ${caidos.join(", ")} não está de pé.`, ...assuntos.map((a) => `- ${a}`), `Log na VPS: ${caidos.map((n) => join(pastaDeEstado(ws), `brain-servico-${n}.log`)).join(", ")}. O conserto entra como commit novo na main do motor.`] });
   }
   // Deploy que deu certo não alerta: eram vários por dia no tópico Alertas e no sino, abafando o que importa.
   // Fica só no journal (a linha JSON do fim deste arquivo, com `feito`).
