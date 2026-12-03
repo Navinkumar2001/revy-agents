@@ -18,6 +18,8 @@ import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
+import { fraseDoLimite } from '../../ops/claude-code/fluxo.mjs';
+import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
@@ -44,6 +46,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
+  const falhas = criarFalhas({ agora });
   let cache = { quando: -Infinity, valor: null }, renovando = null;
 
   // `rapido`: quem só pinta a bolinha (abrir o Chat) recebe o último valor na hora, mesmo velho, e a renovação corre em segundo plano.
@@ -73,6 +76,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
     const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando' };
     ocupados.set(trava, entrada);
+    falhas.limpar(pessoa, id);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
@@ -162,11 +166,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           return { mensagem: nota, parado: true, custo: null, modelo: CLAUDE_CODE.ref, ...(p.branch && { branch: p.branch }) };
         }
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
+        if (e?.limite) throw erro(429, fraseDoLimite(e.limite));
         throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
       }
       entrada.fase = 'fechando';
       ciclo.iniciou(id);
       if (r.erro) {
+        if (r.limite) throw erro(429, fraseDoLimite(r.limite));
         if (/login|api key|auth/i.test(r.erro)) { await estado({ forcar: true }); throw erro(503, 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
@@ -191,6 +197,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.
       mensagem = mascarar(mensagem, segredos());
       return { mensagem, custo: null, modelo: CLAUDE_CODE.ref, uso: r.uso, ...(p.branch && { branch: p.branch }) };
+    } catch (e) {
+      falhas.anotar(pessoa, id, e?.message ?? String(e));
+      throw e;
     } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); }
   }
 
@@ -221,5 +230,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
 
   const listarNavegadores = () => disponiveis({ env });
 
-  return { estado, enviar, cancelar, andamento, liberar, escrita, navegador, escolherNavegador, listarNavegadores, limpar: () => ciclo.limparParadas() };
+  return { estado, enviar, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), liberar, escrita, navegador, escolherNavegador, listarNavegadores, limpar: () => ciclo.limparParadas() };
 }

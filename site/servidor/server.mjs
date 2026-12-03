@@ -481,7 +481,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') return json(200,{conversas:await conversas.listar(dono())});
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
-          if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:[...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])]}); }
+          if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:[...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])],falhas:[...(agente.falhas?.(sessaoAtual.pessoa ?? undefined) ?? []),...(ehDono() ? claudeCode.falhas?.(dono()) ?? [] : [])]}); }
           if (caminho === '/api/claude-code/estado') {
             if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
             resposta.setHeader('Cache-Control','no-store');

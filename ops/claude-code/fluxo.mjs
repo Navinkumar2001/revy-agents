@@ -48,9 +48,22 @@ function detalheDe(nome, input, cwd) {
 }
 const saidaDe = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text" && typeof x.text === "string").map((x) => x.text).join("\n") : "").slice(-MAX_SAIDA);
 
+// Limite da assinatura (conta Claude, não API): o CLI manda `rate_limit_event` com status "rejected" e fecha com
+// `result` is_error e api_error "usage_limit_reached" (visto na VPS em 03/12/2026: "You've hit your weekly limit · resets ...").
+const TIPOS_DE_LIMITE = { five_hour: "de 5 horas", seven_day: "semanal", seven_day_opus: "semanal do Opus", seven_day_sonnet: "semanal do Sonnet" };
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+export function fraseDoLimite({ tipo, voltaEm } = {}, { fuso = "America/Sao_Paulo" } = {}) {
+  let volta = "";
+  if (Number.isFinite(voltaEm)) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: fuso, day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(voltaEm)).map((x) => [x.type, x.value]));
+    volta = ` Volta em ${Number(p.day)} ${MESES[Number(p.month) - 1]}, ${Number(p.hour)}h${p.minute === "00" ? "" : p.minute}.`;
+  }
+  return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} da assinatura.${volta} Até lá, troque o modelo da conversa.`;
+}
+
 export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
-  let final = null, sessao = null, ultimoTexto = "", pendentes = [];
+  let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null;
   const textos = []; // cada bloco `text` do turno, em ordem
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
@@ -85,14 +98,18 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
         abertos.delete(b.tool_use_id);
         saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: saidaDe(b.content) });
       }
+    } else if (e.type === "rate_limit_event" && e.rate_limit_info?.status === "rejected") {
+      const i = e.rate_limit_info;
+      limite = { tipo: typeof i.rateLimitType === "string" ? i.rateLimitType : null, voltaEm: Number.isFinite(i.resetsAt) ? i.resetsAt * 1000 : null };
     } else if (e.type === "result") {
       final = e;
+      if (e.api_error === "usage_limit_reached") limite ??= { tipo: null, voltaEm: null };
     }
     return saida;
   }
   // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude.
   function resultado() {
-    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false };
+    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false, limite };
     const erro = final.is_error === true ? String(final.result || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
     const u = final.usage ?? {};
     const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
@@ -101,7 +118,7 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
     const janelas = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
     const janela = janelas.length ? Math.max(...janelas) : 1_000_000;
     return {
-      texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao,
+      texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null,
       custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
     };
   }

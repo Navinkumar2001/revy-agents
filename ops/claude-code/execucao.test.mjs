@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { argumentos, rodar } from './execucao.mjs';
-import { criarFluxo } from './fluxo.mjs';
+import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
 const GRAVADO = readFileSync(new URL('./teste/fluxo-gravado.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
@@ -190,4 +190,26 @@ test('fluxo.resultado expõe textos: cada bloco text do turno, em ordem', () => 
   f.linha(JSON.stringify({ type: 'result', result: 'segunda', session_id: 's' }));
   assert.deepEqual(f.resultado().textos, ['primeira\nCommit: Add x', 'segunda']);
   assert.deepEqual(criarFluxo().resultado().textos, []);
+});
+
+test('limite da assinatura: o fluxo guarda o tipo e quando volta, e a frase sai em português', () => {
+  const f = criarFluxo();
+  f.linha(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1796421600, rateLimitType: 'seven_day' } }));
+  f.linha(JSON.stringify({ type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: "You've hit your weekly limit · resets Dec 4, 7pm (America/Sao_Paulo)" }] }, error: 'rate_limit' }));
+  f.linha(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, api_error: 'usage_limit_reached', result: "You've hit your weekly limit · resets Dec 4, 7pm (America/Sao_Paulo)" }));
+  const r = f.resultado();
+  assert.deepEqual(r.limite, { tipo: 'seven_day', voltaEm: 1796421600000 });
+  assert.equal(fraseDoLimite(r.limite), 'O Claude Code bateu o limite semanal da assinatura. Volta em 4 dez, 19h. Até lá, troque o modelo da conversa.');
+  assert.equal(fraseDoLimite({ tipo: 'five_hour', voltaEm: Date.UTC(2026, 11, 3, 18, 30) }), 'O Claude Code bateu o limite de 5 horas da assinatura. Volta em 3 dez, 15h30. Até lá, troque o modelo da conversa.');
+  assert.equal(fraseDoLimite({ tipo: null, voltaEm: null }), 'O Claude Code bateu o limite de uso da assinatura. Até lá, troque o modelo da conversa.');
+});
+
+test('limite: aviso que não recusou não conta; api_error sozinho conta', () => {
+  const f = criarFluxo();
+  f.linha(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning', resetsAt: 1796421600, rateLimitType: 'seven_day' } }));
+  f.linha(JSON.stringify({ type: 'result', result: 'ok' }));
+  assert.equal(f.resultado().limite, null);
+  const g = criarFluxo();
+  g.linha(JSON.stringify({ type: 'result', is_error: true, api_error: 'usage_limit_reached', result: 'limit' }));
+  assert.deepEqual(g.resultado().limite, { tipo: null, voltaEm: null });
 });

@@ -502,3 +502,15 @@ test('enviar: o dono com navegador leva os dois MCPs; quem não é dono não lev
   await c.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(c.ler().mcp, null);
 });
+
+test('limite da assinatura vira 429 com a frase em português, e a falha fica para a página que voltou', async (t) => {
+  const raiz = pasta(t);
+  const rodar = async (o) => ({ ...(await ok(o)), erro: "You've hit your weekly limit", limite: { tipo: 'seven_day', voltaEm: 1796421600000 } });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar, segredos: () => [] });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 429 && /limite semanal/.test(e.message) && /4 dez, 19h/.test(e.message));
+  assert.deepEqual(cc.falhas('ana').map((f) => [f.conversa, /limite semanal/.test(f.motivo)]), [[CONVERSA, true]]);
+  assert.deepEqual(cc.falhas('bia'), []);
+  const ok2 = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok, segredos: () => [] });
+  await ok2.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(ok2.falhas('ana'), []);
+});

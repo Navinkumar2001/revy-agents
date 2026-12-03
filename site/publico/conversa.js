@@ -1359,13 +1359,18 @@ function vigiarRemotos() {
   relogioRemoto = setInterval(async () => {
     const remotos = [...emCurso].filter(([, t]) => t.remoto);
     if (!remotos.length) { clearInterval(relogioRemoto); relogioRemoto = null; return; }
-    let vivos;
-    try { vivos = new Set((await pedir('/api/agente/andamento')).andamento.map(a => a.conversa)); } catch { return; }
-    for (const [id, t] of remotos) if (!vivos.has(id.toLowerCase())) terminarRemoto(id, t);
+    let vivos, motivos;
+    try {
+      const r = await pedir('/api/agente/andamento');
+      vivos = new Set(r.andamento.map(a => a.conversa));
+      motivos = new Map((r.falhas ?? []).map(f => [f.conversa, f.motivo]));
+    } catch { return; }
+    for (const [id, t] of remotos) if (!vivos.has(id.toLowerCase())) terminarRemoto(id, t, motivos.get(id.toLowerCase()));
   }, 2000);
 }
-// O servidor largou o turno: com resposta, ela já está no banco (conversas.registrar); sem, foi cancelado ou falhou.
-async function terminarRemoto(id, t) {
+// O servidor largou o turno: com resposta, ela já está no banco (conversas.registrar); sem, foi cancelado ou falhou
+// (`falha`: o motivo que o servidor guardou, ver site/servidor/falhas.mjs).
+async function terminarRemoto(id, t, falha) {
   if (emCurso.get(id) !== t) return;
   emCurso.delete(id);
   const e = await t.passos.parar(); t.pendente.remove();
@@ -1385,7 +1390,7 @@ async function terminarRemoto(id, t) {
     if (pedindo) chamarAtencao(pedindo);
     pintarGasto();
   } else {
-    const motivo = t.cancelado ? 'Pedido cancelado.' : 'O agente não conseguiu responder. Tente novamente.';
+    const motivo = t.cancelado ? 'Pedido cancelado.' : falha || 'O agente não conseguiu responder. Tente novamente.';
     if (local && pergunta) hist.itens = hist.itens.map(x => x.id === id ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
     if (conversa === id) {
       if (atuais.at(-1)?.role === 'user') { atuais.pop(); [...$('conversa').querySelectorAll('.cv-msg.user')].at(-1)?.remove(); }

@@ -12,6 +12,7 @@ import { lerProjeto } from '../../ops/empresa/projetos.mjs';
 import { notaDaTela } from './tela.mjs';
 import { MAX_ANEXOS, NOME_GERADO, notaDeAnexos } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
+import { criarFalhas } from './falhas.mjs';
 import { MAX_NOME_ROTINA, MAX_NOME_SKILL, SLUG_SKILL } from '../publico/criar.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 
@@ -151,7 +152,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   const ocupados = new Map();
   // Conversas cujo último turno foi parado pelo botão: a próxima mensagem avisa o modelo e limpa o flag.
   const paradas = new Set();
-  const chave = (dono, conversa) => `${dono}:${conversa.toLowerCase()}`;
+  const falhas = criarFalhas();
+  const chave =(dono, conversa) => `${dono}:${conversa.toLowerCase()}`;
   const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 
   // `pessoa` é quem entrou no painel (sessão). Sem ela vale o jeito antigo: o único dono, ou PAINEL_DONO.
@@ -216,6 +218,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const parar = new AbortController();
     if (sinal) sinal.addEventListener('abort', () => parar.abort(), { once: true });
     ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false });
+    falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;
     try {
       const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha);
@@ -235,8 +238,9 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       console.error(`Painel: o agente falhou: ${e?.message ?? e}`);
       registrarErro(raiz, { pessoa: atual.dono, origem: 'agente', tipo: 'painel', frase: 'gateway não respondeu ao painel' });
       // Depois de um reinício o gateway leva uns 3 min para aceitar conversa: não é defeito, é espera.
-      if (SUBINDO.test(e?.message ?? '')) throw erro(503, 'O agente está iniciando. Tente de novo em um minuto.');
-      throw erro(502, 'O agente não conseguiu responder. Tente novamente.');
+      const falha = SUBINDO.test(e?.message ?? '') ? erro(503, 'O agente está iniciando. Tente de novo em um minuto.') : erro(502, 'O agente não conseguiu responder. Tente novamente.');
+      falhas.anotar(atual.dono, conversa, falha.message);
+      throw falha;
     } finally { ocupados.delete(trava); }
   }
 
@@ -311,5 +315,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     return true;
   }
 
-  return { estado, enviar, resumir, melhorar, andamento, cancelar };
+  // Falhas recentes desta pessoa, para a página que perdeu o pedido mostrar o motivo (site/servidor/falhas.mjs).
+  const falhasDe = (pessoa) => { const atual = estado(pessoa); return atual.disponivel ? falhas.de(atual.dono) : []; };
+  return { estado, enviar, resumir, melhorar, andamento, falhas: falhasDe, cancelar };
 }
