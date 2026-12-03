@@ -35,7 +35,7 @@ import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
 import { avisoDaProposta, criarPush } from "./push.mjs";
-import { devidos, guardarColheita, lerFeitos, marcarFeito, primeiroDono, promoverMemorias, refletir } from "../empresa/aprendizado.mjs";
+import { devidos, guardarColheita, lerFeitos, marcarFeito, primeiroDono, refletir } from "../empresa/aprendizado.mjs";
 import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
 import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
@@ -190,11 +190,6 @@ export async function lacosDeAprendizado({ raiz, agora = Date.now(), perguntar, 
     const dono = primeiroDono(raiz);
     if (enviar && dono && c.candidatos.length) await enviar(dono, `${formatar(c)}\n\nPara aprovar propostas, responda com os números, por exemplo: 1, 3`);
     feitos.push("colheita");
-  }
-  if (quais.promocao) {
-    marcarFeito(raiz, "promocao", agora);
-    await promoverMemorias({ raiz, perguntar });
-    feitos.push("promocao");
   }
   return feitos;
 }

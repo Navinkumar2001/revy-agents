@@ -3,8 +3,7 @@
 //                      Telegram) e os sinais, e manda candidatos para a fila pelas tools de proposta;
 //   colheita semanal   segunda depois das 8h: a lista numerada (ops/empresa/colheita.mjs) vai ao dono pelo
 //                      Telegram, quando a entrega está ligada; o painel mostra a mesma lista no sino;
-//   promoção mensal    dia 1 depois das 9h: a skill promover roda sobre os MEMORY.md e propõe.
-// Reflexão e promoção rodam no perfil `reflexao` (ops/agente/config.mjs), numa sessão nova, sem ninguém do
+// A reflexão roda no perfil `reflexao` (ops/agente/config.mjs), numa sessão nova, sem ninguém do
 // outro lado: as propostas aparecem na fila como de @reflexao. A colheita vai ao primeiro dono. O que fica
 // guardado entre rodadas: o dia em que cada laço rodou (<git-dir>/brain-aprendizado.json) e a
 // numeração da última colheita entregue (<git-dir>/brain-colheita-entregue.json), que o "1, 3"
@@ -29,12 +28,11 @@ export const diaDe = (ms) => { const p = partes(ms); return `${p.year}-${p.month
 
 // Qual laço está devido agora, dado o que já rodou. Cada um roda uma vez no seu período.
 export function devidos(feitos, agora) {
-  const p = partes(agora), hora = Number(p.hour), dia = diaDe(agora), mes = dia.slice(0, 7);
+  const p = partes(agora), hora = Number(p.hour), dia = diaDe(agora);
   return {
     reflexao: hora >= 22 && feitos.reflexao !== dia,
     colheita: p.weekday === "Mon" && hora >= 8 && feitos.colheita !== dia,
     skillsSemanal: p.weekday === "Mon" && hora >= 7 && feitos.skillsSemanal !== dia,
-    promocao: p.day === "01" && hora >= 9 && feitos.promocao !== mes,
   };
 }
 
@@ -42,7 +40,7 @@ const arquivo = (raiz, nome) => join(pastaDeEstado(raiz), nome);
 export const lerFeitos = (raiz) => lerJson(arquivo(raiz, "brain-aprendizado.json")) ?? {};
 export function marcarFeito(raiz, laco, agora) {
   const feitos = lerFeitos(raiz);
-  feitos[laco] = laco === "promocao" ? diaDe(agora).slice(0, 7) : diaDe(agora);
+  feitos[laco] = diaDe(agora);
   gravarAtomico(arquivo(raiz, "brain-aprendizado.json"), JSON.stringify(feitos));
 }
 
@@ -107,13 +105,6 @@ export async function refletir({ raiz, banco, sinais, perguntar, agora = Date.no
   const resposta = String(await perguntar(perfil, pedidoDaReflexao({ dia: diaDe(agora), conversas, sinais: lidos }), randomUUID()));
   await sinais.registrar({ pessoa: perfil, tipo: "reflexao", detalhe: { dia: diaDe(agora), conversas: conversas.length, sinais: lidos.length, resumo: resposta.slice(0, 800) } });
   return { feito: true, resposta };
-}
-
-export async function promoverMemorias({ raiz, perguntar }) {
-  const perfil = perfilDaReflexao(raiz);
-  if (!perfil) return { feito: false, motivo: "sem dono" };
-  const pedido = `${PREAMBULO}[Promoção mensal. Siga Skills/promover/SKILL.md sobre o MEMORY.md da raiz, os dos espaços em Spaces/ e os dos projetos em Projects/. Você não apaga nada: cada promoção vai por brain__propor_edicao (o destino com a regra e o MEMORY.md sem a linha), para o dono aprovar. No fim, liste em até 5 linhas o que propôs, ou NADA A ENVIAR.]`;
-  return { feito: true, resposta: String(await perguntar(perfil, pedido, randomUUID())) };
 }
 
 // Guarda a numeração entregue: o "1, 3" aprova as propostas desses números.

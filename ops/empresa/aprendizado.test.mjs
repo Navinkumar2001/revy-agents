@@ -21,11 +21,9 @@ function raiz() {
 test("cada laço tem o seu horário e roda uma vez no período", () => {
   // Segunda, 19 out 2026, 23h em São Paulo.
   const seg23 = SP("2026-10-20T02:00:00Z");
-  assert.deepEqual(devidos({}, seg23), { reflexao: true, colheita: true, skillsSemanal: true, promocao: false });
-  assert.deepEqual(devidos({ reflexao: "2026-10-19", colheita: "2026-10-19" }, seg23), { reflexao: false, colheita: false, skillsSemanal: true, promocao: false });
+  assert.deepEqual(devidos({}, seg23), { reflexao: true, colheita: true, skillsSemanal: true });
+  assert.deepEqual(devidos({ reflexao: "2026-10-19", colheita: "2026-10-19" }, seg23), { reflexao: false, colheita: false, skillsSemanal: true });
   assert.equal(devidos({}, SP("2026-10-19T12:00:00Z")).reflexao, false);
-  assert.equal(devidos({}, SP("2026-11-01T13:00:00Z")).promocao, true);
-  assert.equal(devidos({ promocao: "2026-11" }, SP("2026-11-01T13:00:00Z")).promocao, false);
 });
 
 test("o pedido da reflexão traz sinais e conversas, limita as propostas e pede prova", () => {
