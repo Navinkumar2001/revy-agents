@@ -10,6 +10,11 @@ const CURVA = { orbitas: 1, constelacoes: 1, roda: .22, esfera: 1 };
 export const VISTAS = ['orbitas', 'constelacoes', 'roda', 'esfera'];
 const TAU = Math.PI * 2, pol = (r, a) => ({ x: Math.cos(a) * r, y: Math.sin(a) * r, d: 1 });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+// Passo entre rotinas da mesma pessoa no anel de raio 205. Embaixo do anel ele vira distância horizontal, e com
+// .15 "Rotina de trabalho" cobria "Emails de recrutamento". A posição encolhe com o zoom k e a letra só com √k:
+// no celular (k ≈ .41) os dois nomes pedem ~1,1 rad. Muitas rotinas fecham em meia volta, sem invadir as de
+// outra pessoa.
+export const passoDasRotinas = irmaos => Math.min(1.15, Math.PI / Math.max(1, irmaos - 1));
 
 // Só o que o estado sustenta: não existe vínculo registrado entre skill e pessoa ou cron.
 export function ligacoes(estado) {
@@ -64,7 +69,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   const LUGAR = {
     orbitas(n) {
       if (n.tipo === 'pessoa') return pol(125, angP(n.i));
-      if (n.tipo === 'cron') return n.dono ? pol(205, angP(n.dono.i) + (n.k - (n.irmaos - 1) / 2) * .15) : pol(205, Math.PI / 2 + (n.k - (n.irmaos - 1) / 2) * .15);
+      if (n.tipo === 'cron') return pol(205, (n.dono ? angP(n.dono.i) : Math.PI / 2) + (n.k - (n.irmaos - 1) / 2) * passoDasRotinas(n.irmaos));
       if (n.tipo === 'skill') { const filas = skills.length > 22 ? 2 : 1, fila = n.i % filas; return pol(295 + fila * 52, (n.i / skills.length) * TAU + fila * .09 - 1.2); }
       return pol(430, (n.i / fontes.length) * TAU - Math.PI / 2 + Math.PI / fontes.length);
     },

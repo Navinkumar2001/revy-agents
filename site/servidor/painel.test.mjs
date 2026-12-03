@@ -132,6 +132,16 @@ test('mapa liga só o que o estado sustenta: skill ao agente, cron à pessoa, pe
  assert.deepEqual(pares,['agente:agente > pessoa:ana','pessoa:ana > fonte:telegram','agente:agente > pessoa:bia','pessoa:ana > cron:a','agente:agente > cron:orfao','agente:agente > skill:anotar','agente:agente > fonte:brain','agente:agente > fonte:telegram']);
  assert.ok(!pares.some(p=>p.includes('skill')&&p.includes('pessoa')));
 });
+test('rotinas da mesma pessoa no anel ficam longe o bastante para o rótulo de uma não cobrir o da outra',async()=>{
+ const {passoDasRotinas}=await import('../publico/mapa.mjs');
+ // Embaixo do anel (raio 205) dois vizinhos ficam a 2·205·k·sen(passo/2) px; a letra mono 10,5 escala com √k
+ // (~0,6 em de largura). "Rotina de trabalho" e "Emails de recrutamento" lado a lado, mais 8 px de fundo.
+ const cabe=(k,passo)=>2*205*k*Math.sin(passo/2)>=((18+22)/2)*10.5*Math.sqrt(k)*.6+8;
+ for(const irmaos of [2,3])assert.ok(cabe(.41,passoDasRotinas(irmaos)),`${irmaos} rotinas no celular`);
+ for(const irmaos of [2,3,4,5])assert.ok(cabe(.82,passoDasRotinas(irmaos)),`${irmaos} rotinas no desktop`);
+ // Muitas rotinas não dão a volta no anel e invadem as de outra pessoa.
+ for(const irmaos of [6,10,20])assert.ok(passoDasRotinas(irmaos)*(irmaos-1)<=Math.PI,`${irmaos} rotinas`);
+});
 test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item da página',async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
  for(const [caminho,ativo] of [['/','mapa'],['/conversa','conversa'],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
