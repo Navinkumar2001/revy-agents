@@ -1147,8 +1147,10 @@ test("MCP: erro de tool vira linha no registro com a pessoa do ambiente e a resp
       ["ana", "tool", "ler", "falha na tool: fora do alcance"],
       ["ana", "tool", "desconhecida", "tool desconhecida"],
     ]);
-    const semCaminho = await s.chamar("ler", { path: "RULES.md" });
-    assert.equal(semCaminho.texto, 'Erro: falta "caminho"; recebi path');
+    const comApelido = await s.chamar("ler", { path: "RULES.md" });
+    assert.equal(comApelido.erro, false, "path vira caminho");
+    const semCaminho = await s.chamar("ler", { arquivo_x: "RULES.md" });
+    assert.equal(semCaminho.texto, 'Erro: falta "caminho"; recebi arquivo_x');
   } finally {
     s.fechar();
   }

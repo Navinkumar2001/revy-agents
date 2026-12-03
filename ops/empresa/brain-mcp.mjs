@@ -21,6 +21,7 @@ import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { criarProspeccao } from "../conexoes/prospeccao.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { ajustarArgumentos } from "./argumentos.mjs";
 
 const RAIZ = raizDoWorkspace();
 const PESSOA = process.env.BRAIN_PESSOA;
@@ -400,8 +401,8 @@ createInterface({ input: process.stdin }).on("line", async (linha) => {
       if (bloqueada) throw new Error("tool indisponível");
       if (!tool) throw new Error("tool desconhecida");
       // Argumento obrigatório ausente diz qual é e o que chegou: sem isso, `ler` sem `caminho` respondia
-      // "fora do alcance" e o modelo achava que o arquivo era proibido.
-      const args = msg.params.arguments ?? {};
+      // "fora do alcance" e o modelo achava que o arquivo era proibido. Apelido conhecido (path, consulta) vira o certo antes.
+      const args = ajustarArgumentos(msg.params.arguments, tool.inputSchema);
       const falta = (tool.inputSchema?.required ?? []).filter((k) => args[k] === undefined);
       if (falta.length) throw new Error(`falta ${falta.map((k) => `"${k}"`).join(", ")}; recebi ${Object.keys(args).join(", ") || "nenhum argumento"}`);
       saida = { content: [{ type: "text", text: await tool.rodar(args) }], isError: false };
