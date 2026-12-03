@@ -56,3 +56,7 @@ test("nenhum caminho de código montado a partir da raiz de dados", () => {
 test("nenhum dado gravado dentro de ops/", () => {
   assert.deepEqual(achados(/["'`]ops\/evals\/(casos-aprendizado|resultados)/), []);
 });
+
+test("nenhum spawn com script relativo ao cwd", () => {
+  assert.deepEqual(achadosForaDe(["ops/operacao/deploy.mjs"], /(spawn|spawnSync|execFile|fork)\([^)]*["'`](ops|site)\//), []);
+});

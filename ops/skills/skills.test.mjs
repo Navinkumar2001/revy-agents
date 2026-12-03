@@ -6,6 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scriptDoMotor } from "../comum/raizes.mjs";
 
 // ---- skills-contrato ----
 const CONTEUDO = `---
@@ -225,7 +226,8 @@ test("a rodada semanal dispara uma vez e grava a marca", () => {
   };
   const r1 = disparar(r, { agora, iniciar, env: {} });
   assert.equal(r1.disparado, true);
-  assert.deepEqual(chamadas[0].args, ["ops/skills/skills-qualidade.mjs", "--todas"]);
+  assert.deepEqual(chamadas[0].args, [scriptDoMotor("ops/skills/skills-qualidade.mjs"), "--todas"]);
+  assert.equal(chamadas[0].opcoes.env.BRAIN_WORKSPACE, r);
   assert.equal(chamadas[0].opcoes.env.BRAIN_SKILLS_GATEWAY, "1");
   assert.equal(JSON.parse(readFileSync(join(r, "privado/evals/skills-semanal.json"), "utf8")).em, new Date(agora).toISOString());
   assert.equal(disparar(r, { agora: agora + 1000, iniciar, env: {} }), null);

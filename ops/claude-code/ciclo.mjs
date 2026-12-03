@@ -22,6 +22,7 @@ import { ambienteDoFilho } from "./ambiente.mjs";
 import { ehRepoTravado } from "./trava.mjs";
 import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
+import { raizDoMotor } from "../comum/raizes.mjs";
 
 const DIA = 86_400_000;
 // Mensagem do commit de um pedido parado no meio (`guardar`).
@@ -96,9 +97,10 @@ function testesDoPortao(cwd) {
   };
   return ["ops", "site", "Skills"].flatMap(achar);
 }
-export async function portaoPadrao({ cwd, raiz, executar = executarPadrao }) {
+export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
-  const ambiente = () => ambienteDoFilho(process.env);
+  // Lint e skills são do motor (a worktree do workspace não tem ops/) e leem a worktree pelo BRAIN_WORKSPACE.
+  const ambiente = () => ({ ...ambienteDoFilho(process.env), BRAIN_MOTOR: motor, BRAIN_WORKSPACE: cwd });
   const link = join(cwd, "node_modules");
   let criouLink = false;
   try {
@@ -113,8 +115,8 @@ ${fim(r.stdout || r.stderr)}` };
       }
     }
     const etapas = [
-      ["lint", ["Skills/lint/scripts/lint.mjs"], 300_000],
-      ["skills:teste", ["ops/skills/skills-qualidade.mjs", "--estatico"], 300_000],
+      ["lint", [join(motor, "Skills", "lint", "scripts", "lint.mjs")], 300_000],
+      ["skills:teste", [join(motor, "ops", "skills", "skills-qualidade.mjs"), "--estatico"], 300_000],
       ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
     ];
     for (const [nome, args, tempo] of etapas) {

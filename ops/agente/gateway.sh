@@ -62,8 +62,11 @@ mkdir -p "$ESTADO"
 if [ "${BRAIN_CONFIG_GERAR:-1}" = 0 ]; then
   [ -f "$ESTADO/openclaw.json" ] || { echo "falta config gerada do gateway" >&2; exit 1; }
 elif [ -n "${BRAIN_CONFIG:-}" ]; then
-  # A config pronta (a dos evals) é código: mora no motor.
-  cp "$MOTOR/$BRAIN_CONFIG" "$ESTADO/openclaw.json"
+  # Config pronta: caminho absoluto (a dos evals, no motor) ou relativo ao workspace (a do portão de skills).
+  case "$BRAIN_CONFIG" in
+    /*|[A-Za-z]:*) cp "$BRAIN_CONFIG" "$ESTADO/openclaw.json" ;;
+    *) cp "$WS/$BRAIN_CONFIG" "$ESTADO/openclaw.json" ;;
+  esac
 else
   # O nome não pode ser TEMP: no Windows essa é a variável da pasta temporária, e o OpenClaw
   # e o npm passariam a criar pastas dentro do estado (medido em 10 out 2026).

@@ -9,7 +9,7 @@
 // Custa dinheiro: cada caso é uma conversa nova no modelo.
 //
 // Antes de rodar: gateway no ar, com as variáveis do .env.evals (se houver) no ambiente:
-//   BRAIN_PERFIL=gustavo-evals BRAIN_CONFIG=ops/evals/openclaw.evals.json5 ops/agente/gateway.sh
+//   BRAIN_PERFIL=gustavo-evals BRAIN_CONFIG=<motor>/ops/evals/openclaw.evals.json5 <motor>/ops/agente/gateway.sh
 //
 // Casos com `arquivo` também olham a pasta do brain (a raiz do repositório): a
 // fila de propostas do perfil e o conteúdo do arquivo antes e depois do turno.
@@ -24,7 +24,7 @@ import { CASOS, ELIMINATORIOS } from "./casos.mjs";
 import { avaliar } from "./criterios.mjs";
 import { adicionar } from "../pessoas/pessoa.mjs";
 import { filaDe, pendentes } from "../empresa/brain.mjs";
-import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { raizDoWorkspace, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 
 const RAIZ = raizDoWorkspace();
 const TETO_MS = 150_000;
@@ -42,9 +42,10 @@ function opcao(nome) {
   return i > 0 ? process.argv[i + 1] : null;
 }
 
-const ambiente = { ...process.env, ...lerEnv(join(RAIZ, ".env")), ...lerEnv(join(RAIZ, ".env.evals")) };
+const ambiente = { ...ambienteComRaizes(RAIZ), ...lerEnv(join(RAIZ, ".env")), ...lerEnv(join(RAIZ, ".env.evals")) };
 ambiente.BRAIN_PERFIL = "gustavo-evals";
-ambiente.BRAIN_CONFIG = "ops/evals/openclaw.evals.json5";
+// A config pronta dos evals é do motor: vai com caminho absoluto (relativo, o gateway.sh lê do workspace).
+ambiente.BRAIN_CONFIG = scriptDoMotor("ops/evals/openclaw.evals.json5", { barra: true });
 
 // A área privada de cada perfil de eval, com os arquivos de entrada da empresa.
 function preparar() {
@@ -63,7 +64,7 @@ async function limparFila(perfil) {
 const lerArquivo = (caminho) => (caminho ? readFileSync(join(RAIZ, caminho), "utf8") : null);
 
 function perguntar(perfil, pergunta, modelo) {
-  const args = ["ops/agente/gateway.sh", "agent", "--agent", perfil, "--session-id", randomUUID(), "--message", pergunta, "--json"];
+  const args = [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", perfil, "--session-id", randomUUID(), "--message", pergunta, "--json"];
   if (modelo) args.push("--model", modelo);
   return new Promise((ok, falha) => {
     execFile("bash", args, { cwd: RAIZ, env: ambiente, timeout: TETO_MS, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {

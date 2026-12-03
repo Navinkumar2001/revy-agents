@@ -228,13 +228,13 @@ test("sincronizarUnits: copia só o que mudou, liga a nova, reinicia o serviço 
     return [f("painel", { service: "novo\n" }), f("vigia", { service: "igual\n", timer: "novo\n" }), f("deploy", { service: "d\n", timer: "t\n" })];
   };
   const s = sistema();
-  const r = sincronizarUnits({ raiz: tmp, destino, executar: s.executar, gerar });
+  const r = sincronizarUnits({ motor: tmp, workspace: tmp, destino, executar: s.executar, gerar });
   assert.deepEqual(r, { novas: ["gustavo-brain-deploy.timer"], mudadas: ["gustavo-brain-painel.service", "gustavo-brain-vigia.timer"], reiniciar: ["painel"] });
   assert.deepEqual(s.chamadas, ["systemctl --user daemon-reload", "systemctl --user enable --now gustavo-brain-deploy.timer", "systemctl --user restart gustavo-brain-vigia.timer"]);
   assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "novo\n");
   assert.ok(existsSync(join(destino, "gustavo-brain-deploy.service")));
   s.chamadas.length = 0;
-  assert.deepEqual(sincronizarUnits({ raiz: tmp, destino, executar: s.executar, gerar }), { novas: [], mudadas: [], reiniciar: [] });
+  assert.deepEqual(sincronizarUnits({ motor: tmp, workspace: tmp, destino, executar: s.executar, gerar }), { novas: [], mudadas: [], reiniciar: [] });
   assert.deepEqual(s.chamadas, []);
 });
 

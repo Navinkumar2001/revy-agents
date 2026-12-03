@@ -23,7 +23,7 @@ import { ERRO_FIXTURE, categoriaNaoFazer, fixtureValida, gravarCache, gravarResu
 import { CATALOGO_MODELOS, defaultsModelo } from "../agente/modelo.mjs";
 import { acharBash } from "../operacao/servico.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
-import { raizDoWorkspace, raizDoMotor } from "../comum/raizes.mjs";
+import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 
 const RAIZ = raizDoWorkspace();
 const MOTOR = raizDoMotor();
@@ -398,7 +398,7 @@ export function lerSaidaDoGateway(saida, passos) {
 }
 
 export function argumentosDoGateway({ perfil, sessao, pedido }) {
-  return ["ops/agente/gateway.sh", "agent", "--local", "--agent", perfil, "--session-id", sessao, "--message", pedido, "--json"];
+  return [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--local", "--agent", perfil, "--session-id", sessao, "--message", pedido, "--json"];
 }
 
 // No Windows o `bash` do PATH costuma ser o da WSL, que falha sem distro
@@ -494,7 +494,7 @@ async function perguntarAoPerfil({ raiz, staging, caso, modelo }) {
   try {
     const stdout = await executarComTimeout(comandoBash(), args, {
       cwd: raiz,
-      env: { ...process.env, BRAIN_PERFIL: alvo.perfil, BRAIN_CONFIG: alvo.config, BRAIN_CONFIG_GERAR: "1" },
+      env: { ...ambienteComRaizes(raiz), BRAIN_PERFIL: alvo.perfil, BRAIN_CONFIG: alvo.config, BRAIN_CONFIG_GERAR: "1" },
     });
     const json = JSON.parse(stdout.slice(stdout.indexOf("{")));
     const passos = join(homedir(), `.openclaw-${alvo.perfil}`, "passos", `${sessao}.jsonl`);

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { raizDoMotor, raizDoWorkspace, mesmaPasta } from "./raizes.mjs";
+import { raizDoMotor, raizDoWorkspace, mesmaPasta, ambienteComRaizes, scriptDoMotor } from "./raizes.mjs";
 
 test("sem variáveis, workspace é o próprio motor", () => {
   assert.equal(raizDoWorkspace({ env: {} }), raizDoMotor());
@@ -20,4 +20,20 @@ test("BRAIN_WORKSPACE sozinho vale", () => {
 
 test("raizDoMotor tem ops/comum/raizes.mjs", () => {
   assert.ok(existsSync(join(raizDoMotor(), "ops", "comum", "raizes.mjs")));
+});
+
+test("ambienteComRaizes põe as duas raízes e alinha BRAIN_RAIZ quando ele já existe", () => {
+  assert.deepEqual(ambienteComRaizes("/w", { env: { A: "1" }, motor: "/m" }), { A: "1", BRAIN_MOTOR: "/m", BRAIN_WORKSPACE: "/w" });
+  assert.equal(ambienteComRaizes("/w", { env: { BRAIN_RAIZ: "/velha" }, motor: "/m" }).BRAIN_RAIZ, "/w");
+  assert.equal(ambienteComRaizes("/w", { env: {} }).BRAIN_MOTOR, raizDoMotor());
+});
+
+test("scriptDoMotor dá o caminho absoluto do script no motor", () => {
+  assert.equal(scriptDoMotor("ops/agente/gateway.sh"), join(raizDoMotor(), "ops", "agente", "gateway.sh"));
+});
+
+test("scriptDoMotor com barra normal serve ao bash do Git no Windows", () => {
+  const caminho = scriptDoMotor("ops/agente/gateway.sh", { barra: true });
+  assert.ok(!caminho.includes("\\"));
+  assert.ok(caminho.endsWith("/ops/agente/gateway.sh"));
 });

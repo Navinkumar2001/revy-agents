@@ -46,14 +46,16 @@ import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
 import { lerPessoas, sincronizar, textoDaResposta } from "../pessoas/pessoa.mjs";
-import { raizDoWorkspace, raizDoMotor } from "../comum/raizes.mjs";
+import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 
 const INTERVALO_MINIMO_S = 30;
+// O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
+const GATEWAY = () => scriptDoMotor("ops/agente/gateway.sh", { barra: true });
 
 // Roda o pedido no perfil da pessoa, pelo gateway. Custa dinheiro: os testes injetam um falso.
 function perguntarAoGateway(raiz) {
   return async (pessoa, pedido, sessao = randomUUID()) => {
-    const r = spawnSync("bash", ["ops/agente/gateway.sh", "agent", "--agent", pessoa, "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, encoding: "utf8", timeout: 660_000, maxBuffer: 16 * 1024 * 1024 });
+    const r = spawnSync("bash", [GATEWAY(), "agent", "--agent", pessoa, "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 660_000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) {
       // A última linha do stderr é só "Help: ..."; a causa vem na linha "Reason:".
       const linhas = (r.stderr || "").trim().split("\n");
@@ -84,7 +86,7 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
     const sqlite = await import("node:sqlite");
     const zlib = await import("node:zlib");
     const gateway = (...args) => {
-      const r = spawnSync("bash", ["ops/agente/gateway.sh", ...args], { cwd: raiz, encoding: "utf8", timeout: 180_000 });
+      const r = spawnSync("bash", [GATEWAY(), ...args], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 180_000 });
       if (r.status !== 0) throw new Error(`gateway ${args[0]} ${args[1]} falhou${r.signal ? ` (${r.signal}, tempo esgotado)` : ""}`);
     };
     const r = await cuidarDasSessoes({
@@ -207,7 +209,7 @@ const toolsDosPerfis = (config) => JSON.stringify(Object.entries(config?.agents?
 
 function gerarConfigPeloGateway(raiz) {
   return async () => {
-    const r = spawnSync("bash", ["ops/agente/gateway.sh", "config", "validate"], { cwd: raiz, encoding: "utf8", timeout: 120_000 });
+    const r = spawnSync("bash", [GATEWAY(), "config", "validate"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 120_000 });
     if (r.status !== 0) throw new Error("a config nova do gateway não passou: " + ((r.stderr || r.stdout || "").trim().split("\n").pop() ?? ""));
   };
 }

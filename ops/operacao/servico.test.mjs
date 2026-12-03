@@ -41,7 +41,7 @@ test("o túnel só entra quando pedido, logo depois do painel e com o mesmo ritm
 });
 
 test("a tarefa roda o próprio servico.mjs pelo conhost sem janela, com os caminhos entre aspas", () => {
-  const a = acaoDaTarefa("timer", { raiz: RAIZ, node: NODE, conhost: CONHOST });
+  const a = acaoDaTarefa("timer", { raiz: RAIZ, motor: RAIZ, node: NODE, conhost: CONHOST });
   assert.equal(a.comando, CONHOST);
   assert.equal(a.argumentos, `--headless "${NODE}" "${join(RAIZ, "ops", "operacao", "servico.mjs")}" rodar timer --raiz "${RAIZ}"`);
   assert.equal(a.pasta, RAIZ);
@@ -201,20 +201,24 @@ test("rodar: o gateway vai pelo bash do Git, o resto pelo node com o .env, e o c
     chamadas.push({ comando, args, opcoes });
     return { status: comando === NODE ? 2 : 0 };
   };
-  const opcoes = { raiz: r, node: NODE, bash, ambiente: { PATH: "C:\\duplicado", Path: "C:\\Windows\\System32" }, executar };
+  const motor = join(r, "motor");
+  const opcoes = { raiz: r, motor, node: NODE, bash, ambiente: { PATH: "C:\\duplicado", Path: "C:\\Windows\\System32" }, executar };
   assert.equal(rodar("gateway", opcoes), 0);
   assert.equal(rodar("painel", opcoes), 2);
   assert.equal(rodar("timer", opcoes), 2);
   rodar("resumo", opcoes);
   rodar("backup", opcoes);
   assert.deepEqual(chamadas.map((c) => [c.comando, ...c.args]), [
-    [bash, "-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", "gateway", "ops/agente/gateway.sh"],
-    [NODE, "--env-file=.env", "site/servidor/server.mjs"],
-    [NODE, "--env-file=.env", "ops/operacao/timer.mjs", "--parte", "rapida"],
-    [NODE, "--env-file=.env", "ops/operacao/vigia.mjs", "resumo"],
-    [NODE, "--env-file=.env", "ops/operacao/backup.mjs"],
+    [bash, "-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", "gateway", join(motor, "ops", "agente", "gateway.sh").split("\\").join("/")],
+    [NODE, "--env-file=.env", join(motor, "site", "servidor", "server.mjs")],
+    [NODE, "--env-file=.env", join(motor, "ops", "operacao", "timer.mjs"), "--parte", "rapida"],
+    [NODE, "--env-file=.env", join(motor, "ops", "operacao", "vigia.mjs"), "resumo"],
+    [NODE, "--env-file=.env", join(motor, "ops", "operacao", "backup.mjs")],
   ]);
+  // O cwd é o workspace (o .env e os dados); o script vem do motor, e o filho recebe as duas raízes.
   assert.equal(chamadas[0].opcoes.cwd, r);
+  assert.equal(chamadas[1].opcoes.env.BRAIN_MOTOR, motor);
+  assert.equal(chamadas[1].opcoes.env.BRAIN_WORKSPACE, r);
   // O bash do Git entra na frente do PATH que o Windows deu, sem criar uma segunda chave.
   const caminhos = [dirname(bash), resolve(dirname(bash), "..", "usr", "bin"), "C:\\Windows\\System32"].join(delimiter);
   assert.equal(chamadas[1].opcoes.env.Path, caminhos);
@@ -319,7 +323,7 @@ test("reiniciar aceita um processo só (o PowerShell não faz array) e recusa fo
 test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de cada serviço", () => {
   const raiz = "/Users/g/brain";
   const node = "/Users/g/.nvm/v24/bin/node";
-  const p = (n, o) => plistDoServico(n, { raiz, node, ...o });
+  const p = (n, o) => plistDoServico(n, { raiz, motor: raiz, node, ...o });
   for (const [nome, rodarNome] of [["gateway", "gateway"], ["painel", "painel"], ["timer", "timer"], ["timer-lento", "timer-lento"], ["vigia", "vigia"], ["vigia-resumo", "resumo"]]) {
     const x = p(nome);
     assert.match(x, new RegExp(`<string>dev\\.gustavo-brain\\.${nome}</string>`));
@@ -337,13 +341,13 @@ test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de
   assert.match(p("vigia"), /<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
   assert.match(p("vigia-resumo"), /<key>Hour<\/key>\s*<integer>21<\/integer>\s*<key>Minute<\/key>\s*<integer>0<\/integer>/);
   assert.match(p("vigia-resumo", { diarioAs: "08:30" }), /<integer>8<\/integer>\s*<key>Minute<\/key>\s*<integer>30<\/integer>/);
-  assert.match(plistDoServico("gateway", { raiz: "/a&b", node }), /\/a&amp;b/);
+  assert.match(plistDoServico("gateway", { raiz: "/a&b", motor: "/a&b", node }), /\/a&amp;b/);
   assert.throws(() => p("tunel"), /desconhecido/);
 });
 
 test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gateway antigo primeiro", () => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-plists-"));
-  const feitos = gerarPlists({ raiz, node: "/n/node" });
+  const feitos = gerarPlists({ raiz, motor: raiz, node: "/n/node" });
   assert.deepEqual(readdirSync(join(raiz, "estado", "launchd")).sort(), feitos.map((f) => `${f.label}.plist`).sort());
   assert.equal(feitos.length, 7);
   assert.match(readFileSync(feitos[0].arquivo, "utf8"), /dev\.gustavo-brain\.gateway/);
@@ -353,7 +357,20 @@ test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gat
   assert.ok(cmds.includes("launchctl bootout gui/501/dev.gustavo-brain.painel"));
 });
 
-const UNIT = { raiz: "/r", node: "/n" };
+const UNIT = { motor: "/m", workspace: "/w", node: "/n" };
+
+test("unit: env do workspace, script do motor, cwd no workspace", () => {
+  const { service } = unitDoServico("painel", { motor: "/m", workspace: "/w", node: "/n/node", casa: "/h" });
+  assert.match(service, /--env-file=\/w\/\.env/);
+  assert.match(service, /\/m\/ops\/operacao\/servico\.mjs rodar painel/);
+  assert.match(service, /WorkingDirectory=\/w\n/);
+  assert.match(service, /Environment=BRAIN_MOTOR=\/m\n/);
+  assert.match(service, /Environment=BRAIN_WORKSPACE=\/w\n/);
+});
+
+test("lacerda avisa pelo avisar.mjs do motor", () => {
+  assert.match(unitDoServico("lacerda-prospeccao", { motor: "/m", workspace: "/w", node: "/n/node", casa: "/h" }).service, /\/m\/ops\/canal\/avisar\.mjs/);
+});
 
 test("units do systemd: o que fica de pé reinicia sempre, a cada 10 s, e liga no login", () => {
   for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"]) {
@@ -370,8 +387,8 @@ test("units do systemd: comando, pasta e fuso de todo serviço", () => {
   for (const nome of ["gateway", "timer", "backup"]) {
     const { service } = unitDoServico(nome, UNIT);
     assert.match(service, /Environment=TZ=America\/Sao_Paulo/);
-    assert.match(service, /WorkingDirectory=\/r\n/);
-    assert.match(service, new RegExp(`ExecStart=/n --env-file=/r/\\.env /r/ops/operacao/servico\\.mjs rodar ${nome}\\n`));
+    assert.match(service, /WorkingDirectory=\/w\n/);
+    assert.match(service, new RegExp(`ExecStart=/n --env-file=/w/\\.env /m/ops/operacao/servico\\.mjs rodar ${nome}\\n`));
   }
   assert.match(unitDoServico("gateway", UNIT).service, /^\[Unit\]\nDescription=/);
   assert.throws(() => unitDoServico("outro", UNIT), /serviço desconhecido: outro/);
@@ -379,17 +396,17 @@ test("units do systemd: comando, pasta e fuso de todo serviço", () => {
 
 test("units do systemd: PATH com a pasta do node primeiro (o node vem do nvm e o gateway.sh, o openclaw e os MCPs o chamam pelo PATH)", () => {
   for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc", "navegador", "timer", "vigia", "backup"]) {
-    const { service } = unitDoServico(nome, { raiz: "/r", node: "/home/g/.nvm/versions/node/v24/bin/node" });
+    const { service } = unitDoServico(nome, { motor: "/r", workspace: "/r", node: "/home/g/.nvm/versions/node/v24/bin/node" });
     assert.match(service, /\nEnvironment=PATH=\/home\/g\/\.nvm\/versions\/node\/v24\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin\n/);
   }
-  assert.match(unitDoServico("gateway", { raiz: "/r", node: "/n/bin/node" }).service, /\nEnvironment=PATH=\/n\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin\n/);
-  assert.match(unitDoServico("gateway", { raiz: "/r", node: "/meu 100%/bin/node" }).service, /\nEnvironment="PATH=\/meu 100%%\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin"\n/);
+  assert.match(unitDoServico("gateway", { motor: "/r", workspace: "/r", node: "/n/bin/node" }).service, /\nEnvironment=PATH=\/n\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin\n/);
+  assert.match(unitDoServico("gateway", { motor: "/r", workspace: "/r", node: "/meu 100%/bin/node" }).service, /\nEnvironment="PATH=\/meu 100%%\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin"\n/);
 });
 
 test("units do systemd: caminho com espaço vai entre aspas e % e $ são escapados", () => {
-  const { service } = unitDoServico("gateway", { raiz: "/meu brain/100%", node: "/n" });
+  const { service } = unitDoServico("gateway", { motor: "/meu brain/100%", workspace: "/meu brain/100%", node: "/n" });
   assert.match(service, /ExecStart=\/n "--env-file=\/meu brain\/100%%\/\.env" "\/meu brain\/100%%\/ops\/operacao\/servico\.mjs" rodar gateway\n/);
-  assert.match(unitDoServico("gateway", { raiz: "/a$b", node: "/n" }).service, /--env-file=\/a\$\$b\/\.env/);
+  assert.match(unitDoServico("gateway", { motor: "/a$b", workspace: "/a$b", node: "/n" }).service, /--env-file=\/a\$\$b\/\.env/);
 });
 
 test("units do systemd: timers com o ritmo de cada rodada, todos Persistent, as diárias no horário", () => {
@@ -411,12 +428,12 @@ test("units do systemd: timers com o ritmo de cada rodada, todos Persistent, as 
 test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .env", () => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
   const nomes = (feitos) => feitos.map((f) => f.nome);
-  const sem = gerarUnits({ raiz, node: "/n/node", lacerda: join(raiz, "sem-clone") });
+  const sem = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
   assert.deepEqual(nomes(sem), ["gateway", "painel", "xvfb", "novnc", "navegador", "timer", "timer-lento", "vigia", "resumo", "backup", "deploy"]);
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=\nOUTRA=1\n");
-  assert.ok(!nomes(gerarUnits({ raiz, node: "/n/node", lacerda: join(raiz, "sem-clone") })).includes("tunel"));
+  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") })).includes("tunel"));
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=segredo\n");
-  const com = gerarUnits({ raiz, node: "/n/node", lacerda: join(raiz, "sem-clone") });
+  const com = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
   assert.deepEqual(nomes(com).slice(0, 3), ["gateway", "painel", "tunel"]);
   assert.deepEqual(readdirSync(join(raiz, "estado", "systemd")).sort(), [
     ...["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"].map((n) => `gustavo-brain-${n}.service`),
@@ -426,12 +443,12 @@ test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .en
   assert.deepEqual(timer.arquivos.map((a) => a.slice(a.lastIndexOf("/") + 1)), ["gustavo-brain-timer.service", "gustavo-brain-timer.timer"]);
   assert.match(readFileSync(com[0].arquivos[0], "utf8"), /ExecStart=\/n\/node /);
   const saida = join(raiz, "outra");
-  assert.equal(gerarUnits({ raiz, saida, node: "/n/node", lacerda: join(raiz, "sem-clone") })[0].arquivos[0], join(saida, "gustavo-brain-gateway.service"));
+  assert.equal(gerarUnits({ workspace: raiz, motor: "/m", saida, node: "/n/node", lacerda: join(raiz, "sem-clone") })[0].arquivos[0], join(saida, "gustavo-brain-gateway.service"));
 });
 
 // No Windows o join usa barra invertida (e a unit a escapa); a unit é de Linux, então comparo só com "/".
 const barras = (texto) => texto.replace(/\\+/g, "/");
-const LACERDA = { raiz: "/r", node: "/home/g/.nvm/versions/node/v24/bin/node", lacerda: "/home/g/servicos/lacerda-tech", casa: "/home/g" };
+const LACERDA = { motor: "/r", workspace: "/w", node: "/home/g/.nvm/versions/node/v24/bin/node", lacerda: "/home/g/servicos/lacerda-tech", casa: "/home/g" };
 
 test("unit da Lacerda: roda o servidor da prospecção no clone, com as variáveis e o claude no PATH, sem segredo", () => {
   const { timer, service: bruto } = unitDoServico("lacerda-prospeccao", LACERDA);
@@ -450,7 +467,7 @@ test("unit da Lacerda: roda o servidor da prospecção no clone, com as variáve
 });
 
 test("unit da Lacerda: sem a pasta informada, o padrão é ~/servicos/lacerda-tech", () => {
-  const service = barras(unitDoServico("lacerda-prospeccao", { raiz: "/r", node: "/n/node", casa: "/home/g" }).service);
+  const service = barras(unitDoServico("lacerda-prospeccao", { motor: "/r", workspace: "/w", node: "/n/node", casa: "/home/g" }).service);
   assert.match(service, /WorkingDirectory=\/home\/g\/servicos\/lacerda-tech\n/);
 });
 
@@ -458,10 +475,10 @@ test("gerarUnits: a unit da Lacerda só sai com o clone (prospeccao/servidor.mjs
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
   const clone = mkdtempSync(join(tmpdir(), "lacerda-"));
   const nomes = (feitos) => feitos.map((f) => f.nome);
-  assert.ok(!nomes(gerarUnits({ raiz, node: "/n/node", lacerda: clone })).includes("lacerda-prospeccao"));
+  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: clone })).includes("lacerda-prospeccao"));
   mkdirSync(join(clone, "prospeccao"));
   writeFileSync(join(clone, "prospeccao", "servidor.mjs"), "");
-  const feitos = gerarUnits({ raiz, node: "/n/node", lacerda: clone });
+  const feitos = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: clone });
   const f = feitos.find((x) => x.nome === "lacerda-prospeccao");
   assert.deepEqual(f.arquivos.map((a) => basename(a)), ["lacerda-prospeccao.service"]);
   assert.ok(readFileSync(f.arquivos[0], "utf8").includes(`WorkingDirectory=${clone}\n`));
@@ -473,7 +490,7 @@ test("gerarUnits: a unit da Lacerda só sai com o clone (prospeccao/servidor.mjs
 
 test("comandosSystemd: copia, recarrega, liga o timer quando há e mantém de pé sem login", () => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
-  const cmds = comandosSystemd(gerarUnits({ raiz, node: "/n/node", lacerda: join(raiz, "sem-clone") }));
+  const cmds = comandosSystemd(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") }));
   const i = (c) => cmds.indexOf(c);
   assert.equal(cmds[0], "mkdir -p ~/.config/systemd/user");
   assert.ok(cmds.some((c) => c === `cp "${join(raiz, "estado", "systemd", "gustavo-brain-vigia.timer")}" ~/.config/systemd/user/`));
@@ -526,12 +543,12 @@ test("rodar: xvfb chama o Xvfb na tela :99 e o novnc, o novnc.sh pelo bash", () 
   const r = raizComGit();
   const chamadas = [];
   const executar = (comando, args) => (chamadas.push([comando, ...args]), { status: 0 });
-  const opcoes = { raiz: r, node: "/n", bash: "bash", cloudflared: null, ambiente: {}, executar };
+  const opcoes = { raiz: r, motor: "/m", node: "/n", bash: "bash", cloudflared: null, ambiente: {}, executar };
   rodar("xvfb", opcoes);
   rodar("novnc", opcoes);
   assert.deepEqual(chamadas, [
     ["Xvfb", ":99", "-screen", "0", "1440x900x24"],
-    ["bash", "-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", "novnc", "ops/operacao/novnc.sh"],
+    ["bash", "-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", "novnc", join("/m", "ops", "operacao", "novnc.sh").split("\\").join("/")],
   ]);
 });
 

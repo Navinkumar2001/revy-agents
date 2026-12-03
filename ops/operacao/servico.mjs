@@ -37,18 +37,19 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
-import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 
 const PREFIXO = "brain-";
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-// O que cada serviço roda, a partir da raiz. `bash: true` é script do Git Bash; `cloudflared: true`
+// O que cada serviço roda. O primeiro argumento de bash e node é script do motor (vira caminho absoluto em `rodar`;
+// o cwd é o workspace). `bash: true` é script do Git Bash; `cloudflared: true`
 // é o túnel (no Windows lê o config.yml, no Linux o TUNNEL_TOKEN do .env); `direto` é um programa
 // chamado como está (a tela virtual do Linux); o resto é node com o .env.
 const SERVICOS = {
@@ -117,7 +118,7 @@ function abrirLog(raiz, nome) {
 
 // Roda um serviço em primeiro plano e devolve o código de saída. É o que a tarefa agendada chama.
 // `executar(comando, args, opcoes)` é o spawnSync; os testes passam um falso.
-export function rodar(nome, { raiz, node = process.execPath, ambiente = process.env, bash = acharBash({ ambiente }), cloudflared = acharCloudflared({ ambiente }), agora = Date.now(), executar = spawnSync } = {}) {
+export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPath, ambiente = process.env, bash = acharBash({ ambiente }), cloudflared = acharCloudflared({ ambiente }), agora = Date.now(), executar = spawnSync } = {}) {
   const servico = SERVICOS[nome];
   if (!servico) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(SERVICOS).join(", ")})`);
   const { fd: log, arquivo } = abrirLog(raiz, nome);
@@ -131,7 +132,7 @@ export function rodar(nome, { raiz, node = process.execPath, ambiente = process.
       writeSync(log, "Git Bash não encontrado: instale o Git for Windows\n");
       return 1;
     }
-    const env = { ...ambiente };
+    const env = ambienteComRaizes(raiz, { env: ambiente, motor });
     if (bash !== "bash") {
       // ops/operacao/timer.mjs chama `bash ops/agente/gateway.sh` pelo PATH: o do Git tem de vir antes do System32.
       // No Windows alguns hosts entregam PATH e Path ao mesmo tempo. O spawn preserva só
@@ -145,10 +146,13 @@ export function rodar(nome, { raiz, node = process.execPath, ambiente = process.
     // O Git Bash não escreve num handle que o node abriu só para acrescentar: a saída sumia e
     // o `set -e` do gateway.sh saía com 1 no primeiro echo. O próprio bash abre o log com >>.
     if (servico.bash) env.BRAIN_SERVICO_LOG = arquivo;
+    const [script, ...resto] = servico.args;
+    // O Git Bash recebe o script com barra normal (o caminho do Windows viria com "\").
+    const doMotor = [servico.bash ? barra(join(motor, ...script.split("/"))) : join(motor, ...script.split("/")), ...resto];
     const [comando, args] = servico.bash
-      ? [bash, ["-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", nome, ...servico.args]]
+      ? [bash, ["-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", nome, ...doMotor]]
       : servico.cloudflared ? [cloudflared, servico.args]
-      : servico.direto ? [servico.direto, servico.args] : [node, ["--env-file=.env", ...servico.args]];
+      : servico.direto ? [servico.direto, servico.args] : [node, ["--env-file=.env", ...doMotor]];
     const r = executar(comando, args, { cwd: raiz, env, stdio: ["ignore", log, log], windowsHide: true });
     if (r.error) writeSync(log, `não rodou: ${r.error.code ?? "erro"}\n`);
     return r.status ?? 1;
@@ -161,12 +165,12 @@ const xml = (texto) => String(texto).replace(/&/g, "&amp;").replace(/</g, "&lt;"
 const entreAspas = (caminho) => `"${caminho}"`;
 
 // A linha que a tarefa executa: conhost --headless dá um console sem janela ao node.
-export function acaoDaTarefa(nome, { raiz, motor = raiz, node, conhost }) {
+export function acaoDaTarefa(nome, { raiz, motor = raizDoMotor(), node, conhost }) {
   return { comando: conhost, argumentos: ["--headless", entreAspas(node), entreAspas(join(motor, "ops", "operacao", "servico.mjs")), "rodar", nome, "--raiz", entreAspas(raiz)].join(" "), pasta: raiz };
 }
 
 // A definição da tarefa no formato do Agendador do Windows (schtasks /Create /XML).
-export function xmlDaTarefa(tarefa, { raiz, motor = raiz, node, conhost, usuario }) {
+export function xmlDaTarefa(tarefa, { raiz, motor = raizDoMotor(), node, conhost, usuario }) {
   const acao = acaoDaTarefa(tarefa.nome, { raiz, motor, node, conhost });
   const gatilhos = [];
   if (tarefa.noLogon) gatilhos.push(`    <LogonTrigger>\n      <Enabled>true</Enabled>\n      <UserId>${xml(usuario)}</UserId>\n    </LogonTrigger>`);
@@ -233,7 +237,7 @@ const linhaDe = (args) => ["schtasks", ...args.map((a) => (/\s/.test(a) ? entreA
 
 // Registra as tarefas e sobe o gateway. Com `seco`, só devolve o que faria: não grava arquivo nem
 // registra nada (o `whoami` roda, é leitura). Devolve { passos, avisos, xmls }; lança na primeira falha.
-export function instalar({ raiz, motor = raiz, seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir() }) {
+export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir() }) {
   exigirWindows(plataforma);
   const avisos = [];
   // O túnel só entra montado: sem o config.yml ele não sabe para onde apontar.
@@ -316,7 +320,7 @@ const ANTIGO_MAC = "ai.openclaw.gateway";
 
 const strXml = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function plistDoServico(nome, { raiz, motor = raiz, node = process.execPath, pathBase = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", diarioAs } = {}) {
+export function plistDoServico(nome, { raiz, motor = raizDoMotor(), node = process.execPath, pathBase = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", diarioAs } = {}) {
   const def = SERVICOS_MAC[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(SERVICOS_MAC).join(", ")})`);
   const hora = diarioAs ?? def.diarioAs;
@@ -333,13 +337,13 @@ export function plistDoServico(nome, { raiz, motor = raiz, node = process.execPa
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-${chave("Label", `<string>${LABEL_MAC}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
+${chave("Label", `<string>${LABEL_MAC}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t\t<key>BRAIN_MOTOR</key>\n\t\t<string>${strXml(motor)}</string>\n\t\t<key>BRAIN_WORKSPACE</key>\n\t\t<string>${strXml(raiz)}</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
 </plist>
 `;
 }
 
 // Escreve um plist por serviço em `saida` (padrão estado/launchd/). Não toca no launchd.
-export function gerarPlists({ raiz, motor = raiz, saida = join(raiz, "estado", "launchd"), node = process.execPath, pathBase } = {}) {
+export function gerarPlists({ raiz, motor = raizDoMotor(), saida = join(raiz, "estado", "launchd"), node = process.execPath, pathBase } = {}) {
   mkdirSync(saida, { recursive: true });
   mkdirSync(join(raiz, "estado", "logs"), { recursive: true });
   return Object.keys(SERVICOS_MAC).map((nome) => {
@@ -384,6 +388,13 @@ const UNITS = {
 
 // % e $ têm sentido próprio no systemd; espaço pede aspas no ExecStart.
 const paraUnit = (v) => String(v).replace(/%/g, "%%");
+// A unit é sempre de Linux: caminho com barra normal mesmo quando gerada no Windows.
+const barra = (v) => String(v).split("\\").join("/");
+const linhaEnv = (nome, valor) => {
+  const t = paraUnit(`${nome}=${valor}`);
+  return /[\s"'\\]/.test(t) ? `Environment="${t.replace(/(["\\])/g, "\\$1")}"` : `Environment=${t}`;
+};
+const ambienteDasRaizes = (motor, workspace) => `${linhaEnv("BRAIN_MOTOR", barra(motor))}\n${linhaEnv("BRAIN_WORKSPACE", barra(workspace))}`;
 const argumentoUnit = (v) => {
   const t = paraUnit(v).replace(/\$/g, "$$$$");
   return /[\s"'\\]/.test(t) ? `"${t.replace(/(["\\])/g, "\\$1")}"` : t;
@@ -399,13 +410,14 @@ const lacerdaDir = (lacerda, casa) => {
   return isAbsolute(dir) ? dir : resolve(dir);
 };
 
-function unitDaLacerda({ raiz, motor = raiz, node, lacerda, casa }) {
+function unitDaLacerda({ motor, workspace, node, lacerda, casa }) {
   const dir = lacerdaDir(lacerda, casa);
   // O servidor carrega o .env do clone sozinho (variável já definida no ambiente vence o arquivo), então sem --env-file
   // e sem segredo na unit: o PROSPECCAO_TOKEN fica só no .env do clone.
   // O aviso (PROSPECCAO_AVISO_CMD) é separado por espaço e rodado sem shell: caminho com espaço não funciona aqui.
   const path = paraUnit([dirname(node), join(casa, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
-  const aviso = paraUnit(`${node} ${join(motor, "ops", "canal", "avisar.mjs")}`);
+  // O avisar.mjs é do motor e acha o .env e as pessoas pelo BRAIN_WORKSPACE, que o servidor passa ao filho.
+  const aviso = paraUnit(`${node} ${posix.join(barra(motor), "ops", "canal", "avisar.mjs")}`);
   const quote = (v) => (/[\s"'\\]/.test(v) ? `"${v.replace(/(["\\])/g, "\\$1")}"` : v);
   const service = `[Unit]
 Description=Servidor de prospecção da Lacerda (WhatsApp)
@@ -417,6 +429,7 @@ Environment=${quote(`PATH=${path}`)}
 Environment=PROSPECCAO_PAINEL=nenhum
 Environment=PROSPECCAO_AGENTE=claude
 Environment=${quote(`PROSPECCAO_AVISO_CMD=${aviso}`)}
+${ambienteDasRaizes(motor, workspace)}
 WorkingDirectory=${paraUnit(dir)}
 ExecStart=${[node, "prospeccao/servidor.mjs"].map(argumentoUnit).join(" ")}
 Restart=always
@@ -428,12 +441,12 @@ WantedBy=default.target
   return { service, timer: null };
 }
 
-export function unitDoServico(nome, { raiz, motor = raiz, node = process.execPath, lacerda, casa = homedir() } = {}) {
-  if (nome === LACERDA_UNIT) return unitDaLacerda({ raiz, motor, node, lacerda, casa });
+export function unitDoServico(nome, { motor = raizDoMotor(), workspace = raizDoWorkspace(), node = process.execPath, lacerda, casa = homedir() } = {}) {
+  if (nome === LACERDA_UNIT) return unitDaLacerda({ motor, workspace, node, lacerda, casa });
   const def = UNITS[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(UNITS).join(", ")})`);
-  const envFile = `--env-file=${join(raiz, ".env")}`;
-  const exec = [node, envFile, join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome].map(argumentoUnit).join(" ");
+  const envFile = `--env-file=${posix.join(barra(workspace), ".env")}`;
+  const exec = [node, envFile, posix.join(barra(motor), "ops", "operacao", "servico.mjs"), "rodar", nome].map(argumentoUnit).join(" ");
   // O node vem do nvm: gateway.sh, o openclaw (#!/usr/bin/env node) e os MCPs o chamam pelo PATH, e a unit não tem login shell.
   const path = paraUnit([dirname(node), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
   const ambientePath = /[\s"'\\]/.test(path) ? `Environment="PATH=${path.replace(/(["\\])/g, "\\$1")}"` : `Environment=PATH=${path}`;
@@ -445,7 +458,8 @@ ${dependencia}
 Type=${def.sempre ? "simple" : "oneshot"}
 Environment=TZ=America/Sao_Paulo
 ${ambientePath}
-WorkingDirectory=${paraUnit(raiz)}
+${ambienteDasRaizes(motor, workspace)}
+WorkingDirectory=${paraUnit(barra(workspace))}
 ExecStart=${exec}
 ${def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
 `;
@@ -466,9 +480,9 @@ WantedBy=timers.target
 }
 
 // O túnel só entra com o TUNNEL_TOKEN no .env (o valor nunca é lido para fora desta função).
-function temTunelToken(raiz) {
+function temTunelToken(workspace) {
   try {
-    return /^TUNNEL_TOKEN=["']?[^\s"']/m.test(readFileSync(join(raiz, ".env"), "utf8"));
+    return /^TUNNEL_TOKEN=["']?[^\s"']/m.test(readFileSync(join(workspace, ".env"), "utf8"));
   } catch {
     return false;
   }
@@ -476,12 +490,12 @@ function temTunelToken(raiz) {
 
 // Escreve as units em `saida` (padrão estado/systemd/). Não toca no systemd.
 // A da Lacerda só entra com o clone no lugar (senão ficaria em loop de falha) e leva o nome sem prefixo.
-export function gerarUnits({ raiz, motor = raiz, saida = join(raiz, "estado", "systemd"), node = process.execPath, lacerda, casa = homedir() }) {
+export function gerarUnits({ motor = raizDoMotor(), workspace = raizDoWorkspace(), saida = join(workspace, "estado", "systemd"), node = process.execPath, lacerda, casa = homedir() }) {
   mkdirSync(saida, { recursive: true });
-  const comTunel = temTunelToken(raiz);
+  const comTunel = temTunelToken(workspace);
   const comLacerda = existsSync(join(lacerdaDir(lacerda, casa), "prospeccao", "servidor.mjs"));
   return [...Object.keys(UNITS), LACERDA_UNIT].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== LACERDA_UNIT || comLacerda)).map((nome) => {
-    const u = unitDoServico(nome, { raiz, motor, node, lacerda, casa });
+    const u = unitDoServico(nome, { motor, workspace, node, lacerda, casa });
     const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
       const arquivo = join(saida, `${nome === LACERDA_UNIT ? "" : UNIT_PREFIXO}${nome}.${tipo}`);
       writeFileSync(arquivo, texto);
@@ -579,17 +593,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     if (args[0] === "rodar") process.exit(rodar(args[1], { raiz }));
     else if (args[0] === "plists") {
-      const feitos = gerarPlists({ raiz, motor: raizDoMotor(), saida: arg("--saida") && resolve(arg("--saida")) });
+      const feitos = gerarPlists({ raiz, saida: arg("--saida") && resolve(arg("--saida")) });
       for (const f of feitos) console.log(`escrito ${f.arquivo}`);
       console.log("\nNada foi carregado. Para virar o gateway e subir os serviços, rode você mesmo:\n");
       for (const c of comandosLaunchd(feitos)) console.log(c);
     } else if (args[0] === "units") {
-      const feitos = gerarUnits({ raiz, motor: raizDoMotor(), saida: arg("--saida") && resolve(arg("--saida")) });
+      const feitos = gerarUnits({ motor: raizDoMotor(), workspace: raiz, saida: arg("--saida") && resolve(arg("--saida")) });
       for (const f of feitos) for (const a of f.arquivos) console.log(`escrito ${a}`);
       console.log("\nNada foi carregado. Para subir os serviços, rode você mesmo:\n");
       for (const c of comandosSystemd(feitos)) console.log(c);
     } else if (args[0] === "instalar") {
-      const r = instalar({ raiz, motor: raizDoMotor(), seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
+      const r = instalar({ raiz, seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
       console.log(seco ? `Simulação: nada foi registrado. Usuário das tarefas: ${r.usuario}` : `Tarefas registradas para ${r.usuario}.`);
       for (const p of r.passos) {
         if (p.tarefa) {

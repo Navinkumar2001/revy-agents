@@ -13,6 +13,7 @@ import { notaDaTela } from './tela.mjs';
 import { MAX_ANEXOS, NOME_GERADO, notaDeAnexos } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { MAX_NOME_ROTINA, MAX_NOME_SKILL, SLUG_SKILL } from '../publico/criar.mjs';
+import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 
 const LIMITE_TEXTO = 4000;
 // Nota do projeto: as fontes listadas cabem no trecho, com teto de itens e de tamanho.
@@ -86,10 +87,12 @@ function recadoDeCriacao(raiz, criar, projeto) {
 // O bash é o do Git: o do PATH, no Windows, costuma ser o WSL, e lá o ops/agente/gateway.sh não roda.
 // O CLI leva ~40 s para subir (timer.mjs): o teto do turno (timeoutSeconds, 600 s) mais folga, para quem corta ser o gateway.
 const TEMPO_DO_CLI = 660_000;
+// O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
+const GATEWAY = () => scriptDoMotor('ops/agente/gateway.sh', { barra: true });
 function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
   return (pessoa, texto, conversa, sinal, escolha) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];
-    const filho = spawn(bash, ['ops/agente/gateway.sh', 'agent', '--agent', pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'], { cwd: raiz, timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
+    const filho = spawn(bash, [GATEWAY(), 'agent', '--agent', pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'], { cwd: raiz, env: ambienteComRaizes(raiz), timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
     const partes = []; let tamanho = 0, erros = '';
     // Só o fim do stderr: é onde o openclaw diz por que falhou.
     filho.stderr.on('data', (parte) => { erros = (erros + parte).slice(-2000); });

@@ -537,3 +537,21 @@ test('brain: conflito com a branch da raiz aborta o merge, não roda o portão n
   assert.equal(git(a.cwd, 'status', '--porcelain'), '', 'merge abortado, worktree limpa');
   assert.equal(readFileSync(join(c.raiz, 'a.txt'), 'utf8'), 'da B\n');
 });
+
+test('portaoPadrao: worktree sem ops/ roda lint e skills do motor por caminho absoluto, com BRAIN_WORKSPACE na worktree', async (t) => {
+  const wt = mkdtempSync(join(tmpdir(), 'portao-ws-'));
+  t.after(() => rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const motor = join(tmpdir(), 'motor-de-mentira');
+  const chamadas = [];
+  const r = await portaoPadrao({ cwd: wt, motor, executar: async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return { status: 0, stdout: '', stderr: '' }; } });
+  assert.deepEqual(r, { ok: true });
+  assert.equal(chamadas.length, 3);
+  assert.equal(chamadas[0].args[0], join(motor, 'Skills', 'lint', 'scripts', 'lint.mjs'));
+  assert.equal(chamadas[1].args[0], join(motor, 'ops', 'skills', 'skills-qualidade.mjs'));
+  for (const c of chamadas) {
+    assert.equal(c.cmd, process.execPath);
+    assert.equal(c.o.cwd, wt);
+    assert.equal(c.o.ambiente.BRAIN_WORKSPACE, wt);
+    assert.equal(c.o.ambiente.BRAIN_MOTOR, motor);
+  }
+});

@@ -24,7 +24,7 @@ import {
   selecionarCasos,
 } from "./skills-qualidade.mjs";
 import { arquivoPessoas, relativo } from "../comum/caminhos.mjs";
-import { raizDoMotor } from "../comum/raizes.mjs";
+import { raizDoMotor, scriptDoMotor } from "../comum/raizes.mjs";
 
 const SKILL = (nome) => `---
 name: ${nome}
@@ -366,7 +366,7 @@ test("argumentos do agente usam o runtime local da configuração temporária", 
   assert.equal(typeof qualidade.argumentosDoGateway, "function");
   assert.deepEqual(
     qualidade.argumentosDoGateway({ perfil: "skills-x", sessao: "sessao-1", pedido: "oi" }),
-    ["ops/agente/gateway.sh", "agent", "--local", "--agent", "skills-x", "--session-id", "sessao-1", "--message", "oi", "--json"],
+    [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--local", "--agent", "skills-x", "--session-id", "sessao-1", "--message", "oi", "--json"],
   );
 });
 

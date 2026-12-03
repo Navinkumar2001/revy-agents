@@ -6,6 +6,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { acharSegredos } from "../empresa/git-sync.mjs";
 import { NOME_SKILL } from "./scripts.mjs";
 import { spawn } from "node:child_process";
+import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 
 // ---- skills-contrato ----
 // Contrato de qualidade de uma skill, sem tocar no disco. Usado antes de a
@@ -303,11 +304,11 @@ export function precisaRodar(raiz, agora = Date.now()) {
 export function disparar(raiz, { agora = Date.now(), iniciar = spawn, env = process.env } = {}) {
   if (!precisaRodar(raiz, agora)) return null;
   if (env.BRAIN_SKILLS_GATEWAY === "0") return null;
-  const filho = iniciar(process.execPath, ["ops/skills/skills-qualidade.mjs", "--todas"], {
+  const filho = iniciar(process.execPath, [scriptDoMotor("ops/skills/skills-qualidade.mjs"), "--todas"], {
     cwd: raiz,
     detached: true,
     stdio: "ignore",
-    env: { ...env, BRAIN_SKILLS_GATEWAY: "1" },
+    env: ambienteComRaizes(raiz, { env: { ...env, BRAIN_SKILLS_GATEWAY: "1" } }),
   });
   filho.on("error", () => {});
   filho.unref();

@@ -38,7 +38,7 @@ import { pegarTrava } from "../empresa/git-sync.mjs";
 import { alertar as alertarDeVerdade } from "./alerta.mjs";
 import { arquivoDoMarcador, painelOcupado } from "./ocupado.mjs";
 import { gerarUnits } from "./servico.mjs";
-import { raizDoMotor } from "../comum/raizes.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 
 const UNIT = (nome) => `gustavo-brain-${nome}.service`;
 // Ordem do restart: o painel por último, que é por onde o Gustavo acompanha.
@@ -118,10 +118,11 @@ export function planejar(motor, mudados, { ler = lerTexto } = {}) {
 // senão o .service), como `comandosSystemd`. Mudada: .timer reinicia o timer; .service de serviço sempre de pé volta
 // na lista `reiniciar`; .service de timer não pede nada (a próxima rodada já usa a nova).
 // `soVer`: ensaio, só devolve o que mudaria, sem copiar nem chamar o systemctl (o deploy usa para decidir se espera).
-export function sincronizarUnits({ raiz, destino, node = process.execPath, executar, gerar = gerarUnits, soVer = false }) {
+// `motor` é o checkout que o deploy atualiza; `workspace`, a pasta dos dados (as units rodam nela).
+export function sincronizarUnits({ motor, workspace = raizDoWorkspace(), destino, node = process.execPath, executar, gerar = gerarUnits, soVer = false }) {
   const temp = mkdtempSync(join(tmpdir(), "brain-units-"));
   try {
-    const feitos = gerar({ raiz, saida: temp, node });
+    const feitos = gerar({ motor, workspace, saida: temp, node });
     const r = { novas: [], mudadas: [], reiniciar: [] };
     const copiar = [];
     for (const f of feitos) {
@@ -194,6 +195,7 @@ function puxar({ gitDir, git, agora }) {
 
 export async function rodarDeploy({
   raiz,
+  workspace = raizDoWorkspace(),
   agora = Date.now(),
   executar = executarDeVerdade,
   alertar = (o) => alertarDeVerdade(raiz, { ...o, agora }),
@@ -236,7 +238,7 @@ export async function rodarDeploy({
   let previaUnits = { reiniciar: [] };
   if (plano.units) {
     try {
-      previaUnits = sincronizarUnits({ raiz, destino: destinoUnits, node, executar, gerar, soVer: true });
+      previaUnits = sincronizarUnits({ motor: raiz, workspace, destino: destinoUnits, node, executar, gerar, soVer: true });
     } catch { /* o erro de verdade aparece na cópia, mais abaixo */ }
   }
   if (plano.npm || [...plano.reiniciar, ...previaUnits.reiniciar].some((n) => n === "painel" || n === "gateway")) {
@@ -273,7 +275,7 @@ export async function rodarDeploy({
   let units = { novas: [], mudadas: [], reiniciar: [] };
   if (plano.units) {
     try {
-      units = sincronizarUnits({ raiz, destino: destinoUnits, node, executar, gerar });
+      units = sincronizarUnits({ motor: raiz, workspace, destino: destinoUnits, node, executar, gerar });
     } catch (e) {
       return falhar(`units: ${e.message}`);
     }
