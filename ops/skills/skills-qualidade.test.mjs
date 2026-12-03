@@ -506,3 +506,14 @@ test("gravarCache junta com o que outra rodada gravou no meio", (t) => {
   gravarCache(raiz, minha);
   assert.deepEqual([...lerCache(raiz).keys()].sort(), ["da-manual", "da-semanal"]);
 });
+
+test("na VPS o eval comportamental se roda de novo num escopo com teto de memória e vítima preferida do OOM", () => {
+  const base = { plataforma: "linux", env: { BRAIN_SKILLS_GATEWAY: "1" }, execPath: "/n/node", execArgv: ["--env-file=.env"], argv: ["/n/node", "/m/skills-qualidade.mjs", "--skill", "lint"], temSystemdRun: true };
+  const c = qualidade.comandoComTetoDeMemoria(base);
+  assert.equal(c.comando, "systemd-run");
+  assert.deepEqual(c.args, ["--user", "--scope", "--quiet", "-p", "MemoryMax=2500M", "choom", "-n", "1000", "--", "/n/node", "--env-file=.env", "/m/skills-qualidade.mjs", "--skill", "lint"]);
+  assert.equal(c.env.BRAIN_EVAL_ESCOPO, "1");
+  assert.equal(qualidade.comandoComTetoDeMemoria({ ...base, env: { ...base.env, BRAIN_EVAL_ESCOPO: "1" } }), null, "já dentro do escopo");
+  assert.equal(qualidade.comandoComTetoDeMemoria({ ...base, plataforma: "win32" }), null, "no PC roda direto");
+  assert.equal(qualidade.comandoComTetoDeMemoria({ ...base, temSystemdRun: false }), null, "sem systemd-run roda direto");
+});

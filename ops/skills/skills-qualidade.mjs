@@ -113,6 +113,20 @@ function regex(texto) {
 const escaparRegex = (texto) => String(texto).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // brain_ana__ler conta como brain__ler.
+// Cada caso sobe um gateway e um agente (~1,25 GB). Em 03/12 isso, somado a conversas de teste, levou a VPS de 8 GB
+// sem swap ao OOM, e o kernel matou o gateway de produção. Na VPS o eval se roda de novo num escopo do systemd do
+// usuário: passou de MemoryMax, morre o eval; e com oom_score_adj 1000 ele é a primeira vítima se a máquina toda apertar.
+export function comandoComTetoDeMemoria({ plataforma = process.platform, env = process.env, execPath = process.execPath, execArgv = process.execArgv, argv = process.argv, temSystemdRun } = {}) {
+  if (plataforma !== "linux" || env.BRAIN_EVAL_ESCOPO === "1") return null;
+  const existe = temSystemdRun ?? spawnSync("systemd-run", ["--version"], { stdio: "ignore" }).status === 0;
+  if (!existe) return null;
+  return {
+    comando: "systemd-run",
+    args: ["--user", "--scope", "--quiet", "-p", "MemoryMax=2500M", "choom", "-n", "1000", "--", execPath, ...execArgv, ...argv.slice(1)],
+    env: { ...env, BRAIN_EVAL_ESCOPO: "1" },
+  };
+}
+
 export function normalizarFerramenta(nome) {
   return String(nome ?? "").trim().replace(/^brain_[a-z0-9-]+__(?=.)/i, "brain__");
 }
@@ -656,6 +670,11 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? "")).href) {
     if (!ligado) {
       console.log("Comportamental pulado: defina BRAIN_SKILLS_GATEWAY=1 e suba o gateway de evals.");
       process.exit(2);
+    }
+    const teto = comandoComTetoDeMemoria();
+    if (teto) {
+      const r = spawnSync(teto.comando, teto.args, { stdio: "inherit", env: teto.env });
+      process.exit(r.status ?? 2);
     }
     const staging = prepararWorkspace(RAIZ);
     try {
