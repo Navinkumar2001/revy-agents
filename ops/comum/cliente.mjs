@@ -1,10 +1,16 @@
 // Nomes por VPS: o motor é o mesmo para todo cliente, e o que muda de máquina para máquina (prefixo dos serviços,
 // projeto do banco, pasta de dados, prefixo das branches) vem de config/cliente.json no workspace. Sem o arquivo,
 // valem os padrões genéricos. Campo inválido vale o padrão e vira erro no log do mês; ler nunca lança.
+// `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { registrarErro } from "./erros.mjs";
 import { raizDoWorkspace } from "./raizes.mjs";
+
+export const MODULOS = Object.freeze([
+  "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
+  "pedidos", "entrevista", "voz", "observabilidade", "rotinas",
+]);
 
 export const PADRAO_CLIENTE = Object.freeze({
   nome: "Brain",
@@ -15,6 +21,7 @@ export const PADRAO_CLIENTE = Object.freeze({
   prefixoBranch: "claude",
   canalMotor: "estavel",
   usuarioSsh: null,
+  modulos: Object.freeze({}),
 });
 
 const texto = (v) => typeof v === "string" && v.trim() !== "";
@@ -50,8 +57,26 @@ export function lerCliente(raiz = raizDoWorkspace(), { registrar = registrarErro
     if (valido(dado[campo])) cliente[campo] = dado[campo];
     else avisar(`config/cliente.json: ${campo} inválido (${JSON.stringify(dado[campo])}); vale ${JSON.stringify(PADRAO_CLIENTE[campo])}`);
   }
+  cliente.modulos = lerModulos(dado.modulos, avisar);
   return cliente;
 }
+
+function lerModulos(bruto, avisar) {
+  if (bruto === undefined) return {};
+  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) {
+    avisar(`config/cliente.json: modulos inválido (${JSON.stringify(bruto)}); vale tudo desligado`);
+    return {};
+  }
+  const ligados = {};
+  for (const [nome, valor] of Object.entries(bruto)) {
+    if (!MODULOS.includes(nome)) avisar(`config/cliente.json: módulo desconhecido (${JSON.stringify(nome)}); ignorado`);
+    else if (typeof valor !== "boolean") avisar(`config/cliente.json: modulos.${nome} não é true nem false (${JSON.stringify(valor)}); fica desligado`);
+    else if (valor) ligados[nome] = true;
+  }
+  return ligados;
+}
+
+export const moduloLigado = (nome, raiz = raizDoWorkspace()) => lerCliente(raiz).modulos[nome] === true;
 
 export const containerDoBanco = (c) => `${c.projetoBanco}-banco-1`;
 export const pastaNavegador = (c, casa) => posix.join(casa, c.pastaDados, "navegador");

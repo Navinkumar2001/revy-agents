@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { containerDoBanco, lerCliente, pastaNavegador, pastaNavegadorClaudeCode } from "./cliente.mjs";
+import { MODULOS, containerDoBanco, lerCliente, moduloLigado, pastaNavegador, pastaNavegadorClaudeCode } from "./cliente.mjs";
 import { lerErros } from "./erros.mjs";
 
 const pastaVazia = () => mkdtempSync(join(tmpdir(), "cliente-"));
@@ -62,4 +62,36 @@ test("com o registrarErro de verdade, cliente inválido grava no log do mês e n
   const raiz = pastaCom({ canalMotor: "dev" });
   assert.equal(lerCliente(raiz).canalMotor, "estavel");
   assert.equal(lerErros(raiz, { origem: "agente" }).filter((e) => e.tipo === "cliente-invalido").length, 1);
+});
+
+test("sem modulos, tudo desligado e sem aviso", () => {
+  const erros = [];
+  const c = lerCliente(pastaCom({ nome: "Gustavo", canalMotor: "main" }), { registrar: (_, e) => erros.push(e) });
+  assert.deepEqual(c.modulos, {});
+  assert.equal(erros.length, 0);
+  assert.equal(moduloLigado("pessoas", pastaCom({ nome: "Gustavo" })), false);
+});
+
+test("modulos liga só chave conhecida com true", () => {
+  const erros = [];
+  const raiz = pastaCom({ modulos: { pessoas: true, voz: false, fila: "sim", inventado: true } });
+  const c = lerCliente(raiz, { registrar: (_, e) => erros.push(e) });
+  assert.deepEqual(c.modulos, { pessoas: true });
+  assert.equal(erros.length, 2, "fila não booleano e inventado desconhecido");
+  assert.ok(erros.every((e) => e.tipo === "cliente-invalido"));
+  assert.equal(moduloLigado("pessoas", raiz), true);
+  assert.equal(moduloLigado("voz", raiz), false);
+});
+
+test("modulos que não é objeto vale tudo desligado e os outros campos continuam", () => {
+  const erros = [];
+  const c = lerCliente(pastaCom({ nome: "Escritório", modulos: ["pessoas"] }), { registrar: (_, e) => erros.push(e) });
+  assert.deepEqual(c.modulos, {});
+  assert.equal(c.nome, "Escritório");
+  assert.equal(erros.length, 1);
+});
+
+test("MODULOS tem as 11 peças da fase 2", () => {
+  assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "pedidos", "entrevista", "voz", "observabilidade", "rotinas"]);
+  assert.ok(Object.isFrozen(MODULOS));
 });
