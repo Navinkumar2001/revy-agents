@@ -1,0 +1,35 @@
+# brain-motor
+
+O código do brain: gateway do agente (OpenClaw), MCPs, painel, timer, deploy e operação. É o mesmo para todo
+cliente. O que é de cada cliente (pessoas, skills, projetos, memória, `.env`, `config/`) mora no repo do
+**workspace** dele.
+
+## Duas pastas
+
+- **Motor** (este repo): `ops/`, `site/`, `package.json`.
+- **Workspace** (um repo por cliente): `config/`, `estado/`, `privado/`, `Skills/`, `Projects/`, `.env`,
+  `mcps/` (MCPs próprios, declarados em `config/mcps.json`).
+
+O motor acha o workspace por `BRAIN_WORKSPACE` (ou `BRAIN_RAIZ`, que vence). Sem nenhum dos dois, motor e
+workspace são a mesma pasta. Regra do código: ler ou gravar dado usa `raizDoWorkspace()`; achar código usa
+`raizDoMotor()` (`ops/comum/raizes.mjs`).
+
+Nomes por máquina (prefixo das units, projeto do banco, pasta de dados, canal do motor) vêm de
+`config/cliente.json` do workspace (`ops/comum/cliente.mjs`); sem ele valem os padrões `brain-*`.
+
+## Rodar
+
+```sh
+npm ci
+export BRAIN_WORKSPACE=/caminho/absoluto/do/workspace
+node --env-file="$BRAIN_WORKSPACE/.env" site/servidor/server.mjs     # painel em 127.0.0.1:8787
+bash ops/agente/gateway.sh config validate                           # gera e valida a config do gateway
+node ops/operacao/servico.mjs units                                  # units do systemd em <workspace>/estado/systemd
+BRAIN_WORKSPACE=/caminho/do/workspace npm test
+```
+
+## Canais
+
+A VPS segue o canal de `config/cliente.json` (`canalMotor`): `estavel` anda até a tag `estavel`; `main` segue
+a main. O deploy (`ops/operacao/deploy.mjs`) guarda em `~/motor-patches/` o que foi mexido à mão no motor da
+VPS e volta ao oficial.
