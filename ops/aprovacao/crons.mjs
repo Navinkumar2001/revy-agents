@@ -29,6 +29,12 @@ export const PREAMBULO = `[Execução agendada, aprovada pelo dono, sem ninguém
 // A skill lembretes grava o pedido como "Lembrete: <o quê>". Se mesmo assim o modelo calar ou responder a
 // sentinela, o lembrete sai com o texto do pedido: lembrete que não chega não serve para nada.
 const eLembrete = (pedido) => /^lembrete\b/i.test(String(pedido).trim());
+// Lembrete com minuto, hora, dia e mês fixos e qualquer dia da semana é de uma vez ("daqui 3 minutos", "dia 12 às 8h"):
+// entregue, sai da lista. Antes ficava e voltaria a disparar no mesmo dia do ano seguinte (VPS, 03/12/2026).
+const eDeUmaVez = (c) => {
+  const campos = String(c.horario ?? "").trim().split(/\s+/);
+  return eLembrete(c.pedido) && campos.length === 5 && campos.slice(0, 4).every((v) => /^\d+$/.test(v)) && campos[4] === "*";
+};
 // A última execução de cada cron, em palavras, pelo crons.log. Sem isto o agente dizia "não rodou" de uma rotina
 // que rodou e respondeu NADA A ENVIAR (11 nov 2026), e propunha outra no lugar.
 export function ultimasExecucoes(raiz) {
@@ -337,6 +343,13 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
       if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
       rodados.push({ id: c.id, pessoa: c.pessoa, entregues: entregas });
+      if (entregas.length && eDeUmaVez(c)) {
+        try {
+          removerCron(raiz, c.id);
+        } catch (err) {
+          falhas.push({ id: c.id, erro: err.message, causa: "lembrete entregue não saiu da lista" });
+        }
+      }
     } catch (err) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "consulta ao gateway falhou" });
       falhas.push({ id: c.id, erro: err.message, causa: "consulta ao gateway falhou" });

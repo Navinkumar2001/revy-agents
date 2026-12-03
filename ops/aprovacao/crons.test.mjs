@@ -299,6 +299,24 @@ test("rodarDevidos: lembrete com resposta vazia ou NADA A ENVIAR ainda entrega o
   assert.equal(log(r)[0].entregue, true);
 });
 
+test("rodarDevidos: lembrete de dia e mês fixos sai da lista depois de entregue; o recorrente e o que falhou ficam", async () => {
+  // 12/10 às 08:00 em São Paulo (T1). Antes, o lembrete ficava e voltaria a disparar no ano seguinte (VPS, 03/12/2026).
+  const r = repo();
+  const unico = cron({ id: "u1", horario: "0 8 12 10 *", pedido: "Lembrete: ligar pro dentista" });
+  const semanal = cron({ id: "s1", horario: "0 8 * * 1", pedido: "Lembrete: regar as plantas" });
+  const rotinaDeData = cron({ id: "r1", horario: "0 8 12 10 *", pedido: "resumir o mês" });
+  gravar(r, [unico, semanal, rotinaDeData]);
+  await rodarDevidos({ raiz: r, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => "ok", enviar: async () => {} });
+  assert.deepEqual(lerCrons(r).map((c) => c.id), ["s1", "r1"]);
+
+  const r2 = repo();
+  gravar(r2, [unico]);
+  await rodarDevidos({ raiz: r2, agora: T0, cadastrada: SIM, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r2, agora: T1, cadastrada: SIM, perguntar: async () => { throw new Error("gateway caiu"); }, enviar: async () => {} });
+  assert.deepEqual(lerCrons(r2).map((c) => c.id), ["u1"]);
+});
+
 test("rodarDevidos: o modelo escreveu o lembrete, vale o texto dele", async () => {
   const r = repo();
   gravar(r, [cron({ pedido: "Lembrete: ligar pro dentista" })]);
