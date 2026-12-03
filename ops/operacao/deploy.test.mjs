@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fecho, entradasDoGateway, planejar, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { fecho, entradasDoGateway, guardarMexido, planejar, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 
@@ -104,7 +104,7 @@ test("primeira rodada só anota o HEAD; depois puxa a main e reinicia o painel",
   const { alertas, o } = opcoes(c, s);
   const inicio = await rodarDeploy(o);
   assert.equal(inicio.status, "inicio");
-  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, git(c.raiz, "rev-parse", "HEAD"));
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor, git(c.raiz, "rev-parse", "HEAD"));
   assert.equal((await rodarDeploy(o)).status, "em-dia");
 
   c.empurrar({ "site/servidor/a.mjs": "export const a = 3;\n" }, "Change a");
@@ -167,7 +167,7 @@ test("config/: gera a config do gateway sem reiniciar; package-lock: npm ci ante
   await rodarDeploy(o);
   c.empurrar({ "config/pessoas.json": '{"a":1}\n' }, "Change pessoas");
   await rodarDeploy(o);
-  assert.deepEqual(s.chamadas, ["bash ops/agente/gateway.sh config validate"]);
+  assert.deepEqual(s.chamadas, [`bash ${join(c.raiz, "ops", "agente", "gateway.sh")} config validate`]);
   s.chamadas.length = 0;
   c.empurrar({ "package-lock.json": '{"v":2}\n' }, "Bump lock");
   await rodarDeploy(o);
@@ -188,7 +188,7 @@ test("commit local na raiz: não puxa, mas sobe o que está no HEAD", async (t) 
   assert.equal(r.status, "ok");
   assert.equal(git(c.raiz, "rev-parse", "HEAD"), local, "não puxou nem reescreveu nada");
   assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
-  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, local);
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor, local);
 });
 
 test("merge local na raiz sem fetch: a rodada seguinte reinicia o painel", async (t) => {
@@ -201,7 +201,7 @@ test("merge local na raiz sem fetch: a rodada seguinte reinicia o painel", async
   const r = await rodarDeploy(o);
   assert.equal(r.status, "ok");
   assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
-  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, b);
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor, b);
 });
 
 test("raiz à frente do origin não é tratada como commit local que bloqueia", async (t) => {
@@ -271,7 +271,7 @@ test("unit do painel mudada com o painel ocupado: não copia, não reinicia, nã
   assert.equal((await rodarDeploy(o)).status, "esperando");
   assert.equal(readFileSync(join(destino, "brain-painel.service"), "utf8"), "velho\n");
   assert.deepEqual(s.chamadas, []);
-  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha === git(c.raiz, "rev-parse", "HEAD"), false);
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor === git(c.raiz, "rev-parse", "HEAD"), false);
   ocupado = false;
   const r = await rodarDeploy(o);
   assert.equal(r.status, "ok");
@@ -292,4 +292,116 @@ test("entradasDoGateway inclui config/mcps.json e os MCPs que ele declara", () =
   assert.ok(e.includes("config/mcps.json"));
   assert.ok(e.includes("mcps/pluggy-mcp.mjs"));
   assert.deepEqual(entradasDoGateway("/m", { ler: (c) => (c.endsWith("mcps.json") ? "{ quebrado" : "") }).filter((x) => x.startsWith("mcps/")), []);
+});
+
+// ---- motor e workspace em pastas separadas ----
+const gitEm = (cwd) => (args) => {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+};
+function repoTemp(t, arquivos = { "ops/a.mjs": "a\n", ".gitignore": "node_modules/\n" }) {
+  const tmp = mkdtempSync(join(tmpdir(), "deploy-sep-"));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const dir = join(tmp, "repo");
+  mkdirSync(dir);
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "g@x.invalid"); git(dir, "config", "user.name", "g"); git(dir, "config", "commit.gpgsign", "false");
+  for (const [rel, texto] of Object.entries(arquivos)) escrever(dir, rel, texto);
+  git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "base");
+  return { tmp, dir, patches: join(tmp, "motor-patches") };
+}
+
+test("pastas separadas: guarda patch com arquivo novo e binário, volta ao HEAD, mantém node_modules", (t) => {
+  const { dir: motor, patches } = repoTemp(t);
+  escrever(motor, "ops/a.mjs", "mudou"); escrever(motor, "ops/novo.mjs", "x");
+  mkdirSync(join(motor, "site"), { recursive: true }); writeFileSync(join(motor, "site", "i.png"), Buffer.from([0, 1, 2, 255, 0, 137, 80]));
+  escrever(motor, "node_modules/p/i.js", "y");
+  const r = guardarMexido({ git: gitEm(motor), pastaPatches: patches, agora: Date.UTC(2026, 11, 2, 3, 0) });
+  assert.equal(r.quantos, 3);
+  assert.match(r.arquivo, /2026-12-02T03-00\.patch$/);
+  const patch = readFileSync(r.arquivo, "utf8");
+  assert.match(patch, /ops\/novo\.mjs/); assert.match(patch, /GIT binary patch/);
+  assert.equal(git(motor, "status", "--porcelain"), "");
+  assert.ok(existsSync(join(motor, "node_modules/p/i.js")));
+  assert.equal(guardarMexido({ git: gitEm(motor), pastaPatches: patches, agora: Date.now() }), null);
+});
+
+test("mesma pasta: arquivo sujo continua sujo depois do deploy", async (t) => {
+  const c = montar(t), s = sistema();
+  const patches = join(c.tmp, "motor-patches");
+  const { o } = opcoes(c, s, { pastaPatches: patches });
+  await rodarDeploy(o);
+  escrever(c.raiz, "privado/x/MEMORY.md", "anotado à mão\n");
+  c.empurrar({ "Skills/x/SKILL.md": "# x2\n" }, "skill");
+  await rodarDeploy(o);
+  assert.equal(readFileSync(join(c.raiz, "privado/x/MEMORY.md"), "utf8"), "anotado à mão\n");
+  assert.equal(existsSync(patches), false);
+});
+
+test("canal estavel anda até a tag e não passa dela", (t) => {
+  const c = montar(t);
+  c.empurrar({ "ops/comum/util.mjs": "export const u = 3;\n" }, "c1");
+  const outro = join(c.tmp, "outro");
+  const c1 = git(outro, "rev-parse", "HEAD");
+  git(outro, "tag", "estavel"); git(outro, "push", "-q", "origin", "estavel");
+  c.empurrar({ "ops/comum/util.mjs": "export const u = 4;\n" }, "c2");
+  const r = puxarMotor({ git: gitEm(c.raiz), gitDir: join(c.raiz, ".git"), canal: "estavel", agora: Date.now() });
+  assert.equal(r, "puxou");
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), c1);
+  assert.equal(puxarMotor({ git: gitEm(c.raiz), gitDir: join(c.raiz, ".git"), canal: "estavel", agora: Date.now() }), "em-dia");
+  assert.equal(puxarMotor({ git: gitEm(c.raiz), gitDir: join(c.raiz, ".git"), canal: "main", agora: Date.now() }), "sem-ramo");
+});
+
+function separados(t, extra = {}) {
+  const c = montar(t), s = sistema();
+  const ws = repoTemp(t, { "config/pessoas.json": "{}\n", "config/cliente.json": JSON.stringify({ nome: "Escritório", canalMotor: "main" }), "privado/x/MEMORY.md": "m\n" });
+  const r = opcoes(c, s, { mesma: false, workspace: ws.dir, pastaPatches: ws.patches, ...extra });
+  return { c, s, ws, ...r };
+}
+
+test("mudança em config/ do workspace gera a config do gateway sem reiniciar o painel", async (t) => {
+  const { c, s, ws, o } = separados(t);
+  assert.equal((await rodarDeploy(o)).status, "inicio");
+  escrever(ws.dir, "config/pessoas.json", '{ "ana": {} }\n'); escrever(ws.dir, "privado/x/MEMORY.md", "outra\n");
+  git(ws.dir, "add", "-A"); git(ws.dir, "commit", "-q", "-m", "pessoas");
+  const r = await rodarDeploy(o);
+  assert.equal(r.status, "ok");
+  assert.deepEqual(s.chamadas, [`bash ${join(c.raiz, "ops", "agente", "gateway.sh")} config validate`]);
+  const estado = JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8"));
+  assert.equal(estado.workspace, git(ws.dir, "rev-parse", "HEAD"));
+  assert.equal(estado.motor, git(c.raiz, "rev-parse", "HEAD"));
+  assert.equal((await rodarDeploy(o)).status, "em-dia");
+});
+
+test("workspace muda só fora de config/ e dos MCPs: anota e não faz nada", async (t) => {
+  const { s, ws, o } = separados(t);
+  await rodarDeploy(o);
+  escrever(ws.dir, "privado/x/MEMORY.md", "outra\n"); git(ws.dir, "add", "-A"); git(ws.dir, "commit", "-q", "-m", "memoria");
+  assert.equal((await rodarDeploy(o)).status, "ok");
+  assert.deepEqual(s.chamadas, []);
+});
+
+test("pastas separadas: motor mexido vira patch, volta ao oficial e alerta com o nome do cliente", async (t) => {
+  const { c, ws, o, alertas } = separados(t);
+  await rodarDeploy(o);
+  escrever(c.raiz, "ops/comum/util.mjs", "mexido na VPS\n");
+  await rodarDeploy(o);
+  assert.equal(git(c.raiz, "status", "--porcelain"), "");
+  assert.equal(alertas.length, 1);
+  assert.equal(alertas[0].chave, "motor-mexido");
+  assert.equal(alertas[0].assunto, "Escritório: motor mexido");
+  assert.match(alertas[0].linhas[0], /^1 arquivo\(s\) em .*\.patch$/);
+  assert.equal(alertas[0].linhas[1], "motor voltou ao oficial");
+  assert.equal(readFileSync(join(c.raiz, "ops/comum/util.mjs"), "utf8").replaceAll("\r\n", "\n"), ARVORE["ops/comum/util.mjs"]);
+  assert.ok(existsSync(ws.patches));
+});
+
+test("estado sem motor: primeira rodada só anota", async (t) => {
+  const c = montar(t), s = sistema();
+  const { o } = opcoes(c, s);
+  writeFileSync(join(c.raiz, ".git", "brain-deploy.json"), JSON.stringify({ sha: "0".repeat(40), quando: "2026-12-01T00:00:00Z" }));
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 2;\n" }, "painel");
+  assert.equal((await rodarDeploy(o)).status, "inicio");
+  assert.deepEqual(s.chamadas, []);
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor, git(c.raiz, "rev-parse", "HEAD"));
 });

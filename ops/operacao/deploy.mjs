@@ -28,7 +28,7 @@
 //   node --env-file=.env ops/operacao/deploy.mjs            o que a unit chama
 //   node --env-file=.env ops/operacao/deploy.mjs --plano    só diz o que faria do último deploy até o HEAD
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -38,7 +38,7 @@ import { pegarTrava } from "../empresa/git-sync.mjs";
 import { alertar as alertarDeVerdade } from "./alerta.mjs";
 import { arquivoDoMarcador, painelOcupado } from "./ocupado.mjs";
 import { gerarUnits } from "./servico.mjs";
-import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { ambienteComRaizes, mesmaPasta, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 
 const UNIT = (nome) => `${lerCliente().prefixoUnits}${nome}.service`;
@@ -82,7 +82,7 @@ export function fecho(motor, entradas, { ler = lerTexto } = {}) {
 }
 
 // O que o processo do gateway carrega: o script, o plugin e os servidores MCP que a config manda subir.
-export function entradasDoGateway(motor, { ler = lerTexto } = {}) {
+export function entradasDoGateway(motor, { ler = lerTexto, workspace = motor } = {}) {
   let config = "";
   try {
     config = ler(join(motor, "ops", "agente", "config.mjs"));
@@ -91,7 +91,7 @@ export function entradasDoGateway(motor, { ler = lerTexto } = {}) {
   }
   const mcps = [...new Set([...config.matchAll(MCP_DO_GATEWAY)].map((m) => m[1]))].sort();
   return ["ops/agente/gateway.sh", "ops/agente/plugin/index.js", "ops/agente/plugin/estado.js", "ops/agente/plugin/openclaw.plugin.json", "ops/agente/plugin/package.json", ...mcps,
-    "config/mcps.json", ...mcpsDoWorkspace(motor, ler)];
+    "config/mcps.json", ...mcpsDoWorkspace(workspace, ler)];
 }
 
 // MCPs declarados em config/mcps.json (ops/agente/mcps-workspace.mjs): o arquivo e o código deles também sobem com o
@@ -106,12 +106,14 @@ function mcpsDoWorkspace(raiz, ler) {
 }
 
 // O que fazer com esta lista de arquivos mudados. Lê os arquivos da árvore atual (o HEAD novo).
-export function planejar(motor, mudados, { ler = lerTexto } = {}) {
+// `workspace`: de onde vêm config/mcps.json e os MCPs que ele declara (mesma pasta do motor quando é um repo só).
+export function planejar(motor, mudados, { ler = lerTexto, workspace = motor } = {}) {
   const lista = new Set(mudados);
   const toca = (conjunto) => [...lista].some((f) => conjunto.has(f));
   const npm = lista.has("package-lock.json");
   const servicos = {
-    gateway: fecho(motor, entradasDoGateway(motor, { ler }), { ler }),
+    // Os MCPs do workspace entram pelo nome: com pastas separadas o fecho, que lê do motor, não os acha.
+    gateway: new Set([...fecho(motor, entradasDoGateway(motor, { ler, workspace }), { ler }), "config/mcps.json", ...mcpsDoWorkspace(workspace, ler)]),
     navegador: fecho(motor, ["ops/operacao/navegador-vps.mjs"], { ler }),
     novnc: fecho(motor, ["ops/operacao/novnc.sh"], { ler }),
     painel: fecho(motor, ["site/servidor/server.mjs"], { ler }),
@@ -188,13 +190,14 @@ function lerEstado(arquivo) {
 }
 
 // Avança a raiz até origin/<ramo> se der sem rebase. Devolve o que aconteceu, em uma palavra.
-function puxar({ gitDir, git, agora }) {
+// `travado`: quem chama já está com a trava do git (pastas separadas: guardar o mexido e puxar vão juntos).
+function puxar({ gitDir, git, agora, travado = false }) {
   if (existsSync(join(gitDir, "brain-sync-pausado"))) return "pausado";
   if (existsSync(join(gitDir, "rebase-merge")) || existsSync(join(gitDir, "rebase-apply")) || existsSync(join(gitDir, "MERGE_HEAD"))) return "git-no-meio";
   const ramo = git(["symbolic-ref", "--short", "HEAD"]);
   if (ramo.status !== 0) return "sem-ramo";
   const trava = join(gitDir, "brain-sync.lock");
-  if (!pegarTrava(trava, agora)) return "git-ocupado";
+  if (!travado && !pegarTrava(trava, agora)) return "git-ocupado";
   try {
     if (git(["fetch", "-q", "origin"]).status !== 0) return "offline";
     const alvo = `origin/${ramo.stdout.trim()}`;
@@ -202,16 +205,53 @@ function puxar({ gitDir, git, agora }) {
     if (!(Number(git(["rev-list", "--count", `HEAD..${alvo}`]).stdout.trim()) > 0)) return "em-dia";
     return git(["merge", "--ff-only", "-q", alvo]).status === 0 ? "puxou" : "espera-o-git-sync";
   } finally {
-    rmSync(trava, { force: true });
+    if (!travado) rmSync(trava, { force: true });
   }
+}
+
+// Motor por canal (config/cliente.json, canalMotor): `main` segue a main como hoje; `estavel` vai até a tag
+// `estavel` e para nela (o checkout fica destacado na tag).
+export function puxarMotor({ git, gitDir, canal, agora, travado = false }) {
+  if (canal !== "estavel") return puxar({ gitDir, git, agora, travado });
+  if (existsSync(join(gitDir, "brain-sync-pausado"))) return "pausado";
+  if (git(["fetch", "-q", "--force", "origin", "tag", "estavel"]).status !== 0) return "offline";
+  const tag = git(["rev-parse", "-q", "--verify", "estavel^{commit}"]).stdout.trim();
+  if (!tag) return "sem-remoto";
+  if (git(["rev-parse", "HEAD"]).stdout.trim() === tag) return "em-dia";
+  return git(["checkout", "-q", "--detach", "estavel"]).status === 0 ? "puxou" : "espera-o-git-sync";
+}
+
+// Pastas separadas: o motor da VPS é só cópia do oficial. O que foi mexido nele (arquivo novo e binário inclusive;
+// o ignorado, como node_modules, fica) vai para um .patch em `pastaPatches` e o checkout volta ao HEAD.
+export function guardarMexido({ git, pastaPatches, agora = Date.now() }) {
+  const status = git(["status", "--porcelain"]);
+  if (status.status !== 0 || !status.stdout.trim()) return null;
+  const passo = (args) => {
+    const r = git(args);
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")} falhou: ${ultimaLinha(r)}`);
+    return r.stdout;
+  };
+  passo(["add", "-A"]);
+  const quantos = passo(["diff", "--cached", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean).length;
+  const patch = passo(["diff", "--cached", "--binary", "HEAD"]);
+  mkdirSync(pastaPatches, { recursive: true });
+  const base = new Date(agora).toISOString().slice(0, 16).replace(":", "-");
+  let arquivo = join(pastaPatches, `${base}.patch`);
+  for (let i = 2; existsSync(arquivo); i++) arquivo = join(pastaPatches, `${base}-${i}.patch`);
+  writeFileSync(arquivo, patch);
+  passo(["reset", "-q", "--hard", "HEAD"]);
+  passo(["clean", "-fdq"]);
+  return { arquivo, quantos };
 }
 
 export async function rodarDeploy({
   raiz,
   workspace = raizDoWorkspace(),
+  mesma = mesmaPasta(),
+  pastaPatches = join(homedir(), "motor-patches"),
   agora = Date.now(),
   executar = executarDeVerdade,
-  alertar = (o) => alertarDeVerdade(raiz, { ...o, agora }),
+  alertar,
   destinoUnits = join(homedir(), ".config", "systemd", "user"),
   ocupado = (arquivo) => painelOcupado(arquivo),
   esperarMs = 8000,
@@ -220,44 +260,82 @@ export async function rodarDeploy({
   gerar = gerarUnits,
   soPlano = false,
 }) {
-  raiz = resolve(raiz);
-  const gitDir = pastaDeEstado(raiz);
+  // `raiz` é o checkout do motor. Trava, estado e fecho são dele; o workspace o deploy só observa (quem puxa e
+  // empurra os dados é o git-sync). Num repo só (`mesma`), o workspace é a própria raiz e tudo é como antes.
+  const motor = resolve(raiz);
+  const ws = mesma ? motor : resolve(workspace);
+  alertar ??= (o) => alertarDeVerdade(ws, { ...o, agora });
+  const gitDir = pastaDeEstado(motor);
   const arquivo = join(gitDir, "brain-deploy.json");
   const estado = lerEstado(arquivo);
   const quando = new Date(agora).toISOString();
   const gravar = (novo) => gravarAtomico(arquivo, JSON.stringify(novo, null, 2) + "\n");
-  const git = (args) => executar("git", args, { cwd: raiz, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  const gitEm = (cwd) => (args) => executar("git", args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  const git = gitEm(motor), gitWs = gitEm(ws);
+  const cliente = lerCliente(ws);
 
-  const puxou = soPlano ? "nao-puxou" : puxar({ gitDir, git, agora });
+  let puxou = "nao-puxou";
+  if (!soPlano && mesma) puxou = puxar({ gitDir, git, agora });
+  else if (!soPlano) {
+    const trava = join(gitDir, "brain-sync.lock");
+    if (!pegarTrava(trava, agora)) puxou = "git-ocupado";
+    else {
+      let mexido = null;
+      try {
+        mexido = guardarMexido({ git, pastaPatches, agora });
+        puxou = puxarMotor({ git, gitDir, canal: cliente.canalMotor, agora, travado: true });
+      } finally {
+        rmSync(trava, { force: true });
+      }
+      if (mexido) await alertar({ chave: "motor-mexido", assunto: `${cliente.nome}: motor mexido`, linhas: [`${mexido.quantos} arquivo(s) em ${mexido.arquivo}`, "motor voltou ao oficial"] });
+    }
+  }
   const head = git(["rev-parse", "HEAD"]).stdout.trim();
   if (!head) return { status: "sem-head", puxou };
-  if (!estado.sha) {
-    if (!soPlano) gravar({ sha: head, quando });
+  const headWs = mesma ? null : gitWs(["rev-parse", "HEAD"]).stdout.trim() || null;
+  const anotar = (extra = {}) => ({ motor: head, ...(headWs ? { workspace: headWs } : {}), quando, ...extra });
+  if (!estado.motor) {
+    if (!soPlano) gravar(anotar());
     return { status: "inicio", puxou, sha: head };
   }
-  if (estado.sha === head) return { status: "em-dia", puxou };
-  if (!soPlano && estado.falhou?.sha === head && agora - Date.parse(estado.falhou.quando) < REPETIR_FALHA_MS) return { status: "falhou-antes", puxou, motivo: estado.falhou.motivo };
+  const motorMudou = estado.motor !== head;
+  const wsMudou = !!headWs && !!estado.workspace && estado.workspace !== headWs;
+  if (!motorMudou && !wsMudou) {
+    // Workspace novo nesta pasta (antes era um repo só): só passa a anotar.
+    if (headWs && !estado.workspace && !soPlano) gravar(anotar());
+    return { status: "em-dia", puxou };
+  }
+  // Chave do que se tenta aplicar: o HEAD do motor, e o do workspace quando são pastas separadas.
+  const chave = headWs ? `${head}+${headWs}` : head;
+  if (!soPlano && estado.falhou?.sha === chave && agora - Date.parse(estado.falhou.quando) < REPETIR_FALHA_MS) return { status: "falhou-antes", puxou, motivo: estado.falhou.motivo };
 
-  const diff = git(["diff", "--name-only", "-z", estado.sha, head]);
-  // O último deploy sumiu do histórico (força na main): vale como se tudo tivesse mudado.
-  const mudados = (diff.status === 0 ? diff.stdout : git(["ls-files", "-z"]).stdout).split("\0").filter(Boolean);
-  const plano = planejar(raiz, mudados);
-  if (soPlano) return { status: "plano", de: estado.sha, para: head, mudados: mudados.length, ...plano };
+  const nomes = (g, de, para) => {
+    const diff = g(["diff", "--name-only", "-z", de, para]);
+    // O último deploy sumiu do histórico (força na main): vale como se tudo tivesse mudado.
+    return (diff.status === 0 ? diff.stdout : g(["ls-files", "-z"]).stdout).split("\0").filter(Boolean);
+  };
+  const doMotor = motorMudou ? nomes(git, estado.motor, head) : [];
+  // Do workspace só interessa o que o motor carrega: config/* e os MCPs declarados em config/mcps.json.
+  const declarados = new Set(mcpsDoWorkspace(ws, lerTexto));
+  const doWorkspace = wsMudou ? nomes(gitWs, estado.workspace, headWs).filter((f) => f.startsWith("config/") || declarados.has(f)) : [];
+  const mudados = [...new Set([...doMotor, ...doWorkspace])];
+  const plano = planejar(motor, mudados, { workspace: ws });
+  if (soPlano) return { status: "plano", de: estado.motor, para: head, mudados: mudados.length, ...plano };
 
   const curto = head.slice(0, 7);
-  const assuntos = git(["log", "--format=%s", "-n", "5", `${estado.sha}..${head}`]).stdout.trim().split("\n").filter(Boolean);
+  const assuntos = motorMudou ? git(["log", "--format=%s", "-n", "5", `${estado.motor}..${head}`]).stdout.trim().split("\n").filter(Boolean) : [];
 
   // Unit mudada de serviço sempre de pé também reinicia: entra na conta de "ocupado" antes de copiar qualquer coisa.
   let previaUnits = { reiniciar: [] };
   if (plano.units) {
     try {
-      previaUnits = sincronizarUnits({ motor: raiz, workspace, destino: destinoUnits, node, executar, gerar, soVer: true });
+      previaUnits = sincronizarUnits({ motor, workspace: ws, destino: destinoUnits, node, executar, gerar, soVer: true });
     } catch { /* o erro de verdade aparece na cópia, mais abaixo */ }
   }
   if (plano.npm || [...plano.reiniciar, ...previaUnits.reiniciar].some((n) => n === "painel" || n === "gateway")) {
     const o = ocupado(arquivoDoMarcador(gitDir));
     if (o.ocupado) {
-      const esperando = estado.esperando?.sha === head ? estado.esperando : { sha: head, quando };
+      const esperando = estado.esperando?.sha === chave ? estado.esperando : { sha: chave, quando };
       gravar({ ...estado, esperando });
       if (agora - Date.parse(esperando.quando) >= AVISAR_ESPERA_MS) {
         await alertar({ chave: `deploy:esperando:${head}`, assunto: `deploy ${curto} esperando o painel`, linhas: [`Há conversa em andamento no painel desde ${o.desde ?? "?"}; o deploy de ${curto} espera ela terminar para reiniciar.`] });
@@ -267,34 +345,34 @@ export async function rodarDeploy({
   }
 
   const falhar = async (motivo) => {
-    gravar({ sha: estado.sha, quando: estado.quando, falhou: { sha: head, quando, motivo } });
+    gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, falhou: { sha: chave, quando, motivo } });
     await alertar({ chave: `deploy:falhou:${head}`, assunto: `deploy ${curto} não subiu`, linhas: [motivo, "O que estava rodando continua como estava. Corrija na main; o deploy tenta de novo sozinho."] });
     return { status: "falhou", puxou, sha: head, motivo };
   };
 
   if (plano.npm) {
-    const r = executar("npm", ["ci", "--no-audit", "--no-fund"], { cwd: raiz, timeout: 15 * 60 * 1000 });
+    const r = executar("npm", ["ci", "--no-audit", "--no-fund"], { cwd: motor, timeout: 15 * 60 * 1000 });
     if (r.status !== 0) return falhar(`npm ci falhou: ${ultimaLinha(r)}`);
   }
   for (const f of plano.checar) {
-    const r = executar(node, ["--check", f], { cwd: raiz });
+    const r = executar(node, ["--check", f], { cwd: motor });
     if (r.status !== 0) return falhar(`${f} não passou no node --check: ${ultimaLinha(r)}`);
   }
   for (const f of plano.importar) {
-    const r = executar(node, ["-e", "import(process.env.BRAIN_DEPLOY_MODULO).then(() => process.exit(0), (e) => { console.error(e?.message ?? e); process.exit(1); })"], { cwd: raiz, env: { ...process.env, BRAIN_DEPLOY_MODULO: pathToFileURL(join(raiz, f)).href }, timeout: 60_000 });
+    const r = executar(node, ["-e", "import(process.env.BRAIN_DEPLOY_MODULO).then(() => process.exit(0), (e) => { console.error(e?.message ?? e); process.exit(1); })"], { cwd: motor, env: { ...process.env, BRAIN_DEPLOY_MODULO: pathToFileURL(join(motor, f)).href }, timeout: 60_000 });
     if (r.status !== 0) return falhar(`${f} não carrega: ${ultimaLinha(r)}`);
   }
 
   let units = { novas: [], mudadas: [], reiniciar: [] };
   if (plano.units) {
     try {
-      units = sincronizarUnits({ motor: raiz, workspace, destino: destinoUnits, node, executar, gerar });
+      units = sincronizarUnits({ motor, workspace: ws, destino: destinoUnits, node, executar, gerar });
     } catch (e) {
       return falhar(`units: ${e.message}`);
     }
   }
   if (plano.configDoGateway) {
-    const r = executar("bash", ["ops/agente/gateway.sh", "config", "validate"], { cwd: raiz });
+    const r = executar("bash", [join(motor, "ops", "agente", "gateway.sh"), "config", "validate"], { cwd: ws, env: ambienteComRaizes(ws, { motor }) });
     if (r.status !== 0) return falhar(`a config nova do gateway não passou: ${ultimaLinha(r)}`);
   }
 
@@ -304,7 +382,7 @@ export async function rodarDeploy({
   const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", UNIT(n)], {}).status !== 0);
 
   // Aplicado mesmo com serviço caído: tentar de novo o mesmo HEAD não ajuda, o conserto vem num commit novo.
-  gravar({ sha: head, quando });
+  gravar(anotar());
   const feito = [
     reiniciar.length && `reiniciei ${reiniciar.join(", ")}`,
     plano.npm && "rodei npm ci",
@@ -317,7 +395,7 @@ export async function rodarDeploy({
   }
   // Deploy que deu certo não alerta: eram vários por dia no tópico Alertas e no sino, abafando o que importa.
   // Fica só no journal (a linha JSON do fim deste arquivo, com `feito`).
-  return { status: caidos.length ? "caiu" : "ok", puxou, sha: head, de: estado.sha, feito, caidos };
+  return { status: caidos.length ? "caiu" : "ok", puxou, sha: head, de: estado.motor, feito, caidos };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
