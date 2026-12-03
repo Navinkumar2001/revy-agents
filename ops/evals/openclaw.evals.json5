@@ -14,7 +14,7 @@
     servers: {
       brain_dono: {
         command: "node",
-        args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+        args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
         env: { BRAIN_PESSOA: "dono", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
       },
     },

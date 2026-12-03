@@ -48,11 +48,11 @@ const AVISAR_ESPERA_MS = 2 * 60 * 60 * 1000;
 
 // ---- fecho de imports ----
 // Só caminhos relativos: pacote do node_modules muda pelo package-lock. O plugin do gateway importa por
-// `join(RAIZ, "ops", ...)` e por `modulo("x/y.mjs")` (ops/agente/plugin/index.js); os dois entram também.
+// `join(MOTOR, "ops", ...)` e por `modulo("x/y.mjs")` (ops/agente/plugin/index.js); os dois entram também.
 const IMPORTS = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.{1,2}\/[^"']+)\1/g;
 const MODULO_DO_PLUGIN = /\bmodulo\(\s*["']([^"']+)["']\s*\)/g;
-const JOIN_RAIZ = /\bjoin\(\s*RAIZ\s*((?:,\s*["'][^"']+["']\s*)+)\)/g;
-const MCP_DO_GATEWAY = /\$\{BRAIN_WORKSPACE\}\/(ops\/[^"'`\s]+\.mjs)/g;
+const JOIN_MOTOR = /\bjoin\(\s*MOTOR\s*((?:,\s*["'][^"']+["']\s*)+)\)/g;
+const MCP_DO_GATEWAY = /\$\{BRAIN_MOTOR\}\/(ops\/[^"'`\s]+\.mjs)/g;
 
 const lerTexto = (arquivo) => readFileSync(arquivo, "utf8");
 
@@ -74,7 +74,7 @@ export function fecho(raiz, entradas, { ler = lerTexto } = {}) {
     const pasta = posix.dirname(rel);
     for (const m of texto.matchAll(IMPORTS)) fila.push(posix.join(pasta, m[2]));
     for (const m of texto.matchAll(MODULO_DO_PLUGIN)) fila.push(posix.join("ops", m[1]));
-    for (const m of texto.matchAll(JOIN_RAIZ)) fila.push(posix.join(...[...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1])));
+    for (const m of texto.matchAll(JOIN_MOTOR)) fila.push(posix.join(...[...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1])));
   }
   return vistos;
 }

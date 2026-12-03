@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fecho, entradasDoGateway, planejar, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
+import { raizDoMotor } from "../comum/raizes.mjs";
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
 const escrever = (raiz, rel, texto) => { mkdirSync(dirname(join(raiz, rel)), { recursive: true }); writeFileSync(join(raiz, rel), texto); };
@@ -16,10 +17,10 @@ const ARVORE = {
   "site/servidor/a.mjs": "export const a = 1;\n",
   "site/publico/app.js": "console.log(1);\n",
   "ops/comum/util.mjs": "export const u = 2;\n",
-  "ops/agente/plugin/index.js": 'const modulo = (nome) => import(nome);\nmodulo("canal/telegram.mjs");\nimport(pathToFileURL(join(RAIZ, "ops", "agente", "passos.mjs")).href);\n',
+  "ops/agente/plugin/index.js": 'const modulo = (nome) => import(nome);\nmodulo("canal/telegram.mjs");\nimport(pathToFileURL(join(MOTOR, "ops", "agente", "passos.mjs")).href);\n',
   "ops/canal/telegram.mjs": "export const t = 1;\n",
   "ops/agente/passos.mjs": "export const p = 1;\n",
-  "ops/agente/config.mjs": 'import "./modelo.mjs";\nconst x = { args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"] };\n',
+  "ops/agente/config.mjs": 'import "./modelo.mjs";\nconst x = { args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"] };\n',
   "ops/agente/modelo.mjs": "export const m = 1;\n",
   "ops/empresa/brain-mcp.mjs": 'import "./brain.mjs";\n',
   "ops/empresa/brain.mjs": "export const b = 1;\n",
@@ -71,7 +72,7 @@ const opcoes = (c, s, extra = {}) => {
   return { alertas, o: { raiz: c.raiz, executar: s.executar, alertar: async (a) => { alertas.push(a); return "enviado"; }, destinoUnits: join(c.tmp, "units"), ocupado: () => ({ ocupado: false }), esperarMs: 0, dormir: async () => {}, gerar: () => [], ...extra } };
 };
 
-test("fecho segue import relativo, modulo() e join(RAIZ, ...) do plugin; ignora pacote", (t) => {
+test("fecho segue import relativo, modulo() e join(MOTOR, ...) do plugin; ignora pacote", (t) => {
   const c = montar(t);
   assert.deepEqual([...fecho(c.raiz, ["site/servidor/server.mjs"])].sort(), ["ops/comum/util.mjs", "site/servidor/a.mjs", "site/servidor/server.mjs"]);
   const g = fecho(c.raiz, entradasDoGateway(c.raiz));
@@ -276,4 +277,8 @@ test("unit do painel mudada com o painel ocupado: não copia, não reinicia, nã
   assert.equal(r.status, "ok");
   assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "novo\n");
   assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+});
+
+test("entradasDoGateway acha os MCPs pelo caminho do motor", () => {
+  assert.ok(entradasDoGateway(raizDoMotor()).includes("ops/empresa/brain-mcp.mjs"));
 });

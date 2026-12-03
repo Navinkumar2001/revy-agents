@@ -9,10 +9,12 @@
 # BRAIN_PERFIL troca o perfil; BRAIN_CONFIG aponta um arquivo de config pronto, que
 # é copiado como está em vez de gerar (usado no spike e nos evals).
 #
-# Segredos vêm do .env da raiz. O estado fica em ~/.openclaw, fora do repo.
+# Código vem do motor (a pasta deste script, ../..); dados e segredos (.env) vêm do workspace
+# (BRAIN_WORKSPACE, senão a mesma pasta). O estado fica em ~/.openclaw, fora do repo.
 set -euo pipefail
 
-RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+MOTOR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+WS="$(cd "${BRAIN_WORKSPACE:-$MOTOR}" && pwd)"
 # Sem BRAIN_PERFIL: perfil padrão do OpenClaw, estado em ~/.openclaw (mantém sessões e credenciais).
 PERFIL="${BRAIN_PERFIL:-}"
 PERFIL_ARGS=()
@@ -21,25 +23,27 @@ PERFIL_ARGS=()
 # OpenClaw 2026.9.9 exige Node >= 24.16: o Node do sistema serve.
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=16)?0:1)' || { echo "precisa de Node >= 24.16" >&2; exit 1; }
 
-[ -f "$RAIZ/.env" ] || { echo "falta $RAIZ/.env (veja .env.example)" >&2; exit 1; }
+[ -f "$WS/.env" ] || { echo "falta $WS/.env (veja .env.example)" >&2; exit 1; }
 # O que já veio do ambiente vale mais que o .env: uma linha vazia lá (COMPOSIO_MCP_URL=)
 # apagaria o valor que os evals passam.
 AMBIENTE="$(export -p)"
 set -a
 # shellcheck disable=SC1091
-. "$RAIZ/.env"
+. "$WS/.env"
 set +a
 eval "$AMBIENTE"
 # CLAUDE_API_KEY é o nome usado no .env do piloto; o provider lê ANTHROPIC_API_KEY.
 export ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-${CLAUDE_API_KEY:-}}"
 : "${OPENCLAW_GATEWAY_TOKEN:?OPENCLAW_GATEWAY_TOKEN vazia no .env}"
-node --input-type=module -e 'import { pathToFileURL } from "node:url"; const { lerModelo, CHAVES_MODELO } = await import(pathToFileURL(process.argv[1]+"/ops/agente/modelo.mjs")); const nome=CHAVES_MODELO[lerModelo(process.argv[1]).primary.split("/")[0]]; if(!process.env[nome]?.trim()){console.error(`falta ${nome} para o modelo escolhido`);process.exit(1);}' "$RAIZ"
+node --input-type=module -e 'import { pathToFileURL } from "node:url"; const { lerModelo, CHAVES_MODELO } = await import(pathToFileURL(process.argv[1]+"/ops/agente/modelo.mjs")); const nome=CHAVES_MODELO[lerModelo(process.argv[2]).primary.split("/")[0]]; if(!process.env[nome]?.trim()){console.error(`falta ${nome} para o modelo escolhido`);process.exit(1);}' "$MOTOR" "$WS"
 
 if command -v cygpath >/dev/null 2>&1; then
-  export BRAIN_WORKSPACE="$(cygpath -m "$RAIZ")"
+  export BRAIN_MOTOR="$(cygpath -m "$MOTOR")"
+  export BRAIN_WORKSPACE="$(cygpath -m "$WS")"
   ESTADO="$(cygpath -m "$HOME")/.openclaw${PERFIL:+-$PERFIL}"
 else
-  export BRAIN_WORKSPACE="$RAIZ"
+  export BRAIN_MOTOR="$MOTOR"
+  export BRAIN_WORKSPACE="$WS"
   ESTADO="$HOME/.openclaw${PERFIL:+-$PERFIL}"
 fi
 
@@ -58,16 +62,17 @@ mkdir -p "$ESTADO"
 if [ "${BRAIN_CONFIG_GERAR:-1}" = 0 ]; then
   [ -f "$ESTADO/openclaw.json" ] || { echo "falta config gerada do gateway" >&2; exit 1; }
 elif [ -n "${BRAIN_CONFIG:-}" ]; then
-  cp "$RAIZ/$BRAIN_CONFIG" "$ESTADO/openclaw.json"
+  # A config pronta (a dos evals) é código: mora no motor.
+  cp "$MOTOR/$BRAIN_CONFIG" "$ESTADO/openclaw.json"
 else
   # O nome não pode ser TEMP: no Windows essa é a variável da pasta temporária, e o OpenClaw
   # e o npm passariam a criar pastas dentro do estado (medido em 10 out 2026).
   NOVA="$(mktemp "$ESTADO/openclaw.json.XXXXXX")"
   trap 'rm -f "$NOVA"' EXIT
-  node "$RAIZ/ops/agente/config.mjs" > "$NOVA"
+  node "$MOTOR/ops/agente/config.mjs" --raiz "$BRAIN_WORKSPACE" > "$NOVA"
   # Preserva os recibos de instalação e a revisão do OpenClaw. Sem meta o gateway
   # restaura uma config antiga; load.paths precisa ser absoluto na descoberta dos plugins.
-  node --input-type=module -e 'import fs from "node:fs"; const [nova,anterior]=process.argv.slice(1); const cfg=JSON.parse(fs.readFileSync(nova,"utf8"));try{const velho=JSON.parse(fs.readFileSync(anterior,"utf8"));if(velho.meta)cfg.meta=velho.meta;if(velho.plugins?.installs)cfg.plugins.installs=velho.plugins.installs;}catch{}cfg.plugins.load.paths=cfg.plugins.load.paths.map(p=>p.replace("${BRAIN_WORKSPACE}",process.env.BRAIN_WORKSPACE));if(process.env.ANTHROPIC_WORKSPACE_ID)cfg.models.providers.anthropic.headers={"anthropic-workspace-id":"${ANTHROPIC_WORKSPACE_ID}"};fs.writeFileSync(nova,JSON.stringify(cfg,null,2));' "$NOVA" "$ESTADO/openclaw.json"
+  node --input-type=module -e 'import fs from "node:fs"; const [nova,anterior]=process.argv.slice(1); const cfg=JSON.parse(fs.readFileSync(nova,"utf8"));try{const velho=JSON.parse(fs.readFileSync(anterior,"utf8"));if(velho.meta)cfg.meta=velho.meta;if(velho.plugins?.installs)cfg.plugins.installs=velho.plugins.installs;}catch{}cfg.plugins.load.paths=cfg.plugins.load.paths.map(p=>p.replace("${BRAIN_MOTOR}",process.env.BRAIN_MOTOR).replace("${BRAIN_WORKSPACE}",process.env.BRAIN_WORKSPACE));if(process.env.ANTHROPIC_WORKSPACE_ID)cfg.models.providers.anthropic.headers={"anthropic-workspace-id":"${ANTHROPIC_WORKSPACE_ID}"};fs.writeFileSync(nova,JSON.stringify(cfg,null,2));' "$NOVA" "$ESTADO/openclaw.json"
   # Igual à que está lá: não regrava. Cada chamada do painel passa por aqui, e regravar
   # o mesmo conteúdo fazia o gateway tentar recarregar a config (13 vezes em 2 min, 11 nov 2026).
   if cmp -s "$NOVA" "$ESTADO/openclaw.json"; then rm -f "$NOVA"; else mv "$NOVA" "$ESTADO/openclaw.json"; fi
@@ -83,7 +88,7 @@ if [ $# -eq 0 ]; then
   if [ -n "$OPENCLAW_BIN" ]; then
     PASTA_BIN="$(dirname "$OPENCLAW_BIN")"
     command -v cygpath >/dev/null 2>&1 && PASTA_BIN="$(cygpath -m "$PASTA_BIN")"
-    node "$RAIZ/ops/agente/openclaw-remendo.mjs" "$PASTA_BIN" || true
+    node "$MOTOR/ops/agente/openclaw-remendo.mjs" "$PASTA_BIN" || true
   fi
   exec openclaw "${PERFIL_ARGS[@]}" gateway
 fi

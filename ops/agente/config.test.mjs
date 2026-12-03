@@ -15,7 +15,7 @@ const gustavo = { dono: true, telegram: { id: 1000000009, grupo: GRUPO_BRAIN, to
 function servidorBrain(pessoa) {
   return {
     command: "node",
-    args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
     env: { BRAIN_PESSOA: pessoa, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", OPENCODE_API_KEY: "${OPENCODE_API_KEY}" },
   };
 }
@@ -104,7 +104,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
     hooks: { internal: { enabled: true, entries: { "session-memory": { enabled: true, messages: 15 } } } },
     skills: { workshop: { autonomous: { mode: "off" } } },
     plugins: {
-      load: { paths: ["${BRAIN_WORKSPACE}/ops/agente/plugin"] },
+      load: { paths: ["${BRAIN_MOTOR}/ops/agente/plugin"] },
       entries: {
         "memory-core": { config: { dreaming: { enabled: false } } },
         groq: { enabled: true },
@@ -133,7 +133,7 @@ test("o navegador (Playwright) é do dono com token; sem token não entra, e os 
   const config = montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, { gustavo: "painel" });
   assert.deepEqual(config.mcp.servers.playwright, {
     command: "node",
-    args: ["${BRAIN_WORKSPACE}/ops/conexoes/navegador-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs"],
     env: { BRAIN_PESSOA: "gustavo", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
   });
   assert.ok(config.agents.entries.gustavo.tools.allow.includes("playwright__*"));
@@ -289,7 +289,7 @@ test("a CLI com registro inválido falha com código 1 e a mensagem em stderr", 
 
 test("o plugin dos tetos entra pela pasta do repo, ligado e com acesso ao gancho de resposta", () => {
   const cfg = montarConfig({});
-  assert.deepEqual(cfg.plugins.load.paths, ["${BRAIN_WORKSPACE}/ops/agente/plugin"]);
+  assert.deepEqual(cfg.plugins.load.paths, ["${BRAIN_MOTOR}/ops/agente/plugin"]);
   assert.deepEqual(cfg.plugins.entries["brain-tetos"], { enabled: true, hooks: { allowConversationAccess: true } });
   // A pasta que a config aponta existe e o id do manifesto é o da entrada.
   const manifesto = JSON.parse(readFileSync(new URL("plugin/openclaw.plugin.json", import.meta.url), "utf8"));
@@ -361,7 +361,7 @@ test("github_escrita: só entra com token e só para o dono; os outros e a refle
   const c = ag(true);
   assert.deepEqual(c.mcp.servers.github_escrita, {
     command: "node",
-    args: ["${BRAIN_WORKSPACE}/ops/conexoes/github-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],
     env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
   });
   assert.ok(c.agents.entries.gustavo.tools.allow.includes("github_escrita__*"));
@@ -387,7 +387,7 @@ test("pluggy: só entra com credenciais e só para o dono; os outros e a reflex�
   assert.equal(ag(false).mcp.servers.pluggy, undefined);
   assert.ok(!JSON.stringify(ag(false)).includes("pluggy"));
   const c = ag(true);
-  assert.equal(c.mcp.servers.pluggy.args[0], "${BRAIN_WORKSPACE}/ops/conexoes/pluggy-mcp.mjs");
+  assert.equal(c.mcp.servers.pluggy.args[0], "${BRAIN_MOTOR}/ops/conexoes/pluggy-mcp.mjs");
   for (const v of Object.values(c.mcp.servers.pluggy.env)) assert.match(v, /^\$\{[A-Z_]+\}$|^\$\{BRAIN_WORKSPACE\}$/);
   assert.ok(c.agents.entries.gustavo.tools.allow.includes("pluggy__*"));
   assert.ok(c.agents.entries.ana.tools.deny.includes("pluggy__*"));
@@ -425,4 +425,17 @@ test("prospeccao: só o brain do dono recebe o token e a porta, por referência"
   for (const sem of [montarConfig(pessoas), montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, false, ["PROSPECCAO_PORTA"])]) {
     assert.ok(!JSON.stringify(sem).includes("PROSPECCAO"));
   }
+});
+
+test("MCPs do motor apontam para BRAIN_MOTOR, dados para BRAIN_WORKSPACE", () => {
+  const c = montarConfig({ ana: { dono: true } });
+  assert.equal(c.mcp.servers.brain_ana.args[0], "${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs");
+  assert.equal(c.mcp.servers.brain_ana.env.BRAIN_RAIZ, "${BRAIN_WORKSPACE}");
+  assert.equal(c.agents.entries.ana.workspace, "${BRAIN_WORKSPACE}/privado/ana");
+  assert.ok(c.plugins.load.paths.every((p) => p.startsWith("${BRAIN_MOTOR}/")));
+});
+
+test("nenhum MCP do motor sobra em BRAIN_WORKSPACE/ops", () => {
+  const texto = JSON.stringify(montarConfig({ ana: { dono: true } }, {}, undefined, { ana: "env" }, Date.now(), true));
+  assert.doesNotMatch(texto, /\$\{BRAIN_WORKSPACE\}\/ops\//);
 });

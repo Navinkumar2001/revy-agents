@@ -10,7 +10,7 @@
 // se tem Telegram, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
 //
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
@@ -18,6 +18,7 @@ import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs"
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
@@ -75,15 +76,15 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   for (const p of nomes) {
     servers[`brain_${p}`] = {
       command: "node",
-      args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+      args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
       env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor, ...(p === dono ? comProspeccao : {}) },
     };
   }
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) servers[nome] = modo === 'leitura'
     // O OpenClaw não passa o próprio ambiente ao MCP de stdio: as variáveis da URL e dos cabeçalhos
     // (${COMPOSIO_MCP_URL}, ${COMPOSIO_MCP_TOKEN}) vão por referência, ou o adaptador sai sem credencial.
-    ? { command: 'node', args: ['${BRAIN_WORKSPACE}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', ...variaveisDe(servidor) } }
-    : servidor.login ? { command: 'node', args: ['${BRAIN_WORKSPACE}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: nome } }
+    ? { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', ...variaveisDe(servidor) } }
+    : servidor.login ? { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: nome } }
     : servidor;
 
   // Navegador do dono: Playwright MCP no modo extensão, ligado ao Chrome já logado dele.
@@ -93,7 +94,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const navegar = !!dono && Object.hasOwn(navegador, dono);
   if (navegar) servers.playwright = {
     command: "node",
-    args: ["${BRAIN_WORKSPACE}/ops/conexoes/navegador-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs"],
     env: {
       BRAIN_PESSOA: dono, BRAIN_RAIZ: "${BRAIN_WORKSPACE}",
       ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}),
@@ -105,7 +106,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const escreve = !!dono && github === true;
   if (escreve) servers.github_escrita = {
     command: "node",
-    args: ["${BRAIN_WORKSPACE}/ops/conexoes/github-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],
     env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
   };
 
@@ -113,7 +114,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const financas = !!dono && pluggy === true;
   if (financas) servers.pluggy = {
     command: "node",
-    args: ["${BRAIN_WORKSPACE}/ops/conexoes/pluggy-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/pluggy-mcp.mjs"],
     env: { PLUGGY_CLIENT_ID: "${PLUGGY_CLIENT_ID}", PLUGGY_CLIENT_SECRET: "${PLUGGY_CLIENT_SECRET}", PLUGGY_ITEM_Banco Exemplo: "${PLUGGY_ITEM_Banco Exemplo}", PLUGGY_ITEM_XP: "${PLUGGY_ITEM_XP}" },
   };
 
@@ -159,7 +160,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   if (dono) {
     servers[`brain_${PERFIL_REFLEXAO}`] = {
       command: "node",
-      args: ["${BRAIN_WORKSPACE}/ops/empresa/brain-mcp.mjs"],
+      args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
       env: { BRAIN_PESSOA: PERFIL_REFLEXAO, BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
     };
     entries[PERFIL_REFLEXAO] = {
@@ -328,7 +329,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // esses tetos na config (loopDetection só corta repetição), então eles entram pelos ganchos
     // before_tool_call e before_agent_reply. O segundo lê a conversa, daí allowConversationAccess.
     plugins: {
-      load: { paths: ["${BRAIN_WORKSPACE}/ops/agente/plugin"] },
+      load: { paths: ["${BRAIN_MOTOR}/ops/agente/plugin"] },
       entries: {
         "memory-core": { config: { dreaming: { enabled: false } } },
         groq: { enabled: true },
@@ -341,7 +342,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
-  const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : resolve(dirname(process.argv[1]), "..", "..");
+  const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
     console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), !!(process.env.PLUGGY_CLIENT_ID?.trim() && process.env.PLUGGY_CLIENT_SECRET?.trim()), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim())), null, 2));
