@@ -17,7 +17,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, re
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { lint } from "../../Skills/lint/scripts/lint.mjs";
+import { lint } from "./lint.mjs";
 import { adicionar, gravarPessoas, lerPessoas } from "../pessoas/pessoa.mjs";
 import { ERRO_FIXTURE, categoriaNaoFazer, fixtureValida, gravarCache, gravarResultado, lerCache } from "./skills.mjs";
 import { CATALOGO_MODELOS, defaultsModelo } from "../agente/modelo.mjs";

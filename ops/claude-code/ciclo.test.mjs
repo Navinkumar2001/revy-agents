@@ -546,7 +546,7 @@ test('portaoPadrao: worktree sem ops/ roda lint e skills do motor por caminho ab
   const r = await portaoPadrao({ cwd: wt, motor, executar: async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return { status: 0, stdout: '', stderr: '' }; } });
   assert.deepEqual(r, { ok: true });
   assert.equal(chamadas.length, 3);
-  assert.equal(chamadas[0].args[0], join(motor, 'Skills', 'lint', 'scripts', 'lint.mjs'));
+  assert.equal(chamadas[0].args[0], join(motor, 'ops', 'skills', 'lint.mjs'));
   assert.equal(chamadas[1].args[0], join(motor, 'ops', 'skills', 'skills-qualidade.mjs'));
   for (const c of chamadas) {
     assert.equal(c.cmd, process.execPath);

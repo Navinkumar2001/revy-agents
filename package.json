@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "lint": "node Skills/lint/scripts/lint.mjs",
+    "lint": "node ops/skills/lint.mjs",
     "skills:teste": "node ops/skills/skills-qualidade.mjs --estatico",
     "skills:teste:comportamental": "node ops/skills/skills-qualidade.mjs --comportamental",
     "navegador:pc": "node --env-file=.env ops/operacao/navegador-pc.mjs",

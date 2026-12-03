@@ -115,7 +115,7 @@ ${fim(r.stdout || r.stderr)}` };
       }
     }
     const etapas = [
-      ["lint", [join(motor, "Skills", "lint", "scripts", "lint.mjs")], 300_000],
+      ["lint", [join(motor, "ops", "skills", "lint.mjs")], 300_000],
       ["skills:teste", [join(motor, "ops", "skills", "skills-qualidade.mjs"), "--estatico"], 300_000],
       ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
     ];

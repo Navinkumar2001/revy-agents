@@ -15,7 +15,7 @@ import { dirname, join, resolve as caminho } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gravarAtomico } from "../comum/util.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { lint as lintar } from "../../Skills/lint/scripts/lint.mjs";
+import { lint as lintar } from "../skills/lint.mjs";
 import { arquivoColheitaEstado } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
