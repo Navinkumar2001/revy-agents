@@ -26,7 +26,7 @@ export function gravarConexao(raiz, nome, dados) {
 export async function descobrir({ url, buscar = fetch }) {
   if (!https(url)) throw falha('O endereço do MCP precisa começar com https://.');
   let r;
-  try { r = await buscar(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'gustavo-brain', version: '1' } } }), signal: AbortSignal.timeout(15_000) }); }
+  try { r = await buscar(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'brain', version: '1' } } }), signal: AbortSignal.timeout(15_000) }); }
   catch { throw falha('Não foi possível falar com esse endereço.'); }
   if (r.status !== 401) return { oauth: false, aberto: r.ok };
   const origem = new URL(url).origin;
@@ -42,7 +42,7 @@ export async function descobrir({ url, buscar = fetch }) {
 export async function iniciarLogin({ url, redirect, buscar = fetch }) {
   const d = await descobrir({ url, buscar });
   if (!d.oauth) return d;
-  const r = await buscar(d.registro, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Gustavo Brain', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const r = await buscar(d.registro, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Brain', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
   const cliente = r?.ok ? await r.json().catch(() => null) : null;
   if (typeof cliente?.client_id !== 'string') throw falha('O app recusou o registro do painel. Cole um token.');
   const verifier = b64(32), state = b64(16);

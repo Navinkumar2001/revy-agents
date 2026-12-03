@@ -23,6 +23,7 @@ import { ehRepoTravado } from "./trava.mjs";
 import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 
 const DIA = 86_400_000;
 // Mensagem do commit de um pedido parado no meio (`guardar`).
@@ -30,17 +31,17 @@ const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
 // Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
-// Branch local de uma conversa: a antiga claude/<8 hex> ou a do padrão do Gustavo.
-const LOCAL = /^(?:claude\/[0-9a-f]{8}|gustavolacerda\/[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+// Branch local de uma conversa: a antiga claude/<8 hex> ou <prefixoBranch do cliente>/<assunto>-<8 hex>.
+const LOCAL = /^(?:claude\/[0-9a-f]{8}|[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:-[a-z0-9]+)*)$/;
 // Nome de branch remota aceitável: sem ":" (refspec), sem "..", sem espaço, sem começar com "-" ou "refs/".
 const REMOTA = /^(?!-)(?!refs\/)(?!.*\.\.)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]+$/;
 
 // Branch nova da conversa no padrão do Gustavo (spec de 30 nov 2026): gustavolacerda/<assunto>-<8 hex do id>. Com 4,
 // duas conversas de mesmo assunto e mesmo começo de id dividiriam a branch (o teste do portão pegou).
-export function nomeDaBranch(titulo, conversa) {
+export function nomeDaBranch(titulo, conversa, prefixo = "claude") {
   const assunto = String(titulo ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "update";
-  return `gustavolacerda/${assunto}-${String(conversa).toLowerCase().slice(0, 8)}`;
+  return `${prefixo}/${assunto}-${String(conversa).toLowerCase().slice(0, 8)}`;
 }
 const UUID_CONVERSA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMAGEM_DE_CAPTURA = /\.(png|jpe?g|webp)$/i;
@@ -212,7 +213,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     e.modoVisto = modo;
     const principal = repo ? join(reposDir, repo.nome) : raiz;
     const wt = (repo ? join(reposDir, ".worktrees", repo.nome, id) : join(raiz, ".claude", "worktrees", id)).replace(/\\/g, "/");
-    const branch = e.branch ?? nomeDaBranch(e.titulo, conversa);
+    const branch = e.branch ?? nomeDaBranch(e.titulo, conversa, lerCliente(raiz).prefixoBranch);
     const nova = !existsSync(wt);
     if (nova) {
       mkdirSync(dirname(wt), { recursive: true });
@@ -265,7 +266,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     // Com trabalho local a worktree não avança. O Claude não consegue integrar (o .git fica fora da caixa), então não se
     // pede rebase (revisão final, I3): na branch padrão nada a dizer (a da conversa empurra igual); na da PR, informar.
-    if (local || sujo) return { avancou: false, aviso: e.branchRemota ? `${alvo} andou no GitHub e esta conversa tem trabalho local. Você não consegue integrar (o .git é do servidor): siga no pedido e avise o Gustavo que a branch da PR andou.` : null };
+    if (local || sujo) return { avancou: false, aviso: e.branchRemota ? `${alvo} andou no GitHub e esta conversa tem trabalho local. Você não consegue integrar (o .git é do servidor): siga no pedido e avise o dono que a branch da PR andou.` : null };
     const m = await gitWt(e, ["merge", "--ff-only", alvo]);
     return m.status === 0 ? { avancou: true } : { avancou: false, aviso: `não consegui avançar até ${alvo}: ${fim(m.stderr || m.stdout, 200)}` };
   }

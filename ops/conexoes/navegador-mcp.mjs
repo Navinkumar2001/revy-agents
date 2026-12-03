@@ -16,6 +16,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { arquivoConexao, gravarConexao } from './mcp-login.mjs';
 import { raizDoWorkspace, raizDoMotor } from "../comum/raizes.mjs";
+import { lerCliente, pastaNavegador } from "../comum/cliente.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 export const TOKEN_NAVEGADOR = /^[A-Za-z0-9._~+/=-]{8,512}$/;
@@ -79,7 +80,7 @@ export function navegadoresConfigurados(raiz, pessoas, env = process.env) {
 
 // Pasta do perfil persistente do Chromium: guarda os logins, então nunca fica dentro do repositório.
 export function perfilNavegador(raiz, env = process.env, casa = homedir()) {
-  const pasta = env[VARIAVEL_PERFIL]?.trim() || join(casa, '.local/share/gustavo-brain/navegador');
+  const pasta = env[VARIAVEL_PERFIL]?.trim() || pastaNavegador(lerCliente(raiz), casa);
   // O filho roda em <raiz>/privado/<dono>/arquivos: um caminho relativo cairia dentro do repositório.
   if (!isAbsolute(pasta)) throw new Error(`${VARIAVEL_PERFIL} precisa ser um caminho absoluto`);
   const r = relative(resolve(raiz), resolve(pasta));

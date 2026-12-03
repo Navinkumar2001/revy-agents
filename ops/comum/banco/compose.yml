@@ -1,6 +1,6 @@
 # Postgres do brain (spec 2026-10-19-spec-banco-e-aprendizado.md). Só escuta em 127.0.0.1.
 # Subir: docker compose --env-file .env -f ops/comum/banco/compose.yml up -d
-name: gustavo-banco
+name: ${BRAIN_DB_PROJETO:-brain-banco}
 services:
   banco:
     image: pgvector/pgvector:pg16

@@ -51,6 +51,7 @@ import { diaDe } from "../comum/erros.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { cifrar, decifrar, validarChave } from "./cifra.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 
 const MANTER_PADRAO = 14;
 // npm/ são os pacotes dos plugins: 1,2 GB e 92 mil arquivos nesta máquina (medido em 10 out 2026), tudo reinstalável.
@@ -115,12 +116,12 @@ export const NOME_DUMP = "brain-banco.dump";
 // Pasta dos temporários do backup (dump e .tgz claro com credenciais): na home, que o sandbox do Claude Code nega
 // inteira, e não no /tmp, que ele lê (o proxy de rede da caixa precisa do /tmp). Fora de estado/, que o backup empacota.
 export function pastaTemporaria(casa = homedir()) {
-  const pasta = join(casa, ".cache", "gustavo-brain-backup");
+  const pasta = join(casa, ".cache", "brain-backup");
   mkdirSync(pasta, { recursive: true, mode: 0o700 });
   return pasta;
 }
 
-export function despejarBanco({ container = "gustavo-banco-banco-1", tmp = tmpdir(), rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
+export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp = tmpdir(), rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
   const r = rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", "--format=custom"]);
   if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (docker ausente ou tempo esgotado)"}`);
   const pasta = mkdtempSync(join(tmp, "brain-dump-"));
@@ -275,7 +276,7 @@ function perfilDoNavegador(raiz, ambiente, casa) {
 export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora = Date.now(), executar, enviar, despejar, buscar, plataforma, tmp }) {
   const cfg = configDoBackup(ambiente, casa);
   if (!cfg) return { status: "sem-destino" };
-  const container = ambiente.BRAIN_DB_CONTAINER?.trim() || undefined;
+  const container = ambiente.BRAIN_DB_CONTAINER?.trim() || containerDoBanco(lerCliente(raiz));
   try {
     tmp ??= pastaTemporaria(casa ?? homedir());
     const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? (ambiente.BRAIN_DB_URL?.trim() ? () => despejarBanco({ container, tmp }) : null) });

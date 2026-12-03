@@ -3,7 +3,7 @@
 self.addEventListener('push', evento => {
   let aviso = {};
   try { aviso = evento.data?.json() ?? {}; } catch { /* push sem corpo legível: aviso genérico */ }
-  const titulo = typeof aviso.titulo === 'string' && aviso.titulo ? aviso.titulo : 'Brain do Gustavo';
+  const titulo = typeof aviso.titulo === 'string' && aviso.titulo ? aviso.titulo : 'Brain';
   evento.waitUntil(self.registration.showNotification(titulo, {
     body: typeof aviso.corpo === 'string' ? aviso.corpo : '',
     tag: typeof aviso.tag === 'string' ? aviso.tag : undefined,

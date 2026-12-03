@@ -350,11 +350,11 @@ test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gat
   const feitos = gerarPlists({ raiz, motor: raiz, node: "/n/node" });
   assert.deepEqual(readdirSync(join(raiz, "estado", "launchd")).sort(), feitos.map((f) => `${f.label}.plist`).sort());
   assert.equal(feitos.length, 7);
-  assert.match(readFileSync(feitos[0].arquivo, "utf8"), /dev\.gustavo-brain\.gateway/);
+  assert.match(readFileSync(feitos[0].arquivo, "utf8"), /dev\.brain\.gateway/);
   const cmds = comandosLaunchd(feitos, { uid: 501 });
   assert.equal(cmds[0], "launchctl bootout gui/501/ai.openclaw.gateway");
   assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 7);
-  assert.ok(cmds.includes("launchctl bootout gui/501/dev.gustavo-brain.painel"));
+  assert.ok(cmds.includes("launchctl bootout gui/501/dev.brain.painel"));
 });
 
 const UNIT = { motor: "/m", workspace: "/w", node: "/n" };
@@ -379,8 +379,8 @@ test("units do systemd: o que fica de pé reinicia sempre, a cada 10 s, e liga n
     assert.match(u.service, /WantedBy=default\.target/);
     assert.equal(u.timer, null);
   }
-  assert.match(unitDoServico("novnc", UNIT).service, /After=gustavo-brain-xvfb\.service/);
-  assert.match(unitDoServico("navegador", UNIT).service, /After=gustavo-brain-xvfb\.service/);
+  assert.match(unitDoServico("novnc", UNIT).service, /After=brain-xvfb\.service/);
+  assert.match(unitDoServico("navegador", UNIT).service, /After=brain-xvfb\.service/);
 });
 
 test("units do systemd: comando, pasta e fuso de todo serviço", () => {
@@ -436,14 +436,14 @@ test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .en
   const com = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
   assert.deepEqual(nomes(com).slice(0, 3), ["gateway", "painel", "tunel"]);
   assert.deepEqual(readdirSync(join(raiz, "estado", "systemd")).sort(), [
-    ...["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"].map((n) => `gustavo-brain-${n}.service`),
-    ...["timer", "timer-lento", "vigia", "resumo", "backup", "deploy"].flatMap((n) => [`gustavo-brain-${n}.service`, `gustavo-brain-${n}.timer`]),
+    ...["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"].map((n) => `brain-${n}.service`),
+    ...["timer", "timer-lento", "vigia", "resumo", "backup", "deploy"].flatMap((n) => [`brain-${n}.service`, `brain-${n}.timer`]),
   ].sort());
   const timer = com.find((f) => f.nome === "timer");
-  assert.deepEqual(timer.arquivos.map((a) => a.slice(a.lastIndexOf("/") + 1)), ["gustavo-brain-timer.service", "gustavo-brain-timer.timer"]);
+  assert.deepEqual(timer.arquivos.map((a) => a.slice(a.lastIndexOf("/") + 1)), ["brain-timer.service", "brain-timer.timer"]);
   assert.match(readFileSync(com[0].arquivos[0], "utf8"), /ExecStart=\/n\/node /);
   const saida = join(raiz, "outra");
-  assert.equal(gerarUnits({ workspace: raiz, motor: "/m", saida, node: "/n/node", lacerda: join(raiz, "sem-clone") })[0].arquivos[0], join(saida, "gustavo-brain-gateway.service"));
+  assert.equal(gerarUnits({ workspace: raiz, motor: "/m", saida, node: "/n/node", lacerda: join(raiz, "sem-clone") })[0].arquivos[0], join(saida, "brain-gateway.service"));
 });
 
 // No Windows o join usa barra invertida (e a unit a escapa); a unit é de Linux, então comparo só com "/".
@@ -471,7 +471,7 @@ test("unit da Lacerda: sem a pasta informada, o padrão é ~/servicos/lacerda-te
   assert.match(service, /WorkingDirectory=\/home\/g\/servicos\/lacerda-tech\n/);
 });
 
-test("gerarUnits: a unit da Lacerda só sai com o clone (prospeccao/servidor.mjs) e sem o prefixo gustavo-brain-", () => {
+test("gerarUnits: a unit da Lacerda só sai com o clone (prospeccao/servidor.mjs) e sem o prefixo brain-", () => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
   const clone = mkdtempSync(join(tmpdir(), "lacerda-"));
   const nomes = (feitos) => feitos.map((f) => f.nome);
@@ -493,20 +493,20 @@ test("comandosSystemd: copia, recarrega, liga o timer quando há e mantém de p�
   const cmds = comandosSystemd(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") }));
   const i = (c) => cmds.indexOf(c);
   assert.equal(cmds[0], "mkdir -p ~/.config/systemd/user");
-  assert.ok(cmds.some((c) => c === `cp "${join(raiz, "estado", "systemd", "gustavo-brain-vigia.timer")}" ~/.config/systemd/user/`));
+  assert.ok(cmds.some((c) => c === `cp "${join(raiz, "estado", "systemd", "brain-vigia.timer")}" ~/.config/systemd/user/`));
   assert.ok(i("systemctl --user daemon-reload") > cmds.findIndex((c) => c.startsWith("cp ")));
-  assert.ok(i("systemctl --user enable --now gustavo-brain-gateway.service") > i("systemctl --user daemon-reload"));
-  assert.ok(i("systemctl --user enable --now gustavo-brain-vigia.timer") > 0);
-  assert.equal(i("systemctl --user enable --now gustavo-brain-vigia.service"), -1);
-  assert.ok(i("loginctl enable-linger $USER") > i("systemctl --user enable --now gustavo-brain-backup.timer"));
+  assert.ok(i("systemctl --user enable --now brain-gateway.service") > i("systemctl --user daemon-reload"));
+  assert.ok(i("systemctl --user enable --now brain-vigia.timer") > 0);
+  assert.equal(i("systemctl --user enable --now brain-vigia.service"), -1);
+  assert.ok(i("loginctl enable-linger $USER") > i("systemctl --user enable --now brain-backup.timer"));
 });
 
 test("reiniciar no linux chama systemctl --user restart, sem caçar processo", () => {
   const s = sistema();
   const r = reiniciar(["gateway", "painel"], { plataforma: "linux", executar: s.executar });
   assert.deepEqual(s.chamadas, [
-    ["systemctl", "--user", "restart", "gustavo-brain-gateway.service"],
-    ["systemctl", "--user", "restart", "gustavo-brain-painel.service"],
+    ["systemctl", "--user", "restart", "brain-gateway.service"],
+    ["systemctl", "--user", "restart", "brain-painel.service"],
   ]);
   assert.deepEqual(r, [{ nome: "gateway", mortos: [], subiu: true }, { nome: "painel", mortos: [], subiu: true }]);
   const falha = sistema(() => ({ status: 5 }));
@@ -517,15 +517,15 @@ test("reiniciar no linux chama systemctl --user restart, sem caçar processo", (
 
 test("estado no linux lê o systemctl --user list-units e marca o que não está instalado", () => {
   const saida = [
-    "gustavo-brain-gateway.service loaded active running Gateway do OpenClaw",
-    "gustavo-brain-vigia.service loaded inactive dead Vigia",
-    "gustavo-brain-vigia.timer loaded active waiting Vigia (agenda)",
-    "gustavo-brain-painel.service not-found inactive dead gustavo-brain-painel.service",
+    "brain-gateway.service loaded active running Gateway do OpenClaw",
+    "brain-vigia.service loaded inactive dead Vigia",
+    "brain-vigia.timer loaded active waiting Vigia (agenda)",
+    "brain-painel.service not-found inactive dead brain-painel.service",
   ].join("\n");
   const s = sistema(() => ({ stdout: saida }));
   const e = estado({ plataforma: "linux", executar: s.executar });
-  assert.deepEqual(s.chamadas[0].slice(0, 4), ["systemctl", "--user", "list-units", "gustavo-brain-*"]);
-  assert.deepEqual(e.find((x) => x.nome === "gateway"), { nome: "gateway", rotulo: "gustavo-brain-gateway", instalada: true, proxima: "", situacao: "active/running" });
+  assert.deepEqual(s.chamadas[0].slice(0, 4), ["systemctl", "--user", "list-units", "brain-*"]);
+  assert.deepEqual(e.find((x) => x.nome === "gateway"), { nome: "gateway", rotulo: "brain-gateway", instalada: true, proxima: "", situacao: "active/running" });
   assert.equal(e.find((x) => x.nome === "vigia").situacao, "active/waiting");
   assert.equal(e.find((x) => x.nome === "painel").instalada, false);
   assert.equal(e.find((x) => x.nome === "backup").instalada, false);

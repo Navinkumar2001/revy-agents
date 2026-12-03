@@ -40,7 +40,7 @@ export function criarGithub({ token, env = process.env, buscar = fetch }) {
   async function api(metodo, rota, corpo) {
     const r = await buscar(`${API}${rota}`, {
       method: metodo,
-      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'gustavo-brain', ...(corpo ? { 'content-type': 'application/json' } : {}) },
+      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'brain', ...(corpo ? { 'content-type': 'application/json' } : {}) },
       ...(corpo ? { body: JSON.stringify(corpo) } : {}),
       signal: AbortSignal.timeout(30_000),
     });
@@ -92,7 +92,7 @@ const S = { type: 'string' };
 export const TOOLS = {
   criar_branch: DEF('Cria um branch novo a partir do padrão do repo (nunca main/master).', { repo: S, branch: S, base: S }, ['repo', 'branch']),
   gravar_arquivo: DEF('Cria ou atualiza um arquivo num branch que não é o padrão.', { repo: S, branch: S, caminho: S, conteudo: S, mensagem: S }, ['repo', 'branch', 'caminho', 'conteudo', 'mensagem']),
-  abrir_pr_draft: DEF('Abre um pull request draft. Merge é só do Gustavo, no GitHub.', { repo: S, branch: S, titulo: S, descricao: S, base: S }, ['repo', 'branch', 'titulo']),
+  abrir_pr_draft: DEF('Abre um pull request draft. Merge é só do dono, no GitHub.', { repo: S, branch: S, titulo: S, descricao: S, base: S }, ['repo', 'branch', 'titulo']),
 };
 
 export function criarServidor(github) {

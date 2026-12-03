@@ -10,6 +10,7 @@ import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, Hei
 import ExcelJS from "exceljs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import PptxGenJS from "pptxgenjs";
+import { lerCliente } from "../comum/cliente.mjs";
 
 export const FORMATOS = ["pdf", "html", "docx", "xlsx", "csv", "pptx"];
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -675,7 +676,7 @@ async function docx(c, k) {
     headers: { default: cabecalho }, footers: { default: rodape }, children: conteudo,
   });
   return Packer.toBuffer(new Document({
-    title: c.titulo, subject: c.subtitulo, creator: c.autor ?? "Gustavo Brain", lastModifiedBy: c.autor ?? "Gustavo Brain", description: c.subtitulo,
+    title: c.titulo, subject: c.subtitulo, creator: c.autor ?? lerCliente().nome, lastModifiedBy: c.autor ?? lerCliente().nome, description: c.subtitulo,
     features: { updateFields: true },
     styles: {
       default: {
@@ -724,7 +725,7 @@ function largurasXlsx(tabelas, colunas) {
 
 async function xlsx(c, k) {
   const wb = new ExcelJS.Workbook();
-  wb.creator = c.autor ?? "Gustavo Brain";
+  wb.creator = c.autor ?? lerCliente().nome;
   wb.created = new Date();
   const usados = new Set();
   const graficos = [];
@@ -1015,7 +1016,7 @@ async function pptx(c, k) {
   p.layout = "LAYOUT_WIDE";
   p.title = c.titulo;
   p.subject = c.subtitulo;
-  p.author = c.autor ?? "Gustavo Brain";
+  p.author = c.autor ?? lerCliente().nome;
   p.theme = { headFontFace: k.fontes.titulo, bodyFontFace: k.fontes.texto };
   const M = 0.7, W = 13.333 - M * 2;
   const razaoLogo = k.logoDim ? k.logoDim.w / k.logoDim.h : 1;

@@ -49,7 +49,7 @@ test('saúde: tudo funcionando', async t => {
 test('saúde: agente fora do ar deixa o Telegram sem informação', async t => {
   const s = await saude(t, { buscar: caido });
   assert.deepEqual(resumoDe(s).slice(0, 2), [
-    ['agente', 'problema', 'Fora do ar. Avise o Gustavo.'],
+    ['agente', 'problema', 'Fora do ar. Avise o dono.'],
     ['telegram', 'sem-informacao', 'Sem informação'],
   ]);
   assert.equal(s.estado, 'problema');
@@ -61,7 +61,7 @@ test('saúde: Telegram sem conexão com o agente respondendo', async t => {
   const s = await saude(t, { buscar: falhando('telegram') });
   assert.deepEqual(resumoDe(s).slice(0, 2), [
     ['agente', 'ok', 'Respondendo'],
-    ['telegram', 'problema', 'Sem conexão com o Telegram. Avise o Gustavo.'],
+    ['telegram', 'problema', 'Sem conexão com o Telegram. Avise o dono.'],
   ]);
   assert.equal(s.resumo, 'Atenção: 1 problema');
 });
@@ -70,7 +70,7 @@ test('saúde: agente iniciando ou com outra parte falhando fica em atenção', a
   for (const buscar of [falhando(), falhando('startup-sidecars')]) {
     const s = await saude(t, { buscar });
     assert.deepEqual(resumoDe(s).slice(0, 2), [
-      ['agente', 'atencao', 'Iniciando ou instável. Se continuar assim, avise o Gustavo.'],
+      ['agente', 'atencao', 'Iniciando ou instável. Se continuar assim, avise o dono.'],
       ['telegram', 'sem-informacao', 'Sem informação'],
     ]);
     assert.equal(s.estado, 'atencao');
@@ -85,7 +85,7 @@ test('saúde: agente iniciando ou com outra parte falhando fica em atenção', a
 
 test('saúde: rotinas paradas mostram desde quando, no horário de São Paulo', async t => {
   const s = await saude(t, { haMin: 45 });
-  assert.deepEqual(resumoDe(s)[2], ['rotinas', 'problema', 'Paradas desde 10/10, 11:15. Avise o Gustavo.']);
+  assert.deepEqual(resumoDe(s)[2], ['rotinas', 'problema', 'Paradas desde 10/10, 11:15. Avise o dono.']);
   assert.equal(s.resumo, 'Atenção: 1 problema');
 });
 
@@ -178,7 +178,7 @@ test('saúde: o servidor repassa a consulta injetada e entrega o bloco em /api/e
 
 test('saúde: Telegram sem token fica em atenção e sem pedir nada ao agente', async t => {
   const s = await saude(t, { ambiente: { ...EMAIL, TELEGRAM_BOT_TOKEN: ' ' } });
-  assert.deepEqual(resumoDe(s)[1], ['telegram', 'atencao', 'Ainda não configurado. Avise o Gustavo.']);
+  assert.deepEqual(resumoDe(s)[1], ['telegram', 'atencao', 'Ainda não configurado. Avise o dono.']);
   assert.equal(s.resumo, 'Atenção: 1 problema');
 });
 
@@ -194,7 +194,7 @@ test('com o estado do Telegram conferido pelo painel, o item afirma o que foi li
   const item = async (telegram, buscar = pronto) => (await snapshot({ raiz, buscar, ambiente: TG, telegram })).saude.itens.find(i => i.id === 'telegram');
   assert.deepEqual(await item({ conectado: true, bot: 'gustavo_bot', ultimoEnvio: null }), { id: 'telegram', nome: 'Telegram', estado: 'ok', texto: 'Conectado' });
   assert.deepEqual(await item({ conectado: true, bot: 'gustavo_bot', ultimoEnvio: '2026-10-10T14:00:00Z' }), { id: 'telegram', nome: 'Telegram', estado: 'ok', texto: 'Conectado. Último aviso enviado em 10/10, 11:00' });
-  assert.deepEqual(await item({ conectado: false, bot: null, ultimoEnvio: null }), { id: 'telegram', nome: 'Telegram', estado: 'problema', texto: 'Sem resposta do Telegram. Avise o Gustavo.' });
+  assert.deepEqual(await item({ conectado: false, bot: null, ultimoEnvio: null }), { id: 'telegram', nome: 'Telegram', estado: 'problema', texto: 'Sem resposta do Telegram. Avise o dono.' });
   assert.equal((await item(undefined)).texto, 'Sem falha detectada');
   // Agente fora do ar manda: o que o painel leu antes não vale mais.
   assert.equal((await item({ conectado: true, bot: 'x', ultimoEnvio: null }, async () => { throw new Error('fora'); })).texto, 'Sem informação');
@@ -206,6 +206,6 @@ test('saúde: Telegram conectado mas sem o ID do dono cadastrado fica em atenç�
   writeFileSync(arquivoPessoas(raizSemId), JSON.stringify({ gustavo: { dono: true } }));
   const i = (await snapshot({ raiz: raizSemId, buscar: pronto, ambiente: TG, telegram: { conectado: true, bot: 'gustavo_bot', ultimoEnvio: null } })).saude.itens.find(x => x.id === 'telegram');
   assert.equal(i.estado, 'atencao');
-  assert.equal(i.texto, 'Conectado, mas falta cadastrar o Telegram do Gustavo. Avise o Gustavo.');
+  assert.equal(i.texto, 'Conectado, mas falta cadastrar o Telegram do dono. Avise o dono.');
   rmSync(raizSemId, { recursive: true, force: true });
 });

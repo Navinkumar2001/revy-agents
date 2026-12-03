@@ -212,7 +212,7 @@ test("vigia reinicia o gateway com banco de agente travado pelo systemctl, via r
   const chamadas = [];
   const executar = (comando, args) => (chamadas.push([comando, args]), { status: 0 });
   const res = await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: pronto, ambiente: {}, reiniciarGateway: async () => reiniciar(["gateway"], { plataforma: "linux", executar }) });
-  assert.deepEqual(chamadas, [["systemctl", ["--user", "restart", "gustavo-brain-gateway.service"]]]);
+  assert.deepEqual(chamadas, [["systemctl", ["--user", "restart", "brain-gateway.service"]]]);
   assert.deepEqual(res.reinicio, { agentes: ["gustavo"], subiu: true });
 });
 

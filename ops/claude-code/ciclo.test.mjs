@@ -34,7 +34,7 @@ test('brain: worktree em .claude/worktrees a partir da branch atual, links escon
   const c = tudo(t), cl = ciclo(c);
   const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'cria skill' });
   assert.equal(p.cwd, join(c.raiz, '.claude', 'worktrees', ID).replace(/\\/g, '/'));
-  assert.equal(p.branch, `gustavolacerda/cria-skill-${ID}`); assert.equal(p.primeira, true);
+  assert.equal(p.branch, `claude/cria-skill-${ID}`); assert.equal(p.primeira, true);
   assert.equal(git(p.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), p.branch);
   assert.ok(!existsSync(join(p.cwd, 'node_modules')), 'sem link de node_modules: o modelo não grava código que o painel carrega');
   assert.ok(!existsSync(join(p.cwd, 'estado')), 'estado/ (tokens e o estado das conversas) fica fora do alcance do Claude');

@@ -42,11 +42,11 @@ test('argumentos do push: refspec explícito local:remota, --no-verify; recusa p
   assert.throws(() => argumentosDoPush({ local: 'main', remota: local, padrao: 'main' }), /inválida/, 'a local também é conferida');
 });
 
-test('nomeDaBranch: gustavolacerda/<assunto>-<8 hex do id>, ASCII minúsculo, até 40 no assunto', () => {
-  assert.equal(nomeDaBranch('Corrige o filtro de datas do relatório', CONVERSA), 'gustavolacerda/corrige-o-filtro-de-datas-do-relatorio-7d4c1f0e');
-  assert.equal(nomeDaBranch('', CONVERSA), 'gustavolacerda/update-7d4c1f0e');
-  assert.equal(nomeDaBranch('!!! ???', CONVERSA), 'gustavolacerda/update-7d4c1f0e');
-  const longo = nomeDaBranch('palavra '.repeat(40), CONVERSA);
+test('nomeDaBranch: <prefixoBranch>/<assunto>-<8 hex do id>, ASCII minúsculo, até 40 no assunto; padrão claude/', () => {
+  assert.equal(nomeDaBranch('Corrige o filtro de datas do relatório', CONVERSA, 'gustavolacerda'), 'gustavolacerda/corrige-o-filtro-de-datas-do-relatorio-7d4c1f0e');
+  assert.equal(nomeDaBranch('', CONVERSA, 'gustavolacerda'), 'gustavolacerda/update-7d4c1f0e');
+  assert.equal(nomeDaBranch('!!! ???', CONVERSA), 'claude/update-7d4c1f0e');
+  const longo = nomeDaBranch('palavra '.repeat(40), CONVERSA, 'gustavolacerda');
   const assunto = longo.slice('gustavolacerda/'.length, -'-7d4c1f0e'.length);
   assert.ok(assunto.length <= 40 && !assunto.endsWith('-') && /^[a-z0-9-]+$/.test(assunto), longo);
 });
@@ -175,7 +175,7 @@ test('destino: repo público é recusado, o commit fica local e a mensagem diz',
   const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gacherubini/crm.git');
   const f = falsos({ visivel: { isPrivate: false, owner: { login: 'gacherubini' } } });
   const { r, p } = await mensagem(c, f);
-  assert.equal(f.empurrou(), false); assert.match(r.erro, /Repo público ou de terceiros: commit ficou local em gustavolacerda\/update-7d4c1f0e/);
+  assert.equal(f.empurrou(), false); assert.match(r.erro, /Repo público ou de terceiros: commit ficou local em claude\/update-7d4c1f0e/);
   assert.equal(git(p.cwd, 'log', '-1', '--format=%s'), 'Update files');
 });
 
@@ -355,6 +355,8 @@ test('commit como o Gustavo, com o resumo do Claude, sem marca de agente: brain 
 
 test('repo-travado liberado: commit com o e-mail da Acme, push na URL explícita (nunca origin), PR com --repo e título do resumo', async (t) => {
   const c = tudo(t), ubDir = join(c.reposDir, 'repo-travado'), ubOrigem = join(c.tmp, 'ub-origem.git');
+  // Repo de terceiros não pode ver marca de agente nem na branch: o cliente que abre PR fora define prefixoBranch.
+  mkdirSync(join(c.raiz, 'config'), { recursive: true }); writeFileSync(join(c.raiz, 'config', 'cliente.json'), JSON.stringify({ prefixoBranch: 'gustavolacerda' }));
   mkdirSync(ubOrigem); git(ubOrigem, 'init', '-q', '--bare', '-b', 'main'); repo(ubDir); git(ubDir, 'remote', 'add', 'origin', ubOrigem); git(ubDir, 'push', '-q', 'origin', 'main');
   git(ubDir, 'config', 'remote.origin.pushurl', 'no-push://repo-travado-somente-leitura');
   const destinoUB = join(c.tmp, 'destino-ub.git'); mkdirSync(destinoUB); git(destinoUB, 'init', '-q', '--bare', '-b', 'main');

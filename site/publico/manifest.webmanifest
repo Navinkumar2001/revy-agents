@@ -1,6 +1,6 @@
 {
-  "name": "gustavo-revy-agent",
-  "short_name": "gustavo-revy-agent",
+  "name": "Brain",
+  "short_name": "Brain",
   "start_url": "/conversa",
   "scope": "/",
   "display": "standalone",

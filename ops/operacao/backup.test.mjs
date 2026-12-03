@@ -265,7 +265,7 @@ function comSegredos(c) {
   writeFileSync(join(c.casa, ".claude", "historico.jsonl"), "NAO-ENTRA");
   mkdirSync(join(c.casa, ".config", "gh"), { recursive: true });
   writeFileSync(join(c.casa, ".config", "gh", "hosts.yml"), "SEGREDO-GH");
-  const nav = join(c.casa, ".local", "share", "gustavo-brain", "navegador");
+  const nav = join(c.casa, ".local", "share", "brain", "navegador");
   mkdirSync(join(nav, "Default", "Cache"), { recursive: true });
   mkdirSync(join(nav, "Default", "Code Cache"), { recursive: true });
   mkdirSync(join(nav, "GPUCache"), { recursive: true });
@@ -285,7 +285,7 @@ test("o backup leva .env, estado/, logins do Claude e do gh e o perfil do navega
   assert.ok(lista.some((n) => n.startsWith("estado/conexoes/navegador.json")));
   assert.ok(lista.includes(".claude/.credentials.json"));
   assert.ok(lista.includes(".config/gh/hosts.yml"));
-  assert.ok(lista.includes(".local/share/gustavo-brain/navegador/Default/Cookies"));
+  assert.ok(lista.includes(".local/share/brain/navegador/Default/Cookies"));
   assert.ok(lista.includes("credentials/creds.json"));
   assert.ok(!lista.some((n) => /historico/.test(n) || /Cache/.test(n)));
   // Volta inteira com o tar do sistema.
@@ -353,7 +353,7 @@ test("a rodada lê BACKUP_CHAVE e BRAIN_NAVEGADOR do ambiente; sem a chave na VP
   assert.equal(ok.status, "ok");
   const claro = join(c.base, "volta.tgz");
   await decifrar(ok.arquivo, claro, chave);
-  assert.ok(listaDo(claro).some((n) => n.includes("gustavo-brain/navegador/Default/Cookies")));
+  assert.ok(listaDo(claro).some((n) => n.includes("share/brain/navegador/Default/Cookies")));
   const sem = await rodadaDoBackup({ ...base, plataforma: "linux", agora: AGORA + DIA, ambiente: { BACKUP_DESTINO: c.destino } });
   assert.deepEqual([sem.status, sem.causa], ["falhou", "BACKUP_CHAVE ausente"]);
   assert.equal(emails[0].assunto, "[brain] backup noturno falhou: BACKUP_CHAVE ausente");
@@ -362,7 +362,7 @@ test("a rodada lê BACKUP_CHAVE e BRAIN_NAVEGADOR do ambiente; sem a chave na VP
   const semNav = await rodadaDoBackup({ ...base, agora: AGORA + 2 * DIA, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave } });
   const claro2 = join(c.base, "volta2.tgz");
   await decifrar(semNav.arquivo, claro2, chave);
-  assert.ok(!listaDo(claro2).some((n) => n.includes("gustavo-brain/navegador")));
+  assert.ok(!listaDo(claro2).some((n) => n.includes("share/brain/navegador")));
 });
 
 test("com chave e nuvem, o que sobe é o .tgz.gbb", async () => {
@@ -491,7 +491,7 @@ test("restaurar: extração que falha não deixa a pasta que ela criou; pasta va
 test("o dump e o .tgz claro ficam na home, fora do /tmp que o sandbox do Claude Code lê e fora do que o backup empacota", () => {
   const casa = mkdtempSync(join(tmpdir(), "casa-"));
   const pasta = pastaTemporaria(casa);
-  assert.equal(pasta.replace(/[\\/]+/g, "/"), join(casa, ".cache", "gustavo-brain-backup").replace(/[\\/]+/g, "/"));
+  assert.equal(pasta.replace(/[\\/]+/g, "/"), join(casa, ".cache", "brain-backup").replace(/[\\/]+/g, "/"));
   assert.ok(existsSync(pasta), "criada");
   const dump = despejarBanco({ tmp: pasta, rodar: () => ({ status: 0, stdout: Buffer.from("x") }) });
   assert.ok(dump.replace(/[\\/]+/g, "/").startsWith(pasta.replace(/[\\/]+/g, "/") + "/"), "o dump nasce na pasta da casa");

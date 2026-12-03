@@ -435,24 +435,24 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal })
   const telegramFalhando = chaves.includes('gateway:telegram');
   const instavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:telegram');
 
-  const agente = foraDoAr ? ['problema', 'Fora do ar. Avise o Gustavo.']
-    : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, avise o Gustavo.']
+  const agente = foraDoAr ? ['problema', 'Fora do ar. Avise o dono.']
+    : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, avise o dono.']
     : ['ok', 'Respondendo'];
   // A consulta só lista o que está falhando: sem falha não prova conexão viva, por isso o texto não diz "Conectado".
   // Com o agente fora do ar ou instável, nem isso dá para dizer.
-  const telegram = !String(ambiente.TELEGRAM_BOT_TOKEN ?? '').trim() ? ['atencao', 'Ainda não configurado. Avise o Gustavo.']
+  const telegram = !String(ambiente.TELEGRAM_BOT_TOKEN ?? '').trim() ? ['atencao', 'Ainda não configurado. Avise o dono.']
     : foraDoAr ? ['sem-informacao', 'Sem informação']
-    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Avise o Gustavo.']
+    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Avise o dono.']
     : instavel ? ['sem-informacao', 'Sem informação']
     // `canal` é o que o painel leu do próprio Telegram (site/servidor/telegram.mjs), quando o conferiu:
     // aí dá para afirmar. Sem ele, vale só a ausência de falha.
-    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta cadastrar o Telegram do Gustavo. Avise o Gustavo.']
+    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta cadastrar o Telegram do dono. Avise o dono.']
     : canal?.conectado === true ? ['ok', canal.ultimoEnvio ? `Conectado. Último aviso enviado em ${dataHora(Date.parse(canal.ultimoEnvio))}` : 'Conectado']
-    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Avise o Gustavo.']
+    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Avise o dono.']
     : ['ok', 'Sem falha detectada'];
   const minutos = batida === null ? 0 : Math.floor((agora - batida) / 60000);
   const rotinas = batida === null ? ['atencao', 'Ainda não foram ligadas.']
-    : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Avise o Gustavo.`]
+    : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Avise o dono.`]
     : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
   const avisos = avisosLigados ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
 

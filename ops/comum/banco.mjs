@@ -15,7 +15,7 @@ import pg from "pg";
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 export const MIGRACOES = join(PASTA, "banco", "migracoes");
-export const FORA_DO_AR = "Banco fora do ar. Avise o Gustavo.";
+export const FORA_DO_AR = "Banco fora do ar. Avise o dono.";
 const SEM_URL = "Banco não configurado: falta BRAIN_DB_URL no .env.";
 // Trava de migração entre processos (painel, timer e MCP sobem juntos).
 const TRAVA = 4_207_190;

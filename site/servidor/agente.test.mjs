@@ -448,7 +448,7 @@ test('cancelar: a resposta volta como parada, não como erro, e a próxima mensa
  assert.equal(agente.cancelar({ conversa: CONVERSA }), true);
  assert.deepEqual(await primeiro, { mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: 'm1' });
  await agente.enviar({ texto: 'continua', conversa: CONVERSA });
- assert.match(pedidos.at(-1), /\[Painel: o turno anterior foi parado pelo Gustavo no meio\.\]\n\n[^]*continua/);
+ assert.match(pedidos.at(-1), /\[Painel: o turno anterior foi parado pelo dono no meio\.\]\n\n[^]*continua/);
  await agente.enviar({ texto: 'de novo', conversa: CONVERSA });
  assert.doesNotMatch(pedidos.at(-1), /turno anterior foi parado/);
 });

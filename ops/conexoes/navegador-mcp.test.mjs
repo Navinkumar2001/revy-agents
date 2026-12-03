@@ -98,9 +98,9 @@ test("modo perfil (BRAIN_NAVEGADOR=perfil): o primeiro dono tem navegador sem to
   assert.deepEqual(navegadoresConfigurados(r, pessoas, { BRAIN_NAVEGADOR: "extensao" }), { gustavo: "painel" });
 });
 
-test("perfilNavegador: padrão em ~/.local/share/gustavo-brain/navegador, BRAIN_NAVEGADOR_PERFIL troca, e nunca dentro do repositório", (t) => {
+test("perfilNavegador: padrão em ~/.local/share/brain/navegador, BRAIN_NAVEGADOR_PERFIL troca, e nunca dentro do repositório", (t) => {
   const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
-  assert.equal(perfilNavegador(r, {}, "/home/brain"), "/home/brain/.local/share/gustavo-brain/navegador");
+  assert.equal(perfilNavegador(r, {}, "/home/brain"), "/home/brain/.local/share/brain/navegador");
   assert.equal(perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: " /dados/nav " }, "/home/brain"), "/dados/nav");
   assert.throws(() => perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: join(r, "perfil") }, "/home/brain"), /repositório/);
   assert.throws(() => perfilNavegador(r, {}, r), /repositório/);

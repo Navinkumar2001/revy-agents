@@ -297,7 +297,7 @@ const TOOLS = [
     },
     rodar: async (a) => {
       return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
-        gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o Gustavo recebe a pergunta e só roda com o sim dele.` : ""}`,
+        gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o dono recebe a pergunta e só roda com o sim dele.` : ""}`,
         enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`,
       });
     },

@@ -18,7 +18,7 @@ test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc apon
       command: '/usr/bin/node',
       args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'),
         '--cdp-endpoint', 'http://127.0.0.1:9222',
-        '--output-dir', join('/home/g', '.cache', 'gustavo-brain', 'navegador-claude-code'),
+        '--output-dir', join('/home/g', '.cache', 'brain', 'navegador-claude-code'),
         '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080'],
     } },
   });
@@ -53,7 +53,7 @@ test('disponiveis: vps segue a sonda do CDP (/json/version, 2xx); pc segue a son
 
   const sem = await disponiveis({ env: {}, sondar: async () => false });
   assert.deepEqual(sem.map(n => n.ok), [true, false, false]);
-  assert.equal(sem[1].motivo, 'Navegador da VPS desligado: ligue o serviço gustavo-brain-navegador.');
+  assert.equal(sem[1].motivo, 'Navegador da VPS desligado: ligue o serviço brain-navegador.');
   assert.equal(sem[2].motivo, 'PC desconectado: rode o navegador-pc no Windows.');
 
   const soVps = await disponiveis({ env: { NAVEGADOR_VPS_CDP_PORTA: '9333' }, sondar: sonda([9333]) });

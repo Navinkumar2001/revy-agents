@@ -67,7 +67,7 @@ export function montarMensagem(cfg, { assunto, texto, agora = Date.now() }) {
     `To: ${cfg.para}`,
     `Subject: ${codificarAssunto(umaLinha)}`,
     `Date: ${new Date(agora).toUTCString().replace("GMT", "+0000")}`,
-    `Message-ID: <${agora}.${Math.random().toString(36).slice(2)}@gustavo-brain>`,
+    `Message-ID: <${agora}.${Math.random().toString(36).slice(2)}@brain>`,
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=utf-8",
     "Content-Transfer-Encoding: base64",

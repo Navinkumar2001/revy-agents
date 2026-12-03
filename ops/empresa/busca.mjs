@@ -16,7 +16,7 @@ const PASTAS = ["Spaces", "Projects", "Resources", "Skills", "Archives"];
 const ARQUIVO_DE_RAIZ = /^[A-Z][A-Z_]*\.md$/;
 const EXTENSOES = new Set(["md", "txt", "csv", "pdf", "docx", "xlsx", "pptx"]);
 const COM_LINHA = new Set(["md", "txt", "csv"]);
-export const SEM_BANCO = "Não consegui buscar agora: o banco está fora do ar. Avise o Gustavo.";
+export const SEM_BANCO = "Não consegui buscar agora: o banco está fora do ar. Avise o dono.";
 
 const extensao = (n) => n.split(".").pop().toLowerCase();
 

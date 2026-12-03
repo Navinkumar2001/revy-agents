@@ -2,6 +2,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 
 export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "nenhum", nome: "nenhum" }),
@@ -43,7 +44,7 @@ export function configMcp(id, { motor = raizDoMotor(), env = process.env, home =
         // O Chromium é externo (serviço navegador, na tela :99) e sobrevive ao fim do MCP.
         "--cdp-endpoint", `http://127.0.0.1:${portaCdpVps(env)}`,
         // Capturas e rastros automáticos ficam fora da worktree (o Claude Code roda `git add -A` nela).
-        "--output-dir", join(home, ".cache", "gustavo-brain", "navegador-claude-code"),
+        "--output-dir", join(home, ".cache", "brain", "navegador-claude-code"),
         "--blocked-origins", bloqueadas],
     } } };
   }
@@ -68,7 +69,7 @@ export async function disponiveis({ env = process.env, sondar = sondarHttp } = {
     sondar(portaDoPc(env)),
   ]);
   return NAVEGADORES.map(({ id, nome }) => {
-    if (id === "vps-playwright" && !vpsOk) return { id, nome, ok: false, motivo: "Navegador da VPS desligado: ligue o serviço gustavo-brain-navegador." };
+    if (id === "vps-playwright" && !vpsOk) return { id, nome, ok: false, motivo: `Navegador da VPS desligado: ligue o serviço ${lerCliente().prefixoUnits}navegador.` };
     if (id === "pc-playwright" && !pcOk) return { id, nome, ok: false, motivo: "PC desconectado: rode o navegador-pc no Windows." };
     return { id, nome, ok: true };
   });

@@ -39,8 +39,9 @@ import { alertar as alertarDeVerdade } from "./alerta.mjs";
 import { arquivoDoMarcador, painelOcupado } from "./ocupado.mjs";
 import { gerarUnits } from "./servico.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 
-const UNIT = (nome) => `gustavo-brain-${nome}.service`;
+const UNIT = (nome) => `${lerCliente().prefixoUnits}${nome}.service`;
 // Ordem do restart: o painel por último, que é por onde o Gustavo acompanha.
 const ORDEM = ["gateway", "navegador", "novnc", "painel"];
 const EM_NODE = ["gateway", "navegador", "painel"];

@@ -20,7 +20,7 @@ const LIMITE_TEXTO = 4000;
 const MAX_FONTES_NOTA = 5;
 const LIMITE_TRECHO_FONTES = 500;
 // O agente também atende pelo Telegram: só o painel avisa que markdown rende.
-const NOTA_PARADO = '[Painel: o turno anterior foi parado pelo Gustavo no meio.]';
+const NOTA_PARADO = '[Painel: o turno anterior foi parado pelo dono no meio.]';
 const NOTA_PAINEL = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
 // O botão de navegador da conversa (spec do banco, seção 5). No PC do escritório a pessoa não vê a tela:
 // o print depois de cada ação com efeito é o que o painel mostra ao vivo (arquivos/prints/).

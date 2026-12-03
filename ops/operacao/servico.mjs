@@ -43,6 +43,7 @@ import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 
 const PREFIXO = "brain-";
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -303,7 +304,8 @@ export function estado({ plataforma = process.platform, executar = executarDeVer
 
 // ---- macOS (launchd) ----
 // Só gera os plists; quem carrega no launchd é o humano, com os comandos que `comandosLaunchd` devolve.
-const LABEL_MAC = "dev.gustavo-brain.";
+// Rótulo e prefixo vêm do config/cliente.json do workspace (padrão dev.brain. e brain-).
+const LABEL_MAC = (raiz) => lerCliente(raiz).rotuloMac;
 // rótulo -> serviço do `rodar`, como o launchd o religa
 const SERVICOS_MAC = {
   gateway: { rodar: "gateway", keepAlive: true },
@@ -337,7 +339,7 @@ export function plistDoServico(nome, { raiz, motor = raizDoMotor(), node = proce
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-${chave("Label", `<string>${LABEL_MAC}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t\t<key>BRAIN_MOTOR</key>\n\t\t<string>${strXml(motor)}</string>\n\t\t<key>BRAIN_WORKSPACE</key>\n\t\t<string>${strXml(raiz)}</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
+${chave("Label", `<string>${LABEL_MAC(raiz)}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t\t<key>BRAIN_MOTOR</key>\n\t\t<string>${strXml(motor)}</string>\n\t\t<key>BRAIN_WORKSPACE</key>\n\t\t<string>${strXml(raiz)}</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
 </plist>
 `;
 }
@@ -347,9 +349,9 @@ export function gerarPlists({ raiz, motor = raizDoMotor(), saida = join(raiz, "e
   mkdirSync(saida, { recursive: true });
   mkdirSync(join(raiz, "estado", "logs"), { recursive: true });
   return Object.keys(SERVICOS_MAC).map((nome) => {
-    const arquivo = join(saida, `${LABEL_MAC}${nome}.plist`);
+    const arquivo = join(saida, `${LABEL_MAC(raiz)}${nome}.plist`);
     writeFileSync(arquivo, plistDoServico(nome, { raiz, motor, node, pathBase }));
-    return { nome, label: LABEL_MAC + nome, arquivo };
+    return { nome, label: LABEL_MAC(raiz) + nome, arquivo };
   });
 }
 
@@ -370,7 +372,7 @@ export function comandosLaunchd(arquivos, { uid = process.getuid?.() ?? 501 } = 
 // Só gera as units; quem copia e liga é o humano, com os comandos que `comandosSystemd` devolve.
 // `sempre` fica de pé e o systemd o religa; `cada` e `diarioAs` são rodadas que um .timer dispara
 // (o .service é oneshot, e `limiteMin` mata a rodada travada, que seguraria as seguintes).
-const UNIT_PREFIXO = "gustavo-brain-";
+const UNIT_PREFIXO = (raiz) => lerCliente(raiz).prefixoUnits;
 const UNITS = {
   gateway: { sempre: true, descricao: "Gateway do OpenClaw no perfil do brain" },
   painel: { sempre: true, descricao: "Painel do brain" },
@@ -450,7 +452,7 @@ export function unitDoServico(nome, { motor = raizDoMotor(), workspace = raizDoW
   // O node vem do nvm: gateway.sh, o openclaw (#!/usr/bin/env node) e os MCPs o chamam pelo PATH, e a unit não tem login shell.
   const path = paraUnit([dirname(node), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
   const ambientePath = /[\s"'\\]/.test(path) ? `Environment="PATH=${path.replace(/(["\\])/g, "\\$1")}"` : `Environment=PATH=${path}`;
-  const dependencia = def.depende ? `Wants=${UNIT_PREFIXO}${def.depende}.service\nAfter=${UNIT_PREFIXO}${def.depende}.service\n` : "";
+  const dependencia = def.depende ? `Wants=${UNIT_PREFIXO(workspace)}${def.depende}.service\nAfter=${UNIT_PREFIXO(workspace)}${def.depende}.service\n` : "";
   const service = `[Unit]
 Description=${def.descricao}
 ${dependencia}
@@ -497,7 +499,7 @@ export function gerarUnits({ motor = raizDoMotor(), workspace = raizDoWorkspace(
   return [...Object.keys(UNITS), LACERDA_UNIT].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== LACERDA_UNIT || comLacerda)).map((nome) => {
     const u = unitDoServico(nome, { motor, workspace, node, lacerda, casa });
     const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
-      const arquivo = join(saida, `${nome === LACERDA_UNIT ? "" : UNIT_PREFIXO}${nome}.${tipo}`);
+      const arquivo = join(saida, `${nome === LACERDA_UNIT ? "" : UNIT_PREFIXO(workspace)}${nome}.${tipo}`);
       writeFileSync(arquivo, texto);
       return arquivo;
     });
@@ -521,17 +523,17 @@ export function comandosSystemd(feitos) {
 
 // Uma entrada por serviço: o .timer quando há (é ele que diz se a agenda está viva), senão o .service.
 function estadoLinux(executar) {
-  const r = executar("systemctl", ["--user", "list-units", `${UNIT_PREFIXO}*`, "--all", "--no-legend", "--plain"]);
+  const r = executar("systemctl", ["--user", "list-units", `${UNIT_PREFIXO()}*`, "--all", "--no-legend", "--plain"]);
   if (r.status !== 0) throw new Error(`systemctl --user falhou (código ${r.status}): ${(r.stderr ?? "").trim()}`);
   const vistas = {};
   for (const linha of (r.stdout ?? "").split("\n")) {
     const [unit, load, ativo, sub] = linha.trim().split(/\s+/);
-    const m = unit?.startsWith(UNIT_PREFIXO) && unit.slice(UNIT_PREFIXO.length).match(/^(.+)\.(service|timer)$/);
+    const m = unit?.startsWith(UNIT_PREFIXO()) && unit.slice(UNIT_PREFIXO().length).match(/^(.+)\.(service|timer)$/);
     if (m && (m[2] === "timer" || !vistas[m[1]])) vistas[m[1]] = { load, situacao: `${ativo}/${sub}`, timer: m[2] === "timer" };
   }
   return Object.keys(UNITS).map((nome) => {
     const v = vistas[nome];
-    const rotulo = UNIT_PREFIXO + nome;
+    const rotulo = UNIT_PREFIXO() + nome;
     return v && v.load !== "not-found" ? { nome, rotulo, instalada: true, proxima: "", situacao: v.situacao } : { nome, rotulo, instalada: false };
   });
 }
@@ -567,7 +569,7 @@ export function reiniciar(nomes = [], { plataforma = process.platform, ambiente 
   const invalidos = alvos.filter((n) => !SERVICOS[n]);
   if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
   // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
-  if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO}${nome}.service`]).status === 0 }));
+  if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO()}${nome}.service`]).status === 0 }));
   const perfil = ambiente.BRAIN_PERFIL || "";
   const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
   return alvos.map((nome) => {

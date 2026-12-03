@@ -124,7 +124,7 @@ async function abrir() {
     csrf = dados.csrf;
     $('nome-skill').textContent = dados.skill;
     scripts(dados.scripts);
-    document.title = `${dados.skill} · Editor de skill · gustavo-revy-agent`;
+    document.title = `${dados.skill} · Editor de skill · Brain`;
     $('arquivos').replaceChildren();
     for (const arquivo of dados.arquivos) {
       arquivos.set(arquivo.nome, { ...arquivo, salvo: arquivo.conteudo, conflito: false });

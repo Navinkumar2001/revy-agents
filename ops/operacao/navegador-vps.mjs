@@ -4,13 +4,14 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { lerCliente, pastaNavegadorClaudeCode } from "../comum/cliente.mjs";
 
-export function argumentosChromium({ home = homedir(), porta = 9222 } = {}) {
+export function argumentosChromium({ home = homedir(), porta = 9222, cliente = lerCliente() } = {}) {
   return [
     "--no-sandbox", // o AppArmor da VPS bloqueia userns sem privilégio (o Playwright também passa isto)
     "--remote-debugging-address=127.0.0.1",
     `--remote-debugging-port=${porta}`,
-    `--user-data-dir=${join(home, ".local", "share", "gustavo-brain", "navegador-claude-code")}`,
+    `--user-data-dir=${pastaNavegadorClaudeCode(cliente, home)}`,
     "--no-first-run", "--no-default-browser-check",
     "--window-position=0,0", "--window-size=1440,900", "--start-maximized",
     "about:blank",

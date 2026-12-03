@@ -32,7 +32,7 @@ export function clienteComposio({ url, headers, buscar = fetch }) {
   }
   return async (name, args) => {
     if (!inicializado) {
-      await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'gustavo-brain-leitura', version: '1' } });
+      await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'brain-leitura', version: '1' } });
       inicializado = true;
     }
     return rpc('tools/call', { name, arguments: args });

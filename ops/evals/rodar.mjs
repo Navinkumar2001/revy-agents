@@ -43,7 +43,7 @@ function opcao(nome) {
 }
 
 const ambiente = { ...ambienteComRaizes(RAIZ), ...lerEnv(join(RAIZ, ".env")), ...lerEnv(join(RAIZ, ".env.evals")) };
-ambiente.BRAIN_PERFIL = "gustavo-evals";
+ambiente.BRAIN_PERFIL = "brain-evals";
 // A config pronta dos evals é do motor: vai com caminho absoluto (relativo, o gateway.sh lê do workspace).
 ambiente.BRAIN_CONFIG = scriptDoMotor("ops/evals/openclaw.evals.json5", { barra: true });
 

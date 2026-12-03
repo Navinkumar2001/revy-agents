@@ -20,11 +20,11 @@ function arquivos(pasta) {
   return lista;
 }
 
-// Tira comentários (/* */ e // no começo da linha ou depois de espaço; "https://" fica) mantendo as linhas,
-// para o número da linha continuar certo.
+// Tira comentários (/* */ e // no começo da linha ou depois de espaço; "https://" e "Skills/*/x" ficam) mantendo as
+// linhas, para o número da linha continuar certo.
 function semComentarios(texto) {
   return texto
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ""))
+    .replace(/(^|\s)\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ""))
     .split("\n")
     .map((linha) => linha.replace(/(^|\s)\/\/.*$/, "$1"))
     .join("\n");

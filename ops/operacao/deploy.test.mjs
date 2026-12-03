@@ -112,7 +112,7 @@ test("primeira rodada só anota o HEAD; depois puxa a main e reinicia o painel",
   assert.equal(r.puxou, "puxou");
   assert.equal(r.status, "ok");
   assert.equal(git(c.raiz, "log", "-1", "--format=%s"), "Change a");
-  assert.deepEqual(s.chamadas, ["systemctl --user restart gustavo-brain-painel.service", "systemctl --user is-active --quiet gustavo-brain-painel.service"]);
+  assert.deepEqual(s.chamadas, ["systemctl --user restart brain-painel.service", "systemctl --user is-active --quiet brain-painel.service"]);
   assert.deepEqual(r.feito, ["reiniciei painel"]);
   assert.deepEqual(alertas, [], "deploy que deu certo não alerta");
   assert.equal((await rodarDeploy(o)).status, "em-dia");
@@ -147,7 +147,7 @@ test("erro de sintaxe: nada reinicia, alerta, e o mesmo HEAD só é tentado de n
   agora += 120_000;
   const ok = await rodarDeploy({ ...o, agora });
   assert.equal(ok.status, "ok");
-  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+  assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
 });
 
 test("serviço que não volta depois do restart vira alerta, e o HEAD fica anotado", async (t) => {
@@ -172,7 +172,7 @@ test("config/: gera a config do gateway sem reiniciar; package-lock: npm ci ante
   c.empurrar({ "package-lock.json": '{"v":2}\n' }, "Bump lock");
   await rodarDeploy(o);
   assert.equal(s.chamadas[0], "npm ci --no-audit --no-fund");
-  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-gateway.service"));
+  assert.ok(s.chamadas.includes("systemctl --user restart brain-gateway.service"));
 });
 
 test("commit local na raiz: não puxa, mas sobe o que está no HEAD", async (t) => {
@@ -187,7 +187,7 @@ test("commit local na raiz: não puxa, mas sobe o que está no HEAD", async (t) 
   assert.equal(r.puxou, "espera-o-git-sync");
   assert.equal(r.status, "ok");
   assert.equal(git(c.raiz, "rev-parse", "HEAD"), local, "não puxou nem reescreveu nada");
-  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+  assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
   assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, local);
 });
 
@@ -200,7 +200,7 @@ test("merge local na raiz sem fetch: a rodada seguinte reinicia o painel", async
   const b = git(c.raiz, "rev-parse", "HEAD");
   const r = await rodarDeploy(o);
   assert.equal(r.status, "ok");
-  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+  assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
   assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha, b);
 });
 
@@ -220,19 +220,19 @@ test("sincronizarUnits: copia só o que mudou, liga a nova, reinicia o serviço 
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const destino = join(tmp, "user");
   mkdirSync(destino);
-  writeFileSync(join(destino, "gustavo-brain-painel.service"), "velho\n");
-  writeFileSync(join(destino, "gustavo-brain-vigia.service"), "igual\n");
-  writeFileSync(join(destino, "gustavo-brain-vigia.timer"), "velho\n");
+  writeFileSync(join(destino, "brain-painel.service"), "velho\n");
+  writeFileSync(join(destino, "brain-vigia.service"), "igual\n");
+  writeFileSync(join(destino, "brain-vigia.timer"), "velho\n");
   const gerar = ({ saida }) => {
-    const f = (nome, tipos) => ({ nome, arquivos: Object.entries(tipos).map(([tipo, texto]) => { const a = join(saida, `gustavo-brain-${nome}.${tipo}`); writeFileSync(a, texto); return a; }) });
+    const f = (nome, tipos) => ({ nome, arquivos: Object.entries(tipos).map(([tipo, texto]) => { const a = join(saida, `brain-${nome}.${tipo}`); writeFileSync(a, texto); return a; }) });
     return [f("painel", { service: "novo\n" }), f("vigia", { service: "igual\n", timer: "novo\n" }), f("deploy", { service: "d\n", timer: "t\n" })];
   };
   const s = sistema();
   const r = sincronizarUnits({ motor: tmp, workspace: tmp, destino, executar: s.executar, gerar });
-  assert.deepEqual(r, { novas: ["gustavo-brain-deploy.timer"], mudadas: ["gustavo-brain-painel.service", "gustavo-brain-vigia.timer"], reiniciar: ["painel"] });
-  assert.deepEqual(s.chamadas, ["systemctl --user daemon-reload", "systemctl --user enable --now gustavo-brain-deploy.timer", "systemctl --user restart gustavo-brain-vigia.timer"]);
-  assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "novo\n");
-  assert.ok(existsSync(join(destino, "gustavo-brain-deploy.service")));
+  assert.deepEqual(r, { novas: ["brain-deploy.timer"], mudadas: ["brain-painel.service", "brain-vigia.timer"], reiniciar: ["painel"] });
+  assert.deepEqual(s.chamadas, ["systemctl --user daemon-reload", "systemctl --user enable --now brain-deploy.timer", "systemctl --user restart brain-vigia.timer"]);
+  assert.equal(readFileSync(join(destino, "brain-painel.service"), "utf8"), "novo\n");
+  assert.ok(existsSync(join(destino, "brain-deploy.service")));
   s.chamadas.length = 0;
   assert.deepEqual(sincronizarUnits({ motor: tmp, workspace: tmp, destino, executar: s.executar, gerar }), { novas: [], mudadas: [], reiniciar: [] });
   assert.deepEqual(s.chamadas, []);
@@ -263,20 +263,20 @@ test("unit do painel mudada com o painel ocupado: não copia, não reinicia, nã
   let ocupado = true;
   const destino = join(c.tmp, "units");
   mkdirSync(destino);
-  writeFileSync(join(destino, "gustavo-brain-painel.service"), "velho\n");
-  const gerar = ({ saida }) => { const a = join(saida, "gustavo-brain-painel.service"); writeFileSync(a, "novo\n"); return [{ nome: "painel", arquivos: [a] }]; };
+  writeFileSync(join(destino, "brain-painel.service"), "velho\n");
+  const gerar = ({ saida }) => { const a = join(saida, "brain-painel.service"); writeFileSync(a, "novo\n"); return [{ nome: "painel", arquivos: [a] }]; };
   const { o } = opcoes(c, s, { gerar, ocupado: () => (ocupado ? { ocupado: true, desde: "x" } : { ocupado: false }) });
   await rodarDeploy(o);
   c.empurrar({ "ops/operacao/servico.mjs": "export const sv = 2;\n" }, "Change units");
   assert.equal((await rodarDeploy(o)).status, "esperando");
-  assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "velho\n");
+  assert.equal(readFileSync(join(destino, "brain-painel.service"), "utf8"), "velho\n");
   assert.deepEqual(s.chamadas, []);
   assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).sha === git(c.raiz, "rev-parse", "HEAD"), false);
   ocupado = false;
   const r = await rodarDeploy(o);
   assert.equal(r.status, "ok");
-  assert.equal(readFileSync(join(destino, "gustavo-brain-painel.service"), "utf8"), "novo\n");
-  assert.ok(s.chamadas.includes("systemctl --user restart gustavo-brain-painel.service"));
+  assert.equal(readFileSync(join(destino, "brain-painel.service"), "utf8"), "novo\n");
+  assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
 });
 
 test("entradasDoGateway acha os MCPs pelo caminho do motor", () => {

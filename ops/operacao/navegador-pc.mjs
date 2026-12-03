@@ -9,14 +9,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { portaDoPc } from "../claude-code/navegadores.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 
 const MOTOR = raizDoMotor();
 
-export function comandos({ env = process.env, node = process.execPath, motor = MOTOR } = {}) {
+export function comandos({ env = process.env, node = process.execPath, motor = MOTOR, cliente = lerCliente() } = {}) {
   const porta = portaDoPc(env);
   return {
     mcp: [node, [join(motor, "node_modules", "@playwright", "mcp", "cli.js"), "--extension", "--port", String(porta), "--host", "127.0.0.1"]],
-    tunel: ["ssh", ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-R", `${porta}:127.0.0.1:${porta}`, env.NAVEGADOR_PC_SSH ?? "gustavo@203.0.113.10"]],
+    tunel: ["ssh", ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-R", `${porta}:127.0.0.1:${porta}`, env.NAVEGADOR_PC_SSH ?? cliente.usuarioSsh]],
   };
 }
 
