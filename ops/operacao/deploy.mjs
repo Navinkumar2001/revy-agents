@@ -6,6 +6,9 @@
 //
 //   1. puxa: `fetch` e `merge --ff-only origin/<ramo>` no checkout da raiz, com a mesma trava do git-sync. Se não dá
 //      para avançar sem rebase (commit local, arquivo sujo no caminho), não mexe: o git-sync da rodada lenta integra.
+//      Pastas separadas, canal main: commit novo na main do motor espera `segurarMs` (10 min na VPS) antes de entrar no
+//      checkout. O checkout não anda antes, porque timer e MCP leem o disco a cada vez. No começo da espera vai um aviso
+//      para o Alertas; commit novo nesse meio (um revert) recomeça a contagem. O workspace não espera.
 //   2. compara o HEAD com o último deploy (.git/brain-deploy.json). A primeira rodada só anota o HEAD.
 //   3. decide pelo que mudou entre os dois (`planejar`):
 //        painel     arquivo no fecho de imports de site/servidor/server.mjs (site/publico é lido do disco a cada pedido)
@@ -47,6 +50,9 @@ const ORDEM = ["gateway", "navegador", "novnc", "painel"];
 const EM_NODE = ["gateway", "navegador", "painel"];
 const REPETIR_FALHA_MS = 15 * 60 * 1000;
 const AVISAR_ESPERA_MS = 2 * 60 * 60 * 1000;
+// Um push na main do motor não tem revisão no GitHub (repo privado no plano grátis não protege branch): fica esse
+// tempo à vista no Alertas antes de virar produção.
+export const SEGURAR_MS = 10 * 60 * 1000;
 
 // ---- fecho de imports ----
 // Só caminhos relativos: pacote do node_modules muda pelo package-lock. O plugin do gateway importa por
@@ -191,7 +197,7 @@ function lerEstado(arquivo) {
 
 // Avança a raiz até origin/<ramo> se der sem rebase. Devolve o que aconteceu, em uma palavra.
 // `travado`: quem chama já está com a trava do git (pastas separadas: guardar o mexido e puxar vão juntos).
-function puxar({ gitDir, git, agora, travado = false }) {
+function puxar({ gitDir, git, agora, travado = false, podeAvancar = () => true }) {
   if (existsSync(join(gitDir, "brain-sync-pausado"))) return "pausado";
   if (existsSync(join(gitDir, "rebase-merge")) || existsSync(join(gitDir, "rebase-apply")) || existsSync(join(gitDir, "MERGE_HEAD"))) return "git-no-meio";
   const ramo = git(["symbolic-ref", "--short", "HEAD"]);
@@ -203,7 +209,9 @@ function puxar({ gitDir, git, agora, travado = false }) {
     const alvo = `origin/${ramo.stdout.trim()}`;
     if (git(["rev-parse", "-q", "--verify", `refs/remotes/${alvo}`]).status !== 0) return "sem-remoto";
     if (!(Number(git(["rev-list", "--count", `HEAD..${alvo}`]).stdout.trim()) > 0)) return "em-dia";
-    return git(["merge", "--ff-only", "-q", alvo]).status === 0 ? "puxou" : "espera-o-git-sync";
+    const sha = git(["rev-parse", alvo]).stdout.trim();
+    if (!podeAvancar(sha)) return "segurando";
+    return git(["merge", "--ff-only", "-q", sha]).status === 0 ? "puxou" : "espera-o-git-sync";
   } finally {
     if (!travado) rmSync(trava, { force: true });
   }
@@ -211,8 +219,8 @@ function puxar({ gitDir, git, agora, travado = false }) {
 
 // Motor por canal (config/cliente.json, canalMotor): `main` segue a main como hoje; `estavel` vai até a tag
 // `estavel` e para nela (o checkout fica destacado na tag).
-export function puxarMotor({ git, gitDir, canal, agora, travado = false }) {
-  if (canal !== "estavel") return puxar({ gitDir, git, agora, travado });
+export function puxarMotor({ git, gitDir, canal, agora, travado = false, podeAvancar }) {
+  if (canal !== "estavel") return puxar({ gitDir, git, agora, travado, podeAvancar });
   if (existsSync(join(gitDir, "brain-sync-pausado"))) return "pausado";
   if (git(["fetch", "-q", "--force", "origin", "tag", "estavel"]).status !== 0) return "offline";
   const tag = git(["rev-parse", "-q", "--verify", "estavel^{commit}"]).stdout.trim();
@@ -280,6 +288,7 @@ export async function rodarDeploy({
   node = process.execPath,
   gerar = gerarUnits,
   soPlano = false,
+  segurarMs = 0,
 }) {
   // `raiz` é o checkout do motor. Trava, estado e fecho são dele; o workspace o deploy só observa (quem puxa e
   // empurra os dados é o git-sync). Num repo só (`mesma`), o workspace é a própria raiz e tudo é como antes.
@@ -295,6 +304,15 @@ export async function rodarDeploy({
   const git = gitEm(motor), gitWs = gitEm(ws);
   const cliente = lerCliente(ws);
 
+  // Espera do motor novo (ver o topo). `estado.segurando` guarda o commit que está esperando e desde quando.
+  let comecouEspera = null;
+  const podeAvancar = (sha) => {
+    if (!segurarMs) return true;
+    if (estado.segurando?.sha === sha) return agora - Date.parse(estado.segurando.desde) >= segurarMs;
+    comecouEspera = { sha, desde: quando };
+    return false;
+  };
+
   let puxou = "nao-puxou";
   if (!soPlano && mesma) puxou = puxar({ gitDir, git, agora });
   else if (!soPlano) {
@@ -304,7 +322,7 @@ export async function rodarDeploy({
       let mexido = null, desvio = null;
       try {
         mexido = guardarMexido({ git, pastaPatches, agora });
-        puxou = puxarMotor({ git, gitDir, canal: cliente.canalMotor, agora, travado: true });
+        puxou = puxarMotor({ git, gitDir, canal: cliente.canalMotor, agora, travado: true, podeAvancar });
         if (cliente.canalMotor === "main" && puxou !== "offline") {
           desvio = realinharComMain({ git, pastaPatches, agora });
           if (desvio) puxou = "realinhou";
@@ -320,10 +338,22 @@ export async function rodarDeploy({
       if (linhas.length) await alertar({ chave: "motor-mexido", assunto: `${cliente.nome}: motor mexido`, linhas: [...linhas, "motor voltou ao oficial"] });
     }
   }
+  if (comecouEspera) {
+    estado.segurando = comecouEspera;
+    gravar(estado);
+    const vem = git(["log", "--format=%s", "-n", "10", `HEAD..${comecouEspera.sha}`]).stdout.trim().split("\n").filter(Boolean);
+    await alertar({
+      chave: `deploy:segura:${comecouEspera.sha}`,
+      assunto: `${cliente.nome}: motor sobe em ${Math.round(segurarMs / 60_000)} min`,
+      linhas: [...vem.map((a) => `- ${a}`), `Commit ${comecouEspera.sha.slice(0, 7)} na main. Para não subir: revert na main antes disso; commit novo recomeça a contagem.`],
+    });
+  }
   const head = git(["rev-parse", "HEAD"]).stdout.trim();
   if (!head) return { status: "sem-head", puxou };
   const headWs = mesma ? null : gitWs(["rev-parse", "HEAD"]).stdout.trim() || null;
-  const anotar = (extra = {}) => ({ motor: head, ...(headWs ? { workspace: headWs } : {}), quando, ...extra });
+  // Motor ainda esperando continua esperando quando o workspace sobe antes dele.
+  const ainda = estado.segurando && estado.segurando.sha !== head ? { segurando: estado.segurando } : {};
+  const anotar = (extra = {}) => ({ motor: head, ...(headWs ? { workspace: headWs } : {}), quando, ...ainda, ...extra });
   if (!estado.motor) {
     if (!soPlano) gravar(anotar());
     return { status: "inicio", puxou, sha: head };
@@ -376,7 +406,7 @@ export async function rodarDeploy({
   }
 
   const falhar = async (motivo) => {
-    gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, falhou: { sha: chave, quando, motivo } });
+    gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, ...ainda, falhou: { sha: chave, quando, motivo } });
     await alertar({ chave: `deploy:falhou:${head}`, assunto: `deploy ${curto} não subiu`, linhas: [motivo, "O que estava rodando continua como estava. Corrija na main; o deploy tenta de novo sozinho."] });
     return { status: "falhou", puxou, sha: head, motivo };
   };
@@ -436,9 +466,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
   const raiz = raizDoMotor();
   try {
-    const r = await rodarDeploy({ raiz, soPlano: process.argv.includes("--plano") });
+    const r = await rodarDeploy({ raiz, soPlano: process.argv.includes("--plano"), segurarMs: SEGURAR_MS });
     // Rodada sem novidade não enche o log: uma por minuto.
-    if (!(r.status === "em-dia" && ["em-dia", "offline"].includes(r.puxou))) console.log(JSON.stringify({ quando: new Date().toISOString(), ...r }));
+    if (!(r.status === "em-dia" && ["em-dia", "offline", "segurando"].includes(r.puxou))) console.log(JSON.stringify({ quando: new Date().toISOString(), ...r }));
     process.exit(r.status === "falhou" || r.status === "caiu" ? 2 : 0);
   } catch (e) {
     console.error(`deploy: ${e.message}`);

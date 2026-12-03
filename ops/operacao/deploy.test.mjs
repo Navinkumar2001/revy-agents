@@ -453,3 +453,60 @@ test("planejar: arquivo importado por um MCP do workspace também reinicia o gat
   assert.deepEqual(planejar(c.raiz, ["mcps/lib/cliente.mjs"], { workspace: ws }).reiniciar, ["gateway"]);
   assert.deepEqual(planejar(c.raiz, ["mcps/outro.mjs"], { workspace: ws }).reiniciar, []);
 });
+
+const MIN = 60_000;
+const T0 = Date.parse("2026-12-03T12:00:00Z");
+
+test("motor novo na main espera segurarMs antes de entrar, com um aviso só no começo da espera", async (t) => {
+  const { c, s, o, alertas } = separados(t, { segurarMs: 10 * MIN });
+  await rodarDeploy({ ...o, agora: T0 });
+  const antes = git(c.raiz, "rev-parse", "HEAD");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+
+  const r1 = await rodarDeploy({ ...o, agora: T0 + MIN });
+  assert.equal(r1.puxou, "segurando");
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), antes, "o checkout não anda: timer e MCP leem o disco");
+  assert.deepEqual(s.chamadas, []);
+  assert.equal(alertas.length, 1);
+  assert.equal(alertas[0].assunto, "Escritório: motor sobe em 10 min");
+  assert.ok(alertas[0].linhas.includes("- Change a"));
+  assert.match(alertas[0].linhas.at(-1), /revert na main/);
+
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 6 * MIN })).puxou, "segurando");
+  assert.equal(alertas.length, 1, "não repete o aviso durante a espera");
+
+  const r2 = await rodarDeploy({ ...o, agora: T0 + 11 * MIN });
+  assert.equal(r2.status, "ok");
+  assert.equal(git(c.raiz, "log", "-1", "--format=%s"), "Change a");
+  assert.deepEqual(s.chamadas, ["systemctl --user restart brain-painel.service", "systemctl --user is-active --quiet brain-painel.service"]);
+});
+
+test("commit novo durante a espera (um revert) recomeça a contagem e avisa de novo", async (t) => {
+  const { c, s, o, alertas } = separados(t, { segurarMs: 10 * MIN });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Change a");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  c.empurrar({ "site/servidor/a.mjs": ARVORE["site/servidor/a.mjs"] }, "Revert a");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 9 * MIN })).puxou, "segurando");
+  assert.equal(alertas.length, 2);
+  assert.ok(alertas[1].linhas.includes("- Revert a"));
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 12 * MIN })).puxou, "segurando", "conta do revert, não do primeiro");
+  const r = await rodarDeploy({ ...o, agora: T0 + 20 * MIN });
+  assert.equal(r.puxou, "puxou");
+  assert.equal(git(c.raiz, "log", "-1", "--format=%s"), "Revert a");
+});
+
+test("mudança no workspace durante a espera sobe na hora e não zera a espera do motor", async (t) => {
+  const { c, s, ws, o, alertas } = separados(t, { segurarMs: 10 * MIN });
+  await rodarDeploy({ ...o, agora: T0 });
+  const antes = git(c.raiz, "rev-parse", "HEAD");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 7;\n" }, "Change a");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  escrever(ws.dir, "config/pessoas.json", '{ "bia": {} }\n');
+  git(ws.dir, "add", "-A"); git(ws.dir, "commit", "-q", "-m", "pessoas");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).status, "ok");
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), antes);
+  const r = await rodarDeploy({ ...o, agora: T0 + 11 * MIN });
+  assert.equal(r.puxou, "puxou");
+  assert.equal(alertas.length, 1);
+});
