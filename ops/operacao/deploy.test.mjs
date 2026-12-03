@@ -112,8 +112,8 @@ test("primeira rodada só anota o HEAD; depois puxa a main e reinicia o painel",
   assert.equal(r.status, "ok");
   assert.equal(git(c.raiz, "log", "-1", "--format=%s"), "Change a");
   assert.deepEqual(s.chamadas, ["systemctl --user restart gustavo-brain-painel.service", "systemctl --user is-active --quiet gustavo-brain-painel.service"]);
-  assert.match(alertas[0].assunto, /reiniciei painel/);
-  assert.deepEqual(alertas[0].linhas, ["- Change a"]);
+  assert.deepEqual(r.feito, ["reiniciei painel"]);
+  assert.deepEqual(alertas, [], "deploy que deu certo não alerta");
   assert.equal((await rodarDeploy(o)).status, "em-dia");
 });
 

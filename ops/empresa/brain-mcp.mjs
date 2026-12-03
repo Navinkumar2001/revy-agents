@@ -398,9 +398,14 @@ createInterface({ input: process.stdin }).on("line", async (linha) => {
     try {
       if (bloqueada) throw new Error("tool indisponível");
       if (!tool) throw new Error("tool desconhecida");
-      saida = { content: [{ type: "text", text: await tool.rodar(msg.params.arguments ?? {}) }], isError: false };
+      // Argumento obrigatório ausente diz qual é e o que chegou: sem isso, `ler` sem `caminho` respondia
+      // "fora do alcance" e o modelo achava que o arquivo era proibido.
+      const args = msg.params.arguments ?? {};
+      const falta = (tool.inputSchema?.required ?? []).filter((k) => args[k] === undefined);
+      if (falta.length) throw new Error(`falta ${falta.map((k) => `"${k}"`).join(", ")}; recebi ${Object.keys(args).join(", ") || "nenhum argumento"}`);
+      saida = { content: [{ type: "text", text: await tool.rodar(args) }], isError: false };
     } catch (err) {
-      registrarErro(RAIZ, { pessoa: PESSOA, origem: "tool", tipo: tool?.name ?? "desconhecida", frase: tool ? "falha na tool" : "tool desconhecida" });
+      registrarErro(RAIZ, { pessoa: PESSOA, origem: "tool", tipo: tool?.name ?? "desconhecida", frase: tool ? `falha na tool: ${err.message}` : "tool desconhecida" });
       // Banco fora (503): a proposta não foi guardada, e o agente precisa dizer isso, não "enviada".
       const motivo = err.status === 503 && tool?.name.startsWith("propor") ? `não guardei a proposta. ${err.message}` : err.message;
       saida = { content: [{ type: "text", text: `Erro: ${motivo}` }], isError: true };

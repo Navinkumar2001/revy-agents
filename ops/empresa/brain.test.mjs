@@ -1144,9 +1144,11 @@ test("MCP: erro de tool vira linha no registro com a pessoa do ambiente e a resp
     assert.equal(desconhecida.texto, "Erro: tool desconhecida");
     const erros = lerErros(r);
     assert.deepEqual(erros.map((e) => [e.pessoa, e.origem, e.tipo, e.frase]), [
-      ["ana", "tool", "ler", "falha na tool"],
+      ["ana", "tool", "ler", "falha na tool: fora do alcance"],
       ["ana", "tool", "desconhecida", "tool desconhecida"],
     ]);
+    const semCaminho = await s.chamar("ler", { path: "RULES.md" });
+    assert.equal(semCaminho.texto, 'Erro: falta "caminho"; recebi path');
   } finally {
     s.fechar();
   }

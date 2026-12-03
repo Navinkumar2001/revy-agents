@@ -22,7 +22,7 @@
 //      então reiniciar o gateway pode cortar uma resposta do Telegram no meio.
 //   5. confere a sintaxe dos arquivos mudados e importa as entradas do painel e do navegador; falhou, nada reinicia, o
 //      que roda segue como estava e o alerta vai para o tópico Alertas. O mesmo HEAD só é tentado de novo em 15 min.
-//   6. reinicia, espera alguns segundos e confere `is-active`. Deu certo: uma linha no tópico Alertas dizendo o quê.
+//   6. reinicia, espera alguns segundos e confere `is-active`. Deu certo: só o journal registra; serviço que não voltou alerta.
 //
 // Uso:
 //   node --env-file=.env ops/operacao/deploy.mjs            o que a unit chama
@@ -298,9 +298,9 @@ export async function rodarDeploy({
   ].filter(Boolean);
   if (caidos.length) {
     await alertar({ chave: `deploy:caiu:${head}`, assunto: `deploy ${curto}: ${caidos.join(", ")} não voltou`, linhas: [`Depois do deploy de ${curto}, ${caidos.join(", ")} não está de pé.`, ...assuntos.map((a) => `- ${a}`), "Veja .git/brain-servico-<nome>.log na VPS; o conserto entra como commit novo na main."] });
-  } else if (feito.length) {
-    await alertar({ chave: `deploy:ok:${head}`, assunto: `deploy ${curto}: ${feito.join("; ")}`, linhas: assuntos.map((a) => `- ${a}`) });
   }
+  // Deploy que deu certo não alerta: eram vários por dia no tópico Alertas e no sino, abafando o que importa.
+  // Fica só no journal (a linha JSON do fim deste arquivo, com `feito`).
   return { status: caidos.length ? "caiu" : "ok", puxou, sha: head, de: estado.sha, feito, caidos };
 }
 
