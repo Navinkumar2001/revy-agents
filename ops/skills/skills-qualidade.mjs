@@ -320,7 +320,7 @@ export function prepararPerfilDoCaso({ raiz = RAIZ, staging, caso, modelo = MODE
   gravarPessoas(staging, { ...registro, [nome]: perfilDoCaso });
   adicionar(staging, nome);
 
-  const config = gerarConfigSkills({ staging, perfil: nome, modelo });
+  const config = gerarConfigSkills({ staging, perfil: nome, modelo, liberar: caso?.espera?.ferramentas });
   const arquivo = join(raiz, "privado", "evals", `skills-${nome}.json5`);
   mkdirSync(dirname(arquivo), { recursive: true });
   writeFileSync(arquivo, JSON.stringify(config, null, 2) + "\n");
@@ -336,7 +336,9 @@ function portaDoPerfil(perfil) {
   return 18800 + (Number.parseInt(HASH(perfil).slice(0, 4), 16) % 90);
 }
 
-export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MODELO_SKILLS } = {}) {
+// `liberar`: as tools que o caso espera ver chamadas. Das de efeito, só as do brain saem do deny: o brain do
+// perfil grava na cópia descartável (BRAIN_RAIZ = staging), e sem isso "lembrete vira cron" nunca passava.
+export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MODELO_SKILLS, liberar = [] } = {}) {
   if (!staging || !perfil) throw new Error("staging e perfil são obrigatórios");
   // Cada caso roda num perfil/gateway isolado; nomes curtos preservam o prefixo
   // real das tools na projeção MCP do OpenClaw.
@@ -349,7 +351,9 @@ export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MOD
     },
   };
   const ler = LEITURA.map((t) => `${brain}__${t}`);
-  const efeito = ["propor", "propor_skill", "propor_edicao", "propor_arquivo", "propor_cron", "propor_script", "gerar_arquivo", "rodar"].map((t) => `${brain}__${t}`);
+  const todosDeEfeito = ["propor", "propor_skill", "propor_edicao", "propor_arquivo", "propor_cron", "propor_script", "gerar_arquivo", "rodar"].map((t) => `${brain}__${t}`);
+  const liberadas = todosDeEfeito.filter((t) => (liberar ?? []).includes(t));
+  const efeito = todosDeEfeito.filter((t) => !liberadas.includes(t));
 
   return {
     gateway: { mode: "local", bind: "loopback", port: portaDoPerfil(perfil), auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" } },
@@ -363,7 +367,7 @@ export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MOD
         [perfil]: {
           workspace: paraPosix(join(staging, "privado", perfil)),
           tools: {
-            allow: ["read", ...ler],
+            allow: ["read", ...ler, ...liberadas],
             deny: ["write", "edit", "apply_patch", "exec", "process", "code_execution", "web_search", "web_fetch", "browser", "playwright__*", "telegram__*", ...efeito],
             fs: { workspaceOnly: true },
           },

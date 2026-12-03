@@ -362,6 +362,18 @@ test("perfil do caso e config local: modelo completo e tools só de leitura", (t
   assert.ok(config.models.providers["opencode-go"].models.some((m) => m.id === "deepseek-v4.1-flash"));
 });
 
+test("caso que espera uma tool de efeito do brain libera só ela, na cópia descartável", () => {
+  // Com todo efeito negado, "lembrete vira cron" nunca via brain__propor_cron (VPS, 03/12/2026).
+  const config = gerarConfigSkills({ staging: "/tmp/staging", perfil: "skills-x", liberar: ["brain__propor_cron", "prospeccao_pedir", "write"] });
+  const { allow, deny } = config.agents.entries["skills-x"].tools;
+  assert.ok(allow.includes("brain__propor_cron"));
+  assert.ok(!deny.includes("brain__propor_cron"));
+  assert.ok(deny.includes("brain__propor") && deny.includes("brain__rodar") && deny.includes("write"));
+  assert.ok(!allow.includes("write") && !allow.includes("prospeccao_pedir"));
+  const fechado = gerarConfigSkills({ staging: "/tmp/staging", perfil: "skills-y" }).agents.entries["skills-y"].tools;
+  assert.ok(fechado.deny.includes("brain__propor_cron") && !fechado.allow.includes("brain__propor_cron"));
+});
+
 test("argumentos do agente usam o runtime local da configuração temporária", () => {
   assert.equal(typeof qualidade.argumentosDoGateway, "function");
   assert.deepEqual(
