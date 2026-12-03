@@ -60,6 +60,27 @@ test("triar lista os arquivos do git dos dois lados", (t) => {
   assert.equal(de("ops/operacao/deploy.mjs").classe, "so-motor");
   assert.equal(de("ops/lixo.mjs"), undefined);
 });
+test("triar lê o índice: arquivo em stage sem commit conta pelo conteúdo staged", (t) => {
+  // um arquivo novo só no índice do vanusa aparece como so-vanusa (e não como igual); um arquivo dos dois
+  // lados é comparado pelo conteúdo staged, não pelo HEAD.
+  const vanusa = repo("vanusa");
+  const motor = repo("motor");
+  t.after(() => {
+    rmSync(vanusa, { recursive: true, force: true });
+    rmSync(motor, { recursive: true, force: true });
+  });
+  mkdirSync(join(vanusa, "ops", "comum"), { recursive: true });
+  mkdirSync(join(motor, "ops", "comum"), { recursive: true });
+  writeFileSync(join(motor, "ops", "comum", "x.mjs"), "Oi Gustavo\n");
+  commitar(motor);
+  writeFileSync(join(vanusa, "ops", "comum", "novo.mjs"), "novo\n");
+  writeFileSync(join(vanusa, "ops", "comum", "x.mjs"), "Oi Vanusa\n");
+  execFileSync("git", ["add", "-A"], { cwd: vanusa });
+  const r = triar(vanusa, motor);
+  const de = (c) => r.find((x) => x.caminho === c);
+  assert.equal(de("ops/comum/novo.mjs").classe, "so-vanusa");
+  assert.equal(de("ops/comum/x.mjs").classe, "so-nome");
+});
 test("markdown tem a contagem no topo, seção por peça e só classes que não são igual", () => {
   const md = montarMarkdown([
     { caminho: "ops/whatsapp/a.mjs", classe: "so-vanusa", peca: "whatsapp" },
@@ -84,5 +105,5 @@ function repo(nome) {
 
 function commitar(r) {
   execFileSync("git", ["add", "-A"], { cwd: r });
-  execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "primeiro"], { cwd: r });
+  execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "primeiro"], { cwd: r });
 }

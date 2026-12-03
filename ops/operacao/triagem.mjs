@@ -64,10 +64,10 @@ const arquivosNoGit = (raiz) =>
     .split("\0")
     .filter((c) => c.startsWith("ops/") || c.startsWith("site/"));
 
-// O conteúdo no HEAD; sem commit (ou sem o arquivo nele), null.
+// O conteúdo no índice (o mesmo que o ls-files lista); sem o arquivo nele, null.
 const textoNoGit = (raiz, caminho) => {
   try {
-    return execFileSync("git", ["show", `HEAD:${caminho}`], { cwd: raiz, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+    return execFileSync("git", ["show", `:${caminho}`], { cwd: raiz, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
   } catch {
     return null;
   }
