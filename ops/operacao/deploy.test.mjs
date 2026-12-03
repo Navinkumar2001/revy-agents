@@ -69,7 +69,7 @@ function sistema({ falhar = () => false } = {}) {
 
 const opcoes = (c, s, extra = {}) => {
   const alertas = [];
-  return { alertas, o: { raiz: c.raiz, executar: s.executar, alertar: async (a) => { alertas.push(a); return "enviado"; }, destinoUnits: join(c.tmp, "units"), ocupado: () => ({ ocupado: false }), esperarMs: 0, dormir: async () => {}, gerar: () => [], ...extra } };
+  return { alertas, o: { raiz: c.raiz, mesma: true, executar: s.executar, alertar: async (a) => { alertas.push(a); return "enviado"; }, destinoUnits: join(c.tmp, "units"), ocupado: () => ({ ocupado: false }), esperarMs: 0, dormir: async () => {}, gerar: () => [], ...extra } };
 };
 
 test("fecho segue import relativo, modulo() e join(MOTOR, ...) do plugin; ignora pacote", (t) => {
