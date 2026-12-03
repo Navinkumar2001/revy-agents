@@ -282,3 +282,14 @@ test("unit do painel mudada com o painel ocupado: não copia, não reinicia, nã
 test("entradasDoGateway acha os MCPs pelo caminho do motor", () => {
   assert.ok(entradasDoGateway(raizDoMotor()).includes("ops/empresa/brain-mcp.mjs"));
 });
+
+test("entradasDoGateway inclui config/mcps.json e os MCPs que ele declara", () => {
+  const ler = (caminho) => {
+    if (caminho.endsWith(join("config", "mcps.json"))) return JSON.stringify({ pluggy: { arquivo: "mcps/pluggy-mcp.mjs", env: [], quem: "dono" }, ruim: 7 });
+    throw new Error("ENOENT");
+  };
+  const e = entradasDoGateway("/m", { ler });
+  assert.ok(e.includes("config/mcps.json"));
+  assert.ok(e.includes("mcps/pluggy-mcp.mjs"));
+  assert.deepEqual(entradasDoGateway("/m", { ler: (c) => (c.endsWith("mcps.json") ? "{ quebrado" : "") }).filter((x) => x.startsWith("mcps/")), []);
+});

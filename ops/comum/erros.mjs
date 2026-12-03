@@ -16,7 +16,7 @@ import { arquivoErros } from "./caminhos.mjs";
 import { raizDoWorkspace } from "./raizes.mjs";
 
 const FUSO = "America/Sao_Paulo";
-const ORIGENS = ["tool", "cron", "timer", "agente"];
+const ORIGENS = ["tool", "cron", "timer", "agente", "mcps"];
 const SLUG = /^[a-z][a-z0-9-]*$/;
 // Os mesmos controles que ops/empresa/brain.mjs recusa: C0, C1, separadores de linha e direção do texto.
 const CONTROLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;

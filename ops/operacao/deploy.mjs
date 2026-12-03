@@ -90,7 +90,19 @@ export function entradasDoGateway(motor, { ler = lerTexto } = {}) {
     // sem config.mjs: só o plugin
   }
   const mcps = [...new Set([...config.matchAll(MCP_DO_GATEWAY)].map((m) => m[1]))].sort();
-  return ["ops/agente/gateway.sh", "ops/agente/plugin/index.js", "ops/agente/plugin/estado.js", "ops/agente/plugin/openclaw.plugin.json", "ops/agente/plugin/package.json", ...mcps];
+  return ["ops/agente/gateway.sh", "ops/agente/plugin/index.js", "ops/agente/plugin/estado.js", "ops/agente/plugin/openclaw.plugin.json", "ops/agente/plugin/package.json", ...mcps,
+    "config/mcps.json", ...mcpsDoWorkspace(motor, ler)];
+}
+
+// MCPs declarados em config/mcps.json (ops/agente/mcps-workspace.mjs): o arquivo e o código deles também sobem com o
+// gateway. Aqui só se acha o caminho; quem valida é a geração da config.
+function mcpsDoWorkspace(raiz, ler) {
+  try {
+    const dado = JSON.parse(ler(join(raiz, "config", "mcps.json")));
+    return Object.values(dado ?? {}).map((m) => m?.arquivo).filter((a) => typeof a === "string" && a.trim()).map((a) => posix.normalize(a.split("\\").join("/"))).sort();
+  } catch {
+    return [];
+  }
 }
 
 // O que fazer com esta lista de arquivos mudados. Lê os arquivos da árvore atual (o HEAD novo).

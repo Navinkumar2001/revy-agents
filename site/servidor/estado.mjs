@@ -8,6 +8,7 @@ import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { canalDoAlerta } from '../../ops/operacao/alerta.mjs';
 import { validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
 import { lerModelo } from '../../ops/agente/modelo.mjs';
+import { lerMcpsDoWorkspace } from '../../ops/agente/mcps-workspace.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { lerTetos, tetoDe, usoDoDia, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { temMarca, nomeToolkit } from '../../ops/conexoes/composio.mjs';
@@ -28,15 +29,24 @@ const FONTES = [
   ['modelo', 'Modelo'],
   ['email', 'Email'],
   ['composio', 'Composio'],
-  ['pluggy', 'Pluggy'],
 ];
-// Fontes locais: lidas por scripts das skills, sem Composio nem login. Configurada = a variável existe no
-// ambiente; não prova que o feed ou a API respondem (Evidence Rule, site/DESIGN.md).
-const FONTES_LOCAIS = { pluggy: ['PLUGGY_CLIENT_ID', 'Fonte local · API Pluggy'] };
+// MCPs do workspace (config/mcps.json): cada um vira fonte. Configurada = passa na validação com as variáveis do
+// ambiente; não prova que a API responde (Evidence Rule, site/DESIGN.md). O painel não registra erro: quem registra é a
+// geração da config do gateway.
+function fontesDoWorkspace(raiz, ambiente) {
+  let declarados = {};
+  try { declarados = JSON.parse(readFileSync(join(raiz, 'config', 'mcps.json'), 'utf8')) ?? {}; } catch { return []; }
+  if (typeof declarados !== 'object' || Array.isArray(declarados)) return [];
+  const validos = lerMcpsDoWorkspace(raiz, { env: ambiente, registrar: () => {} });
+  return Object.keys(declarados).filter((nome) => /^[a-z][a-z0-9_]{1,30}$/.test(nome)).map((nome) => {
+    const configurada = Object.hasOwn(validos, nome);
+    return { id: nome.replaceAll('_', '-'), nome: nome[0].toUpperCase() + nome.slice(1).replaceAll('_', ' '), configurada };
+  });
+}
 const IDS_FONTES = new Set(FONTES.map(([id]) => id));
 // Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
 const FONTE_DO_TOOLKIT = { gmail: 'email' };
-const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente']);
+const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente', 'mcps']);
 const CATEGORIAS = new Set([
   'ler', 'listar', 'propor', 'propor_skill', 'propor_edicao', 'propor_cron', 'crons',
   'registrar_falha', 'nao-atendido', 'sincronizar', 'pessoas', 'git',
@@ -289,8 +299,12 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     brain: pessoas.length > 0,
     telegram: pessoas.some(pessoa => pessoa.telegram),
     modelo: !!modelo,
-    ...Object.fromEntries(Object.entries(FONTES_LOCAIS).map(([id, [variavel]]) => [id, !!String(ambiente[variavel] ?? '').trim()])),
   };
+  const doWorkspace = fontesDoWorkspace(raiz, ambiente).filter(f => !IDS_FONTES.has(f.id) && f.id !== 'navegador').map(f => {
+    const falha = atividade.some(evento => evento.fonte === f.id && evento.status === 'falha' && agora - Date.parse(evento.quando) < 86400000);
+    const estado = falha ? 'falha recente' : f.configurada ? 'configurado' : 'não configurado';
+    return { id: f.id, nome: f.nome, estado, medicao: 'sem medição', nota: `MCP do workspace${estado === 'configurado' ? ' · configurada, sem medição' : ''}` };
+  });
 
   const ativas = configurado.composio ? contas : [];
   const nota = c => `via Composio${c.conta ? ` · ${c.conta}` : ''}`;
@@ -321,11 +335,10 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       estado,
       ...(remocao && { removivel: true, remocao }),
       medicao: 'sem medição',
-      ...(FONTES_LOCAIS[id] ? { nota: `${FONTES_LOCAIS[id][1]}${estado === 'configurado' ? ' · configurada, sem medição' : ''}` } : {}),
       ...(conta ? { nota: nota(conta) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
       ...(id === 'modelo' ? { modelo } : {}),
     };
-  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...extras, ...proprias];
+  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...doWorkspace, ...extras, ...proprias];
 }
 
 const arredondar = (valor, casas) => Math.round(valor * 10 ** casas) / 10 ** casas;

@@ -18,16 +18,29 @@ async function raizVazia(t) {
 }
 const fonte = async (raiz, id, ambiente) => (await snapshot({ raiz, agora: Date.parse('2026-10-29T12:00:00Z'), buscar, ambiente })).conexoes.find(c => c.id === id);
 
-test('Pluggy: configurada só com a variável; sem segredo no estado e sem afirmar saúde', async t => {
+async function comMcps(t, mcps, arquivos = ['mcps/p.mjs']) {
   const raiz = await raizVazia(t);
+  await mkdir(join(raiz, 'mcps'), { recursive: true });
+  for (const a of arquivos) await writeFile(join(raiz, a), '// mcp\n');
+  await writeFile(join(raiz, 'config', 'mcps.json'), JSON.stringify(mcps));
+  return raiz;
+}
+
+test('MCP do workspace vira fonte: configurada só com as variáveis; sem segredo no estado e sem afirmar saúde', async t => {
+  const raiz = await comMcps(t, { pluggy: { arquivo: 'mcps/p.mjs', env: ['PLUGGY_CLIENT_ID'], quem: 'dono' } });
   assert.equal((await fonte(raiz, 'pluggy', { PLUGGY_CLIENT_ID: '  ' })).estado, 'não configurado');
   const p = await fonte(raiz, 'pluggy', { PLUGGY_CLIENT_ID: 'SEGREDO_ID' });
+  assert.equal(p.nome, 'Pluggy');
   assert.equal(p.estado, 'configurado');
   assert.equal(p.medicao, 'sem medição');
   assert.match(p.nota, /sem medição/);
   assert.ok(!JSON.stringify(p).includes('SEGREDO'));
   assert.equal(p.marca, undefined);
   assert.equal(p.removivel, undefined);
+});
+
+test('sem config/mcps.json, nenhuma fonte de MCP do workspace (nem Pluggy)', async t => {
+  assert.equal(await fonte(await raizVazia(t), 'pluggy', { PLUGGY_CLIENT_ID: 'x' }), undefined);
 });
 
 test('Moodle, Plaud e RD Station não aparecem no mapa, mesmo com a variável do Moodle', async t => {

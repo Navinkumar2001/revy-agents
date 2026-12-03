@@ -382,17 +382,23 @@ test("a reserva é o DeepSeek direto, com o id que a API dele aceita", () => {
   assert.ok(models["deepseek/deepseek-flash"]);
 });
 
-test("pluggy: só entra com credenciais e só para o dono; os outros e a reflexão ficam negados", () => {
-  const ag = (p) => montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, {}, Date.now(), false, false, p);
-  assert.equal(ag(false).mcp.servers.pluggy, undefined);
-  assert.ok(!JSON.stringify(ag(false)).includes("pluggy"));
-  const c = ag(true);
-  assert.equal(c.mcp.servers.pluggy.args[0], "${BRAIN_MOTOR}/ops/conexoes/pluggy-mcp.mjs");
-  for (const v of Object.values(c.mcp.servers.pluggy.env)) assert.match(v, /^\$\{[A-Z_]+\}$|^\$\{BRAIN_WORKSPACE\}$/);
-  assert.ok(c.agents.entries.gustavo.tools.allow.includes("pluggy__*"));
-  assert.ok(c.agents.entries.ana.tools.deny.includes("pluggy__*"));
+test("MCP do workspace só para o dono, negado à reflexão", () => {
+  const c = montarConfig({ ana: { dono: true }, bia: {} }, {}, undefined, {}, Date.now(), false, false, { pluggy: { arquivo: "mcps/p.mjs", env: ["A"], quem: "dono" } });
+  assert.equal(c.mcp.servers.pluggy.args[0], "${BRAIN_WORKSPACE}/mcps/p.mjs");
+  assert.deepEqual(c.mcp.servers.pluggy.env, { A: "${A}" });
+  assert.ok(c.agents.entries.ana.tools.allow.includes("pluggy__*"));
+  assert.ok(c.agents.entries.bia.tools.deny.includes("pluggy__*"));
   assert.ok(c.agents.entries.reflexao.tools.deny.includes("pluggy__*"));
-  assert.equal(montarConfig({ ana }, {}, undefined, {}, Date.now(), false, false, true).mcp.servers.pluggy, undefined);
+});
+
+test("MCP do workspace: quem lista ou todos; sem MCP, nada dele na config", () => {
+  const c = montarConfig({ ana: { dono: true }, bia: {}, caio: {} }, {}, undefined, {}, Date.now(), false, false,
+    { m: { arquivo: "mcps/m.mjs", env: [], quem: ["bia"] }, t: { arquivo: "mcps/t.mjs", env: [], quem: "todos" } });
+  assert.ok(c.agents.entries.bia.tools.allow.includes("m__*"));
+  assert.ok(c.agents.entries.ana.tools.deny.includes("m__*") && c.agents.entries.caio.tools.deny.includes("m__*"));
+  for (const p of ["ana", "bia", "caio"]) assert.ok(c.agents.entries[p].tools.allow.includes("t__*"), p);
+  assert.ok(c.agents.entries.reflexao.tools.deny.includes("t__*"));
+  assert.ok(!JSON.stringify(montarConfig({ ana: { dono: true } })).includes("pluggy"));
 });
 
 test("dono: exec e process liberados, fs fora do workspace", () => {
