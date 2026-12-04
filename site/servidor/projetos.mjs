@@ -40,7 +40,8 @@ async function filaDe(raiz) {
 }
 
 function propostasDe(raiz, fila, caminhos) {
-  return fila.filter(x => caminhos.includes(x.caminho)).map(x => {
+  // So proposta de linha: "ainda vale?" e edicao de arquivo inteiro ficam na gaveta da fila, que mostra a diferenca.
+  return fila.filter(x => (x.tipo ?? 'linha') === 'linha' && caminhos.includes(x.caminho)).map(x => {
     const atual = UNICOS.includes(x.tipoFato) && fatosDoArquivo(raiz, x.caminho).find(f => f.tipo === x.tipoFato && vivo(f) && !f.resolvido);
     const novo = lerFatoDe(x.linha);
     // Mesma busca da aprovação: linha igual, a primeira. Se sumiu, vira proposta comum.

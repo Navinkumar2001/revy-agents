@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { usarFila } from '../../ops/empresa/brain.mjs';
+import { usarFila, filaDe } from '../../ops/empresa/brain.mjs';
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 
 const AGORA = Date.parse('2026-10-29T15:00:00Z');
@@ -87,4 +87,16 @@ test('/api/projetos ligado, para colaborador: o JSON de desligado (sem _casa, se
   assert.ok(!('memoria' in lista));
   assert.deepEqual(lista.projetos.map((p) => p.slug), ['alfa']);
   assert.ok(lista.projetos.every((p) => !('contagem' in p)));
+});
+
+test('pendências e contador: só proposta de linha; "ainda vale?" e edição de arquivo ficam na gaveta da fila', async (t) => {
+  const { g, raiz } = await subir(t, { modulos: ligado });
+  const base = { pessoa: 'bia', caminho: 'Projects/alfa/MEMORY.md', criadaEm: new Date(AGORA).toISOString(), estado: 'pendente' };
+  await filaDe(raiz).inserir({ ...base, id: 'p-linha', tipo: 'linha', linha: '- 2026-10-29 [prazo]: entrega (via @bia)', existentes: [] });
+  await filaDe(raiz).inserir({ ...base, id: 'p-conf', tipo: 'confirmacao', linha: '- 2026-09-01: nota velha', confirmadoEm: '2026-09-01' });
+  await filaDe(raiz).inserir({ ...base, id: 'p-edic', tipo: 'edicao', conteudo: '# Alfa\n', base: 'x', motivo: 'limpeza' });
+  const m = await (await g.get('/api/projetos/alfa/memoria')).json();
+  assert.deepEqual(m.pendencias.filter((x) => x.tipo === 'sim').map((x) => x.propostaId), ['p-linha']);
+  const lista = await (await g.get('/api/projetos')).json();
+  assert.equal(lista.projetos.find((p) => p.slug === 'alfa').sim ?? lista.projetos.find((p) => p.slug === 'alfa').contagem?.sim, 1);
 });
