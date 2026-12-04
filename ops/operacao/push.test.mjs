@@ -83,7 +83,7 @@ test("avisoDaPropostaPara segue o predicado da fila de várias pessoas", () => {
   assert.equal(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo", "ana"]), p).url, "/?fila=p1");
 });
 
-const PL = { id: "x", tipo: "linha", pessoa: "louise", caminho: "Projects/alfa/MEMORY.md", linha: "- 2026-12-04 [prazo · até 2026-12-20]: Entregar a planta (via @louise)" };
+const PL = { id: "x", tipo: "linha", pessoa: "bia", caminho: "Projects/alfa/MEMORY.md", linha: "- 2026-12-04 [prazo · até 2026-12-20]: Entregar a planta (via @bia)" };
 test("aviso de linha sem a memória: igual ao de hoje", () => {
   assert.equal(avisoDaProposta(PL).titulo, "Anotar em MEMORY.md"); // fixa
   assert.deepEqual(avisoDaProposta(PL, { fatos: false }), avisoDaProposta(PL));
@@ -92,7 +92,7 @@ test("aviso de linha sem a memória: igual ao de hoje", () => {
 test("aviso de linha com a memória: tipo, projeto, prazo e quem", () => {
   const a = avisoDaProposta(PL, { fatos: true });
   assert.equal(a.titulo, "Prazo no projeto alfa");
-  assert.equal(a.corpo, "Entregar a planta\n• Prazo: 20/12/2026\n• De: @louise");
+  assert.equal(a.corpo, "Entregar a planta\n• Prazo: 20/12/2026\n• De: @bia");
   assert.equal(avisoDaProposta({ ...PL, tipo: "edicao" }, { fatos: true }).titulo, "Edição no projeto alfa");
 });
 

@@ -20,8 +20,8 @@ async function subir(t, { ligado = true } = {}) {
   if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({
     gustavo: { dono: true, numero: '+5551900000009', telegram: { id: 990000000001 } },
-    louise: { numero: '+5551900000002', telegram: { id: 990000000002 }, liberado: [{ tool: 'linear__list_issues', modo: 'leitura' }] },
-    rita: { numero: '+5551900000003' },
+    carla: { numero: '+5551900000002', telegram: { id: 990000000002 }, liberado: [{ tool: 'linear__list_issues', modo: 'leitura' }] },
+    dani: { numero: '+5551900000003' },
   }));
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
@@ -45,12 +45,12 @@ async function abrir(t, { largura = 1440, ligado = true } = {}) {
 
 for (const largura of [1440, 390]) test(`ficha com o Telegram ligado a ${largura} px`, { skip: !CHROME }, async (t) => {
   const { page, ficha } = await abrir(t, { largura });
-  await ficha('louise');
+  await ficha('carla');
   assert.equal((await page.locator('#telegram-ligar').textContent()).trim(), 'Trocar');
   assert.equal(await page.locator('#telegram-tirar').count(), 1);
   assert.equal(await page.locator('#telegram-id').inputValue(), '');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem horizontal');
-  await ficha('rita');
+  await ficha('dani');
   assert.equal((await page.locator('#telegram-ligar').textContent()).trim(), 'Ligar');
   assert.equal(await page.locator('#telegram-tirar').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem horizontal');
@@ -58,20 +58,20 @@ for (const largura of [1440, 390]) test(`ficha com o Telegram ligado a ${largura
   assert.equal(await page.locator('#ficha-telegram').count(), 0);
 });
 
-test('ligar o id na ficha da rita grava no registro', { skip: !CHROME }, async (t) => {
+test('ligar o id na ficha da dani grava no registro', { skip: !CHROME }, async (t) => {
   const { raiz, page, ficha } = await abrir(t);
-  await ficha('rita');
+  await ficha('dani');
   await page.fill('#telegram-id', '990000000004');
   await page.click('#telegram-ligar');
   await page.waitForFunction(() => document.querySelector('#ficha-ligacoes').textContent.includes('Telegram ligado'));
   assert.match(await page.locator('#telegram-nota').textContent(), /Telegram ligado/);
-  assert.equal(lerPessoas(raiz).rita.telegram.id, 990000000004);
+  assert.equal(lerPessoas(raiz).dani.telegram.id, 990000000004);
   assert.equal((await page.locator('#telegram-ligar').textContent()).trim(), 'Trocar');
 });
 
-test('salvar uma liberação na ficha da louise não faz o bloco do Telegram sumir', { skip: !CHROME }, async (t) => {
+test('salvar uma liberação na ficha da carla não faz o bloco do Telegram sumir', { skip: !CHROME }, async (t) => {
   const { page, ficha } = await abrir(t);
-  await ficha('louise');
+  await ficha('carla');
   await page.click('.app.solta .text-button'); // tira a liberação de uma conexão que não existe mais: muda o rascunho
   await page.waitForSelector('#barra:not([hidden])');
   await page.click('#salvar');
@@ -81,5 +81,5 @@ test('salvar uma liberação na ficha da louise não faz o bloco do Telegram sum
 
 test('desligado: nenhuma ficha tem o bloco do Telegram', { skip: !CHROME }, async (t) => {
   const { page, ficha } = await abrir(t, { ligado: false });
-  for (const p of ['louise', 'rita', 'gustavo']) { await ficha(p); assert.equal(await page.locator('#ficha-telegram').count(), 0, p); }
+  for (const p of ['carla', 'dani', 'gustavo']) { await ficha(p); assert.equal(await page.locator('#ficha-telegram').count(), 0, p); }
 });
