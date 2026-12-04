@@ -1,0 +1,127 @@
+// Painel: várias contas por app, dona por conta. Dois donos e um colaborador; a Composio é um dublê.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { lerDonas } from '../../ops/conexoes/composio-donas.mjs';
+import { visiveisPara } from './contas-composio.mjs';
+
+const AGORA = Date.parse('2026-11-11T15:00:00Z');
+const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
+
+async function subir(t, { ligado = true } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'contas-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true }, bia: {} }));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } } }));
+  definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123'); definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const vivas = [{ id: 'gmail_empresa', alias: 'Contato' }, { id: 'gmail_antiga' }];
+  const chamadas = [];
+  const rede = async (u, o) => {
+    const m = JSON.parse(o.body);
+    if (m.method !== 'tools/call') return resp({ jsonrpc: '2.0', id: m.id, result: {} });
+    const a = m.params.arguments; chamadas.push(a.toolkits);
+    const acao = a.toolkits[0].action;
+    if (acao === 'list') {
+      const r = { data: { results: { gmail: { status: 'active', accounts: vivas.map(v => ({ ...v, status: 'active', user_info: { email: `${v.id}@x.com` } })) } } } };
+      return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
+    }
+    const r = acao === 'add' ? { data: { results: { gmail: { redirect_url: 'https://accounts.google.com/login' } } } } : { data: {} };
+    return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
+  };
+  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' } });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => {
+    const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) });
+    const cookie = r.headers.get('set-cookie').split(';')[0];
+    const csrf = (await (await fetch(url + '/api/agente', { headers: { cookie } })).json()).csrf;
+    return { cookie, csrf, post: (rota, corpo = {}) => fetch(url + rota, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }), get: rota => fetch(url + rota, { headers: { cookie } }) };
+  };
+  return { raiz, entrar, vivas, chamadas };
+}
+
+test('visiveisPara: empresa e sem dona para todos; pessoal só para a dona', () => {
+  const l = [{ id: 'a', dona: 'empresa' }, { id: 'b', dona: 'gustavo' }, { id: 'c', dona: 'ana' }, { id: 'd', dona: null }];
+  assert.deepEqual(visiveisPara(l, 'ana').map(c => c.id), ['a', 'c', 'd']);
+  assert.deepEqual(visiveisPara(l, 'gustavo').map(c => [c.id, c.meu]), [['a', false], ['b', true], ['d', false]]);
+});
+
+test('painel: a lista migra para "empresa"; a conta pessoal de um dono não aparece para o outro; colaborador é recusado', async t => {
+  const { raiz, entrar, vivas, chamadas } = await subir(t);
+  const gustavo = await entrar('gustavo', 'senha-do-gustavo-123'), ana = await entrar('ana', 'senha-da-ana-123');
+  // migração automática ao atualizar: as duas contas que já estavam ligadas viram da empresa
+  const l1 = (await (await gustavo.post('/api/composio/atualizar')).json()).contas;
+  assert.deepEqual(l1.map(c => [c.id, c.dona, c.apelido]), [['gmail_empresa', 'empresa', 'Contato'], ['gmail_antiga', 'empresa', 'gmail_antiga@x.com']]);
+  // Gustavo adiciona uma conta pessoal: o apelido vai como alias e a dona fica anotada
+  chamadas.length = 0;
+  const r = await gustavo.post('/api/composio/adicionar', { toolkit: 'gmail', apelido: 'Pessoal do Gustavo', pessoal: true });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).url, 'https://accounts.google.com/login');
+  assert.deepEqual(chamadas, [[{ name: 'gmail', action: 'add', alias: 'Pessoal do Gustavo' }]]);
+  assert.equal(lerDonas(raiz).pendentes[0].dona, 'gustavo');
+  // a conta nasce na Composio e a lista seguinte casa a dona pelo apelido
+  vivas.push({ id: 'gmail_pessoal', alias: 'Pessoal do Gustavo' });
+  const vistoPorGustavo = (await (await gustavo.post('/api/composio/atualizar')).json()).contas;
+  const vistoPorAna = (await (await ana.post('/api/composio/atualizar')).json()).contas;
+  assert.deepEqual(vistoPorGustavo.map(c => [c.id, c.dona, c.meu]), [['gmail_empresa', 'empresa', false], ['gmail_antiga', 'empresa', false], ['gmail_pessoal', 'gustavo', true]]);
+  assert.deepEqual(vistoPorAna.map(c => c.id), ['gmail_empresa', 'gmail_antiga']);
+  // o estado da tela também: cada app lista as contas com apelido e dona
+  const email = async p => (await (await p.get('/api/estado')).json()).conexoes.find(c => c.id === 'email');
+  assert.deepEqual((await email(gustavo)).contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Empresa'], ['gmail_antiga@x.com', 'Empresa'], ['Pessoal do Gustavo', 'Gustavo']]);
+  assert.deepEqual((await email(ana)).contas.map(c => c.donaNome), ['Empresa', 'Empresa']);
+  assert.equal((await email(gustavo)).nota, 'via Composio · 3 contas');
+  // Ana não mexe na conta pessoal do Gustavo (para ela a conta nem existe)
+  assert.equal((await ana.post('/api/composio/renomear', { id: 'gmail_pessoal', apelido: 'Roubada' })).status, 404);
+  assert.equal((await ana.post('/api/fontes/remover', { id: 'gmail', tipo: 'composio', conta: 'gmail_pessoal' })).status, 404);
+  // apelido repetido no mesmo app é recusado
+  assert.equal((await ana.post('/api/composio/adicionar', { toolkit: 'gmail', apelido: 'contato', pessoal: false })).status, 400);
+  assert.equal((await ana.post('/api/composio/adicionar', { toolkit: 'inventado', apelido: 'X' })).status, 400);
+});
+
+test('painel: renomear e remover mexem numa conta só', async t => {
+  const { entrar, chamadas } = await subir(t);
+  const gustavo = await entrar('gustavo', 'senha-do-gustavo-123');
+  await gustavo.post('/api/composio/atualizar');
+  chamadas.length = 0;
+  assert.equal((await gustavo.post('/api/composio/renomear', { id: 'gmail_empresa', apelido: 'Financeiro' })).status, 200);
+  assert.deepEqual(chamadas, [[{ name: 'gmail', action: 'rename', account_id: 'gmail_empresa', alias: 'Financeiro' }]]);
+  assert.equal((await (await gustavo.post('/api/composio/atualizar')).json()).contas.find(c => c.id === 'gmail_empresa').apelido, 'Contato'); // a Composio dublê não guarda o alias; o painel só a anotou
+  chamadas.length = 0;
+  assert.equal((await gustavo.post('/api/fontes/remover', { id: 'gmail', tipo: 'composio', conta: 'gmail_antiga' })).status, 200);
+  assert.deepEqual(chamadas, [[{ name: 'gmail', action: 'remove', account_id: 'gmail_antiga' }]]);
+});
+
+test('painel: quem não é dono leva 403 em todas as rotas de contas', async t => {
+  const { raiz, entrar } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // Ana perdeu o papel com a sessão aberta
+  for (const [rota, corpo] of [['/api/composio/atualizar', {}], ['/api/composio/adicionar', { toolkit: 'gmail', apelido: 'X' }], ['/api/composio/renomear', { id: 'gmail_empresa', apelido: 'Y' }], ['/api/composio/dona', { id: 'gmail_empresa' }], ['/api/fontes/remover', { id: 'gmail', tipo: 'composio', conta: 'gmail_empresa' }], ['/api/fontes/entrar', { id: 'gmail' }]]) {
+    { const st = (await ana.post(rota, corpo)).status; assert.ok([401, 403, 404].includes(st), rota + " " + st); }
+  }
+});
+
+test('pessoas desligado: rotas novas dão 404 e a ficha da fonte não traz contas', async t => {
+  const { raiz, entrar } = await subir(t, { ligado: false });
+  const g = await entrar('gustavo', 'senha-do-gustavo-123');
+  for (const rota of ['/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona']) assert.equal((await g.post(rota, {})).status, 404, rota);
+  await g.post('/api/composio/atualizar');
+  const fontes = (await (await g.get('/api/estado')).json()).conexoes;
+  assert.ok(fontes.every(f => f.contas === undefined && f.toolkit === undefined));
+  assert.equal(existsSync(join(raiz, 'config', 'composio-contas.json')), false);
+});
+
+test('pessoas ligado: a ficha do Gmail traz as contas com a dona', async t => {
+  const { entrar } = await subir(t);
+  const g = await entrar('gustavo', 'senha-do-gustavo-123');
+  await g.post('/api/composio/atualizar');
+  const email = (await (await g.get('/api/estado')).json()).conexoes.find(c => c.id === 'email');
+  assert.equal(email.toolkit, 'gmail');
+  assert.deepEqual(email.contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Empresa'], ['gmail_antiga@x.com', 'Empresa']]);
+});

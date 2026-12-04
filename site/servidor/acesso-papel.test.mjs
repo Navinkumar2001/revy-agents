@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+
+const AGORA = Date.parse('2026-11-09T15:00:00Z');
+
+// Colaborador não tem senha (só dono entra, quemEntra). O caso real é o de quem perdeu o papel com a sessão aberta.
+async function subir(t) {
+  const raiz = await mkdtemp(join(tmpdir(), 'acesso-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } })); // as rotas de contas só existem com o módulo ligado
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
+  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => {
+    const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) });
+    const cookie = r.headers.get('set-cookie').split(';')[0];
+    const csrf = (await (await fetch(url + '/api/pessoas', { headers: { cookie } })).json()).csrf;
+    return { cookie, csrf };
+  };
+  const tirarDono = (pessoa) => writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, [pessoa]: {} }));
+  return { url, entrar, tirarDono };
+}
+
+const LEITURAS = ['/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/agente/gasto', '/api/push'];
+const ESCRITAS = ['/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar'];
+
+test('quem deixou de ser dono com a sessão aberta leva recusa nas rotas só do dono', async (t) => {
+  const { url, entrar, tirarDono } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  await tirarDono('ana');
+  const falhas = [];
+  for (const rota of LEITURAS) {
+    const r = await fetch(url + rota, { headers: { cookie: ana.cookie }, redirect: 'manual' });
+    if (![401, 403, 404, 503].includes(r.status)) falhas.push(`GET ${rota} respondeu ${r.status}`);
+  }
+  for (const rota of ESCRITAS) {
+    const r = await fetch(url + rota, { method: 'POST', headers: { cookie: ana.cookie, 'content-type': 'application/json', 'x-painel-csrf': ana.csrf }, body: '{}' });
+    if (![401, 403, 404, 503].includes(r.status)) falhas.push(`POST ${rota} respondeu ${r.status}`);
+  }
+  assert.deepEqual(falhas, []);
+});
+
+test('dois donos: a conversa de um não abre para o outro', async (t) => {
+  const { url, entrar } = await subir(t);
+  const gustavo = await entrar('gustavo', 'senha-do-gustavo-123'), ana = await entrar('ana', 'senha-da-ana-123');
+  const conversa = randomUUID();
+  assert.equal((await fetch(`${url}/api/agente/passos?conversa=${conversa}`, { headers: { cookie: gustavo.cookie } })).status, 200);
+  for (const rota of [`/api/agente/passos?conversa=${conversa}`]) {
+    assert.equal((await fetch(url + rota, { headers: { cookie: ana.cookie } })).status, 404, rota);
+  }
+  const corpo = JSON.stringify({ conversa, valor: 1, ordem: 1, texto: 'oi' });
+  for (const rota of ['/api/agente/cancelar', '/api/agente/mensagem', '/api/agente/resumir']) {
+    const r = await fetch(url + rota, { method: 'POST', headers: { cookie: ana.cookie, 'content-type': 'application/json', 'x-painel-csrf': ana.csrf }, body: corpo });
+    assert.equal(r.status, 404, rota);
+  }
+});

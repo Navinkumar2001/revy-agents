@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { erro } from './skills.mjs';
 import { gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from '../../ops/conexoes/integracoes.mjs';
-import { descobrirEscritas, descobrirLeituras, lerCatalogo, salvarCatalogo, chamarComposio, removerToolkit, CATALOGO, nomeToolkit, baixarMarcas } from '../../ops/conexoes/composio.mjs';
+import { descobrirEscritas, descobrirLeituras, lerCatalogo, salvarCatalogo, chamarComposio, removerToolkit, removerConta, CATALOGO, nomeToolkit, baixarMarcas } from '../../ops/conexoes/composio.mjs';
 import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { clienteMcp, cabecalhoDaConexao, listarTools, soLeitura } from '../../ops/conexoes/mcp-conexao.mjs';
@@ -175,7 +175,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   // Remover: tira só esta fonte (login oauth) do integracoes.json, apaga token e marca; revogar o token é só tentativa.
   // tipo 'composio': desconecta o app na Composio (id precisa estar em `lista`, as contas mostradas); 'integracao': tira do integracoes.json uma entrada que não é oauth.
   // 'navegador': apaga o token do perfil dono (`pessoa`); a fonte continua na lista, sem token.
-  async function remover({ id: ident, tipo = 'oauth' }, lista = [], pessoa) {
+  async function remover({ id: ident, tipo = 'oauth', conta }, lista = [], pessoa) {
     if (tipo === 'navegador') {
       if (ident !== 'navegador') throw erro(400, 'Fonte inválida.');
       if (!apagarTokenNavegador(raiz, pessoa)) throw erro(404, 'O navegador não tem token salvo.');
@@ -183,9 +183,15 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     }
     const nome = id(ident), atual = lerIntegracoes(raiz);
     if (tipo === 'composio') {
-      if (!lista.some(c => c.toolkit === nome)) throw erro(404, 'Esta conta não está ligada na Composio.');
+      // Com `conta` (lista por conta, módulo de pessoas ligado): uma conta só, pelo id; as outras do mesmo app ficam.
+      // `lista` já vem filtrada para quem pede. Sem `conta`: o app inteiro, como antes.
+      if (!lista.some(c => c.toolkit === nome && (conta === undefined || c.id === conta))) throw erro(404, 'Esta conta não está ligada na Composio.');
       const chamar = composio();
       if (!chamar) throw erro(400, 'A Composio não está configurada.');
+      if (conta !== undefined) {
+        try { await removerConta(chamar, nome, conta); } catch (e) { throw erro(502, e.message || 'A Composio não removeu a conta.'); }
+        return { id: nome, tipo, conta };
+      }
       try { await removerToolkit(chamar, nome); } catch (e) { throw erro(502, e.message || 'A Composio não removeu a conta.'); }
       return { id: nome, tipo };
     }

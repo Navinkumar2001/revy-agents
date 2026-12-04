@@ -9,6 +9,7 @@ import { erro } from './skills.mjs';
 import { nomeToolkit, temMarca } from '../../ops/conexoes/composio.mjs';
 import { marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
 import { relativo } from "../../ops/comum/caminhos.mjs";
+import { moduloLigado } from '../../ops/comum/cliente.mjs';
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const MAX_LIBERACOES = 1000;
@@ -34,7 +35,10 @@ function aplicativos(raiz) {
   try { integracoes = validarIntegracoes(lerIntegracoes(raiz)); } catch { return []; }
   const marca = slug => temMarca(raiz, slug) ? `/marcas/composio/${slug}.svg` : marcaDaFonte(raiz, slug) ?? null;
   const apps = [];
+  // Ligado, a Composio é um adaptador por dono: colaborador não recebe app dela nem por exceção.
+  const semComposio = moduloLigado('pessoas', raiz);
   for (const [nome, i] of Object.entries(integracoes)) {
+    if (semComposio && nome === 'composio') continue;
     const grupos = nome === 'composio' ? Object.entries(i.toolkits ?? {}) : [[nome, i.tools]];
     for (const [slug, tools] of grupos) apps.push({ id: `${nome}:${slug}`, slug, nome: nome === 'composio' ? nomeToolkit(slug) : (i.nome ?? nome[0].toUpperCase() + nome.slice(1)), marca: marca(slug), tools: tools.map(t => `${nome}__${t}`) });
   }

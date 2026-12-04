@@ -16,7 +16,9 @@ import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprova
 import { lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
-import { lerContasSalvas, listarContas, salvarContas, baixarMarcas, pastaMarcas } from '../../ops/conexoes/composio.mjs';
+import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
+import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
+import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { retomarNoTelegram } from './retomar.mjs';
@@ -202,8 +204,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   };
   // Contas conectadas na Composio: só mudam quando a pessoa pede pelo botão; nunca se consulta por conta própria.
   // A lista fica em disco para sobreviver ao reinício do painel.
-  const contas = { lista: lerContasSalvas(raiz), lendo: null };
-  const atualizarContas = () => contas.lendo ??= listarContas({ raiz, env: env ?? process.env, buscar: buscarContas }).then(async l => { await baixarMarcas({ raiz, slugs: l.map(c => c.toolkit), buscar: buscarMarcas }); return (contas.lista = salvarContas(raiz, l)); }, () => { throw erro(502, 'Não foi possível consultar a Composio agora. Tente de novo em instantes.'); }).finally(() => { contas.lendo = null; });
+  // O módulo de pessoas é lido a cada pedido: o deploy não reinicia o painel (moduloLigado em ops/comum/cliente.mjs).
+  const pessoasLigado = () => moduloLigado('pessoas', raiz);
+  const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });
+  const atualizarContas = contasComposio.atualizar;
   // Login por pessoa (ops/pessoas/senha.mjs): usuário é o slug do perfil dono. Enquanto não houver estado/conexoes/senhas.json,
   // vale o PAINEL_SENHA antigo com o usuário `dono`, que entra no perfil do único dono (ou PAINEL_DONO).
   const senhaAntiga = typeof senha === 'string' && senha.trim() ? digest('dono:' + senha) : null;
@@ -366,6 +370,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           try { let s; for (let i = 0; i < 5; i++) { if (i) await new Promise(ok => setTimeout(ok,pausaSync)); s = await sincronizar({raiz,apenas}); if (s.status !== 'ocupado') break; } return s.status; } catch { return 'falhou'; }
         };
         const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
+        // Quem está no painel (a pessoa da sessão; o login antigo cai no único dono) e se pode mexer nas contas da Composio: só dono.
+        const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
+        const podeComposio = () => !sessaoAtual.pessoa || ehDono();
         if (['GET','HEAD'].includes(pedido.method)) {
           // O link da linha "Fonte:" da conversa: arquivo .md da pasta do brain, nas regras do brain__ler (podeVer, sem travessia).
           if (caminho === '/api/empresa') {
@@ -524,7 +531,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/composio/atualizar','/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -536,6 +543,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         try {dados=JSON.parse(texto);} catch {throw erro(400,'JSON inválido.');}
         if (!dados || typeof dados!=='object' || Array.isArray(dados)) throw erro(400,'Pedido inválido.');
         if (caminho.startsWith('/api/fontes/')) {
+          if (!podeComposio()) throw erro(403,'Só o dono.');
           const quem = dono();
           const acao = caminho.slice(12);
           if (acao === 'entrar') {
@@ -543,7 +551,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!retorno) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
             return json(200,await fontes.entrar(dados,retorno));
           }
-          if (acao === 'remover') { const r = await fontes.remover(dados, contas.lista, quem); if (dados.tipo === 'composio') contas.lista = salvarContas(raiz, contas.lista.filter(c => c.toolkit !== r.id)); return json(200, r); }
+          if (acao === 'remover' && pessoasLigado() && dados.tipo === 'composio') {
+            // Ligado, a conta é uma só, pelo id, e só entre as que esta pessoa vê.
+            if (typeof dados.conta !== 'string') throw erro(400,'Diga qual conta remover.');
+            const r = await fontes.remover(dados, contasComposio.vistas(eu()), quem);
+            contasComposio.esquecer(r.conta);
+            return json(200, r);
+          }
+          if (acao === 'remover') { const { conta: _ignorada, ...pedido1 } = dados; const r = await fontes.remover(pedido1, contasComposio.estado.lista, quem); if (dados.tipo === 'composio') contasComposio.estado.lista = salvarContas(raiz, contasComposio.estado.lista.filter(c => c.toolkit !== r.id)); return json(200, r); }
           if (acao === 'navegador') return json(200, await fontes.guardarNavegador(dados, quem));
           if (acao === 'ligar') { const r = await fontes.ligar(dados); return json(200, { ...r, commit: await gravarNoGit([relativo.integracoes]) }); }
           return json(200,await ({buscar:fontes.procurar,token:fontes.guardarToken,ferramentas:fontes.ferramentas,confirmar:fontes.confirmar,descartar:fontes.descartar,remover:fontes.remover})[acao](dados));
@@ -598,8 +613,18 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/push/remover') return json(200,await push.remover(dono(),dados.endpoint));
         if (caminho === '/api/push/presenca') { await push.marcarPresenca(dono(),dados.endpoint,agora()); return json(200,{ok:true}); }
         if (caminho === '/api/conversas/ocultar') return json(200,await conversas.ocultar(dono(),dados.ids));
-        if (caminho === '/api/composio/atualizar') return json(200,{contas:await atualizarContas()});
-        if (caminho === '/api/skills/salvar') return json(200,salvarSkill(raiz,dados));
+        if (caminho === '/api/composio/atualizar') {
+          if (!pessoasLigado()) return json(200,{contas:await atualizarContas()});
+          if (!podeComposio()) throw erro(403,'Só o dono.');
+          return json(200,{contas:visiveisPara(await atualizarContas(),eu())});
+        }
+        if (['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'].includes(caminho)) {
+          if (!podeComposio()) throw erro(403,'Só o dono.');
+          if (caminho === '/api/composio/adicionar') return json(200,await contasComposio.adicionar(dados,eu()));
+          if (caminho === '/api/composio/renomear') return json(200,await contasComposio.renomear(dados,eu()));
+          return json(200,contasComposio.definirDona(dados,eu()));
+        }
+        if (caminho === '/api/skills/salvar') { if (sessaoAtual.pessoa && !ehDono()) throw erro(403,'Só o dono.'); return json(200,salvarSkill(raiz,dados)); }
         // Apagar skill ou rotina: só o dono, pela confirmação da ficha. Grava direto e o git acompanha.
         if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         // Revogar script de nível 3: só o dono. Volta a rodar só com nova proposta aprovada.
@@ -729,9 +754,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       }
       if (!['GET','HEAD'].includes(pedido.method)) { resposta.setHeader('Allow','GET, HEAD'); return terminar(405,'Painel somente leitura.'); }
       if (caminho === '/api/estado') {
+        // Consumo de todos, conexões e rotinas: só o dono (o login antigo cai no dono do agente).
+        if (sessaoAtual.pessoa && lerPessoas(raiz)[sessaoAtual.pessoa]?.dono !== true) return json(403,{erro:'Só o dono.'});
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         renovarCanal();
-        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, estadoOpenClaw, contasComposio: contas.lista });
+        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono) });
         return terminar(200, JSON.stringify(estado));
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);

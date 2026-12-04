@@ -160,3 +160,14 @@ test('apps da Composio vêm do toolkit guardado, também os custom_*', async t =
   const apps = estadoPessoas(raiz).apps;
   assert.deepEqual(apps.map(a => [a.id, a.nome, a.tools]), [['composio:gmail', 'Gmail', ['composio__GMAIL_FETCH_EMAILS']], ['composio:custom_rd_station_crm', 'RD Station CRM', ['composio__CUSTOM_RD_STATION_CRM_DEALS_LIST']]]);
 });
+
+test('pessoas ligado: a lista de exceções não oferece apps da Composio', async t => {
+  const { estadoPessoas } = await import('./pessoas.mjs');
+  const raiz = await mkdtemp(join(tmpdir(), 'apps-lig-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } }, linear: { url: 'https://mcp.linear.app/mcp', login: 'oauth', tools: ['list_issues'] } }));
+  assert.deepEqual(estadoPessoas(raiz, AGORA).apps.map(a => a.id), ['linear:linear']);
+  await rm(join(raiz, 'config', 'cliente.json'));
+  assert.deepEqual(estadoPessoas(raiz, AGORA).apps.map(a => a.id), ['composio:gmail', 'linear:linear']);
+});

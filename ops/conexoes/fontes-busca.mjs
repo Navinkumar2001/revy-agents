@@ -71,8 +71,8 @@ export async function buscarNaComposio({ nome, chamar }) {
   return null;
 }
 const acharRedirect = v => { if (!v || typeof v !== 'object') return null; for (const [k, x] of Object.entries(v)) { if (/^redirect_?url$/i.test(k) && typeof x === 'string' && /^https:\/\//.test(x)) return x; const a = acharRedirect(x); if (a) return a; } return null; };
-export async function conectarNaComposio({ toolkit, chamar }) {
-  const r = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: toolkit, action: 'add' }] });
+export async function conectarNaComposio({ toolkit, chamar, apelido }) {
+  const r = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: toolkit, action: 'add', ...(apelido ? { alias: apelido } : {}) }] });
   const url = r?.isError ? null : acharRedirect(resultadoDe(r));
   if (!url) throw erro(502, 'A Composio não devolveu o endereço de login. Tente de novo.');
   return url;
