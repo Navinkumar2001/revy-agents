@@ -80,3 +80,61 @@ export function blocosDoDiff(linhas, contexto = 2, visiveis = 4) {
   return saida;
 }
 export const contagemDoDiff = linhas => ({ adicionadas: linhas.filter(l => l.tipo === 'adicionada').length, removidas: linhas.filter(l => l.tipo === 'removida').length });
+
+// Fato velho que a proposta substitui: "- data [tipo · até D · ...]: texto (via ...)" vira texto e prazo. O módulo de fatos não é servido ao navegador, por isso a leitura mínima fica aqui.
+export function fatoSubstituido(linha) {
+  const m = /^- \d{4}-\d{2}-\d{2}(?: \[(.*?)\])?:(?: (.*))?$/.exec(String(linha ?? ''));
+  if (!m) return null;
+  const ate = (m[1] ?? '').split(' · ').map(x => /^até (\d{4}-\d{2}-\d{2})$/.exec(x)?.[1]).find(Boolean) ?? null;
+  const texto = (m[2] ?? '').replace(/\s*\(conf\. \d{4}-\d{2}-\d{2}\)$/, '').replace(/\s*\(via (?:@\S+?|coleta)\)$/, '');
+  return { texto, ate };
+}
+
+// Linha de fato da proposta separada em campos, para o painel nunca mostrar colchete nem URL crua.
+const TIPOS_DE_FATO = ['responsável', 'etapa', 'prazo', 'pendência', 'decisão', 'contato', 'contrato', 'regra'];
+export function leituraDoFato(linha) {
+  const m = /^- (\d{4}-\d{2}-\d{2})(?: \[(.*?)\])?:(?: (.*))?$/.exec(String(linha ?? ''));
+  if (!m) return null;
+  const f = { data: m[1], tipo: 'nota', ate: null, fonte: null, link: null, conferido: true, texto: '' };
+  for (const p of (m[2] ?? '').split(' · ').filter(Boolean)) {
+    const ate = /^até (\d{4}-\d{2}-\d{2})$/.exec(p), link = /^link (https:\/\/\S+)$/.exec(p);
+    if (ate) f.ate = ate[1];
+    else if (link) f.link ??= link[1];
+    else if (p === 'não conferido') f.conferido = false;
+    else if (TIPOS_DE_FATO.includes(p) && f.tipo === 'nota') f.tipo = p;
+    else if (!/^(substituído|resolvido) /.test(p) && !p.startsWith('link ')) f.fonte = f.fonte ? f.fonte + ' · ' + p : p;
+  }
+  f.texto = (m[3] ?? '').replace(/\s*\(conf\. \d{4}-\d{2}-\d{2}\)$/, '').replace(/\s*\(via (?:@\S+?|coleta)\)$/, '');
+  return f;
+}
+export const dataBr = dia => dia ? dia.split('-').reverse().join('/') : '';
+const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+// "Projects/assuntos-dos-donos/MEMORY.md" vira "Assuntos dos donos"; o caminho cru fica para o detalhe.
+export function nomeDoDestino(caminho) {
+  const c = String(caminho ?? '');
+  if (c === 'MEMORY.md') return 'Memória da empresa';
+  const m = /^(?:Projects|Spaces)\/([^/]+)\//.exec(c);
+  return m ? maiuscula(m[1].replaceAll('-', ' ')) : c;
+}
+// O que o cartão, o aviso e o pop-up mostram: uma frase forte e itens "rótulo: valor".
+export function resumoDaProposta(p) {
+  const tipo = tipoDe(p), itens = [];
+  const item = (rotulo, valor) => { if (valor) itens.push({ rotulo, valor }); };
+  if (tipo !== 'linha') {
+    const arquivo = destino(p).split('/').pop();
+    const titulo = { skill: p.nome, cron: p.nome || p.pedido, script: p.resumo || p.acao, edicao: arquivo, arquivo, arquivar: arquivo }[tipo];
+    item('Quando usar', p.quando); item('Horário', p.quandoTexto || p.horario); item('Vai para', tipo === 'arquivo' ? p.caminho : p.destino);
+    return { titulo: titulo || ROTULOS[tipo], rotulo: ROTULOS[tipo], itens, link: null, fato: null };
+  }
+  const f = leituraDoFato(p.linha);
+  if (!f) { item('Onde fica', nomeDoDestino(p.caminho)); return { titulo: String(p.linha ?? ''), rotulo: ROTULOS.linha, itens, link: null, fato: null }; }
+  item('Prazo', dataBr(f.ate)); item('Onde fica', nomeDoDestino(p.caminho));
+  // Fonte da coleta: 'Gmail "assunto" de Nome (email)'. Quem mandou vira a linha "De".
+  const origem = /^(\S+) "(.*)"(?: de (.+))?$/.exec(f.fonte ?? '');
+  item('De', origem?.[3]); item('Fonte', origem ? `${origem[1]}: ${origem[2]}` : f.fonte);
+  if (!f.conferido) item('Situação', 'não conferido');
+  if (p.substitui) item('Substitui', fatoSubstituido(p.substitui)?.texto ?? p.substitui);
+  if (p.existentes?.length) item('Atenção', 'já existe algo parecido');
+  const canal = /^(\S+)/.exec(f.fonte ?? '')?.[1];
+  return { titulo: f.texto || String(p.linha), rotulo: f.tipo === 'nota' ? ROTULOS.linha : maiuscula(f.tipo), itens, link: f.link ? { url: f.link, texto: canal ? 'Abrir em ' + canal : 'Abrir a fonte' } : null, fato: f };
+}

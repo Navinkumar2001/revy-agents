@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, linhasDosCasos, agruparColheita, blocosDoDiff, contagemDoDiff } from './fila-modelo.mjs';
+import { tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, linhasDosCasos, fatoSubstituido, agruparColheita, blocosDoDiff, contagemDoDiff, leituraDoFato, dataBr, nomeDoDestino, resumoDaProposta } from './fila-modelo.mjs';
 import { diferenca } from './diff.mjs';
 import { relativo } from '../comum/caminhos.mjs';
 
@@ -73,4 +73,46 @@ test('diff em blocos: contexto curto, pulo dos iguais e dobra de remoção longa
   assert.equal(dobra.rotulo, 'removida');
   assert.equal(blocos.filter(b => b.tipo === 'linha' && b.linha.tipo === 'removida').length, 4);
   assert.equal(blocosDoDiff(diferenca('a\nb\n', 'a\nb\n')).length, 1);
+});
+
+test('fatoSubstituido: texto e prazo do fato velho, sem via nem conferência', () => {
+  assert.deepEqual(fatoSubstituido('- 2026-10-20 [prazo · até 2026-12-10 · timesheet]: entrega em 10/12 (via coleta) (conf. 2026-10-25)'), { texto: 'entrega em 10/12', ate: '2026-12-10' });
+  assert.deepEqual(fatoSubstituido('- 2026-10-20 [responsável · timesheet]: Ana (via @bia)'), { texto: 'Ana', ate: null });
+  assert.deepEqual(fatoSubstituido('- 2026-10-20: sem cabeça'), { texto: 'sem cabeça', ate: null });
+  assert.equal(fatoSubstituido('lixo'), null);
+});
+
+test('leituraDoFato separa a linha da coleta em campos', () => {
+  const f = leituraDoFato('- 2026-11-01 [prazo · até 2026-12-20 · Gmail "Re: obra" · link https://mail.google.com/mail/u/0/#inbox/a1 · não conferido]: entrega em 20/12 (via coleta)');
+  assert.deepEqual(f, { data: '2026-11-01', tipo: 'prazo', ate: '2026-12-20', fonte: 'Gmail "Re: obra"', link: 'https://mail.google.com/mail/u/0/#inbox/a1', conferido: false, texto: 'entrega em 20/12' });
+  const ruim = leituraDoFato('- 2026-11-01 [link javascript:alert(1)]: x');
+  assert.deepEqual([ruim.link, ruim.fonte], [null, null]);
+  assert.equal(leituraDoFato('lixo'), null);
+});
+
+test('resumoDaProposta: fato vira frase e itens legíveis, sem caminho nem URL crua', () => {
+  const r = resumoDaProposta({ caminho: 'Projects/assuntos-dos-donos/MEMORY.md', linha: '- 2026-11-01 [regra · Gmail "Re: dúvida" · link https://mail.google.com/a]: Falta regra para a TPC (via coleta)' });
+  assert.equal(r.titulo, 'Falta regra para a TPC');
+  assert.equal(r.rotulo, 'Regra');
+  assert.deepEqual(r.itens, [{ rotulo: 'Onde fica', valor: 'Assuntos dos donos' }, { rotulo: 'Fonte', valor: 'Gmail: Re: dúvida' }]);
+  assert.deepEqual(r.link, { url: 'https://mail.google.com/a', texto: 'Abrir em Gmail' });
+  const comQuem = resumoDaProposta({ caminho: 'Projects/assuntos-dos-donos/MEMORY.md', linha: '- 2026-11-01 [regra · Gmail "Re: dúvida" de Ana Souza (ana@obra.com.br) · link https://mail.google.com/a]: Falta regra (via coleta)' });
+  assert.deepEqual(comQuem.itens, [{ rotulo: 'Onde fica', valor: 'Assuntos dos donos' }, { rotulo: 'De', valor: 'Ana Souza (ana@obra.com.br)' }, { rotulo: 'Fonte', valor: 'Gmail: Re: dúvida' }]);
+  const avisos = resumoDaProposta({ caminho: 'MEMORY.md', linha: '- 2026-11-01 [prazo · até 2026-12-20]: x (via @ana)', substitui: '- 2026-10-01 [prazo]: velho (via coleta)', existentes: ['y'] });
+  assert.deepEqual(avisos.itens.map(i => i.valor), ['20/12/2026', 'Memória da empresa', 'velho', 'já existe algo parecido']);
+  assert.equal(resumoDaProposta({ caminho: 'a.md', linha: 'solta' }).titulo, 'solta');
+  assert.equal(resumoDaProposta({ tipo: 'skill', nome: 'relatorio', quando: 'sexta' }).titulo, 'relatorio');
+});
+
+test('dataBr e nomeDoDestino', () => {
+  assert.equal(dataBr('2026-12-20'), '20/12/2026');
+  assert.equal(nomeDoDestino('Spaces/familia-moinhos/MEMORY.md'), 'Familia moinhos');
+  assert.equal(nomeDoDestino('Skills/x/SKILL.md'), 'Skills/x/SKILL.md');
+});
+
+test('resumoDaProposta: texto de colaborador que imita metadados não vira link nem fonte', () => {
+  const r = resumoDaProposta({ caminho: 'MEMORY.md', pessoa: 'ana', linha: '- 2026-12-04: [pendência · link https://x.example/a] clique aqui (via @ana)' });
+  assert.equal(r.link, null);
+  assert.ok(!r.itens.some(i => i.rotulo === 'Fonte' || i.rotulo === 'De' || i.rotulo === 'Prazo'));
+  assert.equal(r.titulo, '[pendência · link https://x.example/a] clique aqui');
 });
