@@ -155,3 +155,55 @@ test("gancho: brain_<pessoa>__rodar de nível 3 vira pedido, passa uma vez após
   assert.equal((await conferir(reg, chamada, 1003)).passa, false);
   assert.equal((await conferir(reg, { ...chamada, sim: null }, 1004)).passa, true);
 });
+
+// Ponte da Composio com o módulo de pessoas: o script só usa conta que a pessoa que o roda pode usar.
+function composioFalsa({ ligado = true, registro }) {
+  const raiz = mkdtempSync(join(tmpdir(), "raiz-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  if (ligado) writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { pessoas: true } }));
+  if (registro) writeFileSync(join(raiz, "config", "composio-contas.json"), JSON.stringify({ migrado: true, contas: registro, pendentes: [] }));
+  const executadas = [];
+  const buscar = async (_url, o) => {
+    const m = JSON.parse(o.body);
+    const result = m.method === "tools/call" ? (executadas.push(m.params.arguments.tools[0]), { structuredContent: { ok: 1 } }) : {};
+    return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) };
+  };
+  const integracoes = { composio: { modo: "leitura", url: "${COMPOSIO_URL}", headers: {}, tools: ["GMAIL_FETCH_EMAILS"] } };
+  const pessoas = { bia: { dono: true }, cris: { dono: true }, ana: {} };
+  const ponte = (p) => ponteDaPessoa(raiz, p, { pessoas, integracoes, buscar, env: { COMPOSIO_URL: "http://fake" } });
+  return { ponte, executadas };
+}
+const C = (dona, apelido) => ({ toolkit: "gmail", dona, apelido });
+
+test("ponte da Composio, pessoas ligado: com uma conta permitida usa só ela, e a de outro dono nunca", async () => {
+  const { ponte, executadas } = composioFalsa({ registro: { g_emp: C("empresa", "Contato"), g_cris: C("cris", "Da Cris") } });
+  assert.deepEqual(await ponte("bia")("composio__GMAIL_FETCH_EMAILS", {}), { ok: 1 });
+  assert.equal(executadas[0].account, "g_emp");
+  await assert.rejects(ponte("bia")("composio__GMAIL_FETCH_EMAILS", { conta: "Da Cris" }), /não liberada/i);
+  assert.equal(executadas.length, 1);
+});
+
+test("ponte da Composio, pessoas ligado: com várias e sem escolha usa a da empresa se for uma só; senão pede `conta`", async () => {
+  const { ponte, executadas } = composioFalsa({ registro: { g_emp: C("empresa", "Contato"), g_bia: C("bia", "Da Bia"), g_emp2: C("empresa", "Vendas") } });
+  await assert.rejects(ponte("bia")("composio__GMAIL_FETCH_EMAILS", {}), /conta/);
+  assert.equal(executadas.length, 0);
+  await ponte("bia")("composio__GMAIL_FETCH_EMAILS", { conta: "Da Bia" });
+  assert.equal(executadas[0].account, "g_bia");
+  const so = composioFalsa({ registro: { g_emp: C("empresa", "Contato"), g_bia: C("bia", "Da Bia") } });
+  await so.ponte("bia")("composio__GMAIL_FETCH_EMAILS", {});
+  assert.equal(so.executadas[0].account, "g_emp");
+  assert.equal(so.executadas.length, 1);
+});
+
+test("ponte da Composio, pessoas ligado: sem conta permitida recusa com erro claro; colaborador é recusado", async () => {
+  const { ponte, executadas } = composioFalsa({ registro: { g_cris: C("cris", "Da Cris"), g_sem: C(null, "Sem dona") } });
+  await assert.rejects(ponte("bia")("composio__GMAIL_FETCH_EMAILS", {}), /nenhuma conta liberada/i);
+  await assert.rejects(ponte("ana")("composio__GMAIL_FETCH_EMAILS", {}), new RegExp(RECUSA));
+  assert.equal(executadas.length, 0);
+});
+
+test("ponte da Composio, pessoas desligado: a chamada segue sem `account`, como antes", async () => {
+  const { ponte, executadas } = composioFalsa({ ligado: false, registro: { g_cris: C("cris", "Da Cris") } });
+  assert.deepEqual(await ponte("bia")("composio__GMAIL_FETCH_EMAILS", {}), { ok: 1 });
+  assert.deepEqual(executadas[0], { tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} });
+});
