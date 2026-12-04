@@ -33,7 +33,8 @@ import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, removerFoto, sal
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
 import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
-import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, imagemDoProjeto, LIMITE_ARQUIVO_PROJETO, LIMITE_IMAGEM_PROJETO, projetoDe, rotinasDe } from './projetos.mjs';
+import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, hojeEmSaoPaulo, imagemDoProjeto, LIMITE_ARQUIVO_PROJETO, LIMITE_IMAGEM_PROJETO, memoriaDe, projetoDe, rotinasDe } from './projetos.mjs';
+import { memoriaProjetosLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
 import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
@@ -459,11 +460,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
             return terminar(200,await readFile(f.caminho));
           }
-          if (caminho === '/api/projetos') return json(200,{...estadoProjetos(raiz),csrf});
+          if (caminho === '/api/projetos') return json(200,{...await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz),hoje:hojeEmSaoPaulo(agora())}),csrf});
           if (caminho === '/api/projetos/colheita') return json(200,{...colheitaDe(raiz),csrf});
           if (caminho.startsWith('/api/projetos/')) {
             const [slug, sub, ...nomeParte] = caminho.slice(14).split('/');
             if (!sub) return json(200,{...projetoDe(raiz,slug),csrf});
+            // Memória do projeto (peça 5): só com memoriaProjetosLigada, lida a cada pedido. Desligada, cai no 404 de arquivo de hoje.
+            if (sub === 'memoria' && !nomeParte.length && memoriaProjetosLigada(raiz)) {
+              if (!ehDono()) throw erro(403,'Só o dono.');
+              resposta.setHeader('Cache-Control','no-store');
+              return json(200,{...await memoriaDe(raiz,slug,hojeEmSaoPaulo(agora())),csrf});
+            }
             if (sub === 'rotinas') return json(200,{rotinas:rotinasDe(raiz,slug),csrf});
             if (sub === 'imagem' && !nomeParte.length) {
               const im = imagemDoProjeto(raiz,slug);
@@ -561,7 +568,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -611,7 +618,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return json(200,{texto:r.texto});
         }
         if (caminho.startsWith('/api/projetos/')) {
-          const r = acaoProjeto(raiz,caminho.slice(14),dados), commit = await gravarNoGit(r.mexidos), { mexidos, ...resto } = r;
+          if (['fato','fato-acao'].includes(caminho.slice(14)) && !ehDono()) throw erro(403,'Só o dono.');
+          const r = acaoProjeto(raiz,caminho.slice(14),dados,hojeEmSaoPaulo(agora())), commit = await gravarNoGit(r.mexidos), { mexidos, ...resto } = r;
           return json(200,{...resto,commit});
         }
         // O botão "Liberar" do painel: tira o "sim" da ação arriscada depois de cinco execuções aprovadas.

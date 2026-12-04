@@ -273,3 +273,164 @@ test('melhorar instruções: sessão nova a cada pedido, devolve só o texto e n
  assert.equal(pedidos.length, 5);
  assert.deepEqual(sync, [], 'nada vai para o git');
 });
+
+// Memória do projeto (peça 5): cada servidor sobe com env explícito e o módulo ligado no cliente.json.
+const HOJE = Date.parse('2026-10-29T15:00:00Z');
+async function memoriaFixture(t, { ligada = true } = {}) {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), '');
+ if (ligada) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: { memoriaProjetos: true } }));
+ const { usarFila, propor } = await import('../../ops/empresa/brain.mjs'); const { filaEmMemoria } = await import('../../ops/empresa/fila.mjs');
+ usarFila(raiz, filaEmMemoria());
+ await mkdir(join(raiz, 'Spaces/acme'), { recursive: true }); await mkdir(join(raiz, 'Projects/p1')); await mkdir(join(raiz, 'Projects/p2'));
+ for (const [s, n] of [['p1', 'P Um'], ['p2', 'P Dois']]) await writeFile(join(raiz, 'Projects', s, 'projeto.json'), JSON.stringify({ nome: n, descricao: 'd', icone: 'A', cor: '#112233', cliente: 'acme', colaboradores: [], skills: [], fontes: [] }));
+ await writeFile(join(raiz, 'Projects/p1/MEMORY.md'), '# P\n\n- 2026-10-01 [responsável]: Ana\n- 2026-10-02 [responsável · substituído 2026-10-03]: Zé\n- 2026-10-01 [prazo · até 2026-11-20]: entrega\n- 2026-10-01 [prazo · até 2026-11-05]: vistoria\n- 2026-10-01 [pendência · até 2026-10-20]: laudo\n');
+ await writeFile(join(raiz, 'Spaces/acme/MEMORY.md'), '# Acme Ltda\n\n- 2026-10-01 [contato]: Rui +5551900000001\n');
+ await propor(raiz, { pessoa: 'bia', caminho: 'Spaces/acme/MEMORY.md', texto: 'paga em 15 dias', agora: HOJE });
+ return raiz;
+}
+const sobe = (t, raiz) => subir(t, raiz, ['ok'], { agora: () => HOJE, env: {} });
+const memoria = async (url, auth, slug) => (await fetch(url + `/api/projetos/${slug}/memoria`, { headers: auth })).json();
+
+test('memória do projeto: resumo, atrasada, proposta do cliente nos dois projetos e contagem', async t => {
+ const raiz = await memoriaFixture(t); const { url, auth } = await sobe(t, raiz);
+ const m = await memoria(url, auth, 'p1');
+ assert.equal(m.resumo.responsavel, 'Ana'); assert.equal(m.resumo.proximoPrazo.ate, '2026-11-05'); assert.equal(m.resumo.contato[0].texto, 'Rui +5551900000001');
+ assert.deepEqual(m.pendencias.filter(x => x.tipo === 'atrasado').map(x => x.texto), ['laudo']);
+ assert.equal(m.cliente.nome, 'Acme Ltda'); assert.equal(m.cliente.slug, 'acme');
+ const p2 = await memoria(url, auth, 'p2');
+ for (const x of [m, p2]) assert.equal(x.pendencias.filter(y => y.tipo === 'sim').length, 1);
+ const lista = await (await fetch(url + '/api/projetos', { headers: auth })).json();
+ assert.equal(lista.memoria, true);
+ assert.equal(lista.projetos[0].slug, '_casa'); assert.deepEqual(lista.projetos.find(p => p.slug === 'p1').contagem, { atrasados: 1, sim: 1 });
+ const esc = await memoria(url, auth, '_casa');
+ assert.equal(esc.cliente, null);
+ assert.equal((await fetch(url + '/api/projetos/nada/memoria', { headers: auth })).status, 404);
+});
+
+test('proposta com substitui traz contradiz com os dois lados; fonte vem da linha, não de quem propôs', async t => {
+ const raiz = await memoriaFixture(t); const { propor } = await import('../../ops/empresa/brain.mjs');
+ const velha = '- 2026-10-01 [prazo · até 2026-12-01 · ata]: entrega em dezembro';
+ await writeFile(join(raiz, 'Projects/p1/MEMORY.md'), `# P\n\n${velha}\n`);
+ await propor(raiz, { pessoa: 'coleta', caminho: 'Projects/p1/MEMORY.md', texto: 'entrega em janeiro', tipo: 'prazo', ate: '2027-01-10', fonte: 'email', link: 'https://exemplo.test/m', substitui: velha, alcanceTotal: true, agora: HOJE });
+ await propor(raiz, { pessoa: 'coleta', caminho: 'Projects/p1/MEMORY.md', texto: 'sem origem', substitui: '- 2026-01-01: linha sumida', alcanceTotal: true, agora: HOJE });
+ const { url, auth } = await sobe(t, raiz);
+ const sim = (await memoria(url, auth, 'p1')).pendencias.filter(x => x.tipo === 'sim');
+ const x = sim.find(y => y.texto.includes('janeiro'));
+ assert.equal(x.fonte, 'email'); assert.equal(x.link, 'https://exemplo.test/m');
+ assert.deepEqual(x.contradiz, { texto: 'entrega em dezembro', fonte: 'ata', link: null, ate: '2026-12-01', data: '2026-10-01' });
+ const sem = sim.find(y => y.texto.includes('sem origem'));
+ assert.equal(sem.contradiz, undefined); assert.equal(sem.fonte, 'coleta');
+});
+
+test('contradiz e a proposta trazem o prazo (ate) dos dois lados', async t => {
+ const raiz = await memoriaFixture(t); const { propor } = await import('../../ops/empresa/brain.mjs');
+ const velha = '- 2026-10-01 [prazo · até 2026-12-15 · ata]: entregar o projeto executivo';
+ await writeFile(join(raiz, 'Projects/p1/MEMORY.md'), `# P\n\n${velha}\n`);
+ const criada = await propor(raiz, { pessoa: 'coleta', caminho: 'Projects/p1/MEMORY.md', texto: 'entregar o projeto executivo', tipo: 'prazo', ate: '2026-12-20', fonte: 'email', substitui: velha, alcanceTotal: true, agora: HOJE });
+ const { url, auth } = await sobe(t, raiz);
+ const x = (await memoria(url, auth, 'p1')).pendencias.find(y => y.propostaId === criada.id);
+ assert.equal(x.contradiz.ate, '2026-12-15'); assert.equal(x.ate, '2026-12-20');
+});
+
+test('proposta mostra o valor antigo só para fato de valor único', async t => {
+ const raiz = await memoriaFixture(t); const { propor } = await import('../../ops/empresa/brain.mjs');
+ await writeFile(join(raiz, 'Projects/p1/MEMORY.md'), '# P\n\n- 2026-10-01 [responsável]: Ana\n- 2026-10-01 [decisão]: usar gesso\n');
+ await propor(raiz, { pessoa: 'ana', caminho: 'Projects/p1/MEMORY.md', texto: 'usar drywall', tipo: 'decisão', agora: HOJE });
+ await propor(raiz, { pessoa: 'ana', caminho: 'Projects/p1/MEMORY.md', texto: 'Caio', tipo: 'responsável', agora: HOJE });
+ const { url, auth } = await sobe(t, raiz);
+ const sim = (await memoria(url, auth, 'p1')).pendencias.filter(x => x.tipo === 'sim');
+ assert.equal(sim.find(x => x.texto.includes('drywall')).antigo, undefined);
+ assert.equal(sim.find(x => x.texto.includes('Caio')).antigo, 'Ana');
+});
+
+test('proposta na raiz (regra da casa) só aparece no cartão da casa', async t => {
+ const raiz = await memoriaFixture(t); const { propor } = await import('../../ops/empresa/brain.mjs');
+ await writeFile(join(raiz, 'MEMORY.md'), '# Casa\n');
+ await propor(raiz, { pessoa: 'bia', caminho: 'MEMORY.md', texto: 'sempre pedir confirmação', tipo: 'regra', agora: HOJE });
+ const { url, auth } = await sobe(t, raiz);
+ const sims = async slug => (await memoria(url, auth, slug)).pendencias.filter(x => x.tipo === 'sim').map(x => x.caminho);
+ assert.deepEqual(await sims('_casa'), ['MEMORY.md']);
+ assert.deepEqual(await sims('p1'), ['Spaces/acme/MEMORY.md']);
+ const lista = await (await fetch(url + '/api/projetos', { headers: auth })).json();
+ assert.equal(lista.projetos.find(p => p.slug === 'p1').contagem.sim, 1);
+ assert.equal(lista.projetos[0].nome, 'Casa Teste');
+});
+
+test('fato novo: contato vai ao cliente, prazo ao projeto; ação com linha velha é 409; caminho fora é 400', async t => {
+ const raiz = await memoriaFixture(t); const { post } = await sobe(t, raiz);
+ assert.equal((await post('/api/projetos/fato', { slug: 'p1', tipo: 'contato', texto: 'Lia +5551900000002' })).status, 200);
+ assert.match(await readFile(join(raiz, 'Spaces/acme/MEMORY.md'), 'utf8'), /\[contato · você\]: Lia \+5551900000002/);
+ await post('/api/projetos/fato', { slug: 'p1', tipo: 'prazo', texto: 'projeto', ate: '2026-12-01' });
+ assert.match(await readFile(join(raiz, 'Projects/p1/MEMORY.md'), 'utf8'), /\[prazo · até 2026-12-01 · você\]: projeto/);
+ assert.equal((await post('/api/projetos/fato', { slug: 'p1', tipo: 'xis', texto: 'a' })).status, 400);
+ const linha = '- 2026-10-01 [pendência · até 2026-10-20]: laudo';
+ assert.equal((await post('/api/projetos/fato-acao', { slug: 'p1', caminho: 'Projects/p1/MEMORY.md', linha, acao: 'adiar' })).status, 200);
+ assert.match(await readFile(join(raiz, 'Projects/p1/MEMORY.md'), 'utf8'), /até 2026-11-05\]: laudo/);
+ assert.equal((await post('/api/projetos/fato-acao', { slug: 'p1', caminho: 'Projects/p1/MEMORY.md', linha, acao: 'adiar' })).status, 409);
+ for (const caminho of ['Projects/p2/MEMORY.md', '../x.md']) assert.equal((await post('/api/projetos/fato-acao', { slug: 'p1', caminho, linha, acao: 'apagar' })).status, 400);
+ assert.equal((await post('/api/projetos/fato-acao', { slug: 'p1', caminho: 'Projects/p1/MEMORY.md', linha: '- 2026-10-01 [responsável]: Ana', acao: 'resolver' })).status, 400);
+});
+
+test('linha escrita à mão fora da ordem canônica: o painel devolve a linha crua e a ação funciona', async t => {
+ const raiz = await memoriaFixture(t); const { url, auth, post } = await sobe(t, raiz);
+ const crua = '- 2026-10-01 [até 2026-10-20 · pendência]: boleto';
+ await writeFile(join(raiz, 'Projects/p1/MEMORY.md'), `# P\n\n${crua}\n`);
+ const f = (await memoria(url, auth, 'p1')).fatos.find(x => x.texto === 'boleto');
+ assert.equal(f.linha, crua);
+ assert.equal((await post('/api/projetos/fato-acao', { slug: 'p1', caminho: f.caminho, linha: f.linha, acao: 'resolver' })).status, 200);
+ assert.match(await readFile(join(raiz, 'Projects/p1/MEMORY.md'), 'utf8'), /resolvido 2026-10-29/);
+});
+
+test('MEMORY.md com CRLF: os fatos aparecem e a ação acha a linha', async t => {
+ const raiz = await memoriaFixture(t); const { url, auth, post } = await sobe(t, raiz);
+ await writeFile(join(raiz, 'Projects/p1/MEMORY.md'), '# P\r\n\r\n- 2026-10-01 [responsável]: Ana\r\n- 2026-10-01 [pendência · até 2026-10-20]: laudo\r\n');
+ const m = await memoria(url, auth, 'p1');
+ assert.equal(m.resumo.responsavel, 'Ana');
+ const f = m.fatos.find(x => x.texto === 'laudo');
+ assert.equal((await post('/api/projetos/fato-acao', { slug: 'p1', caminho: f.caminho, linha: f.linha, acao: 'resolver' })).status, 200);
+});
+
+test('memória com linhas sem tipo: viram notas, com (conf.) e via, e nada é reescrito', async t => {
+ const raiz = await memoriaFixture(t); const { url, auth } = await sobe(t, raiz);
+ const conteudo = '# P\n\n- 2026-10-11: organizar as pastas (via @ana) (conf. 2026-10-20)\n';
+ await writeFile(join(raiz, 'Projects/p1/MEMORY.md'), conteudo);
+ const f = (await memoria(url, auth, 'p1')).fatos[0];
+ assert.deepEqual([f.tipo, f.texto, f.autor, f.conf], ['nota', 'organizar as pastas', 'ana', '2026-10-20']);
+ assert.equal(await readFile(join(raiz, 'Projects/p1/MEMORY.md'), 'utf8'), conteudo);
+});
+
+test('prazo sem data é 400; pendência sem data passa', async t => {
+ const raiz = await memoriaFixture(t); const { post } = await sobe(t, raiz);
+ assert.equal((await post('/api/projetos/fato', { slug: 'p1', tipo: 'prazo', texto: 'entrega' })).status, 400);
+ assert.equal((await post('/api/projetos/fato', { slug: 'p1', tipo: 'pendência', texto: 'ligar' })).status, 200);
+});
+
+test('fato-acao: caminho que não é texto é 400, mesmo sem cliente', async t => {
+ const raiz = await memoriaFixture(t); const { post } = await sobe(t, raiz);
+ await post('/api/projetos/criar', { ...DADOS, nome: 'Sem Cliente' });
+ for (const caminho of [null, 5, undefined]) assert.equal((await post('/api/projetos/fato-acao', { slug: 'sem-cliente', caminho, linha: '- x', acao: 'apagar' })).status, 400);
+});
+
+test('lista de projetos: contagem só com a memória ligada', async t => {
+ const ligada = await sobe(t, await memoriaFixture(t));
+ const l = await (await fetch(ligada.url + '/api/projetos', { headers: ligada.auth })).json();
+ assert.ok(l.projetos.every(p => p.contagem)); assert.equal(l.memoria, true);
+ const desligada = await sobe(t, await memoriaFixture(t, { ligada: false }));
+ const d = await (await fetch(desligada.url + '/api/projetos', { headers: desligada.auth })).json();
+ assert.ok(d.projetos.every(p => !('contagem' in p)));
+ assert.ok(!('memoria' in d)); assert.deepEqual(d.projetos.map(p => p.slug), ['p2', 'p1']);
+});
+
+test('estadoProjetos desligado: o objeto de hoje, mesmas chaves e ordem, sem memoria', async t => {
+ const raiz = await memoriaFixture(t, { ligada: false });
+ const { estadoProjetos } = await import('./projetos.mjs');
+ const hojeFixo = { projetos: [
+  { slug: 'p2', nome: 'P Dois', descricao: 'd', icone: 'A', cor: '#112233', cliente: 'acme', colaboradores: [], skills: [], fontes: [], arquivos: 0, imagem: null },
+  { slug: 'p1', nome: 'P Um', descricao: 'd', icone: 'A', cor: '#112233', cliente: 'acme', colaboradores: [], skills: [], fontes: [], arquivos: 0, imagem: null },
+ ], pessoas: ['bia', 'caio'] }; // fixa
+ const d = await estadoProjetos(raiz, { memoria: false, hoje: '2026-10-29' });
+ assert.deepEqual(d, hojeFixo); assert.deepEqual(Object.keys(d), ['projetos', 'pessoas']);
+ assert.deepEqual(Object.keys(d.projetos[0]), Object.keys(hojeFixo.projetos[0]));
+ const l = await estadoProjetos(raiz, { memoria: true, hoje: '2026-10-29' });
+ assert.equal(l.memoria, true); assert.equal(l.projetos[0].slug, '_casa');
+});

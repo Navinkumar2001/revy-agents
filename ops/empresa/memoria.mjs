@@ -83,7 +83,8 @@ export const removerLinha = (conteudo, texto) => mexer(conteudo, texto, () => nu
 const lerArquivo = (raiz, caminho) => { const abs = join(raiz, caminho); return existsSync(abs) ? readFileSync(abs, "utf8") : ""; };
 const maisDias = (dia, n) => new Date(Date.parse(dia) + n * DIA_MS).toISOString().slice(0, 10);
 
-export const fatosDoArquivo = (raiz, caminho) => fatosDe(lerArquivo(raiz, caminho));
+// MEMORY.md com fim de linha CRLF: lerFato não lê linha terminada em CR, então o texto é normalizado antes.
+export const fatosDoArquivo = (raiz, caminho) => fatosDe(lerArquivo(raiz, caminho).split(/\r?\n/).join("\n"));
 
 // Tipo único (responsável, etapa, contrato): o vivo anterior ganha "substituído <hoje>".
 export function gravarFato(raiz, caminho, fato, { hoje }) {

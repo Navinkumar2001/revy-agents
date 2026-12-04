@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 import webpush from "web-push";
 import { arquivoConexao } from "../comum/caminhos.mjs";
 import { filaMultipessoa } from "../empresa/fila-multipessoa.mjs";
+import { lerFato } from "../empresa/fatos.mjs";
+import { memoriaProjetosLigada } from "../empresa/memoria-projetos.mjs";
 
 export const PRESENCA_MS = 90_000;
 const MAX_ENDPOINT = 1000;
@@ -92,27 +94,38 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
 const curto = (texto, max) => { const t = String(texto ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t; };
 const nomeDoArquivo = (caminho) => String(caminho ?? "").split("/").pop() || "um arquivo";
 // "na skill anotar", "na pasta de acme", "em relatorio.md": já com a preposição.
-const emAlvo = (caminho) => {
+const emAlvo = (caminho, { fatos = false } = {}) => {
   const c = String(caminho ?? "");
   const skill = c.match(/^Skills\/([^/]+)\/SKILL\.md$/);
   if (skill) return `na skill ${skill[1]}`;
   const cliente = c.match(/^Spaces\/([^/]+)\//);
   if (cliente) return `na pasta de ${cliente[1]}`;
   if (c === "MEMORY.md") return "na memória da empresa";
+  const projeto = fatos && c.match(/^Projects\/([^/]+)\//);
+  if (projeto) return `no projeto ${projeto[1].replaceAll("-", " ")}`;
   return `em ${nomeDoArquivo(c)}`;
 };
+// Com a memória por projeto ligada, a linha vira "<Tipo> no projeto <nome>", com prazo e fonte (ou quem propôs) no corpo.
+const dataBr = (dia) => dia.split("-").reverse().join("/");
+function avisoDaLinha(p, quem) {
+  const f = lerFato(String(p.linha ?? ""));
+  const texto = f?.texto ?? String(p.linha ?? "").replace(/^- \d{4}-\d\d-\d\d: /, "").replace(/ \(via @[^)]+\)$/, "");
+  const tipo = f && f.tipo !== "nota" ? f.tipo[0].toUpperCase() + f.tipo.slice(1) : "Anotar";
+  const bullets = [f?.ate && `• Prazo: ${dataBr(f.ate)}`, f?.fonte ? `• Fonte: ${curto(f.fonte, 60)}` : `• De: ${quem}`].filter(Boolean);
+  return [`${tipo} ${emAlvo(p.caminho, { fatos: true })}`, [curto(texto, 110), ...bullets].join("\n")];
+}
 // Primeira linha do risco, ou a contagem quando há mais de um.
 const riscoCurto = (p) => {
   const r = Array.isArray(p.riscos) ? p.riscos.filter(Boolean) : [];
   if (!r.length) return "";
   return r.length === 1 ? ` Risco: ${curto(r[0], 70)}` : ` ${r.length} riscos: ${curto(r[0], 60)}`;
 };
-export function avisoDaProposta(p, { abrir = false } = {}) {
+export function avisoDaProposta(p, { abrir = false, fatos = false } = {}) {
   const quem = `@${p.pessoa}`;
   const [titulo, corpo] = {
     skill: () => [`Skill nova: ${p.nome}`, `${quem} · ${curto(p.quando, 90) || "toque para revisar"}`],
-    edicao: () => [`Edição ${emAlvo(p.caminho)}`, `${quem} quer mudar o arquivo. Toque para ver o que muda.`],
-    linha: () => [`Anotar ${emAlvo(p.caminho)}`, `${quem}: ${curto(String(p.linha ?? "").replace(/^- \d{4}-\d\d-\d\d: /, "").replace(/ \(via @[^)]+\)$/, ""), 90)}`],
+    edicao: () => [`Edição ${emAlvo(p.caminho, { fatos })}`, `${quem} quer mudar o arquivo. Toque para ver o que muda.`],
+    linha: () => fatos ? avisoDaLinha(p, quem) : [`Anotar ${emAlvo(p.caminho)}`, `${quem}: ${curto(String(p.linha ?? "").replace(/^- \d{4}-\d\d-\d\d: /, "").replace(/ \(via @[^)]+\)$/, ""), 90)}`],
     cron: () => [p.nome ? `Rotina nova: ${p.nome}` : "Rotina nova", `${quem} propôs uma rotina.${riscoCurto(p) || " Toque para revisar."}`],
     arquivo: () => ["Anexo para guardar", `${quem} · ${nomeDoArquivo(p.caminho)}`],
     script: () => ["Script novo", `${quem} · ${curto(p.resumo || p.caminho, 80)}${riscoCurto(p)}`],
@@ -128,4 +141,4 @@ export function avisoDaProposta(p, { abrir = false } = {}) {
 }
 
 // A fila de várias pessoas abre a proposta direto; a de uma pessoa só abre o painel, como antes.
-export const avisoDaPropostaPara = (raiz, p) => avisoDaProposta(p, { abrir: filaMultipessoa(raiz) });
+export const avisoDaPropostaPara = (raiz, p) => avisoDaProposta(p, { abrir: filaMultipessoa(raiz), fatos: memoriaProjetosLigada(raiz) });
