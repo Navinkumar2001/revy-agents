@@ -1968,6 +1968,14 @@ test("ler recusa nome de pasta com sintaxe de stream do NTFS, ponto ou espaço n
   }
 });
 
+// Fixa: desligado, o texto enorme sem ")" é recusado como no 1aea797, sem a regex de linha montada varrê-lo antes.
+test("propor recusa texto enorme na hora também com o módulo desligado", async () => {
+  const r = raiz();
+  const t0 = Date.now();
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "(via @".repeat(35000) + "x", agora: T0 }), /texto longo demais/);
+  assert.ok(Date.now() - t0 < 500, `levou ${Date.now() - t0} ms`);
+});
+
 test("propor recusa texto enorme na hora, sem varrer com regex (memoriaProjetos ligado)", async () => {
   const r = raiz();
   ligarMemoria(r);
@@ -2033,6 +2041,19 @@ test("MCP tools/call propor de dono com tipo: a linha gravada tem a etiqueta e a
     const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", ate: "2026-11-30", fonte: 'Gmail "x"' });
     assert.equal(res.erro, false, res.texto);
     assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /\[prazo · até 2026-11-30 · Gmail "x"\]: entregar \(via @ana\)\n$/);
+  } finally { s.fechar(); }
+});
+
+test("MCP tools/call propor de dono com tipo e o módulo desligado: a linha gravada sai sem tipo", async () => {
+  const r = raiz();
+  soDono(r);
+  repoGit(r);
+  const s = servidor(r, "ana", { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/nada" });
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", ate: "2026-11-30", fonte: 'Gmail "x"' });
+    assert.equal(res.erro, false, res.texto);
+    assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /^- \d{4}-\d{2}-\d{2}: entregar \(via @ana\) \(conf\. \d{4}-\d{2}-\d{2}\)$/m);
   } finally { s.fechar(); }
 });
 

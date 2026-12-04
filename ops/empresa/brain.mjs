@@ -252,8 +252,8 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
   // etiqueta e autor, então tiro o que ele repetiu. Data solta no começo pode ser o próprio fato: só sai se veio
   // com etiqueta ou com "(via @...)". Só com a memória por projeto ligada.
   const bruto = texto.trim().replace(/^-\s*/, "");
-  const jaMontada = /^\d{4}-\d{2}-\d{2}\s*\[[^\]\n]*\]\s*:/.test(bruto) || /\(via @[^)\n]*\)\s*(?:\(conf\. [^)\n]*\)\s*)?$/.test(bruto);
-  const limpo = (jaMontada && memoriaProjetosLigada(raiz)
+  const jaMontada = memoriaProjetosLigada(raiz) && (/^\d{4}-\d{2}-\d{2}\s*\[[^\]\n]*\]\s*:/.test(bruto) || /\(via @[^)\n]*\)\s*(?:\(conf\. [^)\n]*\)\s*)?$/.test(bruto));
+  const limpo = (jaMontada
     ? bruto.replace(/^\d{4}-\d{2}-\d{2}(?:\s*\[[^\]\n]*\])?\s*:\s+/, "").replace(/(?:\s*\((?:via @[^)\n]*|conf\. \d{4}-\d{2}-\d{2})\))+\s*$/, "").trim()
     : bruto) || bruto;
   if (limpo.length > MAX_TEXTO) throw new Error(`texto longo demais (máximo ${MAX_TEXTO} caracteres)`);
