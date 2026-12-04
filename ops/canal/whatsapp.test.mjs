@@ -49,7 +49,7 @@ test("remetente fora do cadastro, vazio ou de outro formato não anota nada", (t
 
 test("formasDoNumero: celular com 9 dá as duas formas; fixo e outro país, uma", () => {
   assert.deepEqual(formasDoNumero("+5551900000001"), ["+5551900000001", "+555100000001"]);
-  assert.deepEqual(formasDoNumero("+555133330001"), ["+555133330001"]);
+  assert.deepEqual(formasDoNumero("+555130000001"), ["+555130000001"]);
 });
 
 test("whatsappAtivo: desligado com número, ligado sem número, registro ilegível: falso", () => {
