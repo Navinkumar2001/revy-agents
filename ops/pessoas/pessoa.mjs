@@ -20,6 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PERFIL_REFLEXAO } from "./pessoa-base.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
+import { donoDoTelegram } from "../canal/telegram.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
@@ -129,6 +130,27 @@ export function definirPapel(raiz, pessoa, papel) {
   gravarPessoas(raiz, pessoas);
 }
 
+// Id do Telegram de uma pessoa (peça 4): quem o bot atende com o módulo telegramMultipessoa. O do dono do bot muda à mão: ele carrega grupo e tópicos.
+export function definirTelegram(raiz, pessoa, id) {
+  const pessoas = lerPessoas(raiz);
+  if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
+  if (id !== null && !(Number.isSafeInteger(id) && id > 0)) throw new Error("id do Telegram inválido: use o número da conta");
+  if (pessoa === donoDoTelegram(pessoas)?.[0]) throw new Error("o Telegram do dono do bot muda à mão em config/pessoas.json");
+  if (id !== null) {
+    const outra = Object.keys(pessoas).find((p) => p !== pessoa && pessoas[p]?.telegram?.id === id);
+    if (outra) throw new Error(`id do Telegram já é de ${outra}`);
+  }
+  const atual = pessoas[pessoa];
+  if (id === null) {
+    const { telegram, ...resto } = atual;
+    pessoas[pessoa] = resto;
+  } else {
+    pessoas[pessoa] = { ...atual, telegram: { ...(atual.telegram ?? {}), id } };
+  }
+  gravarPessoas(raiz, pessoas);
+  return { pessoa, id };
+}
+
 function copiar(raiz, pasta, pessoa) {
   for (const nome of COPIAS) {
     if (!existsSync(join(raiz, nome))) continue;
@@ -228,7 +250,7 @@ export function textoDaResposta(saida) {
 
 // ---- CLI ----
 
-const USO = "uso: pessoa.mjs adicionar <pessoa> [--numero +55...] | remover <pessoa> | papel <pessoa> dono|colaborador | sincronizar";
+const USO = "uso: pessoa.mjs adicionar <pessoa> [--numero +55...] | remover <pessoa> | papel <pessoa> dono|colaborador | sincronizar | telegram <pessoa> <id>|--tirar";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
@@ -252,6 +274,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     } else if (comando === "papel" && pessoa) {
       definirPapel(raiz, pessoa, args[2]);
       console.log("papel atualizado; reinicie o gateway para a config nova valer");
+    } else if (comando === "telegram" && pessoa) {
+      const bruto = args[2];
+      const id = bruto === "--tirar" ? null : /^[1-9]\d{0,14}$/.test(bruto) ? Number(bruto) : NaN;
+      definirTelegram(raiz, pessoa, id);
+      console.log("telegram atualizado; reinicie o gateway para a config nova valer");
     } else if (comando === "sincronizar") console.log(sincronizar(raiz).join("\n"));
     else {
       console.error(USO);

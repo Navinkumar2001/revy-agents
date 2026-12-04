@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COPIAS, juntarDiario, adicionar, definirPapel, definirPermissoes, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
+import { COPIAS, juntarDiario, adicionar, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 
 test("ehDesenvolvedor: só quem tem a marca booleana", () => {
@@ -296,4 +296,42 @@ test("definirPermissoes recusa pessoa de fora, papel inválido, exceção invál
   assert.throws(() => definirPermissoes(r, "ana", { papel: "colaborador", liberado: [lib("composio__X", "tudo")] }), /modo/);
   assert.throws(() => definirPermissoes(r, "gustavo", { papel: "colaborador" }), /último dono/);
   assert.deepEqual(lerPessoas(r), { ana: {}, gustavo: { dono: true } });
+});
+
+// ---- Telegram por pessoa (peça 4) ----
+
+test("definirTelegram grava, troca e tira o id, sem mexer no resto da pessoa", () => {
+  const r = raiz();
+  gravarPessoas(r, { dona: { dono: true, telegram: { id: 990000000001 } }, lu: { numero: "+5551900000002", liberado: [] } });
+  definirTelegram(r, "lu", 990000000002);
+  assert.deepEqual(lerPessoas(r).lu, { numero: "+5551900000002", liberado: [], telegram: { id: 990000000002 } });
+  definirTelegram(r, "lu", 990000000004);
+  assert.equal(lerPessoas(r).lu.telegram.id, 990000000004);
+  definirTelegram(r, "lu", null);
+  assert.deepEqual(lerPessoas(r).lu, { numero: "+5551900000002", liberado: [] });
+});
+test("definirTelegram recusa sem gravar: fora do cadastro, id torto, dono do bot, id repetido", () => {
+  const r = raiz();
+  gravarPessoas(r, { dona: { dono: true, telegram: { id: 990000000001 } }, jo: { dono: true, telegram: { id: 990000000003 } }, lu: {} });
+  const antes = readFileSync(arquivoPessoas(r), "utf8");
+  assert.throws(() => definirTelegram(r, "ze", 990000000005), /não cadastrada/);
+  for (const id of [0, -1, 1.5, "990000000002", 2 ** 53, NaN]) assert.throws(() => definirTelegram(r, "lu", id), /inválido/);
+  assert.throws(() => definirTelegram(r, "dona", 990000000009), /dono do bot/);
+  assert.throws(() => definirTelegram(r, "lu", 990000000003), /já é de jo/);
+  assert.equal(readFileSync(arquivoPessoas(r), "utf8"), antes);
+});
+test("outro dono (não o do bot) pode ter o id trocado", () => {
+  const r = raiz();
+  gravarPessoas(r, { dona: { dono: true, telegram: { id: 990000000001 } }, jo: { dono: true } });
+  definirTelegram(r, "jo", 990000000003);
+  assert.deepEqual(lerPessoas(r).jo, { dono: true, telegram: { id: 990000000003 } });
+});
+test("CLI telegram: grava e tira; id torto sai com erro", () => {
+  const r = raiz();
+  gravarPessoas(r, { dona: { dono: true, telegram: { id: 990000000001 } }, lu: {} });
+  assert.equal(cli(r, ["telegram", "lu", "990000000002"]).codigo, 0);
+  assert.equal(lerPessoas(r).lu.telegram.id, 990000000002);
+  assert.equal(cli(r, ["telegram", "lu", "--tirar"]).codigo, 0);
+  assert.equal(lerPessoas(r).lu.telegram, undefined);
+  assert.notEqual(cli(r, ["telegram", "lu", "@lu"]).codigo, 0);
 });
