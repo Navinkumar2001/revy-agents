@@ -25,7 +25,18 @@ export function criarContasComposio({ raiz, env, buscar, buscarMarcas, ligado = 
   // Desligado, a lista salva pode ser de quando o módulo estava ligado (com id, dona, apelido): sai uma entrada por app,
   // só com toolkit e conta, como a leitura de hoje; nada por conta chega ao painel.
   const comoAntes = lista => lista.filter((c, i) => lista.findIndex(x => x.toolkit === c.toolkit) === i).map(c => ({ toolkit: c.toolkit, conta: c.conta ?? '' }));
-  const vistas = eu => ligado() ? visiveisPara(comRegistro(estado.lista), eu) : comoAntes(estado.lista);
+  // Ligado com uma lista salva por app (sem `id`), como a de antes de ligar o módulo: relê o disco (outro processo pode
+  // ter migrado) e, se ainda faltar o id, dispara a mesma atualização do botão, uma de cada vez e no máximo uma por minuto.
+  const SEM_ID_ESPERA_MS = 60_000;
+  const semId = () => estado.lista.length > 0 && estado.lista.some(c => !c.id);
+  const garantirPorConta = () => {
+    if (!semId()) return;
+    estado.lista = lerContasSalvas(raiz);
+    if (!semId() || estado.lendo || Date.now() - (estado.tentouEm ?? 0) < SEM_ID_ESPERA_MS) return;
+    estado.tentouEm = Date.now();
+    atualizar().catch(() => {});
+  };
+  const vistas = eu => { if (!ligado()) return comoAntes(estado.lista); garantirPorConta(); return visiveisPara(comRegistro(estado.lista), eu); };
   const exigirLigado = () => { if (!ligado()) throw erro(404, 'Página não encontrada.'); };
   const cliente = () => { const c = chamarComposio({ raiz, env, buscar }); if (!c) throw erro(400, 'A Composio não está configurada.'); return c; };
   const daLista = (id, eu) => { const c = vistas(eu).find(x => x.id === id); if (!c) throw erro(404, 'Esta conta não está ligada na Composio.'); return c; };

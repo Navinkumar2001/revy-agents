@@ -147,3 +147,17 @@ test('pessoas desligado: remover com conta responde 400 e a Composio não vê re
   assert.equal((await g.post('/api/fontes/remover', { id: 'gmail', tipo: 'composio', conta: 'gmail_pessoal' })).status, 400);
   assert.deepEqual(chamadas, []);
 });
+
+test('pessoas ligado com lista salva por app (sem id): o painel atualiza sozinho, uma vez, e a ficha do Gmail traz as contas', async t => {
+  const { entrar, chamadas } = await subir(t, { salva: [{ toolkit: 'gmail', conta: 'a@x.com' }] });
+  const g = await entrar('gustavo', 'senha-do-gustavo-123');
+  const listagens = () => chamadas.filter(c => c[0].action === 'list').length;
+  const ficha = async () => (await (await g.get('/api/estado')).json()).conexoes.find(c => c.id === 'email');
+  let email = await ficha();
+  for (let i = 0; i < 50 && !email.contas; i++) { await new Promise(r => setTimeout(r, 40)); email = await ficha(); }
+  assert.deepEqual(email.contas.map(c => c.apelido), ['Contato', 'gmail_antiga@x.com']);
+  const feitas = listagens();
+  assert.ok(feitas > 0);
+  await ficha(); await ficha();
+  assert.equal(listagens(), feitas, 'não consulta a Composio a cada pedido');
+});
