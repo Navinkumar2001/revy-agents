@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { usarFila } from '../../ops/empresa/brain.mjs';
+import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 
 const AGORA = Date.parse('2026-11-09T15:00:00Z');
 
@@ -18,6 +20,7 @@ async function subir(t) {
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
+  usarFila(raiz, filaEmMemoria()); // sem fila, /api/fila estoura antes de chegar na checagem de dono
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -37,6 +40,7 @@ const ESCRITAS = ['/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/skills/
 test('quem deixou de ser dono com a sessão aberta leva recusa nas rotas só do dono', async (t) => {
   const { url, entrar, tirarDono } = await subir(t);
   const ana = await entrar('ana', 'senha-da-ana-123');
+  assert.equal((await fetch(url + '/api/fila', { headers: { cookie: ana.cookie } })).status, 200, 'dono vê a fila');
   await tirarDono('ana');
   const falhas = [];
   for (const rota of LEITURAS) {

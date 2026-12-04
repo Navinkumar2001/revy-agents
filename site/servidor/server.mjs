@@ -524,6 +524,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Só o dono vê o canal do Telegram: o bot responde? quando saiu o último aviso?
           if (caminho === '/api/telegram') { if (!ehDono()) throw erro(403,'Só o dono vê o Telegram.'); return json(200,await telegram.estado()); }
           if (caminho === '/api/fila') {
+            if (!ehDono()) throw erro(403,'Só o dono vê a fila.');
             const donoAtual = estadoDoAgente().dono;
             const lista = (await pendentes(raiz)).map(p => {
               if (p.tipo !== 'edicao') return p;
