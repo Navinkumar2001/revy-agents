@@ -6,6 +6,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { erro, gravarAtomico } from "../comum/util.mjs";
+import { escreverFato, fatosDe, lerFato, UNICOS } from "./fatos.mjs";
 
 export const PRAZO_DIAS = 60;
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -76,3 +78,48 @@ function mexer(conteudo, texto, fazer) {
 }
 export const renovarLinha = (conteudo, texto, dia) => mexer(conteudo, texto, (l) => comConf(l, dia));
 export const removerLinha = (conteudo, texto) => mexer(conteudo, texto, () => null);
+
+// Fato tipado (ver fatos.mjs): gravar acrescenta no fim; agir (conferir, resolver, adiar, apagar) reescreve a linha no lugar.
+const lerArquivo = (raiz, caminho) => { const abs = join(raiz, caminho); return existsSync(abs) ? readFileSync(abs, "utf8") : ""; };
+const maisDias = (dia, n) => new Date(Date.parse(dia) + n * DIA_MS).toISOString().slice(0, 10);
+
+export const fatosDoArquivo = (raiz, caminho) => fatosDe(lerArquivo(raiz, caminho));
+
+// Tipo único (responsável, etapa, contrato): o vivo anterior ganha "substituído <hoje>".
+export function gravarFato(raiz, caminho, fato, { hoje }) {
+  const f = { data: hoje, ...fato };
+  const linhas = lerArquivo(raiz, caminho).split(/\r?\n/);
+  if (linhas.at(-1) === "") linhas.pop();
+  if (UNICOS.includes(f.tipo)) {
+    linhas.forEach((l, i) => {
+      const v = lerFato(l);
+      if (v && v.tipo === f.tipo && !v.substituido && !v.resolvido) linhas[i] = escreverFato({ ...v, substituido: hoje });
+    });
+  }
+  const linha = escreverFato(f);
+  gravarAtomico(join(raiz, caminho), [...linhas, linha].join("\n") + "\n");
+  return { mexidos: [caminho], linha };
+}
+
+const ACOES = ["conferir", "resolver", "adiar", "apagar"];
+export function agirFato(raiz, caminho, { linha, acao }, { hoje }) {
+  const linhas = lerArquivo(raiz, caminho).split("\n");
+  const i = linhas.findIndex((l) => l.replace(/\r$/, "") === linha);
+  if (i < 0) throw erro(409, "a linha mudou ou não existe mais");
+  if (!ACOES.includes(acao)) throw erro(400, `ação desconhecida: ${acao}`);
+  if (acao === "apagar") linhas.splice(i, 1);
+  else {
+    const f = lerFato(linha);
+    if (!f) throw erro(409, "a linha não é um fato");
+    // Nota (linha sem tipo): conferir renova o "(conf. ...)", como o "ainda vale?"; em fato tipado só tira o "não conferido".
+    if (acao === "conferir" && f.tipo === "nota") linhas[i] = comConf(linha, hoje);
+    else {
+      if (acao === "conferir") f.conferido = true;
+      else if (acao === "resolver") f.resolvido = hoje;
+      else f.ate = maisDias(hoje, 7);
+      linhas[i] = escreverFato(f);
+    }
+  }
+  gravarAtomico(join(raiz, caminho), linhas.join("\n"));
+  return { mexidos: [caminho] };
+}

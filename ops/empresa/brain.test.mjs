@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, pendentes, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -1807,4 +1807,259 @@ test("gravarDireto: duas escritas em paralelo não deixam a ponte presa no lugar
   await assert.rejects(a, /a/);
   await assert.rejects(b, /b/);
   assert.equal(filaDe(r), fila);
+});
+
+// ---------------------------------------------------------------------------
+// Peça 5: fato tipado no propor, substituição na aprovação, alcance total da coleta
+// ---------------------------------------------------------------------------
+const ligarMemoria = (r, modulos = { memoriaProjetos: true }) => writeFileSync(join(r, "config/cliente.json"), JSON.stringify({ modulos }));
+const comDonoEAna = (r, extra = {}) => writeFileSync(arquivoPessoas(r), JSON.stringify({ dono: { dono: true }, ana: {}, ...extra }));
+
+test("precisaSim e nivelDaFonte", () => {
+  assert.equal(precisaSim("decisão", "interna"), false);
+  assert.equal(precisaSim("contato", "oficial"), true);
+  assert.equal(precisaSim("prazo", "fora"), true);
+  const r = raiz();
+  assert.equal(nivelDaFonte(r, "drive-novo"), "fora");
+  assert.equal(nivelDaFonte(r, "planilha"), "fora");
+  writeFileSync(join(r, "config/fontes-nivel.json"), '{"planilha":"oficial","reuniao":"interna"}');
+  assert.equal(nivelDaFonte(r, "planilha"), "oficial");
+  assert.equal(nivelDaFonte(r, 'reunião "x"'), "interna");
+  assert.equal(nivelDaFonte(r, 'Gmail "x"'), "fora");
+});
+
+test("propor com tipo monta a linha do fato e aprovar responsável marca o anterior substituído", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "entregar a proposta", tipo: "prazo", ate: "2026-11-30", fonte: "Gmail", agora: T0 });
+  assert.equal(p.linha, "- 2026-10-09 [prazo · até 2026-11-30 · Gmail]: entregar a proposta (via @ana)");
+  assert.equal(p.tipoFato, "prazo");
+  writeFileSync(join(r, "Spaces/acme/MEMORY.md"), "- 2026-10-01 [responsável]: Bia (via @ana)\n");
+  const q = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/MEMORY.md", texto: "Caio", tipo: "responsável", agora: T0 });
+  await aprovar(r, q.id, { por: "dono", agora: T0 + 1000 });
+  const t = readFileSync(join(r, "Spaces/acme/MEMORY.md"), "utf8");
+  assert.match(t, /\[responsável · substituído 2026-10-09\]: Bia/);
+  assert.match(t, /\[responsável\]: Caio/);
+});
+
+test("propor: link, conferido=false e substitui entram na linha e na proposta", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "entregar a proposta", tipo: "prazo", ate: "2026-11-30", fonte: 'Gmail "x"', link: "https://mail.google.com/m/1", conferido: false, substitui: "- 2026-10-01 [prazo]: velho", agora: T0 });
+  assert.equal(p.linha, '- 2026-10-09 [prazo · até 2026-11-30 · Gmail "x" · link https://mail.google.com/m/1 · não conferido]: entregar a proposta (via @ana)');
+  assert.equal(p.substitui, "- 2026-10-01 [prazo]: velho");
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "a", tipo: "prazo", link: "http://x", agora: T0 }), /link/);
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "b", tipo: "prazo", link: "https://x y", agora: T0 }), /link/);
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "c", tipo: "inventado", agora: T0 }), /tipo inválido/);
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "d", tipo: "prazo", ate: "amanhã", agora: T0 }), /ate no formato/);
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "e", tipo: "prazo", fonte: "a · b", agora: T0 }), /fonte sem colchetes/);
+});
+
+// Fixa: sem os campos novos a proposta não ganha chave nenhuma.
+test("propor sem os campos novos fica igual: sem chaves a mais na proposta", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "entregar", agora: T0 });
+  for (const k of ["alcanceTotal", "substitui", "tipoFato"]) assert.equal(k in p, false, k);
+  assert.equal(p.linha, "- 2026-10-09: entregar (via @ana) (conf. 2026-10-09)");
+  const q = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", agora: T0 });
+  assert.equal("alcanceTotal" in q, false);
+  assert.equal("substitui" in q, false);
+  assert.equal(q.linha, "- 2026-10-09 [prazo]: entregar (via @ana)");
+});
+
+test("propor com alcanceTotal alcança projeto fechado; sem ele, não", async () => {
+  const r = raiz();
+  comDonoEAna(r);
+  projetoDeTeste(r, "fechado");
+  writeFileSync(join(r, "Projects/fechado/MEMORY.md"), "# m\n");
+  await assert.rejects(propor(r, { pessoa: "coleta", caminho: "Projects/fechado/MEMORY.md", texto: "x", tipo: "prazo", agora: T0 }), /fora do alcance/);
+  const p = await propor(r, { pessoa: "coleta", caminho: "Projects/fechado/MEMORY.md", texto: "x", tipo: "prazo", alcanceTotal: true, agora: T0 });
+  assert.equal(p.alcanceTotal, true);
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 1 });
+  assert.match(readFileSync(join(r, "Projects/fechado/MEMORY.md"), "utf8"), /\[prazo\]: x \(via coleta\)/);
+});
+
+test("MCP: propor não expõe nem repassa alcanceTotal, link, conferido, substitui", async () => {
+  const r = raiz();
+  ligarMemoria(r);
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", { protocolVersion: "2025-06-18" });
+    const { result } = await s.pedir("tools/list");
+    const props = Object.keys(result.tools.find((t) => t.name === "propor").inputSchema.properties);
+    for (const k of ["alcanceTotal", "link", "conferido", "substitui"]) assert.equal(props.includes(k), false, k);
+  } finally { s.fechar(); }
+  const fonte = readFileSync(SERVIDOR, "utf8");
+  for (const k of ["alcanceTotal", "link", "conferido", "substitui"]) assert.equal(new RegExp(`\\b${k}\\b`).test(fonte), false, k);
+});
+
+test("aprovar com substitui marca a linha velha e acrescenta a nova, também em prazo", async () => {
+  const r = raiz();
+  const velha = "- 2026-10-02 [prazo · até 2026-12-01 · ata]: entrega em dezembro";
+  const outra = "- 2026-10-03 [prazo · até 2026-12-05 · ata]: outra entrega";
+  writeFileSync(join(r, "MEMORY.md"), `# M\n${velha}\n${outra}\n`);
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "entrega em janeiro", tipo: "prazo", ate: "2027-01-10", fonte: "email", substitui: velha, agora: T0 });
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 1000 });
+  const linhas = readFileSync(join(r, "MEMORY.md"), "utf8").split("\n");
+  assert.match(linhas[1], /substituído 2026-10-09/);
+  assert.equal(linhas[2], outra);
+  assert.match(linhas[3], /entrega em janeiro/);
+});
+
+test("aprovar com substitui cuja linha velha mudou só acrescenta a nova", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fecha às 17h", substitui: "- 2026-09-01: linha que sumiu", agora: T0 });
+  await assert.doesNotReject(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 1000 }));
+  const memoria = readFileSync(join(r, "MEMORY.md"), "utf8");
+  assert.ok(memoria.startsWith("# MEMORY.md\n\n- 2026-10-01: fato inicial.\n- 2026-10-09: fecha às 17h"));
+  assert.ok(!memoria.includes("substituído"));
+});
+
+test("aprovar com substitui em fato único marca a velha uma vez só", async () => {
+  const r = raiz();
+  const velha = "- 2026-10-02 [decisão · ata]: usar gesso";
+  writeFileSync(join(r, "MEMORY.md"), `# M\n${velha}\n`);
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "usar drywall", tipo: "decisão", substitui: velha, agora: T0 });
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 1000 });
+  const memoria = readFileSync(join(r, "MEMORY.md"), "utf8");
+  assert.equal(memoria.match(/substituído/g).length, 1);
+  assert.match(memoria, /usar drywall/);
+});
+
+test("recusar proposta com substitui deixa o arquivo intacto", async () => {
+  const r = raiz();
+  const antes = readFileSync(join(r, "MEMORY.md"), "utf8");
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fecha às 17h", substitui: "- 2026-10-01: fato inicial.", agora: T0 });
+  await recusar(r, p.id, { por: "dono", agora: T0 + 1000 });
+  assert.equal(readFileSync(join(r, "MEMORY.md"), "utf8"), antes);
+});
+
+test("o rascunho da proposta mostra a linha que ela contradiz, depois dos já existe", async () => {
+  const r = raiz();
+  const p = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato inicial mudou", substitui: "- 2026-10-01: fato inicial.", agora: T0 });
+  const linhas = rascunho(p).split("\n");
+  assert.equal(linhas.at(-1), "    contradiz: - 2026-10-01: fato inicial.");
+  assert.ok(!rascunho(await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "outro fato", agora: T0 })).includes("contradiz"));
+});
+
+test("expirar não descarta proposta da coleta de 4 dias, mas descarta a de outra pessoa", async () => {
+  const r = raiz();
+  const a = await propor(r, { pessoa: "coleta", caminho: "MEMORY.md", texto: "fato da coleta", agora: T0 });
+  const b = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato da ana", agora: T0 });
+  const expiradas = await expirar(r, { agora: T0 + 96 * 3600e3 });
+  assert.deepEqual(expiradas.map((x) => x.id), [b.id]);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [a.id]);
+});
+
+// Decisão 13: o endurecimento (nome estranho, texto enorme, barra na frente, índice vazio, linha já montada) só vale com o módulo.
+test("ler recusa nome de pasta com sintaxe de stream do NTFS, ponto ou espaço no fim (memoriaProjetos ligado)", async () => {
+  const r = raiz({ "Projects/beta/MEMORY.md": "beta\n", "Projects/alfa/MEMORY.md": "alfa fechado\n" });
+  ligarMemoria(r);
+  comDonoEAna(r);
+  projetoDeTeste(r, "beta", { colaboradores: ["ana"] }); projetoDeTeste(r, "alfa");
+  assert.match(ler(r, "dono", "Projects/alfa/MEMORY.md"), /alfa fechado/);
+  assert.throws(() => ler(r, "ana", "Projects/alfa/MEMORY.md"), /fora do alcance/);
+  const burlas = [
+    "Projects/alfa::$INDEX_ALLOCATION/MEMORY.md", "Projects/alfa:$I30:$INDEX_ALLOCATION/MEMORY.md", "Projects/alfa/MEMORY.md::$DATA",
+    "Projects/alfa./MEMORY.md", "Projects/alfa /MEMORY.md", "Projects/beta./MEMORY.md", "Projects/beta /MEMORY.md", "Projects/a:b/x.md",
+  ];
+  for (const c of burlas) {
+    assert.throws(() => ler(r, "ana", c), /fora do alcance/, c);
+    // O trim() do caminho tira o espaço no fim de "Projects/beta ", que é o projeto aberto da ana: só as burlas de alfa valem para listar.
+    if (c.includes("alfa") || c.includes(":")) assert.throws(() => listar(r, "ana", c.replace(/\/[^/]+$/, "")), /fora do alcance/, c);
+  }
+});
+
+test("propor recusa texto enorme na hora, sem varrer com regex (memoriaProjetos ligado)", async () => {
+  const r = raiz();
+  ligarMemoria(r);
+  const t0 = Date.now();
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "(via @".repeat(35000) + "x", agora: T0 }), /texto longo demais/);
+  assert.ok(Date.now() - t0 < 500, `levou ${Date.now() - t0} ms`);
+});
+
+test("barra na frente, índice vazio, linha já montada, nome estranho e texto enorme: só com memoriaProjetos", async () => {
+  const extra = { "Spaces/vazia/_indice.md": "# Vazia\n\nUm arquivo por linha.\n" };
+  const montada = "- 2026-11-09 [decisão · x]: frase (via @ana)";
+  const grande = "\u0007" + "a".repeat(3000);
+  const proposta = (r, texto) => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto, agora: T0 });
+
+  // Desligado: tudo como no commit 1aea797.
+  const off = raiz(extra);
+  assert.throws(() => ler(off, "ana", "/MEMORY.md"), /fora do alcance/);
+  assert.equal(listar(off, "ana", "Spaces/vazia"), "# Vazia\n\nUm arquivo por linha.\n");
+  assert.equal((await proposta(off, montada)).linha, "- 2026-10-09: 2026-11-09 [decisão · x]: frase (via @ana) (via @ana) (conf. 2026-10-09)");
+  assert.throws(() => ler(off, "ana", "Projects/a:b/x.md"), /^Error: não existe: Projects\/a:b\/x\.md$|não existe: Projects\/a:b\/x\.md/);
+  await assert.rejects(proposta(off, grande), /a proposta: uma linha só, sem caracteres de controle/);
+
+  // Ligado.
+  const on = raiz(extra);
+  ligarMemoria(on);
+  assert.match(ler(on, "ana", "/MEMORY.md"), /fato inicial/);
+  assert.equal(listar(on, "ana", "Spaces/vazia"), "(vazia: nenhum item guardado nesta pasta)");
+  assert.equal((await proposta(on, montada)).linha, "- 2026-10-09: frase (via @ana) (conf. 2026-10-09)");
+  assert.throws(() => ler(on, "ana", "Projects/a:b/x.md"), /fora do alcance/);
+  await assert.rejects(proposta(on, grande), /texto longo demais \(máximo 500 caracteres\)/);
+  assert.throws(() => ler(on, "ana", "//MEMORY.md"), /fora do alcance/);
+});
+
+// A descrição e o schema do propor de hoje, gravados do tools/list do 1aea797 antes de mexer no brain-mcp.mjs.
+const PROPOR_HOJE = "{\"name\":\"propor\",\"description\":\"Acrescenta UMA linha a um arquivo .md da pasta do brain. Para o dono grava e commita na hora (desfazer é pelo git); para outra pessoa vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"caminho\":{\"type\":\"string\",\"description\":\"arquivo .md de destino, por exemplo MEMORY.md ou Spaces/revy/MEMORY.md\"},\"texto\":{\"type\":\"string\",\"description\":\"o fato, em uma linha\"},\"prova\":{\"type\":\"object\",\"properties\":{\"pergunta\":{\"type\":\"string\",\"description\":\"a pergunta que deu errado\"},\"erro\":{\"type\":\"string\",\"description\":\"trecho curto da resposta errada\"}},\"required\":[\"pergunta\",\"erro\"],\"description\":\"só em correção: a pergunta que deu errado e o trecho errado\"},\"caso\":{\"type\":\"object\",\"description\":\"só em correção de skill: { nome, perfil?, pedido, espera: { skill, citar?, naoCitar?, fonte?, ferramentas?, naoFazer?, arquivo? } }; a aprovação acrescenta em casos.json com regressao: true\"}},\"required\":[\"caminho\",\"texto\"]}}";
+
+test("MCP tools/list: propor de hoje sem o módulo; com ele, tipo, ate e fonte; lido a cada lista", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", { protocolVersion: "2025-06-18" });
+    const desligado = (await s.pedir("tools/list")).result.tools.find((t) => t.name === "propor");
+    assert.equal(JSON.stringify(desligado), PROPOR_HOJE);
+    ligarMemoria(r);
+    const ligado = (await s.pedir("tools/list")).result.tools.find((t) => t.name === "propor");
+    const props = Object.keys(ligado.inputSchema.properties);
+    for (const k of ["tipo", "ate", "fonte"]) assert.ok(props.includes(k), k);
+    for (const k of ["alcanceTotal", "link", "conferido", "substitui"]) assert.ok(!props.includes(k), k);
+    assert.match(ligado.description, /Fato de projeto vai em `Projects\/<slug>\/MEMORY\.md`; contato e contrato do cliente em `Spaces\/<cliente>\/MEMORY\.md`/);
+    ligarMemoria(r, {});
+    assert.equal(JSON.stringify((await s.pedir("tools/list")).result.tools.find((t) => t.name === "propor")), PROPOR_HOJE);
+  } finally { s.fechar(); }
+});
+
+test("MCP tools/call propor de dono com tipo: a linha gravada tem a etiqueta e a fonte sem prefixo", async () => {
+  const r = raiz();
+  soDono(r);
+  repoGit(r);
+  ligarMemoria(r);
+  const s = servidor(r, "ana", { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/nada" });
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", ate: "2026-11-30", fonte: 'Gmail "x"' });
+    assert.equal(res.erro, false, res.texto);
+    assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /\[prazo · até 2026-11-30 · Gmail "x"\]: entregar \(via @ana\)\n$/);
+  } finally { s.fechar(); }
+});
+
+test("MCP tools/call propor com tipo e o módulo desligado: a linha sai sem tipo", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", ate: "2026-11-30", fonte: 'Gmail "x"' });
+    assert.equal(res.erro, false, res.texto);
+    const p = (await pendentes(r))[0];
+    assert.equal("tipoFato" in p, false);
+    assert.match(p.linha, /^- \d{4}-\d{2}-\d{2}: entregar \(via @ana\) \(conf\. /);
+  } finally { s.fechar(); }
+});
+
+test("MCP tools/call propor de colaborador: a fonte sai com @pessoa na frente", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarMemoria(r);
+  comDonoEAna(r);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", ate: "2026-11-30", fonte: 'Gmail "x"' });
+    assert.equal(res.erro, false, res.texto);
+    const p = (await pendentes(r))[0];
+    assert.equal(p.tipoFato, "prazo");
+    assert.match(p.linha, /até 2026-11-30 · @ana Gmail "x"\]: entregar/);
+  } finally { s.fechar(); }
 });

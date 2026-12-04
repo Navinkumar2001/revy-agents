@@ -3,3 +3,5 @@
 
 // Perfil reservado da reflexão noturna; nenhuma pessoa pode ter esse nome.
 export const PERFIL_REFLEXAO = "reflexao";
+// Autor das propostas da coleta de fatos das fontes; nenhuma pessoa pode ter esse nome.
+export const PESSOA_COLETA = "coleta";

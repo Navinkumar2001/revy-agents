@@ -24,7 +24,10 @@ import { criarFila, filaEmMemoria } from "./fila.mjs";
 import { riscosDaRotina, validarAcoes, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { ehDesenvolvedor } from "../pessoas/pessoa.mjs";
-import { comConf, ehMemoria, removerLinha, renovarLinha, vencidos } from "./memoria.mjs";
+import { comConf, ehMemoria, gravarFato, removerLinha, renovarLinha, vencidos } from "./memoria.mjs";
+import { TIPOS, UNICOS, escreverFato, lerFato } from "./fatos.mjs";
+import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
+import { PESSOA_COLETA } from "../pessoas/pessoa-base.mjs";
 import { NIVEIS, NOME_ACAO, NOME_SKILL, comScriptDeclarado, validarCasos, rodarCasos, registrarAprovacao } from "../skills/scripts.mjs";
 import { checarProposta, chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { revisarSkill, problemasDaSkill, validarCasoRegressao } from "../skills/skills.mjs";
@@ -37,7 +40,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 const PASTAS = ["Spaces", "Projects", "Resources", "Skills", "Archives"];
 const ARQUIVO_DE_RAIZ = /^[A-Z][A-Z_]*\.md$/;
 const PRAZO_MS = 72 * 60 * 60 * 1000;
-const MAX_PENDENTES = 10;
+export const MAX_PENDENTES = 10;
 const MAX_TEXTO = 500;
 const MAX_QUANDO = 200;
 const MAX_CONTEUDO = 8000;
@@ -67,8 +70,14 @@ function recusa() {
   return new Error("fora do alcance");
 }
 
-function relativoPermitido(rel) {
+// No Windows, "pasta::$INDEX_ALLOCATION", "arquivo::$DATA", "pasta." e "pasta " abrem o mesmo item que "pasta" e
+// escapam de um filtro que compara o nome. Nome de verdade nunca tem ":" nem termina em ponto ou espaço.
+// Só vale com a memória por projeto ligada (memoria-projetos.mjs); desligada, o filtro é o de antes.
+const NOME_ESTRANHO = /[:<>"|?*]|[. ]$/;
+
+function relativoPermitido(rel, raiz) {
   const partes = rel.split("/");
+  if (partes.some((p) => NOME_ESTRANHO.test(p) && memoriaProjetosLigada(raiz))) return false;
   if (PASTAS_INTERNAS.includes(partes[0])) return false;
   if (partes.some((p) => !p || p.startsWith("."))) return false;
   return partes.length === 1 ? ARQUIVO_DE_RAIZ.test(partes[0]) || PASTAS.includes(partes[0]) : PASTAS.includes(partes[0]);
@@ -76,17 +85,21 @@ function relativoPermitido(rel) {
 
 // Devolve { rel, abs } de um caminho permitido, ou lança. Confere duas vezes: o
 // caminho pedido e, se existir, o caminho real, para link não servir de atalho.
-function resolver(raiz, pessoa, caminho) {
+// `total` (só a coleta de fatos, via propor com alcanceTotal) pula o podeVer: o resto das regras fica.
+function resolver(raiz, pessoa, caminho, { total = false } = {}) {
   exigirPessoa(pessoa);
   if (typeof caminho !== "string") throw recusa();
-  const limpo = caminho.trim().replaceAll("\\", "/");
+  let limpo = caminho.trim().replaceAll("\\", "/");
+  // Uma barra na frente é o jeito do modelo dizer "da raiz"; duas é caminho de rede e segue recusado.
+  if (/^\/(?!\/)/.test(limpo) && memoriaProjetosLigada(raiz)) limpo = limpo.slice(1);
   if (!limpo || CONTROLE.test(limpo) || limpo.startsWith("/") || /^[A-Za-z]:/.test(limpo)) throw recusa();
   const rel = posix.normalize(limpo).replace(/\/$/, "");
-  if (rel.startsWith("..") || !relativoPermitido(rel) || !podeVer(raiz, pessoa, rel)) throw recusa();
+  if (rel.startsWith("..") || !relativoPermitido(rel, raiz) || (!total && !podeVer(raiz, pessoa, rel))) throw recusa();
   const abs = join(raiz, rel);
   if (existsSync(abs)) {
-    const real = relative(realpathSync(raiz), realpathSync(abs)).split(sep).join("/");
-    if (real.startsWith("..") || !relativoPermitido(real) || !podeVer(raiz, pessoa, real)) throw recusa();
+    // `.native` devolve o nome canônico do disco: o apelido 8.3 do Windows ("PROJET~1") vira o nome de verdade.
+    const real = relative(realpathSync.native(raiz), realpathSync.native(abs)).split(sep).join("/");
+    if (real.startsWith("..") || !relativoPermitido(real, raiz) || (!total && !podeVer(raiz, pessoa, real))) throw recusa();
   }
   return { rel, abs };
 }
@@ -115,13 +128,18 @@ export function textoDe(raiz, pessoa, abs) {
 export function listar(raiz, pessoa, pasta = "") {
   exigirPessoa(pessoa);
   if (!pasta || pasta === "." || pasta === "/") {
-    const itens = readdirSync(raiz).filter((n) => relativoPermitido(n));
+    const itens = readdirSync(raiz).filter((n) => relativoPermitido(n, raiz));
     return itens.map((n) => (statSync(join(raiz, n)).isDirectory() ? `${n}/` : n)).sort().join("\n");
   }
   const { rel, abs } = resolver(raiz, pessoa, pasta);
   if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error(`não existe: ${rel}`);
   const indice = join(abs, "_indice.md");
-  if (existsSync(indice)) return textoDe(raiz, pessoa, indice);
+  if (existsSync(indice)) {
+    // Índice só com o cabeçalho (pasta recém-criada): diz que está vazia, em vez de devolver o texto-modelo e o
+    // modelo achar que a listagem falhou. Só com a memória por projeto ligada.
+    if (memoriaProjetosLigada(raiz) && !/^\s*[-*] /m.test(readFileSync(indice, "utf8"))) return "(vazia: nenhum item guardado nesta pasta)";
+    return textoDe(raiz, pessoa, indice);
+  }
   return readdirSync(abs).filter((n) => !n.startsWith(".") && podeVer(raiz, pessoa, `${rel}/${n}`)).sort().join("\n");
 }
 
@@ -211,13 +229,33 @@ function gravarProva(raiz, proposta, agora) {
   return CASOS_APRENDIDOS;
 }
 
-export async function propor(raiz, { pessoa, caminho, texto, prova, caso, agora = Date.now() }) {
+const semAcento = (t) => t.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+export const precisaSim = (tipo, nivel) => nivel === "fora" || ["contato", "contrato", "regra"].includes(tipo);
+export function nivelDaFonte(raiz, fonte) {
+  let cfg = {};
+  try { cfg = JSON.parse(readFileSync(join(raiz, "config/fontes-nivel.json"), "utf8")); } catch { /* sem config: tudo fora */ }
+  const chave = semAcento(String(fonte ?? "").trim().split(/\s+/)[0]);
+  return Object.hasOwn(cfg, chave) ? cfg[chave] : "fora";
+}
+
+// `link`, `conferido`, `substitui` e `alcanceTotal` são da coleta de fatos (pessoa "coleta", que não colabora em projeto
+// nenhum); o MCP do agente não os repassa. `alcanceTotal` só pula o podeVer, e a aprovação o respeita.
+export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, link, conferido = true, substitui, alcanceTotal = false, prova, caso, agora = Date.now() }) {
   exigirPessoa(pessoa);
-  const { rel, abs } = resolver(raiz, pessoa, caminho);
+  const { rel, abs } = resolver(raiz, pessoa, caminho, { total: alcanceTotal === true });
   if (!rel.endsWith(".md") || (existsSync(abs) && !statSync(abs).isFile())) throw recusa();
   if (typeof texto !== "string" || !texto.trim()) throw new Error("texto vazio");
+  // Antes de qualquer regex: a limpeza abaixo varre o texto inteiro, e um texto de centenas de KB travava o processo.
+  if (texto.length > MAX_TEXTO * 4 && memoriaProjetosLigada(raiz)) throw new Error(`texto longo demais (máximo ${MAX_TEXTO} caracteres)`);
   exigirSemControle(texto.trim(), "a proposta");
-  const limpo = texto.trim().replace(/^-\s*/, "");
+  // O modelo às vezes manda a linha pronta ("- 2026-11-09 [decisão · x]: frase (via @ana)"); a tool já põe data,
+  // etiqueta e autor, então tiro o que ele repetiu. Data solta no começo pode ser o próprio fato: só sai se veio
+  // com etiqueta ou com "(via @...)". Só com a memória por projeto ligada.
+  const bruto = texto.trim().replace(/^-\s*/, "");
+  const jaMontada = /^\d{4}-\d{2}-\d{2}\s*\[[^\]\n]*\]\s*:/.test(bruto) || /\(via @[^)\n]*\)\s*(?:\(conf\. [^)\n]*\)\s*)?$/.test(bruto);
+  const limpo = (jaMontada && memoriaProjetosLigada(raiz)
+    ? bruto.replace(/^\d{4}-\d{2}-\d{2}(?:\s*\[[^\]\n]*\])?\s*:\s+/, "").replace(/(?:\s*\((?:via @[^)\n]*|conf\. \d{4}-\d{2}-\d{2})\))+\s*$/, "").trim()
+    : bruto) || bruto;
   if (limpo.length > MAX_TEXTO) throw new Error(`texto longo demais (máximo ${MAX_TEXTO} caracteres)`);
   exigirSemSegredo(limpo);
   const skill = rel.match(/^Skills\/([a-z0-9-]+)\/SKILL\.md$/)?.[1];
@@ -230,15 +268,26 @@ export async function propor(raiz, { pessoa, caminho, texto, prova, caso, agora 
   } else if (caso) {
     throw new Error("caso só vale para Skills/<nome>/SKILL.md");
   }
+  if (tipo !== undefined && !TIPOS.includes(tipo)) throw new Error(`tipo inválido: use ${TIPOS.join(", ")}`);
+  if (ate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(ate)) throw new Error("ate no formato AAAA-MM-DD");
+  if (fonte !== undefined) { exigirSemControle(String(fonte), "a fonte"); exigirSemSegredo(String(fonte)); if (/[\[\]]| · /.test(fonte)) throw new Error("fonte sem colchetes nem ·"); }
+  if (link !== undefined && (typeof link !== "string" || link.length > 500 || !/^https:\/\/[^\s[\]]+$/.test(link))) throw new Error("link: endereço https sem espaços nem colchetes");
+  if (substitui !== undefined) { if (typeof substitui !== "string" || !substitui.trim() || substitui.length > 800) throw new Error("substitui: a linha do fato substituído"); exigirSemControle(substitui, "substitui"); exigirSemSegredo(substitui); }
   const comProva = validarProva(prova);
   await exigirVaga(raiz, pessoa);
 
+  const linha = tipo
+    ? escreverFato({ data: dataDe(agora), tipo, ate: ate ?? null, fonte: fonte?.trim() || null, link: link ?? null, conferido: conferido !== false, substituido: null, resolvido: null, texto: limpo, autor: pessoa, conf: null })
+    // Fato sem tipo de MEMORY.md nasce confirmado hoje: "(conf. AAAA-MM-DD)" (ops/empresa/memoria.mjs).
+    : ((l) => (ehMemoria(rel) ? comConf(l, dataDe(agora)) : l))(`- ${dataDe(agora)}: ${limpo} (via @${pessoa})`);
   const proposta = {
     id: novoId(agora),
     pessoa,
     caminho: rel,
-    // Fato de MEMORY.md nasce confirmado hoje: "(conf. AAAA-MM-DD)" (ops/empresa/memoria.mjs).
-    linha: ((l) => (ehMemoria(rel) ? comConf(l, dataDe(agora)) : l))(`- ${dataDe(agora)}: ${limpo} (via @${pessoa})`),
+    linha,
+    ...(tipo ? { tipoFato: tipo } : {}),
+    ...(substitui ? { substitui } : {}),
+    ...(alcanceTotal === true ? { alcanceTotal: true } : {}),
     existentes: existsSync(abs) ? parecidas(textoDe(raiz, pessoa, abs), limpo) : [],
     ...(comProva ? { prova: comProva } : {}),
     ...(caso ? { caso } : {}),
@@ -545,13 +594,25 @@ function inserirAprendizado(texto, linha) {
   return linhas.join("\n");
 }
 
+// Proposta com `substitui`: a linha velha ganha "substituído <data>". Casa exato e só a primeira;
+// se a linha já mudou, nada é marcado e a nova só entra. Fato único já é marcado pelo gravarFato.
+function marcarSubstituida(texto, proposta) {
+  if (!proposta.substitui || proposta.caso) return texto;
+  const linhas = texto.split("\n");
+  const i = linhas.findIndex((l) => l.replace(/\r$/, "") === proposta.substitui);
+  const velha = i < 0 ? null : lerFato(proposta.substitui);
+  if (!velha || velha.substituido) return texto;
+  linhas[i] = escreverFato({ ...velha, substituido: lerFato(proposta.linha)?.data ?? dataDe(Date.now()) });
+  return linhas.join("\n");
+}
+
 const comQuebraFinal = (texto) => (texto.endsWith("\n") ? texto : `${texto}\n`);
 
 // O que cada tipo de proposta grava na aprovação; devolve os caminhos que mexeu.
 // Pendência sem `tipo` é de linha (as que já existiam antes das skills).
 function aplicarLinha(raiz, proposta) {
   // Confere de novo: a política pode ter mudado desde que a proposta entrou.
-  const { rel, abs } = resolver(raiz, proposta.pessoa, proposta.caminho);
+  const { rel, abs } = resolver(raiz, proposta.pessoa, proposta.caminho, { total: proposta.alcanceTotal === true });
   const mexidos = [rel];
   const skill = rel.match(/^Skills\/([a-z0-9-]+)\/SKILL\.md$/)?.[1];
 
@@ -570,9 +631,13 @@ function aplicarLinha(raiz, proposta) {
     if (!listaCasos.some((c) => JSON.stringify(c) === JSON.stringify(proposta.caso))) listaCasos = [...listaCasos, proposta.caso];
   }
 
+  if (UNICOS.includes(proposta.tipoFato) && !proposta.caso) {
+    const fato = lerFato(proposta.linha);
+    if (fato) return gravarFato(raiz, rel, fato, { hoje: fato.data }).mexidos;
+  }
   let novo = null;
   if (existsSync(abs)) {
-    const atual = readFileSync(abs, "utf8");
+    const atual = marcarSubstituida(readFileSync(abs, "utf8"), proposta);
     novo = proposta.caso
       ? inserirAprendizado(atual, proposta.linha)
       : `${atual}${atual.endsWith("\n") || !atual ? "" : "\n"}${proposta.linha}\n`;
@@ -856,6 +921,7 @@ const RASCUNHO = {
     `    ${limparControle(p.linha)}`,
     ...(p.caso ? casoEmLinhas(p.caso, "Caso de regressão (vai para casos.json):") : []),
     ...p.existentes.map((e) => `    já existe: ${limparControle(e)}`),
+    ...(p.substitui ? [`    contradiz: ${limparControle(p.substitui)}`] : []),
   ].join("\n"),
   skill: (p) => [
     `${p.id}  @${p.pessoa} pede uma skill`,
@@ -938,6 +1004,8 @@ export async function expirar(raiz, { agora = Date.now() } = {}) {
   for (const p of await pendentes(raiz)) {
     // Proposta de skill de antes do gate não tem casos: não fica presa esperando 72h.
     const antigaSemCasos = p.tipo === "skill" && (!Array.isArray(p.casos) || !p.casos.length);
+    // A coleta de fatos pode deixar proposta esperando o dono por dias: ela não expira por prazo.
+    if (p.pessoa === PESSOA_COLETA) continue;
     if (!antigaSemCasos && agora - Date.parse(p.criadaEm) <= PRAZO_MS) continue;
     try {
       expiradas.push(await filaDe(raiz).descartar(p.id, {

@@ -193,6 +193,14 @@ test("registrar: recusa nome, número, repetição e número de outra pessoa", (
   assert.equal(existsSync(join(r, "privado", "bia")), false);
 });
 
+test("coleta é nome reservado no cadastro", () => {
+  const r = raiz();
+  assert.throws(() => registrar(r, { pessoa: "coleta" }), /nome reservado: coleta/);
+  assert.throws(() => validarPermissoes({ coleta: {} }), /nome reservado: coleta/);
+  assert.throws(() => gravarPessoas(r, { coleta: {} }), /nome reservado: coleta/);
+  assert.equal(existsSync(join(r, "privado", "coleta")), false);
+});
+
 test("CLI: sem comando mostra o uso e sai com 1", () => {
   const { codigo, erro } = cli(raiz(), []);
   assert.equal(codigo, 1);

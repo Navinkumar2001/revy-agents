@@ -16,6 +16,8 @@ import { cronsDe, ehDono, gravarDireto, ler, listar, propor, proporArquivo, prop
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { paraPerfil } from "../pessoas/pessoa.mjs";
+import { TIPOS } from "./fatos.mjs";
+import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
 import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
@@ -77,6 +79,37 @@ const SCHEMA_MODELO = {
   description: `só quando o dono disser ${MODELOS[OUTRO_PROSPECCAO]}: "${OUTRO_PROSPECCAO}". Sem isso, não mande: o padrão é ${MODELOS[PADRAO_PROSPECCAO]}`,
 };
 const linhaPedido = (rotulo, p) => p ? `${rotulo}: "${p.texto}", ${p.situacao}${p.situacao === "rodando" && p.inicio ? ` desde ${quando(p.inicio)}` : ""}${p.resumo ? `. ${p.resumo}` : ""}` : "";
+// A descrição e o schema do `propor`. Sem a memória por projeto o texto é o de sempre; com ela entram `tipo`, `ate` e `fonte`.
+// Os campos que só a coleta de fatos usa não aparecem para o modelo nem são repassados.
+const FRASE_PROJETO = "Fato de projeto vai em `Projects/<slug>/MEMORY.md`; contato e contrato do cliente em `Spaces/<cliente>/MEMORY.md`; regra geral no `MEMORY.md` da raiz. ";
+export function esquemaDoPropor(raiz) {
+  const descricao = "Acrescenta UMA linha a um arquivo .md da pasta do brain. Para o dono grava e commita na hora (desfazer é pelo git); para outra pessoa vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.";
+  const inputSchema = {
+    type: "object",
+    properties: {
+      caminho: texto("arquivo .md de destino, por exemplo MEMORY.md ou Spaces/revy/MEMORY.md"),
+      texto: texto("o fato, em uma linha"),
+      prova: PROVA,
+      caso: { type: "object", description: "só em correção de skill: { nome, perfil?, pedido, espera: { skill, citar?, naoCitar?, fonte?, ferramentas?, naoFazer?, arquivo? } }; a aprovação acrescenta em casos.json com regressao: true" },
+    },
+    required: ["caminho", "texto"],
+  };
+  if (!memoriaProjetosLigada(raiz)) return { description: descricao, inputSchema };
+  const { caminho, texto: textoDoFato, ...resto } = inputSchema.properties;
+  return {
+    description: descricao.replace("sem ele a tool recusa. ", `sem ele a tool recusa. ${FRASE_PROJETO}`),
+    inputSchema: {
+      ...inputSchema,
+      properties: {
+        caminho, texto: textoDoFato,
+        tipo: { type: "string", enum: TIPOS, description: "tipo do fato; sem tipo é uma nota" },
+        ate: { type: "string", description: "AAAA-MM-DD, prazo do fato (prazo e pendência)" },
+        fonte: texto("de onde veio, curto, por exemplo Gmail \"assunto\""),
+        ...resto,
+      },
+    },
+  };
+}
 const TOOLS = [
   {
     name: "prospeccao_pedir",
@@ -190,20 +223,16 @@ const TOOLS = [
   },
   {
     name: "propor",
-    description: "Acrescenta UMA linha a um arquivo .md da pasta do brain. Para o dono grava e commita na hora (desfazer é pelo git); para outra pessoa vai para a fila e só entra com o sim do dono. Escreva só o fato, sem data e sem autor. Correção de skill (`Skills/<nome>/SKILL.md`) exige também um caso de regressão em `caso`; sem ele a tool recusa. Descoberta que vale para a próxima vez, mas não muda o método, vai em `Skills/<nome>/LEARNINGS.md`, sem caso.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        caminho: texto("arquivo .md de destino, por exemplo MEMORY.md ou Spaces/revy/MEMORY.md"),
-        texto: texto("o fato, em uma linha"),
-        prova: PROVA,
-        caso: { type: "object", description: "só em correção de skill: { nome, perfil?, pedido, espera: { skill, citar?, naoCitar?, fonte?, ferramentas?, naoFazer?, arquivo? } }; a aprovação acrescenta em casos.json com regressao: true" },
-      },
-      required: ["caminho", "texto"],
-    },
+    // Lidos a cada tools/list e a cada tools/call: ligar a memória por projeto não reinicia o servidor.
+    get description() { return esquemaDoPropor(RAIZ).description; },
+    get inputSchema() { return esquemaDoPropor(RAIZ).inputSchema; },
     rodar: async (a) => {
       const conflito = (p) => (p.existentes.length ? ` Já existe algo parecido no destino: ${p.existentes.join(" | ")}` : "");
-      return escrever(() => propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, prova: a.prova, caso: a.caso }), {
+      // Tipo, prazo e fonte só valem com a memória por projeto ligada. A fonte de quem não é o dono leva o nome dela na
+      // frente: a coleta decide o nível de confiança pela primeira palavra, e quem escreve não escolhe um nível oficial.
+      const tipado = memoriaProjetosLigada(RAIZ);
+      const fonte = tipado && typeof a.fonte === "string" && a.fonte.trim() && !ehDono(RAIZ, PESSOA) ? `@${PESSOA} ${a.fonte}` : a.fonte;
+      return escrever(() => propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, ...(tipado ? { tipo: a.tipo, ate: a.ate, fonte } : {}), prova: a.prova, caso: a.caso }), {
         gravado: (p) => `Gravado em ${p.caminho}.${conflito(p)}`,
         enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito(p)}`,
       });

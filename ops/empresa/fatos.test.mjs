@@ -32,7 +32,7 @@ test("situação", () => {
   assert.deepEqual(situacao(p, "2026-10-29"), { classe: "atrasado", dias: -7 });
   assert.equal(situacao({ ...p, resolvido: "2026-10-25" }, "2026-10-29").classe, "visto");
   assert.equal(situacao({ ...p, ate: "2026-11-03" }, "2026-10-29").classe, "perto");
-  assert.equal(situacao(lerFato("- 2026-03-10 [contato · Gmail]: Roberto (via @g)"), "2026-10-29").classe, "visto");
+  assert.equal(situacao(lerFato("- 2026-03-10 [contato · Gmail]: Paulo (via @g)"), "2026-10-29").classe, "visto");
 });
 test("fatosDe dá o número da linha", () => {
   const r = fatosDe("# T\n\n- 2026-10-11: a\n- 2026-10-12 [regra]: b");

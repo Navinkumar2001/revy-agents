@@ -18,7 +18,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PERFIL_REFLEXAO } from "./pessoa-base.mjs";
+import { PERFIL_REFLEXAO, PESSOA_COLETA } from "./pessoa-base.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { donoDoTelegram } from "../canal/telegram.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
@@ -26,7 +26,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
 // não tem Telegram nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
-export { PERFIL_REFLEXAO };
+export { PERFIL_REFLEXAO, PESSOA_COLETA };
 export const COPIAS = ["AGENTS.md", "RULES.md", "SOUL.md", "IDENTITY.md", "USER.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md", "HEARTBEAT.md"];
 
 const MEMORIA_INICIAL = `# MEMORY.md
@@ -69,6 +69,7 @@ function dataValida(texto) {
 
 export function validarPermissoes(pessoas) {
   for (const [pessoa, perfil] of Object.entries(pessoas ?? {})) {
+    if (pessoa === PESSOA_COLETA) throw new Error(`nome reservado: ${pessoa} (é a coleta de fatos das fontes)`);
     if (!perfil || typeof perfil !== "object") continue; // o resto do perfil é conferido em ops/agente/config.mjs
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
     if (perfil.liberado === undefined) continue;
@@ -215,6 +216,7 @@ const NUMERO = /^\+[1-9]\d{7,14}$/;
 function conferirNovaPessoa(raiz, pessoa, numero) {
   if (typeof pessoa !== "string" || !SLUG.test(pessoa)) throw new Error("nome inválido: use minúsculas, números e hífen");
   if (pessoa === PERFIL_REFLEXAO) throw new Error(`nome reservado: ${pessoa} (é o perfil da reflexão noturna)`);
+  if (pessoa === PESSOA_COLETA) throw new Error(`nome reservado: ${pessoa} (é a coleta de fatos das fontes)`);
   if (numero !== undefined && (typeof numero !== "string" || !NUMERO.test(numero))) throw new Error(`número inválido: ${numero} (use +55... com DDD)`);
   const registro = lerPessoas(raiz);
   if (registro[pessoa]) throw new Error(`${pessoa} já está cadastrada: remova antes`);

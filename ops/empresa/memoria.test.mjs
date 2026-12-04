@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { comConf, ehMemoria, fatosComConfirmacao, removerLinha, renovarLinha, vencidos } from "./memoria.mjs";
+import { agirFato, comConf, ehMemoria, fatosComConfirmacao, fatosDoArquivo, gravarFato, removerLinha, renovarLinha, vencidos } from "./memoria.mjs";
 
 const T = Date.parse("2026-10-19T15:00:00Z");
 function raiz(arquivos) {
@@ -51,4 +51,61 @@ test("renovarLinha e removerLinha mexem só na linha pedida; linha que mudou dev
   assert.equal(removerLinha(c, "- 2026-01-02: b"), "# M\n- 2026-01-01: a\n");
   assert.equal(renovarLinha(c, "- 2026-01-09: z", "2026-10-19"), null);
   assert.equal(removerLinha(c, "- 2026-01-09: z"), null);
+});
+
+// Fato tipado (peça 5): gravar, agir e a convivência com o "ainda vale?".
+const hoje = "2026-10-29";
+const C = "Projects/x/MEMORY.md";
+const base = { ate: null, fonte: null, conferido: true, substituido: null, resolvido: null, autor: null, conf: null };
+
+test("fatosDoArquivo: arquivo ausente devolve []", () => {
+  assert.deepEqual(fatosDoArquivo(raiz({}), C), []);
+});
+
+test("gravar cria o arquivo; responsável novo marca o anterior como substituído", () => {
+  const r = raiz({});
+  mkdirSync(join(r, "Projects/x"), { recursive: true });
+  const a = gravarFato(r, C, { ...base, tipo: "responsável", texto: "Ana" }, { hoje });
+  assert.deepEqual(a.mexidos, [C]);
+  assert.equal(a.linha, "- 2026-10-29 [responsável]: Ana");
+  gravarFato(r, C, { ...base, tipo: "responsável", texto: "Bia" }, { hoje });
+  gravarFato(r, C, { ...base, tipo: "decisão", texto: "usar gesso" }, { hoje });
+  assert.equal(readFileSync(join(r, C), "utf8"), "- 2026-10-29 [responsável · substituído 2026-10-29]: Ana\n- 2026-10-29 [responsável]: Bia\n- 2026-10-29 [decisão]: usar gesso\n");
+  assert.equal(fatosDoArquivo(r, C).length, 3);
+});
+
+test("agirFato: conferir, resolver, adiar e apagar", () => {
+  const r = raiz({});
+  const l1 = "- 2026-10-01 [prazo · até 2026-10-20 · não conferido]: entregar";
+  writeFileSync(join(r, "x.md"), `${l1}\n- 2026-10-01: nota\n`);
+  const f = (acao, linha) => agirFato(r, "x.md", { linha, acao }, { hoje });
+  const arq = () => readFileSync(join(r, "x.md"), "utf8");
+  f("conferir", l1);
+  assert.match(arq(), /^- 2026-10-01 \[prazo · até 2026-10-20\]: entregar\n/);
+  f("adiar", "- 2026-10-01 [prazo · até 2026-10-20]: entregar");
+  assert.match(arq(), /até 2026-11-05/);
+  f("resolver", "- 2026-10-01 [prazo · até 2026-11-05]: entregar");
+  assert.match(arq(), /^- 2026-10-01 \[prazo · até 2026-11-05 · resolvido 2026-10-29\]: entregar\n/);
+  f("apagar", "- 2026-10-01: nota");
+  assert.equal(arq().includes("nota"), false);
+});
+
+test("agirFato com linha inexistente lança 409; ação desconhecida lança 400", () => {
+  const r = raiz({});
+  writeFileSync(join(r, "x.md"), "- 2026-10-01: a\n");
+  assert.throws(() => agirFato(r, "x.md", { linha: "- 2026-10-01: b", acao: "apagar" }, { hoje }), (e) => e.status === 409);
+  assert.throws(() => agirFato(r, "x.md", { linha: "- 2026-10-01: a", acao: "voar" }, { hoje }), (e) => e.status === 400);
+});
+
+test("vencidos ignora fato tipado e segue com a linha sem tipo", () => {
+  const r = raiz({ "Projects/alfa/MEMORY.md": "- 2026-01-01 [prazo · até 2026-02-01]: entregar (via coleta)\n- 2026-01-01: nota velha\n" });
+  assert.deepEqual(vencidos(r, Date.parse("2026-12-04T12:00:00Z"), { blame: () => null }).map((f) => f.texto), ["- 2026-01-01: nota velha"]);
+});
+
+test("agirFato conferir numa nota renova o (conf.); num fato tipado só tira o não conferido", () => {
+  const r = raiz({ "Projects/alfa/MEMORY.md": "- 2026-01-01: nota velha (via @ana)\n- 2026-01-02 [prazo · até 2026-02-01 · não conferido]: entregar (via coleta)\n" });
+  agirFato(r, "Projects/alfa/MEMORY.md", { linha: "- 2026-01-01: nota velha (via @ana)", acao: "conferir" }, { hoje: "2026-12-04" });
+  agirFato(r, "Projects/alfa/MEMORY.md", { linha: "- 2026-01-02 [prazo · até 2026-02-01 · não conferido]: entregar (via coleta)", acao: "conferir" }, { hoje: "2026-12-04" });
+  assert.equal(readFileSync(join(r, "Projects/alfa/MEMORY.md"), "utf8"),
+    "- 2026-01-01: nota velha (via @ana) (conf. 2026-12-04)\n- 2026-01-02 [prazo · até 2026-02-01]: entregar (via coleta)\n");
 });
