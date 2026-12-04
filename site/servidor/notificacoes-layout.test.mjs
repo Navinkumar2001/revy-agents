@@ -238,7 +238,8 @@ test('o formato troca na leitura seguinte quando o módulo liga ou desliga', { s
 });
 
 test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue', { skip: !CHROME }, async t => {
-  const p = await pagina(t, { contexto: 'painel', pendentes: [], multipessoa: true });
+  const pendentes = [];
+  const p = await pagina(t, { contexto: 'painel', pendentes, multipessoa: true });
   await p.waitForLoadState('networkidle');
   await p.goto(new URL(p.url()).origin + '/?fila=sumiu');
   await p.locator('.notif.aberta').waitFor();
@@ -246,6 +247,12 @@ test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue'
   await p.waitForTimeout(400);
   assert.equal(await p.locator('.fila-status').innerText(), 'Essa proposta já foi resolvida.');
   assert.equal(await p.locator('dialog.fila-det[open]').count(), 0);
+  // Chega uma proposta na leitura seguinte: o contador volta; aprovar pelo cartão mostra o resultado.
+  pendentes.push({ ...proposta, id: 'p7', pessoa: 'ana' });
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForFunction(() => document.querySelector('.fila-status')?.textContent === '1 proposta pendente');
+  await p.locator('.fila-card footer button[data-acao=aprovar]').click();
+  await p.waitForFunction(() => /^Aprovada/.test(document.querySelector('.fila-status')?.textContent ?? ''));
   await p.click('.notif-x');
   await p.locator('.notif.aberta').waitFor({ state: 'detached' }).catch(() => {});
   assert.equal(await p.locator('.notif.aberta').count(), 0);

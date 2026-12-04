@@ -160,7 +160,9 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
   const estado = el('p', 'Lendo propostas…', 'fila-status'), lista = el('div', undefined, 'fila-lista');
   estado.setAttribute('role', 'status');
   container.replaceChildren(estado, lista);
-  let ocupado = false, aviso = '', ultima, itens = [], dialogo, multi = false, resolvida = false;
+  let ocupado = false, aviso = '', ultima, itens = [], dialogo, multi = false;
+  // `resolvida`: a chave da lista no momento em que "já foi resolvida" apareceu (null = não aparece). Sai quando a lista muda ou alguém decide.
+  let resolvida = null;
   async function pedir(url, dados) {
     const resposta = await fetch(url, dados ? {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf() }, body: JSON.stringify(dados),
@@ -175,7 +177,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     return corpoJson;
   }
   async function resolver(p, acao, botoes, retorno) {
-    ocupado = true; for (const b of botoes) b.disabled = true; retorno.textContent = acao === 'aprovar' ? 'Aprovando…' : 'Recusando…';
+    resolvida = null; ocupado = true; for (const b of botoes) b.disabled = true; retorno.textContent = acao === 'aprovar' ? 'Aprovando…' : 'Recusando…';
     try {
       const r = await pedir(`/api/fila/${acao}`, { id: p.id });
       ocupado = false;
@@ -192,7 +194,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
   // Pop-up de leitura: um <dialog> nativo prende o foco, fecha com Esc e devolve o foco a quem abriu.
   function fecharDetalhe() { dialogo?.close(); }
   function mostrarDetalhe(p) {
-    resolvida = false;
+    resolvida = null;
     if (!dialogo) {
       dialogo = el('dialog', undefined, 'fila-det');
       dialogo.setAttribute('aria-labelledby', 'fila-det-rotulo');
@@ -230,7 +232,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     if (!itens.some(x => x.id === id)) await atualizar();
     const p = itens.find(x => x.id === id);
     if (p) mostrarDetalhe(p);
-    else { resolvida = true; estado.textContent = 'Essa proposta já foi resolvida.'; }
+    else { resolvida = ultima ?? ''; estado.textContent = 'Essa proposta já foi resolvida.'; }
   }
   function cartao(p) {
     const card = el('article', undefined, `fila-card ${tipoDe(p)}`);
@@ -268,13 +270,13 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
       const { pendentes, multipessoa } = await pedir('/api/fila');
       if (ocupado) return;
       multi = multipessoa === true; itens = filtrarPorSkill(pendentes, skill);
-      if (!multi) { fecharDetalhe(); resolvida = false; }
+      if (!multi) { fecharDetalhe(); resolvida = null; }
       // Só redesenha se a fila mudou: a leitura periódica não pode tirar foco, rolagem nem aviso de um cartão.
       // O formato do cartão entra na chave: o módulo liga e desliga sem recarregar a página.
       const chave = JSON.stringify([multi, itens]);
-      if (chave !== ultima) { ultima = chave; lista.replaceChildren(...itens.map(cartao)); }
+      if (chave !== ultima) { ultima = chave; if (chave !== resolvida) resolvida = null; lista.replaceChildren(...itens.map(cartao)); }
       aoLer?.({ pendentes, multipessoa: multi });
-      estado.textContent = resolvida ? 'Essa proposta já foi resolvida.' : (aviso ? aviso + ' ' : '') + (itens.length ? `${itens.length} ${itens.length === 1 ? 'proposta pendente' : 'propostas pendentes'}` : (skill ? 'Nenhuma proposta pendente para esta skill.' : 'Nenhuma proposta pendente.'));
+      estado.textContent = resolvida !== null ? 'Essa proposta já foi resolvida.' : (aviso ? aviso + ' ' : '') + (itens.length ? `${itens.length} ${itens.length === 1 ? 'proposta pendente' : 'propostas pendentes'}` : (skill ? 'Nenhuma proposta pendente para esta skill.' : 'Nenhuma proposta pendente.'));
       aoMudar?.(itens.length);
     } catch (e) { estado.textContent = e.message; }
   }
