@@ -215,3 +215,55 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
 html[data-secao=skills] .trilho a[data-s=mapa],html[data-secao=rotinas] .trilho a[data-s=mapa],html[data-secao=conexoes] .trilho a[data-s=mapa]{color:var(--muted);background:none}
 html[data-secao=skills] .trilho a[data-s=skills],html[data-secao=rotinas] .trilho a[data-s=rotinas],html[data-secao=conexoes] .trilho a[data-s=conexoes]{color:var(--bg);background:var(--gelo)}
 html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:none}
+
+/* Contas de um app da Composio (site/publico/contas-app.mjs). Mesmo divisor e título da lista de ferramentas logo
+   abaixo; a dona é a única cor da linha (empresa, minha, sem dona); renomear e remover são ícones quietos. */
+.contas-app{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.contas-app h4{margin:0 0 8px;font-size:13px;font-weight:650;display:flex;align-items:center;gap:6px}
+.contas-n:not(:empty){min-width:18px;padding:1px 6px;border-radius:9px;background:var(--raised);color:var(--muted);font-size:11px;font-weight:650;text-align:center}
+.contas-lista{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.conta{padding:10px 8px 10px 12px;border-radius:10px;background:var(--poco);border:1px solid transparent}
+.conta.sem-dona{border-color:rgba(239,193,123,.35)}
+.conta.editando{border-color:var(--line)}
+.conta-topo{display:flex;align-items:flex-start;gap:8px}
+.conta-nomes{flex:1;min-width:0;display:grid;gap:5px}
+.conta-nomes strong{font-size:13px;font-weight:650;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conta-sub{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.conta-email{min-width:0;max-width:100%;color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conta-dona{display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 7px;border-radius:999px;font-size:11px;font-weight:650;line-height:1.5}
+.conta-dona::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.dona-empresa{color:var(--cyan);background:rgba(105,213,229,.1)}
+.dona-minha{color:var(--claro);background:rgba(122,169,255,.12)}
+.dona-nenhuma{color:var(--amber);background:rgba(239,193,123,.12)}
+.conta-icones{flex:none;display:flex;gap:2px;margin-top:-3px}
+.conta-icone{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:color .15s,background .15s}
+.conta-icone svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.conta-icone:hover{color:var(--ink);background:var(--hover)}
+.conta-icone.perigo:hover{color:var(--red);background:rgba(255,152,168,.12)}
+.conta-icone:focus-visible,.conta-nova:focus-visible,.conta-link:focus-visible,.conta-opcao input:focus-visible+span{outline:2px solid var(--gelo);outline-offset:2px}
+.conta.editando .conta-icones{visibility:hidden}
+.conta-decidir{margin-top:10px;padding-top:10px;border-top:1px dashed rgba(239,193,123,.3)}
+.conta-decidir p,.conta-aviso{margin:0 0 8px;font-size:12px;line-height:1.5;color:var(--ink)}
+.conta-bts{display:flex;flex-wrap:wrap;gap:6px}
+.conta-link{margin-top:6px;padding:0;border:0;background:none;color:var(--claro);font:inherit;font-size:12px;cursor:pointer}
+.conta-link:hover{text-decoration:underline}
+.conta-form{display:grid;gap:8px;margin-top:10px}
+.conta-form input:not([type=radio]){width:100%;min-height:38px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px}
+.conta-form input:not([type=radio]):focus{outline:none;border-color:var(--claro)}
+.conta-form label:not(.conta-opcao){font-size:12px;font-weight:650;color:var(--muted)}
+.contas-rodape{margin-top:8px}
+.conta-nova{width:100%;display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;border:1px dashed var(--line);border-radius:10px;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:650;cursor:pointer;transition:color .15s,border-color .15s,background .15s}
+.conta-nova svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.conta-nova:hover{color:var(--ink);border-color:var(--claro);background:var(--raised)}
+.contas-rodape.editando .conta-nova{display:none}
+.contas-rodape .conta-form{margin-top:0;padding:12px;border-radius:10px;background:var(--poco)}
+.conta-quem{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.conta-rotulo{font-size:12px;font-weight:650;color:var(--muted);margin-bottom:-2px}
+.conta-opcao{position:relative;display:block;cursor:pointer}
+.conta-opcao+.conta-opcao{border-left:1px solid var(--line)}
+.conta-opcao input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.conta-opcao span{display:block;padding:9px 6px;text-align:center;font-size:12px;font-weight:650;color:var(--muted);transition:background .2s,color .2s}
+.conta-opcao input:checked+span{background:var(--acao);color:#fff}
+.conta-dica{margin-top:-2px;color:var(--muted);font-size:11.5px}
+.contas-msg{display:block;margin-top:8px}.contas-msg:empty{display:none}
+@media (prefers-reduced-motion:reduce){.conta-icone,.conta-nova,.conta-opcao span{transition:none}}

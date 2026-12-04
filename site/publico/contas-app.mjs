@@ -1,0 +1,134 @@
+// Contas de um app da Composio na ficha da fonte. Cada conta é uma linha: apelido, e-mail (se for diferente do
+// apelido), uma etiqueta com a dona e dois ícones (renomear, remover). Conta sem dona pede a decisão ali mesmo.
+// "Adicionar outra conta" abre o formulário: apelido, quem usa (todos os donos ou só eu) e o login em outra aba.
+// Só o dono chega aqui (o painel inteiro de conexões é dele). Criado uma vez por app: a leitura a cada 5 s redesenha a
+// ficha, mas o que se digitou fica; a lista só é refeita quando nenhum formulário está aberto.
+const SVG = {
+  lapis: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
+  lixo: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+};
+const DONAS = {
+  empresa: { texto: 'Empresa', classe: 'dona-empresa', dica: 'O agente usa esta conta nas conversas de todos os donos.' },
+  minha: { texto: 'Só minha', classe: 'dona-minha', dica: 'Só você vê. O agente usa esta conta só nas suas conversas.' },
+  nenhuma: { texto: 'Sem dona', classe: 'dona-nenhuma', dica: 'Ninguém usa até você decidir.' },
+};
+let serie = 0;
+
+export function criarContasDoApp({ elemento, api, aoMudar }) {
+  const guardados = new Map();
+  const icone = (nome) => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = SVG[nome];
+    return s;
+  };
+
+  return function contasDoApp(item) {
+    const chave = item.toolkit;
+    if (guardados.has(chave)) { guardados.get(chave).mostrar(item); return guardados.get(chave).caixa; }
+    const caixa = elemento('section', undefined, 'contas-app'), titulo = elemento('h4', 'Contas'), contagem = elemento('span', undefined, 'contas-n');
+    const lista = elemento('ul', undefined, 'contas-lista'), msg = elemento('small', undefined, 'ferr-msg contas-msg'), rodape = elemento('div', undefined, 'contas-rodape');
+    titulo.append(contagem);
+    msg.setAttribute('role', 'status');
+    let aberto = 0, atual = item;
+    const botao = (texto, classe, fn) => { const b = elemento('button', texto, classe || 'acao'); b.type = 'button'; b.addEventListener('click', fn); return b; };
+    const botaoIcone = (nome, rotulo, classe, fn) => { const b = botao(undefined, `conta-icone ${classe}`, fn); b.setAttribute('aria-label', rotulo); b.title = rotulo; b.append(icone(nome)); return b; };
+    const executar = async (rota, corpo, ok) => { msg.textContent = ''; try { const r = await api(rota, corpo); if (ok) msg.textContent = ok; await aoMudar(); return r; } catch (e) { msg.textContent = e.message || 'Não foi possível concluir.'; throw e; } };
+
+    // Um formulário por vez dentro da linha (ou no rodapé); enquanto está aberto, a lista não é redesenhada.
+    const formulario = (alvo, classe, conteudo) => {
+      if (aberto) return null;
+      aberto++; alvo.classList.add('editando');
+      const f = elemento('div', undefined, `conta-form ${classe}`);
+      const fechar = () => { aberto--; alvo.classList.remove('editando'); f.remove(); mostrar(atual); };
+      f.append(...conteudo(fechar)); alvo.append(f);
+      f.querySelector('input:not([type=radio]),button')?.focus();
+      return f;
+    };
+    const linhaDeBotoes = (...bs) => { const d = elemento('div', undefined, 'conta-bts'); d.append(...bs); return d; };
+
+    function linhaDe(c) {
+      const dona = c.dona === null ? DONAS.nenhuma : c.meu ? DONAS.minha : DONAS.empresa;
+      const li = elemento('li', undefined, `conta${c.dona === null ? ' sem-dona' : ''}`);
+      const topo = elemento('div', undefined, 'conta-topo'), nomes = elemento('div', undefined, 'conta-nomes');
+      const etiqueta = elemento('span', dona.texto, `conta-dona ${dona.classe}`);
+      const sub = elemento('div', undefined, 'conta-sub');
+      sub.append(etiqueta);
+      if (c.conta && c.conta.toLowerCase() !== String(c.apelido).toLowerCase()) { const e = elemento('small', c.conta, 'conta-email'); e.title = c.conta; sub.append(e); }
+      const nome = elemento('strong', c.apelido); nome.title = c.apelido;
+      nomes.append(nome, sub);
+      const icones = elemento('div', undefined, 'conta-icones');
+      icones.append(
+        botaoIcone('lapis', `Renomear ${c.apelido}`, '', () => formulario(li, 'renomear', fechar => {
+          const entrada = elemento('input'); entrada.value = c.apelido; entrada.maxLength = 40; entrada.setAttribute('aria-label', 'Novo apelido');
+          const salvar = async () => { try { await executar('/api/composio/renomear', { id: c.id, apelido: entrada.value }, 'Apelido salvo.'); fechar(); } catch {} };
+          entrada.addEventListener('keydown', e => { if (e.key === 'Enter') salvar(); if (e.key === 'Escape') fechar(); });
+          return [entrada, linhaDeBotoes(botao('Salvar', 'acao pri', salvar), botao('Cancelar', 'acao fantasma', fechar))];
+        })),
+        botaoIcone('lixo', `Remover ${c.apelido}`, 'perigo', () => formulario(li, 'remover', fechar => [
+          elemento('p', `Desconectar ${c.apelido}? O agente para de usar esta conta e a Composio apaga a ligação.`, 'conta-aviso'),
+          linhaDeBotoes(
+            botao('Desconectar', 'acao perigo cheio', async () => { try { await executar('/api/fontes/remover', { id: atual.toolkit, tipo: 'composio', conta: c.id }, 'Conta desconectada.'); fechar(); } catch {} }),
+            botao('Cancelar', 'acao fantasma', fechar)),
+        ])),
+      );
+      topo.append(nomes, icones);
+      li.append(topo);
+      if (c.dona === null) {
+        const decidir = elemento('div', undefined, 'conta-decidir');
+        decidir.append(elemento('p', 'Quem usa esta conta? Até você decidir, o agente não mexe nela.'), linhaDeBotoes(
+          botao('Todos os donos', 'acao', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da empresa.').catch(() => {})),
+          botao('Só eu', 'acao', () => executar('/api/composio/dona', { id: c.id, pessoal: true }, 'Agora é só sua.').catch(() => {}))));
+        li.append(decidir);
+      } else if (c.meu) {
+        li.append(botao('Passar para a empresa', 'conta-link', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da empresa.').catch(() => {})));
+      }
+      return li;
+    }
+
+    function adicionarOutra() {
+      formulario(rodape, 'nova', fechar => {
+        const id = `conta-${++serie}`;
+        const rotulo = elemento('label', 'Apelido'); rotulo.htmlFor = `${id}-apelido`;
+        const apelido = elemento('input'); apelido.id = `${id}-apelido`; apelido.maxLength = 40; apelido.placeholder = 'Ex.: Agenda do financeiro';
+        const rotuloQuem = elemento('span', 'Quem usa', 'conta-rotulo'); rotuloQuem.id = `${id}-quem`;
+        const quem = elemento('div', undefined, 'conta-quem'), dica = elemento('small', DONAS.empresa.dica, 'conta-dica');
+        quem.setAttribute('role', 'radiogroup'); quem.setAttribute('aria-labelledby', rotuloQuem.id);
+        for (const [valor, texto] of [['empresa', 'Todos os donos'], ['pessoal', 'Só eu']]) {
+          const op = elemento('label', undefined, 'conta-opcao'), r = elemento('input');
+          r.type = 'radio'; r.name = `${id}-quem`; r.value = valor; r.checked = valor === 'empresa';
+          r.addEventListener('change', () => { dica.textContent = valor === 'empresa' ? DONAS.empresa.dica : DONAS.minha.dica; });
+          op.append(r, elemento('span', texto)); quem.append(op);
+        }
+        const abrir = async () => {
+          const pessoal = quem.querySelector('input:checked')?.value === 'pessoal';
+          try {
+            const r = await executar('/api/composio/adicionar', { toolkit: atual.toolkit, apelido: apelido.value, pessoal }, 'Entre na conta na aba que abriu. Quando voltar, ela aparece aqui.');
+            window.open(r.url, '_blank', 'noopener');
+            window.addEventListener('focus', () => { api('/api/composio/atualizar').then(aoMudar).catch(() => {}); }, { once: true });
+            fechar();
+          } catch {}
+        };
+        apelido.addEventListener('keydown', e => { if (e.key === 'Enter') abrir(); if (e.key === 'Escape') fechar(); });
+        return [rotulo, apelido, rotuloQuem, quem, dica, linhaDeBotoes(botao('Abrir o login', 'acao pri', abrir), botao('Cancelar', 'acao fantasma', fechar))];
+      });
+    }
+
+    const nova = botao(undefined, 'conta-nova', adicionarOutra);
+    nova.append(icone('mais'), elemento('span', 'Adicionar outra conta'));
+
+    function mostrar(novo) {
+      atual = novo;
+      const cs = novo.contas ?? [];
+      contagem.textContent = cs.length > 1 ? String(cs.length) : '';
+      if (aberto) return;
+      lista.replaceChildren(...cs.map(linhaDe));
+    }
+
+    rodape.append(nova);
+    caixa.append(titulo, lista, rodape, msg);
+    guardados.set(chave, { caixa, mostrar });
+    mostrar(item);
+    return caixa;
+  };
+}

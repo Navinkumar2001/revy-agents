@@ -3,6 +3,7 @@ import { iconeFonte, marcaFonte } from './galaxia.mjs';
 import { criarMapa, VISTAS } from './mapa.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './modelos-ui.js';
 import { criarLigarApp } from './ligar-app.mjs';
+import { criarContasDoApp } from './contas-app.mjs';
 
 const $ = id => document.getElementById(id);
 let estado, selecionado = null, secao = null, anterior = new Set(), ocupado = false, assinatura = '';
@@ -75,6 +76,7 @@ function desenharDetalhe(item,tipo) {
     if(item.nota)d.append(elemento('p',item.nota));
     d.append(elemento('p',item.estado==='falha recente'?'Há falha registrada nas últimas 24 horas. Confira a configuração e o serviço.':'A configuração local não comprova acesso ao serviço.'));
     d.append(campos([['Estado',item.estado],['Verificação',item.medicao],...(item.modelo?[['Modelo',item.modelo]]:[])]));
+    if(item.toolkit&&item.contas)d.append(contasDoApp(item));
     if(['composio','oauth'].includes(item.remocao?.tipo))d.append(ferramentasDoApp(item));
   }
   if(tipo==='cron')d.append(campos([['Pessoa',nomePessoa(item.pessoa)],['Quando',item.quando||item.horario||'Inválido'],['Próxima',item.proxima?hora(item.proxima):'Fora dos próximos 7 dias'],['Última',hora(item.ultima)],['Resultado',item.resultado],['Estado',item.status]]));
@@ -348,6 +350,8 @@ function botaoComposio() {
 // Buscar e ligar app novo (site/publico/ligar-app.mjs). Criado uma vez: a leitura a cada 5 s redesenha a seção, mas o que se digitou fica.
 let adicionar;
 const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar()});
+// Contas de um app da Composio na ficha da fonte (site/publico/contas-app.mjs). Criado uma vez, como o de adicionar fonte.
+const contasDoApp=criarContasDoApp({elemento,api,aoMudar:()=>atualizar()});
 const SECOES={
   saude:{titulo:'Saúde',render(c) {
     const saude=estado.saude;if(!saude)return {resumo:'Sem leitura da saúde.'};
