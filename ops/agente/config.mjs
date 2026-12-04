@@ -171,11 +171,12 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     for (const outra of nomes.filter((n) => n !== p)) {
       deny.push(`brain_${outra}__*`);
     }
+    // Code Mode (executor Node) roda no host do gateway e não é fronteira de segurança: só o dono o tem.
     entries[p] = {
       workspace: `\${BRAIN_WORKSPACE}/privado/${p}`,
       tools: eDono
         ? { allow, deny, fs: { workspaceOnly: false }, exec: { host: "gateway", mode: "full" } }
-        : { allow, deny, fs: { workspaceOnly: true } },
+        : { allow, deny, fs: { workspaceOnly: true }, codeMode: false },
     };
   }
 

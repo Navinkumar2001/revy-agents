@@ -81,6 +81,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_ana__*"],
             deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_bia__*"],
             fs: { workspaceOnly: true },
+            codeMode: false,
           },
         },
         bia: {
@@ -89,6 +90,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_bia__*"],
             deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_ana__*"],
             fs: { workspaceOnly: true },
+            codeMode: false,
           },
         },
       },
@@ -201,6 +203,12 @@ test("colaborador com Telegram não entra no allowFrom: o bot responde só ao do
   assert.equal(semDono.channels, undefined);
   assert.equal(semDono.commands, undefined);
   assert.equal(montarConfig({ gustavo: { dono: true, telegram: null }, ana }).channels, undefined);
+});
+
+test("Code Mode: colaborador sai com codeMode desligado (executor Node roda no host), dono fica sem a chave", () => {
+  const entries = montarConfig({ gustavo, ana }).agents.entries;
+  assert.equal(entries.ana.tools.codeMode, false);
+  assert.ok(!("codeMode" in entries.gustavo.tools));
 });
 
 test("só o grupo Brain existe e ele não conversa", () => {
