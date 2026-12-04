@@ -22,7 +22,7 @@ import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
-import { retomarNoTelegram } from './retomar.mjs';
+import { retomarNoCanal } from './retomar.mjs';
 import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDoAgente, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
@@ -193,7 +193,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoTelegram(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -661,8 +661,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:r.aprovacao.agente,tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.
           if (r.aprovacao.estado === 'aceito' && r.aprovacao.tipo === 'liberar') { liberarAcao(raiz,r.aprovacao.cron,r.aprovacao.tool); await gravarNoGit([relativo.crons]); }
-          // Pedido do Telegram: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.
-          if (caminhoDaDecisao(r.aprovacao) === 'telegram') Promise.resolve().then(() => retomar(r.aprovacao,dados.decisao)).catch(() => console.error('Painel: o agente não retomou a conversa do Telegram.'));
+          // Pedido do Telegram ou do WhatsApp: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.
+          const canalDoPedido = caminhoDaDecisao(r.aprovacao);
+          if (['telegram','whatsapp'].includes(canalDoPedido)) Promise.resolve().then(() => retomar(r.aprovacao,dados.decisao)).catch(() => console.error(`Painel: o agente não retomou a conversa do ${canalDoPedido === 'whatsapp' ? 'WhatsApp' : 'Telegram'}.`));
           return json(200,{aprovacao:publica(r.aprovacao)});
         }
         // "Resumir e continuar em conversa nova": o resumo sai da sessão da conversa, no modelo dela.

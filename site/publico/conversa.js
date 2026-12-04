@@ -797,7 +797,7 @@ function cartaoDeAprovacao(a) {
   card.append(topo, elemento('div', a.titulo, 'cv-aprov-acao'));
   if (linhas.children.length) card.append(linhas);
   card.append(pe);
-  if (a.caminho === 'telegram') { card.classList.add('cv-aprov-zap'); const aviso = elemento('p', undefined, 'cv-aprov-aviso'); aviso.setAttribute('role', 'status'); card.append(aviso); }
+  if (a.caminho === 'telegram' || a.caminho === 'whatsapp') { card.classList.add('cv-aprov-zap'); const aviso = elemento('p', undefined, 'cv-aprov-aviso'); aviso.setAttribute('role', 'status'); card.append(aviso); }
   pintarAprovacao(card, a);
   return card;
 }
@@ -855,7 +855,7 @@ async function decidirAprovacao(id, decisao) {
     const r = await pedir('/api/aprovacoes/decidir', { id, decisao });
     atualizarAprovacao(r.aprovacao);
     // Pedido do Telegram: o servidor acorda o agente lá; aqui não se manda mensagem nenhuma.
-    if (a.caminho === 'telegram' || somenteLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? 'O agente continua pelo Telegram.' : 'Recusado.'; return; }
+    if (a.caminho === 'telegram' || a.caminho === 'whatsapp' || somenteLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? `O agente continua pelo ${a.caminho === 'whatsapp' ? 'WhatsApp' : 'Telegram'}.` : 'Recusado.'; return; }
     // A mensagem visível é o que faz o agente retomar: ele refaz a chamada ou pergunta o que mudar.
     $('pedido').value = decisao === 'aceitar' ? `Aprovado: ${a.titulo}. Pode fazer.` : `Recusei: ${a.titulo}.`;
     controles();

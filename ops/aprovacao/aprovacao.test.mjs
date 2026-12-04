@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoTelegram, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto } from "./aprovacao.mjs";
+import { alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -210,4 +210,69 @@ test("daConversaDoZap: pedidos do zap do agente entre 60 s antes da conversa e a
   const ids = (x) => x.map((r) => r.id);
   assert.deepEqual(ids(daConversaDoZap(lista, "ana", { criada: 10_000_000, proxima: 20_000_000 })), ["folga", "a", "b"]);
   assert.deepEqual(ids(daConversaDoZap(lista, "ana", { criada: 10_000_000, proxima: null })), ["folga", "a", "b", "depois"]);
+});
+
+test("caminho da decisão no WhatsApp: chave válida decide; chave torta cai no painel; o Telegram segue como hoje", () => {
+  const chave = "agent:ana:whatsapp:direct:+5551900000001";
+  assert.equal(caminhoDaDecisao({ cron: "c1", canal: "whatsapp", chave }), "rotina");
+  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave, sessao: "s" }), "whatsapp");
+  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave: "agent:ana:whatsapp:direct:+123", sessao: "s" }), "painel");
+  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave: "agent:ana:main", sessao: null }), "nenhum");
+  assert.equal(caminhoDaDecisao({ canal: "telegram", chave, sessao: "s" }), "painel");
+  assert.equal(caminhoDaDecisao({ canal: "whatsapp", chave: "agent:ana:telegram:direct:123456", sessao: "s" }), "painel");
+  assert.equal(caminhoDaDecisao({ canal: "telegram", chave: "agent:ana:telegram:direct:123456", sessao: "s" }), "telegram");
+});
+
+test("daConversaDoZap com canal whatsapp pega só pedidos do WhatsApp; sem canal segue no Telegram", () => {
+  const p = (id, criado, canal) => ({ id, agente: "ana", canal, criado });
+  const lista = [p("zap", 10_000_000, "whatsapp"), p("tele", 10_000_001, "telegram"), p("painel", 10_000_002, null)];
+  const ids = (x) => x.map((r) => r.id);
+  assert.deepEqual(ids(daConversaDoZap(lista, "ana", { criada: 10_000_000, canal: "whatsapp" })), ["zap"]);
+  assert.deepEqual(ids(daConversaDoZap(lista, "ana", { criada: 10_000_000 })), ["tele"]);
+});
+
+test("perguntaDoWhatsApp e acaoDoTitulo com o título em forma de pergunta", () => {
+  const a = { id: "0123456789abcdef", expira: Date.UTC(2026, 9, 19, 1, 30), titulo: "Você quer mandar um e-mail para joao@x.com?", onde: "Gmail", detalhes: [] };
+  assert.match(perguntaDoWhatsApp(a), /^\*Você quer mandar um e-mail para joao@x\.com\?\* \(Gmail\)/);
+  const comPara = { ...a, detalhes: [["Para", "joao@x.com"], ["Assunto", "oi"]] };
+  assert.equal(perguntaDoWhatsApp(comPara), "*Você quer mandar um e-mail?* (Gmail)\nPara: joao@x.com\nAssunto: oi\nResponda sim ou não. Vale por 30 min.");
+  const antigo = { ...a, titulo: "Gmail send email", detalhes: [["Para", "joao@x.com"]] };
+  assert.equal(perguntaDoWhatsApp(antigo), "Posso fazer isto? *Gmail send email* (Gmail)\nPara: joao@x.com\nResponda sim ou não. Vale por 30 min.");
+});
+
+test("no WhatsApp, o navegador vira frase sem código nem Chrome", () => {
+  const nav = (acao, p) => ({ id: "0123456789abcdef", ...precisaDeSim(`playwright__browser_${acao}`, p) });
+  const codigo = perguntaDoWhatsApp(nav("evaluate", { element: "página", function: "() => getComputedStyle(document.body).color" }));
+  assert.equal(codigo, "*Posso fazer uma ação automática na página que abri no navegador?* Faço isso no computador do agente, não no seu celular.\nResponda sim ou não. Vale por 30 min.");
+  assert.doesNotMatch(codigo, /getComputedStyle|Chrome|Elemento|Código/);
+  assert.match(perguntaDoWhatsApp(nav("click", { element: 'botão "Enviar"' })), /^\*Posso clicar em "botão Enviar" no navegador\?\*/);
+  assert.match(perguntaDoWhatsApp(nav("file_upload", { paths: ["C:/x/proposta.pdf"] })), /^\*Posso enviar um arquivo pelo site no navegador\?\*[^\n]*\nArquivos: proposta\.pdf\n/);
+});
+
+test("perguntaDoTelegram com navegador continua técnica, como hoje", () => {
+  const a = { titulo: "Rodar código na página", onde: "Navegador · seu Chrome", detalhes: [["Código", "x()"]] };
+  assert.match(perguntaDoTelegram(a), /Rodar código na página/);
+  assert.match(perguntaDoTelegram(a), /Código: x\(\)/);
+});
+
+test("Composio por dono (composio_<p>__): escrita pede sim, leitura passa, e o cartão mostra de qual conta sai", () => {
+  const c = precisaDeSim("composio_ana__GMAIL_SEND_EMAIL", { recipient_email: "ana@x.com", subject: "Oi", conta: "Financeiro" });
+  assert.equal(c.onde, "Gmail");
+  assert.match(c.titulo, /mandar um e-mail para ana@x.com/);
+  assert.deepEqual(c.detalhes[0], ["Conta", "Financeiro"]);
+  assert.equal(precisaDeSim("composio_ana__GMAIL_FETCH_EMAILS", { conta: "Financeiro" }), null);
+  assert.notEqual(precisaDeSim("composio_joao__GOOGLECALENDAR_CREATE_EVENT", { summary: "Reuniao", conta: "Agenda" }), null);
+});
+
+test("Composio de um servidor só (pessoas desligado): o cartão não mostra Conta, como hoje", () => {
+  const d = precisaDeSim("composio__GMAIL_SEND_EMAIL", { conta: "trabalho", to: "a@b.c", subject: "x" });
+  assert.ok(!d.detalhes.some(([r]) => r === "Conta"));
+});
+
+test("o sim de uma conversa do WhatsApp não decide pedido de outra conversa nem do Telegram", async () => {
+  const e = registroEmMemoria();
+  const pedir = (chave, canal) => conferir(e, { agente: "bia", chave, sessao: null, toolName: "composio__GMAIL_SEND_EMAIL", params: { to: `${canal}@x.com` }, canal }, 1000);
+  await pedir("agent:bia:telegram:direct:1", "telegram");
+  await pedir("agent:bia:whatsapp:direct:+5551900000002", "whatsapp");
+  assert.equal(await alvoDoSim(e, "bia", "agent:bia:whatsapp:direct:+5551900000003", 2000), null);
 });

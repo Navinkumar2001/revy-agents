@@ -70,7 +70,7 @@ if (botao) {
       try {
         const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao }) });
         const d = await r.json().catch(() => ({}));
-        const aceito = a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : 'Aceito.';
+        const aceito = a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
         retorno.textContent = r.ok ? (decisao === 'aceitar' ? aceito : 'Recusado.') : (d.erro || 'Não foi possível concluir.');
         if (r.ok) setTimeout(ler, 800); else sim.disabled = nao.disabled = false;
       } catch { retorno.textContent = 'O painel não respondeu.'; sim.disabled = nao.disabled = false; }

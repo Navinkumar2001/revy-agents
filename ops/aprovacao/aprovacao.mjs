@@ -70,9 +70,10 @@ function ondeDoMcp(servidor, tool) {
 
 // Os detalhes do cartão: o que a pessoa precisa ver para decidir. Nunca campo com cara de segredo.
 const CAMPOS = [["to", "Para"], ["recipient", "Para"], ["recipient_email", "Para"], ["email_address", "Para"], ["attendees", "Convidados"], ["cc", "Cópia"], ["extra_recipients", "Cópia"], ["role", "Permissão"], ["subject", "Assunto"], ["title", "Título"], ["summary", "Título"], ["name", "Nome"], ["file_name", "Arquivo"], ["start_datetime", "Início"], ["start", "Início"], ["date", "Data"], ["amount", "Valor"], ["valor", "Valor"], ["horas", "Horas"], ["obra", "Obra"], ["body", "Conteúdo"], ["message", "Conteúdo"], ["text", "Conteúdo"], ["commentary", "Conteúdo"]];
-function detalhesDoMcp(params) {
+// Com `conta` (Composio por dono), o cartão diz de qual conta a ação sai, antes dos outros campos.
+function detalhesDoMcp(params, { conta = false } = {}) {
   const saida = [];
-  for (const [campo, rotulo] of CAMPOS) {
+  for (const [campo, rotulo] of conta ? [["conta", "Conta"], ...CAMPOS] : CAMPOS) {
     if (saida.length >= 5) break;
     const v = params?.[campo];
     if (v === undefined || v === null || v === "" || SEGREDO.test(campo) || saida.some(([r]) => r === rotulo)) continue;
@@ -132,7 +133,7 @@ export function precisaDeSim(toolName, params = {}) {
   const soEscrita = /^github_escrita$/i.test(servidor);
   if (!soEscrita && (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool))) return null;
   const onde = ondeDoMcp(servidor, tool);
-  return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(p) };
+  return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(p, { conta: /^composio_[a-z0-9-]+$/i.test(servidor) }) };
 }
 
 // Ação arriscada (enviar, pagar, comprar, excluir, aceitar termos…): em rotina, pede "sim" nas primeiras
@@ -240,11 +241,13 @@ async function vencer(registro, r, agora) {
   return (await registro.trocar(vencido, "pendente")) ? vencido : (await registro.ler(r.id)) ?? vencido;
 }
 
-// Por onde o pedido é decidido e o agente retoma: "rotina" (sem conversa, o sino decide), "telegram" (o servidor
+// Por onde o pedido é decidido e o agente retoma: "rotina" (sem conversa, o sino decide), "telegram" ou "whatsapp" (o servidor
 // manda a retomada), "painel" (a conversa aberta no navegador decide e manda a mensagem) ou "nenhum".
 const CHAVE_TELEGRAM = /^agent:[a-z0-9_-]+:telegram:direct:\d+$/;
+const CHAVE_WHATSAPP = /^agent:[a-z0-9_-]+:whatsapp:direct:\+\d{10,15}$/;
 export function caminhoDaDecisao(r) {
   if (r.cron || r.tipo === "liberar") return "rotina";
+  if (r.canal === "whatsapp" && CHAVE_WHATSAPP.test(String(r.chave ?? ""))) return "whatsapp";
   if (r.canal === "telegram" && CHAVE_TELEGRAM.test(String(r.chave ?? ""))) return "telegram";
   return r.sessao ? "painel" : "nenhum";
 }
@@ -291,8 +294,8 @@ export async function decidir(registro, { id, agente, decisao }, agora = Date.no
 export const todasDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente);
 // Conversa do zap no painel: o pedido não traz o id dela (a sessão é a do OpenClaw), então vale a janela.
 // Vai de 60 s antes da conversa até o começo da próxima do mesmo número (sem próxima, não tem fim).
-export const daConversaDoZap = (pedidos, agente, { criada, proxima = null }) =>
-  pedidos.filter((r) => r.agente === agente && r.canal === "telegram" && r.criado >= criada - 60_000 && (proxima === null || r.criado < proxima));
+export const daConversaDoZap = (pedidos, agente, { criada, proxima = null, canal = "telegram" }) =>
+  pedidos.filter((r) => r.agente === agente && r.canal === canal && r.criado >= criada - 60_000 && (proxima === null || r.criado < proxima));
 export const daSessao = async (registro, sessao, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.sessao === sessao);
 // O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
 export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
@@ -339,3 +342,29 @@ export function perguntaDoTelegram(a) {
   return linhas.join("\n");
 }
 
+// Navegador no WhatsApp: quem lê não é técnico. "Rodar código na página (Navegador · seu Chrome)" com uma linha de
+// JavaScript deixa a pessoa sem saber o que aprova, e "seu Chrome" faz parecer que o celular dela seria usado.
+// Sem código, sem elemento, sem "Chrome": a ação em palavras. O cartão do painel segue com os detalhes.
+const NAVEGADOR_NO_ZAP = [
+  [/^Rodar código na página$/, "fazer uma ação automática na página que abri"],
+  [/^Clicar em (.+)$/, (_, alvo) => `clicar em ${alvo}`],
+  [/^Enviar arquivo pela página$/, "enviar um arquivo pelo site"],
+  [/^Confirmar a caixa de diálogo da página$/, "confirmar um aviso do site"],
+  [/^Preencher formulário$/, "preencher um formulário do site"],
+];
+function perguntaDoNavegador(a) {
+  const titulo = String(a.titulo);
+  const achado = NAVEGADOR_NO_ZAP.find(([re]) => re.test(titulo));
+  const acao = achado ? titulo.replace(achado[0], achado[1]) : titulo.replace(/^./, (c) => c.toLowerCase());
+  const linhas = [`*Posso ${acao} no navegador?* Faço isso no computador do agente, não no seu celular.`];
+  for (const [r, v] of a.detalhes ?? []) if (r === "Arquivos" || r === "Texto") linhas.push(`${r}: ${v}`);
+  linhas.push("Responda sim ou não. Vale por 30 min.");
+  return linhas.join("\n");
+}
+
+// Pergunta do WhatsApp, em texto: o mesmo resumo do cartão.
+export function perguntaDoWhatsApp(a) {
+  if (String(a.onde ?? "").startsWith("Navegador")) return perguntaDoNavegador(a);
+  // Mesmo texto da pergunta do Telegram para tudo que não é navegador.
+  return perguntaDoTelegram(a);
+}
