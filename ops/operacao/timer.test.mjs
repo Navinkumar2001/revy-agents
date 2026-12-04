@@ -612,3 +612,142 @@ test("aviso da sessão do WhatsApp segue pelo número, como na peça 3 (fixa)", 
   await enviar({ canal: "whatsapp", numero: "+5551900000002", texto: "a" });
   assert.deepEqual(zaps, [["+5551900000002", "a"]]);
 });
+
+// Coleta das fontes (peça 5): o passo do timer lê só a conta escolhida em coleta-fontes.json.
+const MODULOS_COLETA = { pessoas: true, memoriaProjetos: true, coletaFontes: true };
+const LIGAR_EMAIL = (r, chave = { ligada: true, ligadaEm: "2026-10-01", conta: "c1" }, modulos = MODULOS_COLETA) => {
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(join(r, "config", "coleta-fontes.json"), JSON.stringify({ email: chave }));
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos }));
+};
+const RES = (restam) => ({ gravados: 0, propostos: 0, dosDonos: 0, recusados: 0, restam, filaCheia: false, mexidos: [] });
+const T_COLETA = Date.parse("2026-11-02T12:00:00Z");
+const GMAIL = (id, dona = "empresa", toolkit = "gmail") => ({ id, toolkit, dona });
+const espiar = (extra = {}) => {
+  const n = { composio: 0, contas: 0, adaptador: [], coletar: 0 };
+  const deps = {
+    chamarComposio: () => { n.composio++; return async () => ({}); },
+    contasDaEmpresa: async () => { n.contas++; return [GMAIL("c1")]; },
+    adaptadorDe: (id, { conta }) => { n.adaptador.push(conta); return { ler: async () => ({ itens: [] }) }; },
+    coletarFontes: async () => { n.coletar++; return RES(false); },
+    chamarModelo: async () => "[]",
+    ...extra,
+  };
+  return { n, deps };
+};
+
+test("coletaDeFontesDoTimer: restam true não marca o dia; restam false marca", async () => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { coletaDevida, lerFeitos } = await import("../empresa/aprendizado.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc);
+  const deps = (restam) => espiar({ coletarFontes: async () => RES(restam) }).deps;
+  await coletaDeFontesDoTimer(pc, deps(true))(T_COLETA);
+  assert.equal(coletaDevida(lerFeitos(pc), T_COLETA), true);
+  await coletaDeFontesDoTimer(pc, deps(false))(T_COLETA);
+  assert.equal(coletaDevida(lerFeitos(pc), T_COLETA), false);
+  assert.equal(await coletaDeFontesDoTimer(pc, deps(false))(T_COLETA), null);
+});
+
+test("coletaDeFontesDoTimer: filaCheia não marca o dia e deixa uma linha no log", async (t) => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { coletaDevida, lerFeitos } = await import("../empresa/aprendizado.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc);
+  const linhas = [];
+  t.mock.method(console, "log", (l) => linhas.push(String(l)));
+  t.mock.method(console, "error", (l) => linhas.push(String(l)));
+  await coletaDeFontesDoTimer(pc, espiar({ coletarFontes: async () => ({ ...RES(false), filaCheia: true }) }).deps)(T_COLETA);
+  assert.equal(coletaDevida(lerFeitos(pc), T_COLETA), true);
+  assert.deepEqual(linhas.filter((l) => l.startsWith("coleta-fontes:")), ["coleta-fontes: fila cheia (10 propostas da coleta esperando), fonte não lida"]);
+});
+
+test("coletaDeFontesDoTimer: sem chave ligada não cria o cliente da Composio", async () => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { pc } = montar();
+  const { n, deps } = espiar({ coletarFontes: async () => { throw new Error("não devia rodar"); } });
+  assert.equal(await coletaDeFontesDoTimer(pc, deps)(T_COLETA), null);
+  assert.equal(n.composio, 0);
+});
+
+test("coletaDeFontesDoTimer: chave ligada com cliente nulo lança", async () => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc);
+  await assert.rejects(coletaDeFontesDoTimer(pc, { chamarComposio: () => null })(T_COLETA));
+});
+
+test("coletaDeFontesDoTimer: chave ligada sem conta escolhida devolve null e nada é lido", async () => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { coletaDevida, lerFeitos } = await import("../empresa/aprendizado.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc, { ligada: true, ligadaEm: "2026-10-01" });
+  const { n, deps } = espiar();
+  assert.equal(await coletaDeFontesDoTimer(pc, deps)(T_COLETA), null);
+  assert.deepEqual(n, { composio: 0, contas: 0, adaptador: [], coletar: 0 });
+  assert.equal(coletaDevida(lerFeitos(pc), T_COLETA), true);
+});
+
+test("coletaDeFontesDoTimer: conta escolhida que não é da empresa é recusada", async () => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc, { ligada: true, ligadaEm: "2026-10-01", conta: "c2" });
+  // A lista traz a não-empresa de propósito: a recusa é do contaDaColeta, não do filtro.
+  const { n, deps } = espiar({ contasDaEmpresa: async () => [GMAIL("c1"), GMAIL("c2", "ana")] });
+  assert.equal(await coletaDeFontesDoTimer(pc, deps)(T_COLETA), null);
+  assert.equal(n.adaptador.includes("c2"), false);
+  assert.equal(n.coletar, 0);
+});
+
+test("coletaDeFontesDoTimer: conta escolhida de outro app é recusada", async () => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc, { ligada: true, ligadaEm: "2026-10-01", conta: "c3" });
+  const { n, deps } = espiar({ contasDaEmpresa: async () => [GMAIL("c3", "empresa", "googledrive")] });
+  assert.equal(await coletaDeFontesDoTimer(pc, deps)(T_COLETA), null);
+  assert.equal(n.coletar, 0);
+});
+
+test("coletaDeFontesDoTimer: com conta escolhida válida, lê só ela, nunca a primeira da lista", async () => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc, { ligada: true, ligadaEm: "2026-10-01", conta: "c2" });
+  const { n, deps } = espiar({ contasDaEmpresa: async () => [GMAIL("c1"), GMAIL("c2")] });
+  await coletaDeFontesDoTimer(pc, deps)(T_COLETA);
+  assert.deepEqual(n.adaptador, ["c2"]);
+  assert.equal(n.coletar, 1);
+});
+
+test("rodada: coleta-fontes que lança vira alerta, não marca o dia e o passo seguinte roda", async () => {
+  const { coletaDevida, lerFeitos } = await import("../empresa/aprendizado.mjs");
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc);
+  let busca = 0;
+  const { deps } = espiar({ coletarFontes: async () => { throw new Error("composio caiu"); } });
+  const r = await rodada({ raiz: pc, agora: T_COLETA, coletaFontes: coletaDeFontesDoTimer(pc, deps), busca: async () => { busca++; } });
+  assert.ok(r.alertas.some((a) => a.detalhe === "coleta-fontes: composio caiu"));
+  assert.equal(busca, 1);
+  assert.equal(coletaDevida(lerFeitos(pc), T_COLETA), true);
+});
+
+test("rodada lenta: sem coletaFontes ligada o passo não roda nem aparece no log; ligado, roda", async (t) => {
+  const { pc } = montar();
+  let chamadas = 0;
+  const coletaFontes = async () => { chamadas++; return null; };
+  const linhas = [];
+  t.mock.method(console, "log", (l) => linhas.push(String(l)));
+  t.mock.method(console, "error", (l) => linhas.push(String(l)));
+  const rodarCom = async (modulos) => {
+    writeFileSync(join(pc, "config", "cliente.json"), JSON.stringify({ modulos }));
+    chamadas = 0;
+    return { r: await rodada({ raiz: pc, agora: T_COLETA, parte: "lenta", coletaFontes }), chamadas };
+  };
+  mkdirSync(join(pc, "config"), { recursive: true });
+  const off = await rodarCom({});
+  assert.equal(off.chamadas, 0);
+  assert.equal(JSON.stringify(off.r).includes("coleta-fontes"), false);
+  assert.equal(linhas.some((l) => l.includes("coleta-fontes")), false);
+  assert.equal((await rodarCom({ memoriaProjetos: true, coletaFontes: true })).chamadas, 0);
+  assert.equal((await rodarCom(MODULOS_COLETA)).chamadas, 1);
+});

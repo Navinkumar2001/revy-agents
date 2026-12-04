@@ -36,6 +36,9 @@ export function devidos(feitos, agora) {
   };
 }
 
+// A coleta das fontes: das 3h em diante, uma vez por dia (o timer marca o dia só quando ela termina).
+export const coletaDevida = (feitos, agora) => Number(partes(agora).hour) >= 3 && feitos.coletaFontes !== diaDe(agora);
+
 const arquivo = (raiz, nome) => join(pastaDeEstado(raiz), nome);
 export const lerFeitos = (raiz) => lerJson(arquivo(raiz, "brain-aprendizado.json")) ?? {};
 export function marcarFeito(raiz, laco, agora) {

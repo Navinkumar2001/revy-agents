@@ -64,7 +64,7 @@ const envelope = response => ({ content: [{ type: 'text', text: JSON.stringify({
 const resposta = (messages, extra = {}) => envelope({ successful: true, data: { messages, ...extra } });
 
 const msg = { messageId: 'm1', subject: 'Cronograma revisado', sender: 'Ana Teste <ana@exemplo.test>', messageText: 'Entrega do executivo em 15/12.', messageTimestamp: '2026-10-30T01:30:00Z', display_url: 'https://mail.google.com/mail/u/0/#all/FMfcgxInventado', preview: { body: 'prévia', subject: 'Cronograma revisado' } };
-const ler = (chamar, p = {}) => adaptadorGmail({ chamar }).ler({ desde: '2026-10-25', max: 5, ...p });
+const ler = (chamar, p = {}) => adaptadorGmail({ chamar, conta: 'c1' }).ler({ desde: '2026-10-25', max: 5, ...p });
 
 test('adaptadorGmail pede uma mensagem por chamada, só GMAIL_FETCH_EMAILS, e traduz', async () => {
   const chamadas = [];
@@ -163,4 +163,15 @@ test('prévia que repete o token volta incompleta e mantém a posição', async 
 test('resposta completa que repete o token continua encerrando sem incompleta', async () => {
   const r = await ler(async () => resposta([msg], { nextPageToken: 'pos' }), { max: 5, paginaToken: 'pos' });
   assert.deepEqual([r.incompleta, r.proximo], [undefined, null]);
+});
+
+test('adaptadorGmail sem conta lança em vez de cair na conta padrão da Composio', () => {
+  assert.throws(() => adaptadorGmail({ chamar: async () => ({}) }), /conta da empresa obrigatória/);
+  assert.throws(() => adaptadorGmail({ chamar: async () => ({}), conta: '' }), /conta da empresa obrigatória/);
+});
+
+test('contaDaColeta com lista de contas inválida devolve null', () => {
+  assert.equal(contaDaColeta('email', { conta: 'c1' }, null), null);
+  assert.equal(contaDaColeta('email', { conta: 'c1' }, undefined), null);
+  assert.equal(contaDaColeta('email', { conta: 'c1' }, {}), null);
 });

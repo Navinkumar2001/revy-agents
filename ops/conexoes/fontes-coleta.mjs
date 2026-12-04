@@ -58,6 +58,8 @@ export const paraItem = m => ({
 // Uma mensagem por chamada: com mais de uma a Composio devolve só o preview, com o texto cortado.
 // A coleta grava na memória compartilhada: `conta` é a conta escolhida para a fonte, de dona empresa, nunca pessoal.
 export function adaptadorGmail({ chamar, conta }) {
+  // Sem conta a Composio usaria a conta padrão, que pode ser pessoal.
+  if (typeof conta !== 'string' || !conta) throw new Error('adaptadorGmail: conta da empresa obrigatória.');
   const { executar } = criarLeituras({ tools: ['GMAIL_FETCH_EMAILS'], chamar, conta });
   return {
     async ler({ desde, paginaToken, max }) {
@@ -90,7 +92,7 @@ export function contaDaColeta(id, chave, contas) {
   const fonte = FONTES[id];
   const conta = chave?.conta;
   if (!fonte || typeof conta !== 'string' || !ID_CONTA.test(conta)) return null;
-  return contas.some(c => c.id === conta && c.toolkit === fonte.toolkit && c.dona === EMPRESA) ? conta : null;
+  return Array.isArray(contas) && contas.some(c => c.id === conta && c.toolkit === fonte.toolkit && c.dona === EMPRESA) ? conta : null;
 }
 
 // "Disponível" = há conta escolhida e válida para a fonte E já existe leitor para ela. Hoje só o email passa.

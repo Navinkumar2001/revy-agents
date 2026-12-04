@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { devidos, guardarColheita, numerosDaResposta, pedidoDaReflexao, propostasDosNumeros, refletir } from "./aprendizado.mjs";
+import { coletaDevida, devidos, guardarColheita, numerosDaResposta, pedidoDaReflexao, propostasDosNumeros, refletir } from "./aprendizado.mjs";
 import { colherTudo, formatar } from "./colheita.mjs";
 import { lacosDeAprendizado } from "../operacao/timer.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
@@ -79,4 +79,10 @@ test("sem dono a reflexão não roda: o perfil reflexao só existe na config com
   writeFileSync(arquivoPessoas(r), JSON.stringify({ vanusa: {} }));
   const sinais = { desde: async () => [{ criada: "2026-10-19T13:00:00.000Z", pessoa: "vanusa", tipo: "cortado", detalhe: {} }], registrar: async () => {} };
   assert.deepEqual(await refletir({ raiz: r, banco: { consultar: async () => ({ rows: [] }) }, sinais, perguntar: async () => assert.fail("não devia perguntar") }), { feito: false, motivo: "sem dono" });
+});
+
+test("coletaDevida: das 3h em diante, uma vez por dia", () => {
+  assert.equal(coletaDevida({}, SP("2026-10-19T05:59:00Z")), false); // 2h59 em São Paulo
+  assert.equal(coletaDevida({}, SP("2026-10-19T06:00:00Z")), true);
+  assert.equal(coletaDevida({ coletaFontes: "2026-10-19" }, SP("2026-10-19T12:00:00Z")), false);
 });

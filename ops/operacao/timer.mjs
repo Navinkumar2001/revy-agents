@@ -39,7 +39,7 @@ import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
 import { avisoDaPropostaPara, criarPush } from "./push.mjs";
-import { devidos, guardarColheita, lerFeitos, marcarFeito, primeiroDono, refletir } from "../empresa/aprendizado.mjs";
+import { coletaDevida, devidos, diaDe, guardarColheita, lerFeitos, marcarFeito, primeiroDono, refletir } from "../empresa/aprendizado.mjs";
 import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
 import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
@@ -49,6 +49,12 @@ import { DESTINOS_DE_TOPICO, exigirSemTelefone, marcarLenta, rodarDevidos, valid
 import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
+import { chamarComposio } from "../conexoes/composio.mjs";
+import { contasDaEmpresa } from "../conexoes/composio-donas.mjs";
+import { FONTES, adaptadorDe, contaDaColeta, lerChaves } from "../conexoes/fontes-coleta.mjs";
+import { coletarFontes } from "../empresa/coleta-fontes.mjs";
+import { coletaFontesLigada } from "../empresa/memoria-projetos.mjs";
+import { chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { lerPessoas, sincronizar, textoDaResposta } from "../pessoas/pessoa.mjs";
 import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 
@@ -297,6 +303,36 @@ function avisarPropostas(raiz) {
   };
 }
 
+// Coleta de fatos das fontes ligadas (email etc.), uma vez por dia a partir das 3h. Só marca o dia quando
+// a fila não encheu no meio (restam e filaCheia false); sem nenhuma fonte com conta escolhida nem cria o cliente da Composio.
+// A coleta grava na memória compartilhada: lê só a conta escolhida para a fonte em coleta-fontes.json, e só se ela
+// ainda é da empresa e do app. Sem conta escolhida, não lê nada.
+// Chave com conta e cliente fora de leitura lança e vira alerta; fonte sem adaptador é pulada.
+export function coletaDeFontesDoTimer(raiz, deps = {}) {
+  const { chamarComposio: criarCliente = chamarComposio, contasDaEmpresa: contasEmpresa = contasDaEmpresa, adaptadorDe: criarAdaptador = adaptadorDe, coletarFontes: coletar = coletarFontes, chamarModelo = chamarRevisor } = deps;
+  return async (agora) => {
+    if (!coletaDevida(lerFeitos(raiz), agora)) return null;
+    const chaves = lerChaves(raiz);
+    const ligadas = Object.keys(FONTES).filter((id) => chaves[id]?.ligada && typeof chaves[id]?.conta === "string");
+    if (!ligadas.length) return null;
+    const chamar = criarCliente({ raiz });
+    if (!chamar) throw new Error("Composio não está em modo leitura");
+    const adaptadores = {};
+    for (const id of ligadas) {
+      const conta = contaDaColeta(id, chaves[id], await contasEmpresa(raiz, FONTES[id].toolkit, { chamar }));
+      if (!conta) continue;
+      const a = criarAdaptador(id, { chamar, conta });
+      if (a) adaptadores[id] = a;
+    }
+    if (!Object.keys(adaptadores).length) return null;
+    const r = await coletar({ raiz, hoje: diaDe(agora), adaptadores, chamarModelo, agora });
+    if (r.filaCheia) console.log("coleta-fontes: fila cheia (10 propostas da coleta esperando), fonte não lida");
+    if (!r.restam && !r.filaCheia) marcarFeito(raiz, "coletaFontes", agora);
+    if (r.mexidos.length) sync({ raiz, agora, mensagem: "Add facts from connected sources", apenas: r.mexidos });
+    return r;
+  };
+}
+
 // Cada passo tem o próprio try/catch: um que lança vira alerta e não impede o seguinte.
 // `parte` divide a rodada em duas (decisão de 24 out 2026): "rapida", a cada minuto, só o que alguém
 // espera (rotina no horário, rotina retomada depois do "sim", aviso de proposta nova) e a cópia das
@@ -307,7 +343,7 @@ export const PARTES = ["tudo", "rapida", "lenta"];
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz) }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -338,6 +374,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta) await passo("busca", busca);
   if (lenta && limpeza) await passo("limpeza", limpeza);
   if (rapida && rotinas) await passo("retomar", () => rotinas.retomar(perguntar));
+  // Antes do aprendizado, para a colheita da noite já ver as propostas.
+  if (lenta && coletaFontes && coletaFontesLigada(raiz)) await passo("coleta-fontes", () => coletaFontes(agora));
   if (lenta && rotinas) await passo("aprendizado", () => lacosDeAprendizado({ raiz, agora, perguntar, enviar }));
   if (lenta) marcarLenta(raiz, agora);
   const crons = rapida ? await passo("crons", () => rodarDevidos({ raiz, agora, perguntar, enviar, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), orcamentoMs: orcamentoCronsMs, relogio, rotinas }), { rodados: [], falhas: [], adiados: 0 }) : { rodados: [], falhas: [], adiados: 0 };

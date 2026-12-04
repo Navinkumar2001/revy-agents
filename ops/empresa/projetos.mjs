@@ -102,7 +102,9 @@ function validar(d, pessoas) {
   if (skills.length > MAX_SKILLS) throw erro(400, `skills: até ${MAX_SKILLS} nomes.`);
   for (const s of skills) if (typeof s !== 'string' || !NOME_SKILL.test(s)) throw erro(400, `skills: nome inválido (${s}).`);
   const fontes = validarFontes(d.fontes);
-  return { nome, descricao, icone, cor: d.cor, colaboradores, skills, fontes };
+  if (d.cliente != null && (typeof d.cliente !== 'string' || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(d.cliente))) throw erro(400, 'cliente: identificador da pasta em Spaces.');
+  const cliente = d.cliente ?? null;
+  return { nome, descricao, icone, cor: d.cor, colaboradores, skills, fontes, ...(cliente ? { cliente } : {}) };
 }
 
 function instrucoesValidas(t) {

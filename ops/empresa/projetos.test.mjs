@@ -379,3 +379,14 @@ test('instruções acima do limite dão 400 sem criar projeto', t => {
   assert.equal(existsSync(join(raiz, 'Projects', 'grande')), false);
   assert.ok(!readFileSync(join(raiz, 'Projects', '_indice.md'), 'utf8').includes('Grande'));
 });
+
+test('cliente: grava só quando vem, valida o identificador e sobrevive a salvar sem o campo', (t) => {
+  const r = fixture(t);
+  const { slug } = criarProjeto(r, { ...dados, cliente: 'cliente-alfa' }, hoje);
+  assert.equal(JSON.parse(readFileSync(join(r, 'Projects', slug, 'projeto.json'), 'utf8')).cliente, 'cliente-alfa');
+  salvarProjeto(r, slug, { descricao: 'x' });
+  assert.equal(lerProjeto(r, slug).cliente, 'cliente-alfa');
+  assert.throws(() => criarProjeto(r, { ...dados, nome: 'B', cliente: '../x' }, hoje), /cliente: identificador/);
+  const sem = criarProjeto(r, { ...dados, nome: 'Casa C' }, hoje);
+  assert.ok(!('cliente' in JSON.parse(readFileSync(join(r, 'Projects', sem.slug, 'projeto.json'), 'utf8'))));
+});
