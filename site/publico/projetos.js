@@ -1,8 +1,11 @@
+import { dataDoTexto } from './fato-texto.mjs';
 const $ = id => document.getElementById(id);
 const EXT = ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'md', 'png', 'jpg', 'jpeg'];
 const MAX = 20 * 1048576;
 const MAX_IMAGEM = 2 * 1048576, TIPOS_IMAGEM = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_INSTR = 20000;
+// Memória do projeto: `temMemoria` vem de /api/projetos (só o dono, com o módulo ligado); `mem` é a leitura de /memoria.
+let mem = null, aba = 'instrucoes', aberto = null, criando = null, temMemoria = false, nomeCasa = '';
 let csrf, atual = null, ocupado = false, pessoas = [], skills = [], rotinas = [];
 // Imagem escolhida antes de o projeto existir: vai junto depois do Criar. `previa` é o blob: da tela.
 let imagemPendente = null, previa = null;
@@ -16,6 +19,7 @@ async function resposta(r) {
 const pedir = (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }).then(resposta);
 const buscar = rota => fetch(rota, { cache: 'no-store' }).then(resposta);
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+function h(tag, classe, ...filhos) { const e = el(tag, classe); for (const f of filhos.flat()) if (f != null && f !== false) e.append(f); return e; }
 const tamanho = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 const gitAviso = d => d.commit && d.commit !== 'ok' && d.commit !== 'nada' ? ` (git: ${d.commit})` : '';
 function travar(v) { ocupado = v; for (const b of [$('novo'), $('salvar'), $('enviar-arq'), $('arquivar'), $('arquivar-sim'), $('buscar-colheita'), $('remover-imagem')]) b.disabled = v || !csrf; }
@@ -26,7 +30,7 @@ async function agir(fn, ok) {
   catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); return null; }
   finally { travar(false); }
 }
-function mostrar(tela) { $('lista-tela').hidden = tela !== 'lista'; $('form-tela').hidden = tela !== 'form'; $('cabeca-lista').hidden = tela !== 'lista'; if (tela === 'form' && !atual) $('p-nome').focus(); }
+function mostrar(tela) { if (tela === 'lista') { mem = null; criando = null; sincronizarPop(); } $('lista-tela').hidden = tela !== 'lista'; $('form-tela').hidden = tela !== 'form'; $('cabeca-lista').hidden = tela !== 'lista'; if (tela === 'form' && !atual) $('p-nome').focus(); }
 // Cores da paleta do painel (casca.css) para o crachá; "Outra cor" abre o seletor do navegador.
 const AMOSTRAS = [['#7AA9FF', 'Azul'], ['#69D5E5', 'Ciano'], ['#87D8B5', 'Verde'], ['#EFC17B', 'Âmbar'], ['#FF98A8', 'Rosa'], ['#7C5CFF', 'Índigo'], ['#A0ACC6', 'Cinza']];
 function amostras() {
@@ -60,15 +64,26 @@ function contraste(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#000' : '#fff';
 }
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+function contas(c) {
+  const itens = [
+    c.atrasados ? ['vencido', plural(c.atrasados, 'atrasado', 'atrasados')] : null,
+    c.sim ? ['sim', `${c.sim} seu sim`] : null,
+    !c.atrasados && !c.sim ? ['ok', 'em dia'] : null,
+  ].filter(Boolean);
+  return h('span', 'contas', itens.map(([k, t]) => h('span', 'conta ' + k, t)));
+}
 function cartoes(projetos) {
   const ul = $('cartoes'); ul.replaceChildren();
   if (!projetos.length) ul.append(el('li', 'vazio', 'Nenhum projeto ainda.'));
   for (const p of projetos) {
-    const li = el('li'), b = el('button', 'cartao'); b.type = 'button';
-    const ico = el('span', 'ico', p.imagem ? null : [...p.nome][0].toUpperCase()); ico.style.background = p.cor; ico.style.color = contraste(p.cor); ico.setAttribute('aria-hidden', 'true');
+    const fixo = p.slug === '_casa';
+    const li = el('li'), b = el('button', 'cartao' + (fixo ? ' fixo' : '')); b.type = 'button';
+    const cor = p.cor ?? '#DCE8FF';
+    const ico = el('span', 'ico', p.imagem ? null : fixo ? '⌂' : [...p.nome][0].toUpperCase()); ico.style.background = cor; ico.style.color = contraste(cor); ico.setAttribute('aria-hidden', 'true');
     if (p.imagem) { ico.classList.add('com-imagem'); ico.append(foto(urlImagem(p.slug, p.imagem))); }
     const n = (p.colaboradores || []).length;
-    b.append(ico, el('b', null, p.nome), el('span', 'desc', p.descricao || (n ? `${n} ${n === 1 ? 'pessoa' : 'pessoas'} além do dono` : 'Só o dono vê')));
+    b.append(ico, el('b', null, p.nome), el('span', 'desc', fixo ? 'Regras e notas gerais' : p.descricao || (n ? `${n} ${n === 1 ? 'pessoa' : 'pessoas'} além do dono` : 'Só o dono vê')), ...(p.contagem ? [contas(p.contagem)] : []));
     b.addEventListener('click', () => abrir(p.slug));
     li.append(b); ul.append(li);
   }
@@ -76,6 +91,7 @@ function cartoes(projetos) {
 async function lista() {
   const d = await buscar('/api/projetos');
   csrf = d.csrf; pessoas = d.pessoas;
+  temMemoria = d.memoria === true; nomeCasa = d.projetos.find(p => p.slug === '_casa')?.nome ?? '';
   try { skills = (await buscar('/api/skills/lista')).skills ?? []; } catch { skills = []; }
   cartoes(d.projetos); travar(false);
   $('importar').hidden = false;
@@ -166,16 +182,26 @@ function arquivos(lista) {
 async function recarregar() { try { atual = await buscar('/api/projetos/' + atual.slug); arquivos(atual.arquivos); } catch (e) { aviso('proj-erro', e.message); } }
 async function abrir(slug) {
   aviso('proj-erro', null); aviso('proj-msg', null);
-  rotinas = [];
+  rotinas = []; mem = null; aberto = null; criando = null; semAbas();
+  if (temMemoria && slug === '_casa') {
+    atual = { slug, nome: nomeCasa, casa: true };
+    try { await carregarMem(); } catch (e) { atual = null; aviso('proj-erro', e.message); return; }
+    $('form-titulo').textContent = nomeCasa; $('casa-cab').querySelector('h1').textContent = nomeCasa; $('mais-proj-caixa').hidden = true; $('confirma-arquivar').hidden = true;
+    mostrar('form'); trocarAba('memoria');
+    history.replaceState(null, '', '/projetos?projeto=' + encodeURIComponent(slug));
+    return;
+  }
   try { atual = await buscar('/api/projetos/' + slug); } catch (e) { aviso('proj-erro', e.message); return; }
   try { rotinas = (await buscar('/api/projetos/' + slug + '/rotinas')).rotinas ?? []; } catch { rotinas = []; }
+  if (temMemoria) { try { await carregarMem(); } catch { mem = null; } }
   preencher(atual); mostrar('form');
+  if (mem) trocarAba(mem.pendencias.length ? 'pendencias' : 'memoria');
   history.replaceState(null, '', '/projetos?projeto=' + encodeURIComponent(slug));
 }
 function dados() {
   return { nome: $('p-nome').value.trim(), descricao: $('p-desc').value.trim(), icone: '', cor: $('p-cor-hex').value.trim(), colaboradores: [...$('colabs').querySelectorAll('input:checked')].map(c => c.value), skills: [...$('skills-proj').querySelectorAll('input:checked')].map(c => c.value) };
 }
-$('novo').addEventListener('click', () => { history.replaceState(null, '', '/projetos'); atual = null; aviso('proj-erro', null); aviso('proj-msg', null); preencher(null); mostrar('form'); });
+$('novo').addEventListener('click', () => { history.replaceState(null, '', '/projetos'); atual = null; mem = null; semAbas(); aviso('proj-erro', null); aviso('proj-msg', null); preencher(null); mostrar('form'); });
 $('voltar').addEventListener('click', async () => { history.replaceState(null, '', '/projetos'); aviso('proj-erro', null); aviso('proj-msg', null); mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } });
 $('p-cor').addEventListener('input', () => { $('p-cor-hex').value = $('p-cor').value.toUpperCase(); cracha(); });
 $('p-cor-hex').addEventListener('input', () => { if (/^#[0-9A-Fa-f]{6}$/.test($('p-cor-hex').value)) $('p-cor').value = $('p-cor-hex').value.toLowerCase(); cracha(); });
@@ -331,5 +357,385 @@ const alvo = $('soltar');
 alvo.addEventListener('dragover', e => { e.preventDefault(); alvo.classList.add('sobre'); });
 alvo.addEventListener('dragleave', () => alvo.classList.remove('sobre'));
 alvo.addEventListener('drop', e => { e.preventDefault(); alvo.classList.remove('sobre'); enviar(e.dataTransfer.files[0]); });
+// ---- Memória e Pendências (peça 5): só com memoria na lista de projetos e quando /api/projetos/<slug>/memoria responde;
+// desligado, a página não pede nada novo e é a de antes.
+const ROT = { 'responsável': 'Responsável', etapa: 'Etapa', prazo: 'Prazo', 'pendência': 'Pendência', 'decisão': 'Decisão', contato: 'Contato', contrato: 'Contrato', regra: 'Regra', nota: 'Nota' };
+const DO_CLIENTE = ['contato', 'contrato'], COM_DATA = ['prazo', 'pendência'];
+const CRIAVEIS = ['decisão', 'pendência', 'prazo', 'contato', 'contrato', 'responsável', 'etapa'];
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const curta = s => { const d = new Date(s + 'T12:00:00'); return `${d.getDate()} ${MESES[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`; };
+const vivos = lista => (lista ?? []).filter(f => !f.substituido && !f.resolvido);
+const atrasado = f => f.situacao.classe === 'atrasado';
+async function carregarMem() { const d = await buscar(`/api/projetos/${encodeURIComponent(atual.slug)}/memoria`); csrf = d.csrf ?? csrf; mem = d; }
+async function recarregarMem() { try { await carregarMem(); } catch (e) { aviso('proj-erro', e.message); } pintar(); }
+// Mexer no fato: o servidor devolve 409 se a linha mudou; de qualquer jeito a aba é relida.
+async function mexer(fn, ok) { const d = await agir(fn, ok); await recarregarMem(); return d; }
+const mini = (rotulo, fn, principal) => { const b = h('button', 'mini' + (principal ? ' principal' : ''), rotulo); b.type = 'button'; b.addEventListener('click', fn); return b; };
+
+function situacaoDe(f) {
+  const { classe, dias } = f.situacao;
+  if (classe === 'atrasado') return ['atrasado', `atrasado ${plural(-dias, 'dia', 'dias')}`];
+  if (classe === 'visto') return ['visto', `visto em ${curta(f.data)}`];
+  return [classe, dias === 0 ? 'é hoje' : `até ${curta(f.ate)}${dias <= 30 ? `, faltam ${plural(dias, 'dia', 'dias')}` : ''}`];
+}
+const quandoEl = f => { const [c, t] = situacaoDe(f); return h('span', 'quando-fato ' + c, t); };
+function fonteEl(f) {
+  if (f.fonte === 'você') return h('span', 'estado nao', `você, ${curta(f.data)}`);
+  const t = f.fonte ?? (f.autor ? `via ${f.autor}` : null);
+  if (!t) return null;
+  if (!/^https:\/\//.test(f.link ?? '')) return h('span', 'fonte', `${t}, ${curta(f.data)}`);
+  const a = h('a', null, t); a.href = f.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  return h('span', 'fonte', a, `, ${curta(f.data)}`);
+}
+const seloEl = f => f.conferido || f.fonte === 'você' ? null : h('span', 'estado nao', 'não conferido');
+const acharFato = (caminho, linha) => [...(mem.fatos ?? []), ...(mem.cliente?.fatos ?? [])].find(f => f.caminho === caminho && f.linha === linha);
+
+function acaoFato(f, acao) {
+  const ok = { conferir: 'Conferido.', resolver: f.tipo === 'prazo' ? 'Prazo entregue.' : 'Pendência resolvida.', adiar: 'Adiado em uma semana.', apagar: 'Fato apagado.' }[acao];
+  return mexer(() => pedir('/api/projetos/fato-acao', { slug: atual.slug, caminho: f.caminho, linha: f.linha, acao }), ok);
+}
+function botoesDe(f) {
+  if (f.substituido || f.resolvido) return [];
+  const comData = COM_DATA.includes(f.tipo);
+  const apagar = mini('Apagar', () => acaoFato(f, 'apagar')); apagar.classList.add('discreto');
+  return [
+    ...(!f.conferido ? [mini('Conferir', () => acaoFato(f, 'conferir'))] : []),
+    ...(comData ? [mini(f.tipo === 'prazo' ? 'Entregue' : 'Resolvida', () => acaoFato(f, 'resolver'), atrasado(f))] : []),
+    ...(comData && f.ate ? [mini('Adiar 1 semana', () => acaoFato(f, 'adiar'))] : []),
+    apagar,
+  ];
+}
+function linhaFato(f) {
+  return h('li', 'fato' + (atrasado(f) ? ' pede' : ''), h('div', null, h('div', 'texto', f.texto), h('div', 'meta', fonteEl(f), seloEl(f))), quandoEl(f), h('div', 'botoes', botoesDe(f)));
+}
+
+// Novo fato: uma linha; o tipo e a data saem do texto ("até 15/12") e as pílulas trocam o tipo.
+function adivinharTipo(texto) {
+  if (/\baté\s+\d{1,2}\/\d{1,2}/i.test(texto)) return 'prazo';
+  if (/@|\(\d{2}\)|\bcontato\b|telefone/i.test(texto)) return 'contato';
+  if (/\b(esperando|aguardando|falta|pendente)\b/i.test(texto)) return 'pendência';
+  if (/\bcontrato\b/i.test(texto)) return 'contrato';
+  return null;
+}
+// Seletor de data do painel, no lugar do calendário do navegador. O botão guarda AAAA-MM-DD em .value e
+// dispara "input" ao mudar. O calendário flutua colado ao campo, sem empurrar o formulário: abre para baixo,
+// ou para cima se não couber, e fecha ao clicar fora.
+const MESES_CAL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const isoDe = (a, m, d) => `${a}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const porExtenso = iso => { const [a, m, d] = iso.split('-').map(Number); return `${d} de ${MESES_CAL[m - 1]} de ${a}`; };
+function seletorData() {
+  const agora = new Date(), hoje = isoDe(agora.getFullYear(), agora.getMonth(), agora.getDate());
+  let valor = '', ano = agora.getFullYear(), mes = agora.getMonth(), foco = null;
+  const texto = h('span', 'pop-data-texto'), botao = h('button', 'pop-entrada pop-data', texto);
+  botao.type = 'button'; botao.setAttribute('aria-expanded', 'false');
+  const titulo = h('span', 'cal-mes'); titulo.setAttribute('aria-live', 'polite');
+  const seta = (rotulo, passo, d) => {
+    const b = h('button', 'cal-seta'); b.type = 'button'; b.setAttribute('aria-label', rotulo);
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+    b.addEventListener('click', () => irPara(ano, mes + passo));
+    return b;
+  };
+  const dias = h('div', 'cal-dias');
+  const semana = h('div', 'cal-semana', ...['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map(s => h('span', null, s)));
+  const limpar = h('button', 'cal-pe', 'Limpar'), botaoHoje = h('button', 'cal-pe', 'Hoje');
+  limpar.type = botaoHoje.type = 'button';
+  limpar.addEventListener('click', () => escolher(''));
+  botaoHoje.addEventListener('click', () => escolher(hoje));
+  const cal = h('div', 'cal', h('div', 'cal-cabeca', titulo, seta('Mês anterior', -1, 'm15 6-6 6 6 6'), seta('Próximo mês', 1, 'm9 6 6 6-6 6')), semana, dias, h('div', 'cal-rodape', limpar, botaoHoje));
+  cal.setAttribute('role', 'group'); cal.setAttribute('aria-label', 'Calendário'); cal.hidden = true;
+  const mostrarTexto = () => { texto.textContent = valor ? porExtenso(valor) : 'Escolher data'; texto.classList.toggle('vazio', !valor); };
+  function irPara(a, m, focar) {
+    const d = new Date(a, m, 1); ano = d.getFullYear(); mes = d.getMonth();
+    titulo.textContent = `${MESES_CAL[mes]} de ${ano}`;
+    const inicio = new Date(ano, mes, 1 - d.getDay());
+    const alvo = focar ?? (valor.startsWith(isoDe(ano, mes, 1).slice(0, 7)) ? valor : hoje.startsWith(isoDe(ano, mes, 1).slice(0, 7)) ? hoje : isoDe(ano, mes, 1));
+    dias.replaceChildren(...Array.from({ length: Math.ceil((d.getDay() + new Date(ano, mes + 1, 0).getDate()) / 7) * 7 }, (_, i) => {
+      const x = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + i), iso = isoDe(x.getFullYear(), x.getMonth(), x.getDate());
+      const b = h('button', 'cal-dia' + (x.getMonth() !== mes ? ' fora' : ''), String(x.getDate()));
+      b.type = 'button'; b.dataset.iso = iso; b.tabIndex = iso === alvo ? 0 : -1; b.setAttribute('aria-label', porExtenso(iso));
+      if (iso === valor) b.setAttribute('aria-pressed', 'true');
+      if (iso === hoje) b.setAttribute('aria-current', 'date');
+      b.addEventListener('click', () => escolher(iso));
+      return b;
+    }));
+    foco = alvo;
+    if (focar) dias.querySelector(`[data-iso="${alvo}"]`)?.focus();
+  }
+  function abrir(aberto) {
+    cal.hidden = !aberto; botao.setAttribute('aria-expanded', String(aberto));
+    if (!aberto) { document.removeEventListener('pointerdown', clicouFora, true); window.removeEventListener('resize', posicionar); return; }
+    const base = (valor || hoje).split('-').map(Number); irPara(base[0], base[1] - 1);
+    posicionar();
+    document.addEventListener('pointerdown', clicouFora, true); window.addEventListener('resize', posicionar);
+    dias.querySelector('[tabindex="0"]')?.focus();
+  }
+  function posicionar() {
+    const b = botao.getBoundingClientRect(), altura = cal.offsetHeight, largura = cal.offsetWidth, folga = 8;
+    const cabeAbaixo = b.bottom + 6 + altura <= innerHeight - folga, cabeAcima = b.top - 6 - altura >= folga;
+    const topo = cabeAbaixo || !cabeAcima ? Math.min(b.bottom + 6, innerHeight - altura - folga) : b.top - 6 - altura;
+    cal.style.top = Math.max(folga, topo) + 'px';
+    cal.style.left = Math.max(folga, Math.min(b.left, innerWidth - largura - folga)) + 'px';
+  }
+  function clicouFora(e) { if (!cal.contains(e.target) && !botao.contains(e.target)) abrir(false); }
+  function escolher(iso) { botao.value = iso; botao.dispatchEvent(new Event('input', { bubbles: true })); abrir(false); botao.focus(); }
+  botao.addEventListener('click', () => abrir(cal.hidden));
+  dias.addEventListener('keydown', e => {
+    const passo = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (!passo) return;
+    e.preventDefault();
+    const [a, m, d] = foco.split('-').map(Number), x = new Date(a, m - 1, d + passo);
+    irPara(x.getFullYear(), x.getMonth(), isoDe(x.getFullYear(), x.getMonth(), x.getDate()));
+  });
+  // Esc fecha só o calendário; o pop-up continua aberto.
+  cal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); abrir(false); botao.focus(); } });
+  Object.defineProperty(botao, 'value', { get: () => valor, set: v => { valor = v || ''; mostrarTexto(); } });
+  mostrarTexto();
+  return { botao, cal };
+}
+// O que perguntar em cada tipo, em vez de um campo genérico.
+const PERGUNTA = {
+  'responsável': ['Quem responde pelo projeto', 'Nome da pessoa'],
+  etapa: ['Em que etapa o projeto está', 'Ex.: Projeto legal'],
+  prazo: ['O que precisa ser entregue', 'Ex.: Projeto executivo'],
+  'pendência': ['O que está faltando', 'Ex.: Medidas do terreno'],
+  'decisão': ['O que foi decidido', 'Ex.: Piso em porcelanato'],
+  contato: ['Contato do cliente', 'Nome, telefone ou e-mail'],
+  contrato: ['O que vale no contrato', 'Ex.: Assinado em março, 3 parcelas'],
+  regra: ['Regra', 'Ex.: Resumo para o cliente sai às sextas'],
+};
+// Pop-up de novo fato: uma tela só. Vindo de "+ adicionar" o tipo já está escolhido e as pílulas nem aparecem.
+function formNovo({ tipos, tipoInicial, textoInicial, nomeProjeto, nomeCliente, aoCriar, aoFechar }) {
+  let tipo = tipoInicial ?? tipos?.[0] ?? 'regra', tocou = !!tipoInicial;
+  const regra = !tipos, escolhe = tipos && !tipoInicial;
+  const titulo = h('h2', 'pop-titulo', regra ? 'Nova regra da casa' : tipoInicial ? `Adicionar ${ROT[tipoInicial].toLowerCase()}` : 'Novo fato');
+  titulo.id = 'pop-titulo';
+  const destino = h('p', 'pop-destino');
+  const rotulo = h('span', 'pop-rotulo');
+  const campo = h('input', 'pop-entrada'); campo.type = 'text'; campo.autocomplete = 'off'; campo.maxLength = 500; if (textoInicial) campo.value = textoInicial;
+  const { botao: data, cal } = seletorData();
+  const rotuloData = h('span', 'pop-rotulo'); rotuloData.id = 'pop-rotulo-data'; data.setAttribute('aria-labelledby', 'pop-rotulo-data pop-data-valor');
+  const caixaData = h('div', 'pop-campo', rotuloData, data, cal); data.firstChild.id = 'pop-data-valor';
+  const erroEl = h('p', 'pop-erro'); erroEl.setAttribute('role', 'alert'); erroEl.hidden = true;
+  const botoes = escolhe ? tipos.map(t => { const b = h('button', null, ROT[t]); b.type = 'button'; b.setAttribute('role', 'radio'); b.addEventListener('click', () => { tipo = t; tocou = true; atualizar(); campo.focus(); }); b.dataset.tipo = t; return b; }) : [];
+  const pilulas = escolhe ? h('div', 'pop-tipos', ...botoes) : null;
+  if (pilulas) { pilulas.setAttribute('role', 'radiogroup'); pilulas.setAttribute('aria-label', 'Tipo'); }
+  // Contrato pode levar o arquivo: vai para os arquivos do projeto e o fato cita o nome.
+  let anexo = null;
+  const entradaArq = h('input'); entradaArq.type = 'file'; entradaArq.hidden = true; entradaArq.accept = EXT.map(e => '.' + e).join(',');
+  const nomeArq = h('span', 'pop-anexo-nome'), tirarArq = h('button', 'cal-pe', 'Tirar'), pegarArq = h('button', 'pop-anexar', 'Arraste o contrato aqui ou clique para escolher');
+  tirarArq.type = pegarArq.type = 'button';
+  const caixaAnexo = h('div', 'pop-anexo', entradaArq, pegarArq, nomeArq, tirarArq);
+  const pintarAnexo = () => { nomeArq.textContent = anexo?.name ?? ''; nomeArq.hidden = tirarArq.hidden = !anexo; pegarArq.hidden = !!anexo; };
+  pegarArq.addEventListener('click', () => entradaArq.click());
+  tirarArq.addEventListener('click', () => { anexo = null; pintarAnexo(); pegarArq.focus(); });
+  const aceitarArq = f => {
+    limparErro(); if (!f) return;
+    const ext = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : '';
+    if (!EXT.includes(ext)) return mostrarErro(`Formato .${ext || '?'} não aceito. Use ${EXT.join(', ')}.`);
+    if (f.size > MAX) return mostrarErro('Arquivo acima de 20 MB.');
+    anexo = f; pintarAnexo();
+  };
+  entradaArq.addEventListener('change', () => { const f = entradaArq.files[0]; entradaArq.value = ''; aceitarArq(f); });
+  // Vale soltar em qualquer ponto do pop-up. Em "Novo fato", soltar um arquivo já escolhe Contrato.
+  const aceitaSoltar = () => tipo === 'contrato' || (escolhe && tipos.includes('contrato'));
+  const enviar = h('button', 'pop-enviar'); enviar.type = 'submit';
+  const cancelar = h('button', 'pop-cancelar', 'Cancelar'); cancelar.type = 'button'; cancelar.addEventListener('click', aoFechar);
+  function atualizar() {
+    const [pergunta, exemplo] = PERGUNTA[tipo];
+    rotulo.textContent = pergunta; campo.placeholder = exemplo;
+    for (const b of botoes) b.setAttribute('aria-checked', String(b.dataset.tipo === tipo));
+    caixaData.hidden = !COM_DATA.includes(tipo);
+    caixaAnexo.hidden = tipo !== 'contrato';
+    rotuloData.textContent = tipo === 'prazo' ? 'Até quando' : 'Até quando (opcional)';
+    destino.textContent = DO_CLIENTE.includes(tipo) && nomeCliente ? `Vai para a ficha de ${nomeCliente}` : nomeProjeto;
+    enviar.textContent = regra ? 'Adicionar regra' : `Adicionar ${ROT[tipo].toLowerCase()}`;
+  }
+  const limparErro = () => { erroEl.hidden = true; campo.removeAttribute('aria-invalid'); data.removeAttribute('aria-invalid'); };
+  const mostrarErro = (texto, alvo) => { erroEl.textContent = texto; erroEl.hidden = false; if (alvo) { alvo.setAttribute('aria-invalid', 'true'); alvo.focus(); } };
+  campo.addEventListener('input', () => {
+    limparErro();
+    if (escolhe && !tocou) { const t = adivinharTipo(campo.value); if (t && tipos.includes(t) && t !== tipo) { tipo = t; atualizar(); } }
+    const d = dataDoTexto(campo.value); if (d) data.value = d;
+  });
+  data.addEventListener('input', limparErro);
+  const form = h('form', 'pop-form', h('div', 'pop-cabeca', titulo, destino), pilulas, h('label', 'pop-campo', rotulo, campo), caixaData, caixaAnexo, erroEl, h('div', 'pop-acoes', cancelar, enviar));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const texto = campo.value.trim().replace(/\s*\baté\s+\d{1,2}\/\d{1,2}\b/i, '');
+    const comAnexo = tipo === 'contrato' ? anexo : null;
+    if (!texto && !comAnexo) return mostrarErro('Preencha este campo para adicionar.', campo);
+    if (tipo === 'prazo' && !data.value) return mostrarErro('Escolha a data do prazo.', data);
+    enviar.disabled = true;
+    try { await aoCriar({ tipo, texto, ate: COM_DATA.includes(tipo) ? data.value || undefined : undefined, anexo: comAnexo }, mostrarErro); } finally { enviar.disabled = false; }
+  });
+  form.addEventListener('dragover', e => { if (!aceitaSoltar()) return; e.preventDefault(); form.classList.add('soltando'); });
+  form.addEventListener('dragleave', e => { if (!form.contains(e.relatedTarget)) form.classList.remove('soltando'); });
+  form.addEventListener('drop', e => {
+    form.classList.remove('soltando');
+    if (!aceitaSoltar()) return;
+    e.preventDefault(); tipo = 'contrato'; tocou = true; atualizar(); aceitarArq(e.dataTransfer.files[0]);
+  });
+  pintarAnexo(); atualizar();
+  return { form, campo };
+}
+let enviadoDe = null;
+function formDoProjeto() {
+  const c = mem.cliente, casa = atual.casa;
+  return formNovo({
+    tipos: casa ? null : CRIAVEIS.filter(t => c || !DO_CLIENTE.includes(t)), tipoInicial: criando.tipo, textoInicial: criando.texto, nomeProjeto: atual.nome, nomeCliente: c?.nome,
+    aoCriar: async ({ anexo, ...d }, mostrarErro) => {
+      const ok = await mexer(async () => {
+        // Se o arquivo subiu e o fato falhou, tentar de novo não reenvia (daria "já existe").
+        if (anexo && enviadoDe?.arquivo !== anexo) enviadoDe = { arquivo: anexo, nome: (await pedir('/api/projetos/arquivo', { slug: atual.slug, nome: anexo.name, base64: await ler(anexo) })).nome };
+        const citado = anexo ? enviadoDe.nome : null;
+        const texto = citado ? (d.texto ? `${d.texto} (arquivo: ${citado})` : `Contrato: ${citado}`) : d.texto;
+        return pedir('/api/projetos/fato', { slug: atual.slug, ...d, texto });
+      }, casa ? 'Regra adicionada.' : 'Fato adicionado.');
+      if (ok && anexo) { const p = await buscar(`/api/projetos/${encodeURIComponent(atual.slug)}`); atual.arquivos = p.arquivos; arquivos(p.arquivos); }
+      if (ok) { criando = null; pintar(); } else mostrarErro($('proj-erro').textContent || 'Não foi possível adicionar. Tente de novo.');
+    },
+    aoFechar: () => { criando = null; pintar(); },
+  });
+}
+// O pop-up vive fora do painel que pintar() redesenha, para não perder o que a pessoa digitou.
+let popNovo = null;
+function sincronizarPop() {
+  // Fecha na hora: o evento close do navegador pode atrasar e chegar depois de um novo clique.
+  if (!criando && popNovo) { const velho = popNovo; popNovo = null; velho.close(); velho.remove(); }
+  if (!criando || popNovo) return;
+  const { form, campo } = formDoProjeto();
+  const d = h('dialog', 'pop-novo', form); d.setAttribute('aria-labelledby', 'pop-titulo');
+  const fechar = () => { if (popNovo === d) { criando = null; pintar(); } };
+  d.addEventListener('click', e => { if (e.target === d) fechar(); });
+  d.addEventListener('close', fechar); // Esc
+  document.body.append(d); popNovo = d; d.showModal(); campo.focus();
+}
+function botaoNovo(rotulo) {
+  const b = mini('', () => { criando = {}; pintar(); });
+  b.classList.add('novo-botao'); b.setAttribute('aria-haspopup', 'dialog');
+  const mais = h('span', null, '+'); mais.setAttribute('aria-hidden', 'true'); b.append(mais, rotulo);
+  return b;
+}
+
+// Resumo: uma linha por item, rótulo e valor; clicar abre o histórico, vazio abre o Novo fato.
+function linhaResumo(tipo, rotulo, valor) {
+  const b = h('button', 'linha-resumo', h('span', 'rot', rotulo), h('span', 'val', valor ?? h('span', 'adicionar', '+ adicionar'))); b.type = 'button';
+  b.setAttribute('aria-expanded', String(aberto === tipo));
+  b.addEventListener('click', () => { if (valor == null) criando = { tipo }; else aberto = aberto === tipo ? null : tipo; pintar(); });
+  return b;
+}
+const maisNovo = lista => [...lista].sort((a, b) => b.data.localeCompare(a.data))[0];
+function resumoEl() {
+  const r = mem.resumo, c = mem.cliente, p = r.proximoPrazo;
+  return h('div', 'resumo',
+    h('div', 'resumo-bloco', linhaResumo('responsável', 'Responsável', r.responsavel), linhaResumo('etapa', 'Etapa', r.etapa), linhaResumo('prazo', 'Próximo prazo', p ? `${p.texto}, ${curta(p.ate)}` : null)),
+    c ? h('div', 'resumo-bloco', linhaResumo('contato', 'Contato', maisNovo(r.contato)?.texto.split(',').slice(0, 2).join(',') ?? null), linhaResumo('contrato', 'Contrato', r.contrato)) : null);
+}
+function historicoEl() {
+  if (!aberto) return null;
+  const c = mem.cliente, doCli = DO_CLIENTE.includes(aberto);
+  const todos = (doCli ? c.fatos : mem.fatos).filter(f => f.tipo === aberto).sort((a, b) => b.data.localeCompare(a.data));
+  return h('section', 'historico', h('h3', null, `${ROT[aberto]}${doCli ? `, ficha de ${c.nome}` : ''}`),
+    h('ul', 'lista-limpa', todos.map(f => h('li', null, h('span', 'quando', curta(f.data)),
+      h('div', null, h('div', f.substituido || f.resolvido ? 'riscado' : null, f.texto), h('div', 'meta', fonteEl(f), f.substituido ? h('span', 'estado nao', `até ${curta(f.substituido)}`) : seloEl(f))),
+      h('div', 'botoes', botoesDe(f))))));
+}
+const GRUPOS = [['prazo', 'Prazos'], ['pendência', 'Pendências'], ['decisão', 'Decisões'], ['regra', 'Regras'], ['nota', 'Notas']];
+function pintarMemoria() {
+  const painel = $('painel-memoria');
+  if (atual.casa) {
+    // Linha antiga sem etiqueta (nota) também é da casa.
+    const regras = vivos(mem.fatos).filter(f => f.tipo === 'regra' || f.tipo === 'nota');
+    painel.replaceChildren(h('div', 'cliente',
+      mem.pendencias.length ? pendenciasEl() : null,
+      h('div', 'cab-cliente' + (mem.pendencias.length ? ' cab-fatos' : ''), h('h2', null, 'Regras da casa'), h('span', null, plural(regras.length, 'regra', 'regras')), botaoNovo('Nova regra')),
+      h('ul', 'lista-limpa', regras.map(linhaFato))));
+    return;
+  }
+  // Conta só o que a lista abaixo mostra: responsável, etapa, contato e contrato ficam no resumo.
+  const total = vivos(mem.fatos).filter(f => GRUPOS.some(([tipo]) => tipo === f.tipo)).length;
+  painel.replaceChildren(h('div', 'cliente', resumoEl(), historicoEl(),
+    h('div', 'cab-cliente cab-fatos', h('h2', null, 'Fatos'), h('span', null, plural(total, 'fato', 'fatos')), botaoNovo('Novo fato')),
+    GRUPOS.map(([tipo, titulo]) => {
+      const fatos = vivos(mem.fatos).filter(f => f.tipo === tipo).sort((a, b) => atrasado(b) - atrasado(a) || (a.ate && b.ate ? a.ate.localeCompare(b.ate) : b.data.localeCompare(a.data)));
+      return fatos.length ? h('section', 'grupo', h('h3', null, titulo), h('ul', 'lista-limpa', fatos.map(linhaFato))) : null;
+    })));
+}
+
+// Pendências: atrasados e propostas esperando o sim.
+function lerLinha(linha) {
+  const m = /^- \d{4}-\d{2}-\d{2}(?: \[(.*?)\])?:\s*(.*)$/.exec(linha);
+  if (!m) return { tipo: 'nota', texto: linha };
+  const tipo = (m[1] ?? '').split(' · ').find(t => ROT[t]) ?? 'nota';
+  return { tipo, texto: m[2].replace(/\s*\(conf\. [\d-]+\)$/, '').replace(/\s*\(via [^)]*\)$/, '') };
+}
+const ateEl = ate => ate ? h('span', 'ate-fato', ` · até ${curta(ate)}`) : null;
+function linhaPend(x) {
+  const doCli = x.caminho.startsWith('Spaces/');
+  const deQuem = tipo => `${ROT[tipo]}${doCli && mem.cliente ? ` de ${mem.cliente.nome}` : ''} `;
+  if (x.tipo === 'sim' && x.contradiz) {
+    const l = lerLinha(x.texto);
+    const lado = (rotulo, texto, f, botao) => h('div', 'lado', h('span', 'porque mudou', rotulo), h('div', 'texto', texto, ateEl(f.ate)), h('div', 'meta', fonteEl(f)), botao);
+    return h('li', 'fato pede conflito',
+      lado('Hoje', x.contradiz.texto, x.contradiz, mini('Ficar com este', () => mexer(() => pedir('/api/fila/recusar', { id: x.propostaId }), 'Recusado.'))),
+      lado('Proposto', [h('span', 'tipo-rot', deQuem(l.tipo)), l.texto], { fonte: x.fonte, link: x.link, ate: x.ate, data: /^- (\d{4}-\d{2}-\d{2})/.exec(x.texto)?.[1] ?? x.contradiz.data },
+        mini('Ficar com este', () => mexer(() => pedir('/api/fila/aprovar', { id: x.propostaId }), 'Aprovado.'), true)));
+  }
+  if (x.tipo === 'sim') {
+    const l = lerLinha(x.texto);
+    return h('li', 'fato pede', h('div', null, h('span', 'porque ' + (x.antigo ? 'mudou' : 'sim'), x.antigo ? 'Mudou' : 'Espera seu sim'),
+      h('div', 'texto', h('span', 'tipo-rot', deQuem(l.tipo)), x.antigo ? [h('span', 'riscado', x.antigo), ' → '] : null, l.texto, ateEl(x.ate)), h('div', 'meta', h('span', 'fonte', x.fonte))), h('span'),
+      h('div', 'botoes', mini('Aprovar', () => mexer(() => pedir('/api/fila/aprovar', { id: x.propostaId }), 'Aprovado.'), true), mini('Recusar', () => mexer(() => pedir('/api/fila/recusar', { id: x.propostaId }), 'Recusado.'))));
+  }
+  const f = acharFato(x.caminho, x.linha);
+  return h('li', 'fato pede', h('div', null, h('div', 'texto', h('span', 'tipo-rot', deQuem(f?.tipo ?? 'pendência')), x.texto), h('div', 'meta', f ? fonteEl(f) : null)),
+    f ? quandoEl(f) : h('span'), h('div', 'botoes', f ? botoesDe(f) : []));
+}
+function pendenciasEl() { return h('ul', 'lista-limpa bloco-proj', mem.pendencias.map(linhaPend)); }
+function pintarPend() {
+  $('painel-pend').replaceChildren(h('div', 'simples', mem.pendencias.length ? pendenciasEl() : h('p', 'vazio-caixa', 'Nada esperando você neste projeto.')));
+}
+
+// Abas do projeto: Instruções e Arquivos são do formulário de sempre; Memória e Pendências só com a memória lida.
+function abasDoProjeto() {
+  return [['instrucoes', 'Instruções'], ...(mem ? [['memoria', 'Memória'], ['pendencias', `Pendências${mem.pendencias.length ? ` (${mem.pendencias.length})` : ''}`]] : []), ['arquivos', 'Arquivos']];
+}
+function desenharAbas() {
+  $('abas').replaceChildren(...abasDoProjeto().map(([id, rotulo]) => {
+    const b = h('button', null, rotulo); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(aba === id));
+    b.addEventListener('click', () => { criando = null; aberto = null; trocarAba(id); });
+    return b;
+  }));
+}
+function crachaMeta() {
+  const c = mem?.cliente, m = $('cracha-meta');
+  m.replaceChildren(...(c ? [h('b', null, c.nome)] : []));
+  m.hidden = !m.childNodes.length;
+}
+function pintar() {
+  sincronizarPop();
+  if (!atual || !mem) return;
+  if (!atual.casa) { desenharAbas(); crachaMeta(); pintarPend(); }
+  pintarMemoria();
+}
+// A página sem abas: o desenho de antes da memória. Chamada ao abrir qualquer projeto e ao criar um novo.
+function semAbas() {
+  $('abas').hidden = true; $('casa-cab').hidden = true; $('cracha-meta').hidden = true;
+  $('form-proj').hidden = false; $('colunas').hidden = false; $('barra').hidden = false; $('form-proj').removeAttribute('data-aba');
+  $('painel-memoria').hidden = true; $('painel-pend').hidden = true;
+  $('col-principal').append($('extras'));
+}
+function trocarAba(nome) {
+  aba = nome; const casa = atual?.casa;
+  $('form-proj').hidden = !!casa; $('casa-cab').hidden = !casa;
+  $('abas').hidden = false; $('form-proj').dataset.aba = nome;
+  $('colunas').hidden = nome !== 'instrucoes';
+  $('extras').hidden = !['instrucoes', 'arquivos'].includes(nome);
+  if (nome === 'arquivos') $('form-proj').insertBefore($('extras'), $('barra')); else $('col-principal').append($('extras'));
+  $('barra').hidden = nome === 'memoria' || nome === 'pendencias';
+  $('painel-memoria').hidden = !(casa || nome === 'memoria'); $('painel-pend').hidden = casa || nome !== 'pendencias';
+  if (!casa) { desenharAbas(); crachaMeta(); }
+  if (mem && atual) pintar();
+}
 
 lista().then(() => { const q = new URLSearchParams(location.search).get('projeto'); if (q) return abrir(q); }).catch(e => aviso('proj-erro', e.message));

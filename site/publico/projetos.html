@@ -40,6 +40,7 @@
 <div class="acoes"><button id="arquivar-sim" class="perigo cheio" type="button">Arquivar projeto</button><button id="arquivar-nao" type="button">Cancelar</button></div>
 </section>
 
+<div id="casa-cab" class="cracha cracha-casa" hidden><span class="proj-ico" aria-hidden="true">⌂</span><h1></h1></div>
 <form id="form-proj">
 <div class="cracha">
 <button id="cracha-ico" class="cracha-ico" type="button" aria-label="Pôr uma imagem no projeto" title="Clique ou arraste uma imagem"><span class="cracha-letra" id="cracha-letra"></span><span class="cracha-troca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><circle cx="12" cy="12.5" r="3.5"/></svg></span></button>
@@ -47,6 +48,7 @@
 <div class="cracha-texto">
 <label class="visually-hidden" for="p-nome">Nome do projeto</label><input id="p-nome" class="cracha-nome" maxlength="80" required autocomplete="off" placeholder="Nome do projeto">
 <label class="visually-hidden" for="p-desc">Descrição</label><input id="p-desc" class="cracha-desc" maxlength="300" autocomplete="off" placeholder="Uma linha sobre o projeto, para a lista e o agente">
+<div id="cracha-meta" class="cracha-meta" hidden></div>
 </div>
 <div class="cracha-aparencia">
 <fieldset class="cores"><legend>Cor</legend><div id="amostras" class="amostras"></div>
@@ -55,8 +57,9 @@
 <button id="remover-imagem" class="text-button tirar-imagem" type="button" hidden>Tirar imagem</button>
 </div>
 </div>
-<div class="colunas">
-<div class="col-principal">
+<div id="abas" class="abas" role="tablist" aria-label="Partes do projeto" hidden></div>
+<div id="colunas" class="colunas">
+<div id="col-principal" class="col-principal">
 <div class="instr-cabeca"><label class="titulo-campo" for="p-instr">Instruções</label><button id="melhorar" class="melhorar" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2 6 7 3-7 2-2 7-3-7-6-2 6-3Z"/></svg><span>Melhorar com IA</span></button></div>
 <textarea id="p-instr" maxlength="20000" rows="18" aria-describedby="instr-conta" placeholder="Ex.: Reforma da casa da família Moinhos. O cliente prefere resumo curto às sextas…"></textarea>
 <div class="instr-pe"><span id="instr-conta" class="conta">0 / 20.000</span></div>
@@ -77,8 +80,10 @@
 <div id="soltar" class="soltar"><input id="arq" type="file" accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg" aria-label="Enviar arquivo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span>Arraste arquivos para cá ou</span><button id="enviar-arq" type="button">escolha no computador</button></div>
 <ul id="arquivos" class="refs"></ul>
 </section>
-<div class="barra-salvar"><button id="salvar" class="primary-button" type="submit">Criar projeto</button></div>
+<div id="barra" class="barra-salvar"><button id="salvar" class="primary-button" type="submit">Criar projeto</button></div>
 </form>
+<section id="painel-memoria" class="painel-aba" hidden></section>
+<section id="painel-pend" class="painel-aba" hidden></section>
 </section>
 </main>
 </body>

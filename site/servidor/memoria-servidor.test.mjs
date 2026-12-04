@@ -79,3 +79,12 @@ test('/api/projetos ligado traz o cartão _casa primeiro com o nome do cliente',
   assert.deepEqual(lista.projetos[0], { slug: '_casa', nome: 'Teste', arquivos: 0, imagem: null, contagem: { atrasados: 0, sim: 0 } });
   assert.equal(lista.projetos[1].slug, 'alfa');
 });
+
+test('/api/projetos ligado, para colaborador: o JSON de desligado (sem _casa, sem memoria, sem contagem)', async (t) => {
+  const { g, raiz } = await subir(t, { modulos: ligado, usuario: 'bia' });
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: {} }));
+  const lista = await (await g.get('/api/projetos')).json();
+  assert.ok(!('memoria' in lista));
+  assert.deepEqual(lista.projetos.map((p) => p.slug), ['alfa']);
+  assert.ok(lista.projetos.every((p) => !('contagem' in p)));
+});
