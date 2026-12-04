@@ -558,7 +558,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             contasComposio.esquecer(r.conta);
             return json(200, r);
           }
-          if (acao === 'remover') { const { conta: _ignorada, ...pedido1 } = dados; const r = await fontes.remover(pedido1, contasComposio.estado.lista, quem); if (dados.tipo === 'composio') contasComposio.estado.lista = salvarContas(raiz, contasComposio.estado.lista.filter(c => c.toolkit !== r.id)); return json(200, r); }
+          if (acao === 'remover') {
+            // Desligado, remover é por app. Um pedido por conta não vira remoção do app inteiro.
+            if (dados.conta !== undefined) throw erro(400,'Remover uma conta só vale com o módulo de pessoas ligado.');
+            const r = await fontes.remover(dados, contasComposio.vistas(), quem);
+            if (dados.tipo === 'composio') contasComposio.estado.lista = salvarContas(raiz, contasComposio.estado.lista.filter(c => c.toolkit !== r.id));
+            return json(200, r);
+          }
           if (acao === 'navegador') return json(200, await fontes.guardarNavegador(dados, quem));
           if (acao === 'ligar') { const r = await fontes.ligar(dados); return json(200, { ...r, commit: await gravarNoGit([relativo.integracoes]) }); }
           return json(200,await ({buscar:fontes.procurar,token:fontes.guardarToken,ferramentas:fontes.ferramentas,confirmar:fontes.confirmar,descartar:fontes.descartar,remover:fontes.remover})[acao](dados));

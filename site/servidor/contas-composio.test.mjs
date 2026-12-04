@@ -14,10 +14,11 @@ import { visiveisPara } from './contas-composio.mjs';
 const AGORA = Date.parse('2026-11-11T15:00:00Z');
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
-async function subir(t, { ligado = true } = {}) {
+async function subir(t, { ligado = true, salva } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'contas-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
+  if (salva) { await mkdir(join(raiz, 'estado', 'conexoes'), { recursive: true }); await writeFile(join(raiz, 'estado', 'conexoes', 'composio-contas.json'), JSON.stringify(salva)); } // lista de quando o módulo estava ligado
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true }, bia: {} }));
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } } }));
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123'); definirSenha(raiz, 'ana', 'senha-da-ana-123');
@@ -124,4 +125,25 @@ test('pessoas ligado: a ficha do Gmail traz as contas com a dona', async t => {
   const email = (await (await g.get('/api/estado')).json()).conexoes.find(c => c.id === 'email');
   assert.equal(email.toolkit, 'gmail');
   assert.deepEqual(email.contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Empresa'], ['gmail_antiga@x.com', 'Empresa']]);
+});
+
+const SALVA = [{ toolkit: 'gmail', conta: 'a@x.com', id: 'gmail_empresa', apelido: 'Contato', dona: 'empresa' }, { toolkit: 'gmail', conta: 'g@x.com', id: 'gmail_pessoal', apelido: 'Pessoal', dona: 'gustavo' }];
+
+test('pessoas desligado com lista salva por conta: a ficha segue por app e mantém removivel', async t => {
+  const { entrar } = await subir(t, { ligado: false, salva: SALVA });
+  const a = await entrar('ana', 'senha-da-ana-123');
+  const fontes = (await (await a.get('/api/estado')).json()).conexoes;
+  const email = fontes.find(f => f.id === 'email');
+  assert.ok(fontes.every(f => f.contas === undefined && f.toolkit === undefined));
+  assert.equal(email.removivel, true);
+  assert.deepEqual(email.remocao, { tipo: 'composio', id: 'gmail' });
+  assert.equal(email.nota, 'via Composio · a@x.com');
+});
+
+test('pessoas desligado: remover com conta responde 400 e a Composio não vê remoção', async t => {
+  const { entrar, chamadas } = await subir(t, { ligado: false, salva: SALVA });
+  const g = await entrar('gustavo', 'senha-do-gustavo-123');
+  chamadas.length = 0;
+  assert.equal((await g.post('/api/fontes/remover', { id: 'gmail', tipo: 'composio', conta: 'gmail_pessoal' })).status, 400);
+  assert.deepEqual(chamadas, []);
 });

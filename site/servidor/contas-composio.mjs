@@ -22,7 +22,10 @@ export function criarContasComposio({ raiz, env, buscar, buscarMarcas, ligado = 
   // A lista guardada pode ser de antes de uma mudança de dona (botão, migração, correção à mão): a dona e o apelido
   // vêm do registro em disco na hora de mostrar.
   const comRegistro = lista => { const d = lerDonas(raiz); return lista.map(c => { const r = d.contas[c.id]; return r ? { ...c, dona: r.dona, apelido: r.apelido || c.apelido } : c; }); };
-  const vistas = eu => ligado() ? visiveisPara(comRegistro(estado.lista), eu) : estado.lista;
+  // Desligado, a lista salva pode ser de quando o módulo estava ligado (com id, dona, apelido): sai uma entrada por app,
+  // só com toolkit e conta, como a leitura de hoje; nada por conta chega ao painel.
+  const comoAntes = lista => lista.filter((c, i) => lista.findIndex(x => x.toolkit === c.toolkit) === i).map(c => ({ toolkit: c.toolkit, conta: c.conta ?? '' }));
+  const vistas = eu => ligado() ? visiveisPara(comRegistro(estado.lista), eu) : comoAntes(estado.lista);
   const exigirLigado = () => { if (!ligado()) throw erro(404, 'Página não encontrada.'); };
   const cliente = () => { const c = chamarComposio({ raiz, env, buscar }); if (!c) throw erro(400, 'A Composio não está configurada.'); return c; };
   const daLista = (id, eu) => { const c = vistas(eu).find(x => x.id === id); if (!c) throw erro(404, 'Esta conta não está ligada na Composio.'); return c; };
