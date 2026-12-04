@@ -20,6 +20,8 @@ import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
+import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
+import { criarCanalWhatsapp } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { retomarNoCanal } from './retomar.mjs';
@@ -59,6 +61,8 @@ const COMUM = resolve(PASTA, '../../ops/comum');
 const PAGINAS = {
   '/': 'index.html', '/perfil': 'perfil.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
   '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
+  // Canal WhatsApp das pessoas (peça 3): só com whatsappAtivo, lido a cada pedido. /whatsapp é a prospecção.
+  '/canal-whatsapp': 'canal-whatsapp.html',
 };
 // Os dois módulos de navegador que ficam em ops/comum porque o backend também os importa.
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
@@ -87,21 +91,23 @@ function arquivoPublico(caminho) {
 // pré-carregada fica oculta, então o ping de presença do push não roda; os POSTs do painel só saem com clique.
 const ESPECULACAO = JSON.stringify({
   prerender: [{
-    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/vps', '/vps\\?*', '/\\?fila*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
+    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/canal-whatsapp', '/canal-whatsapp\\?*', '/vps', '/vps\\?*', '/\\?fila*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
     eagerness: 'moderate',
   }],
 });
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp' };
-async function pagina(arquivo, caminho, dono = false, fila = false) {
+const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp' };
+async function pagina(arquivo, caminho, dono = false, fila = false, canal = false) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
   let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
   // Itens só do dono (Tela, WhatsApp) levam data-dono; o de Propostas leva data-fila e só aparece com a fila de várias pessoas (ops/empresa/fila-multipessoa.mjs).
   trilho = dono ? trilho.replace(/(<a [^>]*) data-dono hidden>/g, '$1>') : trilho.replace(/^<a [^>]*data-dono.*\r?\n/gm, '');
   trilho = fila ? trilho.replace(/(<a [^>]*) data-fila hidden>/g, '$1 data-fila>') : trilho.replace(/^<a [^>]*data-fila.*\r?\n/gm, '');
+  // O item do Canal WhatsApp (data-canal-whatsapp) só aparece com o canal ligado (whatsappAtivo); desligado, sai inteiro.
+  trilho = canal ? trilho.replace(/(<a [^>]*) data-canal-whatsapp hidden>/g, '$1 data-canal-whatsapp>') : trilho.replace(/^<a [^>]*data-canal-whatsapp.*\r?\n/gm, '');
   const ativo = TRILHO_ATIVO[caminho];
   return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
 }
@@ -193,7 +199,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -333,6 +339,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (pedido.method !== 'POST') { resposta.setHeader('Allow','POST'); return terminar(405, 'Método não permitido.'); }
         if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
         sessoes.delete(token);
+        canalWhatsapp.encerrarSessao(token);
         fecharTelas(token);
         resposta.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
         return ir(303, '/entrar');
@@ -360,7 +367,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|pessoas|perfil|consumo)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|pessoas|perfil|consumo|canal-whatsapp)(\/|$)/.test(caminho)) {
         // O dono edita a pasta do brain direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -523,6 +530,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
           // Só o dono vê o canal do Telegram: o bot responde? quando saiu o último aviso?
           if (caminho === '/api/telegram') { if (!ehDono()) throw erro(403,'Só o dono vê o Telegram.'); return json(200,await telegram.estado()); }
+          // Canal WhatsApp das pessoas: com o predicado falso nada daqui responde, e a lista de rotas abaixo dá 404.
+          if (whatsappAtivo(raiz) && (caminho === '/api/canal-whatsapp' || caminho === '/api/canal-whatsapp/qr')) {
+            if (!ehDono()) throw erro(403,'Só o dono vê o canal WhatsApp.');
+            resposta.setHeader('Cache-Control','no-store');
+            if (caminho === '/api/canal-whatsapp') return json(200,{...await canalWhatsapp.estado(),csrf});
+            const png = canalWhatsapp.qr(token);
+            if (!png) return json(404,{erro:'Sem código agora.'});
+            resposta.setHeader('Content-Type','image/png');
+            return terminar(200,png);
+          }
           if (caminho === '/api/fila') {
             if (!ehDono()) throw erro(403,'Só o dono vê a fila.');
             const donoAtual = estadoDoAgente().dono;
@@ -535,7 +552,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -745,6 +762,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           });
           return json(200,{...r,escolha,...(aviso && {aviso})});
         }
+        if (caminho.startsWith('/api/canal-whatsapp/')) {
+          if (!ehDono()) throw erro(403,'Só o dono conecta o canal WhatsApp.');
+          resposta.setHeader('Cache-Control','no-store');
+          const pessoa = sessaoAtual.pessoa ?? estadoDoAgente().dono;
+          if (caminho === '/api/canal-whatsapp/conectar') return json(200,await canalWhatsapp.iniciar({sessao:token,pessoa}));
+          if (caminho === '/api/canal-whatsapp/desconectar') return json(200,await canalWhatsapp.desconectar({pessoa}));
+          // O navegador que desiste de esperar aborta o pedido; o fluxo segue valendo para a próxima chamada.
+          const parar = new AbortController();
+          resposta.once('close',() => parar.abort());
+          return json(200,await canalWhatsapp.esperar({sessao:token,pessoa,sinal:parar.signal}));
+        }
         const por = dono();
         try {
           if (caminho === '/api/fila/recusar') return json(200,await recusar(raiz,dados.id,{por,motivo:typeof dados.motivo === 'string' ? dados.motivo : ''}));
@@ -792,11 +820,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Type', 'application/speculationrules+json');
         return terminar(200, ESPECULACAO);
       }
+      if (caminho === '/canal-whatsapp') {
+        if (!whatsappAtivo(raiz)) return terminar(404, 'Página não encontrada.');
+        if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o canal WhatsApp.');
+      }
       if (PAGINAS[caminho]) {
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
-        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz)));
+        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz)));
       }
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
       if (!estatico) return terminar(404, 'Página não encontrada.');
