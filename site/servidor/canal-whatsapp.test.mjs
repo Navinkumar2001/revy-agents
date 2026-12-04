@@ -357,3 +357,15 @@ test('o gateway é chamado pelo script do motor, com as duas raízes no ambiente
   assert.ok(fonte.includes("scriptDoMotor('ops/agente/gateway.sh', { barra: true })") && fonte.includes('env: ambienteComRaizes(raiz)'));
   assert.equal(typeof ambienteComRaizes('/w').BRAIN_MOTOR, 'string');
 });
+
+test('colaborador com CSRF válido: conectar, esperar e desconectar dão 403 e o gateway não é chamado', async (t) => {
+  const { url, cookie, raiz, g, chamadas } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
+  const csrf = (await (await g.get('/api/canal-whatsapp')).json()).csrf;
+  chamadas.length = 0; // a leitura do estado, como dono, chamou o gateway; o que vale é o que vem depois
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { numero: '+5551900000001' } }));
+  for (const rota of ['conectar', 'esperar', 'desconectar']) {
+    const r = await fetch(`${url}/api/canal-whatsapp/${rota}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' });
+    assert.equal(r.status, 403, rota);
+  }
+  assert.equal(chamadas.length, 0);
+});
