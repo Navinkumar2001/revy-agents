@@ -47,7 +47,8 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     return { achado: true, tipo: 'composio', id: c.id, nome: c.nome, selo: 'via Composio', marca: marcaDaFonte(raiz, c.id) ?? `/marcas/composio/${c.id}.svg` };
   }
 
-  const apelidoDisponivel = (toolkit, apelido) => { try { apelidoLivre(raiz, toolkit, apelido); return true; } catch { return false; } };
+  // Só o erro "apelido já usado" (400 de apelidoLivre) vale como ocupado; qualquer outro (registro ilegível) sobe.
+  const apelidoDisponivel = (toolkit, apelido) => { try { apelidoLivre(raiz, toolkit, apelido); return true; } catch (e) { if (e?.status === 400) return false; throw e; } };
 
   async function entrar({ id: ident, url, nome }, redirect) {
     let a;
@@ -63,7 +64,10 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
       if (!moduloLigado('pessoas', raiz)) return { url: await conectarNaComposio({ toolkit: a.id, chamar }) };
       // Primeira ligação pelo "Conectar um app": conta da empresa, com o nome do app de apelido (o painel tem "Adicionar outra conta" para as pessoais).
       let apelido = nomeToolkit(a.id);
-      for (let n = 2; !apelidoDisponivel(a.id, apelido); n++) apelido = `${nomeToolkit(a.id)} ${n}`;
+      for (let n = 2; !apelidoDisponivel(a.id, apelido); n++) {
+        if (n > 50) throw erro(400, 'Já há contas demais neste app. Remova alguma antes de conectar outra.');
+        apelido = `${nomeToolkit(a.id)} ${n}`;
+      }
       registrarPendente(raiz, { toolkit: a.id, apelido, dona: EMPRESA });
       try { return { url: await conectarNaComposio({ toolkit: a.id, chamar, apelido }) }; } catch (e) { desfazerPendente(raiz, { toolkit: a.id, apelido }); throw e; }
     }

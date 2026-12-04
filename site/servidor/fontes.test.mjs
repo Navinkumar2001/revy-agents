@@ -345,26 +345,30 @@ test('login de fonte: localhost volta por http; pelo túnel do domínio volta po
 });
 
 // Composio falsa para testar `entrar` e `remover` direto no módulo, com o liga/desliga de pessoas.
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { criarFontes } from './fontes.mjs';
 import { lerDonas } from '../../ops/conexoes/composio-donas.mjs';
-async function fontesComposio(t, { ligado, recusa = false }) {
+async function fontesComposio(t, { ligado, recusa = false, estragar = false }) {
   const raiz = await mkdtemp(join(tmpdir(), 'fcc-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', tools: ['GMAIL_FETCH_EMAILS'] } }));
   if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
-  const chamadas = [];
+  const chamadas = [], noAdd = [];
   const buscar = async (url, o = {}) => {
     if (url.startsWith('https://registry.')) return j({ servers: [] });
     if (url.startsWith('https://logos.composio.dev/')) return { ...j(''), headers: new Headers({ 'content-type': 'image/svg+xml' }) };
     const m = JSON.parse(o.body), a = m.params?.arguments?.toolkits?.[0];
     if (m.method !== 'tools/call') return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }) };
     chamadas.push(a);
+    if (a.action === 'add') noAdd.push(lerDonas(raiz).pendentes.map(p => [p.toolkit, p.apelido, p.dona]));
     const dados = a.action === 'add' ? { results: { gmail: { redirect_url: 'https://connect.composio.dev/l' } } } : a.action === 'list' ? { results: { gmail: { status: 'not_connected' } } } : {};
     return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { isError: recusa && a.action === 'add', structuredContent: { data: dados } } }) };
   };
-  const fontes = criarFontes({ raiz, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' }, buscar, buscarMarcas: async () => ({ ok: false }), agora: () => agora });
-  return { raiz, fontes, chamadas };
+  const armado = { v: false }, base = { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' };
+  // `estragar`: depois de armado, ao ler o env (dentro de chamarComposio, já validado o integracoes), deixa o integracoes.json ilegível.
+  const env = estragar ? new Proxy(base, { get(o, k) { if (armado.v) writeFileSync(arquivoIntegracoes(raiz), '{ quebrado'); return o[k]; } }) : base;
+  const fontes = criarFontes({ raiz, env, buscar, buscarMarcas: async () => ({ ok: false }), agora: () => agora });
+  return { raiz, fontes, chamadas, noAdd, armado };
 }
 
 test('ligado: entrar num app registra pendente da empresa com o nome do app, e o segundo vira "Gmail 2"', async t => {
@@ -377,10 +381,20 @@ test('ligado: entrar num app registra pendente da empresa com o nome do app, e o
 });
 
 test('ligado: falha da Composio ao entrar desfaz o pendente', async t => {
-  const { raiz, fontes } = await fontesComposio(t, { ligado: true, recusa: true });
+  const { raiz, fontes, noAdd } = await fontesComposio(t, { ligado: true, recusa: true });
   await fontes.procurar({ nome: 'Gmail' });
-  await assert.rejects(fontes.entrar({ id: 'gmail' }));
+  await assert.rejects(fontes.entrar({ id: 'gmail' }), /endereço de login/);
+  // Na hora em que a Composio foi chamada, o pendente da empresa já estava gravado; depois da falha, não sobra nada.
+  assert.deepEqual(noAdd, [[['gmail', 'Gmail', 'empresa']]]);
   assert.deepEqual(lerDonas(raiz).pendentes, []);
+});
+
+test('ligado: registro ilegível faz entrar falhar na hora, sem ficar procurando apelido', async t => {
+  const { fontes, chamadas, armado } = await fontesComposio(t, { ligado: true, estragar: true });
+  await fontes.procurar({ nome: 'Gmail' });
+  armado.v = true;
+  await assert.rejects(fontes.entrar({ id: 'gmail' }), /integracoes/);
+  assert.equal(chamadas.some(a => a.action === 'add'), false);
 });
 
 test('ligado: remover tira só a conta pedida', async t => {
