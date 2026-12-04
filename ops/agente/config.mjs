@@ -22,6 +22,7 @@ import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
@@ -214,6 +215,21 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // que sobra, e o allowFrom abaixo já barra quem não está no registro.
   if (ids.length && dono) bindings.push({ agentId: dono, match: { channel: "telegram", accountId: "default" } });
 
+  // WhatsApp (peça 3 da fase 2): o dono fala pelo Telegram; o WhatsApp é das pessoas com número. Só entra com
+  // o módulo ligado e alguém com número: sem isso nenhuma destas chaves existe e a config é a de sempre.
+  // Quem fala é o número -> perfil, com as duas formas do celular brasileiro (com e sem o nono dígito).
+  const comZap = modulos?.whatsapp === true ? nomes.filter((p) => pessoasComWhatsapp(pessoas).includes(p)) : [];
+  const zap = comZap.length > 0;
+  const numeros = [];
+  for (const p of comZap) for (const id of formasDoNumero(pessoas[p].numero)) {
+    numeros.push(id);
+    bindings.push({ agentId: p, match: { channel: "whatsapp", peer: { kind: "direct", id } } });
+  }
+  // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o WhatsApp não sobe
+  // ("default routing has no explicit owner"). O número casa antes (binding.peer); este só pega o
+  // que sobra, e o allowFrom abaixo já barra quem não está no registro.
+  if (zap && dono) bindings.push({ agentId: dono, match: { channel: "whatsapp", accountId: "default" } });
+
   return {
     gateway: {
       mode: "local",
@@ -303,7 +319,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // nem responde. Sem grupo listado, groupPolicy allowlist bloqueia todos. streaming progress
     // é o padrão do OpenClaw: um rascunho de status editado durante o turno e a resposta final em
     // mensagem normal; fica explícito para a config dizer o que o dono vê.
-    ...(donoId ? { channels: { telegram: {
+    ...(donoId || zap ? { channels: {
+      ...(donoId ? { telegram: {
       enabled: true,
       botToken: "${TELEGRAM_BOT_TOKEN}",
       dmPolicy: "allowlist",
@@ -311,7 +328,18 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       groupPolicy: "allowlist",
       ...(grupo !== undefined ? { groups: { [String(grupo)]: { enabled: false } } } : {}),
       streaming: { mode: "progress" },
-    } } } : {}),
+      } } : {}),
+      // WhatsApp: só os números do registro, e nenhum grupo (groupPolicy allowlist sem lista bloqueia todos).
+      // Sem ninguém com número o bloco não entra: allowlist vazia não libera ninguém, e declarar o canal
+      // faz o gateway procurar o plugin do WhatsApp.
+      ...(zap ? { whatsapp: { dmPolicy: "allowlist", allowFrom: numeros, groupPolicy: "allowlist" } } : {}),
+    } } : {}),
+
+    // messages vale para todo canal do OpenClaw, não só o WhatsApp: a mensagem de quem pergunta ganha 👀 ao
+    // chegar, e o emoji muda enquanto o agente trabalha (fila, pensando, tool, pronto). queue collect: mensagem
+    // que chega com o agente trabalhando espera e é respondida junto, numa resposta só (no padrão, steer, ela
+    // entrava no turno em curso e o turno respondia duas vezes no mesmo segundo). Só entra com o WhatsApp.
+    ...(zap ? { messages: { ackReaction: "👀", ackReactionScope: "direct", statusReactions: { enabled: true }, queue: { mode: "collect" } } } : {}),
 
     // Comandos de dono (/restart, /update...) só para o dono do canal (docs/tools/slash-commands.md, formato canal:id).
     ...(donoId ? { commands: { ownerAllowFrom: [`telegram:${donoId}`] } } : {}),
@@ -325,7 +353,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     session: {
       dmScope: "per-channel-peer",
       reset: { mode: "none" },
-      resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } },
+      resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 }, ...(zap ? { whatsapp: { mode: "daily", atHour: 4, idleMinutes: 120 } } : {}) },
     },
 
     // Diário: ao zerar a sessão, o gateway grava as últimas mensagens em memory/ do perfil.
@@ -346,6 +374,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // (`ops/agente/gateway.sh plugins install @openclaw/groq-provider@<versão>`). Plugin de fora
     // só carrega com `enabled: true` aqui; sem isso o gateway avisa "installed without explicit trust"
     // (medido em 10 out 2026). O Telegram é canal do próprio OpenClaw: não precisa de entrada.
+    // O whatsapp também é plugin oficial de fora (`@openclaw/whatsapp@<versão>`) e só entra quando o canal entra.
     //
     // brain-tetos é o plugin deste repo (ops/agente/plugin) que aplica config/tetos.json: teto de
     // chamadas de tool por turno e de gasto por pessoa por dia. O OpenClaw 2026.9.9 não tem
@@ -357,6 +386,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         "memory-core": { config: { dreaming: { enabled: false } } },
         groq: { enabled: true },
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
+        ...(zap ? { whatsapp: { enabled: true } } : {}),
       },
     },
   };

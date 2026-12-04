@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { montarConfig } from "./config.mjs";
+import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
 const ana = { telegram: { id: 1000000001 } };
@@ -212,6 +213,74 @@ test("só o grupo Brain existe e ele não conversa", () => {
 });
 
 test("sem whatsapp em lugar nenhum", () => assert.ok(!JSON.stringify(montarConfig({ gustavo, ana })).toLowerCase().includes("whatsapp")));
+
+// ---- WhatsApp (peça 3 da fase 2): só com o módulo ligado e alguém com número ----
+const AGORA = Date.UTC(2026, 11, 4);
+const zapOn = { whatsapp: true };
+const chamar = (pessoas, modulos = zapOn) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos);
+const zap = { gustavo: { ...gustavo, numero: "+5551900000001" }, ana: { ...ana, numero: "+5551900000002" } };
+
+// Fixa o que já existe: sem o módulo, número no registro não muda a config.
+test("whatsapp desligado com números no registro: config igual à de hoje", () => {
+  const hoje = montarConfig(zap, {}, undefined, {}, AGORA, false, false, {}, [], { pessoas: true });
+  assert.ok(!JSON.stringify(hoje).toLowerCase().includes("whatsapp"));
+  assert.deepEqual(chamar(zap, {}), chamar({ gustavo: zap.gustavo, ana: zap.ana }, { whatsapp: false }));
+});
+
+// Fixa o que já existe: sem ninguém com número, o módulo ligado não muda a config.
+test("whatsapp ligado sem ninguém com número: igual a desligado", () => {
+  assert.deepEqual(chamar({ gustavo, ana }), chamar({ gustavo, ana }, {}));
+  assert.equal(JSON.stringify(chamar({ gustavo, ana })), JSON.stringify(chamar({ gustavo, ana }, {})));
+});
+
+test("whatsapp ligado: Telegram, comandos e bindings do Telegram ficam iguais; o WhatsApp entra depois", () => {
+  const sem = chamar(zap, {});
+  const com = chamar(zap);
+  assert.deepEqual(com.channels.telegram, sem.channels.telegram);
+  assert.deepEqual(com.commands, sem.commands);
+  assert.deepEqual(com.bindings.slice(0, sem.bindings.length), sem.bindings);
+  assert.deepEqual(com.plugins.entries.whatsapp, { enabled: true });
+  assert.deepEqual(com.session.resetByChannel.whatsapp, { mode: "daily", atHour: 4, idleMinutes: 120 });
+  assert.deepEqual(com.session.resetByChannel.telegram, sem.session.resetByChannel.telegram);
+  assert.deepEqual(com.messages, { ackReaction: "👀", ackReactionScope: "direct", statusReactions: { enabled: true }, queue: { mode: "collect" } });
+});
+
+test("com dono, o canal do WhatsApp inteiro tem dono e o número casa antes", () => {
+  const config = chamar({ ana: { dono: true, numero: "+5551900000001" }, bia: { numero: "+5511900000002" } });
+  assert.deepEqual(config.bindings.map((b) => b.agentId), ["ana", "ana", "bia", "bia", "ana"]);
+  assert.deepEqual(config.bindings.at(-1).match, { channel: "whatsapp", accountId: "default" });
+});
+
+test("o dono fala pelo Telegram: com os dois canais, o binding de dono de cada um vem no fim da sua parte", () => {
+  const config = chamar(zap);
+  const canais = config.bindings.map((b) => [b.agentId, b.match.channel, b.match.accountId ?? "peer"]);
+  assert.deepEqual(canais.filter(([, c]) => c === "telegram"), [["ana", "telegram", "peer"], ["gustavo", "telegram", "peer"], ["gustavo", "telegram", "default"]]);
+  assert.deepEqual(canais.slice(-1), [["gustavo", "whatsapp", "default"]]);
+});
+
+test("pessoa sem número não ganha binding do WhatsApp", () => {
+  const config = chamar({ ana: { ...ana, numero: "+5551900000001" }, bia });
+  assert.deepEqual(config.bindings.filter((b) => b.match.channel === "whatsapp").map((b) => b.agentId), ["ana", "ana"]);
+  assert.ok(config.agents.entries.bia);
+});
+
+test("o WhatsApp só aceita os números do registro e nenhum grupo", () => {
+  const config = chamar({ bia: { numero: "+5511900000002" }, ana: { numero: "+5551900000001" }, carla: {} });
+  assert.deepEqual(config.channels, {
+    whatsapp: { dmPolicy: "allowlist", allowFrom: ["+5551900000001", "+555100000001", "+5511900000002", "+551100000002"], groupPolicy: "allowlist" },
+  });
+  assert.equal(config.channels.whatsapp.groupAllowFrom, undefined);
+  assert.equal(config.channels.whatsapp.groups, undefined);
+});
+
+test("celular brasileiro vale com e sem o nono dígito, no binding e na allowlist", () => {
+  assert.deepEqual(formasDoNumero("+5551900000001"), ["+5551900000001", "+555100000001"]);
+  assert.deepEqual(formasDoNumero("+551130000001"), ["+551130000001"]);
+  assert.deepEqual(formasDoNumero("+14155550100"), ["+14155550100"]);
+  const config = chamar({ gustavo: { numero: "+5551900000001", dono: true } });
+  assert.deepEqual(config.channels.whatsapp.allowFrom, ["+5551900000001", "+555100000001"]);
+  assert.deepEqual(config.bindings.map((b) => [b.agentId, b.match.peer?.id ?? "canal"]), [["gustavo", "+5551900000001"], ["gustavo", "+555100000001"], ["gustavo", "canal"]]);
+});
 
 test("binding do privado vai para o dono", () => {
   const { bindings } = montarConfig({ gustavo });

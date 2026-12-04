@@ -11,6 +11,10 @@
 #
 # Código vem do motor (a pasta deste script, ../..); dados e segredos (.env) vêm do workspace
 # (BRAIN_WORKSPACE, senão a mesma pasta). O estado fica em ~/.openclaw, fora do repo.
+#
+# Plugins oficiais de fora, instalados à parte na mesma versão do gateway (`gateway.sh plugins install <pacote>@<versão>`):
+#   @openclaw/groq-provider@<versão>   sempre
+#   @openclaw/whatsapp@<versão>        só onde o módulo whatsapp está ligado e alguém tem número
 set -euo pipefail
 
 MOTOR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
