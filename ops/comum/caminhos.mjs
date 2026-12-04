@@ -8,6 +8,7 @@ export const relativo = {
   pessoas: "config/pessoas.json",
   crons: "config/crons.json",
   integracoes: "config/integracoes.json",
+  composioContas: "config/composio-contas.json",
   modelo: "config/modelo.json",
   tetos: "config/tetos.json",
   perfis: "config/perfis",
@@ -31,6 +32,7 @@ const em = (chave) => (raiz) => join(raiz, relativo[chave]);
 export const arquivoPessoas = em("pessoas");
 export const arquivoCrons = em("crons");
 export const arquivoIntegracoes = em("integracoes");
+export const arquivoComposioContas = em("composioContas");
 export const arquivoModelo = em("modelo");
 export const arquivoTetos = em("tetos");
 export const pastaPerfis = em("perfis");
