@@ -568,6 +568,15 @@ test("entrega ligada: lu e jo no próprio chat; dono, ana e rotinas pelo caminho
   assert.deepEqual(chats(buscar), [990000000002, 990000000003, 990000000001, 990000000001, -1009900000001]);
   await assert.rejects(e("carla", "x"), /o Telegram só entrega ao dono/);
 });
+test("entrega ligada: pessoa com slug de tópico (rotinas, alertas) não captura o tópico", async () => {
+  const r = raizTg({ multipessoa: true }), buscar = buscarFalso();
+  const reg = JSON.parse(readFileSync(join(r, "config", "pessoas.json"), "utf8"));
+  reg.rotinas = { telegram: { id: 990000000004 } }; reg.alertas = { telegram: { id: 990000000005 } };
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify(reg));
+  const e = entregaDoAmbiente(r, { ambiente: { BRAIN_ENTREGA: "telegram", TELEGRAM_BOT_TOKEN: "t" }, buscar });
+  await e("rotinas", "x"); await e("alertas", "y");
+  assert.deepEqual(chats(buscar), [-1009900000001, -1009900000001]);
+});
 test("entrega ligada com os dois canais: lu, que tem id e número, recebe pelo Telegram", async () => {
   const buscar = buscarFalso(), zaps = [];
   const e = entregaDoAmbiente(raizTg({ multipessoa: true, whatsapp: true }), { ambiente: { BRAIN_ENTREGA: "telegram,whatsapp", TELEGRAM_BOT_TOKEN: "t" }, buscar, enviarZap: async (d, t) => zaps.push([d.chat, t]) });

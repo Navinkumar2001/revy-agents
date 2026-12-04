@@ -56,11 +56,13 @@ export const eDestinoDeTelefone = (destino) => /@g\.us$/i.test(String(destino ??
 export function exigirSemTelefone(destino) {
   if (eDestinoDeTelefone(destino)) throw new Error(ERRO_TELEFONE);
 }
+// Os destinos que são tópicos do grupo: nenhuma pessoa cadastrada com esse nome os captura.
+export const DESTINOS_DE_TOPICO = ["rotinas", "alertas"];
 // Devolve o destino que o Telegram entende ("rotinas" | "alertas" | "dono") ou lança com a causa.
 export function validarDestino(destino, pessoas = {}) {
   exigirSemTelefone(destino);
   const d = String(destino ?? "").trim().toLowerCase();
-  if (d === "rotinas" || d === "alertas" || d === "dono") return d;
+  if (DESTINOS_DE_TOPICO.includes(d) || d === "dono") return d;
   const pessoa = d ? pessoas?.[d] : undefined;
   if (!pessoa) throw new Error(`destino "${String(destino ?? "").trim()}" desconhecido: use "rotinas", "alertas", "dono" ou o slug de uma pessoa cadastrada`);
   if (pessoa.dono) return "dono";

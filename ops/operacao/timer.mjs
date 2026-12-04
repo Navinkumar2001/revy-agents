@@ -45,7 +45,7 @@ import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
 import { sinaisNoBanco } from "../empresa/sinais.mjs";
 import { expirar, temFila } from "../empresa/brain.mjs";
-import { exigirSemTelefone, marcarLenta, rodarDevidos, validarDestino } from "../aprovacao/crons.mjs";
+import { DESTINOS_DE_TOPICO, exigirSemTelefone, marcarLenta, rodarDevidos, validarDestino } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
@@ -94,8 +94,8 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
     const d = String(destino ?? "").trim().toLowerCase();
     const slug = d === "dono" ? primeiroDono(raiz) : d;
     const pessoa = slug ? pessoas[slug] : undefined;
-    // Com telegramMultipessoa (peça 4), quem tem id do Telegram recebe no próprio privado, antes do WhatsApp; o dono do bot e os tópicos seguem como sempre.
-    if (canais.includes("telegram") && slug && d !== "dono") {
+    // Com telegramMultipessoa (peça 4), quem tem id do Telegram recebe no próprio privado, antes do WhatsApp; o dono do bot e os tópicos (mesmo com pessoa de igual nome) seguem como sempre.
+    if (canais.includes("telegram") && slug && d !== "dono" && !DESTINOS_DE_TOPICO.includes(d)) {
       const alvo = alvoDaPessoa(raiz, slug);
       if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
     }
