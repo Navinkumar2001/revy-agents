@@ -9,7 +9,7 @@ import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
 import { filaEmMemoria } from "../empresa/fila.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregarPeloTelegram, rodada } from "./timer.mjs";
+import { avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, entregarPeloTelegram, rodada } from "./timer.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -485,4 +485,58 @@ test("canaisDoHistorico segue o predicado a cada chamada", (t) => {
   assert.deepEqual(canaisDoHistorico(r), ["telegram", "whatsapp"]);
   cliente({});
   assert.deepEqual(canaisDoHistorico(r), ["telegram"]);
+});
+
+// ---- Entrega por canal (telegram, whatsapp ou os dois) ----
+function raizDeEntrega({ whatsapp }) {
+  const r = mkdtempSync(join(tmpdir(), "entrega-"));
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: whatsapp ? { whatsapp: true } : {} }));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({
+    ana: { dono: true, telegram: { id: 111, grupo: -1002, topicos: { rotinas: 7, alertas: 9 } } },
+    bia: { numero: "+5551900000002" },
+    carla: {},
+  }));
+  return r;
+}
+function buscarFalso() {
+  const buscar = async (url, init) => { buscar.chamadas.push({ url, corpo: JSON.parse(init.body) }); return { ok: true, json: async () => ({ result: { message_id: 1 } }) }; };
+  buscar.chamadas = [];
+  return buscar;
+}
+
+test("entrega: BRAIN_ENTREGA vazia não entrega, como hoje", () => {
+  assert.equal(entregaDoAmbiente(raizDeEntrega({ whatsapp: true }), { ambiente: {} }), undefined);
+  assert.equal(entregaDoAmbiente(raizDeEntrega({ whatsapp: true }), { ambiente: { BRAIN_ENTREGA: "email" } }), undefined);
+});
+
+test("entrega só telegram com WhatsApp ativo: igual à de hoje, bia recusada com a mesma mensagem", async () => {
+  const buscar = buscarFalso();
+  const e = entregaDoAmbiente(raizDeEntrega({ whatsapp: true }), { ambiente: { BRAIN_ENTREGA: "telegram", TELEGRAM_BOT_TOKEN: "t" }, buscar });
+  await assert.rejects(e("bia", "x"), /o Telegram só entrega ao dono/);
+  await e("dono", "oi");
+  assert.equal(buscar.chamadas.length, 1);
+});
+
+test("entrega telegram,whatsapp: bia pelo WhatsApp na forma anotada; dono e rotinas pelo Telegram", async () => {
+  const estado = mkdtempSync(join(tmpdir(), "entrega-estado-"));
+  writeFileSync(join(estado, "whatsapp-numeros.json"), JSON.stringify({ "+5551900000002": "+555100000002" }));
+  const buscar = buscarFalso();
+  const zaps = [];
+  const e = entregaDoAmbiente(raizDeEntrega({ whatsapp: true }), { ambiente: { BRAIN_ENTREGA: "telegram,whatsapp", TELEGRAM_BOT_TOKEN: "t" }, buscar, estado, enviarZap: async (d, tx) => zaps.push([d.chat, tx]) });
+  await e("bia", "oi"); await e("dono", "x"); await e("rotinas", "y");
+  assert.deepEqual(zaps, [["+555100000002", "oi"]]);
+  assert.equal(buscar.chamadas.length, 2);
+});
+
+test("entrega whatsapp com o módulo desligado, slug sem número ou telefone cru: lança sem enviar", async () => {
+  const zaps = [];
+  const amb = { BRAIN_ENTREGA: "whatsapp" };
+  const enviarZap = async (d, tx) => zaps.push([d.chat, tx]);
+  const desligado = entregaDoAmbiente(raizDeEntrega({ whatsapp: false }), { ambiente: amb, enviarZap });
+  await assert.rejects(desligado("bia", "x"), /destino "bia" sem canal de entrega/);
+  const ligado = entregaDoAmbiente(raizDeEntrega({ whatsapp: true }), { ambiente: amb, enviarZap });
+  await assert.rejects(ligado("carla", "x"), /destino "carla" sem canal de entrega/);
+  await assert.rejects(ligado("+5551900000002", "x"), /número de telefone/);
+  assert.deepEqual(zaps, []);
 });

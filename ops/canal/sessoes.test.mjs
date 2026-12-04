@@ -14,7 +14,7 @@ const sessao = (o = {}) => ({ chave, sessionId: "s1", lastInteractionAt: 0, tota
 test("decidir: parada há 2h01 com mensagem limpa e avisa às 15h", () => {
   const agora = hora(15);
   const [d] = decidir({ sessoes: [sessao({ lastInteractionAt: agora - 2 * H - 60_000 })], guarda: {}, agora });
-  assert.deepEqual(d, { chave, pessoa: "gustavo", chat: "123456", sessionId: "s1", acao: "limpar", lastInteractionAt: agora - 2 * H - 60_000, avisar: true });
+  assert.deepEqual(d, { chave, pessoa: "gustavo", canal: "telegram", chat: "123456", sessionId: "s1", acao: "limpar", lastInteractionAt: agora - 2 * H - 60_000, avisar: true });
 });
 
 test("decidir: às 23h limpa sem avisar", () => {
@@ -42,14 +42,14 @@ test("decidir: compacta acima de 150 mil, uma vez por lastInteractionAt; parada 
   assert.deepEqual(r.map((x) => x.acao), ["limpar"]);
 });
 
-async function sqliteComSessao(eventos, entry) {
+async function sqliteComSessao(eventos, entry, k = chave) {
   const sqlite = await import("node:sqlite");
   const zlib = await import("node:zlib");
   const arquivo = join(mkdtempSync(join(tmpdir(), "sessoes-")), "o.sqlite");
   const db = new sqlite.DatabaseSync(arquivo);
   db.exec("create table session_nodes (session_key text primary key, current_session_id text, entry_json text, last_interaction_at integer)");
   db.exec("create table transcript_events (session_id text, seq integer, event_json text, event_zstd blob, created_at integer)");
-  db.prepare("insert into session_nodes values (?,?,?,?)").run(chave, "s1", JSON.stringify(entry), entry.lastInteractionAt);
+  db.prepare("insert into session_nodes values (?,?,?,?)").run(k, "s1", JSON.stringify(entry), entry.lastInteractionAt);
   db.prepare("insert into session_nodes values (?,?,?,?)").run("agent:gustavo:main", "s9", "{}", 1);
   // Metade em texto, metade em zstd, para cobrir as duas colunas.
   eventos.forEach((e, i) => {
@@ -125,4 +125,55 @@ test("cuidarDasSessoes: sem aprovação o aviso é só a frase fixa; compactar c
   assert.deepEqual(d.enviados, []);
   const guarda = JSON.parse(readFileSync(join(d.raiz, "estado", "sessoes-guarda.json"), "utf8"));
   assert.equal(guarda[chave].compactadaEm, recente);
+});
+
+// ---- WhatsApp (segundo canal) ----
+const NUM = "+5551900000002";
+const chaveZap = `agent:ana:whatsapp:direct:${NUM}`;
+const sessaoZap = (o = {}) => sessao({ chave: chaveZap, ...o });
+
+test("decidir: conversa do WhatsApp limpa e avisa pelo número, com canal", () => {
+  const agora = hora(15);
+  const [d] = decidir({ sessoes: [sessaoZap({ lastInteractionAt: agora - 2 * H - 60_000 })], guarda: {}, agora });
+  assert.deepEqual(d, { chave: chaveZap, pessoa: "ana", canal: "whatsapp", numero: NUM, sessionId: "s1", acao: "limpar", lastInteractionAt: agora - 2 * H - 60_000, avisar: true });
+});
+
+test("lerSessoes: com canais telegram e whatsapp lê as duas; sem eles só o Telegram", async () => {
+  const entry = { lastInteractionAt: 5000, totalTokens: 777, sessionId: "s1" };
+  const z = await sqliteComSessao([msg("user"), { type: "reset", reason: "idle" }, msg("assistant")], entry, chaveZap);
+  assert.deepEqual(lerSessoes(z.arquivo, { ...z.opcoes, canais: ["telegram", "whatsapp"] }), [{ chave: chaveZap, sessionId: "s1", lastInteractionAt: 5000, totalTokens: 777, temMensagemDepoisDoReset: false }]);
+  assert.deepEqual(lerSessoes(z.arquivo, z.opcoes), []);
+  const b = await sqliteComSessao([msg("user"), { type: "reset", reason: "new" }, msg("user")], entry, chaveZap);
+  assert.equal(lerSessoes(b.arquivo, { ...b.opcoes, canais: ["whatsapp"] })[0].temMensagemDepoisDoReset, true);
+});
+
+test("cuidarDasSessoes: conversa do WhatsApp limpa, vence a aprovação pendente, avisa o número e grava a guarda", async () => {
+  const c = cenario({ canais: ["telegram", "whatsapp"], pessoas: ["ana"], lerSessoes: () => [sessaoZap({ lastInteractionAt: hora(15) - 3 * H })] });
+  mkdirSync(join(c.base.estado, "agents", "ana", "agent"), { recursive: true });
+  writeFileSync(join(c.base.estado, "agents", "ana", "agent", "openclaw-agent.sqlite"), "");
+  const reg = c.base.registro;
+  await conferir(reg, { agente: "ana", chave: chaveZap, sessao: "x", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "a@x.com" } }, c.agora - 60_000);
+  const r = await cuidarDasSessoes(c.base);
+  assert.deepEqual(r.limpas, [chaveZap]);
+  assert.deepEqual(c.chamadas, [["sessions.reset", { key: chaveZap, agentId: "ana", reason: "reset", expectedSessionId: "s1" }]]);
+  assert.deepEqual(c.enviados, [{ canal: "whatsapp", numero: NUM, texto: `${AVISO}
+${AVISO_APROVACAO}` }]);
+  assert.equal([...reg.linhas.values()][0].estado, "expirado");
+  assert.deepEqual(JSON.parse(readFileSync(join(c.raiz, "estado", "sessoes-guarda.json"), "utf8")), { [chaveZap]: { limpaEm: c.parada } });
+});
+
+const tg = (pessoa, id) => sessao({ chave: `agent:${pessoa}:telegram:direct:${id}`, lastInteractionAt: hora(15) - 3 * H });
+const zap = (pessoa, numero) => sessao({ chave: `agent:${pessoa}:whatsapp:direct:${numero}`, lastInteractionAt: hora(15) - 3 * H });
+
+test("cuidarDasSessoes padrão: só Telegram, aviso com a forma de hoje", async () => {
+  const c = cenario({ pessoas: ["gustavo"] });
+  await cuidarDasSessoes({ ...c.base, lerSessoes: () => [tg("gustavo", 1), zap("gustavo", NUM)] });
+  assert.deepEqual(c.enviados, [{ para: "dono", texto: AVISO }]);
+  assert.deepEqual(c.chamadas.map(([, p]) => p.key), ["agent:gustavo:telegram:direct:1"]);
+});
+
+test("com WhatsApp: o aviso vai para o número da conversa", async () => {
+  const c = cenario({ pessoas: ["gustavo"], canais: ["telegram", "whatsapp"] });
+  await cuidarDasSessoes({ ...c.base, lerSessoes: () => [zap("gustavo", NUM)] });
+  assert.deepEqual(c.enviados, [{ canal: "whatsapp", numero: NUM, texto: AVISO }]);
 });

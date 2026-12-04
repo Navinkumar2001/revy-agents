@@ -33,7 +33,7 @@ import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
-import { whatsappAtivo } from "../canal/whatsapp.mjs";
+import { enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
@@ -44,7 +44,7 @@ import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
 import { sinaisNoBanco } from "../empresa/sinais.mjs";
 import { expirar, temFila } from "../empresa/brain.mjs";
-import { marcarLenta, rodarDevidos, validarDestino } from "../aprovacao/crons.mjs";
+import { exigirSemTelefone, marcarLenta, rodarDevidos, validarDestino } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
@@ -69,8 +69,8 @@ function perguntarAoGateway(raiz) {
 }
 
 // Entrega pelo Telegram (ops/canal/telegram.mjs): "rotinas" e "alertas" vão aos tópicos do grupo, "dono" ao privado.
-// Só liga com BRAIN_ENTREGA=telegram no ambiente do timer: sem isso, como antes, a entrega fica registrada
-// como não feita. Assim nenhuma rotina começa a mandar mensagem de verdade sem o dono ligar.
+// Só liga com `telegram` em BRAIN_ENTREGA no ambiente do timer (ver entregaDoAmbiente): sem isso, como antes, a entrega fica
+// registrada como não feita. Assim nenhuma rotina começa a mandar mensagem de verdade sem o dono ligar.
 // Sem token ou sem `telegram` no dono, cada entrega lança "Telegram não configurado" e o cron registra a falha.
 export function entregarPeloTelegram(raiz, { ambiente = process.env, buscar } = {}) {
   return async (destino, texto) => {
@@ -82,8 +82,27 @@ export function entregarPeloTelegram(raiz, { ambiente = process.env, buscar } = 
   };
 }
 
+// BRAIN_ENTREGA liga a entrega por canal (telegram, whatsapp ou os dois). Sem ela nenhuma rotina manda mensagem.
+// Pessoa sem Telegram de dono recebe pelo WhatsApp, só com o canal ligado (ops/canal/whatsapp.mjs).
+export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
+  const canais = String(ambiente.BRAIN_ENTREGA ?? "").split(",").map((c) => c.trim());
+  if (!canais.includes("telegram") && !canais.includes("whatsapp")) return undefined;
+  return async (destino, texto) => {
+    exigirSemTelefone(destino);
+    const pessoas = lerPessoas(raiz);
+    const d = String(destino ?? "").trim().toLowerCase();
+    const slug = d === "dono" ? primeiroDono(raiz) : d;
+    const pessoa = slug ? pessoas[slug] : undefined;
+    if (pessoa && !pessoa.dono && canais.includes("whatsapp") && whatsappAtivo(raiz) && pessoasComWhatsapp({ [slug]: pessoa }).length) {
+      return enviarZap({ chat: numeroParaEnvio(estado, pessoa.numero) }, texto, { raiz });
+    }
+    if (canais.includes("telegram")) return entregarPeloTelegram(raiz, { ambiente, buscar })(destino, texto);
+    throw new Error(`destino "${String(destino ?? "").trim()}" sem canal de entrega`);
+  };
+}
+
 // Conversa parada há 2 h limpa na hora (com aviso) e conversa de mais de 150 mil tokens compacta
-// (ops/canal/sessoes.mjs). O aviso é da própria conversa do dono, então não depende de BRAIN_ENTREGA: sai direto pelo Telegram.
+// (ops/canal/sessoes.mjs). O aviso é da própria conversa, então não depende de BRAIN_ENTREGA: sai direto pelo canal dela.
 export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, buscar } = {}) {
   return async (agora) => {
     const sqlite = await import("node:sqlite");
@@ -96,7 +115,10 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
       raiz, agora, pessoas: Object.keys(lerPessoas(raiz)), estado: estadoDoOpenClaw(),
       abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync,
       chamar: async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json"),
-      enviar: ({ para, texto }) => entregarPeloTelegram(raiz, { ambiente, buscar })(para, texto),
+      canais: canaisDoHistorico(raiz),
+      enviar: ({ canal, numero, para, texto }) => (canal === "whatsapp"
+        ? enviarWhatsapp({ chat: numeroParaEnvio(estadoDoOpenClaw(), numero) }, texto, { raiz })
+        : entregarPeloTelegram(raiz, { ambiente, buscar })(para, texto)),
       registro: registroNoBanco(bancoPreguicoso({ raiz })),
     });
     // O que deu certo já foi feito; a falha vira alerta do passo (uma vez por dia), senão some no retorno.
@@ -266,7 +288,7 @@ export const PARTES = ["tudo", "rapida", "lenta"];
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = process.env.BRAIN_ENTREGA === "telegram" ? entregarPeloTelegram(raiz) : undefined, orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
