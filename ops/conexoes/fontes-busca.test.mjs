@@ -79,3 +79,12 @@ test('logo: usa o ícone do registro, cai no favicon do próprio domínio e resp
   const grande = async () => ({ ok: true, headers: new Headers({ 'content-type': 'image/png' }), text: async () => '', arrayBuffer: async () => Buffer.alloc(300_000) });
   assert.equal(await baixarMarcaFonte({ raiz, id: 'outro', dominio: 'outro.com', buscar: grande }), undefined);
 });
+
+test('conectarNaComposio manda alias só quando há apelido', async () => {
+  const vistos = [];
+  const chamar = async (nome, a) => (vistos.push(a.toolkits[0]), { structuredContent: { data: { results: { gmail: { redirectUrl: 'https://connect.composio.dev/x' } } } } });
+  await conectarNaComposio({ toolkit: 'gmail', chamar });
+  await conectarNaComposio({ toolkit: 'gmail', chamar, apelido: 'Gmail 2' });
+  assert.equal('alias' in vistos[0], false);
+  assert.equal(vistos[1].alias, 'Gmail 2');
+});

@@ -10,6 +10,8 @@ import { iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arqu
 import { clienteMcp, cabecalhoDaConexao, listarTools, soLeitura } from '../../ops/conexoes/mcp-conexao.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/conexoes/navegador-mcp.mjs';
 import { arquivoIntegracoes } from "../../ops/comum/caminhos.mjs";
+import { moduloLigado } from '../../ops/comum/cliente.mjs';
+import { EMPRESA, registrarPendente, desfazerPendente, apelidoLivre } from '../../ops/conexoes/composio-donas.mjs';
 
 const ID = /^[a-z][a-z0-9_]{1,30}$/;
 export const resumirTools = tools => {
@@ -45,6 +47,8 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     return { achado: true, tipo: 'composio', id: c.id, nome: c.nome, selo: 'via Composio', marca: marcaDaFonte(raiz, c.id) ?? `/marcas/composio/${c.id}.svg` };
   }
 
+  const apelidoDisponivel = (toolkit, apelido) => { try { apelidoLivre(raiz, toolkit, apelido); return true; } catch { return false; } };
+
   async function entrar({ id: ident, url, nome }, redirect) {
     let a;
     if (typeof url === 'string') {
@@ -56,7 +60,12 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     if (a.tipo === 'composio') {
       const chamar = composio();
       if (!chamar) throw erro(400, 'A Composio não está configurada.');
-      return { url: await conectarNaComposio({ toolkit: a.id, chamar }) };
+      if (!moduloLigado('pessoas', raiz)) return { url: await conectarNaComposio({ toolkit: a.id, chamar }) };
+      // Primeira ligação pelo "Conectar um app": conta da empresa, com o nome do app de apelido (o painel tem "Adicionar outra conta" para as pessoais).
+      let apelido = nomeToolkit(a.id);
+      for (let n = 2; !apelidoDisponivel(a.id, apelido); n++) apelido = `${nomeToolkit(a.id)} ${n}`;
+      registrarPendente(raiz, { toolkit: a.id, apelido, dona: EMPRESA });
+      try { return { url: await conectarNaComposio({ toolkit: a.id, chamar, apelido }) }; } catch (e) { desfazerPendente(raiz, { toolkit: a.id, apelido }); throw e; }
     }
     try {
       const l = await iniciarLogin({ url: a.url, redirect, buscar });
@@ -185,10 +194,12 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     if (tipo === 'composio') {
       // Com `conta` (lista por conta, módulo de pessoas ligado): uma conta só, pelo id; as outras do mesmo app ficam.
       // `lista` já vem filtrada para quem pede. Sem `conta`: o app inteiro, como antes.
-      if (!lista.some(c => c.toolkit === nome && (conta === undefined || c.id === conta))) throw erro(404, 'Esta conta não está ligada na Composio.');
+      // Desligado, `conta` é ignorada: sempre o app inteiro.
+      const porConta = conta !== undefined && moduloLigado('pessoas', raiz);
+      if (!lista.some(c => c.toolkit === nome && (!porConta || c.id === conta))) throw erro(404, 'Esta conta não está ligada na Composio.');
       const chamar = composio();
       if (!chamar) throw erro(400, 'A Composio não está configurada.');
-      if (conta !== undefined) {
+      if (porConta) {
         try { await removerConta(chamar, nome, conta); } catch (e) { throw erro(502, e.message || 'A Composio não removeu a conta.'); }
         return { id: nome, tipo, conta };
       }

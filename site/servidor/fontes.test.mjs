@@ -343,3 +343,63 @@ test('login de fonte: localhost volta por http; pelo túnel do domínio volta po
   assert.equal(enderecoDeRetorno({ host: 'painel.exemplo.com', dominio: null, doTunel: true }), null);
   assert.equal(enderecoDeRetorno({ host: '', dominio: null, doTunel: false }), null);
 });
+
+// Composio falsa para testar `entrar` e `remover` direto no módulo, com o liga/desliga de pessoas.
+import { existsSync } from 'node:fs';
+import { criarFontes } from './fontes.mjs';
+import { lerDonas } from '../../ops/conexoes/composio-donas.mjs';
+async function fontesComposio(t, { ligado, recusa = false }) {
+  const raiz = await mkdtemp(join(tmpdir(), 'fcc-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', tools: ['GMAIL_FETCH_EMAILS'] } }));
+  if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
+  const chamadas = [];
+  const buscar = async (url, o = {}) => {
+    if (url.startsWith('https://registry.')) return j({ servers: [] });
+    if (url.startsWith('https://logos.composio.dev/')) return { ...j(''), headers: new Headers({ 'content-type': 'image/svg+xml' }) };
+    const m = JSON.parse(o.body), a = m.params?.arguments?.toolkits?.[0];
+    if (m.method !== 'tools/call') return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }) };
+    chamadas.push(a);
+    const dados = a.action === 'add' ? { results: { gmail: { redirect_url: 'https://connect.composio.dev/l' } } } : a.action === 'list' ? { results: { gmail: { status: 'not_connected' } } } : {};
+    return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { isError: recusa && a.action === 'add', structuredContent: { data: dados } } }) };
+  };
+  const fontes = criarFontes({ raiz, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' }, buscar, buscarMarcas: async () => ({ ok: false }), agora: () => agora });
+  return { raiz, fontes, chamadas };
+}
+
+test('ligado: entrar num app registra pendente da empresa com o nome do app, e o segundo vira "Gmail 2"', async t => {
+  const { raiz, fontes, chamadas } = await fontesComposio(t, { ligado: true });
+  await fontes.procurar({ nome: 'Gmail' });
+  await fontes.entrar({ id: 'gmail' });
+  await fontes.entrar({ id: 'gmail' });
+  assert.deepEqual(lerDonas(raiz).pendentes.map(p => [p.apelido, p.dona]), [['Gmail', 'empresa'], ['Gmail 2', 'empresa']]);
+  assert.deepEqual(chamadas.filter(a => a.action === 'add').map(a => a.alias), ['Gmail', 'Gmail 2']);
+});
+
+test('ligado: falha da Composio ao entrar desfaz o pendente', async t => {
+  const { raiz, fontes } = await fontesComposio(t, { ligado: true, recusa: true });
+  await fontes.procurar({ nome: 'Gmail' });
+  await assert.rejects(fontes.entrar({ id: 'gmail' }));
+  assert.deepEqual(lerDonas(raiz).pendentes, []);
+});
+
+test('ligado: remover tira só a conta pedida', async t => {
+  const { fontes, chamadas } = await fontesComposio(t, { ligado: true });
+  const lista = [{ toolkit: 'gmail', id: 'gmail_a' }, { toolkit: 'gmail', id: 'gmail_b' }];
+  assert.deepEqual(await fontes.remover({ id: 'gmail', tipo: 'composio', conta: 'gmail_a' }, lista), { id: 'gmail', tipo: 'composio', conta: 'gmail_a' });
+  assert.deepEqual(chamadas, [{ name: 'gmail', action: 'remove', account_id: 'gmail_a' }]);
+  await assert.rejects(fontes.remover({ id: 'gmail', tipo: 'composio', conta: 'gmail_z' }, lista), /não está ligada/);
+});
+
+test('desligado: entrar não manda alias nem grava o registro; remover tira o app inteiro', async t => {
+  const { raiz, fontes, chamadas } = await fontesComposio(t, { ligado: false });
+  await fontes.procurar({ nome: 'Gmail' });
+  await fontes.entrar({ id: 'gmail' });
+  assert.equal('alias' in chamadas.find(a => a.action === 'add'), false);
+  assert.equal(existsSync(join(raiz, 'config', 'composio-contas.json')), false);
+  chamadas.length = 0;
+  const lista = [{ toolkit: 'gmail', id: 'gmail_a' }, { toolkit: 'gmail', id: 'gmail_b' }];
+  assert.deepEqual(await fontes.remover({ id: 'gmail', tipo: 'composio', conta: 'gmail_a' }, lista), { id: 'gmail', tipo: 'composio' });
+  assert.equal(chamadas.some(a => a.action === 'remove' && a.account_id === 'gmail_a') && chamadas.length === 1, false);
+  assert.equal(existsSync(join(raiz, 'config', 'composio-contas.json')), false);
+});
