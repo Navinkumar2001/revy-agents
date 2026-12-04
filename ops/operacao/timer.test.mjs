@@ -751,3 +751,19 @@ test("rodada lenta: sem coletaFontes ligada o passo não roda nem aparece no log
   assert.equal((await rodarCom({ memoriaProjetos: true, coletaFontes: true })).chamadas, 0);
   assert.equal((await rodarCom(MODULOS_COLETA)).chamadas, 1);
 });
+
+test("coletaDeFontesDoTimer: conta recusada deixa uma linha no log por dia e não lista as contas de novo no dia", async (t) => {
+  const { coletaDeFontesDoTimer } = await import("./timer.mjs");
+  const { pc } = montar();
+  LIGAR_EMAIL(pc, { ligada: true, ligadaEm: "2026-10-01", conta: "c2" });
+  const linhas = [];
+  t.mock.method(console, "log", (l) => linhas.push(String(l)));
+  const { n, deps } = espiar({ contasDaEmpresa: async () => { n.contas++; return [GMAIL("c1"), GMAIL("c2", "ana")]; } });
+  for (const k of [0, 1, 2]) assert.equal(await coletaDeFontesDoTimer(pc, deps)(T_COLETA + k * 900000), null);
+  assert.equal(n.contas, 1);
+  assert.equal(linhas.filter((l) => l.startsWith("coleta-fontes:")).length, 1);
+  assert.match(linhas.find((l) => l.startsWith("coleta-fontes:")), /conta escolhida não é uma conta da empresa desse app/);
+  await coletaDeFontesDoTimer(pc, deps)(T_COLETA + 86400000);
+  assert.equal(linhas.filter((l) => l.startsWith("coleta-fontes:")).length, 2);
+  assert.equal(n.coletar, 0);
+});

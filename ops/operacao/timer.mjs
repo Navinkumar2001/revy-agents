@@ -308,6 +308,8 @@ function avisarPropostas(raiz) {
 // A coleta grava na memória compartilhada: lê só a conta escolhida para a fonte em coleta-fontes.json, e só se ela
 // ainda é da empresa e do app. Sem conta escolhida, não lê nada.
 // Chave com conta e cliente fora de leitura lança e vira alerta; fonte sem adaptador é pulada.
+// A rodada cria o passo de novo a cada 15 minutos, então o dia em que a conta foi recusada fica aqui, por raiz, fonte e conta.
+const CONTA_RECUSADA = new Map();
 export function coletaDeFontesDoTimer(raiz, deps = {}) {
   const { chamarComposio: criarCliente = chamarComposio, contasDaEmpresa: contasEmpresa = contasDaEmpresa, adaptadorDe: criarAdaptador = adaptadorDe, coletarFontes: coletar = coletarFontes, chamarModelo = chamarRevisor } = deps;
   return async (agora) => {
@@ -319,8 +321,14 @@ export function coletaDeFontesDoTimer(raiz, deps = {}) {
     if (!chamar) throw new Error("Composio não está em modo leitura");
     const adaptadores = {};
     for (const id of ligadas) {
+      const marca = `${raiz}|${id}|${chaves[id].conta}`;
+      if (CONTA_RECUSADA.get(marca) === diaDe(agora)) continue;
       const conta = contaDaColeta(id, chaves[id], await contasEmpresa(raiz, FONTES[id].toolkit, { chamar }));
-      if (!conta) continue;
+      if (!conta) {
+        CONTA_RECUSADA.set(marca, diaDe(agora));
+        console.log(`coleta-fontes: parada em ${id}, a conta escolhida não é uma conta da empresa desse app; escolha outra no painel`);
+        continue;
+      }
       const a = criarAdaptador(id, { chamar, conta });
       if (a) adaptadores[id] = a;
     }
