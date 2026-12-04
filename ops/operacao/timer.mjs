@@ -36,7 +36,7 @@ import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
-import { avisoDaProposta, criarPush } from "./push.mjs";
+import { avisoDaPropostaPara, criarPush } from "./push.mjs";
 import { devidos, guardarColheita, lerFeitos, marcarFeito, primeiroDono, refletir } from "../empresa/aprendizado.mjs";
 import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
 import { colherTudo, formatar } from "../empresa/colheita.mjs";
@@ -243,7 +243,7 @@ function avisarPropostas(raiz) {
     let avisadas = 0;
     for (const p of lista) {
       for (const dono of donos) {
-        await push.avisar(dono, avisoDaProposta(p)).catch(() => {});
+        await push.avisar(dono, avisoDaPropostaPara(raiz, p)).catch(() => {});
       }
       await fila.marcarAvisada(p.id);
       avisadas++;

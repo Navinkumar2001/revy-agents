@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import webpush from "web-push";
 import { arquivoConexao } from "../comum/caminhos.mjs";
+import { filaMultipessoa } from "../empresa/fila-multipessoa.mjs";
 
 export const PRESENCA_MS = 90_000;
 const MAX_ENDPOINT = 1000;
@@ -87,7 +88,7 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
 }
 
 // Texto do push de proposta nova. Título curto (o iPhone corta e quebra o resto) e corpo que diz o que
-// é, nunca o caminho cru. O toque abre o painel com a gaveta da fila aberta (`?fila`).
+// é, nunca o caminho cru. O toque abre o painel com a gaveta da fila (`?fila`); com a fila de várias pessoas, abre a própria proposta (`?fila=<id>`).
 const curto = (texto, max) => { const t = String(texto ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t; };
 const nomeDoArquivo = (caminho) => String(caminho ?? "").split("/").pop() || "um arquivo";
 // "na skill anotar", "na pasta de acme", "em relatorio.md": já com a preposição.
@@ -106,7 +107,7 @@ const riscoCurto = (p) => {
   if (!r.length) return "";
   return r.length === 1 ? ` Risco: ${curto(r[0], 70)}` : ` ${r.length} riscos: ${curto(r[0], 60)}`;
 };
-export function avisoDaProposta(p) {
+export function avisoDaProposta(p, { abrir = false } = {}) {
   const quem = `@${p.pessoa}`;
   const [titulo, corpo] = {
     skill: () => [`Skill nova: ${p.nome}`, `${quem} · ${curto(p.quando, 90) || "toque para revisar"}`],
@@ -117,5 +118,14 @@ export function avisoDaProposta(p) {
     script: () => ["Script novo", `${quem} · ${curto(p.resumo || p.caminho, 80)}${riscoCurto(p)}`],
     confirmacao: () => ["Isto ainda vale?", curto(String(p.linha ?? "").replace(/^- /, ""), 100)],
   }[p.tipo ?? "linha"]?.() ?? [`Proposta de ${quem}`, "Toque para revisar."];
-  return { titulo: curto(titulo, 45), corpo, url: "/?fila", tag: `proposta-${p.id}` };
+  return {
+    titulo: curto(titulo, 45),
+    corpo,
+    url: abrir ? `/?fila=${encodeURIComponent(p.id)}` : "/?fila",
+    tag: `proposta-${p.id}`,
+    ...(abrir ? { verMais: true } : {}),
+  };
 }
+
+// A fila de várias pessoas abre a proposta direto; a de uma pessoa só abre o painel, como antes.
+export const avisoDaPropostaPara = (raiz, p) => avisoDaProposta(p, { abrir: filaMultipessoa(raiz) });

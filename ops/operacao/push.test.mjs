@@ -1,13 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { PRESENCA_MS, avisoDaProposta, chavesVapid, criarPush, validarInscricao } from "./push.mjs";
+import { PRESENCA_MS, avisoDaProposta, avisoDaPropostaPara, chavesVapid, criarPush, validarInscricao } from "./push.mjs";
 import { arquivoConexao } from "../comum/caminhos.mjs";
 
 const inscricao = (n = 1) => ({ endpoint: `https://push.exemplo.invalid/${n}`, keys: { p256dh: "BHx", auth: "aa" } });
+
+function raiz(cliente, pessoas) {
+  const r = mkdtempSync(join(tmpdir(), "push-fila-"));
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify(cliente));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify(Object.fromEntries(pessoas.map((p) => [p, {}]))));
+  return r;
+}
 
 test("chaves VAPID: geradas uma vez e guardadas", () => {
   const raiz = mkdtempSync(join(tmpdir(), "push-"));
@@ -58,6 +66,21 @@ test("aviso de proposta: título curto, corpo que diz o que é, toque abre a fil
   assert.deepEqual([linha.titulo, linha.corpo], ["Anotar na pasta de acme", "@bia: Silva só aceita reunião de manhã"]);
   assert.ok(avisoDaProposta({ id: "d", tipo: "skill", pessoa: "ana", nome: "x".repeat(80) }).titulo.length <= 45);
   assert.equal(avisoDaProposta({ id: "e", tipo: "desconhecido", pessoa: "ana" }).titulo, "Proposta de @ana");
+});
+
+test("aviso de proposta: sem abrir, igual ao de hoje; com abrir, ?fila=<id> e Ver mais", () => {
+  const p = { id: "p 1", tipo: "linha", pessoa: "ana", caminho: "MEMORY.md", linha: "- 2026-12-04: a reunião passou para as 10h (via @ana)" };
+  const hoje = avisoDaProposta(p);
+  assert.equal(hoje.url, "/?fila");
+  assert.equal("verMais" in hoje, false);
+  assert.deepEqual(avisoDaProposta(p, { abrir: true }), { ...hoje, url: "/?fila=p%201", verMais: true });
+});
+
+test("avisoDaPropostaPara segue o predicado da fila de várias pessoas", () => {
+  const p = { id: "p1", tipo: "linha", pessoa: "ana", caminho: "MEMORY.md", linha: "- 2026-12-04: x (via @ana)" };
+  assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: {} }, ["gustavo", "ana"]), p), avisoDaProposta(p));
+  assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo"]), p), avisoDaProposta(p));
+  assert.equal(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo", "ana"]), p).url, "/?fila=p1");
 });
 
 test("avisoDaProposta: rotina e script mostram o risco", () => {
