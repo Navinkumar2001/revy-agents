@@ -242,7 +242,9 @@ export function nivelDaFonte(raiz, fonte) {
 // nenhum); o MCP do agente não os repassa. `alcanceTotal` só pula o podeVer, e a aprovação o respeita.
 export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, link, conferido = true, substitui, alcanceTotal = false, prova, caso, agora = Date.now() }) {
   exigirPessoa(pessoa);
-  const { rel, abs } = resolver(raiz, pessoa, caminho, { total: alcanceTotal === true });
+  // Só a coleta alcança projeto fechado: de outra pessoa a flag é ignorada (a pessoa passa pelo podeVer de sempre).
+  const total = alcanceTotal === true && pessoa === PESSOA_COLETA;
+  const { rel, abs } = resolver(raiz, pessoa, caminho, { total });
   if (!rel.endsWith(".md") || (existsSync(abs) && !statSync(abs).isFile())) throw recusa();
   if (typeof texto !== "string" || !texto.trim()) throw new Error("texto vazio");
   // Antes de qualquer regex: a limpeza abaixo varre o texto inteiro, e um texto de centenas de KB travava o processo.
@@ -270,6 +272,7 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
   }
   if (tipo !== undefined && !TIPOS.includes(tipo)) throw new Error(`tipo inválido: use ${TIPOS.join(", ")}`);
   if (ate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(ate)) throw new Error("ate no formato AAAA-MM-DD");
+  if (fonte !== undefined && (typeof fonte !== "string" || fonte.length > 200)) throw new Error("fonte: texto curto (até 200 caracteres)");
   if (fonte !== undefined) { exigirSemControle(String(fonte), "a fonte"); exigirSemSegredo(String(fonte)); if (/[\[\]]| · /.test(fonte)) throw new Error("fonte sem colchetes nem ·"); }
   if (link !== undefined && (typeof link !== "string" || link.length > 500 || !/^https:\/\/[^\s[\]]+$/.test(link))) throw new Error("link: endereço https sem espaços nem colchetes");
   if (substitui !== undefined) { if (typeof substitui !== "string" || !substitui.trim() || substitui.length > 800) throw new Error("substitui: a linha do fato substituído"); exigirSemControle(substitui, "substitui"); exigirSemSegredo(substitui); }
@@ -287,7 +290,7 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
     linha,
     ...(tipo ? { tipoFato: tipo } : {}),
     ...(substitui ? { substitui } : {}),
-    ...(alcanceTotal === true ? { alcanceTotal: true } : {}),
+    ...(total ? { alcanceTotal: true } : {}),
     existentes: existsSync(abs) ? parecidas(textoDe(raiz, pessoa, abs), limpo) : [],
     ...(comProva ? { prova: comProva } : {}),
     ...(caso ? { caso } : {}),

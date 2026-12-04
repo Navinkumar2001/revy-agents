@@ -1877,6 +1877,26 @@ test("propor com alcanceTotal alcança projeto fechado; sem ele, não", async ()
   assert.match(readFileSync(join(r, "Projects/fechado/MEMORY.md"), "utf8"), /\[prazo\]: x \(via coleta\)/);
 });
 
+test("propor: alcanceTotal só vale para a pessoa da coleta; de outra pessoa é ignorado", async () => {
+  const r = raiz();
+  comDonoEAna(r);
+  projetoDeTeste(r, "fechado");
+  writeFileSync(join(r, "Projects/fechado/MEMORY.md"), "# m\n");
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "Projects/fechado/MEMORY.md", texto: "x", tipo: "prazo", alcanceTotal: true, agora: T0 }), /fora do alcance/);
+  const aberto = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "y", tipo: "prazo", alcanceTotal: true, agora: T0 });
+  assert.equal("alcanceTotal" in aberto, false);
+});
+
+test("propor: fonte precisa ser texto de até 200 caracteres, sem TypeError", async () => {
+  const r = raiz();
+  for (const fonte of [42, { trim: 1 }, ["a"], true]) {
+    await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "a", tipo: "prazo", fonte, agora: T0 }), (e) => e.constructor === Error && /fonte: texto curto/.test(e.message), String(fonte));
+  }
+  await assert.rejects(propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "b", tipo: "prazo", fonte: "x".repeat(201), agora: T0 }), /fonte: texto curto/);
+  const ok = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "c", tipo: "prazo", fonte: "x".repeat(200), agora: T0 });
+  assert.match(ok.linha, /x{200}/);
+});
+
 test("MCP: propor não expõe nem repassa alcanceTotal, link, conferido, substitui", async () => {
   const r = raiz();
   ligarMemoria(r);
@@ -2041,6 +2061,23 @@ test("MCP tools/call propor de dono com tipo: a linha gravada tem a etiqueta e a
     const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", ate: "2026-11-30", fonte: 'Gmail "x"' });
     assert.equal(res.erro, false, res.texto);
     assert.match(readFileSync(join(r, "MEMORY.md"), "utf8"), /\[prazo · até 2026-11-30 · Gmail "x"\]: entregar \(via @ana\)\n$/);
+  } finally { s.fechar(); }
+});
+
+test("MCP tools/call propor: fonte que não é texto ou passa de 200 caracteres volta como erro limpo", async () => {
+  const r = raiz();
+  soDono(r);
+  repoGit(r);
+  ligarMemoria(r);
+  const s = servidor(r, "ana", { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/nada" });
+  try {
+    await s.pedir("initialize", {});
+    for (const fonte of [42, "x".repeat(201)]) {
+      const res = await s.chamar("propor", { caminho: "MEMORY.md", texto: "entregar", tipo: "prazo", fonte });
+      assert.equal(res.erro, true);
+      assert.match(res.texto, /fonte: texto curto/);
+      assert.doesNotMatch(res.texto, /TypeError/);
+    }
   } finally { s.fechar(); }
 });
 
