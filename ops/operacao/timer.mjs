@@ -33,6 +33,7 @@ import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
+import { whatsappAtivo } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
@@ -104,7 +105,10 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
   };
 }
 
-// Conversas do Telegram para o banco. Sem BRAIN_DB_URL o passo não roda (o diagnóstico aponta a falta);
+// Canais cujas conversas vão para o histórico: o Telegram sempre, o WhatsApp só com o canal ligado. Lido a cada passada.
+export const canaisDoHistorico = (raiz) => (whatsappAtivo(raiz) ? ["telegram", "whatsapp"] : ["telegram"]);
+
+// Conversas do Telegram (e do WhatsApp, com o canal ligado) para o banco. Sem BRAIN_DB_URL o passo não roda (o diagnóstico aponta a falta);
 // com ela e o banco fora, lança e vira alerta.
 export function copiarHistorico(raiz) {
   return async () => {
@@ -113,7 +117,7 @@ export function copiarHistorico(raiz) {
     const banco = abrir(url);
     try {
       await migrar(banco);
-      return await copiarConversas({ banco, estado: estadoDoOpenClaw(), pessoas: Object.keys(lerPessoas(raiz)), sinais: sinaisNoBanco(async () => banco) });
+      return await copiarConversas({ banco, estado: estadoDoOpenClaw(), pessoas: Object.keys(lerPessoas(raiz)), sinais: sinaisNoBanco(async () => banco), canais: canaisDoHistorico(raiz) });
     } finally {
       await banco.fechar().catch(() => {});
     }

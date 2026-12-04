@@ -110,13 +110,13 @@ export async function donaDe(banco, id) {
   return rows[0]?.pessoa ?? null;
 }
 
-// Janela de uma conversa do Telegram (ms): quando abriu e quando abriu a próxima da mesma pessoa. null se não for dela ou do zap.
+// Janela de uma conversa de mensageiro, Telegram ou WhatsApp (ms): quando abriu e quando abriu a próxima da mesma pessoa e do mesmo canal. null se não for dela ou do zap.
 export async function janelaDoZap(banco, pessoa, id) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   const { rows } = await banco.consultar(
     `select (extract(epoch from criada) * 1000)::bigint as criada,
-            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = 'telegram' and o.criada > c.criada) as proxima
-     from conversas c where c.id = $1 and c.pessoa = $2 and c.canal = 'telegram'`,
+            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = c.canal and o.criada > c.criada) as proxima
+     from conversas c where c.id = $1 and c.pessoa = $2 and c.canal in ('telegram', 'whatsapp')`,
     [id.toLowerCase(), pessoa],
   );
   return rows[0] ? { criada: Number(rows[0].criada), proxima: rows[0].proxima === null ? null : Number(rows[0].proxima) } : null;

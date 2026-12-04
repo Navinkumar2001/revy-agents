@@ -9,7 +9,7 @@ import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
 import { filaEmMemoria } from "../empresa/fila.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { avisarPorEmail, conferirPermissoes, entregarPeloTelegram, rodada } from "./timer.mjs";
+import { avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregarPeloTelegram, rodada } from "./timer.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -474,4 +474,15 @@ test("conferirPermissoes com pessoas ligado não regera quando nada mudou", asyn
   writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, AGORA, false, false, {}, [], { pessoas: true })));
   const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
   assert.equal(r.regenerada, false);
+});
+
+test("canaisDoHistorico segue o predicado a cada chamada", (t) => {
+  const r = mkdtempSync(join(tmpdir(), "canais-"));
+  mkdirSync(join(r, "config"), { recursive: true });
+  const cliente = (modulos) => writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos }));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ ana: { numero: "+5551900000002" } }));
+  cliente({ whatsapp: true });
+  assert.deepEqual(canaisDoHistorico(r), ["telegram", "whatsapp"]);
+  cliente({});
+  assert.deepEqual(canaisDoHistorico(r), ["telegram"]);
 });

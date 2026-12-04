@@ -102,3 +102,13 @@ test("janelaDoZap: abertura da conversa do zap e da próxima do mesmo número; p
   assert.equal(await janelaDoZap(banco, "bia", a), null);
   assert.equal(await janelaDoZap(banco, "ana", "x"), null);
 });
+
+test("janelaDoZap: a janela de uma conversa do WhatsApp termina na próxima do WhatsApp, não na do Telegram", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const [w1, t1, w2] = [randomUUID(), randomUUID(), randomUUID()];
+  for (const [id, canal, ms] of [[w1, "whatsapp", 1_000_000], [t1, "telegram", 2_000_000], [w2, "whatsapp", 5_000_000]])
+    await banco.consultar("insert into conversas (id, pessoa, canal, criada) values ($1, 'ana', $2, to_timestamp($3 / 1000.0))", [id, canal, ms]);
+  assert.deepEqual(await janelaDoZap(banco, "ana", w1), { criada: 1_000_000, proxima: 5_000_000 });
+  assert.deepEqual(await janelaDoZap(banco, "ana", t1), { criada: 2_000_000, proxima: null });
+  assert.deepEqual(await janelaDoZap(banco, "ana", w2), { criada: 5_000_000, proxima: null });
+});
