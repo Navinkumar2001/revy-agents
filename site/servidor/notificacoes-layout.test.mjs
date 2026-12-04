@@ -12,17 +12,24 @@ const SITE = join(import.meta.dirname, '../publico');
 const COMUM = new Set(['diff.mjs', 'fila-modelo.mjs']);
 const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml' };
 
-async function pagina(t, { pendentes = [], contexto = 'editor' } = {}) {
+// `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false } = {}) {
+  const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
     if (caminho === '/') {
       res.setHeader('content-type', 'text/html; charset=utf-8');
       const painel = url.searchParams.has('painel') ? '<link rel="stylesheet" href="/painel.css">' : '';
       const classe = url.searchParams.has('painel') ? '' : ' class="editor-page"';
-      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/casca.css">${painel}<link rel="stylesheet" href="/fila.css"><link rel="stylesheet" href="/notificacoes.css"></head><body${classe}><button id="notif-botao" class="notif-sino vidro" type="button"><span id="notif-n"></span>Notificações</button><script type="module" src="/notificacoes.js"></script></body></html>`);
+      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/casca.css">${painel}<link rel="stylesheet" href="/fila.css"><link rel="stylesheet" href="/notificacoes.css"></head><body${classe}><nav id="trilho"><a href="/?fila" data-s="fila">Propostas</a></nav><button id="notif-botao" class="notif-sino vidro" type="button"><span id="notif-n"></span>Notificações</button><script type="module" src="/notificacoes.js"></script></body></html>`);
     }
     if (caminho === '/api/agente') return json(res, { csrf: 'teste' });
-    if (caminho === '/api/fila') return json(res, { pendentes });
+    if (caminho === '/api/fila/aprovar' || caminho === '/api/fila/recusar') {
+      let dados = ''; for await (const pedaco of req) dados += pedaco;
+      const i = pendentes.findIndex(x => x.id === JSON.parse(dados).id); if (i >= 0) pendentes.splice(i, 1);
+      return json(res, { ok: true });
+    }
+    if (caminho === '/api/fila') return json(res, { pendentes, ...(multi() ? { multipessoa: true } : {}) });
     if (caminho === '/api/avisos') return json(res, { avisos: [{ id: 'a1', tipo: 'rotina', titulo: 'Resumo das horas', texto: '42 horas', quando: Date.now() }], novos: 1 });
     if (caminho === '/api/aprovacoes/pendentes') return json(res, { aprovacoes: [] });
     if (caminho === '/api/fila/colheita') return json(res, { texto: Array.from({ length: 35 }, (_, i) => `${i + 1}. Item longo da colheita semanal`).join('\n') });
@@ -128,4 +135,126 @@ test('o sino conta e mostra o aviso de rotina; abrir a gaveta zera o contador', 
   await p.waitForSelector('.notif-aviso');
   assert.match(await p.locator('.notif-aviso').first().textContent(), /Resumo das horas.*Rotina/);
   await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true || document.querySelector('#notif-n')?.textContent === '');
+});
+
+const FOTOS = process.env.FOTOS_NOTIF;
+const fatoColeta = (id, texto, tags) => ({ id, pessoa: 'coleta', caminho: 'Projects/assuntos-dos-donos/MEMORY.md', linha: '- 2026-11-01 [' + tags + ']: ' + texto + ' (via coleta)', criadaEm: '2026-11-01T23:45:00Z', estado: 'pendente' });
+
+test('fato da coleta: cartão sem linha crua, Ver mais abre o pop-up, Esc fecha só ele e decidir segue para a próxima', { skip: !CHROME }, async t => {
+  const pendentes = [
+    fatoColeta('f1', 'Falta regra para quem usa a Transferência de Potencial Construtivo e depois quer construir com potencial adicional no mesmo imóvel.', 'regra · Gmail "Re: 25.0.000170050-5 — dúvidas sobre a complementação" · link https://mail.google.com/mail/u/0/#inbox/1a18'),
+    fatoColeta('f2', 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.', 'pendência · até 2026-11-20 · Gmail "Solicitação de compartilhamento" · link https://mail.google.com/mail/u/0/#inbox/1a19 · não conferido'),
+  ];
+  const p = await pagina(t, { contexto: 'painel', pendentes, multipessoa: true });
+  await p.setViewportSize({ width: 1280, height: 860 });
+  await p.click('#notif-botao');
+  await p.waitForSelector('.fila-card .fila-titulo');
+  const cartao = p.locator('.fila-card').first();
+  const texto = await cartao.innerText();
+  assert.doesNotMatch(texto, /https:|MEMORY\.md|\[regra|via coleta/);
+  assert.match(texto, /Fonte: Gmail: Re: 25/);
+  assert.equal(await cartao.locator('a.fila-fonte').getAttribute('href'), 'https://mail.google.com/mail/u/0/#inbox/1a18');
+  assert.equal(await p.evaluate(() => document.querySelector('.notif-scroll').scrollWidth <= document.querySelector('.notif-scroll').clientWidth), true);
+  if (FOTOS) await p.screenshot({ path: FOTOS + '/1-gaveta.png' });
+
+  assert.equal(await cartao.getByRole('button', { name: /Ver mais/ }).count(), 0);
+  await cartao.locator('.fila-itens').click();
+  const dlg = p.locator('dialog.fila-det');
+  await dlg.waitFor();
+  assert.match(await dlg.locator('.fila-det-pos').innerText(), /1 de 2/);
+  assert.equal(await dlg.locator('a.fila-fonte').getAttribute('target'), '_blank');
+  if (FOTOS) await p.screenshot({ path: FOTOS + '/2-popup.png' });
+
+  await p.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'hidden' });
+  assert.equal(await p.locator('.notif.aberta').count(), 1);
+
+  await cartao.focus();
+  await p.keyboard.press('Enter');
+  await dlg.getByRole('button', { name: 'Aprovar' }).click();
+  await p.waitForFunction(() => document.querySelector('.fila-det-titulo')?.textContent.startsWith('Ana precisa'));
+  assert.match(await dlg.locator('.fila-det-pos').innerText(), /1 de 1/);
+  await p.setViewportSize({ width: 390, height: 780 });
+  assert.equal(await dlg.evaluate(d => d.getBoundingClientRect().right <= innerWidth && d.querySelector('footer').getBoundingClientRect().bottom <= innerHeight), true);
+  if (FOTOS) await p.screenshot({ path: FOTOS + '/3-popup-celular.png' });
+  await dlg.getByRole('button', { name: 'Recusar' }).click();
+  await dlg.waitFor({ state: 'hidden' });
+});
+
+test('aviso novo traz negrito, bullets e Ver mais; o link ?fila=<id> abre o pop-up da proposta', { skip: !CHROME }, async t => {
+  const novo = fatoColeta('f9', 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.', 'pendência · até 2026-11-20 · Gmail "Solicitação de compartilhamento" · link https://mail.google.com/a');
+  const pendentes = [];
+  const p = await pagina(t, { contexto: 'painel', pendentes, multipessoa: true });
+  await p.setViewportSize({ width: 1280, height: 860 });
+  await p.waitForLoadState('networkidle');
+  pendentes.push(novo);
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const aviso = p.locator('.notif-toast');
+  await aviso.waitFor();
+  assert.equal(await aviso.locator('strong').innerText(), 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.');
+  assert.match(await aviso.locator('ul').innerText(), /Tipo: Pendência[\s\S]*Prazo: 20\/11\/2026/);
+  assert.equal(await aviso.getByRole('button', { name: 'Ver mais' }).count(), 1);
+  if (FOTOS) await p.screenshot({ path: FOTOS + '/4-aviso.png', clip: { x: 800, y: 0, width: 480, height: 260 } });
+  await aviso.locator('strong').click();
+  await p.locator('dialog.fila-det').waitFor();
+  assert.match(await p.locator('.fila-det-titulo').innerText(), /^Ana precisa/);
+
+  const url = new URL(p.url());
+  await p.goto(url.origin + '/?fila=f9');
+  await p.locator('dialog.fila-det').waitFor();
+  assert.equal(new URL(p.url()).search, '');
+});
+
+test('fila de uma pessoa (sem multipessoa): cartão como hoje e nada de pop-up', { skip: !CHROME }, async t => {
+  const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }] });
+  await p.click('#notif-botao'); await p.waitForSelector('.fila-card');
+  assert.equal(await p.locator('.fila-card .fila-linha').count(), 1);
+  await p.locator('.fila-card').click({ position: { x: 10, y: 10 } });
+  assert.equal(await p.locator('dialog.fila-det').count(), 0);
+});
+
+test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje', { skip: !CHROME }, async t => {
+  const pendentes = [];
+  const p = await pagina(t, { contexto: 'painel', pendentes });
+  await p.waitForLoadState('networkidle');
+  pendentes.push({ ...proposta, pessoa: 'ana' });
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.locator('.notif-toast').waitFor();
+  assert.equal(await p.locator('.notif-toast').innerText(), 'Nova proposta de @ana');
+  await p.goto(new URL(p.url()).origin + '/?fila=p1');
+  await p.locator('.notif.aberta').waitFor();
+  await p.waitForSelector('.fila-card');
+  assert.equal(await p.locator('dialog.fila-det').count(), 0);
+});
+
+test('o formato troca na leitura seguinte quando o módulo liga ou desliga', { skip: !CHROME }, async t => {
+  let multi = false;
+  const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }], multipessoa: () => multi });
+  await p.click('#notif-botao'); await p.waitForSelector('.fila-card .fila-linha');
+  multi = true; await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForSelector('.fila-card .fila-titulo');
+  multi = false; await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForSelector('.fila-card .fila-linha');
+});
+
+test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue', { skip: !CHROME }, async t => {
+  const p = await pagina(t, { contexto: 'painel', pendentes: [], multipessoa: true });
+  await p.waitForLoadState('networkidle');
+  await p.goto(new URL(p.url()).origin + '/?fila=sumiu');
+  await p.locator('.notif.aberta').waitFor();
+  await p.waitForFunction(() => document.querySelector('.fila-status')?.textContent === 'Essa proposta já foi resolvida.');
+  await p.waitForTimeout(400);
+  assert.equal(await p.locator('.fila-status').innerText(), 'Essa proposta já foi resolvida.');
+  assert.equal(await p.locator('dialog.fila-det[open]').count(), 0);
+  await p.click('.notif-x');
+  await p.locator('.notif.aberta').waitFor({ state: 'detached' }).catch(() => {});
+  assert.equal(await p.locator('.notif.aberta').count(), 0);
+});
+
+test('o item Propostas do menu abre a gaveta sem sair da página', { skip: !CHROME }, async t => {
+  const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }], multipessoa: true });
+  const antes = p.url();
+  await p.click('#trilho [data-s="fila"]');
+  await p.locator('.notif.aberta').waitFor();
+  assert.equal(p.url(), antes);
 });

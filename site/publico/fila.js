@@ -1,5 +1,5 @@
 import { diferenca } from '../diff.mjs';
-import { ROTULOS, tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, blocosDoDiff, contagemDoDiff } from '../fila-modelo.mjs';
+import { ROTULOS, tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, fatoSubstituido, blocosDoDiff, contagemDoDiff, resumoDaProposta, dataBr } from '../fila-modelo.mjs';
 import { semJson } from './resposta.mjs';
 import { partesDoParecer } from './parecer.mjs';
 
@@ -47,10 +47,45 @@ function riscos(p) {
   for (const r of p.riscos.slice(0, 5)) ul.append(el('li', r));
   b.append(el('strong', 'O que pode dar errado'), ul); return b;
 }
-function corpo(p) {
+// Itens "rótulo: valor" em negrito e bullet: é o que substitui a linha crua no cartão e no pop-up.
+function listaDeItens(itens) {
+  const ul = el('ul', undefined, 'fila-itens');
+  for (const { rotulo, valor } of itens) { const li = el('li'); li.append(el('b', rotulo + ': '), valor); ul.append(li); }
+  return ul;
+}
+function linkDaFonte(link) {
+  const a = el('a', link.texto, 'fila-fonte'); a.href = link.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  return a;
+}
+function resumoLinha(p) {
+  const r = resumoDaProposta(p), c = el('div', undefined, 'fila-corpo');
+  c.append(el('p', r.titulo, 'fila-titulo'));
+  if (r.itens.length) c.append(listaDeItens(r.itens));
+  if (r.link) c.append(linkDaFonte(r.link));
+  return c;
+}
+// Pop-up da proposta de fato: a frase em destaque, os campos, os avisos completos e a linha crua só sob pedido.
+function detalheLinha(p) {
+  const r = resumoDaProposta(p), c = el('div', undefined, 'fila-corpo');
+  const itens = r.itens.filter(i => i.rotulo !== 'Substitui' && i.rotulo !== 'Atenção');
+  if (r.fato) itens.push({ rotulo: 'Anotado em', valor: dataBr(r.fato.data) });
+  c.append(el('p', r.titulo, 'fila-det-titulo'), listaDeItens(itens));
+  if (r.link) c.append(linkDaFonte(r.link));
+  const avisos = corpo(p, true);
+  avisos.querySelector('.fila-linha')?.remove();
+  c.append(...avisos.childNodes, recolhivel('Ver como fica gravado', el('pre', p.linha)));
+  return c;
+}
+// `multi`: fila compartilhada ligada. Só ela troca o horário cru da rotina pelo texto do servidor e o "ninguém" por "só quem pediu".
+function corpo(p, multi) {
   const c = el('div', undefined, 'fila-corpo'), tipo = tipoDe(p);
   if (tipo === 'linha') {
     c.append(el('pre', p.linha, 'fila-linha'));
+    if (p.substitui) {
+      const velho = fatoSubstituido(p.substitui), aviso = el('div', undefined, 'fila-aviso');
+      aviso.append(el('strong', 'Substitui:'), el('p', velho ? velho.texto + (velho.ate ? ` (até ${velho.ate})` : '') : p.substitui));
+      c.append(aviso);
+    }
     if (p.caso) {
       const aviso = el('div', undefined, 'fila-aviso');
       aviso.append(el('strong', 'Caso de regressão que vai para casos.json:'), el('pre', linhasDoCaso(p.caso).join('\n')));
@@ -103,7 +138,8 @@ function corpo(p) {
   } else if (tipo === 'cron') {
     const fatos = el('dl', undefined, 'fila-fatos');
     if (p.nome) fatos.append(fato('Nome', p.nome));
-    fatos.append(fato('Horário', p.horario), fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || 'ninguém')); c.append(fatos);
+    // Com a fila compartilhada, `quandoTexto` vem do servidor ("Todo dia, às 09:25"); o cron cru só se faltar.
+    fatos.append(fato('Horário', multi ? (p.quandoTexto || p.horario) : p.horario), fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || (multi ? 'só quem pediu' : 'ninguém'))); c.append(fatos);
     // O que a rotina pode fazer sem perguntar: aprovar a rotina aprova estas ações.
     c.append(el('p', p.acoes?.length ? 'Ações com efeito aprovadas junto: ' + p.acoes.join(', ') : 'Sem ação com efeito: só lê e responde.', p.acoes?.length ? 'fila-aviso' : 'fila-vazio'));
     if (riscos(p)) c.append(riscos(p));
@@ -116,13 +152,15 @@ function corpo(p) {
   return c;
 }
 
-// criarFila({ container, skill?, csrf: () => token, aoResolver?, aoExpirar?, aoMudar? }) -> { atualizar}
+// criarFila({ container, skill?, csrf: () => token, aoResolver?, aoExpirar?, aoMudar?, aoLer? }) -> { atualizar, abrirProposta }
 // `aoMudar(n)` avisa quantas propostas pendentes há, para a pílula da Conversa.
-export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMudar }) {
+// `aoLer({ pendentes, multipessoa })` entrega a resposta de cada leitura.
+// `multipessoa` (vindo de /api/fila) liga o cartão legível e o pop-up; ausente, a fila é a de uma pessoa e nada disso existe.
+export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMudar, aoLer }) {
   const estado = el('p', 'Lendo propostas…', 'fila-status'), lista = el('div', undefined, 'fila-lista');
   estado.setAttribute('role', 'status');
   container.replaceChildren(estado, lista);
-  let ocupado = false, aviso = '', ultima;
+  let ocupado = false, aviso = '', ultima, itens = [], dialogo, multi = false, resolvida = false;
   async function pedir(url, dados) {
     const resposta = await fetch(url, dados ? {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf() }, body: JSON.stringify(dados),
@@ -143,11 +181,56 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
       ocupado = false;
       aviso = acao === 'aprovar' ? textoAprovada(r.commit) : 'Proposta recusada.';
       await atualizar(); await aoResolver?.({ acao, proposta: p, resposta: r });
+      return true;
     } catch (e) {
       ocupado = false; retorno.textContent = e.message; retorno.className = 'fila-retorno problem';
       for (const b of botoes) b.disabled = acao === 'aprovar' && b.dataset.acao === 'aprovar' && !podeAprovar(p);
       if (e.status === 404 || e.status === 409) atualizar();
+      return false;
     }
+  }
+  // Pop-up de leitura: um <dialog> nativo prende o foco, fecha com Esc e devolve o foco a quem abriu.
+  function fecharDetalhe() { dialogo?.close(); }
+  function mostrarDetalhe(p) {
+    resolvida = false;
+    if (!dialogo) {
+      dialogo = el('dialog', undefined, 'fila-det');
+      dialogo.setAttribute('aria-labelledby', 'fila-det-rotulo');
+      dialogo.addEventListener('click', e => { if (e.target === dialogo) fecharDetalhe(); });
+      document.body.append(dialogo);
+    }
+    const i = itens.findIndex(x => x.id === p.id), topo = el('header');
+    const rotulo = el('h2', resumoDaProposta(p).rotulo, 'fila-det-rotulo'); rotulo.id = 'fila-det-rotulo';
+    const x = el('button', '×', 'fila-det-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.addEventListener('click', fecharDetalhe);
+    topo.append(rotulo, el('span', `@${p.pessoa}${quando(p.criadaEm) ? ' · ' + quando(p.criadaEm) : ''}`, 'fila-det-meta'), x);
+    const miolo = el('div', undefined, 'fila-det-miolo');
+    miolo.append(tipoDe(p) === 'linha' ? detalheLinha(p) : corpo(p, true));
+    const aprovar = el('button', 'Aprovar'), recusar = el('button', 'Recusar'), retorno = el('p', undefined, 'fila-retorno');
+    const ant = el('button', 'Anterior'), prox = el('button', 'Próxima'), pos = el('span', `${i + 1} de ${itens.length}`, 'fila-det-pos');
+    aprovar.dataset.acao = 'aprovar'; recusar.dataset.acao = 'recusar'; aprovar.disabled = !podeAprovar(p);
+    for (const b of [aprovar, recusar, ant, prox]) b.type = 'button';
+    ant.disabled = i <= 0; prox.disabled = i >= itens.length - 1;
+    ant.addEventListener('click', () => mostrarDetalhe(itens[i - 1])); prox.addEventListener('click', () => mostrarDetalhe(itens[i + 1]));
+    // Decidiu: segue para a próxima da fila, ou fecha quando acabou.
+    const decidir = async acao => {
+      if (!await resolver(p, acao, [aprovar, recusar], retorno)) return;
+      if (itens.length) mostrarDetalhe(itens[Math.min(i, itens.length - 1)]); else fecharDetalhe();
+    };
+    aprovar.addEventListener('click', () => decidir('aprovar')); recusar.addEventListener('click', () => decidir('recusar'));
+    const nav = el('div', undefined, 'fila-det-nav'); nav.append(ant, pos, prox);
+    const acoes = el('div', undefined, 'fila-det-acoes'); acoes.append(recusar, aprovar);
+    const rodape = el('footer'); rodape.append(nav, acoes, retorno);
+    dialogo.replaceChildren(topo, miolo, rodape);
+    if (!dialogo.open) dialogo.showModal();
+    miolo.scrollTop = 0; x.focus();
+  }
+  // Abre o pop-up de uma proposta. Se outro dono já a resolveu, diz isso no lugar do contador e a gaveta segue como está.
+  async function abrirProposta(id) {
+    if (!multi) return;
+    if (!itens.some(x => x.id === id)) await atualizar();
+    const p = itens.find(x => x.id === id);
+    if (p) mostrarDetalhe(p);
+    else { resolvida = true; estado.textContent = 'Essa proposta já foi resolvida.'; }
   }
   function cartao(p) {
     const card = el('article', undefined, `fila-card ${tipoDe(p)}`);
@@ -162,21 +245,39 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     aprovar.addEventListener('click', () => resolver(p, 'aprovar', botoes, retorno));
     recusar.addEventListener('click', () => resolver(p, 'recusar', botoes, retorno));
     const rodape = el('footer'); rodape.append(aprovar, recusar);
-    card.append(topo, dest, corpo(p), rodape, retorno); return card;
+    if (!multi) { card.append(topo, dest, corpo(p), rodape, retorno); return card; }
+    // O cartão inteiro abre o pop-up; botão, link, bloco recolhível e texto sendo selecionado seguem fazendo o que já faziam.
+    card.tabIndex = 0; card.setAttribute('aria-label', 'Abrir proposta: ' + resumoDaProposta(p).titulo);
+    card.addEventListener('click', e => {
+      if (e.target.closest('a,button,details') || String(getSelection())) return;
+      mostrarDetalhe(p);
+    });
+    card.addEventListener('keydown', e => {
+      if (e.target !== card || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault(); mostrarDetalhe(p);
+    });
+    // Fato: frase e bullets, sem a linha crua nem o caminho. Os outros tipos seguem inteiros, porque quem aprova precisa ler o conteúdo no cartão.
+    if (tipoDe(p) === 'linha') { tipo.textContent = resumoDaProposta(p).rotulo; card.append(topo, resumoLinha(p), rodape, retorno); }
+    // Rotina: o nome do arquivo não diz nada a quem aprova.
+    else card.append(topo, ...(tipoDe(p) === 'cron' ? [] : [dest]), corpo(p, true), rodape, retorno);
+    return card;
   }
   async function atualizar() {
     if (ocupado) return;
     try {
-      const { pendentes } = await pedir('/api/fila');
+      const { pendentes, multipessoa } = await pedir('/api/fila');
       if (ocupado) return;
-      const itens = filtrarPorSkill(pendentes, skill);
+      multi = multipessoa === true; itens = filtrarPorSkill(pendentes, skill);
+      if (!multi) { fecharDetalhe(); resolvida = false; }
       // Só redesenha se a fila mudou: a leitura periódica não pode tirar foco, rolagem nem aviso de um cartão.
-      const chave = JSON.stringify(itens);
+      // O formato do cartão entra na chave: o módulo liga e desliga sem recarregar a página.
+      const chave = JSON.stringify([multi, itens]);
       if (chave !== ultima) { ultima = chave; lista.replaceChildren(...itens.map(cartao)); }
-      estado.textContent = (aviso ? aviso + ' ' : '') + (itens.length ? `${itens.length} ${itens.length === 1 ? 'proposta pendente' : 'propostas pendentes'}` : (skill ? 'Nenhuma proposta pendente para esta skill.' : 'Nenhuma proposta pendente.'));
+      aoLer?.({ pendentes, multipessoa: multi });
+      estado.textContent = resolvida ? 'Essa proposta já foi resolvida.' : (aviso ? aviso + ' ' : '') + (itens.length ? `${itens.length} ${itens.length === 1 ? 'proposta pendente' : 'propostas pendentes'}` : (skill ? 'Nenhuma proposta pendente para esta skill.' : 'Nenhuma proposta pendente.'));
       aoMudar?.(itens.length);
     } catch (e) { estado.textContent = e.message; }
   }
   atualizar();
-  return { atualizar };
+  return { atualizar, abrirProposta };
 }

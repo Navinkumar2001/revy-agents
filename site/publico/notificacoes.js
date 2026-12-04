@@ -1,5 +1,5 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
-import { agruparColheita } from '/fila-modelo.mjs';
+import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
 function gruposDaColheita(g) {
@@ -20,7 +20,7 @@ function gruposDaColheita(g) {
 }
 if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto) n.textContent = texto; if (classe) n.className = classe; return n; };
-  let csrf = '', conhecidas = null, fila = null, gaveta, painel, fundo, avisos, caixa, aprovCaixa;
+  let csrf = '', conhecidas = null, fila = null, multi = false, gaveta, painel, fundo, avisos, caixa, aprovCaixa;
   // Pedidos de aprovação pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o número do sino soma os dois.
   let aprovacoes = [], nPropostas = 0;
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` são os que chegaram depois da última abertura da gaveta.
@@ -141,19 +141,45 @@ if (botao) {
     const fechar = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
     t.addEventListener('click', () => { fechar(); abrir(); }); avisos.append(t); setTimeout(fechar, 7000);
   }
+  // Com a fila compartilhada: aviso em negrito e bullets; "Ver mais" abre o pop-up da proposta, ou a gaveta quando são várias.
+  // Parado com o mouse em cima, não some.
+  function toastDaProposta({ titulo, itens = [], id }) {
+    botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
+    avisos ||= document.body.appendChild(el('div', undefined, 'notif-avisos'));
+    const t = el('div', undefined, 'notif-toast rico'); t.setAttribute('role', 'status');
+    const some = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
+    let prazo; const esperar = () => { prazo = setTimeout(some, 12000); };
+    const x = el('button', '×', 'notif-toast-x'); x.type = 'button'; x.setAttribute('aria-label', 'Dispensar aviso'); x.addEventListener('click', some);
+    const ver = el('button', 'Ver mais', 'notif-toast-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-toast-x')) return; some(); abrir(id); });
+    t.append(el('strong', titulo));
+    if (itens.length) { const ul = el('ul'); for (const i of itens) { const li = el('li'); if (i.rotulo) li.append(el('b', i.rotulo + ': ')); li.append(i.valor); ul.append(li); } t.append(ul); }
+    t.append(ver, x);
+    t.addEventListener('mouseenter', () => clearTimeout(prazo)); t.addEventListener('mouseleave', esperar);
+    avisos.append(t); esperar();
+  }
+  function avisoDasPropostas(novas) {
+    if (novas.length === 1) { const r = resumoDaProposta(novas[0]); return { titulo: r.titulo, itens: [{ rotulo: 'Tipo', valor: r.rotulo }, ...r.itens].slice(0, 3), id: novas[0].id }; }
+    const itens = novas.slice(0, 3).map(p => ({ valor: resumoDaProposta(p).titulo }));
+    if (novas.length > 3) itens.push({ valor: `e mais ${novas.length - 3}` });
+    return { titulo: `${novas.length} novas propostas`, itens };
+  }
   async function ler() {
     try {
       lerAvisos();
       const [r, ra] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) return;
-      const { pendentes } = await r.json();
+      const { pendentes, multipessoa } = await r.json();
+      multi = multipessoa === true;
       if (ra?.ok) aprovacoes = (await ra.json()).aprovacoes ?? [];
       const ids = new Set([...pendentes.map(p => p.id), ...aprovacoes.map(a => `aprov-${a.id}`)]);
       contar(pendentes.length); pintarAprovacoes();
       if (conhecidas && !gaveta?.classList.contains('aberta')) {
         const novas = pendentes.filter(p => !conhecidas.has(p.id)), novosPedidos = aprovacoes.filter(a => !conhecidas.has(`aprov-${a.id}`));
         if (novosPedidos.length) toast(novosPedidos.length === 1 ? `Precisa da sua aprovação: ${novosPedidos[0].titulo}` : `${novosPedidos.length} pedidos de aprovação`);
-        else if (novas.length) toast(novas.length === 1 ? `Nova proposta de @${novas[0].pessoa}` : `${novas.length} novas propostas para revisar`);
+        else if (novas.length) {
+          if (multi) toastDaProposta(avisoDasPropostas(novas));
+          else toast(novas.length === 1 ? `Nova proposta de @${novas[0].pessoa}` : `${novas.length} novas propostas para revisar`);
+        }
       }
       conhecidas = ids;
       if (gaveta?.classList.contains('aberta')) fila?.atualizar();
@@ -248,13 +274,15 @@ if (botao) {
       if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
     });
     const { criarFila } = await import('/fila.js'); await pegarCsrf();
-    fila = criarFila({ container: caixa, csrf: () => csrf, aoMudar: contar, aoExpirar: () => { location.href = '/entrar'; },
+    fila = criarFila({ container: caixa, csrf: () => csrf, aoMudar: contar, aoLer: ({ multipessoa }) => { multi = multipessoa === true; }, aoExpirar: () => { location.href = '/entrar'; },
       aoResolver: () => { conhecidas = null; ler(); } });
   }
-  async function abrir() {
+  async function abrir(idProposta) {
     if (!gaveta) await montar();
     fundo.classList.add('aberta'); gaveta.classList.add('aberta'); botao.setAttribute('aria-expanded', 'true');
-    document.body.classList.add('notif-aberta'); destaque = novosAvisos; avisosMostrar = 8; pintarAvisos(); fila.atualizar(); marcarAvisosLidos(); gaveta.querySelector('.notif-x').focus();
+    document.body.classList.add('notif-aberta'); destaque = novosAvisos; avisosMostrar = 8; pintarAvisos(); const lendo = fila.atualizar(); marcarAvisosLidos(); gaveta.querySelector('.notif-x').focus();
+    // Espera a leitura: sem ela, a que termina por último trocaria "já foi resolvida" por "Nenhuma proposta pendente".
+    if (idProposta) { await lendo; await fila.abrirProposta(idProposta); }
   }
   function fechar() {
     if (!gaveta?.classList.contains('aberta')) return;
@@ -262,15 +290,22 @@ if (botao) {
     document.body.classList.remove('notif-aberta'); botao.focus();
   }
   botao.addEventListener('click', () => gaveta?.classList.contains('aberta') ? fechar() : abrir());
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
+  // Com o pop-up da proposta aberto, o Esc fecha só ele e a gaveta fica.
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog.fila-det[open]')) fechar(); });
+  // Item "Propostas" do menu: abre a gaveta sem recarregar a página. Com tecla de abrir em outra aba, o link segue normal.
+  document.addEventListener('click', e => {
+    const item = e.target.closest?.('#trilho [data-s="fila"]');
+    if (!item || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); abrir();
+  });
   let timer;
   const ligar = () => { clearInterval(timer); timer = setInterval(ler, 45000); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearInterval(timer); else { ler(); ligar(); } });
   window.addEventListener('focus', ler);
   ler(); ligar();
-  // Toque no push de proposta (`?fila`): abre direto a gaveta e tira o parâmetro do endereço.
+  // Toque no push de proposta (`?fila` ou `?fila=<id>`): abre a gaveta (e o pop-up dela, com id) e tira o parâmetro do endereço.
   const pedido = new URLSearchParams(location.search);
-  if (pedido.has('fila')) { pedido.delete('fila'); history.replaceState(null, '', location.pathname + (pedido.size ? `?${pedido}` : '') + location.hash); abrir(); }
+  if (pedido.has('fila')) { const idProposta = pedido.get('fila') || undefined; pedido.delete('fila'); history.replaceState(null, '', location.pathname + (pedido.size ? `?${pedido}` : '') + location.hash); abrir(idProposta); }
   // Push (ops/operacao/push.mjs): a aba aberta avisa que está aqui, e quem já deu permissão renova a inscrição.
   import('/push.js').then(({ inscreverPush, manterPresenca }) => {
     manterPresenca({ csrf: pegarCsrf });

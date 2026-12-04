@@ -139,3 +139,13 @@
   .notif-aviso>summary::after{grid-column:3;grid-row:1/span 2}
   .notif-aviso>p{padding-left:30px}
 }
+/* Aviso de proposta da fila compartilhada (.rico); o aviso em texto simples segue como estava. */
+.notif-toast.rico{position:relative;display:grid;gap:6px;justify-items:start;padding:12px 44px 10px 16px;background:rgba(16,22,36,.97);cursor:pointer;box-shadow:0 12px 34px rgba(0,0,0,.45)}
+.notif-toast.rico strong{font-size:14px;font-weight:650;line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.notif-toast.rico ul{margin:0;padding:0 0 0 14px;display:grid;gap:2px;font-size:12px;font-weight:500;line-height:1.5;color:var(--muted)}
+.notif-toast.rico li{overflow-wrap:anywhere}.notif-toast.rico li::marker{color:var(--claro)}.notif-toast.rico b{font-weight:650;color:var(--ink)}
+.notif-toast.rico .notif-toast-ver{min-height:36px;margin-left:-8px;padding:4px 8px;border:0;border-radius:6px;background:none;color:var(--claro);font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.notif-toast.rico .notif-toast-ver:hover{background:var(--raised)}
+.notif-toast.rico .notif-toast-x{position:absolute;top:4px;right:4px;width:36px;height:36px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+.notif-toast.rico .notif-toast-x:hover{color:var(--ink);background:var(--raised)}
+.notif-toast.rico button:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
