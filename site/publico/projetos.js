@@ -723,7 +723,7 @@ function semAbas() {
   $('abas').hidden = true; $('casa-cab').hidden = true; $('cracha-meta').hidden = true;
   $('form-proj').hidden = false; $('colunas').hidden = false; $('barra').hidden = false; $('form-proj').removeAttribute('data-aba');
   $('painel-memoria').hidden = true; $('painel-pend').hidden = true;
-  $('col-principal').append($('extras'));
+  $('form-proj').insertBefore($('extras'), $('barra'));
 }
 function trocarAba(nome) {
   aba = nome; const casa = atual?.casa;

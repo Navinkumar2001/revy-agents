@@ -314,4 +314,3 @@
 .fato.conflito .lado .meta{margin-top:0}
 .fato.conflito .lado .mini{margin-top:auto}
 @media(max-width:760px){.fato.conflito{grid-template-columns:minmax(0,1fr)}}
-.refs .acoes{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.projetos .refs select.quem-ve{width:auto;min-height:36px}.projetos .refs select.quem-ve.mudou{border-color:var(--claro)}

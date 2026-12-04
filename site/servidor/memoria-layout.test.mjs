@@ -63,6 +63,12 @@ test('desligado: lista sem cartão da casa, projeto sem abas e com o formulário
   assert.equal(await p.locator('#p-cor-hex').isVisible(), true);
   assert.equal(await p.locator('#colabs').isVisible(), true);
   assert.deepEqual(pedidos.filter(x => x.includes('/memoria')), []);
+  // Arquivos de conhecimento fica onde está hoje: irmão depois de .colunas, com a largura do formulário.
+  const lugar = await p.evaluate(() => {
+    const e = document.getElementById('extras'), f = document.getElementById('form-proj');
+    return { irmao: e.previousElementSibling?.classList.contains('colunas'), dentro: !!e.closest('#col-principal'), e: e.getBoundingClientRect().width, f: f.getBoundingClientRect().width };
+  });
+  assert.equal(lugar.irmao, true); assert.equal(lugar.dentro, false); assert.ok(Math.abs(lugar.e - lugar.f) < 2, JSON.stringify(lugar));
 });
 
 for (const largura of [1440, 390]) {
