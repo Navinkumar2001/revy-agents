@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { criarLeituras, ErroDeUso } from './composio-mcp.mjs';
+import { criarLeituras, contasDoDono, ErroDeUso } from './composio-mcp.mjs';
 import { contasAtivas, contasPorConta, removerConta, renomearConta, listarContas, lerContasSalvas, salvarContas } from './composio.mjs';
 import { listarAtivas, lerDonas, reconciliar, sincronizarContas, contasPermitidas, contasDaEmpresa, registrarPendente, atualizarConta, validarApelido, apelidoLivre } from './composio-donas.mjs';
 
@@ -256,4 +256,44 @@ test('contas assíncronas com [] escondem as tools do app; null mantém a tool s
   assert.equal('conta' in lista[0].inputSchema.properties, false);
   const sincrono = criarLeituras({ tools: TOOLS, chamar, contas: () => [{ id: 'gmail_a', apelido: 'A' }] });
   assert.deepEqual((await sincrono.listar())[0].inputSchema.properties.conta.enum, ['A']);
+});
+
+const ILEGIVEIS = ['{ quebrado', '[]', '{}', '"texto"', '{"contas": []}'];
+
+test('registro ilegível: lerDonas lança erro 500 que nomeia o arquivo; ausente continua com a semente', () => {
+  for (const conteudo of ILEGIVEIS) {
+    const r = raiz();
+    writeFileSync(join(r, 'config', 'composio-contas.json'), conteudo);
+    assert.throws(() => lerDonas(r), e => e.status === 500 && /composio-contas\.json/.test(e.message), conteudo);
+  }
+  assert.deepEqual(lerDonas(raiz()), { migrado: false, contas: {}, pendentes: [] });
+});
+
+test('registro ilegível: sincronizarContas e os escritores não mexem nos bytes do arquivo', async () => {
+  const r = raiz(), arquivo = join(r, 'config', 'composio-contas.json');
+  writeFileSync(arquivo, '{ quebrado à mão');
+  const ativas = await listarAtivas(chamarLista(), ['gmail']);
+  assert.throws(() => sincronizarContas({ raiz: r, ativas, completa: true }), /composio-contas\.json/);
+  assert.throws(() => registrarPendente(r, { toolkit: 'gmail', apelido: 'X', dona: 'empresa' }), /composio-contas\.json/);
+  assert.throws(() => atualizarConta(r, 'gmail_a', { dona: 'gustavo' }), /composio-contas\.json/);
+  await assert.rejects(contasPermitidas(r, 'gustavo', 'gmail', { chamar: chamarLista() }), /composio-contas\.json/);
+  assert.equal(readFileSync(arquivo, 'utf8'), '{ quebrado à mão');
+});
+
+test('adaptador por dono: com o registro ilegível não escreve nada e fecha (sem contas, sem tools)', async () => {
+  const r = raiz(), arquivo = join(r, 'config', 'composio-contas.json');
+  writeFileSync(arquivo, '{ quebrado');
+  let chamou = 0;
+  const contas = contasDoDono({ raiz: r, pessoa: 'gustavo', apps: ['gmail'], chamar: async (...a) => { chamou++; return chamarLista()(...a); } });
+  assert.deepEqual(await contas('gmail'), []);
+  assert.equal(readFileSync(arquivo, 'utf8'), '{ quebrado');
+  assert.equal(chamou, 0);
+});
+
+test('adaptador por dono: registro migrado serve só o que a pessoa pode usar', async () => {
+  const r = raiz();
+  writeFileSync(join(r, 'config', 'composio-contas.json'), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'empresa', apelido: 'Contato' }, gmail_b: { toolkit: 'gmail', dona: 'joao', apelido: 'Do Joao' } }, pendentes: [] }));
+  const contas = pessoa => contasDoDono({ raiz: r, pessoa, apps: ['gmail'], chamar: chamarLista() });
+  assert.deepEqual(await contas('gustavo')('gmail'), [{ id: 'gmail_a', apelido: 'Contato' }]);
+  assert.deepEqual(await contas('ana')('gmail'), []);
 });

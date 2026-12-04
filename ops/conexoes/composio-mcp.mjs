@@ -152,6 +152,23 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
   return { listar, executar };
 }
 
+// `contas(app)` do adaptador de um dono: lê o registro em disco, confere na Composio em segundo plano (uma conferência de
+// cada vez, no máximo uma por minuto) e devolve só as contas que a pessoa pode usar. Antes da migração não há registro: espera a
+// Composio. Registro ilegível: não escreve nada e não libera conta nenhuma (as tools do app somem).
+export function contasDoDono({ raiz, pessoa, apps, chamar, agora = Date.now }) {
+  const dono = ehDono(raiz, pessoa);
+  let conferida = 0, emCurso = null;
+  const conferir = () => emCurso ??= listarAtivas(chamar, apps).then(ativas => sincronizarContas({ raiz, ativas })).finally(() => { emCurso = null; });
+  return async app => {
+    try {
+      let lista = contasDoRegistro(raiz);
+      if (!lista) lista = await conferir();
+      else if (agora() - conferida > 60_000) { conferida = agora(); conferir().catch(() => {}); }
+      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono)).map(c => ({ id: c.id, apelido: c.apelido }));
+    } catch (e) { if (e?.status === 500) return []; throw e; }
+  };
+}
+
 async function iniciar() {
   const raiz = raizDoWorkspace();
   const i = validarIntegracoes(lerIntegracoes(raiz)).composio;
@@ -165,15 +182,7 @@ async function iniciar() {
   const pessoa = process.env.BRAIN_PESSOA ?? '';
   let contas = contasDaConfig(i.contas);
   if (pessoa) {
-    const apps = [...new Set(Object.values(appDe))], dono = ehDono(raiz, pessoa);
-    let conferida = 0;
-    const conferir = () => listarAtivas(chamar, apps).then(ativas => sincronizarContas({ raiz, ativas }));
-    contas = async app => {
-      let lista = contasDoRegistro(raiz);
-      if (!lista) lista = await conferir();
-      else if (Date.now() - conferida > 60_000) { conferida = Date.now(); conferir().catch(() => {}); }
-      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono)).map(c => ({ id: c.id, apelido: c.apelido }));
-    };
+    contas = contasDoDono({ raiz, pessoa, apps: [...new Set(Object.values(appDe))], chamar });
   }
   const leituras = criarLeituras({ tools: i.tools, cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });
   for await (const linha of createInterface({ input: process.stdin })) {

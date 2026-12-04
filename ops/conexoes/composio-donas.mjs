@@ -2,8 +2,8 @@
 // "empresa" (todos os donos usam) ou de um dono (só ele usa). Quem não é dono nunca usa conta nenhuma.
 // O arquivo (config/composio-contas.json) guarda só id, app, apelido e dona: nenhum segredo.
 // Este módulo não importa composio.mjs nem composio-mcp.mjs: os dois dependem dele.
-import { existsSync } from 'node:fs';
-import { gravarAtomico, lerJson } from '../comum/util.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { erro, gravarAtomico } from '../comum/util.mjs';
 import { arquivoComposioContas } from '../comum/caminhos.mjs';
 import { lerPessoas } from '../pessoas/pessoa.mjs';
 import { lerIntegracoes } from './integracoes.mjs';
@@ -42,9 +42,18 @@ const contasDoIntegracoes = raiz => Object.fromEntries((lerIntegracoes(raiz).com
   .filter(c => typeof c?.conta === 'string' && ID_CONTA.test(c.conta))
   .map(c => [c.conta, { toolkit: c.app, dona: EMPRESA, apelido: c.rotulo }]));
 
+// Arquivo que existe mas não é um JSON com `contas` (edição à mão quebrada) NÃO vale como vazio: leitura que o tratasse assim
+// passaria toda conta para "empresa" e gravaria por cima. Lança erro 500 e quem escreve não escreve.
+function lerRegistro(arquivo) {
+  let j;
+  try { j = JSON.parse(readFileSync(arquivo, 'utf8')); } catch { j = null; }
+  if (!objeto(j) || !objeto(j.contas)) throw erro(500, 'O registro de donas das contas (config/composio-contas.json) está ilegível. Corrija ou apague o arquivo; nada foi alterado.');
+  return j;
+}
+
 export function lerDonas(raiz) {
   const arquivo = arquivoComposioContas(raiz);
-  const j = existsSync(arquivo) ? lerJson(arquivo, {}) : { contas: contasDoIntegracoes(raiz) };
+  const j = existsSync(arquivo) ? lerRegistro(arquivo) : { contas: contasDoIntegracoes(raiz) };
   const contas = {};
   for (const [id, c] of Object.entries(objeto(j?.contas) ? j.contas : {})) {
     if (!ID_CONTA.test(id) || !objeto(c)) continue;
