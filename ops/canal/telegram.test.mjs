@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { configDoTelegram, consultarBot, enviarTelegram, markdownParaHtml, partirTexto } from "./telegram.mjs";
+import { configDoTelegram, consultarBot, donoDoTelegram, enviarTelegram, markdownParaHtml, partirTexto } from "./telegram.mjs";
 
 const pessoas = {
   gustavo: { dono: true, telegram: { id: 555, grupo: -100123, topicos: { rotinas: 7, alertas: 9 } } },
@@ -130,6 +130,23 @@ test("destino desconhecido falha sem enviar", async () => {
   const pedidos = [];
   await assert.rejects(enviarTelegram(cfg, { para: "outro", texto: "x" }, { buscar: falso(pedidos) }), /destino/);
   assert.equal(pedidos.length, 0);
+});
+
+test("donoDoTelegram: o primeiro dono na ordem do registro; sem dono, undefined", () => {
+  const p = { ana: { telegram: { id: 990000000002 } }, bia: { dono: true, telegram: { id: 990000000001 } }, caio: { dono: true } };
+  assert.deepEqual(donoDoTelegram(p), ["bia", p.bia]);
+  assert.equal(donoDoTelegram({ ana: {} }), undefined);
+});
+
+test("enviarTelegram para uma pessoa: chat_id é o chat dado; chat inválido lança sem chamar a API", async () => {
+  const corpos = [];
+  const buscar = async (_u, i) => { corpos.push(JSON.parse(i.body)); return { ok: true, json: async () => ({ result: { message_id: 1 } }) }; };
+  await enviarTelegram({ token: "t", dono: 990000000001 }, { para: "pessoa", chat: 990000000002, texto: "oi" }, { buscar });
+  assert.deepEqual(corpos, [{ chat_id: 990000000002, text: "oi" }]);
+  for (const chat of [undefined, 0, -5, "990000000002", 1.5]) {
+    await assert.rejects(enviarTelegram({ token: "t", dono: 1 }, { para: "pessoa", chat, texto: "x" }, { buscar }), /sem chat válido/);
+  }
+  assert.equal(corpos.length, 1);
 });
 
 test("configDoTelegram monta a config do dono", () => {

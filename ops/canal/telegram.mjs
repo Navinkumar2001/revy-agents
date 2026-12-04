@@ -1,14 +1,20 @@
-// Envio pela Bot API do Telegram (rotinas, alertas e perguntas de aprovação do dono).
+// Envio pela Bot API do Telegram (rotinas, alertas e perguntas de aprovação do dono)
+// e mensagens ao privado de cada pessoa (peça 4).
 // Pura: sem rede própria, o `buscar` (fetch) entra por injeção. O token nunca aparece em erro.
 const API = "https://api.telegram.org";
 export const LIMITE_TELEGRAM = 4096;
+
+// O primeiro dono na ordem do registro (o dono do bot), com o slug e o perfil; undefined se não houver.
+export function donoDoTelegram(pessoas) {
+  return Object.entries(pessoas ?? {}).find(([, p]) => p?.dono);
+}
 
 // Config do dono (a pessoa com `dono: true` em config/pessoas.json). null se faltar token ou `telegram`.
 // `grupo` e `topicos` são opcionais: sem eles, só "dono" envia.
 export function configDoTelegram(ambiente = process.env, pessoas = {}) {
   const token = ambiente.TELEGRAM_BOT_TOKEN;
   if (!token) return null;
-  const dono = Object.values(pessoas ?? {}).find((p) => p?.dono);
+  const [, dono] = donoDoTelegram(pessoas) ?? [];
   const tg = dono?.telegram;
   if (!tg) return null;
   return { token, dono: tg.id, grupo: tg.grupo, topicos: { ...tg.topicos } };
@@ -47,8 +53,12 @@ export function markdownParaHtml(texto) {
 // Parte com folga quando vai como HTML: as tags somam caracteres depois do corte.
 const LIMITE_MD = 3500;
 
-function destino(cfg, para) {
+function destino(cfg, para, chat) {
   if (para === "dono") return { chat_id: cfg.dono };
+  if (para === "pessoa") {
+    if (!Number.isSafeInteger(chat) || chat <= 0) throw new Error("destino do Telegram sem chat válido");
+    return { chat_id: chat };
+  }
   if (para !== "rotinas" && para !== "alertas") throw new Error(`destino do Telegram desconhecido: ${para}`);
   const thread = cfg.topicos?.[para];
   if (cfg.grupo == null || thread == null) throw new Error("grupo do Telegram não configurado");
@@ -57,8 +67,8 @@ function destino(cfg, para) {
 
 // Envia em sequência; devolve os message_id. O erro leva só o código HTTP e a description do Telegram.
 // Cada parte tem `tempoMs` para responder: api.telegram.org pendurado não prende o alerta nem a entrega.
-export async function enviarTelegram(cfg, { para, texto }, { buscar = fetch, tempoMs = 20_000 } = {}) {
-  const base = destino(cfg, para);
+export async function enviarTelegram(cfg, { para, chat, texto }, { buscar = fetch, tempoMs = 20_000 } = {}) {
+  const base = destino(cfg, para, chat);
   const ids = [];
   const comMarkdown = PECA_MD.test(texto);
   const mandar = async (corpoDoPedido) => {

@@ -5,10 +5,10 @@
 // anota a que chegou numa mensagem e o envio usa essa. Mora no estado do perfil, fora do repo.
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
-import { gravarAtomico } from "../comum/util.mjs";
+import { dentroDeEstado, gravarAtomico } from "../comum/util.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 
 export function formasDoNumero(numero) {
@@ -61,11 +61,6 @@ export function whatsappAtivo(raiz) {
     return false;
   }
 }
-
-const dentroDeEstado = (raiz, caminho) => {
-  const rel = relative(resolve(raiz, "estado"), resolve(caminho));
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-};
 
 export async function enviarWhatsapp({ chat, conta }, texto, { raiz, env = process.env, executar = execFile } = {}) {
   const saida = env.BRAIN_WHATSAPP_SAIDA;
