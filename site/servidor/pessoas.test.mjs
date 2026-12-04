@@ -193,3 +193,20 @@ test('/api/estado: pessoa ganha whatsapp só com o canal ativo', async t => {
  assert.deepEqual(ativo.map(p => [p.id, p.whatsapp]), [['ana', false], ['bia', true], ['caio', false]]);
  assert.ok(!JSON.stringify(ativo).includes('+5551'), 'o número não sai no /api/estado');
 });
+
+// /api/pessoas é o que a ficha lê: mesma regra do /api/estado, e o número nunca sai.
+test('/api/pessoas: pessoa ganha whatsapp só com o canal ativo, lido a cada pedido', async t => {
+ const raiz = await mkdtemp(join(tmpdir(), 'pessoas-zap-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { numero: '+5551900000002' }, caio: { numero: 'sem-formato' } }));
+ const { url, auth } = await subir(t, raiz);
+ const ler = async () => (await (await fetch(url + '/api/pessoas', { headers: auth })).json()).pessoas;
+ for (const modulos of [{}, { whatsapp: false }]) {
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
+  for (const p of await ler()) assert.ok(!('whatsapp' in p), JSON.stringify(p));
+ }
+ await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { whatsapp: true } }));
+ const ativo = await ler();
+ assert.deepEqual(ativo.map(p => [p.id, p.whatsapp]), [['ana', false], ['bia', true], ['caio', false]]);
+ assert.ok(!JSON.stringify(ativo).includes('+5551'));
+});

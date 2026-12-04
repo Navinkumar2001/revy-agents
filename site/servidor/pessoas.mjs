@@ -10,6 +10,7 @@ import { nomeToolkit, temMarca } from '../../ops/conexoes/composio.mjs';
 import { marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
 import { relativo } from "../../ops/comum/caminhos.mjs";
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
+import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const MAX_LIBERACOES = 1000;
@@ -25,6 +26,8 @@ const daPessoa = (raiz, id, perfil, agora) => ({
   papel: perfil.dono === true ? 'dono' : 'colaborador',
   desenvolvedor: perfil.desenvolvedor === true,
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
+  // Só com o canal ativo (lido a cada pedido); o número em si nunca sai.
+  ...(whatsappAtivo(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
   liberado: (perfil.liberado ?? []).map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? null, vigente: vigente({ ate }, agora) })),
 });
 
