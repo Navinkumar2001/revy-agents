@@ -20,6 +20,8 @@ import { provedoresDaConfig, situacaoDosProvedores } from '../../ops/agente/prov
 import { relativo, relErros } from "../../ops/comum/caminhos.mjs";
 import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
+import { coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
+import { lerChaves, contaDaColeta, coletaDisponivel } from '../../ops/conexoes/fontes-coleta.mjs';
 
 const FUSO = 'America/Sao_Paulo';
 const JANELA_ERROS = 7 * 86400000;
@@ -304,6 +306,8 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     telegram: pessoas.some(pessoa => pessoa.telegram),
     modelo: !!modelo,
   };
+  // Coleta de fatos (peça 5): o interruptor só existe com coletaFontesLigada; sem ele o cartão do Email sai como sempre.
+  const coleta = coletaFontesLigada(raiz) ? (chaves => ({ ligada: chaves.email?.ligada === true, disponivel: coletaDisponivel('email', contas ?? [], chaves.email), dica: contaDaColeta('email', chaves.email, contas ?? []) ? null : 'Falta escolher a conta da Empresa que a coleta lê.' }))(lerChaves(raiz)) : null;
   const doWorkspace = fontesDoWorkspace(raiz, ambiente).filter(f => !IDS_FONTES.has(f.id) && f.id !== 'navegador').map(f => {
     const falha = atividade.some(evento => evento.fonte === f.id && evento.status === 'falha' && agora - Date.parse(evento.quando) < 86400000);
     const estado = falha ? 'falha recente' : f.configurada ? 'configurado' : 'não configurado';
@@ -349,6 +353,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       ...(remocao && !(conta && porConta) && { removivel: true }),
       ...(remocao && { remocao }),
       ...(conta && porConta && { toolkit: conta.toolkit, contas: cs.map(daConta) }),
+      ...(id === 'email' && coleta && { coleta }),
       medicao: 'sem medição',
       ...(conta ? { nota: nota(cs) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
       ...(id === 'modelo' ? { modelo } : {}),

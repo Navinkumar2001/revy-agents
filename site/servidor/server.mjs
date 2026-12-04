@@ -34,7 +34,8 @@ import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
 import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
 import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, hojeEmSaoPaulo, imagemDoProjeto, LIMITE_ARQUIVO_PROJETO, LIMITE_IMAGEM_PROJETO, memoriaDe, projetoDe, rotinasDe } from './projetos.mjs';
-import { memoriaProjetosLigada } from '../../ops/empresa/memoria-projetos.mjs';
+import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
+import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/conexoes/fontes-coleta.mjs';
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
 import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
@@ -568,7 +569,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -604,6 +605,18 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
           if (acao === 'navegador') return json(200, await fontes.guardarNavegador(dados, quem));
           if (acao === 'ligar') { const r = await fontes.ligar(dados); return json(200, { ...r, commit: await gravarNoGit([relativo.integracoes]) }); }
+          // Coleta de fatos (peça 5): só com coletaFontesLigada; a conta lida é a escolhida em coleta-fontes.json, e só se é de dona empresa.
+          if (acao === 'coletar') {
+            if (typeof dados.id !== 'string' || !Object.hasOwn(FONTES_COLETA, dados.id)) throw erro(400,'Fonte desconhecida.');
+            if (typeof dados.ligada !== 'boolean') throw erro(400,'Pedido inválido.');
+            if (dados.ligada) {
+              const lista = contasComposio.vistas(eu()), chave = lerChaves(raiz)[dados.id];
+              if (!contaDaColeta(dados.id,chave,lista)) throw erro(400,'Falta escolher a conta da Empresa que a coleta lê.');
+              if (!coletaDisponivel(dados.id,lista,chave)) throw erro(400,'Reconecte esta fonte primeiro.');
+            }
+            const { mexidos } = gravarChave(raiz,dados.id,dados.ligada,hojeEmSaoPaulo(agora()));
+            return json(200,{ ligada: dados.ligada, ligadaEm: lerChaves(raiz)[dados.id].ligadaEm, commit: await gravarNoGit(mexidos) });
+          }
           return json(200,await ({buscar:fontes.procurar,token:fontes.guardarToken,ferramentas:fontes.ferramentas,confirmar:fontes.confirmar,descartar:fontes.descartar,remover:fontes.remover})[acao](dados));
         }
         // "Melhorar com IA": sessão nova e descartável no modelo padrão da conversa; não grava conversa.

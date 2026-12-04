@@ -77,6 +77,7 @@ function desenharDetalhe(item,tipo) {
     d.append(elemento('p',item.estado==='falha recente'?'Há falha registrada nas últimas 24 horas. Confira a configuração e o serviço.':'A configuração local não comprova acesso ao serviço.'));
     d.append(campos([['Estado',item.estado],['Verificação',item.medicao],...(item.modelo?[['Modelo',item.modelo]]:[])]));
     if(item.toolkit&&item.contas)d.append(contasDoApp(item));
+    if(item.coleta)d.append(coletaDoApp(item));
     if(['composio','oauth'].includes(item.remocao?.tipo))d.append(ferramentasDoApp(item));
   }
   if(tipo==='cron')d.append(campos([['Pessoa',nomePessoa(item.pessoa)],['Quando',item.quando||item.horario||'Inválido'],['Próxima',item.proxima?hora(item.proxima):'Fora dos próximos 7 dias'],['Última',hora(item.ultima)],['Resultado',item.resultado],['Estado',item.status]]));
@@ -202,6 +203,26 @@ function criarNavegador() {
 // Ferramentas de um app conectado (leitura e, na Composio, escrita): uma chave por ferramenta e Salvar. O elemento é guardado por app,
 // porque a leitura a cada 5 s redesenha a ficha e o que se marcou não pode se perder.
 const painelFerramentas=new Map();
+// Chave "Coletar fatos" (Email). Desligar sempre vale; ligar o servidor recusa sem a conta da Empresa escolhida, e a dica aparece sob a chave.
+const COLETA_DO_ITEM={email:'email'};
+const painelColeta=new Map();
+function coletaDoApp(item) {
+  const guardado=painelColeta.get(item.id);
+  if(guardado){if(!guardado.salvando())guardado.sincronizar(item);return guardado.caixa;}
+  let salvando=false,atual=item;
+  const caixa=elemento('div',undefined,'ferramentas'),lista=elemento('ul',undefined,'chaves'),li=elemento('li'),l=elemento('label'),c=elemento('input'),
+    trilho=elemento('i',undefined,'chave-tr'),msg=elemento('small',undefined,'ferr-msg');
+  c.type='checkbox';c.setAttribute('role','switch');msg.setAttribute('role','status');
+  const sincronizar=novo=>{atual=novo;c.checked=!!novo.coleta.ligada;c.disabled=!novo.coleta.disponivel&&!c.checked;if(c.disabled&&novo.coleta.dica)msg.textContent=novo.coleta.dica;else if(msg.textContent===dicaAnterior)msg.textContent='';dicaAnterior=novo.coleta.dica;};
+  let dicaAnterior=null;sincronizar(item);
+  c.addEventListener('change',async()=>{
+    const quer=c.checked;salvando=true;c.disabled=true;msg.textContent='';
+    try{await api('/api/fontes/coletar',{id:COLETA_DO_ITEM[item.id],ligada:quer});}
+    catch(e){c.checked=!quer;msg.textContent=e.message||'Não foi possível salvar.';}
+    salvando=false;atual.coleta={...atual.coleta,ligada:c.checked};c.disabled=!atual.coleta.disponivel&&!c.checked;
+  });
+  l.append(elemento('span','Coletar fatos'),c,trilho);li.append(l);lista.append(li);caixa.append(lista,msg);painelColeta.set(item.id,{caixa,salvando:()=>salvando,sincronizar});return caixa;
+}
 function ferramentasDoApp(item) {
   const tipo=item.remocao.tipo,id=item.remocao.id,chave=tipo+':'+id;
   if(painelFerramentas.has(chave))return painelFerramentas.get(chave);
