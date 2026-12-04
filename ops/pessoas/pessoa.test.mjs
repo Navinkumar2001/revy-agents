@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COPIAS, juntarDiario, adicionar, definirPermissoes, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
+import { COPIAS, juntarDiario, adicionar, definirPapel, definirPermissoes, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 
 test("ehDesenvolvedor: só quem tem a marca booleana", () => {
@@ -272,6 +272,20 @@ test("definirPermissoes troca papel, marca e exceções sem mexer no número", (
   // Sem marca e sem exceção, as chaves somem: o arquivo fica como estava antes da fase 6.
   definirPermissoes(r, "ana", { papel: "dono", desenvolvedor: false, liberado: [] });
   assert.deepEqual(lerPessoas(r).ana, { ...perfil, dono: true });
+});
+
+test("campos que o motor não conhece sobrevivem a toda escrita do registro", () => {
+  const r = raiz();
+  gravarPessoas(r, {
+    gustavo: { dono: true },
+    ana: { numero: "+5551900000001", timesheet: { usuario: "u@x.com", id: 7, tokenId: "t-1" }, timesheetAcoes: true, extra: { a: 1 } },
+  });
+  const antes = lerPessoas(r).ana;
+  definirPermissoes(r, "ana", { papel: "colaborador", liberado: [{ tool: "linear__list_issues", modo: "leitura" }] });
+  definirPapel(r, "ana", "dono"); definirPapel(r, "ana", "colaborador");
+  registrar(r, { pessoa: "bia", numero: "+5551900000002" }); remover(r, { pessoa: "bia" });
+  const depois = lerPessoas(r).ana;
+  assert.deepEqual([depois.timesheet, depois.timesheetAcoes, depois.extra, depois.numero], [antes.timesheet, true, { a: 1 }, "+5551900000001"]);
 });
 
 test("definirPermissoes recusa pessoa de fora, papel inválido, exceção inválida e tirar o último dono", () => {

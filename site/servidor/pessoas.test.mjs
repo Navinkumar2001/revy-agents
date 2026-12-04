@@ -4,6 +4,8 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
+import { adicionarPessoa, salvarPessoa } from './pessoas.mjs';
+import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 
 const AGORA = Date.parse('2026-10-19T15:00:00Z');
@@ -136,6 +138,18 @@ test('apagar skill e rotina: só pelo POST com csrf; a pasta e a linha do SKILLS
  assert.equal((await post('/api/rotinas/remover', { id: 'c1' })).status, 200);
  assert.deepEqual(JSON.parse(await readFile(arquivoCrons(raiz), 'utf8')), []);
  assert.equal((await post('/api/rotinas/remover', { id: 'c1' })).status, 404);
+});
+
+test('tela Pessoas: salvar e adicionar não apagam timesheet de ninguém', async t => {
+ const raiz = await fixture(t);
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({
+  gustavo: { dono: true },
+  ana: { numero: '+5551900000001', timesheet: { usuario: 'u@x.com', id: 7, tokenId: 't-1' }, timesheetAcoes: true, extra: { a: 1 } },
+ }));
+ salvarPessoa(raiz, { pessoa: 'ana', papel: 'colaborador', desenvolvedor: false, liberado: [] }, AGORA);
+ adicionarPessoa(raiz, { nome: 'Bia', celular: '(51) 90000-0002' }, AGORA);
+ assert.deepEqual(lerPessoas(raiz).ana.timesheet, { usuario: 'u@x.com', id: 7, tokenId: 't-1' });
+ assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
 });
 
 test('apps da Composio vêm do toolkit guardado, também os custom_*', async t => {
