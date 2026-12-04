@@ -314,3 +314,5 @@
 .fato.conflito .lado .meta{margin-top:0}
 .fato.conflito .lado .mini{margin-top:auto}
 @media(max-width:760px){.fato.conflito{grid-template-columns:minmax(0,1fr)}}
+/* Os elementos da memória escondidos pelo atributo hidden não podem ser reabertos pelo display das classes. */
+#casa-cab[hidden],.cracha-meta[hidden],.abas[hidden],.painel-aba[hidden]{display:none}

@@ -60,6 +60,10 @@ test('desligado: lista sem cartão da casa, projeto sem abas e com o formulário
   await p.waitForSelector('#p-nome:not([value=""])');
   assert.equal(await p.locator('#abas').isHidden(), true);
   assert.equal(await p.locator('#painel-memoria').isHidden(), true);
+  // O hidden vence o display das classes: nenhum elemento novo ocupa espaço com o módulo desligado.
+  for (const id of ['casa-cab', 'cracha-meta', 'abas', 'painel-memoria', 'painel-pend']) {
+    assert.equal(await p.locator('#' + id).evaluate(e => getComputedStyle(e).display), 'none', id);
+  }
   assert.equal(await p.locator('#p-cor-hex').isVisible(), true);
   assert.equal(await p.locator('#colabs').isVisible(), true);
   assert.deepEqual(pedidos.filter(x => x.includes('/memoria')), []);
