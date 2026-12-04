@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -275,4 +275,17 @@ test("o sim de uma conversa do WhatsApp não decide pedido de outra conversa nem
   await pedir("agent:bia:telegram:direct:1", "telegram");
   await pedir("agent:bia:whatsapp:direct:+5551900000002", "whatsapp");
   assert.equal(await alvoDoSim(e, "bia", "agent:bia:whatsapp:direct:+5551900000003", 2000), null);
+});
+
+test("conversa do Telegram de colaborador decide e retoma no Telegram, pela chave (fixa)", () => {
+  assert.equal(caminhoDaDecisao({ canal: "telegram", chave: "agent:lu:telegram:direct:990000000002" }), "telegram");
+});
+
+test("o sim de lu no Telegram não decide pedido do dono (fixa)", async () => {
+  const reg = registroEmMemoria();
+  const r = await conferir(reg, { agente: "dona", chave: "agent:dona:telegram:direct:990000000001", sessao: null, toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "dona@x.com" }, canal: "telegram" }, 1000);
+  assert.equal(r.aprovacao.estado, "pendente");
+  assert.equal(await alvoDoSim(reg, "lu", "agent:lu:telegram:direct:990000000002", 2000), null);
+  assert.deepEqual(await decidir(reg, { id: r.aprovacao.id, agente: "lu", decisao: "aceitar" }, 2000), { erro: "Pedido não encontrado." });
+  assert.equal((await lerAprovacao(reg, r.aprovacao.id)).estado, "pendente");
 });

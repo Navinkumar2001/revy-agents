@@ -126,8 +126,8 @@ export default {
     const daChave = (ctx) => String(ctx.sessionKey ?? "").match(/^agent:[^:]+:([^:]+):direct:(.+)$/);
     const canalDe = (ctx) => ctx.channel ?? ctx.messageProvider ?? ctx.requester?.channel ?? ctx.turnSourceChannel ?? daChave(ctx)?.[1] ?? ctx.channelId ?? null;
     const semPessoa = (ctx) => !!ctx.jobId || /^(cron|heartbeat)$/.test(String(ctx.trigger ?? ""));
-    // Mensagem fora da conversa (pergunta de rotina, "Não fiz" depois de 30 min) vai ao privado do dono pela Bot API
-    // (ops/canal/telegram.mjs). O token vem do ambiente do gateway (TELEGRAM_BOT_TOKEN), o mesmo que a config usa.
+    // Mensagem fora da conversa vai ao privado do dono pela Bot API ou, com telegramMultipessoa, ao privado de quem
+    // conversava (ops/aprovacao/fora-da-conversa.mjs). O token vem do ambiente do gateway (TELEGRAM_BOT_TOKEN).
     const telegram = Promise.all([modulo("canal/telegram.mjs"), modulo("pessoas/pessoa.mjs")]);
     telegram.catch((erro) => api.logger?.error?.(`brain-tetos: envio pelo Telegram desligado: ${erro?.message}`));
     const enviarAoDono = async (texto) => {
@@ -140,6 +140,9 @@ export default {
     const zap = modulo("canal/whatsapp.mjs");
     zap.catch((erro) => api.logger?.error?.(`brain-tetos: envio pelo WhatsApp desligado: ${erro?.message}`));
     const enviarPeloZap = async (destino, texto) => (await zap).enviarWhatsapp(destino, texto, { raiz: WORKSPACE });
+    // Para quem vai a mensagem fora da conversa. Se o módulo não carregar, vale o caminho de antes (dono ou número).
+    const fora = modulo("aprovacao/fora-da-conversa.mjs");
+    fora.catch((erro) => api.logger?.error?.(`brain-tetos: fora da conversa só pelo caminho antigo: ${erro?.message}`));
     // Na conversa pelo Telegram só o agente manda mensagem: a pergunta de aprovação troca o texto da resposta
     // final dele (ops/aprovacao/troca.mjs, uma lista por processo). Sem troca, sai o texto do agente como veio.
     // A troca vai no reply_payload_sending: o message_sending não roda na resposta do agente (teste de 24 out).
@@ -184,7 +187,13 @@ export default {
           setTimeout(async () => {
             try { if ((await a.lerAprovacao(a.registro, id))?.estado !== "pendente") return; } catch { return; }
             const aviso = `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`;
-            (canal === "whatsapp" ? enviarPeloZap(destino, aviso) : enviarAoDono(aviso)).catch(() => {});
+            const antigo = () => (canal === "whatsapp" ? enviarPeloZap(destino, aviso) : enviarAoDono(aviso));
+            let envio;
+            try {
+              const quando = canal === "telegram" ? { ...destino, chat: daChave(ctx)?.[2] ?? destino.chat } : destino;
+              envio = (await fora).enviarForaDaConversa(WORKSPACE, { canal, pessoa: ctx.agentId, destino: quando }, aviso, { enviarAoDono, enviarPeloZap });
+            } catch { envio = antigo(); }
+            envio.catch((e) => api.logger?.warn?.(`brain-tetos: "Não fiz" não saiu: ${e?.message}`));
           }, a.VALIDADE_MS + 1000).unref?.();
         }
         marcarBarrado(ctx, ev);
@@ -209,16 +218,27 @@ export default {
       }
       const dona = a.lerPessoas(WORKSPACE)[cron.pessoa];
       let destino = dona?.dono && dona.telegram ? { chat: String(dona.telegram.id) } : null, canal = destino ? "telegram" : null;
-      // Sem Telegram, a dona com número recebe a pergunta pelo WhatsApp (só com o canal ligado).
-      if (!destino && dona?.numero) {
-        try { const z = await zap; if (z.whatsappAtivo(WORKSPACE)) { destino = { chat: z.numeroParaEnvio(ESTADO(), dona.numero) }; canal = "whatsapp"; } } catch { /* sem o canal, como hoje */ }
+      let enviar = null;
+      try {
+        // Cada pessoa no próprio Telegram (com o módulo); sem Telegram, a dona com número recebe pelo WhatsApp.
+        enviar = await fora;
+        ({ canal, destino } = enviar.destinoDaRotina(WORKSPACE, cron.pessoa, { estado: ESTADO() }));
+      } catch {
+        enviar = null;
+        // Sem o módulo novo, o caminho de antes.
+        if (!destino && dona?.numero) {
+          try { const z = await zap; if (z.whatsappAtivo(WORKSPACE)) { destino = { chat: z.numeroParaEnvio(ESTADO(), dona.numero) }; canal = "whatsapp"; } } catch { /* sem o canal, como hoje */ }
+        }
       }
       const r = await a.conferir(a.registro, { agente: ctx.agentId, chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id });
       if (r.passa) { a.rotinas.contarArriscada(WORKSPACE, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);
       if (r.nova) avisarPorPush(a, cron.pessoa, r.aprovacao);
-      if (r.nova && canal === "whatsapp") enviarPeloZap(destino, a.perguntaDoWhatsApp(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no WhatsApp falhou: ${e?.message}`));
-      else if (r.nova && destino) enviarAoDono(a.perguntaDoTelegram(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no Telegram falhou: ${e?.message}`));
+      if (r.nova && canal && destino) {
+        const texto = canal === "whatsapp" ? a.perguntaDoWhatsApp(r.aprovacao) : a.perguntaDoTelegram(r.aprovacao);
+        const envio = enviar ? enviar.enviarForaDaConversa(WORKSPACE, { canal, pessoa: cron.pessoa, destino }, texto, { enviarAoDono, enviarPeloZap }) : canal === "whatsapp" ? enviarPeloZap(destino, texto) : enviarAoDono(texto);
+        envio.catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no ${canal === "whatsapp" ? "WhatsApp" : "Telegram"} falhou: ${e?.message}`));
+      }
       marcarBarrado(ctx, ev);
       return { block: true, blockReason: `Ação arriscada desta rotina espera o "sim" de @${cron.pessoa} (pedido ${r.aprovacao.id}). Pare aqui e diga em uma linha o que ia fazer; depois do "sim" a rotina continua.` };
     }
