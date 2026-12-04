@@ -9,6 +9,7 @@ export const relativo = {
   crons: "config/crons.json",
   integracoes: "config/integracoes.json",
   composioContas: "config/composio-contas.json",
+  coletaFontes: "config/coleta-fontes.json",
   modelo: "config/modelo.json",
   tetos: "config/tetos.json",
   perfis: "config/perfis",
