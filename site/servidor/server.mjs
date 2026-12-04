@@ -13,12 +13,13 @@ import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
 import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
-import { lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
+import { descreverHorario, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
 import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
+import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { retomarNoTelegram } from './retomar.mjs';
@@ -82,11 +83,11 @@ function arquivoPublico(caminho) {
   return { arquivo, tipo };
 }
 // Pré-carregamento (Speculation Rules): passar o mouse num link do painel já monta a página ao fundo, e o clique troca
-// na hora. A Tela fica fora (abriria a conexão do noVNC à toa), assim como o login, as APIs e o noVNC. Página
+// na hora. A Tela fica fora (abriria a conexão do noVNC à toa), assim como o login, as APIs e o noVNC. O `/?fila` também: abre a gaveta e marca os avisos como lidos. Página
 // pré-carregada fica oculta, então o ping de presença do push não roda; os POSTs do painel só saem com clique.
 const ESPECULACAO = JSON.stringify({
   prerender: [{
-    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/vps', '/vps\\?*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
+    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/vps', '/vps\\?*', '/\\?fila*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
     eagerness: 'moderate',
   }],
 });
@@ -94,12 +95,13 @@ const ESPECULACAO = JSON.stringify({
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
 const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp' };
-async function pagina(arquivo, caminho, dono = false) {
+async function pagina(arquivo, caminho, dono = false, fila = false) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
   let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
-  // Itens só do dono (Tela, WhatsApp) levam data-dono: visíveis para o dono, sem a linha para os outros.
+  // Itens só do dono (Tela, WhatsApp) levam data-dono; o de Propostas leva data-fila e só aparece com a fila de várias pessoas (ops/empresa/fila-multipessoa.mjs).
   trilho = dono ? trilho.replace(/(<a [^>]*) data-dono hidden>/g, '$1>') : trilho.replace(/^<a [^>]*data-dono.*\r?\n/gm, '');
+  trilho = fila ? trilho.replace(/(<a [^>]*) data-fila hidden>/g, '$1 data-fila>') : trilho.replace(/^<a [^>]*data-fila.*\r?\n/gm, '');
   const ativo = TRILHO_ATIVO[caminho];
   return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
 }
@@ -528,7 +530,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               try { const atual = lerDaEmpresa(raiz,donoAtual,p.caminho); return {...p,atual,mudou:sha(atual) !== p.base}; }
               catch { return {...p,atual:null,mudou:true}; }
             });
-            return json(200,{pendentes:lista});
+            if (!filaMultipessoa(raiz)) return json(200,{pendentes:lista});
+            return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
         const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem','/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover','/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
@@ -791,7 +794,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
-        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual)));
+        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz)));
       }
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
       if (!estatico) return terminar(404, 'Página não encontrada.');

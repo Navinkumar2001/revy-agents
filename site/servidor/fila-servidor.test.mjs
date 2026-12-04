@@ -1,0 +1,83 @@
+// Painel: item Propostas no trilho e `multipessoa` em /api/fila, só com o módulo fila ligado e duas ou mais pessoas.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { propor, proporCron, usarFila } from '../../ops/empresa/brain.mjs';
+import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
+import { descreverHorario } from '../../ops/aprovacao/crons.mjs';
+
+const AGORA = Date.parse('2026-11-11T15:00:00Z');
+// Só o trilho: a página inicial tem outra navegação com data-s no corpo.
+const trilho = (html) => html.match(/<nav class="trilho[\s\S]*?<\/nav>/)?.[0] ?? '';
+const nav = (html) => [...trilho(html).matchAll(/<a [^>]*data-s="([a-z]+)"/g)].map((m) => m[1]).filter((s) => !['perfil', 'pessoas', 'conversa'].includes(s));
+const HOJE = ['mapa', 'skills', 'rotinas', 'conexoes', 'tela', 'whatsapp', 'projetos'];
+
+async function subir(t, { pessoas, modulos }) {
+  const raiz = await mkdtemp(join(tmpdir(), 'fila-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify(Object.fromEntries(pessoas.map((p, i) => [p, i === 0 ? { dono: true } : {}]))));
+  definirSenha(raiz, 'gustavo', 'senha-do-dono-123');
+  usarFila(raiz, filaEmMemoria());
+  if (pessoas.includes('ana')) {
+    await propor(raiz, { pessoa: 'ana', caminho: 'MEMORY.md', texto: 'prefere reunião de manhã', agora: AGORA });
+    await proporCron(raiz, { pessoa: 'ana', horario: '25 9 * * *', pedido: 'resumir a caixa de entrada', agora: AGORA });
+  }
+  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-dono-123' }) });
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  return { raiz, g: { get: (rota) => fetch(url + rota, { headers: { cookie } }) } };
+}
+
+test('módulo desligado, duas pessoas: menu e /api/fila como hoje', async (t) => {
+  const { g } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: {} });
+  assert.deepEqual(nav(await (await g.get('/')).text()), HOJE);
+  const corpo = await (await g.get('/api/fila')).json();
+  assert.deepEqual(Object.keys(corpo), ['pendentes']);
+  assert.ok(corpo.pendentes.every((p) => !('quandoTexto' in p)));
+});
+test('módulo ligado, uma pessoa: igual a desligado', async (t) => {
+  const { g } = await subir(t, { pessoas: ['gustavo'], modulos: { fila: true } });
+  assert.deepEqual(nav(await (await g.get('/')).text()), HOJE);
+  assert.deepEqual(Object.keys(await (await g.get('/api/fila')).json()), ['pendentes']);
+});
+test('módulo ligado, duas pessoas: Propostas no menu, multipessoa e horário em palavras', async (t) => {
+  const { g } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: true } });
+  const html = await (await g.get('/projetos')).text();
+  assert.deepEqual(nav(html), [...HOJE, 'fila']);
+  assert.ok(/<a href="\/\?fila" data-s="fila" data-fila>/.test(html), 'visível, sem hidden');
+  const corpo = await (await g.get('/api/fila')).json();
+  assert.equal(corpo.multipessoa, true);
+  assert.equal(corpo.pendentes.find((p) => p.tipo === 'cron').quandoTexto, descreverHorario('25 9 * * *'));
+});
+test('liga e desliga sem reiniciar: o pedido seguinte já segue o cliente.json', async (t) => {
+  const { g, raiz } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: true } });
+  assert.ok(nav(await (await g.get('/')).text()).includes('fila'));
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
+  assert.deepEqual(nav(await (await g.get('/')).text()), HOJE);
+  assert.deepEqual(Object.keys(await (await g.get('/api/fila')).json()), ['pendentes']);
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { fila: true } }));
+  assert.equal((await (await g.get('/api/fila')).json()).multipessoa, true);
+});
+test('pessoas.json ilegível depois do login: página 200 sem Propostas', async (t) => {
+  const { g, raiz } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: true } });
+  writeFileSync(join(raiz, 'config', 'pessoas.json'), '{nao');
+  const corpo = await (await g.get('/api/fila')).json();
+  assert.ok(!('multipessoa' in corpo));
+  const r = await g.get('/');
+  assert.equal(r.status, 200);
+  assert.ok(!(await r.text()).includes('data-s="fila"'));
+});
+test('/?fila fica fora do pré-carregamento', async (t) => {
+  const { g } = await subir(t, { pessoas: ['gustavo'], modulos: {} });
+  const regras = await (await g.get('/especulacao.json')).json();
+  assert.ok(regras.prerender[0].where.and[1].not.href_matches.includes('/\\?fila*'));
+});
