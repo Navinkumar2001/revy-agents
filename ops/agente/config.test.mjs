@@ -282,6 +282,39 @@ test("celular brasileiro vale com e sem o nono dígito, no binding e na allowlis
   assert.deepEqual(config.bindings.map((b) => [b.agentId, b.match.peer?.id ?? "canal"]), [["gustavo", "+5551900000001"], ["gustavo", "+555100000001"], ["gustavo", "canal"]]);
 });
 
+// ---- Telegram multipessoa (peça 4 da fase 2): com o módulo, o bot responde a todo id do registro ----
+const dona = { dono: true, telegram: { id: 990000000001, grupo: -1009900000001, topicos: { rotinas: 2, alertas: 3 } } };
+const jo = { dono: true, telegram: { id: 990000000003 } };
+const lu = { telegram: { id: 990000000002 } };
+const conf = (pessoas, modulos) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos);
+test("telegramMultipessoa desligado (ausente ou false) com colaborador de Telegram: config igual à de hoje (fixa)", () => {
+  assert.deepEqual(conf({ dona, lu }, { telegramMultipessoa: false }), conf({ dona, lu }, {}));
+  assert.deepEqual(conf({ dona, lu }, {}).channels.telegram.allowFrom, ["990000000001"]);
+});
+test("ligado só com o dono: config igual a desligado (fixa)", () => {
+  assert.deepEqual(conf({ dona, rita: {} }, { telegramMultipessoa: true }), conf({ dona, rita: {} }, {}));
+});
+test("ligado: o dono primeiro e os outros do registro em ordem; grupo e comandos seguem só do dono; o resto igual", () => {
+  const sem = conf({ lu, dona, jo, rita: {}, zeca: { telegram: null } }, {});
+  const com = conf({ lu, dona, jo, rita: {}, zeca: { telegram: null } }, { telegramMultipessoa: true });
+  assert.deepEqual(com.channels.telegram.allowFrom, ["990000000001", "990000000003", "990000000002"]);
+  assert.deepEqual(com.channels.telegram.groupAllowFrom, ["990000000001"]);
+  assert.deepEqual(com.commands, { ownerAllowFrom: ["telegram:990000000001"] });
+  const { allowFrom: _a, groupAllowFrom: _g, ...resto } = com.channels.telegram;
+  const { allowFrom: _b, ...restoSem } = sem.channels.telegram;
+  assert.deepEqual(resto, restoSem);
+  for (const k of ["bindings", "commands", "session", "agents", "mcp", "plugins"]) assert.deepEqual(com[k], sem[k], k);
+});
+test("ligado sem dono com Telegram: nenhum canal, como hoje (fixa)", () => {
+  assert.equal(conf({ dona: { dono: true, telegram: null }, lu }, { telegramMultipessoa: true }).channels, undefined);
+});
+test("ligado com o WhatsApp: os dois canais convivem e o do Telegram não muda pelo WhatsApp", () => {
+  const so = conf({ dona, lu: { ...lu, numero: "+5551900000002" } }, { telegramMultipessoa: true });
+  const os2 = conf({ dona, lu: { ...lu, numero: "+5551900000002" } }, { telegramMultipessoa: true, whatsapp: true });
+  assert.deepEqual(os2.channels.telegram, so.channels.telegram);
+  assert.ok(os2.channels.whatsapp);
+});
+
 test("binding do privado vai para o dono", () => {
   const { bindings } = montarConfig({ gustavo });
   assert.deepEqual(bindings[0], { agentId: "gustavo", match: { channel: "telegram", peer: { kind: "direct", id: "1000000009" } } });

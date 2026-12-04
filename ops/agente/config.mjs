@@ -9,6 +9,7 @@
 // da empresa, uma em agents.entries e,
 // se tem Telegram, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
 // Com modulos.pessoas ligado, a Composio vira um adaptador por dono (composio_<dono>); desligado, um só.
+// Com modulos.telegramMultipessoa ligado, o bot responde a todo id de Telegram do registro, com o dono primeiro.
 //
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
 import { resolve } from "node:path";
@@ -207,8 +208,12 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     .filter((p) => pessoas[p].telegram)
     .map((p) => ({ agentId: p, match: { channel: "telegram", peer: { kind: "direct", id: String(pessoas[p].telegram.id) } } }));
   const ids = bindings.map((b) => b.match.peer.id);
-  // O bot responde só ao dono: o allowFrom e o dono dos comandos são o id dele, nunca a lista do registro.
+  // O dono dos comandos é sempre o id dele. Com o módulo telegramMultipessoa (peça 4), os outros ids de
+  // Telegram do registro entram no allowFrom do privado, depois do dono.
   const donoId = dono && pessoas[dono].telegram ? String(pessoas[dono].telegram.id) : undefined;
+  const outros = donoId && modulos?.telegramMultipessoa === true
+    ? nomes.filter((p) => pessoas[p].telegram && String(pessoas[p].telegram.id) !== donoId).map((p) => String(pessoas[p].telegram.id))
+    : [];
   const grupo = dono ? pessoas[dono].telegram?.grupo : undefined;
   // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o canal não sobe
   // ("default routing has no explicit owner"). O id casa antes (binding.peer); este só pega o
@@ -307,10 +312,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
     bindings,
 
-    // Quem pode escrever para o agente: só o id do dono (allowlist, id numérico como texto). Outra pessoa
-    // com Telegram no registro tem binding, mas o bot não lhe responde (Global Constraint: só o Gustavo).
-    // Sem este bloco o canal subiria com a política padrão do OpenClaw, que é pareamento. Sem dono com
-    // Telegram o bloco não entra: allowlist vazia é recusada pela validação do OpenClaw.
+    // Quem pode escrever para o agente: só o id do dono, ou, com o módulo telegramMultipessoa (peça 4),
+    // os ids do registro, com o dono primeiro. Remetente fora da lista o OpenClaw descarta. Com mais de
+    // um id, groupAllowFrom fica só com o dono: sem ele o OpenClaw usaria o allowFrom também para
+    // remetente de grupo.
     //
     // botToken entra por ${TELEGRAM_BOT_TOKEN}, como os outros segredos desta config (a variável de
     // ambiente sozinha também valeria para a conta padrão, mas a config tem precedência e fica explícita).
@@ -324,7 +329,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       enabled: true,
       botToken: "${TELEGRAM_BOT_TOKEN}",
       dmPolicy: "allowlist",
-      allowFrom: [donoId],
+      allowFrom: [donoId, ...outros],
+      ...(outros.length > 0 ? { groupAllowFrom: [donoId] } : {}),
       groupPolicy: "allowlist",
       ...(grupo !== undefined ? { groups: { [String(grupo)]: { enabled: false } } } : {}),
       streaming: { mode: "progress" },
