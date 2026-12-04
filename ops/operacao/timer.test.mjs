@@ -9,7 +9,7 @@ import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
 import { filaEmMemoria } from "../empresa/fila.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, entregarPeloTelegram, rodada } from "./timer.mjs";
+import { avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, rodada } from "./timer.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -539,4 +539,67 @@ test("entrega whatsapp com o módulo desligado, slug sem número ou telefone cru
   await assert.rejects(ligado("carla", "x"), /destino "carla" sem canal de entrega/);
   await assert.rejects(ligado("+5551900000002", "x"), /número de telefone/);
   assert.deepEqual(zaps, []);
+});
+
+function raizTg({ multipessoa = false, whatsapp = false } = {}) {
+  const r = mkdtempSync(join(tmpdir(), "entrega-tg-"));
+  mkdirSync(join(r, "config"), { recursive: true }); mkdirSync(join(r, "estado"), { recursive: true });
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { ...(multipessoa && { telegramMultipessoa: true }), ...(whatsapp && { whatsapp: true }) } }));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({
+    ana: { dono: true, telegram: { id: 990000000001, grupo: -1009900000001, topicos: { rotinas: 7, alertas: 9 } } },
+    carla: {},
+    jo: { dono: true, telegram: { id: 990000000003 } },
+    lu: { telegram: { id: 990000000002 }, numero: "+5551900000002" },
+  }));
+  return r;
+}
+const chats = (buscar) => buscar.chamadas.map((c) => c.corpo.chat_id);
+test("entrega com telegramMultipessoa desligado: lu recusada como hoje, jo vai ao privado do dono do bot (fixa)", async () => {
+  const buscar = buscarFalso();
+  const e = entregaDoAmbiente(raizTg(), { ambiente: { BRAIN_ENTREGA: "telegram", TELEGRAM_BOT_TOKEN: "t" }, buscar });
+  await assert.rejects(e("lu", "x"), /o Telegram só entrega ao dono/);
+  await e("jo", "x");
+  assert.deepEqual(chats(buscar), [990000000001]);
+});
+test("entrega ligada: lu e jo no próprio chat; dono, ana e rotinas pelo caminho de hoje; carla recusada como hoje", async () => {
+  const buscar = buscarFalso();
+  const e = entregaDoAmbiente(raizTg({ multipessoa: true }), { ambiente: { BRAIN_ENTREGA: "telegram", TELEGRAM_BOT_TOKEN: "t" }, buscar });
+  for (const d of ["lu", "jo", "ana", "dono", "rotinas"]) await e(d, "x");
+  assert.deepEqual(chats(buscar), [990000000002, 990000000003, 990000000001, 990000000001, -1009900000001]);
+  await assert.rejects(e("carla", "x"), /o Telegram só entrega ao dono/);
+});
+test("entrega ligada com os dois canais: lu, que tem id e número, recebe pelo Telegram", async () => {
+  const buscar = buscarFalso(), zaps = [];
+  const e = entregaDoAmbiente(raizTg({ multipessoa: true, whatsapp: true }), { ambiente: { BRAIN_ENTREGA: "telegram,whatsapp", TELEGRAM_BOT_TOKEN: "t" }, buscar, enviarZap: async (d, t) => zaps.push([d.chat, t]) });
+  await e("lu", "oi");
+  assert.deepEqual([chats(buscar), zaps], [[990000000002], []]);
+});
+test("entrega ligada com BRAIN_ENTREGA=whatsapp: lu segue pelo WhatsApp, como na peça 3", async () => {
+  const zaps = [];
+  const e = entregaDoAmbiente(raizTg({ multipessoa: true, whatsapp: true }), { ambiente: { BRAIN_ENTREGA: "whatsapp" }, enviarZap: async (d, t) => zaps.push([d.chat, t]), estado: mkdtempSync(join(tmpdir(), "est-")) });
+  await e("lu", "oi");
+  assert.deepEqual(zaps, [["+5551900000002", "oi"]]);
+});
+test("desligar sem reiniciar: a mesma função de entrega volta a recusar lu no pedido seguinte", async () => {
+  const r = raizTg({ multipessoa: true }), buscar = buscarFalso();
+  const e = entregaDoAmbiente(r, { ambiente: { BRAIN_ENTREGA: "telegram", TELEGRAM_BOT_TOKEN: "t" }, buscar });
+  await e("lu", "x");
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  await assert.rejects(e("lu", "x"), /o Telegram só entrega ao dono/);
+  assert.equal(buscar.chamadas.length, 1);
+});
+test("aviso da sessão: forma de hoje ao dono; pessoa no próprio chat; chat fora do cadastro não envia", async () => {
+  const r = raizTg({ multipessoa: true }), buscar = buscarFalso();
+  const enviar = enviarAvisoDaSessao(r, { ambiente: { TELEGRAM_BOT_TOKEN: "t" }, buscar });
+  await enviar({ para: "dono", texto: "a" });
+  await enviar({ canal: "telegram", pessoa: "ana", chat: "990000000001", texto: "b" });
+  await enviar({ canal: "telegram", pessoa: "lu", chat: "990000000002", texto: "c" });
+  await assert.rejects(enviar({ canal: "telegram", pessoa: "lu", chat: "990000000003", texto: "d" }), /fora do cadastro/);
+  assert.deepEqual(chats(buscar), [990000000001, 990000000001, 990000000002]);
+});
+test("aviso da sessão do WhatsApp segue pelo número, como na peça 3 (fixa)", async () => {
+  const zaps = [];
+  const enviar = enviarAvisoDaSessao(raizTg({ whatsapp: true }), { ambiente: {}, enviarZap: async (d, t) => zaps.push([d.chat, t]), estado: mkdtempSync(join(tmpdir(), "est-")) });
+  await enviar({ canal: "whatsapp", numero: "+5551900000002", texto: "a" });
+  assert.deepEqual(zaps, [["+5551900000002", "a"]]);
 });

@@ -32,6 +32,7 @@ import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../comum/banco.mjs";
 import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
+import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
@@ -93,11 +94,30 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
     const d = String(destino ?? "").trim().toLowerCase();
     const slug = d === "dono" ? primeiroDono(raiz) : d;
     const pessoa = slug ? pessoas[slug] : undefined;
+    // Com telegramMultipessoa (peça 4), quem tem id do Telegram recebe no próprio privado, antes do WhatsApp; o dono do bot e os tópicos seguem como sempre.
+    if (canais.includes("telegram") && slug && d !== "dono") {
+      const alvo = alvoDaPessoa(raiz, slug);
+      if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
+    }
     if (pessoa && !pessoa.dono && canais.includes("whatsapp") && whatsappAtivo(raiz) && pessoasComWhatsapp({ [slug]: pessoa }).length) {
       return enviarZap({ chat: numeroParaEnvio(estado, pessoa.numero) }, texto, { raiz });
     }
     if (canais.includes("telegram")) return entregarPeloTelegram(raiz, { ambiente, buscar })(destino, texto);
     throw new Error(`destino "${String(destino ?? "").trim()}" sem canal de entrega`);
+  };
+}
+
+// O aviso é da própria conversa, então não depende de BRAIN_ENTREGA. Com telegramMultipessoa vai ao privado de quem conversava, conferido contra o registro.
+export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
+  return async ({ canal, numero, pessoa, chat, para, texto }) => {
+    if (canal === "whatsapp") return enviarZap({ chat: numeroParaEnvio(estado, numero) }, texto, { raiz });
+    if (canal === "telegram") {
+      const alvo = alvoDaConversa(raiz, pessoa, chat);
+      if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
+      if (alvo) return entregarPeloTelegram(raiz, { ambiente, buscar })("dono", texto);
+      throw new Error("conversa do Telegram fora do cadastro");
+    }
+    return entregarPeloTelegram(raiz, { ambiente, buscar })(para, texto);
   };
 }
 
@@ -116,9 +136,8 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
       abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync,
       chamar: async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json"),
       canais: canaisDoHistorico(raiz),
-      enviar: ({ canal, numero, para, texto }) => (canal === "whatsapp"
-        ? enviarWhatsapp({ chat: numeroParaEnvio(estadoDoOpenClaw(), numero) }, texto, { raiz })
-        : entregarPeloTelegram(raiz, { ambiente, buscar })(para, texto)),
+      enviar: enviarAvisoDaSessao(raiz, { ambiente, buscar }),
+      telegramPorPessoa: telegramMultipessoaLigado(raiz),
       registro: registroNoBanco(bancoPreguicoso({ raiz })),
     });
     // O que deu certo já foi feito; a falha vira alerta do passo (uma vez por dia), senão some no retorno.

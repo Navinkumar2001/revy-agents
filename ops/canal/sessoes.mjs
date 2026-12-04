@@ -71,9 +71,10 @@ export function lerSessoes(arquivoSqlite, { abrir, descomprimir, guarda = {}, ag
 
 // Lê, decide e executa. Falha numa conversa vai para `falhas` e não para as outras.
 // `enviar` recebe `{ para: "dono", texto }` (forma de enviarTelegram, ops/canal/telegram.mjs) no Telegram e
-// `{ canal: "whatsapp", numero, texto }` no WhatsApp: o aviso vai à conversa que foi limpa.
+// `{ canal: "whatsapp", numero, texto }` no WhatsApp: o aviso vai à conversa que foi limpa. Com `telegramPorPessoa`
+// (telegramMultipessoa, peça 4) o do Telegram leva `{ canal: "telegram", pessoa, chat, texto }`.
 // Limpeza: reset primeiro (se falhar, nada mais), depois vence os pedidos, avisa e grava a guarda.
-export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, estado, abrir, descomprimir, chamar, enviar, registro, lerSessoes: ler = lerSessoes, canais = ["telegram"] }) {
+export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, estado, abrir, descomprimir, chamar, enviar, registro, lerSessoes: ler = lerSessoes, canais = ["telegram"], telegramPorPessoa = false }) {
   const arquivo = arquivoSessoesGuarda(raiz);
   const guarda = lerJson(arquivo, {}) ?? {};
   const limpas = [], compactadas = [], falhas = [];
@@ -97,7 +98,7 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
         guarda[d.chave] = { ...guarda[d.chave], limpaEm: d.lastInteractionAt };
         const vencidos = registro ? await vencerDaConversa(registro, d.pessoa, d.chave, agora).catch(() => 0) : 0;
         if (d.avisar) {
-          await enviar({ ...(d.canal === "whatsapp" ? { canal: "whatsapp", numero: d.numero } : { para: "dono" }), texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
+          await enviar({ ...(d.canal === "whatsapp" ? { canal: "whatsapp", numero: d.numero } : (telegramPorPessoa ? { canal: "telegram", pessoa: d.pessoa, chat: d.chat } : { para: "dono" })), texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
         }
       }
     } catch (err) {

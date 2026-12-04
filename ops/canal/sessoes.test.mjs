@@ -172,6 +172,12 @@ test("cuidarDasSessoes padrão: só Telegram, aviso com a forma de hoje", async 
   assert.deepEqual(c.chamadas.map(([, p]) => p.key), ["agent:gustavo:telegram:direct:1"]);
 });
 
+test("telegramPorPessoa: o aviso do Telegram leva pessoa e chat da conversa", async () => {
+  const c = cenario({ pessoas: ["gustavo"], telegramPorPessoa: true });
+  await cuidarDasSessoes({ ...c.base, lerSessoes: () => [tg("gustavo", 990000000001)] });
+  assert.deepEqual(c.enviados, [{ canal: "telegram", pessoa: "gustavo", chat: "990000000001", texto: AVISO }]);
+});
+
 test("com WhatsApp: o aviso vai para o número da conversa", async () => {
   const c = cenario({ pessoas: ["gustavo"], canais: ["telegram", "whatsapp"] });
   await cuidarDasSessoes({ ...c.base, lerSessoes: () => [zap("gustavo", NUM)] });
