@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { scriptsDoCabecalho, validarCasos } from "./scripts.mjs";
 import { problemasDaSkill } from "./skills.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { lerFato } from "../empresa/fatos.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const RAIZ = raizDoWorkspace();
@@ -237,8 +238,8 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
     const r = rel(arquivo);
     if (r !== "MEMORY.md" && !/^Spaces\/.+\/MEMORY\.md$/.test(r)) continue;
     ler(arquivo).split(/\r?\n/).forEach((linha, i) => {
-      if (linha.startsWith("- ") && !FATO_COM_DATA.test(linha)) {
-        memoria("fato sem data (formato: `- AAAA-MM-DD: fato`)", r, i + 1);
+      if (linha.startsWith("- ") && !FATO_COM_DATA.test(linha) && !(lerFato(linha)?.texto)) {
+        memoria("fato sem data (formato: `- AAAA-MM-DD: fato` ou `- AAAA-MM-DD [tipo · ...]: fato`)", r, i + 1);
       }
     });
   }
