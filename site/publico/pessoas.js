@@ -71,7 +71,8 @@ function ficha() {
   $('ficha-av').replaceWith(Object.assign(avatar({ ...p, ...rascunho }, 'grande'), { id: 'ficha-av' }));
   $('ficha-nome').textContent = p.nome;
   const lig = (sim, texto) => el('span', sim ? 'sim' : '', texto);
-  $('ficha-ligacoes').replaceChildren(lig(p.telegram, p.telegram ? 'Telegram ligado' : 'Sem Telegram'));
+  // `whatsapp` só vem quando o canal está ativo: sem a chave, a ficha é a de hoje.
+  $('ficha-ligacoes').replaceChildren(lig(p.telegram, p.telegram ? 'Telegram ligado' : 'Sem Telegram'), ...('whatsapp' in p ? [lig(p.whatsapp, p.whatsapp ? 'WhatsApp ligado' : 'Sem WhatsApp')] : []));
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave.
   $('chave-dev').hidden = rascunho.papel !== 'dono';

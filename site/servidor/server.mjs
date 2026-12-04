@@ -199,7 +199,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -209,6 +209,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     if (!conferirTelegram || canal.lendo || agora() - canal.quando < 60_000) return;
     canal.lendo = true;
     telegram.estado().then(r => { canal.estado = r; }, () => { canal.estado = undefined; }).finally(() => { canal.quando = agora(); canal.lendo = false; });
+  };
+  // Estado do canal WhatsApp para a Saúde: a mesma guarda de um minuto, e só com o canal ativo (lido a cada pedido).
+  // Sem o canal ativo o gateway não é consultado.
+  const zap = { estado: undefined, quando: -Infinity, lendo: false };
+  const renovarZap = () => {
+    if (!conferirWhatsapp || zap.lendo || agora() - zap.quando < 60_000 || !whatsappAtivo(raiz)) return;
+    zap.lendo = true;
+    canalWhatsapp.estado().then(r => { zap.estado = r?.estado; }, () => { zap.estado = undefined; }).finally(() => { zap.quando = agora(); zap.lendo = false; });
   };
   // Contas conectadas na Composio: só mudam quando a pessoa pede pelo botão; nunca se consulta por conta própria.
   // A lista fica em disco para sobreviver ao reinício do painel.
@@ -796,8 +804,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Consumo de todos, conexões e rotinas: só o dono (o login antigo cai no dono do agente).
         if (sessaoAtual.pessoa && lerPessoas(raiz)[sessaoAtual.pessoa]?.dono !== true) return json(403,{erro:'Só o dono.'});
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
-        renovarCanal();
-        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono) });
+        renovarCanal(); renovarZap();
+        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono) });
         return terminar(200, JSON.stringify(estado));
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);
@@ -882,6 +890,7 @@ function iniciar() {
       ocupacao,
       senha: process.env.PAINEL_SENHA,
       conferirTelegram: true,
+      conferirWhatsapp: true,
       // De onde sai o uso por pessoa do bloco "consumo": a pasta de estado do OpenClaw deste perfil.
       estadoOpenClaw: estadoDoOpenClaw(),
       claudeCode,

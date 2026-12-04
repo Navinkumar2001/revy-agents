@@ -96,8 +96,8 @@ test("janelaDoZap: abertura da conversa do zap e da próxima do mesmo número; p
   const a = randomUUID(), b = randomUUID(), p = randomUUID();
   for (const [id, pessoa, canal, ms] of [[a, "ana", "telegram", 1_000_000], [b, "ana", "telegram", 5_000_000], [p, "ana", "painel", 2_000_000]])
     await banco.consultar("insert into conversas (id, pessoa, canal, criada) values ($1, $2, $3, to_timestamp($4 / 1000.0))", [id, pessoa, canal, ms]);
-  assert.deepEqual(await janelaDoZap(banco, "ana", a), { criada: 1_000_000, proxima: 5_000_000 });
-  assert.deepEqual(await janelaDoZap(banco, "ana", b), { criada: 5_000_000, proxima: null });
+  assert.deepEqual(await janelaDoZap(banco, "ana", a), { criada: 1_000_000, proxima: 5_000_000, canal: "telegram" });
+  assert.deepEqual(await janelaDoZap(banco, "ana", b), { criada: 5_000_000, proxima: null, canal: "telegram" });
   assert.equal(await janelaDoZap(banco, "ana", p), null);
   assert.equal(await janelaDoZap(banco, "bia", a), null);
   assert.equal(await janelaDoZap(banco, "ana", "x"), null);
@@ -108,7 +108,16 @@ test("janelaDoZap: a janela de uma conversa do WhatsApp termina na próxima do W
   const [w1, t1, w2] = [randomUUID(), randomUUID(), randomUUID()];
   for (const [id, canal, ms] of [[w1, "whatsapp", 1_000_000], [t1, "telegram", 2_000_000], [w2, "whatsapp", 5_000_000]])
     await banco.consultar("insert into conversas (id, pessoa, canal, criada) values ($1, 'ana', $2, to_timestamp($3 / 1000.0))", [id, canal, ms]);
-  assert.deepEqual(await janelaDoZap(banco, "ana", w1), { criada: 1_000_000, proxima: 5_000_000 });
-  assert.deepEqual(await janelaDoZap(banco, "ana", t1), { criada: 2_000_000, proxima: null });
-  assert.deepEqual(await janelaDoZap(banco, "ana", w2), { criada: 5_000_000, proxima: null });
+  assert.deepEqual(await janelaDoZap(banco, "ana", w1), { criada: 1_000_000, proxima: 5_000_000, canal: "whatsapp" });
+  assert.deepEqual(await janelaDoZap(banco, "ana", t1), { criada: 2_000_000, proxima: null, canal: "telegram" });
+  assert.deepEqual(await janelaDoZap(banco, "ana", w2), { criada: 5_000_000, proxima: null, canal: "whatsapp" });
+});
+
+// Sem banco: a linha que o banco devolve vira a janela, com o canal da conversa (é ele que filtra os cartões de aprovação).
+test("janelaDoZap devolve o canal da conversa junto com a janela, sem precisar do banco", async () => {
+  const consultas = [];
+  const banco = { consultar: async (sql, params) => { consultas.push(sql); return { rows: [{ criada: "1000000", proxima: null, canal: "whatsapp" }] }; } };
+  assert.deepEqual(await janelaDoZap(banco, "ana", randomUUID()), { criada: 1_000_000, proxima: null, canal: "whatsapp" });
+  assert.match(consultas[0], /c.canal as canal|c.canals*,/);
+  assert.equal(await janelaDoZap({ consultar: async () => ({ rows: [] }) }, "ana", randomUUID()), null);
 });

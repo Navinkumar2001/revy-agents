@@ -209,3 +209,91 @@ test('saúde: Telegram conectado mas sem o ID do dono cadastrado fica em atenç�
   assert.equal(i.texto, 'Conectado, mas falta cadastrar o Telegram do dono. Avise o dono.');
   rmSync(raizSemId, { recursive: true, force: true });
 });
+
+// ---- Canal WhatsApp na Saúde (peça 3 da fase 2) ----
+
+// Raiz de `raiz()` com o módulo e as pessoas pedidos: o predicado (whatsappAtivo) sai desse conteúdo.
+function raizZap(t, { modulos = {}, pessoas = { ana: { dono: true, numero: '+5551900000001' } } } = {}) {
+  const r = raiz(t);
+  writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));
+  writeFileSync(join(r, 'config', 'cliente.json'), JSON.stringify({ modulos }));
+  return r;
+}
+const ATIVO = { modulos: { whatsapp: true } };
+const zap = (r, { canalWhatsapp, buscar = pronto } = {}) => snapshot({ raiz: r, agora: AGORA, buscar, ambiente: EMAIL, canalWhatsapp }).then(e => item(e.saude, 'canal-whatsapp'));
+
+test('saúde: sem o canal ativo a lista é a de hoje, mesmo com estado do canal na mão', async t => {
+  const chavesHoje = ['agente', 'telegram', 'rotinas', 'avisos'];
+  for (const cfg of [{}, { modulos: { whatsapp: true }, pessoas: { ana: { dono: true } } }, { modulos: {} }]) {
+    const e = await snapshot({ raiz: raizZap(t, cfg), agora: AGORA, buscar: pronto, ambiente: EMAIL, canalWhatsapp: 'desconectado' });
+    assert.deepEqual(e.saude.itens.map(i => i.id), chavesHoje);
+    assert.equal(e.saude.estado, 'ok');
+  }
+});
+
+test('saúde: com o canal ativo, a linha Canal WhatsApp vem depois do Telegram e traz o texto do estado lido', async t => {
+  const { TEXTOS } = await import('./canal-whatsapp.mjs');
+  const r = raizZap(t, ATIVO);
+  const e = await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: EMAIL, canalWhatsapp: 'desconectado' });
+  assert.deepEqual(e.saude.itens.map(i => i.id), ['agente', 'telegram', 'canal-whatsapp', 'rotinas', 'avisos']);
+  assert.deepEqual(item(e.saude, 'canal-whatsapp'), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'problema', texto: TEXTOS.desconectado.texto });
+  assert.equal(e.saude.estado, 'problema');
+  assert.deepEqual(await zap(r, { canalWhatsapp: 'conectado' }), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'ok', texto: TEXTOS.conectado.texto });
+  assert.deepEqual((await zap(r, { canalWhatsapp: 'reconectando' })).estado, 'atencao');
+  assert.equal((await zap(r, { canalWhatsapp: 'indisponivel' })).texto, TEXTOS.indisponivel.texto);
+  // Sem leitura (ainda não conferiu, ou deu erro): vale só a ausência de falha.
+  assert.deepEqual(await zap(r, {}), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'ok', texto: 'Sem falha detectada' });
+});
+
+test('saúde: o canal falhando no agente manda sobre o que foi lido; agente fora do ar deixa sem informação', async t => {
+  const r = raizZap(t, ATIVO);
+  const falha = await zap(r, { canalWhatsapp: 'conectado', buscar: falhando('whatsapp') });
+  assert.deepEqual(falha, { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'problema', texto: 'Desconectado. É preciso ler o QR code de novo.' });
+  assert.deepEqual(await zap(r, { canalWhatsapp: 'conectado', buscar: caido }), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'sem-informacao', texto: 'Sem informação' });
+  // Outra parte do agente instável: não dá para afirmar nada do canal, nem o que foi lido antes.
+  assert.equal((await zap(r, { canalWhatsapp: 'conectado', buscar: falhando('telegram') })).estado, 'sem-informacao');
+  // A falha do próprio canal não deixa o Telegram sem informação por engano: o Telegram segue a regra de hoje.
+  assert.equal((await snapshot({ raiz: r, agora: AGORA, buscar: falhando('whatsapp'), ambiente: EMAIL })).saude.itens.find(i => i.id === 'telegram').estado, 'sem-informacao');
+});
+
+// Servidor com o canal falso: conta as leituras do gateway e deixa o relógio na mão.
+async function painelZap(t, cfg, { conferirWhatsapp = true } = {}) {
+  const { criarServidor } = await import('./server.mjs');
+  let agora = AGORA, lidas = 0, estado = 'conectado';
+  const canalWhatsapp = { estado: async () => { lidas++; return { estado }; } };
+  const s = criarServidor({ raiz: raizZap(t, cfg), senha: 'uma-senha', agora: () => agora, buscar: pronto, canalWhatsapp, conferirWhatsapp });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'uma-senha' }) });
+  const headers = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
+  const ler = async () => (await fetch(url + '/api/estado', { headers })).json();
+  const quieto = () => new Promise(r => setTimeout(r, 30));
+  return { ler, quieto, lidas: () => lidas, passar: ms => { agora += ms; }, mudar: e => { estado = e; } };
+}
+
+test('saúde no servidor: sem o canal ativo o gateway não é lido e a linha não existe', async t => {
+  for (const cfg of [{}, { modulos: { whatsapp: true }, pessoas: { ana: { dono: true } } }]) {
+    const p = await painelZap(t, cfg);
+    const e = await p.ler(); await p.quieto(); await p.ler();
+    assert.equal(p.lidas(), 0);
+    assert.deepEqual(e.saude.itens.map(i => i.id), ['agente', 'telegram', 'rotinas', 'avisos']);
+  }
+});
+
+test('saúde no servidor: com o canal ativo lê o gateway no máximo uma vez por minuto, e só com conferirWhatsapp', async t => {
+  const { TEXTOS } = await import('./canal-whatsapp.mjs');
+  const p = await painelZap(t, ATIVO);
+  const primeira = await p.ler(); await p.quieto();
+  assert.equal(item(primeira.saude, 'canal-whatsapp').texto, 'Sem falha detectada');
+  const segunda = await p.ler(); await p.quieto(); await p.ler();
+  assert.equal(item(segunda.saude, 'canal-whatsapp').texto, TEXTOS.conectado.texto);
+  assert.equal(p.lidas(), 1);
+  p.passar(61_000); p.mudar('desconectado');
+  await p.ler(); await p.quieto();
+  assert.equal(p.lidas(), 2);
+  assert.equal(item((await p.ler()).saude, 'canal-whatsapp').estado, 'problema');
+  const sem = await painelZap(t, ATIVO, { conferirWhatsapp: false });
+  await sem.ler(); await sem.quieto(); await sem.ler();
+  assert.equal(sem.lidas(), 0);
+});

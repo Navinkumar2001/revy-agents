@@ -171,3 +171,25 @@ test('pessoas ligado: a lista de exceções não oferece apps da Composio', asyn
   await rm(join(raiz, 'config', 'cliente.json'));
   assert.deepEqual(estadoPessoas(raiz, AGORA).apps.map(a => a.id), ['composio:gmail', 'linear:linear']);
 });
+
+// /api/estado (só do dono): com o canal WhatsApp ativo cada pessoa diz se tem número válido; sem ele, nenhuma chave nova.
+async function estadoComModulos(t, modulos) {
+ const raiz = await mkdtemp(join(tmpdir(), 'pessoas-zap-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { numero: '+5551900000002' }, caio: { numero: 'sem-formato' } }));
+ await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
+ const pronto = async () => ({ json: async () => ({ ready: true, failing: [] }) });
+ const { url, auth } = await subir(t, raiz, { buscar: pronto });
+ return (await (await fetch(url + '/api/estado', { headers: auth })).json()).pessoas;
+}
+
+test('/api/estado: pessoa ganha whatsapp só com o canal ativo', async t => {
+ for (const modulos of [{}, { whatsapp: false }]) {
+  const pessoas = await estadoComModulos(t, modulos);
+  assert.deepEqual(pessoas.map(p => p.id), ['ana', 'bia', 'caio']);
+  for (const p of pessoas) assert.ok(!('whatsapp' in p), JSON.stringify(p));
+ }
+ const ativo = await estadoComModulos(t, { whatsapp: true });
+ assert.deepEqual(ativo.map(p => [p.id, p.whatsapp]), [['ana', false], ['bia', true], ['caio', false]]);
+ assert.ok(!JSON.stringify(ativo).includes('+5551'), 'o número não sai no /api/estado');
+});

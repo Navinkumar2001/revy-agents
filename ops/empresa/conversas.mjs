@@ -110,16 +110,17 @@ export async function donaDe(banco, id) {
   return rows[0]?.pessoa ?? null;
 }
 
-// Janela de uma conversa de mensageiro, Telegram ou WhatsApp (ms): quando abriu e quando abriu a próxima da mesma pessoa e do mesmo canal. null se não for dela ou do zap.
+// Janela de uma conversa de mensageiro, Telegram ou WhatsApp (ms): quando abriu, quando abriu a próxima da mesma pessoa e do mesmo canal, e o canal (daConversaDoZap filtra os pedidos por ele). null se não for dela ou do zap.
 export async function janelaDoZap(banco, pessoa, id) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   const { rows } = await banco.consultar(
     `select (extract(epoch from criada) * 1000)::bigint as criada,
-            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = c.canal and o.criada > c.criada) as proxima
+            (select (extract(epoch from min(o.criada)) * 1000)::bigint from conversas o where o.pessoa = c.pessoa and o.canal = c.canal and o.criada > c.criada) as proxima,
+            c.canal as canal
      from conversas c where c.id = $1 and c.pessoa = $2 and c.canal in ('telegram', 'whatsapp')`,
     [id.toLowerCase(), pessoa],
   );
-  return rows[0] ? { criada: Number(rows[0].criada), proxima: rows[0].proxima === null ? null : Number(rows[0].proxima) } : null;
+  return rows[0] ? { criada: Number(rows[0].criada), proxima: rows[0].proxima === null ? null : Number(rows[0].proxima), canal: rows[0].canal } : null;
 }
 
 // O que o painel usa, preso a um banco aberto sob demanda (bancoPreguicoso): o banco só é tocado quando há pedido.

@@ -33,9 +33,16 @@ let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = fals
 const MAX_GRAVACAO_S = 120;
 // Histórico no banco (/api/conversas): até 20 {id,titulo,quando,projeto,canal,mensagens}, 100 mensagens cada.
 // Só o ponteiro da conversa aberta fica no aparelho: `vb:conversa-atual:<dono>`. A lista antiga do navegador
-// (`vb:conversas:<dono>`) é apagada sem importar. Conversa do Telegram abre só para leitura.
+// (`vb:conversas:<dono>`) é apagada sem importar. Conversa do Telegram ou do WhatsApp abre só para leitura.
 const MAX_HIST = 20, MAX_MSGS = 100;
-let atuais = [], somenteLeitura = false;
+let atuais = [], somenteLeitura = false, canalAtual = null;
+// Mensageiros em que o agente conversa fora do painel: a conversa abre só para leitura.
+const NOME_CANAL = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
+const canalDeZap = canal => Object.hasOwn(NOME_CANAL, canal);
+const SVG_CANAL = {
+  telegram: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 4 3 11l6 2 2 6 3-4 5 3Z"/><path d="m9 13 12-9"/></svg>',
+  whatsapp: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.4L3 21z"/><path d="M9.2 8.6c0 3.3 2.9 6.2 6.2 6.2l1-1.5-2.1-1-.9.8c-.9-.4-1.8-1.3-2.2-2.2l.8-.9-1-2.1-1.8.7z"/></svg>',
+};
 // Pedidos do Telegram mostrados na conversa aberta: só em memória, a cópia local do zap vem do banco e não guarda cartão.
 let aprovZap = [];
 // As gravações vão uma de cada vez, na ordem: a última vence no banco.
@@ -80,7 +87,7 @@ function controles() {
   const livre = !ocupada() && podeEscrever;
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
-  $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
+  if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
   // Com o turno em curso, o botão é só o Parar: Enter sempre põe na fila (como no Claude); a fila aparece na conversa.
@@ -152,7 +159,7 @@ function inicio() {
   const vazia = atuais.length === 0;
   $('chat-inicio').hidden = !vazia || Boolean(criando);
   $('criar').hidden = !vazia || !criando;
-  $('pedido').placeholder = somenteLeitura ? 'Conversa do Telegram: aqui é só leitura. Responda pelo Telegram.' : !criando ? 'Escreva sua mensagem…' : criando === 'skill' ? 'Explique quando usar a skill e o passo a passo…' : 'Explique o que a rotina deve fazer e quem recebe o resultado…';
+  $('pedido').placeholder = somenteLeitura ? `Conversa do ${NOME_CANAL[canalAtual]}: aqui é só leitura. Responda pelo ${NOME_CANAL[canalAtual]}.` : !criando ? 'Escreva sua mensagem…' : criando === 'skill' ? 'Explique quando usar a skill e o passo a passo…' : 'Explique o que a rotina deve fazer e quem recebe o resultado…';
 }
 function abrirCriacao(tipo) {
   criando = tipo;
@@ -225,7 +232,7 @@ function persistir() {
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
     const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
-    if (i >= 0 && hist.itens[i].canal === 'telegram') { gravarHist(); renderHist(); return; }
+    if (i >= 0 && canalDeZap(hist.itens[i].canal)) { gravarHist(); renderHist(); return; }
     salvarEntrada(entrada);
   }
   gravarHist(); renderHist();
@@ -246,11 +253,21 @@ function anexarFora(id, mensagem) {
   salvarEntrada({ ...e, titulo: tituloDe(mensagens), quando: new Date().toISOString(), mensagens });
   prontas.add(id); renderHist();
 }
-// Ícone do Telegram: decorativo, o nome acessível fica no item (ou no span do topo).
-function iconeZap() {
+// Ícone do canal: decorativo, o nome acessível fica no item (ou no span do topo).
+function iconeZap(canal = 'telegram') {
   const i = elemento('span', undefined, 'icone-zap');
-  i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 4 3 11l6 2 2 6 3-4 5 3Z"/><path d="m9 13 12-9"/></svg>';
+  i.innerHTML = SVG_CANAL[canal];
   return i;
+}
+// Selo do topo: some na conversa do painel e, nas de mensageiro, segue o canal.
+function pintarCanal() {
+  const selo = $('canal-zap');
+  selo.hidden = !somenteLeitura;
+  if (!somenteLeitura) return;
+  const nome = NOME_CANAL[canalAtual];
+  selo.setAttribute('aria-label', `Conversa do ${nome}, só leitura`);
+  selo.title = nome;
+  selo.innerHTML = SVG_CANAL[canalAtual];
 }
 function renderHist() {
   const lista = $('historico');
@@ -277,8 +294,8 @@ function renderHist() {
       const abrir = elemento('button', undefined, 'hist-abrir');
       abrir.type = 'button';
       if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
-      const zap = e.canal === 'telegram', meta = elemento('span', undefined, 'hist-meta');
-      if (zap) { meta.append(iconeZap(), elemento('span', quandoRelativo(e.quando))); abrir.setAttribute('aria-label', `${e.titulo}, Telegram, ${quandoRelativo(e.quando)}`); }
+      const zap = canalDeZap(e.canal), meta = elemento('span', undefined, 'hist-meta');
+      if (zap) { meta.append(iconeZap(e.canal), elemento('span', quandoRelativo(e.quando))); abrir.setAttribute('aria-label', `${e.titulo}, ${NOME_CANAL[e.canal]}, ${quandoRelativo(e.quando)}`); }
       else meta.textContent = quandoRelativo(e.quando);
       if (emCurso.has(e.id)) meta.append(elemento('span', ' · respondendo…'));
       else if (prontas.has(e.id)) meta.append(elemento('span', ' · resposta nova'));
@@ -1403,7 +1420,7 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; aprovZap = []; $('canal-zap').hidden = true; pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
@@ -1415,7 +1432,7 @@ function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('ped
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = entrada.canal === 'telegram'; aprovZap = []; $('canal-zap').hidden = !somenteLeitura; pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
+  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }) }));

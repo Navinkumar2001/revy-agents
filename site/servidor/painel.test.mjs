@@ -458,6 +458,21 @@ test('aprovações: a conversa do Telegram mostra os pedidos do zap do dono dent
  assert.deepEqual(await ids(p1),[]);
 });
 
+test('aprovações: a conversa do WhatsApp mostra os pedidos do WhatsApp e não os do Telegram da mesma janela, e o contrário', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
+ const w='aaaaaaaa-2222-3333-4444-555555555555', tg='bbbbbbbb-2222-3333-4444-555555555555', clique={toolName:'playwright__browser_click',params:{element:'Enviar',ref:'e1'}};
+ const t0=Date.now(), conversas=await conversasFalsas();
+ conversas.linhas.set(w,{id:w,pessoa:'ana',canal:'whatsapp',criada:t0-3600_000,mensagens:[]});
+ conversas.linhas.set(tg,{id:tg,pessoa:'ana',canal:'telegram',criada:t0-3600_000,mensagens:[]});
+ const doZap=(await conferir(estado,{agente:'ana',chave:'agent:ana:whatsapp:direct:+5551900000001',sessao:'sessao-zap',canal:'whatsapp',destino:{chat:'+5551900000001'},...clique},t0-2400_000)).aprovacao;
+ const doTelegram=(await conferir(estado,{agente:'ana',chave:'agent:ana:telegram:direct:123457',sessao:'sessao-tg',canal:'telegram',destino:{chat:'123457'},...clique},t0-2400_000)).aprovacao;
+ const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado,conversas}); const headers=await sessao();
+ const ids=async c=>(await (await fetch(`${url}/api/aprovacoes?conversa=${c}`,{headers})).json()).aprovacoes;
+ assert.deepEqual((await ids(w)).map(a=>[a.id,a.caminho]),[[doZap.id,'whatsapp']]);
+ assert.deepEqual((await ids(tg)).map(a=>[a.id,a.caminho]),[[doTelegram.id,'telegram']]);
+});
+
 test('login por pessoa: senha scrypt do perfil dono, sessão leva a pessoa, PAINEL_SENHA antigo sai e o bloqueio é por usuário', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true},caio:{}}); await writeFile(join(raiz,'.env'),'x');
  const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'ana','senha-da-ana-123'); definirSenha(raiz,'bia','senha-da-bia-123');
@@ -539,7 +554,7 @@ async function conversasFalsas() {
   registrar:async(p,e)=>{const c=validar(e),antes=linhas.get(c.id); if(antes&&(antes.pessoa!==p||antes.canal!=='painel')) return null; const m=c.linhas.map(l=>({...l.dados,role:l.papel,texto:l.texto})); if(antes){antes.oculta=false;antes.mensagens.push(...m);} else linhas.set(c.id,{id:c.id,pessoa:p,canal:'painel',titulo:c.linhas[0]?.texto??'',projeto:c.projeto,oculta:false,mensagens:m}); return {id:c.id};},
   ocultar:async(p,ids)=>{let n=0; for(const id of ids) {const c=linhas.get(id); if(c?.pessoa===p){c.oculta=true;n++;}} return {ocultas:n};},
   donaDe:async id=>linhas.get(id)?.pessoa??null,
-  janelaDoZap:async(p,id)=>{const c=linhas.get(id); if(c?.pessoa!==p||c.canal!=='telegram') return null; const depois=[...linhas.values()].filter(x=>x.pessoa===p&&x.canal==='telegram'&&x.criada>c.criada).map(x=>x.criada); return {criada:c.criada,proxima:depois.length?Math.min(...depois):null};}};
+  janelaDoZap:async(p,id)=>{const c=linhas.get(id); if(c?.pessoa!==p||!['telegram','whatsapp'].includes(c.canal)) return null; const depois=[...linhas.values()].filter(x=>x.pessoa===p&&x.canal===c.canal&&x.criada>c.criada).map(x=>x.criada); return {criada:c.criada,proxima:depois.length?Math.min(...depois):null,canal:c.canal};}};
 }
 
 test('conversas: cada pessoa lista, grava e esconde só as dela; a dona no banco vale para passos e mensagem', async t => {
