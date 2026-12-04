@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { criarLeituras, ErroDeUso } from './composio-mcp.mjs';
+import { contasAtivas, contasPorConta, removerConta, renomearConta, listarContas, lerContasSalvas, salvarContas } from './composio.mjs';
 import { listarAtivas, lerDonas, reconciliar, sincronizarContas, contasPermitidas, contasDaEmpresa, registrarPendente, atualizarConta, validarApelido, apelidoLivre } from './composio-donas.mjs';
 
 const raiz = (pessoas = { gustavo: { dono: true }, joao: { dono: true }, ana: {} }) => {
@@ -107,4 +109,151 @@ test('reconciliar é puro e descarta pendente com mais de 24 h', () => {
   assert.equal(mudou, true);
   assert.equal(d.contas.gmail_z.dona, null);
   assert.equal(antes.pendentes.length, 1);
+});
+
+test('listagem: uma entrada por conta ativa, com id, apelido e e-mail', async () => {
+  const l = await contasPorConta(chamarLista());
+  assert.deepEqual(l, [
+    { toolkit: 'gmail', id: 'gmail_a', alias: 'Contato', conta: 'contato@x.com' },
+    { toolkit: 'gmail', id: 'gmail_b', alias: 'Pessoal do Gustavo', conta: 'g@x.com' },
+    { toolkit: 'googlecalendar', id: 'googlecalendar_p', alias: '', conta: 'agenda@x.com' },
+  ]);
+  assert.equal((await listarAtivas(chamarLista(), ['gmail'])).length, 2);
+  // contasAtivas do motor continua uma entrada por app
+  assert.deepEqual(await contasAtivas(chamarLista()), [{ toolkit: 'gmail', conta: 'contato@x.com, g@x.com' }, { toolkit: 'googlecalendar', conta: 'agenda@x.com' }]);
+});
+
+test('remover e renomear mexem numa conta só, pelo id', async () => {
+  const chamadas = [];
+  const chamar = async (n, a) => { chamadas.push(a); return {}; };
+  await removerConta(chamar, 'gmail', 'gmail_b');
+  await renomearConta(chamar, 'gmail', 'gmail_a', 'Novo');
+  assert.deepEqual(chamadas, [{ toolkits: [{ name: 'gmail', action: 'remove', account_id: 'gmail_b' }] }, { toolkits: [{ name: 'gmail', action: 'rename', account_id: 'gmail_a', alias: 'Novo' }] }]);
+  await assert.rejects(removerConta(chamar, 'gmail', ''), /inválida/);
+  await assert.rejects(removerConta(chamar, 'gmail', 'a b'), /inválida/);
+  await assert.rejects(removerConta(chamar, 'inventado', 'gmail_a'), /desconhecido/);
+  await assert.rejects(removerConta(async () => ({ isError: true }), 'gmail', 'gmail_a'), /recusou/);
+  assert.equal(chamadas.length, 2);
+});
+
+// ---- listarContas e a lista salva do painel ----
+const raizComComposio = (cliente) => {
+  const r = raiz();
+  writeFileSync(join(r, 'config', 'integracoes.json'), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, tools: ['GMAIL_FETCH_EMAILS'] } }));
+  if (cliente) writeFileSync(join(r, 'config', 'cliente.json'), JSON.stringify(cliente));
+  return r;
+};
+const ENV = { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' };
+const rede = async (_url, o) => {
+  const m = JSON.parse(o.body);
+  const args = m.params?.arguments;
+  const corpo = m.method === 'tools/call' ? { content: [{ type: 'text', text: JSON.stringify({ data: { results: Object.fromEntries(args.toolkits.filter(t => VIVAS[t.name]).map(t => [t.name, VIVAS[t.name]])) } }) }] } : {};
+  return { ok: true, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: corpo }) };
+};
+
+test('listarContas desligado: uma entrada por app e nada em config/composio-contas.json', async () => {
+  const r = raizComComposio();
+  const l = await listarContas({ raiz: r, env: ENV, buscar: rede });
+  assert.deepEqual(l.map((c) => Object.keys(c).sort()), [['conta', 'toolkit'], ['conta', 'toolkit']]);
+  assert.equal(existsSync(join(r, 'config', 'composio-contas.json')), false);
+});
+
+test('listarContas ligado: uma entrada por conta, com dona, e fecha a migração', async () => {
+  const r = raizComComposio({ modulos: { pessoas: true } });
+  const l = await listarContas({ raiz: r, env: ENV, buscar: rede });
+  assert.equal(l.length, 3);
+  assert.ok(l.every((c) => c.id && c.dona === 'empresa'));
+  assert.equal(lerDonas(r).migrado, true);
+});
+
+test('lerContasSalvas devolve id, apelido e dona só quando a entrada gravada os tem', () => {
+  const r = raiz();
+  salvarContas(r, [{ toolkit: 'gmail', conta: 'a@x.com' }, { toolkit: 'gmail', conta: 'b@x.com', id: 'gmail_b', apelido: 'B', dona: 'empresa' }]);
+  assert.deepEqual(lerContasSalvas(r), [{ toolkit: 'gmail', conta: 'a@x.com' }, { toolkit: 'gmail', conta: 'b@x.com', id: 'gmail_b', apelido: 'B', dona: 'empresa' }]);
+});
+
+// ---- adaptador ----
+const TOOLS = ['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL'];
+const esquemas = { content: [{ type: 'text', text: JSON.stringify({ data: { tool_schemas: Object.fromEntries(TOOLS.map(t => [t, { input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: [] }, description: 'd' }])) } }) }] };
+const montar = (cs) => {
+  const chamadas = [];
+  const chamar = async (nome, args) => { chamadas.push({ nome, args }); return nome === 'COMPOSIO_GET_TOOL_SCHEMAS' ? esquemas : { content: [{ type: 'text', text: JSON.stringify({ data: { results: [{ response: { data: { de: args.tools[0].account } } }] } }) }] }; };
+  const l = criarLeituras({ tools: TOOLS, chamar, contas: async () => cs });
+  return { l, chamadas, mcp: () => chamadas.filter(c => c.nome === 'COMPOSIO_MULTI_EXECUTE_TOOL') };
+};
+
+test('cada tool ganha o parâmetro conta (enum dos apelidos); escrita só exige com mais de uma conta; sem conta permitida a tool some', async () => {
+  const { l } = montar([{ id: 'gmail_a', apelido: 'Contato' }, { id: 'gmail_b', apelido: 'Pessoal' }]);
+  const [le, escreve] = await l.listar();
+  assert.deepEqual(le.inputSchema.properties.conta.enum, ['Contato', 'Pessoal']);
+  assert.deepEqual(le.inputSchema.required, []);
+  assert.deepEqual(escreve.inputSchema.required, ['conta']);
+  const [, escreveUma] = await montar([{ id: 'gmail_a', apelido: 'Contato' }]).l.listar();
+  assert.deepEqual(escreveUma.inputSchema.required, []);
+  assert.deepEqual(await montar([]).l.listar(), []);
+});
+
+test('apelidos repetidos no app ganham " (2)"', async () => {
+  const { l } = montar([{ id: 'gmail_a', apelido: 'Contato' }, { id: 'gmail_b', apelido: 'contato' }]);
+  assert.deepEqual((await l.listar())[0].inputSchema.properties.conta.enum, ['Contato', 'contato (2)']);
+});
+
+test('conta escolhida vira `account` (com o id) no MULTI_EXECUTE; o parâmetro não vai nos argumentos', async () => {
+  const { l, mcp } = montar([{ id: 'gmail_a', apelido: 'Contato' }, { id: 'gmail_b', apelido: 'Pessoal' }]);
+  await l.executar('GMAIL_FETCH_EMAILS', { query: 'x', conta: 'pessoal' });
+  assert.deepEqual(mcp()[0].args.tools[0], { tool_slug: 'GMAIL_FETCH_EMAILS', arguments: { query: 'x' }, account: 'gmail_b' });
+  await assert.rejects(l.executar('GMAIL_FETCH_EMAILS', { conta: 'de outra pessoa' }), ErroDeUso);
+  assert.equal(mcp().length, 1);
+});
+
+test('uma só conta permitida: usa ela sem o agente escolher', async () => {
+  const { l, mcp } = montar([{ id: 'gmail_a', apelido: 'Contato' }]);
+  await l.executar('GMAIL_SEND_EMAIL', { query: 'x' });
+  assert.equal(mcp()[0].args.tools[0].account, 'gmail_a');
+});
+
+test('várias contas e nenhuma escolhida: a leitura consulta todas e marca a origem; a escrita exige a escolha', async () => {
+  const { l, mcp } = montar([{ id: 'gmail_a', apelido: 'Contato' }, { id: 'gmail_b', apelido: 'Pessoal' }]);
+  const r = await l.executar('GMAIL_FETCH_EMAILS', { query: 'x' });
+  assert.deepEqual(mcp().map(c => c.args.tools[0].account), ['gmail_a', 'gmail_b']);
+  const corpo = JSON.parse(r.content[0].text);
+  assert.deepEqual(corpo.contas.map(c => c.conta), ['Contato', 'Pessoal']);
+  assert.equal(corpo.contas[1].resultado.data.results[0].response.data.de, 'gmail_b');
+  await assert.rejects(l.executar('GMAIL_SEND_EMAIL', { query: 'x' }), /mais de uma conta/);
+  assert.equal(mcp().length, 2);
+});
+
+test('uma conta que falha na leitura de todas vira erro só dela; todas falhando recusa', async () => {
+  const chamar = async (nome, args) => { if (nome !== 'COMPOSIO_MULTI_EXECUTE_TOOL') return esquemas; if (args.tools[0].account === 'gmail_b') return { isError: true }; return { content: [{ type: 'text', text: '{"data":{}}' }] }; };
+  const l = criarLeituras({ tools: TOOLS, chamar, contas: async () => [{ id: 'gmail_a', apelido: 'A' }, { id: 'gmail_b', apelido: 'B' }] });
+  const corpo = JSON.parse((await l.executar('GMAIL_FETCH_EMAILS', {})).content[0].text);
+  assert.deepEqual(corpo.contas.map(c => Object.keys(c).sort().join()), ['conta,resultado', 'conta,erro']);
+  const todas = criarLeituras({ tools: TOOLS, chamar: async (n) => n === 'COMPOSIO_GET_TOOL_SCHEMAS' ? esquemas : { isError: true }, contas: async () => [{ id: 'a', apelido: 'A' }, { id: 'b', apelido: 'B' }] });
+  await assert.rejects(todas.executar('GMAIL_FETCH_EMAILS', {}), /recusou/);
+});
+
+test('sem lista de contas o adaptador continua o antigo: nada de `account`', async () => {
+  const chamadas = [];
+  const l = criarLeituras({ tools: TOOLS, chamar: async (n, a) => { chamadas.push(a); return esquemas; } });
+  await l.executar('GMAIL_FETCH_EMAILS', { query: 'x' });
+  assert.equal('account' in chamadas[0].tools[0], false);
+});
+
+test('conta fixa: manda sempre esse `account` e descarta o parâmetro conta', async () => {
+  const chamadas = [];
+  const l = criarLeituras({ tools: TOOLS, chamar: async (n, a) => { chamadas.push(a); return esquemas; }, conta: 'gmail_a' });
+  await l.executar('GMAIL_FETCH_EMAILS', { query: 'x', conta: 'qualquer' });
+  assert.deepEqual(chamadas[0].tools[0], { tool_slug: 'GMAIL_FETCH_EMAILS', arguments: { query: 'x' }, account: 'gmail_a' });
+});
+
+test('contas assíncronas com [] escondem as tools do app; null mantém a tool sem conta', async () => {
+  const chamar = async () => esquemas;
+  const vazio = criarLeituras({ tools: TOOLS, chamar, contas: async (app) => app === 'gmail' ? [] : null });
+  assert.deepEqual(await vazio.listar(), []);
+  const nulo = criarLeituras({ tools: TOOLS, chamar, contas: async () => null });
+  const lista = await nulo.listar();
+  assert.equal(lista.length, 2);
+  assert.equal('conta' in lista[0].inputSchema.properties, false);
+  const sincrono = criarLeituras({ tools: TOOLS, chamar, contas: () => [{ id: 'gmail_a', apelido: 'A' }] });
+  assert.deepEqual((await sincrono.listar())[0].inputSchema.properties.conta.enum, ['A']);
 });

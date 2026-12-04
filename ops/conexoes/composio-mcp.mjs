@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { contasDoRegistro, ehDono, listarAtivas, podeUsar, sincronizarContas } from './composio-donas.mjs';
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function resultado(r) {
@@ -67,11 +68,12 @@ export function contasDaConfig(lista) {
   };
 }
 
-// `contas(app)` devolve as contas configuradas do app ([{ id, apelido }]) ou null; sem ele, ou com null, o adaptador é o
-// antigo, sem `account`. Cada tool de app com contas ganha o parâmetro `conta` (enum dos rótulos) que vira `account` no
-// MULTI_EXECUTE. Sem `conta` e com uma só, usa ela. Com várias: a leitura consulta todas e marca a origem de cada
-// resultado; a escrita exige a escolha.
-export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, contas = null, toolkitDe = toolkitPeloNome }) {
+// `contas(app)` devolve as contas que QUEM PERGUNTA pode usar ([{ id, apelido }]), ou null; pode ser valor direto ou Promise.
+// Sem ele, ou com null, a tool fica como sempre foi, sem `account`. Com lista vazia, as tools do app somem. `conta` fixa uma
+// conta só. Cada tool de app com contas ganha o parâmetro `conta` (enum dos apelidos) que vira `account` no MULTI_EXECUTE.
+// Sem `conta` e com uma só permitida, usa ela, leitura ou escrita. Com várias: a leitura consulta todas e marca a origem de
+// cada resultado; a escrita exige a escolha.
+export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, contas = null, conta: contaFixa = null, toolkitDe = toolkitPeloNome }) {
   if (!Array.isArray(tools) || !tools.length || tools.some(t => !ehLeituraComposio(t) && !ehEscritaComposio(t))) throw new Error('Somente tools explícitas do app');
   const permitidas = new Set(tools);
   let schemas;
@@ -101,26 +103,39 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
     }
     return schemas;
   }
-  const contasDe = tool => contas?.(toolkitDe(tool)) ?? null;
+  // Apelidos únicos dentro do app: dois iguais ganham " (2)". A escolha do agente é por apelido; o `account` sai com o id.
+  const nomear = lista => {
+    if (!Array.isArray(lista)) return null;
+    const vistos = new Map();
+    return lista.map(c => { const k = String(c.apelido || c.id).toLowerCase(), n = (vistos.get(k) ?? 0) + 1; vistos.set(k, n); return { id: c.id, apelido: n > 1 ? `${c.apelido || c.id} (${n})` : (c.apelido || c.id) }; });
+  };
   async function listar() {
     const lista = await base();
     if (!contas) return lista;
-    return lista.map(t => {
-      const cs = contasDe(t.name);
-      if (!cs) return t;
+    const porApp = new Map();
+    const saida = [];
+    for (const t of lista) {
+      const app = toolkitDe(t.name);
+      if (!porApp.has(app)) porApp.set(app, Promise.resolve().then(() => contas(app)).then(nomear, () => null));
+      const cs = await porApp.get(app);
+      if (cs === null) { saida.push(t); continue; } // sem lista (ou não deu para conferir): a tool fica e a execução confere de novo
+      if (!cs.length) continue; // nenhuma conta permitida a esta pessoa: a tool nem aparece
       const escrita = t.annotations?.readOnlyHint === false;
       const dica = escrita ? 'Conta de onde sai a ação.' : cs.length > 1 ? 'Conta a consultar. Sem ela, leio de todas e marco a origem.' : 'Conta a consultar.';
       const esquema = { ...t.inputSchema, properties: { ...(t.inputSchema.properties ?? {}), [PARAMETRO_CONTA]: { type: 'string', enum: cs.map(c => c.apelido), description: dica } } };
       if (escrita && cs.length > 1) esquema.required = [...new Set([...(t.inputSchema.required ?? []), PARAMETRO_CONTA])];
-      return { ...t, inputSchema: esquema };
-    });
+      saida.push({ ...t, inputSchema: esquema });
+    }
+    return saida;
   }
   const multi = (name, args, account) => chamar('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: name, arguments: args, ...(account ? { account } : {}) }], sync_response_to_workbench: false });
   async function executar(name, args) {
     if (!permitidas.has(name) || !objeto(args)) throw new Error('Leitura não permitida');
-    const cs = contasDe(name);
+    if (contaFixa) { const { [PARAMETRO_CONTA]: _, ...resto } = args; return multi(name, resto, contaFixa); }
+    const cs = contas ? nomear(await contas(toolkitDe(name))) : null;
     if (!cs) return multi(name, args);
     const { [PARAMETRO_CONTA]: escolhida, ...resto } = args;
+    if (!cs.length) throw new ErroDeUso('Nenhuma conta liberada para esta pessoa neste app.');
     const nomes = cs.map(c => c.apelido).join(', ');
     if (escolhida !== undefined) {
       const c = typeof escolhida === 'string' ? cs.find(x => x.apelido.toLowerCase() === escolhida.trim().toLowerCase() || x.id === escolhida) : null;
@@ -141,8 +156,26 @@ async function iniciar() {
   const raiz = raizDoWorkspace();
   const i = validarIntegracoes(lerIntegracoes(raiz)).composio;
   if (!i || i.modo !== 'leitura') throw new Error('Composio de leitura não configurada');
+  const chamar = clienteComposio({ url: expandir(i.url), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v)])) });
   const appDe = Object.fromEntries(Object.entries(i.toolkits ?? {}).flatMap(([app, ts]) => ts.map(t => [t, app])));
-  const leituras = criarLeituras({ tools: i.tools, cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas: contasDaConfig(i.contas), toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar: clienteComposio({ url: expandir(i.url), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v)])) }) });
+  // Com BRAIN_PESSOA (um adaptador por dono, composio_<p>) as contas saem do registro em disco e só entram as que a
+  // pessoa pode usar (ops/conexoes/composio-donas.mjs). Consultar a Composio app por app custava ~1 s cada; a conferência
+  // (conta nova, apelido trocado) roda em segundo plano, uma vez por minuto, numa chamada só. Antes da migração não há
+  // registro: aí espera a Composio. Sem BRAIN_PESSOA, valem as contas do config/integracoes.json, como sempre.
+  const pessoa = process.env.BRAIN_PESSOA ?? '';
+  let contas = contasDaConfig(i.contas);
+  if (pessoa) {
+    const apps = [...new Set(Object.values(appDe))], dono = ehDono(raiz, pessoa);
+    let conferida = 0;
+    const conferir = () => listarAtivas(chamar, apps).then(ativas => sincronizarContas({ raiz, ativas }));
+    contas = async app => {
+      let lista = contasDoRegistro(raiz);
+      if (!lista) lista = await conferir();
+      else if (Date.now() - conferida > 60_000) { conferida = Date.now(); conferir().catch(() => {}); }
+      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono)).map(c => ({ id: c.id, apelido: c.apelido }));
+    };
+  }
+  const leituras = criarLeituras({ tools: i.tools, cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });
   for await (const linha of createInterface({ input: process.stdin })) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }

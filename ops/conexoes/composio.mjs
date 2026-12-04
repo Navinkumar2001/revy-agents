@@ -5,7 +5,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
 import { clienteComposio, expandir } from './composio-mcp.mjs';
+import { listarAtivas, sincronizarContas, ID_CONTA } from './composio-donas.mjs';
 import { arquivoConexao } from "../comum/caminhos.mjs";
+import { moduloLigado } from "../comum/cliente.mjs";
 
 // ---- contas ----
 // Contas ligadas na Composio, só para o painel mostrar. Não há listagem global: pergunta-se por um catálogo de apps.
@@ -56,6 +58,27 @@ export async function contasAtivas(chamar) {
   });
 }
 
+// Remove UMA conta de um app na Composio, pelo id dela. As outras contas do mesmo app ficam. Recusa da Composio vira erro.
+export async function removerConta(chamar, toolkit, accountId) {
+  if (!CATALOGO.includes(toolkit)) throw new Error('App desconhecido');
+  if (typeof accountId !== 'string' || !ID_CONTA.test(accountId)) throw new Error('Conta inválida');
+  const r = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: toolkit, action: 'remove', account_id: accountId }] });
+  if (r?.isError) throw new Error('Composio recusou a remoção');
+  return accountId;
+}
+
+// Troca o apelido (alias) de uma conta na Composio.
+export async function renomearConta(chamar, toolkit, accountId, alias) {
+  if (!CATALOGO.includes(toolkit)) throw new Error('App desconhecido');
+  if (typeof accountId !== 'string' || !ID_CONTA.test(accountId)) throw new Error('Conta inválida');
+  const r = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: toolkit, action: 'rename', account_id: accountId, alias }] });
+  if (r?.isError) throw new Error('Composio recusou a troca de nome');
+  return alias;
+}
+
+// Uma entrada por conta ativa de todos os apps do catálogo, com id e apelido (ver listarAtivas). Só a peça "pessoas" usa.
+export const contasPorConta = chamar => listarAtivas(chamar, CATALOGO);
+
 // Quem é a conta: cada app da Composio põe a identidade num campo (Gmail email, Outlook mail, GitHub login).
 // Sem nenhum, fica vazio: o painel não inventa dono para a conta.
 function quemE(conta) {
@@ -73,7 +96,10 @@ export function chamarComposio({ raiz, env = process.env, buscar }) {
 
 export async function listarContas({ raiz, env = process.env, buscar }) {
   const chamar = chamarComposio({ raiz, env, buscar });
-  return chamar ? contasAtivas(chamar) : [];
+  if (!chamar) return [];
+  // Ligado: uma entrada por conta, com dona e apelido; a migração das contas antigas para "empresa" fecha aqui.
+  if (moduloLigado('pessoas', raiz)) return sincronizarContas({ raiz, ativas: await contasPorConta(chamar), completa: true });
+  return contasAtivas(chamar);
 }
 
 // A última lista lida fica em disco: reiniciar o painel não pode apagar as contas até o próximo clique no botão.
@@ -81,7 +107,7 @@ const arquivoContas = raiz => arquivoConexao(raiz, 'composio-contas');
 export function lerContasSalvas(raiz) {
   try {
     const l = JSON.parse(readFileSync(arquivoContas(raiz), 'utf8'));
-    return Array.isArray(l) ? l.filter(c => typeof c?.toolkit === 'string' && CATALOGO.includes(c.toolkit)).map(c => ({ toolkit: c.toolkit, conta: typeof c.conta === 'string' ? c.conta : '' })) : [];
+    return Array.isArray(l) ? l.filter(c => typeof c?.toolkit === 'string' && CATALOGO.includes(c.toolkit)).map(c => ({ toolkit: c.toolkit, conta: typeof c.conta === 'string' ? c.conta : '', ...(typeof c.id === 'string' ? { id: c.id } : {}), ...(typeof c.apelido === 'string' ? { apelido: c.apelido } : {}), ...(typeof c.dona === 'string' ? { dona: c.dona } : {}) })) : [];
   } catch { return []; }
 }
 export function salvarContas(raiz, lista) {
