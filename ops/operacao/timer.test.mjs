@@ -461,3 +461,17 @@ test("rodada dividida: a rápida roda rotinas, avisos e a cópia do histórico; 
   assert.deepEqual(feitos, ["historico", "sessoes", "permissoes", "busca"]);
   assert.equal(ultimaLenta(pc), 1000);
 });
+
+test("conferirPermissoes com pessoas ligado não regera quando nada mudou", async () => {
+  const raiz = mkdtempSync(join(tmpdir(), "timer-pessoas-"));
+  const estado = join(raiz, "estado");
+  mkdirSync(estado);
+  escrever(raiz, relativo.pessoas, JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  escrever(raiz, relativo.integracoes, JSON.stringify({ composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", tools: ["GMAIL_FETCH_EMAILS"] } }));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { pessoas: true } }));
+  const AGORA = Date.parse("2026-10-19T15:00:00Z");
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, AGORA, false, false, {}, [], { pessoas: true })));
+  const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
+  assert.equal(r.regenerada, false);
+});

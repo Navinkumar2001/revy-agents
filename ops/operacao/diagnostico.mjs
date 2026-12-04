@@ -9,6 +9,7 @@ import { canalDoAlerta } from "./alerta.mjs";
 import { configDaNuvem } from "./nuvem.mjs";
 import { abrir, saude, urlDoBanco } from "../comum/banco.mjs";
 import { montarConfig } from "../agente/config.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -41,7 +42,7 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {})
   let config;
   try {
     pessoas = lerPessoas(raiz);
-    config = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, Date.now(), false, false, lerMcpsDoWorkspace(raiz));
+    config = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, Date.now(), false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos);
     anotar("config", "ok", "registro e permissões válidos");
   } catch {
     anotar("config", "erro", "corrija o registro de pessoas ou integrações");

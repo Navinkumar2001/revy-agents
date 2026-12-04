@@ -8,6 +8,7 @@
 // Uma pessoa vira, em ordem alfabética: uma entrada em mcp.servers para a pasta
 // da empresa, uma em agents.entries e,
 // se tem Telegram, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
+// Com modulos.pessoas ligado, a Composio vira um adaptador por dono (composio_<dono>); desligado, um só.
 //
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
 import { resolve } from "node:path";
@@ -20,6 +21,7 @@ import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./mo
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
@@ -59,7 +61,8 @@ function validar(pessoas) {
 // github: true quando GITHUB_TOKEN existe (ops/conexoes/github-mcp.mjs); só o dono recebe as tools de escrita.
 // mcps: MCPs que o workspace declara em config/mcps.json, já validados (ops/agente/mcps-workspace.mjs): { nome: { arquivo, env, quem } }.
 // prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = []) {
+// modulos: liga/desliga do cliente (lerCliente(raiz).modulos). Com pessoas === true, a Composio é um adaptador por dono.
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -81,12 +84,22 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor, ...(p === dono ? comProspeccao : {}) },
     };
   }
-  for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) servers[nome] = modo === 'leitura'
+  const porDono = modulos?.pessoas === true;
+  const donos = nomes.filter((p) => pessoas[p].dono === true);
+  for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) {
+    // Pessoas ligado: um adaptador por dono (composio_<p>, tools composio_<p>__*), com BRAIN_PESSOA, que só expõe as
+    // contas que ele pode usar. Quem não é dono não ganha servidor, e não existe servidor sem dono.
+    if (porDono && modo === 'leitura') {
+      for (const p of donos) servers[`${nome}_${p}`] = { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', BRAIN_PESSOA: p, ...variaveisDe(servidor) } };
+      continue;
+    }
+    servers[nome] = modo === 'leitura'
     // O OpenClaw não passa o próprio ambiente ao MCP de stdio: as variáveis da URL e dos cabeçalhos
     // (${COMPOSIO_MCP_URL}, ${COMPOSIO_MCP_TOKEN}) vão por referência, ou o adaptador sai sem credencial.
     ? { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', ...variaveisDe(servidor) } }
     : servidor.login ? { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: nome } }
     : servidor;
+  }
 
   // Navegador do dono: Playwright MCP no modo extensão, ligado ao Chrome já logado dele.
   // Só entra com token: sem ele a extensão pede aprovação a cada conexão, e um ${VAR} vazio
@@ -141,6 +154,13 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // não entra; o timer gera a config de novo quando isso muda (ops/operacao/timer.mjs, passo permissoes).
     const liberadas = toolsLiberadas(pessoas[p], agora);
     for (const [nome, i] of Object.entries(externas)) {
+      if (porDono && i.modo === "leitura") {
+        // Composio: cada dono só vê o servidor dele; o colaborador não vê nenhum, nem por exceção.
+        if (eDono) allow.push(...i.tools.map((t) => `${nome}_${p}__${t}`));
+        else deny.push(`${nome}__*`);
+        deny.push(...donos.filter((o) => o !== p).map((o) => `${nome}_${o}__*`));
+        continue;
+      }
       const doServidor = liberadas.filter((t) => t.toLowerCase().startsWith(`${nome}__`));
       if (pessoas[p].dono === true) allow.push(...i.tools.map((t) => `${nome}__${t}`));
       else if (doServidor.length) allow.push(...doServidor);
@@ -171,7 +191,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       tools: {
         allow: ["read", `brain_${PERFIL_REFLEXAO}__*`],
         deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*",
-          ...Object.keys(externas).map((nome) => `${nome}__*`),
+          ...Object.entries(externas).flatMap(([nome, i]) => [`${nome}__*`, ...(porDono && i.modo === "leitura" ? donos.map((o) => `${nome}_${o}__*`) : [])]),
           ...(escreve ? ["github_escrita__*"] : []),
           ...doWorkspace.map(([nome]) => `${nome}__*`),
           ...nomes.map((p) => `brain_${p}__*`)],
@@ -348,7 +368,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim())), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

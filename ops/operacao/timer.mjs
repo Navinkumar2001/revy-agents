@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { montarConfig } from "../agente/config.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo } from "../agente/modelo.mjs";
@@ -222,7 +223,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const arquivo = join(estado, "openclaw.json");
     if (!existsSync(arquivo)) return { regenerada: false, vencidas };
     const atual = JSON.parse(readFileSync(arquivo, "utf8"));
-    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz));
+    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos);
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };

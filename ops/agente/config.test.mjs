@@ -445,3 +445,46 @@ test("nenhum MCP do motor sobra em BRAIN_WORKSPACE/ops", () => {
   const texto = JSON.stringify(montarConfig({ ana: { dono: true } }, {}, undefined, { ana: "env" }, Date.now(), true));
   assert.doesNotMatch(texto, /\$\{BRAIN_WORKSPACE\}\/ops\//);
 });
+
+// ---- Composio por dono (módulo pessoas) ----
+
+const pessoasComposio = {
+  gustavo: { dono: true },
+  joao: { dono: true },
+  ana: { liberado: [{ tool: "composio__GMAIL_FETCH_EMAILS", modo: "leitura" }] },
+};
+const integracoesComposio = {
+  composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", tools: ["GMAIL_FETCH_EMAILS"] },
+};
+
+test("pessoas desligado: a Composio é um servidor só, como hoje", () => {
+  const c = montarConfig(pessoasComposio, integracoesComposio);
+  assert.ok(c.mcp.servers.composio);
+  assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("composio_")), []);
+  assert.equal(c.mcp.servers.composio.env.BRAIN_PESSOA, undefined);
+  const igual = montarConfig(pessoasComposio, integracoesComposio, undefined, {}, Date.now(), false, false, {}, [], {});
+  assert.equal(JSON.stringify(igual.mcp.servers), JSON.stringify(c.mcp.servers));
+});
+
+test("pessoas ligado: um adaptador por dono, colaborador sem Composio nem por exceção", () => {
+  const c = montarConfig(pessoasComposio, integracoesComposio, undefined, {}, Date.now(), false, false, {}, [], { pessoas: true });
+  const s = c.mcp.servers, tools = (p) => c.agents.entries[p].tools;
+  assert.equal(s.composio, undefined);
+  assert.equal(s.composio_gustavo.env.BRAIN_PESSOA, "gustavo");
+  assert.equal(s.composio_gustavo.args[0], "${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs");
+  assert.equal(s.composio_gustavo.env.BRAIN_RAIZ, "${BRAIN_WORKSPACE}");
+  assert.equal(s.composio_gustavo.env.COMPOSIO_MCP_TOKEN, "${COMPOSIO_MCP_TOKEN}");
+  assert.equal(s.composio_ana, undefined);
+  assert.ok(tools("gustavo").allow.includes("composio_gustavo__GMAIL_FETCH_EMAILS"));
+  assert.ok(tools("gustavo").deny.includes("composio_joao__*"));
+  assert.ok(!tools("ana").allow.some((t) => /^composio/.test(t)));
+  assert.ok(["composio__*", "composio_gustavo__*", "composio_joao__*"].every((t) => tools("ana").deny.includes(t)));
+  assert.ok(["composio_gustavo__*", "composio_joao__*"].every((t) => tools("reflexao").deny.includes(t)));
+});
+
+test("pessoas ligado: servidor sem modo leitura (login) segue um só", () => {
+  const i = { linear: { url: "https://mcp.linear.app/mcp", login: "oauth", tools: ["list_issues"] } };
+  const c = montarConfig({ gustavo: { dono: true } }, i, undefined, {}, Date.now(), false, false, {}, [], { pessoas: true });
+  assert.ok(c.mcp.servers.linear);
+  assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("linear_")), []);
+});
