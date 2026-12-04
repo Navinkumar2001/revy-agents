@@ -140,3 +140,7 @@ body:has(#barra:not([hidden])) .fab-conversa{display:none}
   .uso li{grid-template-columns:auto minmax(0,1fr) auto}.uso time{grid-column:2;grid-row:2;margin-top:-8px}
 }
 @media(prefers-reduced-motion:reduce){.novo-form{animation:none}.chave-trilho::after{transition:none}}
+#ficha-telegram label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
+.telegram-linha{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.telegram-linha input{flex:1 1 200px;min-width:0}
+.dica{margin:10px 0 0;font-size:13px;color:var(--muted)}

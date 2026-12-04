@@ -73,12 +73,44 @@ function ficha() {
   const lig = (sim, texto) => el('span', sim ? 'sim' : '', texto);
   // `whatsapp` só vem quando o canal está ativo: sem a chave, a ficha é a de hoje.
   $('ficha-ligacoes').replaceChildren(lig(p.telegram, p.telegram ? 'Telegram ligado' : 'Sem Telegram'), ...('whatsapp' in p ? [lig(p.whatsapp, p.whatsapp ? 'WhatsApp ligado' : 'Sem WhatsApp')] : []));
+  telegram(p);
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
   $('desenvolvedor').checked = rascunho.desenvolvedor;
   apps();
   barra();
+}
+
+// Id do Telegram (peça 4): só com o módulo ligado e para quem não é o dono do bot. O id nunca vem do servidor: o campo nasce vazio.
+let telegramOcupado = false;
+function telegram(p) {
+  $('ficha-telegram')?.remove();
+  if (!dados.telegramMultipessoa || !p.telegramEditavel) return;
+  const bloco = el('section', 'bloco'); bloco.id = 'ficha-telegram'; bloco.setAttribute('aria-labelledby', 'telegram-titulo');
+  const titulo = el('h3', null, 'Telegram'); titulo.id = 'telegram-titulo';
+  const rotulo = el('label', null, 'ID do Telegram'); rotulo.htmlFor = 'telegram-id';
+  const campo = el('input'); campo.id = 'telegram-id'; campo.setAttribute('inputmode', 'numeric'); campo.autocomplete = 'off'; campo.setAttribute('aria-describedby', 'telegram-dica');
+  const ligar = el('button', 'primary-button', p.telegram ? 'Trocar' : 'Ligar'); ligar.id = 'telegram-ligar'; ligar.type = 'button';
+  const linha = el('div', 'telegram-linha'); linha.append(campo, ligar);
+  if (p.telegram) { const tirar = el('button', 'text-button', 'Tirar'); tirar.id = 'telegram-tirar'; tirar.type = 'button'; tirar.addEventListener('click', () => gravarTelegram(p.id, null, 'Telegram tirado.')); linha.append(tirar); }
+  const dica = el('p', 'dica', 'Número da conta no Telegram, não o @usuário nem o telefone. O bot só responde a quem está cadastrado aqui.'); dica.id = 'telegram-dica';
+  const nota = el('p', 'msg', ''); nota.id = 'telegram-nota'; nota.setAttribute('aria-live', 'polite');
+  ligar.addEventListener('click', () => gravarTelegram(p.id, campo.value.trim(), 'Telegram ligado.'));
+  campo.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ligar.click(); } });
+  bloco.append(titulo, rotulo, linha, dica, nota);
+  document.querySelector('#ficha .ficha-topo').after(bloco);
+}
+async function gravarTelegram(id, valor, ok) {
+  if (telegramOcupado) return;
+  const nota = $('telegram-nota'); nota.classList.remove('erro');
+  telegramOcupado = true; nota.textContent = 'Salvando…';
+  try {
+    const d = await pedir('/api/pessoas/telegram', { pessoa: id, id: valor });
+    dados.pessoas = dados.pessoas.map(x => (x.id === id ? d.pessoa : x));
+    telegramOcupado = false;
+    if (sel === id) { elenco(); ficha(); $('telegram-nota').textContent = ok; }
+  } catch (e) { telegramOcupado = false; if ($('telegram-nota')) { $('telegram-nota').classList.add('erro'); $('telegram-nota').textContent = e.message; } }
 }
 
 // Cada aplicativo tem um acesso só: nenhum, só ler ou ler e fazer. Por baixo, cada tool do aplicativo vira uma liberação.

@@ -1,7 +1,7 @@
 // Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor e
 // exceções por tool. Só o dono chega aqui (o servidor confere antes). Número não sai:
 // a tela só diz se a pessoa tem Telegram ligado.
-import { definirPermissoes, lerPessoas, registrar } from '../../ops/pessoas/pessoa.mjs';
+import { definirPermissoes, definirTelegram, lerPessoas, registrar } from '../../ops/pessoas/pessoa.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
 import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
@@ -11,6 +11,8 @@ import { marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
 import { relativo } from "../../ops/comum/caminhos.mjs";
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
+import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
+import { donoDoTelegram } from '../../ops/canal/telegram.mjs';
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const MAX_LIBERACOES = 1000;
@@ -19,7 +21,8 @@ function registro(raiz) {
   try { return lerPessoas(raiz); } catch (e) { throw erro(500, `config/pessoas.json está inválido: ${e.message}`); }
 }
 
-const daPessoa = (raiz, id, perfil, agora) => ({
+// `registro` inteiro: quem é o dono do bot decide se o id do Telegram desta pessoa se edita. O id nunca sai.
+const daPessoa = (raiz, id, perfil, agora, registro) => ({
   id,
   nome: nomeDe(raiz, id),
   foto: Boolean(fotoDe(raiz, id)),
@@ -28,6 +31,7 @@ const daPessoa = (raiz, id, perfil, agora) => ({
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   // Só com o canal ativo (lido a cada pedido); o número em si nunca sai.
   ...(whatsappAtivo(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
+  ...(telegramMultipessoaLigado(raiz) && { telegramEditavel: id !== donoDoTelegram(registro)?.[0] }),
   liberado: (perfil.liberado ?? []).map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? null, vigente: vigente({ ate }, agora) })),
 });
 
@@ -50,7 +54,7 @@ function aplicativos(raiz) {
 
 export function estadoPessoas(raiz, agora = Date.now()) {
   const pessoas = registro(raiz);
-  return { pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
+  return { ...(telegramMultipessoaLigado(raiz) && { telegramMultipessoa: true }), pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora, pessoas)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
 }
 
 export function pessoaValida(raiz, pessoa) {
@@ -70,7 +74,8 @@ export function salvarPessoa(raiz, dados, agora = Date.now()) {
   if (typeof dados.desenvolvedor !== 'boolean') throw erro(400, 'Marca de desenvolvedor inválida.');
   try { definirPermissoes(raiz, pessoa, { papel: dados.papel, desenvolvedor: dados.desenvolvedor, liberado }); }
   catch (e) { throw erro(e.status ?? 400, e.message.replace(/^[a-z][a-z0-9-]*: /, '')); }
-  return { pessoa: daPessoa(raiz, pessoa, lerPessoas(raiz)[pessoa], agora) };
+  const todos = lerPessoas(raiz);
+  return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos) };
 }
 
 // Cadastro pelo painel: nome como a pessoa é chamada e o celular. O perfil (slug) sai do nome sem acento;
@@ -88,5 +93,20 @@ export function adicionarPessoa(raiz, { nome, celular }, agora = Date.now()) {
   try { registrar(raiz, { pessoa, numero: celularBr(celular) }); }
   catch (e) { throw e.status ? e : erro(400, e.message.replace(/^[^:]+ já é de /, 'Este celular já é de ')); }
   salvarNome(raiz, pessoa, limpo);
-  return { pessoa: daPessoa(raiz, pessoa, lerPessoas(raiz)[pessoa], agora), mexidos: [relativo.pessoas, relativo.perfis + '/'] };
+  const todos = lerPessoas(raiz);
+  return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas, relativo.perfis + '/'] };
+}
+
+// Id do Telegram pelo painel (peça 4): texto de só dígitos ou null para tirar. Vira Number (até 15 dígitos cabem exatos).
+const ID_TELEGRAM = /^[1-9]\d{0,14}$/;
+export function definirTelegramPelaTela(raiz, { pessoa, id }, agora = Date.now()) {
+  pessoaValida(raiz, pessoa);
+  if (id !== null && !(typeof id === 'string' && ID_TELEGRAM.test(id))) throw erro(400, 'Confira o ID: é o número da conta no Telegram, só dígitos (até 15, sem zero na frente), sem @ nem telefone.');
+  try { definirTelegram(raiz, pessoa, id === null ? null : Number(id)); }
+  catch (e) {
+    const status = /já é de/.test(e.message) ? 409 : /não cadastrada/.test(e.message) ? 404 : 400;
+    throw erro(status, e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.');
+  }
+  const todos = lerPessoas(raiz);
+  return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
 }
