@@ -46,9 +46,12 @@ export default {
     // RULES, WORKSPACE e SKILLS no prompt: o OpenClaw não injeta esses nomes (ops/agente/contexto.mjs).
     const contexto = import(pathToFileURL(join(MOTOR, "ops", "agente", "contexto.mjs")).href);
     contexto.catch((erro) => api.logger?.error?.(`brain-tetos: contexto extra desligado, ops/agente/contexto.mjs não carregou: ${erro?.message}`));
+    // No WhatsApp vai junto o pedido de narrar as etapas (ops/agente/progresso-zap.mjs, NOTA_NARRACAO).
+    const notaNarracao = import(pathToFileURL(join(MOTOR, "ops", "agente", "progresso-zap.mjs")).href).then((m) => m.NOTA_NARRACAO).catch(() => "");
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
-        const texto = (await contexto).contextoExtra(ctx?.workspaceDir);
+        const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), doZap ? await notaNarracao : ""].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });
@@ -133,6 +136,10 @@ export default {
       if (!cfg) throw new Error("Telegram não configurado");
       await t.enviarTelegram(cfg, { para: "dono", texto });
     };
+    // Envio pelo WhatsApp (ops/canal/whatsapp.mjs): pergunta de rotina, "Não fiz" e narração.
+    const zap = modulo("canal/whatsapp.mjs");
+    zap.catch((erro) => api.logger?.error?.(`brain-tetos: envio pelo WhatsApp desligado: ${erro?.message}`));
+    const enviarPeloZap = async (destino, texto) => (await zap).enviarWhatsapp(destino, texto, { raiz: WORKSPACE });
     // Na conversa pelo Telegram só o agente manda mensagem: a pergunta de aprovação troca o texto da resposta
     // final dele (ops/aprovacao/troca.mjs, uma lista por processo). Sem troca, sai o texto do agente como veio.
     // A troca vai no reply_payload_sending: o message_sending não roda na resposta do agente (teste de 24 out).
@@ -163,19 +170,21 @@ export default {
         if (vinculo) return await naRotina(a, vinculo, ev, ctx);
         if (semPessoa(ctx)) { marcarBarrado(ctx, ev); return { block: true, blockReason: "Rotina automática não faz ação com efeito (enviar, clicar em confirmar, criar, apagar): não há quem aprove. Registre o que faria e pare." }; }
         const canal = canalDe(ctx);
-        const destino = canal === "telegram" ? { chat: ctx.chatId ?? daChave(ctx)?.[2] ?? ctx.senderId ?? ctx.requester?.senderId, conta: ctx.accountId ?? ctx.requester?.accountId } : null;
+        const destino = canal === "telegram" ? { chat: ctx.chatId ?? daChave(ctx)?.[2] ?? ctx.senderId ?? ctx.requester?.senderId, conta: ctx.accountId ?? ctx.requester?.accountId }
+          : canal === "whatsapp" ? { chat: ctx.chatId ?? ctx.senderId ?? ctx.requester?.senderId ?? daChave(ctx)?.[2], conta: ctx.accountId ?? ctx.requester?.accountId } : null;
         const r = await a.conferir(a.registro, { agente: ctx.agentId, chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar });
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
         try { const p = await passos; gravar(p, ctx, { tipo: "aprovacao", ...a.publica(r.aprovacao) }); } catch { /* sem passos: o pedido segue no registro */ }
         if (r.nova) avisarPorPush(a, ctx.agentId, r.aprovacao);
         // Pedido novo ou ainda aberto: a mensagem do agente vira a pergunta nos dois casos.
-        if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, a.perguntaDoTelegram(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
+        if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, canal === "whatsapp" ? a.perguntaDoWhatsApp(r.aprovacao) : a.perguntaDoTelegram(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
         if (r.nova && destino?.chat) {
           const id = r.aprovacao.id;
           setTimeout(async () => {
             try { if ((await a.lerAprovacao(a.registro, id))?.estado !== "pendente") return; } catch { return; }
-            enviarAoDono(`Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`).catch(() => {});
+            const aviso = `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`;
+            (canal === "whatsapp" ? enviarPeloZap(destino, aviso) : enviarAoDono(aviso)).catch(() => {});
           }, a.VALIDADE_MS + 1000).unref?.();
         }
         marcarBarrado(ctx, ev);
@@ -199,12 +208,17 @@ export default {
         return { block: true, blockReason: "Esta rotina não tem aprovação para esta ação. Pule esta ação e continue o resto da rotina. No fim, a pessoa dona da rotina recebe a pergunta se quer liberar." };
       }
       const dona = a.lerPessoas(WORKSPACE)[cron.pessoa];
-      const destino = dona?.dono && dona.telegram ? { chat: String(dona.telegram.id) } : null;
-      const r = await a.conferir(a.registro, { agente: ctx.agentId, chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal: destino ? "telegram" : null, destino, cron: cron.id });
+      let destino = dona?.dono && dona.telegram ? { chat: String(dona.telegram.id) } : null, canal = destino ? "telegram" : null;
+      // Sem Telegram, a dona com número recebe a pergunta pelo WhatsApp (só com o canal ligado).
+      if (!destino && dona?.numero) {
+        try { const z = await zap; if (z.whatsappAtivo(WORKSPACE)) { destino = { chat: z.numeroParaEnvio(ESTADO(), dona.numero) }; canal = "whatsapp"; } } catch { /* sem o canal, como hoje */ }
+      }
+      const r = await a.conferir(a.registro, { agente: ctx.agentId, chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id });
       if (r.passa) { a.rotinas.contarArriscada(WORKSPACE, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);
       if (r.nova) avisarPorPush(a, cron.pessoa, r.aprovacao);
-      if (r.nova && destino) enviarAoDono(a.perguntaDoTelegram(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no Telegram falhou: ${e?.message}`));
+      if (r.nova && canal === "whatsapp") enviarPeloZap(destino, a.perguntaDoWhatsApp(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no WhatsApp falhou: ${e?.message}`));
+      else if (r.nova && destino) enviarAoDono(a.perguntaDoTelegram(r.aprovacao)).catch((e) => api.logger?.warn?.(`brain-tetos: pergunta da rotina no Telegram falhou: ${e?.message}`));
       marcarBarrado(ctx, ev);
       return { block: true, blockReason: `Ação arriscada desta rotina espera o "sim" de @${cron.pessoa} (pedido ${r.aprovacao.id}). Pare aqui e diga em uma linha o que ia fazer; depois do "sim" a rotina continua.` };
     }
@@ -213,15 +227,16 @@ export default {
     // Sem pedido na conversa, vale para o pedido de rotina mais recente da pessoa (o primeiro "sim" vale).
     api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
       try {
-        if (canalDe(ctx) !== "telegram") return undefined;
+        const canal = canalDe(ctx);
+        if (canal !== "telegram" && canal !== "whatsapp") return undefined;
         const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
-        if (!decisao) return await respostaDaColheita(a, ev, ctx);
+        if (!decisao) return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
         const alvo = await a.alvoDoSim(a.registro, ctx.agentId, chave(ctx));
         if (!alvo) return undefined;
         const d = await a.decidir(a.registro, { id: alvo.id, agente: ctx.agentId, decisao });
-        if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: ctx.agentId, tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal: "telegram" } }).catch(() => {});
+        if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: ctx.agentId, tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
         if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
-      } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação no Telegram não foi lida: ${erro?.message}`); }
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação não foi lida: ${erro?.message}`); }
       return undefined;
     });
     // "1, 3" do dono no Telegram: aprova as propostas desses números da última colheita entregue
@@ -240,6 +255,37 @@ export default {
       const texto = [feitas.length ? `Aprovei: ${feitas.join(", ")}.` : "", fora.length ? `Não aprovei: ${fora.join("; ")}.` : ""].filter(Boolean).join(" ");
       return { handled: true, reply: { text: texto } };
     }
+    // WhatsApp: anota a forma do número que chegou (o envio da rotina usa essa) e narra as etapas
+    // (ops/agente/progresso-zap.mjs). Um narrador por processo, como a troca: os ganchos podem cair em registros diferentes.
+    const formas = Promise.all([zap, modulo("pessoas/pessoa.mjs")]);
+    formas.catch((erro) => api.logger?.error?.(`brain-tetos: anotação de número desligada: ${erro?.message}`));
+    const narrador = Promise.all([modulo("agente/progresso-zap.mjs"), zap]).then(([m, z]) => ({ m, n: (globalThis[Symbol.for("brain.narrador-zap")] ??= m.criarNarrador({ enviar: (d, t) => z.enviarWhatsapp(d, t, { raiz: WORKSPACE }) })) }));
+    narrador.catch((erro) => api.logger?.error?.(`brain-tetos: narração no WhatsApp desligada: ${erro?.message}`));
+    api.on("llm_input", async (ev = {}, ctx = {}) => {
+      try {
+        if (canalDe(ctx) !== "whatsapp") return undefined;
+        const [z, p] = await formas;
+        z.anotarNumero(ESTADO(), p.lerPessoas(WORKSPACE), ctx.senderId ?? ctx.requester?.senderId);
+      } catch { /* sem anotação, o envio usa o número do cadastro */ }
+      try {
+        if (canalDe(ctx) !== "whatsapp" || semPessoa(ctx)) return undefined;
+        const chat = ctx.chatId ?? ctx.senderId ?? ctx.requester?.senderId ?? daChave(ctx)?.[2];
+        (await narrador).n.comecar(chave(ctx), { chat, conta: ctx.accountId ?? ctx.requester?.accountId });
+      } catch { /* melhor esforço */ }
+      return undefined;
+    });
+    api.on("llm_output", async (ev = {}, ctx = {}) => {
+      try {
+        if (canalDe(ctx) !== "whatsapp") return undefined;
+        const { m, n } = await narrador;
+        if (n.ativo(chave(ctx))) n.narrar(chave(ctx), m.narracaoDe(ev.lastAssistant)).catch(() => {});
+      } catch { /* melhor esforço */ }
+      return undefined;
+    });
+    api.on("agent_end", async (ev = {}, ctx = {}) => {
+      try { if (canalDe(ctx) === "whatsapp") (await narrador).n.fim(chave(ctx)); } catch { /* melhor esforço */ }
+      return undefined;
+    });
     api.on("agent_end", observa((p, ev, ctx) => {
       gravar(p, ctx, { tipo: "fim", ok: ev.success !== false });
       ultimoRun.delete(sessao(ctx));
