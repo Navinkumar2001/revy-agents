@@ -1,5 +1,5 @@
 // Tarefas que o workspace declara em config/tarefas.json: scripts do cliente (ex.: tarefas/exemplo.mjs), fora do motor, rodados pela rodada lenta do timer no horário. `{ "<nome>": { "arquivo": "tarefas/x.mjs", "diarioAs": "06:00" | "cada": "1h", "env": ["VAR", ...] } }`. Mesmas regras de config/mcps.json (ops/agente/mcps-workspace.mjs). O script recebe só as variáveis declaradas, mais BRAIN_MOTOR e BRAIN_WORKSPACE, roda com cwd no workspace e importa do motor o que precisar; o que ele mexer vai no commit do git-sync da mesma rodada. Resultado no log das rotinas (estado/crons.log, linha com `tarefa` e sem `id`). Sem config/tarefas.json nada roda e nada é escrito.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
@@ -101,13 +101,34 @@ function executar(abs, { cwd, env, tempoMaxMs }) {
   return new Promise((fim) => {
     let saida = "", erro = "", passou = false, filho;
     const cortar = (s) => (s.length > MAX_SAIDA ? s.slice(-MAX_SAIDA) : s);
-    try { filho = spawn(process.execPath, [abs], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); }
+    // No POSIX o filho lidera o próprio grupo, para o timeout matar também os netos que herdaram o stdio.
+    const grupo = process.platform !== "win32";
+    try { filho = spawn(process.execPath, [abs], { cwd, env, windowsHide: true, detached: grupo, stdio: ["ignore", "pipe", "pipe"] }); }
     catch { return fim({ causa: "não iniciou", saida, erro }); }
-    const relogio = setTimeout(() => { passou = true; filho.kill("SIGKILL"); }, tempoMaxMs);
+    const matar = () => {
+      try {
+        if (grupo) process.kill(-filho.pid, "SIGKILL");
+        else spawnSync("taskkill", ["/pid", String(filho.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      } catch { /* o grupo já acabou */ }
+      try { filho.kill("SIGKILL"); } catch { /* idem */ }
+    };
+    let acabou = false;
+    const concluir = (causa) => {
+      if (acabou) return;
+      acabou = true;
+      clearTimeout(relogio);
+      filho.stdout.destroy();
+      filho.stderr.destroy();
+      fim({ causa, saida, erro });
+    };
+    const causaDe = (codigo) => (passou ? "passou do tempo máximo" : codigo === 0 ? null : `saiu com código ${codigo}`);
+    const relogio = setTimeout(() => { passou = true; matar(); }, tempoMaxMs);
     filho.stdout.on("data", (d) => { saida = cortar(saida + d); });
     filho.stderr.on("data", (d) => { erro = cortar(erro + d); });
-    filho.on("error", () => { clearTimeout(relogio); fim({ causa: "não iniciou", saida, erro }); });
-    filho.on("close", (codigo) => { clearTimeout(relogio); fim({ causa: passou ? "passou do tempo máximo" : codigo === 0 ? null : `saiu com código ${codigo}`, saida, erro }); });
+    filho.on("error", () => concluir("não iniciou"));
+    filho.on("close", (codigo) => concluir(causaDe(codigo)));
+    // Um neto com o pipe aberto segura o 'close': no 'exit' esperamos um instante a saída e soltamos.
+    filho.on("exit", (codigo) => { setTimeout(() => concluir(causaDe(codigo)), passou ? 0 : 500).unref(); });
   });
 }
 

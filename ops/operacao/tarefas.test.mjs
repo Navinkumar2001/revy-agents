@@ -182,6 +182,42 @@ test("rodarTarefas: tarefa que passa do tempo é parada e a seguinte roda", asyn
   assert.deepEqual(r.rodadas.map((x) => [x.tarefa, x.ok]), [["trava", false], ["ok", true]]);
 });
 
+test("rodarTarefas: neto com o stdio herdado não segura a rodada, e o neto morre junto", async (t) => {
+  // O neto herda o stdout/stderr do filho: sem matar o grupo, o 'close' não vem e a rodada fica parada.
+  const neto = [
+    'import { spawn } from "node:child_process";',
+    'import { writeFileSync } from "node:fs";',
+    'const filho = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });',
+    'writeFileSync("neto.pid", String(filho.pid));',
+    "setInterval(() => {}, 1000);",
+  ].join("\n");
+  const raiz = ws(t, {
+    arquivos: { "tarefas/neto.mjs": neto, "tarefas/ok.mjs": "console.log('{}');\n" },
+    tarefas: { neto: { arquivo: "tarefas/neto.mjs", cada: "1h", env: [] }, ok: { arquivo: "tarefas/ok.mjs", cada: "1h", env: [] } },
+  });
+  const pidDoNeto = () => {
+    try { return Number(readFileSync(join(raiz, "neto.pid"), "utf8")); } catch { return 0; }
+  };
+  // Se a rodada falhar antes de matar o neto, o teste não pode deixar o processo vivo.
+  t.after(() => { try { const pid = pidDoNeto(); if (pid > 0) process.kill(pid, "SIGKILL"); } catch { /* já morreu */ } });
+  const inicio = Date.now();
+  const r = await rodarTarefas(raiz, { env: ENV, tempoMaxMs: 3000, registrar: () => {} });
+  const decorrido = Date.now() - inicio;
+  assert.deepEqual(r.falhas, [{ tarefa: "neto", causa: "passou do tempo máximo" }]);
+  assert.deepEqual(r.rodadas.map((x) => [x.tarefa, x.ok]), [["neto", false], ["ok", true]]);
+  assert.ok(decorrido < 15000, `a rodada demorou ${decorrido} ms`);
+  const pid = pidDoNeto();
+  assert.ok(pid > 0, "a tarefa não gravou o pid do neto");
+  // Best-effort: o sistema pode demorar um instante para soltar o pid depois do kill.
+  const fim = Date.now() + 10000;
+  let vivo = true;
+  while (vivo && Date.now() < fim) {
+    try { process.kill(pid, 0); } catch { vivo = false; break; }
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  assert.equal(vivo, false, `o neto ${pid} continuou vivo`);
+});
+
 test("rodarTarefas: stdout grande e última linha que não é JSON não quebram nem viram resumo", async (t) => {
   const raiz = ws(t, { arquivos: { "tarefas/muito.mjs": 'process.stdout.write("x".repeat(300000) + "\\nfim\\n");\n' }, tarefas: { muito: { arquivo: "tarefas/muito.mjs", cada: "1h", env: [] } } });
   const r = await rodarTarefas(raiz, { env: ENV, registrar: NADA });
