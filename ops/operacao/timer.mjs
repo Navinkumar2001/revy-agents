@@ -4,7 +4,8 @@
 // permissão venceu ou mudou (permissoes), copia as conversas do Telegram para o banco
 // (historico), limpa a conversa parada há 2 h e compacta a de mais de 150 mil tokens
 // (sessoes), expira as propostas sem resposta há 72 h
-// (expirar), commita e empurra o que estiver pendente (git-sync) e roda os crons
+// (expirar), roda as tarefas que o workspace declara em config/tarefas.json (tarefas),
+// commita e empurra o que estiver pendente (git-sync) e roda os crons
 // aprovados que ficaram devidos (crons). Nesta ordem, para o commit já levar o
 // que os dois primeiros passos mexeram.
 //
@@ -28,6 +29,7 @@ import { lerModelo } from "../agente/modelo.mjs";
 import { liberacoesVencidas } from "../aprovacao/permissoes.mjs";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alerta.mjs";
+import { rodarTarefas } from "./tarefas.mjs";
 import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../comum/banco.mjs";
 import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
@@ -347,11 +349,13 @@ export function coletaDeFontesDoTimer(raiz, deps = {}) {
 // conversas do Telegram para o painel (decisão de 24 out 2026, à noite: aparecer em até 1 min) e o cuidado delas
 // (limpar a parada há 2 h, compactar a grande); "lenta",
 // a cada 15 minutos, o resto. "tudo" faz as duas, na ordem de sempre.
+// Falha de tarefa do workspace (config/tarefas.json) vira alerta com o nome do cliente; a chave do dia é por tarefa.
+export const alertasDasTarefas = (raiz, r) => (r?.falhas ?? []).map((f) => ({ tipo: "erro", detalhe: `tarefa ${f.tarefa} (${lerCliente(raiz).nome}): ${f.causa}`, novo: true }));
 export const PARTES = ["tudo", "rapida", "lenta"];
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz) }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }) }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -378,6 +382,9 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (rapida && temFila(raiz)) {
     await passo("avisar-propostas", avisarPropostas(raiz), null);
   }
+  // Tarefas do workspace antes do sync, para o commit da rodada já levar o que elas mexeram.
+  const deTarefas = lenta && tarefas ? await passo("tarefas", () => tarefas(agora), null) : null;
+  erros.push(...alertasDasTarefas(raiz, deTarefas));
   const resultado = lenta ? await passo("sync", () => sync({ raiz, agora }), { status: "erro" }) : { status: "limpo", commits: [], retidos: [], alertas: [] };
   if (lenta) await passo("busca", busca);
   if (lenta && limpeza) await passo("limpeza", limpeza);
@@ -395,7 +402,7 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   }
   // O alerta se repete a cada rodada enquanto durar: o registro guarda uma vez por dia.
   for (const a of resultado.alertas ?? []) registrarErro(raiz, { origem: "timer", tipo: a.tipo, frase: ({ segredo: "git segredo", conflito: "git conflito", "sem-push": "git sem-push" })[a.tipo] ?? "git falhou", agora, unico: true });
-  return { expiradas, sync: resultado, crons, ...(perm ? { permissoes: perm } : {}), alertas: [...(resultado.alertas ?? []), ...erros] };
+  return { expiradas, sync: resultado, crons, ...(perm ? { permissoes: perm } : {}), ...(deTarefas ? { tarefas: deTarefas } : {}), alertas: [...(resultado.alertas ?? []), ...erros] };
 }
 
 function avisar(r) {

@@ -565,6 +565,15 @@ test('portaoPadrao: testes de mcps/ do workspace entram no npm test', async (t) 
   assert.ok(chamadas.at(-1).includes('mcps/banco.test.mjs'));
 });
 
+test('portaoPadrao: testes de tarefas/ do workspace entram no npm test', async (t) => {
+  const wt = mkdtempSync(join(tmpdir(), 'portao-tarefas-'));
+  t.after(() => rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  mkdirSync(join(wt, 'tarefas'), { recursive: true }); writeFileSync(join(wt, 'tarefas', 'coleta.test.mjs'), '');
+  const chamadas = [];
+  await portaoPadrao({ cwd: wt, motor: join(tmpdir(), 'motor-de-mentira'), executar: async (cmd, args) => { chamadas.push(args); return { status: 0, stdout: '', stderr: '' }; } });
+  assert.ok(chamadas.at(-1).includes('tarefas/coleta.test.mjs'));
+});
+
 test('brain: junção só de Skills/ não promete deploy; config/ promete', async (t) => {
   const c = tudo(t), cl = ciclo(c, { portao: verde });
   let p = await prepararLiberado(cl, { conversa: CONVERSA });

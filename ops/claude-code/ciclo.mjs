@@ -98,7 +98,7 @@ function testesDoPortao(cwd) {
       return i.name.endsWith(".test.mjs") && !SEM_PORTAO.includes(rel) ? [rel] : [];
     });
   };
-  return ["ops", "site", "Skills", "mcps"].flatMap(achar);
+  return ["ops", "site", "Skills", "mcps", "tarefas"].flatMap(achar);
 }
 export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.

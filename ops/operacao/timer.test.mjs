@@ -9,7 +9,7 @@ import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
 import { filaEmMemoria } from "../empresa/fila.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, rodada } from "./timer.mjs";
+import { alertasDasTarefas, avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, rodada } from "./timer.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -750,6 +750,48 @@ test("rodada lenta: sem coletaFontes ligada o passo não roda nem aparece no log
   assert.equal(linhas.some((l) => l.includes("coleta-fontes")), false);
   assert.equal((await rodarCom({ memoriaProjetos: true, coletaFontes: true })).chamadas, 0);
   assert.equal((await rodarCom(MODULOS_COLETA)).chamadas, 1);
+});
+
+// ---- tarefas do workspace (config/tarefas.json) no timer ----
+
+test("rodada lenta sem config/tarefas.json: nada de tarefas no resultado, no estado, no log nem nos alertas", async () => {
+  const { pc } = montar();
+  const r = await rodada({ raiz: pc, parte: "lenta", agora: Date.parse("2026-12-05T12:00:00Z"), busca: async () => {} });
+  assert.ok(!("tarefas" in r));
+  assert.ok(!existsSync(join(pc, ".git", "brain-tarefas-estado.json")));
+  assert.ok(!existsSync(join(pc, "estado", "crons.log")));
+  assert.ok(!r.alertas.some((a) => /^tarefa/.test(a.detalhe)));
+});
+
+test("rodada lenta roda a tarefa devida antes do sync: o commit da rodada leva o que ela escreveu", async () => {
+  const { pc } = montar();
+  escrever(pc, "tarefas/escreve.mjs", 'import { mkdirSync, writeFileSync } from "node:fs";\nmkdirSync("Resources", { recursive: true });\nwriteFileSync("Resources/da-tarefa.md", "# Da tarefa\\n");\nconsole.log(JSON.stringify({ escritos: 1 }));\n');
+  escrever(pc, "config/tarefas.json", JSON.stringify({ escreve: { arquivo: "tarefas/escreve.mjs", cada: "1h", env: [] } }));
+  git(pc, "add", "-A"); git(pc, "commit", "-q", "-m", "tarefa"); git(pc, "push", "-q");
+  const r = await rodada({ raiz: pc, parte: "lenta", agora: Date.parse("2026-12-05T12:00:00Z"), busca: async () => {} });
+  assert.deepEqual(r.tarefas.falhas, []);
+  assert.deepEqual(r.tarefas.rodadas.map((x) => [x.tarefa, x.ok, x.resumo]), [["escreve", true, { escritos: 1 }]]);
+  assert.match(git(pc, "log", "-1", "--name-only", "--format=%an"), /dono-teste[\s\S]*Resources\/da-tarefa\.md/);
+  assert.equal(git(pc, "status", "--porcelain", "--", "Resources"), "");
+});
+
+test("tarefa que falha vira alerta com o nome do cliente, um por tarefa por dia, e o sync roda", async () => {
+  const { pc } = montar();
+  escrever(pc, "config/cliente.json", JSON.stringify({ nome: "Teste" }));
+  escrever(pc, "tarefas/falha.mjs", "process.exit(3);\n");
+  escrever(pc, "config/tarefas.json", JSON.stringify({ falha: { arquivo: "tarefas/falha.mjs", cada: "15min", env: [] }, fora: { arquivo: "../fora.mjs", cada: "1h", env: [] } }));
+  const agora = Date.parse("2026-12-05T12:00:00Z");
+  const r = await rodada({ raiz: pc, parte: "lenta", agora, busca: async () => {} });
+  const detalhes = r.alertas.filter((a) => a.tipo === "erro" && /^tarefa/.test(a.detalhe)).map((a) => a.detalhe).sort();
+  assert.deepEqual(detalhes, ["tarefa falha (Teste): saiu com código 3", "tarefa fora (Teste): declaração inválida: arquivo fora do workspace"]);
+  assert.notEqual(r.sync.status, "erro");
+  const enviados = [];
+  const enviar = async (m) => enviados.push(m.assunto);
+  const so = { alertas: alertasDasTarefas(pc, r.tarefas) };
+  assert.deepEqual(await avisarPorEmail(pc, so, { agora, enviar }), ["enviado", "enviado"]);
+  assert.deepEqual(await avisarPorEmail(pc, so, { agora: agora + 15 * 60_000, enviar }), ["repetido", "repetido"]);
+  assert.ok(enviados.includes("[brain] erro: tarefa falha (Teste): saiu com código 3"));
+  assert.deepEqual(alertasDasTarefas(pc, null), []);
 });
 
 test("coletaDeFontesDoTimer: conta recusada deixa uma linha no log por dia e não lista as contas de novo no dia", async (t) => {
