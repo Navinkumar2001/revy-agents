@@ -19,7 +19,7 @@ const VELHA = '- 2026-10-01 [responsável]: Ana';
 const ATRASADO = '- 2026-10-01 [prazo · até 2026-10-15]: Entrega do estudo';
 const NOTA = '- 2026-10-02: Cliente prefere resumo curto';
 
-async function pagina(t, { modulos, largura = 1440 }) {
+async function pagina(t, { modulos, largura = 1440, fonte = 'email' }) {
   const raiz = await mkdtemp(join(tmpdir(), 'memoria-layout-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   for (const d of ['config', 'estado', 'Projects/projeto-alfa', 'Spaces/cliente-alfa']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
@@ -31,7 +31,7 @@ async function pagina(t, { modulos, largura = 1440 }) {
   await writeFile(join(raiz, 'MEMORY.md'), '# Casa\n\n- 2026-10-01 [regra]: Resumo sai às sextas\n');
   definirSenha(raiz, 'dono', 'senha-dono-12345');
   usarFila(raiz, filaEmMemoria());
-  await propor(raiz, { pessoa: 'coleta', caminho: 'Projects/projeto-alfa/MEMORY.md', texto: 'Caio', tipo: 'responsável', fonte: 'email', substitui: VELHA, alcanceTotal: true, agora: AGORA });
+  await propor(raiz, { pessoa: 'coleta', caminho: 'Projects/projeto-alfa/MEMORY.md', texto: 'Caio', tipo: 'responsável', fonte, substitui: VELHA, alcanceTotal: true, agora: AGORA });
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
   await new Promise(ok => s.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -93,6 +93,20 @@ for (const largura of [1440, 390]) {
     if (process.env.CAPTURAS_MEMORIA) await p.screenshot({ path: join(process.env.CAPTURAS_MEMORIA, `pendencias-${largura}.png`), fullPage: true });
   });
 }
+
+test('390px: fonte longa do Proposto quebra dentro do cartão e o atrasado não é cortado', { skip: !CHROME }, async t => {
+  const longa = 'Gmail "Troca de responsável" de Carla (carla@exemplo.test), 5 dez';
+  const { p } = await pagina(t, { modulos: { memoriaProjetos: true }, largura: 390, fonte: longa });
+  await cartao(p, 'Projeto Alfa').click();
+  await p.locator('.fato.conflito').waitFor();
+  const m = await p.evaluate(() => {
+    const b = [...document.querySelectorAll('#painel-pend *')].filter(e => e.children.length === 0 && /atrasado/.test(e.textContent)).map(e => e.getBoundingClientRect());
+    return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, direitas: b.map(r => r.right), esquerdas: b.map(r => r.left), n: b.length };
+  });
+  assert.ok(m.n >= 1, JSON.stringify(m));
+  assert.ok(m.sw <= m.cw, JSON.stringify(m));
+  assert.ok(m.direitas.every(d => d <= m.cw) && m.esquerdas.every(l => l >= 0), JSON.stringify(m));
+});
 
 test('Ficar com o proposto aprova; a linha velha vira substituída e a aba recarrega', { skip: !CHROME }, async t => {
   const { p, raiz, pedidos } = await pagina(t, { modulos: { memoriaProjetos: true } });
