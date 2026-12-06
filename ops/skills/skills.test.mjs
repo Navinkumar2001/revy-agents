@@ -1,7 +1,7 @@
 // skills.test.mjs: fusão de skills-contrato, skills-checagem, skills-log, skills-resultado, skills-semanal.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { anotarLog, disparar, lerMarca, montarPrompt, precisaRodar, problemasDaSkill, revisarSkill, validarCasoRegressao } from "./skills.mjs";
+import { anotarLog, disparar, lerMarca, MAX_POR_DIA, montarPrompt, precisaRodar, problemasDaSkill, revisarSkill, validarCasoRegressao } from "./skills.mjs";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -254,4 +254,17 @@ test("anotarLog: skill do motor grava o LOGS.md no workspace", (t) => {
   assert.match(readFileSync(join(r, "Skills/lint/LOGS.md"), "utf8"), /@ana: rodou/);
   assert.equal(existsSync(join(pasta, "lint", "LOGS.md")), false);
   assert.throws(() => anotarLog(r, { pessoa: "ana", skill: "entrevista", texto: "x" }), /skill inexistente/);
+});
+
+test("anotarLog: o limite do dia conta só as linhas de quem anota, não as que citam a pessoa", (t) => {
+  const r = mkdtempSync(join(tmpdir(), "log-autor-"));
+  t.after(() => rmSync(r, { recursive: true, force: true }));
+  mkdirSync(join(r, "Skills", "demo"), { recursive: true });
+  writeFileSync(join(r, "Skills", "demo", "SKILL.md"), "---\nname: demo\n---\n");
+  const agora = Date.parse("2026-12-06T15:00:00Z"); // 12:00 em São Paulo
+  const linhas = (autor, hora, texto) => Array.from({ length: MAX_POR_DIA }, (_, i) => `- 2026-12-06 ${hora}:${String(i).padStart(2, "0")} @${autor}: ${texto}`);
+  writeFileSync(join(r, "Skills", "demo", "LOGS.md"), `# Log da skill\n\n${linhas("bia", "09", "falei com @ana: ok").join("\n")}\n`);
+  assert.equal(anotarLog(r, { pessoa: "ana", skill: "demo", texto: "rodou", agora }), "Skills/demo/LOGS.md");
+  writeFileSync(join(r, "Skills", "demo", "LOGS.md"), `# Log da skill\n\n${linhas("ana", "10", "x").join("\n")}\n`);
+  assert.throws(() => anotarLog(r, { pessoa: "ana", skill: "demo", texto: "mais", agora }), /limite de/);
 });

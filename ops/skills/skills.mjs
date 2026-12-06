@@ -237,7 +237,7 @@ export function anotarLog(raiz, { pessoa, skill, texto, agora = Date.now() }) {
   const atual = existsSync(arquivo) ? readFileSync(arquivo, "utf8") : CABECALHO;
   const quando = QUANDO.format(new Date(agora));
   const linhas = atual.split("\n").filter((l) => l.startsWith("- "));
-  if (linhas.filter((l) => l.startsWith(`- ${quando.slice(0, 10)} `) && l.includes(` @${pessoa}: `)).length >= MAX_POR_DIA) throw new Error(`limite de ${MAX_POR_DIA} anotações por dia nesta skill`);
+  if (linhas.filter((l) => l.startsWith(`- ${quando.slice(0, 10)} `) && /^- \d{4}-\d{2}-\d{2} \d{2}:\d{2} (@\S+): /.exec(l)?.[1] === `@${pessoa}`).length >= MAX_POR_DIA) throw new Error(`limite de ${MAX_POR_DIA} anotações por dia nesta skill`);
   const cabeca = atual.slice(0, atual.search(/^- /m) === -1 ? atual.length : atual.search(/^- /m));
   const novas = [...linhas, `- ${quando} @${pessoa}: ${limpo}`].slice(-MAX_LINHAS);
   gravarAtomico(arquivo, `${cabeca.trimEnd()}\n\n${novas.join("\n")}\n`);

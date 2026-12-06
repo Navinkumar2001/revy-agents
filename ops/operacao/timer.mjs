@@ -41,7 +41,7 @@ import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
 import { avisoDaPropostaPara, criarPush } from "./push.mjs";
-import { coletaDevida, devidos, diaDe, guardarColheita, lerFeitos, marcarFeito, primeiroDono, refletir } from "../empresa/aprendizado.mjs";
+import { coletaDevida, devidos, diaDe, guardarColheita, lerFeitos, marcarFeito, primeiroDono, promocaoLigada, promoverMemorias, refletir } from "../empresa/aprendizado.mjs";
 import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
 import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
@@ -227,7 +227,7 @@ export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ ra
 // Reflexão noturna, colheita semanal e promoção mensal (ops/empresa/aprendizado.mjs). Cada laço é marcado
 // antes de rodar: se o modelo falhar, ele não se repete a cada minuto, volta no próximo período.
 export async function lacosDeAprendizado({ raiz, agora = Date.now(), perguntar, enviar, abrirBanco = bancoPreguicoso({ raiz }), skillsSemanal = dispararSkillsSemanal }) {
-  const quais = devidos(lerFeitos(raiz), agora), feitos = [];
+  const quais = devidos(lerFeitos(raiz), agora, { promocao: promocaoLigada(raiz) }), feitos = [];
   const sinais = sinaisNoBanco(abrirBanco);
   if (quais.reflexao) {
     marcarFeito(raiz, "reflexao", agora);
@@ -248,6 +248,11 @@ export async function lacosDeAprendizado({ raiz, agora = Date.now(), perguntar, 
     const dono = primeiroDono(raiz);
     if (enviar && dono && c.candidatos.length) await enviar(dono, `${formatar(c)}\n\nPara aprovar propostas, responda com os números, por exemplo: 1, 3`);
     feitos.push("colheita");
+  }
+  if (quais.promocao) {
+    marcarFeito(raiz, "promocao", agora);
+    await promoverMemorias({ raiz, perguntar });
+    feitos.push("promocao");
   }
   return feitos;
 }

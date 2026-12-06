@@ -4,10 +4,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { coletaDevida, devidos, guardarColheita, numerosDaResposta, pedidoDaReflexao, propostasDosNumeros, refletir } from "./aprendizado.mjs";
+import { coletaDevida, devidos, guardarColheita, lerFeitos, marcarFeito, numerosDaResposta, pedidoDaReflexao, propostasDosNumeros, refletir } from "./aprendizado.mjs";
 import { colherTudo, formatar } from "./colheita.mjs";
 import { lacosDeAprendizado } from "../operacao/timer.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
+import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
 
 const SP = (iso) => Date.parse(iso); // horários abaixo já em UTC; São Paulo é UTC-3
 function raiz() {
@@ -85,4 +86,36 @@ test("coletaDevida: das 3h em diante, uma vez por dia", () => {
   assert.equal(coletaDevida({}, SP("2026-10-19T05:59:00Z")), false); // 2h59 em São Paulo
   assert.equal(coletaDevida({}, SP("2026-10-19T06:00:00Z")), true);
   assert.equal(coletaDevida({ coletaFontes: "2026-10-19" }, SP("2026-10-19T12:00:00Z")), false);
+});
+
+test("devidos: sem a opção, as três chaves de sempre (fixa); com promocao, dia 1 a partir das 9h, uma vez por mês", () => {
+  const dia1as9 = SP("2026-12-01T12:00:00Z"), dia1as8 = SP("2026-12-01T11:59:00Z"), dia2 = SP("2026-12-02T12:00:00Z");
+  assert.deepEqual(Object.keys(devidos({}, dia1as9)).sort(), ["colheita", "reflexao", "skillsSemanal"]);
+  assert.equal(devidos({}, dia1as9, { promocao: true }).promocao, true);
+  assert.equal(devidos({}, dia1as8, { promocao: true }).promocao, false);
+  assert.equal(devidos({}, dia2, { promocao: true }).promocao, false);
+  assert.equal(devidos({ promocao: "2026-12" }, dia1as9, { promocao: true }).promocao, false);
+  assert.equal(devidos({ promocao: "2026-11" }, dia1as9, { promocao: true }).promocao, true);
+});
+
+test("marcarFeito: a promoção guarda o mês, os outros o dia", () => {
+  const r = raiz();
+  marcarFeito(r, "promocao", SP("2026-12-01T12:00:00Z")); marcarFeito(r, "reflexao", SP("2026-12-01T12:00:00Z"));
+  assert.deepEqual(lerFeitos(r), { promocao: "2026-12", reflexao: "2026-12-01" });
+});
+
+test("laço da promoção: só com promocaoMemoria; roda no perfil da reflexão e não repete no mês", async () => {
+  const r = raiz(), perguntas = [];
+  mkdirSync(join(r, "config"), { recursive: true });
+  const dia1 = SP("2026-12-01T12:30:00Z"); // terça, 9h30 em São Paulo: só a promoção está devida
+  const args = { raiz: r, agora: dia1, perguntar: async (...a) => { perguntas.push(a); return "ok"; }, enviar: async () => {}, abrirBanco: async () => ({ consultar: async () => ({ rows: [] }) }), skillsSemanal: () => ({}) };
+  const { usarFila } = await import("./brain.mjs"); const { filaEmMemoria } = await import("./fila.mjs"); usarFila(r, filaEmMemoria());
+  assert.deepEqual(await lacosDeAprendizado(args), []);
+  assert.equal(perguntas.length, 0);
+  assert.equal(lerFeitos(r).promocao, undefined);
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ nome: "Teste", modulos: { promocaoMemoria: true } }));
+  assert.deepEqual(await lacosDeAprendizado(args), ["promocao"]);
+  assert.equal(perguntas[0][0], PERFIL_REFLEXAO);
+  assert.match(perguntas[0][1], /Promoção mensal\. Siga Skills\/promover\/SKILL\.md/);
+  assert.deepEqual(await lacosDeAprendizado({ ...args, agora: dia1 + 3600e3 }), []);
 });
