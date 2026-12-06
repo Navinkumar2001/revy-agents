@@ -255,9 +255,12 @@ export function caminhoDaDecisao(r) {
 // A mensagem que faz o agente retomar; a mesma que o cartão do painel (site/publico/conversa.js) envia.
 export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado: ${acaoDoTitulo(r.titulo)}. Pode fazer.` : `Recusei: ${acaoDoTitulo(r.titulo)}.`;
 
-// O que o painel recebe: nunca o hash, a chave nem o destino do Telegram. `rotina` diz que o pedido não tem
+// A chave só sai quando é a conversa explícita do painel (a voz e o agente usam agent:<pessoa>:explicit:<id>).
+// A do Telegram/WhatsApp carrega o destino e continua daqui de dentro.
+const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
+// O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
-export const publica = (r) => ({ id: r.id, sessao: r.sessao, chave: r.chave ?? null, titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
+export const publica = (r) => ({ id: r.id, sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
 
 // Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
 // `chave` é a conversa (sessionKey do gateway); `sessao`, o id que o painel conhece.

@@ -93,8 +93,11 @@ test("o painel recebe só o necessário: sem hash nem destino do Telegram", asyn
   const a = (await conferir(e, { agente: "ana", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" }, canal: "telegram", destino: { chat: "123456" } }, 1)).aprovacao;
   const p = publica(a);
   assert.deepEqual(Object.keys(p).sort(), ["caminho", "chave", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
-  assert.equal(p.chave, "k");
+  // A chave do Telegram não sai (carrega o destino); a da conversa explícita do painel sai, para o cartão da voz.
+  assert.equal(p.chave, null);
   assert.ok(!JSON.stringify(p).includes("5551999"));
+  const voz = (await conferir(e, { agente: "ana", chave: "agent:ana:explicit:abc", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "v@y" } }, 1)).aprovacao;
+  assert.equal(publica(voz).chave, "agent:ana:explicit:abc");
 });
 
 test("Telegram: sim e não com variações; o resto não decide", async () => {
