@@ -288,9 +288,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     return donoDaConversa.get(conversa) === pessoa;
   };
   // Voz: a resposta que ficou pronta depois de a chamada acabar vai para a conversa e avisa por push (como /api/agente/mensagem).
-  voz.aoEntregar(async ({ pessoa, conversa, texto }) => {
+  voz.aoEntregar(async ({ pessoa, conversa, texto, erro }) => {
     await conversas.registrar(pessoa, { id: conversa, projeto: null, modelo: null, esforco: null, mensagens: [{ role: 'assistant', texto }] });
-    push.avisar(pessoa, { titulo: 'Resposta pronta', corpo: 'O agente respondeu. Toque para ler.', url: `/conversa?abrir=${encodeURIComponent(conversa)}`, tag: `resposta-${conversa}` }, { agora: agora() }).catch(() => {});
+    // Falha depois de a voz desligar: o aviso diz o que houve, não que há resposta pronta.
+    push.avisar(pessoa, erro
+      ? { titulo: 'A voz não terminou', corpo: 'O pedido feito por voz não terminou. Toque para ver.', url: `/conversa?abrir=${encodeURIComponent(conversa)}`, tag: `resposta-${conversa}` }
+      : { titulo: 'Resposta pronta', corpo: 'O agente respondeu. Toque para ler.', url: `/conversa?abrir=${encodeURIComponent(conversa)}`, tag: `resposta-${conversa}` }, { agora: agora() }).catch(() => {});
   });
   // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
   const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora);

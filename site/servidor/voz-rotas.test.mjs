@@ -218,6 +218,24 @@ test('rotas de voz: desligar com o agente preparando grava a resposta na convers
   assert.ok(avisos[0][1].url.includes(conversa));
 });
 
+test('rotas de voz: consulta que falha depois da voz avisa "A voz não terminou"', async (t) => {
+  const gw = gatewayFalso({ 'talk.client.create': SESSAO, 'talk.client.toolCall': () => ({ runId: 'r-erro', agentId: 'ana', agentSessionKey: 'k' }) });
+  const conversa = randomUUID();
+  const registros = [], avisos = [];
+  const { entrar } = await subir(t, { voz: vozCom(gw), dona: { [conversa]: 'ana' }, registros, avisos });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const { chamada } = await (await ana.post('/api/agente/voz/iniciar', { conversa })).json();
+  const resposta = ana.post('/api/agente/voz/ferramenta', { chamada, id: 'c1', nome: 'openclaw_agent_consult', args: { question: 'x' } });
+  await new Promise((ok) => setTimeout(ok, 50));
+  await ana.post('/api/agente/voz/encerrar', { chamada });
+  assert.deepEqual(await (await resposta).json(), { resultado: AINDA_PREPARANDO, depois: true });
+  gw.emitir(chat('r-erro', 'error', undefined, 'falhou'));
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal(registros.length, 1);
+  assert.equal(avisos.length, 1);
+  assert.equal(avisos[0][1].titulo, 'A voz não terminou');
+});
+
 test('rotas de voz: exigem sessão e CSRF', async (t) => {
   const { url, entrar } = await subir(t, { voz: vozCom(gatewayFalso({ 'talk.client.create': SESSAO })) });
   const ana = await entrar('ana', 'senha-da-ana-123');

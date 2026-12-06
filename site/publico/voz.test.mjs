@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CABECALHO_CONTEXTO, MAX_TITULO_DECISAO, barrasDe, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, mensagemDeRespostaAtrasada, nivel, ondaDePensar, paraBase64, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, relogio, respostaDeFerramenta, suavizar, urlDoGoogle, usaScheduling } from './voz.mjs';
+import { CABECALHO_CONTEXTO, MAX_TITULO_DECISAO, barrasDe, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, nivel, ondaDePensar, paraBase64, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, relogio, respostaDeFerramenta, suavizar, urlDoGoogle, usaScheduling } from './voz.mjs';
 
 const BOM = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 
@@ -69,17 +69,6 @@ test('scheduling WHEN_IDLE só nos modelos que aceitam', () => {
   assert.deepEqual(r, { toolResponse: { functionResponses: [{ id: 'c1', name: 'openclaw_agent_consult', scheduling: 'WHEN_IDLE', response: { result: 'Doze horas.' } }] } });
   assert.equal('scheduling' in respostaDeFerramenta('c1', 'x', { error: 'e' }, 'gemini-3.1-flash-live-preview').toolResponse.functionResponses[0], false);
   assert.deepEqual(respostaDeFerramenta('c1', 'x', 'texto solto', '').toolResponse.functionResponses[0].response, { output: 'texto solto' });
-});
-
-test('resposta que chega depois de a pessoa falar por cima vira um turno para a voz contar agora', () => {
-  const m = mensagemDeRespostaAtrasada('Hoje foram 11 h 59 min.');
-  assert.equal(m.clientContent.turnComplete, true);
-  assert.equal(m.clientContent.turns[0].role, 'user');
-  const texto = m.clientContent.turns[0].parts[0].text;
-  assert.match(texto, /Hoje foram 11 h 59 min\./);
-  assert.match(texto, /português/);
-  assert.equal(mensagemDeRespostaAtrasada('   '), null);
-  assert.equal(mensagemDeRespostaAtrasada(undefined), null);
 });
 
 test('mensagemDeContexto: cabeçalho fixo, turno do usuário e turno ainda aberto', () => {

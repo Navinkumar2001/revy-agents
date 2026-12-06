@@ -124,6 +124,28 @@ test('iniciar: o navegador desiste e o servidor para de tentar e fecha o gateway
   assert.equal(gw.aberto, false);
 });
 
+test('iniciar: o endereço do Google é validado e a query nunca chega ao navegador', async () => {
+  const comChave = { ...SESSAO, websocketUrl: `${SESSAO.websocketUrl}?key=segredo` };
+  const r = await voz(gatewayFalso({ 'talk.client.create': comChave })).iniciar({ pessoa: 'ana', conversa: randomUUID() });
+  assert.equal(r.sessao.websocketUrl, SESSAO.websocketUrl);
+  assert.ok(!JSON.stringify(r).includes('segredo'));
+  for (const websocketUrl of ['https://generativelanguage.googleapis.com/ws/x', 'wss://evil.test/ws', 'wss://user:pass@generativelanguage.googleapis.com/ws/x', 'nao-e-url']) {
+    const gw = gatewayFalso({ 'talk.client.create': { ...SESSAO, websocketUrl } });
+    await assert.rejects(voz(gw).iniciar({ pessoa: 'ana', conversa: randomUUID() }), { status: 503 }, websocketUrl);
+    assert.equal(gw.aberto, false, websocketUrl);
+  }
+});
+
+test('esperador: eventos de chat sem dono não entram para sempre; o mais novo resolve a consulta', async () => {
+  const gw = gatewayFalso({ 'talk.client.create': SESSAO, 'talk.client.toolCall': () => ({ runId: 'alvo', agentId: 'ana', agentSessionKey: 'k' }) });
+  const v = voz(gw);
+  const { chamada } = await v.iniciar({ pessoa: 'ana', conversa: randomUUID() });
+  for (let i = 0; i < 60; i++) gw.emitir(chat(`solto-${i}`, 'final', { text: `t${i}` }));
+  gw.emitir(chat('alvo', 'final', { text: 'texto alvo' }));
+  assert.deepEqual(await v.ferramenta({ pessoa: 'ana', chamada, id: 'c1', nome: 'openclaw_agent_consult', args: {} }), { resultado: 'texto alvo' });
+  await v.encerrarTodas();
+});
+
 test('iniciar: sessão de outro tipo (webrtc, sem token) é recusada e fechada', async () => {
   const gw = gatewayFalso({ 'talk.client.create': { voiceSessionId: 'vs-9', provider: 'openai', transport: 'webrtc', clientSecret: 'x' } });
   await assert.rejects(voz(gw).iniciar({ pessoa: 'ana', conversa: randomUUID() }), { status: 503 });

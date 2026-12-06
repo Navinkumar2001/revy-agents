@@ -29,6 +29,15 @@ const ENTRADA = /^[\w.:-]{1,80}$/;
 
 const registro = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// O endereço do Google que chega do gateway: só wss no host do Google, sem usuário/senha e sem query/hash. O token de
+// uso único é colocado pelo navegador; uma URL com chave (o caminho não-constrained do gateway) nunca vai para lá.
+function enderecoDaVoz(websocketUrl) {
+  let u;
+  try { u = new URL(String(websocketUrl)); } catch { return null; }
+  if (u.protocol !== 'wss:' || u.hostname !== 'generativelanguage.googleapis.com' || u.username || u.password) return null;
+  return `${u.origin}${u.pathname}`;
+}
+
 // --- o jeito da voz: nome, modo de conversa e ajustes por chamada (config/cliente.json, chave `voz`) ---
 // O texto de cada modo é fixo aqui, escolhido por id: nada que a pessoa escreve entra nas instruções além do nome
 // (só letras, espaço e hífen). Quem manda é o perfil do dono; falar "muda para o modo X" na chamada não muda nada.
@@ -178,6 +187,7 @@ export function abrirGateway({ url = URL_GATEWAY, token, Socket = globalThis.Web
 // esperar ficam guardados. Devolve o texto; cancelar (sinal) ou falha do agente rejeitam.
 function esperador(gateway) {
   const guardados = new Map(), esperando = new Map();
+  const GUARDADOS_MAX = 50; // eventos sem dono ficam limitados: a conexão de operador pode ver chats de outras sessões.
   const concluir = (runId, ev) => {
     const e = esperando.get(runId);
     if (!e) return false;
@@ -190,7 +200,10 @@ function esperador(gateway) {
   gateway.ouvir((f) => {
     if (f.event !== 'chat' || !registro(f.payload) || typeof f.payload.runId !== 'string') return;
     if (!['final', 'aborted', 'error'].includes(f.payload.state)) return;
-    if (!concluir(f.payload.runId, f.payload)) guardados.set(f.payload.runId, f.payload);
+    if (!concluir(f.payload.runId, f.payload)) {
+      guardados.set(f.payload.runId, f.payload);
+      while (guardados.size > GUARDADOS_MAX) guardados.delete(guardados.keys().next().value);
+    }
   });
   gateway.aoFechar(() => { for (const [runId, e] of [...esperando]) { esperando.delete(runId); clearTimeout(e.relogio); e.no(new Error('chamada encerrada')); } });
   return (runId, { timeoutMs = TEMPO_CONSULTA_MS, sinal } = {}) => new Promise((ok, no) => {
@@ -275,7 +288,8 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
       console.error(`Painel: voz, o gateway recusou a sessão: ${e?.codigo ?? ''} ${e?.message ?? e}`);
       throw erro(503, 'A conversa por voz não está disponível agora. Tente de novo em instantes.');
     }
-    if (!registro(sessao) || sessao.protocol !== 'google-live-bidi' || typeof sessao.clientSecret !== 'string' || typeof sessao.websocketUrl !== 'string' || typeof sessao.voiceSessionId !== 'string') {
+    const websocketUrl = enderecoDaVoz(sessao?.websocketUrl);
+    if (!registro(sessao) || sessao.protocol !== 'google-live-bidi' || typeof sessao.clientSecret !== 'string' || !websocketUrl || typeof sessao.voiceSessionId !== 'string') {
       try { if (typeof sessao?.voiceSessionId === 'string') await gw.pedir('talk.client.close', { sessionKey: chave, voiceSessionId: sessao.voiceSessionId }, { timeoutMs: 5000 }); } catch { /* melhor esforço */ }
       gw.fechar();
       console.error(`Painel: voz, o gateway devolveu uma sessão que o painel não sabe usar (${sessao?.provider}/${sessao?.transport}/${sessao?.protocol}).`);
@@ -290,7 +304,7 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     gw.aoFechar(() => { encerrar(c).catch(() => {}); });
     chamadas.set(id, c); porPessoa.set(pessoa, id);
     // O token de uso único e o endereço do Google vão ao navegador; o resto (id interno do gateway) fica aqui.
-    const { clientSecret, websocketUrl, protocol, audio, initialMessage, model } = sessao;
+    const { clientSecret, protocol, audio, initialMessage, model } = sessao;
     return { chamada: id, inicio: agora(), sessao: { clientSecret, websocketUrl, protocol, audio, initialMessage, model }, limites: limites(), camadas: camadas.map((x) => x.id), jeito: jeitoDaVoz(cfg), ...(cfg?.nome && { nome: cfg.nome }) };
   }
 
