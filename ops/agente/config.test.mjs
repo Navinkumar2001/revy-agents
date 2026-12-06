@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { montarConfig } from "./config.mjs";
+import { montarConfig, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
@@ -597,4 +597,73 @@ test("pessoas ligado: servidor sem modo leitura (login) segue um só", () => {
   const c = montarConfig({ gustavo: { dono: true } }, i, undefined, {}, Date.now(), false, false, {}, [], { pessoas: true });
   assert.ok(c.mcp.servers.linear);
   assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("linear_")), []);
+});
+
+// --- voz no painel: bloco talk do gateway ---
+
+const configAtual = () => montarConfig({ ana: { ...ana, dono: true }, bia }, {}, undefined, {}, 0, false, false, {}, [], {});
+const comVoz = (modulos, chave) => montarConfig({ ana: { ...ana, dono: true }, bia }, {}, undefined, {}, 0, false, false, {}, [], modulos, chave);
+
+test("voz: sem modulos.voz, com ou sem chave, a config é a de hoje e sem talk", () => {
+  const base = JSON.stringify(configAtual());
+  for (const chave of [false, true]) {
+    const cfg = comVoz({}, chave);
+    assert.equal(JSON.stringify(cfg), base);
+    assert.equal("talk" in cfg, false);
+  }
+});
+
+test("voz: módulo ligado sem chave não gera talk e a config é a desligada", () => {
+  const cfg = comVoz({ voz: true }, false);
+  assert.equal("talk" in cfg, false);
+  assert.equal(JSON.stringify(cfg), JSON.stringify(configAtual()));
+});
+
+test("voz: módulo ligado com chave gera o bloco talk realtime do Google", () => {
+  const { talk } = comVoz({ voz: true }, true);
+  assert.equal(talk.consultThinkingLevel, "low");
+  assert.equal(talk.realtime.provider, "google");
+  assert.equal(talk.realtime.brain, "agent-consult");
+  assert.equal(talk.realtime.transport, "provider-websocket");
+  assert.equal(talk.realtime.mode, "realtime");
+  assert.equal(talk.realtime.providers.google.model, MODELO_VOZ);
+  assert.equal(talk.realtime.providers.google.speakerVoice, VOZ_PADRAO);
+  assert.equal(talk.realtime.instructions, INSTRUCOES_VOZ);
+  assert.equal(MODELO_VOZ, "gemini-3.8-live");
+  assert.equal(VOZ_PADRAO, "Charon");
+});
+
+test("voz: valores que não são true de verdade não ligam", () => {
+  assert.equal("talk" in comVoz({ voz: "true" }, true), false);
+  assert.equal("talk" in comVoz({ voz: true }, "sim"), false);
+});
+
+function rodarCli(modulos, chave) {
+  const ws = mkdtempSync(join(tmpdir(), "voz-cli-"));
+  mkdirSync(join(ws, "config"), { recursive: true });
+  writeFileSync(arquivoPessoas(ws), JSON.stringify({ ana: { dono: true, telegram: { id: 990000000001 } } }));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos }));
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, SYSTEMROOT: process.env.SYSTEMROOT };
+  if (chave !== undefined) env.GEMINI_API_KEY = chave;
+  const r = spawnSync(process.execPath, ["ops/agente/config.mjs", "--raiz", ws], { env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
+
+test("voz CLI: lê a chave do ambiente, liga o talk e nunca imprime a chave", () => {
+  const saida = rodarCli({ voz: true }, "chave-falsa-teste");
+  assert.ok(JSON.parse(saida).talk);
+  assert.equal(saida.includes("chave-falsa-teste"), false);
+});
+
+test("voz CLI: chave em branco ou módulo desligado não geram talk", () => {
+  assert.equal("talk" in JSON.parse(rodarCli({ voz: true }, "   ")), false);
+  assert.equal("talk" in JSON.parse(rodarCli({}, "chave-falsa-teste")), false);
+});
+
+test("voz: as instruções são genéricas e trazem as regras", () => {
+  const proibidas = ["vanusa", "gustavo", "timesheet", "void", "pasta da empresa", "revyagent", "plaud", "obra", "escritório"];
+  const baixo = INSTRUCOES_VOZ.toLowerCase();
+  for (const p of proibidas) assert.equal(baixo.includes(p), false, p);
+  for (const t of ["português", "botão", "CONTEXTO"]) assert.ok(INSTRUCOES_VOZ.includes(t), t);
 });
