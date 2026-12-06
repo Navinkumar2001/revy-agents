@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { acaoRotina, canalDaRotina, editavelDe, estadoRotinas, resultadoDaExecucao, rotinasLigado } from './rotinas-tela.mjs';
 import { AGORA, CRONS, LOG, montarWorkspace as ws } from './rotinas-fixture.mjs';
 import { snapshot } from './estado.mjs';
@@ -261,6 +261,28 @@ test('ligado: CSRF errado 403; lembrete 409 com a mensagem; id que não existe 4
   assert.match((await l.json()).erro, /lembrete de uma vez/);
   assert.equal((await post('/api/rotinas/horario', { id: 'nao', hora: '07:00', dias: 'todos' })).status, 404);
   assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), CRU);
+  assert.deepEqual(sincronizados, []);
+});
+
+test('ligado: falha ao gravar vira 500 com texto fixo, sem o caminho do servidor', async (t) => {
+  const raiz = ws(t);
+  const { post } = await servidor(t, raiz);
+  mkdirSync(arquivoCrons(raiz) + '.tmp');
+  const r = await post('/api/rotinas/ligar', { id: 'r1', ligada: false });
+  assert.equal(r.status, 500);
+  const corpo = await r.text();
+  assert.deepEqual(JSON.parse(corpo), { erro: 'Não consegui gravar a rotina.' });
+  assert.ok(!corpo.includes(raiz) && !corpo.includes('crons.json.tmp'), corpo);
+  assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), CRU);
+});
+
+test('ligado: horário fora dos formatos do formulário só muda pela conversa', async (t) => {
+  const raiz = ws(t);
+  const { post, sincronizados } = await servidor(t, raiz);
+  const r = await post('/api/rotinas/horario', { id: 'r3', hora: '07:30', dias: 'todos' });
+  assert.equal(r.status, 409);
+  assert.deepEqual(await r.json(), { erro: 'Este horário só muda pela conversa.' });
+  assert.equal(lista(raiz)[2].horario, '*/30 * * * *');
   assert.deepEqual(sincronizados, []);
 });
 

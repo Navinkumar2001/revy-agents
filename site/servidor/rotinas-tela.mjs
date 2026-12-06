@@ -82,6 +82,16 @@ function lerLista(raiz) {
 
 const valida = (c) => typeof c.id === 'string' && SLUG.test(c.id) && typeof c.pessoa === 'string' && SLUG.test(c.pessoa);
 
+// Erros de validação que ligarRotina/mudarHorarioDaRotina (ops/aprovacao/rotinas.mjs) levantam de propósito.
+// O resto é falha de escrita: vira 500 com texto fixo, sem o caminho do servidor na tela.
+const ERRO_DE_DOMINIO = [/^lembrete de uma vez/, /^cron \S+ não existe$/, /^ligada: true ou false$/, /^horário inválido: use os 5 campos/];
+function gravarRotina(fazer) {
+  try { fazer(); } catch (e) {
+    if (ERRO_DE_DOMINIO.some((re) => re.test(String(e?.message ?? '')))) throw erro(409, e.message);
+    throw erro(500, 'Não consegui gravar a rotina.');
+  }
+}
+
 // Cada horário de hoje já passado casa com o grupo mais antigo ainda livre em [t, fim); sem grupo, sem registro.
 function linhaDoDia(execucoes, grupos, ligada, agora) {
   const usados = new Set();
@@ -139,11 +149,16 @@ export function acaoRotina(raiz, acao, dados, { agora = Date.now() } = {}) {
   if (typeof id !== 'string' || !lista.some((c) => c.id === id)) throw erro(404, 'Rotina não encontrada.');
   if (acao === 'ligar') {
     if (typeof dados.ligada !== 'boolean') throw erro(400, 'Pedido inválido.');
-    try { ligarRotina(raiz, id, dados.ligada); } catch (e) { throw erro(409, e.message); }
+    gravarRotina(() => ligarRotina(raiz, id, dados.ligada));
   } else if (acao === 'horario') {
     const horario = horarioCron(dados.hora, dados.dias);
     if (horario === null) throw erro(400, 'Horário inválido.');
-    try { mudarHorarioDaRotina(raiz, id, horario); } catch (e) { throw erro(409, e.message); }
+    // Horário fora dos formatos do formulário só muda pela conversa; um horário quebrado pode ser consertado aqui.
+    const cron = lista.find((c) => c.id === id);
+    let atual = null;
+    try { atual = validarHorario(cron.horario); } catch { /* horário inválido: a ficha conserta */ }
+    if (!eDeUmaVez(cron) && atual !== null && editavelDe(atual) === null) throw erro(409, 'Este horário só muda pela conversa.');
+    gravarRotina(() => mudarHorarioDaRotina(raiz, id, horario));
   } else {
     throw erro(404, 'Página não encontrada.');
   }

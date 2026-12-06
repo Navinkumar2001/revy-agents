@@ -127,9 +127,14 @@ function ajustarEixo() {
 }
 
 function posicionarAgora() {
-  const agora = agoraIso(), grade = $('grade');
-  grade.style.setProperty('--agora', posicao(agora, inicio, fim).toFixed(4));
-  $('agora-hora').textContent = `Agora ${horaSP(agora)}`;
+  const agora = agoraIso(), grade = $('grade'), p = posicao(agora, inicio, fim);
+  grade.style.setProperty('--agora', p.toFixed(4));
+  const b = $('agora-hora');
+  b.textContent = `Agora ${horaSP(agora)}`;
+  // A linha fica no horário; só o rótulo desliza para caber na camada. De madrugada e perto da meia-noite
+  // a pílula passaria da borda e a página rolaria de lado no telefone.
+  const largura = b.parentElement.parentElement.getBoundingClientRect().width, meia = b.offsetWidth / 2, x = p * largura;
+  b.style.setProperty('--dx', `${Math.min(Math.max(-x, -meia), largura - x - 2 * meia)}px`);
   ajustarEixo();
 }
 
@@ -417,5 +422,5 @@ setInterval(() => { if (!document.hidden) carregar({ silenciosa: true }); }, MIN
 document.addEventListener('visibilitychange', () => { if (!document.hidden && dados) carregar({ silenciosa: true }); });
 // O agora anda pelo relógio da página, sem esperar a próxima leitura.
 setInterval(() => { if (dados?.rotinas.length) posicionarAgora(); }, MINUTO);
-addEventListener('resize', () => { if (dados?.rotinas.length) ajustarEixo(); });
+addEventListener('resize', () => { if (dados?.rotinas.length) posicionarAgora(); });
 carregar();

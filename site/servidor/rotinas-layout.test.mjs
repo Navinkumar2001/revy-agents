@@ -15,13 +15,13 @@ const CHROME = encontrarChrome();
 const FOTOS = process.env.ROTINAS_FOTOS;
 
 // Um servidor, um Chrome, um contexto em Tóquio (hora calculada no fuso do navegador quebraria 09:00 e 07:30).
-async function abrir(t, { modulos = { rotinas: true }, largura = 1440, crons, log, rotas = {}, caminho = '/rotinas' } = {}) {
+async function abrir(t, { modulos = { rotinas: true }, largura = 1440, agora = AGORA, crons, log, rotas = {}, caminho = '/rotinas' } = {}) {
   const opcoes = { modulos };
   if (crons !== undefined) opcoes.crons = crons;
   if (log !== undefined) opcoes.log = log;
   const raiz = montarWorkspace(t, opcoes);
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => agora, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -32,7 +32,7 @@ async function abrir(t, { modulos = { rotinas: true }, largura = 1440, crons, lo
   await contexto.addCookies([{ name: nome, value: valor, url }]);
   const p = await contexto.newPage();
   // O relógio fixo para o Date.now() mas não os timers: nenhum teste espera pela releitura de 60 s.
-  await p.clock.setFixedTime(new Date(AGORA));
+  await p.clock.setFixedTime(new Date(agora));
   for (const [padrao, resposta] of Object.entries(rotas)) await p.route(padrao, (r) => r.fulfill(resposta));
   await p.goto(url + caminho);
   return { p, raiz, url, cookie: `${nome}=${valor}` };
@@ -152,6 +152,22 @@ test('390 px: nenhum rótulo de hora fica por baixo da pílula do agora', { skip
       .map((n) => n.getBoundingClientRect()).filter((b) => b.left < a.right && a.left < b.right);
   });
   assert.deepEqual(r, []);
+});
+
+test('390 px: de madrugada a pílula do agora fica dentro da tela, sem rolagem', { skip: !CHROME }, async (t) => {
+  const { p } = await abrir(t, { largura: 390, agora: Date.parse('2026-12-07T03:05:00Z') });
+  await p.locator('#agora').waitFor();
+  assert.equal(await semRolagem(p), true);
+  const caixa = await p.locator('#agora b').boundingBox();
+  assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= 390, JSON.stringify(caixa));
+});
+
+test('390 px: perto da meia-noite a pílula do agora fica dentro da tela, sem rolagem', { skip: !CHROME }, async (t) => {
+  const { p } = await abrir(t, { largura: 390, agora: Date.parse('2026-12-08T02:50:00Z') });
+  await p.locator('#agora').waitFor();
+  assert.equal(await semRolagem(p), true);
+  const caixa = await p.locator('#agora b').boundingBox();
+  assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= 390, JSON.stringify(caixa));
 });
 
 test('vazio e erro de leitura', { skip: !CHROME }, async (t) => {
