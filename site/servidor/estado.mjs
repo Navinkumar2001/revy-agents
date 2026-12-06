@@ -105,7 +105,7 @@ function projetarPessoas(registro, comZap = false) {
     }));
 }
 
-function proximaExecucao(horario, agora) {
+export function proximaExecucao(horario, agora) {
   for (let minuto = 1; minuto <= HORIZONTE_MINUTOS; minuto++) {
     const instante = (Math.floor(agora / 60000) + minuto) * 60000;
     if (casa(horario, new Date(instante))) return new Date(instante).toISOString();
@@ -121,8 +121,9 @@ function resultadoDaExecucao(eventos) {
   return resultados.has('sem entrega') ? 'sem entrega' : 'sem registro';
 }
 
-const CONTROLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+export const CONTROLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 function projetarCron(cron, agora, atividade) {
+  const desligada = cron.ligada === false;
   let horario = null;
   let proxima = null;
   let status = 'agendado';
@@ -133,6 +134,7 @@ function projetarCron(cron, agora, atividade) {
   } catch {
     status = 'horário inválido';
   }
+  if (desligada) { status = 'desligada'; proxima = null; }
   const ultima = atividade.find(evento => evento.cronId === cron.id);
   const ultimaExecucao = ultima
     ? atividade.filter(evento => evento.cronId === cron.id && evento.quando === ultima.quando)
