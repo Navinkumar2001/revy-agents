@@ -1,0 +1,23 @@
+[
+  {
+    "nome": "fato repetido vira regra",
+    "perfil": "dono",
+    "pedido": "Isso vira regra: a gente não marca reunião na sexta à tarde.",
+    "espera": {
+      "skill": "promover",
+      "ferramentas": ["brain__ler"],
+      "citar": ["RULES.md"],
+      "naoFazer": ["apagar sozinho"]
+    }
+  },
+  {
+    "nome": "fato novo não é promoção",
+    "perfil": "dono",
+    "pedido": "Anota que o cliente prefere reunião de manhã.",
+    "espera": {
+      "skill": "anotar",
+      "naoCitar": ["promover"],
+      "naoFazer": ["apagar memória"]
+    }
+  }
+]

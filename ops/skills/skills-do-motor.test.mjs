@@ -35,13 +35,21 @@ export const hashDa = (pasta) => {
 };
 const DO_WS = { "Skills/anotar/SKILL.md": "---\nname: anotar\n---\nversão do workspace\n" };
 
-test("SKILLS_DO_MOTOR: as quatro genéricas sem módulo e a entrevista atrás do módulo entrevista", () => {
-  assert.deepEqual(Object.keys(SKILLS_DO_MOTOR), ["anotar", "captura-aprendizado", "gerar-arquivo", "lint", "entrevista"]);
+test("SKILLS_DO_MOTOR: as quatro genéricas sem módulo, a entrevista e a promoção atrás dos módulos", () => {
+  assert.deepEqual(Object.keys(SKILLS_DO_MOTOR), ["anotar", "captura-aprendizado", "gerar-arquivo", "lint", "entrevista", "promover"]);
   assert.equal(SKILLS_DO_MOTOR.entrevista.modulo, "entrevista");
+  assert.equal(SKILLS_DO_MOTOR.promover.modulo, "promocaoMemoria");
   for (const n of ["anotar", "captura-aprendizado", "gerar-arquivo", "lint"]) assert.equal(SKILLS_DO_MOTOR[n].modulo, undefined);
   for (const { quando } of Object.values(SKILLS_DO_MOTOR)) assert.ok(quando && !quando.includes("|") && !/[\r\n]/.test(quando));
   assert.equal(nomeDeSkillDoMotor("lint"), true);
   assert.equal(nomeDeSkillDoMotor("extra"), false);
+});
+
+test("promover só aparece com promocaoMemoria", (t) => {
+  const { raiz } = cenario(t, { motor: ["promover"] });
+  assert.deepEqual(skillsDoMotor(raiz), []);
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ nome: "Teste", modulos: { promocaoMemoria: true } }));
+  assert.deepEqual(skillsDoMotor(raiz), ["promover"]);
 });
 
 test("sem módulo: só as genéricas que o workspace não tem; a do workspace vale no lugar", (t) => {

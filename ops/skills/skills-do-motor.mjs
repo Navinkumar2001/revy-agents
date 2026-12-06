@@ -13,6 +13,7 @@ export const SKILLS_DO_MOTOR = Object.freeze({
   "gerar-arquivo": { quando: '"faz um PDF disso", "me manda em planilha"' },
   lint: { quando: "saúde da pasta" },
   entrevista: { quando: '"quero ensinar uma tarefa"', modulo: "entrevista" },
+  promover: { quando: "fato repetido da memória vira regra ou skill", modulo: "promocaoMemoria" },
 });
 
 export const SO_DO_WORKSPACE = Object.freeze(["LOGS.md", "LEARNINGS.md"]);
