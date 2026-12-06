@@ -20,6 +20,8 @@ const GOOGLE = 'wss://generativelanguage.googleapis.com';
 const SESSAO = { voiceSessionId: 'vs-1', provider: 'google', transport: 'provider-websocket', protocol: 'google-live-bidi', clientSecret: 'token-de-uso-unico', websocketUrl: `${GOOGLE}/ws/falso`, audio: {}, initialMessage: { setup: {} }, model: 'modelo-falso' };
 const ROTAS = ['iniciar', 'contexto', 'ferramenta', 'fala', 'encerrar'].map((r) => `/api/agente/voz/${r}`);
 const ESTATICOS = ['/voz-tela.js', '/voz.css', '/voz.mjs', '/voz-worklet.js'];
+// Outras grafias do mesmo arquivo (percentual e caixa): o desligado tem de dar 404 em todas.
+const GRAFIAS = ['/%76oz.mjs', '/%76oz-worklet.js', '/Voz.mjs'];
 
 function gatewayFalso(respostas = {}) {
   const pedidos = [], ouvintes = new Set(), aoFechar = new Set();
@@ -90,7 +92,7 @@ test('voz desligada: as cinco rotas, a chave voz, a CSP e os arquivos voz* ficam
   assert.equal(csp, (await ana.get('/')).headers.get('content-security-policy'));
   assert.ok(!csp.includes('googleapis'));
   const ausente = await cru(await ana.get('/nao-existe.js'));
-  for (const arq of ESTATICOS) assert.deepEqual(await cru(await ana.get(arq)), ausente, arq);
+  for (const arq of [...ESTATICOS, ...GRAFIAS]) assert.deepEqual(await cru(await ana.get(arq)), ausente, arq);
   assert.deepEqual(voz.chamadas, []);
 });
 

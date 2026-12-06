@@ -81,6 +81,10 @@ const TIPOS = {
 };
 // Caminho de um arquivo estático em site/publico/, ou null. Barra `..`, nomes que começam com _ ou .,
 // testes e qualquer coisa que saia da pasta.
+// O caminho como o arquivoPublico o resolve (decodificado, caixa baixa); se não decodifica, vale o bruto.
+function caminhoDecodificado(caminho) {
+  try { return decodeURIComponent(caminho).toLowerCase(); } catch { return caminho; }
+}
 function arquivoPublico(caminho) {
   let decodificado;
   try { decodificado = decodeURIComponent(caminho); } catch { return null; }
@@ -925,7 +929,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz)));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
-      if (/^\/voz[-.]/.test(caminho) && !vozLigada()) return terminar(404, 'Página não encontrada.');
+      if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
       if (!estatico) return terminar(404, 'Página não encontrada.');
       let conteudo;
