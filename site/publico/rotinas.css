@@ -1,0 +1,339 @@
+/* Tela Rotinas: a linha do dia (uma raia por rotina, as horas da esquerda para a direita, o agora cortando todas),
+   a lista de todas as rotinas e a ficha lateral. Tokens e trilho vêm de casca.css; nada de cor ou fonte nova. */
+
+/* A página rola inteira (a casca prende a altura da janela para Conversa e editor). */
+.rotinas-page{height:auto;min-height:100dvh;
+  --pista-fundo:#0f1523;--entregue:var(--green);--nada:var(--amber);--falha:var(--red);--sem-registro:#8090ad;--previsto:var(--amber);--desligada:#6f7c97}
+.rotinas{
+  --info:268px;--vao:20px;--raia:58px;
+  width:min(100%,1200px);margin:28px auto;padding:32px;border-radius:14px;font-variant-numeric:tabular-nums}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* Cabeçalho: título, o dia em palavras e Nova rotina. */
+.cabeca{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.cabeca-titulo{display:grid;gap:4px;min-width:0}
+.cabeca h1{font-size:28px;letter-spacing:-.03em;line-height:1.2}
+.dia{margin:0;font-size:15px;font-weight:550;color:#c9d1e4;min-height:22px}
+.botao{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;border-radius:8px;border:1px solid var(--line);background:var(--raised);font-size:13px;font-weight:650;color:var(--ink);transition:background .2s,border-color .2s}
+.botao svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.botao.primario{background:var(--acao);border-color:var(--acao);color:#fff}
+.botao.primario:hover{background:#3172f0;border-color:#3172f0}
+
+.secao-cab{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;margin-bottom:14px}
+.rotinas h2{font-size:17px}
+.resumo{margin:0;font-size:13px;color:var(--muted)}
+.resumo b{color:var(--ink);font-weight:650}
+.resumo .r-falha b{color:var(--red)}
+
+/* ---------- Linha do dia ---------- */
+.dia-linha{margin-top:28px}
+.grade{position:relative}
+.eixo{display:grid;grid-template-columns:var(--info) minmax(0,1fr);gap:var(--vao);height:30px;align-items:center}
+.eixo-fuso{font-size:12px;color:var(--muted);padding-left:8px}
+.eixo-horas{position:relative;height:100%}
+.eixo-h{position:absolute;top:50%;left:calc(var(--pos)*100%);transform:translate(-50%,-50%);font:600 12px var(--mono);color:var(--muted);letter-spacing:.02em;white-space:nowrap}
+.eixo-h.perto-do-agora{visibility:hidden}
+
+.raias{list-style:none;margin:0;padding:0}
+.raias>li+li{border-top:1px solid rgba(38,48,71,.55)}
+.raia{all:unset;box-sizing:border-box;position:relative;width:100%;display:grid;grid-template-columns:var(--info) minmax(0,1fr);gap:var(--vao);min-height:var(--raia);align-items:center;border-radius:10px;cursor:pointer;transition:background .2s}
+.raia:hover{background:rgba(23,31,49,.72)}
+.raia:hover .raia-nome{color:var(--claro)}
+.raia:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.raia-info{display:grid;grid-template-columns:26px minmax(0,1fr);gap:0 12px;align-items:center;padding:8px 0 8px 8px;min-width:0}
+.raia-info .av{grid-row:span 2}
+.raia-nome{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;font-weight:650;letter-spacing:-.01em;color:var(--ink);transition:color .2s}
+.raia-nome>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.raia-quando{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pista{position:relative;height:100%;min-height:40px}
+.pista::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line)}
+
+/* Quem é de quem: a inicial, como em Pessoas. */
+.av{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font:700 12px/1 Manrope,system-ui,sans-serif;color:#dce8ff;background:radial-gradient(circle at 35% 30%,#25406f,#14213b);border:1px solid #2c4c8c;flex:none}
+
+/* Etiquetas na raia, na lista e na ficha. */
+.etq{flex:none;font:650 11.5px/1.5 Manrope,system-ui,sans-serif;padding:1px 8px;border-radius:20px;border:1px solid;white-space:nowrap}
+.etq.desligada{color:#b9c3d8;border-color:#3a4660}
+.etq.uma-vez{color:var(--amber);border-color:rgba(239,193,123,.4)}
+
+/* Marcas: cada execução de hoje. Disco cheio = já rodou (a cor é o resultado); anel com ponto = vai rodar (o símbolo do cron no mapa). */
+.execucao{position:absolute;z-index:3;top:50%;left:calc(var(--pos)*100%);display:flex;align-items:center;gap:7px;transform:translate(-11px,-50%);pointer-events:auto}
+.ponto{--c:var(--muted);position:relative;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--c);color:var(--bg);box-shadow:0 0 0 4px var(--pista-fundo);transition:transform .2s var(--mola)}
+.ponto svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.execucao time{font:600 12px var(--mono);color:#c9d1e4;white-space:nowrap}
+.execucao:hover .ponto{transform:scale(1.18)}
+[data-estado=entregue]>.ponto,.marca-mini[data-estado=entregue]{--c:var(--entregue)}
+[data-estado=nada]>.ponto,.marca-mini[data-estado=nada]{--c:var(--nada)}
+[data-estado="sem entrega"]>.ponto,.marca-mini[data-estado="sem entrega"]{--c:var(--nada)}
+[data-estado=falha]>.ponto,.marca-mini[data-estado=falha]{--c:var(--falha)}
+[data-estado="sem registro"]>.ponto,.marca-mini[data-estado="sem registro"]{--c:var(--sem-registro)}
+[data-estado=previsto]>.ponto,.marca-mini[data-estado=previsto]{--c:var(--previsto)}
+[data-estado=desligada]>.ponto,.marca-mini[data-estado=desligada]{--c:var(--desligada)}
+/* Ainda não rodou: anel. */
+[data-estado=previsto]>.ponto{background:var(--pista-fundo);border:2px solid var(--c);color:var(--c)}
+[data-estado=previsto]>.ponto svg{fill:currentColor;stroke:none}
+[data-estado="sem registro"]>.ponto{background:var(--pista-fundo);border:2px solid var(--c);color:var(--c)}
+[data-estado="sem registro"]>.ponto svg{stroke-width:2.2}
+[data-estado=desligada]>.ponto{background:var(--pista-fundo);border:2px dashed var(--c);color:var(--c)}
+[data-estado=previsto] time{color:var(--amber)}
+[data-estado=falha] time{color:var(--red)}
+[data-estado=desligada] time,[data-estado="sem registro"] time{color:var(--muted)}
+/* Lembrete de uma vez: alfinete em vez de bolinha. */
+[data-uma-vez]>.ponto{border-radius:50% 50% 50% 0;transform:rotate(-45deg)}
+[data-uma-vez]>.ponto svg{transform:rotate(45deg)}
+.execucao[data-uma-vez]:hover .ponto{transform:rotate(-45deg) scale(1.18)}
+
+/* Muitas vezes por dia: uma faixa contínua com um risquinho a cada meia hora, nunca 48 pontos. */
+.faixa{position:absolute;z-index:3;left:0;right:0;top:50%;height:26px;transform:translateY(-50%);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 12px;border-radius:13px;
+  border:1px solid rgba(239,193,123,.32);
+  background:linear-gradient(90deg,rgba(239,193,123,.16) 0 calc(var(--agora)*100%),rgba(239,193,123,.05) calc(var(--agora)*100%)),var(--pista-fundo);overflow:hidden}
+.faixa::before{content:"";position:absolute;inset:auto 0 0 0;height:6px;background:repeating-linear-gradient(90deg,rgba(239,193,123,.5) 0 1px,transparent 1px 100%);background-size:calc(100% / var(--n)) 100%;opacity:.8}
+.faixa span{position:relative;font-size:12px;font-weight:650;color:#f3d6a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.faixa .vezes{font-weight:550;color:var(--muted);flex:none}
+
+/* Rotina desligada: apagada, mas legível. Sem opacidade, para o texto continuar com contraste. */
+.raia[data-ligada=false] .raia-nome{color:#b9c3d8}
+.raia[data-ligada=false] .av{filter:grayscale(1);opacity:.7}
+.raia[data-ligada=false] .pista::before{background:repeating-linear-gradient(90deg,var(--line) 0 4px,transparent 4px 8px)}
+
+/* O agora e as horas: uma camada só sobre a coluna das pistas. */
+.agora-camada{position:absolute;z-index:2;top:0;bottom:0;left:calc(var(--info) + var(--vao));right:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg,rgba(160,172,198,.075) 0 1px,transparent 1px 100%);background-size:calc(100% / var(--horas)) 100%;
+  border-right:1px solid rgba(160,172,198,.075)}
+.passado{position:absolute;top:30px;bottom:0;left:0;width:calc(var(--agora)*100%);background:linear-gradient(90deg,rgba(220,232,255,0),rgba(220,232,255,.035));border-radius:0 0 0 10px}
+#agora{position:absolute;top:0;bottom:0;left:calc(var(--agora)*100%);width:0;border-left:1.5px solid rgba(220,232,255,.75)}
+#agora b{position:absolute;top:4px;left:0;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:2px 9px 2px 7px;border-radius:999px;background:var(--gelo);color:var(--bg);font:700 12px/18px var(--mono);white-space:nowrap}
+#agora b::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--acao);animation:respira 2.4s ease-in-out infinite}
+@keyframes respira{50%{opacity:.25;transform:scale(.7)}}
+
+/* Não roda hoje: a próxima em palavras. */
+.nao-hoje{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.nao-hoje h3{margin:0 0 10px;font-size:13px;font-weight:650;color:var(--muted)}
+.nao-hoje ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}
+.cedo{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:26px minmax(0,1fr);gap:0 12px;align-items:center;padding:10px 12px;border-radius:10px;border:1px dashed #34405c;cursor:pointer;transition:border-color .2s,background .2s}
+.cedo .av{grid-row:span 2}
+.cedo b{font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .2s}
+.cedo small{font-size:12px;color:var(--muted)}
+.cedo:hover{border-color:#51607c;background:rgba(23,31,49,.72)}
+.cedo:hover b{color:var(--claro)}
+.cedo:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+
+.legenda{list-style:none;margin:18px 0 0;padding:14px 0 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px;color:var(--muted)}
+.legenda li{display:flex;align-items:center;gap:8px}
+.marca-mini{--c:var(--muted);width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.marca-mini[data-estado=previsto],.marca-mini[data-estado="sem registro"]{background:none;border:2px solid var(--c);width:11px;height:11px;box-sizing:border-box}
+.marca-mini[data-estado=desligada]{background:none;border:1.5px dashed var(--c);width:11px;height:11px;box-sizing:border-box}
+.marca-mini[data-uma-vez]{border-radius:50% 50% 50% 0;transform:rotate(-45deg)}
+
+/* Dica do ponteiro: hora e resultado daquela execução. */
+.dica{position:fixed;z-index:30;left:var(--x,0);top:var(--y,0);transform:translate(-50%,calc(-100% - 12px));display:grid;gap:2px;padding:8px 12px;border-radius:10px;border:1px solid #34405c;background:rgba(16,22,36,.97);backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(2,5,12,.55);pointer-events:none;white-space:nowrap;animation:dica-entra .14s var(--mola)}
+.dica b{font:700 12px var(--mono);color:var(--ink)}
+.dica span{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#d6ddee}
+.dica span::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c,var(--muted))}
+@keyframes dica-entra{from{opacity:0;transform:translate(-50%,calc(-100% - 6px))}}
+
+/* ---------- Lista ---------- */
+.todas{margin-top:36px}
+.lista-cab,.linha-rotina{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1.3fr);gap:16px;align-items:center}
+.lista-cab{padding:0 12px 8px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
+.lista-rotinas{list-style:none;margin:0;padding:0}
+.lista-rotinas>li+li{border-top:1px solid rgba(38,48,71,.55)}
+.linha-rotina{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1.3fr);gap:16px;align-items:center;min-height:60px;padding:10px 12px;border-radius:10px;cursor:pointer;font-size:13px;transition:background .2s}
+.linha-rotina:hover{background:rgba(23,31,49,.72)}
+.linha-rotina:hover .lr-nome b{color:var(--claro)}
+.linha-rotina:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.lr-nome{display:flex;align-items:center;gap:12px;min-width:0}
+.lr-nome b{font-size:14px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .2s}
+.lr-quando{color:#c9d1e4}
+.lr-canal{display:grid;gap:2px;color:#c9d1e4;min-width:0}
+.lr-canal span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-canal .invalido,.canais .invalido{color:var(--amber)}
+.lr-ultima{display:grid;grid-template-columns:10px minmax(0,1fr);gap:0 10px;align-items:center;min-width:0}
+.lr-ultima .marca-mini{grid-row:span 2}
+.lr-ultima span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-ultima small{font:12px var(--mono);color:var(--muted)}
+.lr-ultima.nunca{grid-template-columns:minmax(0,1fr);color:var(--muted)}
+.linha-rotina[data-ligada=false] .lr-nome b{color:#b9c3d8}
+[data-resultado=entregue]{--c:var(--entregue)}[data-resultado=nada],[data-resultado="sem entrega"]{--c:var(--nada)}[data-resultado=falha]{--c:var(--falha)}
+.lr-ultima[data-resultado=falha] span{color:var(--red)}
+
+/* ---------- Estados da página ---------- */
+.carregando{margin-top:28px}
+.osso{display:block;border-radius:6px;background:linear-gradient(90deg,#161e2f 0,#1d2740 50%,#161e2f 100%);background-size:200% 100%;animation:osso 1.4s ease-in-out infinite}
+@keyframes osso{to{background-position:-200% 0}}
+.osso-dia{width:200px;height:14px;margin-top:4px}
+.osso-titulo{width:72px;height:16px;margin-bottom:22px}
+.osso-eixo{height:1px;background:var(--line);margin:0 0 6px calc(var(--info) + var(--vao))}
+.osso-raia{display:grid;grid-template-columns:var(--info) minmax(0,1fr);gap:var(--vao);height:var(--raia);align-items:center;border-top:1px solid rgba(38,48,71,.55)}
+.osso-nome{width:60%;height:12px;margin-left:8px}
+.osso-pista{position:relative;height:1px;background:var(--line)}
+.osso-pista i{position:absolute;top:-9px;width:18px;height:18px;border-radius:50%;background:#1d2740}
+.osso-raia:nth-child(3) i{left:8%}.osso-raia:nth-child(4) i{left:26%}.osso-raia:nth-child(5) i{left:41%}.osso-raia:nth-child(6) i{left:60%}.osso-raia:nth-child(7) i{left:83%}
+
+.falha-leitura{margin-top:24px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:16px 18px;border:1px solid rgba(255,152,168,.45);border-radius:12px;background:rgba(255,152,168,.06)}
+.falha-ico{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:rgba(255,152,168,.12);color:var(--red)}
+.falha-ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.falha-leitura strong{font-size:14px;color:var(--ink)}
+.falha-leitura p{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--red);overflow-wrap:anywhere}
+
+.vazio-rotinas{margin:28px auto 8px;max-width:520px;text-align:center;display:grid;justify-items:center;gap:12px}
+.vazio-rotinas p{margin:0;font-size:14px;line-height:1.65;color:var(--muted);text-wrap:pretty}
+.vazio-rotinas .botao{margin-top:6px}
+.vazio-dia{position:relative;width:min(100%,420px);height:120px;margin-bottom:8px;border-radius:12px;background:repeating-linear-gradient(90deg,rgba(160,172,198,.07) 0 1px,transparent 1px 100%);background-size:calc(100% / 8) 100%}
+.vazio-eixo{position:absolute;left:0;right:0;top:20px;height:1px;background:var(--line)}
+.vazio-raia{position:absolute;left:0;right:0;height:26px;border-radius:13px;border:1.5px dashed #34405c}
+.vazio-raia:nth-of-type(3){top:44px;right:38%}.vazio-raia:nth-of-type(4){top:80px;left:30%}
+.vazio-agora{position:absolute;top:8px;bottom:0;left:52%;border-left:1.5px solid rgba(220,232,255,.6)}
+
+/* ---------- Ficha ---------- */
+.ficha-rotina{width:min(470px,calc(100vw - 24px));height:calc(100dvh - 24px);max-height:none;margin:12px 12px 12px auto;padding:0;border:1px solid #34405c;border-radius:16px;background:rgba(16,22,36,.97);backdrop-filter:blur(14px);color:var(--ink);box-shadow:-24px 0 60px rgba(2,5,12,.45);overflow:hidden;font-size:14px}
+.ficha-rotina[open]{display:flex;flex-direction:column;animation:ficha-entra .28s var(--mola)}
+.ficha-rotina::backdrop{background:rgba(5,8,15,.5);backdrop-filter:blur(2px);animation:fundo-entra .2s ease-out}
+@keyframes ficha-entra{from{opacity:0;transform:translateX(28px)}}
+@keyframes fundo-entra{from{opacity:0}}
+.ficha-rolo{flex:1;min-height:0;overflow:auto;padding:22px 24px 8px;overscroll-behavior:contain}
+.ficha-cab{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:14px;align-items:center}
+.ficha-ico{display:grid;place-items:center;width:48px;height:48px;border-radius:13px;background:rgba(239,193,123,.12);color:var(--amber)}
+.ficha-ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ficha-rotina[data-ligada=false] .ficha-ico{background:var(--raised);color:var(--muted)}
+.ficha-titulo{min-width:0}
+.ficha-titulo h2:focus{outline:0}
+.ficha-titulo h2{font-size:21px;font-weight:700;letter-spacing:-.025em;line-height:1.25;overflow-wrap:anywhere}
+.ficha-quem{display:flex;align-items:center;gap:8px;margin:4px 0 0;font-size:13px;color:var(--muted)}
+.ficha-quem .av{width:20px;height:20px;font-size:10px}
+.fechar{display:grid;place-items:center;width:40px;height:40px;min-height:0!important;padding:0!important;border-color:transparent!important;background:transparent!important;color:var(--muted)}
+.fechar:hover{color:var(--ink);background:var(--raised)!important}
+.fechar svg{width:20px;height:20px}
+
+.ficha-liga{margin-top:20px;display:grid;gap:6px;padding:14px 16px;border-radius:12px;border:1px solid var(--line);background:var(--poco);transition:border-color .2s}
+.ficha-liga:has([aria-checked=true]){border-color:#2c4c8c}
+.interruptor{display:inline-flex!important;align-items:center;gap:12px;justify-self:start;min-height:36px!important;padding:2px 6px 2px 0!important;border:0!important;background:none!important;font-size:15px!important;font-weight:650;color:var(--ink)}
+.interruptor:focus-visible{outline:2px solid var(--gelo);outline-offset:4px}
+.chave{position:relative;flex:none;width:44px;height:26px;border-radius:999px;background:#2a3348;border:1px solid var(--line);transition:background .2s,border-color .2s}
+.chave::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .22s var(--mola),background .2s}
+.interruptor[aria-checked=true] .chave{background:#27427a;border-color:var(--claro)}
+.interruptor[aria-checked=true] .chave::after{transform:translateX(18px);background:var(--claro)}
+.interruptor[aria-busy=true] .chave::after{animation:respira 1s ease-in-out infinite}
+.interruptor[aria-disabled=true]{opacity:1!important;cursor:progress!important}
+.interruptor[aria-disabled=true] .chave{opacity:.7}
+.liga-texto{margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
+.liga-texto b{color:var(--ink);font-weight:650}
+
+.ficha-aviso{margin:16px 0 0;padding:12px 14px;border-radius:12px;font-size:13px;line-height:1.55}
+.ficha-aviso.lembrete{border:1px solid rgba(239,193,123,.35);background:rgba(239,193,123,.06);color:#f3d6a8}
+.ficha-erro{margin:12px 0 0;padding:10px 14px;border-radius:10px;border:1px solid rgba(255,152,168,.45);background:rgba(255,152,168,.06);font-size:13px;line-height:1.55;color:var(--red)}
+
+.ficha-bloco{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+.ficha-bloco h3{margin:0 0 10px;font-size:13px;font-weight:650;color:var(--muted)}
+.ficha-quando{margin:0;font-size:17px;font-weight:650;letter-spacing:-.02em}
+.ficha-proxima{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.ficha-proxima b{color:var(--amber);font-weight:650}
+.ficha-horario{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:14px}
+.campo{display:grid;gap:6px;min-width:0}
+.campo label{font-size:12px;font-weight:600;color:var(--muted)}
+.ficha-horario input,.ficha-horario select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--raised);color:var(--ink);font:inherit;font-size:14px;font-weight:550;color-scheme:dark}
+.ficha-horario input{font-family:var(--mono)}
+.ficha-horario input:focus,.ficha-horario select:focus{outline:0;border-color:var(--gelo)}
+.ficha-horario button{min-height:42px!important}
+.ficha-horario button:not(:disabled){background:var(--acao);border-color:var(--acao);color:#fff}
+.ficha-horario button:not(:disabled):hover{background:#3172f0;border-color:#3172f0}
+.ficha-horario button:disabled{opacity:.5;cursor:default}
+.ficha-horario button[aria-busy=true]{opacity:.75;cursor:progress}
+.ficha-nota{margin:12px 0 0;font-size:13px;line-height:1.55;color:var(--muted)}
+.ficha-nota a,.link{color:var(--claro);text-decoration:underline;text-decoration-color:rgba(122,169,255,.4);text-underline-offset:3px;font-weight:600}
+.ficha-nota a:hover,.link:hover{color:var(--gelo);text-decoration-color:currentColor}
+
+.canais{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.canais li{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--raised);font-size:13px}
+.canais li::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--claro)}
+.canais li.invalido{border-color:rgba(239,193,123,.4);background:rgba(239,193,123,.06)}
+.canais li.invalido::before{background:var(--amber)}
+
+.ficha-faz .pedido{margin:0;padding:12px 14px;border-radius:10px;background:var(--poco);border:1px solid var(--line);font-size:14px;line-height:1.6;color:#d6ddee;overflow-wrap:anywhere}
+.ficha-faz h4{margin:16px 0 6px;font-size:13px;font-weight:650;color:var(--ink)}
+.ficha-faz p{margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
+.ficha-faz ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ficha-faz li{display:grid;gap:2px;font-size:13px;line-height:1.5;color:#c9d1e4}
+.ficha-faz code{font:600 12px var(--mono);color:var(--ink);overflow-wrap:anywhere}
+.ficha-faz small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.ficha-faz .aviso{margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid rgba(239,193,123,.35);color:#f3d6a8;background:rgba(239,193,123,.06)}
+
+/* Últimas vezes: a mesma marca da linha do dia, numa linha vertical. */
+.ultimas{list-style:none;margin:0;padding:0;position:relative}
+.ultimas li{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:40px}
+.ultimas li:not(:last-child)::after{content:"";position:absolute;left:10.5px;top:30px;bottom:-10px;width:1px;background:var(--line)}
+.ultimas .ponto{width:22px;height:22px;box-shadow:none}
+.ultimas .ponto svg{width:13px;height:13px}
+.ultimas span{font-size:14px;color:#d6ddee}
+.ultimas [data-estado=falha] span{color:var(--red)}
+.ultimas time{font:12px var(--mono);color:var(--muted);white-space:nowrap}
+.ultimas .nunca{display:block;min-height:0;font-size:13px;color:var(--muted)}
+
+.ficha-pe{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;border-top:1px solid var(--line);background:rgba(12,18,32,.9);font-size:13px}
+.texto-perigo{min-height:40px!important;padding:6px 12px!important;border-color:transparent!important;background:transparent!important;color:var(--red)!important}
+.texto-perigo:hover{background:rgba(255,152,168,.08)!important;border-color:rgba(255,152,168,.35)!important}
+.apagar-confirma{flex:none;padding:18px 24px 20px;border-top:1px solid rgba(255,152,168,.45);background:rgba(36,16,24,.6);animation:fundo-entra .18s ease-out}
+.apagar-confirma:focus{outline:0}
+.apagar-confirma h3{margin:0;font-size:15px;font-weight:700;overflow-wrap:anywhere}
+.apagar-confirma p{margin:6px 0 0;font-size:13px;line-height:1.55;color:#c9d1e4}
+.apagar-bts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.perigo-cheio{background:var(--red)!important;border-color:var(--red)!important;color:var(--bg)!important}
+.perigo-cheio:hover{background:#ffb1bd!important}
+
+/* ---------- 390 px: a linha do dia fica, com o nome acima da pista ---------- */
+@media(max-width:860px){.rotinas{--info:210px}.lista-cab{display:none}
+  .linha-rotina{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 16px}
+}
+@media(max-width:700px){
+  .rotinas{margin:0 auto;padding:22px 16px 24px;--raia:74px}
+  .cabeca{align-items:center;padding-bottom:18px}
+  .cabeca h1{font-size:24px}
+  .dia{font-size:14px}
+  .cabeca .botao{min-height:40px;padding:8px 14px}
+  .eixo{grid-template-columns:minmax(0,1fr);height:28px}
+  .eixo-fuso{display:none}
+  .eixo-h:not(.a-cada-3){display:none}
+  .raia{grid-template-columns:minmax(0,1fr);gap:0;align-items:stretch;padding:8px 0 4px}
+  .raia-info{padding:0 4px;grid-template-columns:22px minmax(0,1fr);gap:0 10px}
+  .raia-info .av{width:22px;height:22px;font-size:10px}
+  .raia-nome,.raia-quando{text-shadow:0 0 6px var(--bg),0 0 3px var(--bg),0 0 1px var(--bg)}
+  .raia-nome{font-size:14px}
+  .pista{min-height:34px}
+  .execucao{transform:translate(-9px,-50%);gap:5px}
+  .ponto{width:18px;height:18px;box-shadow:0 0 0 3px var(--pista-fundo)}
+  .ponto svg{width:12px;height:12px}
+  .execucao time{font-size:11.5px}
+  .execucao.perto-do-fim{flex-direction:row-reverse;transform:translate(calc(-100% + 9px),-50%)}
+  .faixa{height:22px;padding:0 10px}
+  .agora-camada{left:0}
+  .passado{border-radius:0}
+  #agora b{font-size:11.5px;padding:1px 8px 1px 6px}
+  .nao-hoje ul{grid-template-columns:minmax(0,1fr)}
+  .osso-eixo{margin-left:0}
+  .osso-raia{grid-template-columns:minmax(0,1fr);gap:14px;height:auto;padding:14px 0 18px;align-content:center}
+  .osso-nome{margin-left:4px}
+  .legenda{gap:8px 14px}
+  .todas{margin-top:30px}
+  .linha-rotina{grid-template-columns:minmax(0,1fr);gap:4px;padding:12px 8px}
+  .lr-nome{gap:10px}
+  .lr-quando,.lr-canal{padding-left:36px;font-size:12.5px;color:var(--muted)}
+  .lr-canal{display:flex;flex-wrap:wrap;gap:0 10px}
+  .lr-ultima{padding-left:36px;margin-top:2px}
+  .falha-leitura{grid-template-columns:auto minmax(0,1fr)}
+  .falha-leitura button{grid-column:1/-1}
+  /* Ficha vira folha de baixo. */
+  .ficha-rotina{width:100%;max-width:100%;height:auto;max-height:92dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:18px 18px 0 0;box-shadow:0 -20px 60px rgba(2,5,12,.5)}
+  .ficha-rotina[open]{animation-name:folha-sobe}
+  .ficha-rolo{padding:18px 16px 8px}
+  .ficha-rolo::before{content:"";display:block;width:40px;height:4px;margin:-6px auto 14px;border-radius:4px;background:#34405c}
+  .ficha-horario{grid-template-columns:104px minmax(0,1fr)}
+  .ficha-horario button{grid-column:1/-1}
+  .ficha-pe{flex-wrap:wrap;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+  .apagar-confirma{padding:16px}
+  .apagar-bts button{flex:1}
+}
+@keyframes folha-sobe{from{opacity:0;transform:translateY(40px)}}
+
+@media(prefers-reduced-motion:reduce){
+  .rotinas *,.rotinas *::before,.rotinas *::after,.dica,.ficha-rotina,.ficha-rotina *,.ficha-rotina::backdrop,.ficha-rotina *::after{animation:none!important;transition:none!important}
+}

@@ -80,7 +80,7 @@ function desenharDetalhe(item,tipo) {
     if(item.coleta)d.append(coletaDoApp(item));
     if(['composio','oauth'].includes(item.remocao?.tipo))d.append(ferramentasDoApp(item));
   }
-  if(tipo==='cron')d.append(campos([['Pessoa',nomePessoa(item.pessoa)],['Quando',item.quando||item.horario||'Inválido'],['Próxima',item.proxima?hora(item.proxima):'Fora dos próximos 7 dias'],['Última',hora(item.ultima)],['Resultado',item.resultado],['Estado',item.status]]));
+  if(tipo==='cron')d.append(campos([['Pessoa',nomePessoa(item.pessoa)],['Quando',item.quando||item.horario||'Inválido'],['Próxima',item.status==='desligada'?'Desligada, não roda':item.proxima?hora(item.proxima):'Fora dos próximos 7 dias'],['Última',hora(item.ultima)],['Resultado',item.resultado],['Estado',item.status]]));
   if(tipo==='cron')d.append(oQueFaz(item));
   if(tipo==='cron'&&item.liberar?.length)d.append(liberarNaRotina(item));
   if(tipo==='skill')d.append(elemento('p',item.descricao));
@@ -403,7 +403,7 @@ const SECOES={
   }},
   rotinas:{titulo:'Tarefas agendadas',tipo:'cron',render(c) {
     const pessoa=pessoaSelecionada(),crons=estado.crons.filter(x=>!pessoa||x.pessoa===pessoa);
-    c.append(nova('Nova rotina','rotina'),crons.length?lista(crons.map(x=>linha(x,'cron',`${nomePessoa(x.pessoa)}. Próxima: ${x.proxima?hora(x.proxima):'fora dos próximos 7 dias'}. Última: ${hora(x.ultima)}.`,x.resultado==='sem registro'?x.status:x.resultado)))
+    c.append(nova('Nova rotina','rotina'),crons.length?lista(crons.map(x=>linha(x,'cron',x.status==='desligada'?`${nomePessoa(x.pessoa)}. Desligada, não roda. Última: ${hora(x.ultima)}.`:`${nomePessoa(x.pessoa)}. Próxima: ${x.proxima?hora(x.proxima):'fora dos próximos 7 dias'}. Última: ${hora(x.ultima)}.`,x.status==='desligada'?'desligada':x.resultado==='sem registro'?x.status:x.resultado)))
       :vazio(pessoa?'Nenhum cron aprovado para esta pessoa.':'Nenhuma tarefa agendada. Crie a primeira pelo botão acima.'));
     return {resumo:(pessoa?nomePessoa(pessoa)+'. ':'')+'Próximas execuções no horário de São Paulo.'};
   }},
@@ -510,7 +510,7 @@ $('atualizar').addEventListener('click',atualizar);
 $('limpar').addEventListener('click',()=>limparSelecao());
 $('fechar-painel').addEventListener('click',()=>abrirSecao(null));
 // No trilho as seções são links (/#skills): aqui abrem sem sair da página; Conversa navega.
-for(const a of document.querySelectorAll('#trilho [data-s],#abas [data-s]'))if(a.dataset.s==='mapa'||Object.hasOwn(SECOES,a.dataset.s))a.addEventListener('click',e=>{e.preventDefault();if(estado)abrirSecao(a.dataset.s);});
+for(const a of document.querySelectorAll('#trilho [data-s],#abas [data-s]'))if(a.dataset.s==='mapa'||(Object.hasOwn(SECOES,a.dataset.s)&&a.getAttribute('href').startsWith('/#')))a.addEventListener('click',e=>{e.preventDefault();if(estado)abrirSecao(a.dataset.s);});
 // Organização do mapa: um botão que mostra a vista atual e abre as quatro num menu pequeno.
 const abrirVistas=(aberto,foco)=>{$('vistas').hidden=!aberto;$('vista-botao').setAttribute('aria-expanded',String(aberto));if(aberto&&foco)$('vistas').querySelector('[aria-checked=true]').focus();if(!aberto&&foco)$('vista-botao').focus();};
 $('vista-botao').addEventListener('click',()=>abrirVistas($('vistas').hidden,true));

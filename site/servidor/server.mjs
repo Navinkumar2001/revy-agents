@@ -67,6 +67,8 @@ const PAGINAS = {
   '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
   // Canal WhatsApp das pessoas (peça 3): só com whatsappAtivo, lido a cada pedido. /whatsapp é a prospecção.
   '/canal-whatsapp': 'canal-whatsapp.html',
+  // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
+  '/rotinas': 'rotinas.html',
 };
 // Os dois módulos de navegador que ficam em ops/comum porque o backend também os importa.
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
@@ -102,8 +104,8 @@ const ESPECULACAO = JSON.stringify({
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp' };
-async function pagina(arquivo, caminho, dono = false, fila = false, canal = false) {
+const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas' };
+async function pagina(arquivo, caminho, dono = false, fila = false, canal = false, rotinas = false) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
   let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
@@ -112,6 +114,8 @@ async function pagina(arquivo, caminho, dono = false, fila = false, canal = fals
   trilho = fila ? trilho.replace(/(<a [^>]*) data-fila hidden>/g, '$1 data-fila>') : trilho.replace(/^<a [^>]*data-fila.*\r?\n/gm, '');
   // O item do Canal WhatsApp (data-canal-whatsapp) só aparece com o canal ligado (whatsappAtivo); desligado, sai inteiro.
   trilho = canal ? trilho.replace(/(<a [^>]*) data-canal-whatsapp hidden>/g, '$1 data-canal-whatsapp>') : trilho.replace(/^<a [^>]*data-canal-whatsapp.*\r?\n/gm, '');
+  // Com a tela de rotinas ligada, o item Rotinas é link de página; desligada, continua abrindo a seção do mapa.
+  if (rotinas) trilho = trilho.replace('href="/#rotinas"', 'href="/rotinas"');
   const ativo = TRILHO_ATIVO[caminho];
   return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
 }
@@ -863,11 +867,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!whatsappAtivo(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o canal WhatsApp.');
       }
+      if (caminho === '/rotinas') {
+        if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
+        if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');
+      }
       if (PAGINAS[caminho]) {
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
-        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz)));
+        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz)));
       }
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
       if (!estatico) return terminar(404, 'Página não encontrada.');

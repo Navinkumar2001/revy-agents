@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Rotinas · Brain</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/rotinas.css">
+<script type="module" src="/rotinas.js"></script>
+</head>
+<body class="editor-page rotinas-page">
+<a class="skip" href="#lista-rotinas">Ir para a lista de rotinas</a>
+<!--trilho-->
+
+<main class="rotinas vidro" id="rotinas" aria-busy="true">
+<header class="cabeca">
+<div class="cabeca-titulo">
+<h1>Rotinas</h1>
+<p id="rotinas-dia" class="dia"><span class="osso osso-dia"></span></p>
+</div>
+<a class="botao primario" id="nova-rotina" href="/conversa?criar=rotina"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova rotina</a>
+</header>
+
+<div id="rotinas-erro" class="falha-leitura" role="alert" hidden>
+<span class="falha-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v5m0 3.5v.01"/><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+<div><strong>Não deu para ler as rotinas.</strong><p id="rotinas-erro-texto"></p></div>
+<button type="button" id="rotinas-tentar">Tentar de novo</button>
+</div>
+
+<div id="rotinas-carregando" class="carregando" aria-hidden="true">
+<div class="osso osso-titulo"></div>
+<div class="osso-eixo"></div>
+<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
+<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
+<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
+<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
+<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
+</div>
+<p class="visually-hidden" role="status" id="rotinas-status">Carregando as rotinas…</p>
+
+<section id="rotinas-vazio" class="vazio-rotinas" aria-labelledby="vazio-titulo" hidden>
+<div class="vazio-dia" aria-hidden="true"><span class="vazio-eixo"></span><span class="vazio-agora"></span><span class="vazio-raia"></span><span class="vazio-raia"></span></div>
+<h2 id="vazio-titulo">Nenhuma rotina ainda</h2>
+<p>Uma rotina é um pedido que o agente cumpre sozinho, no horário que você escolher: um resumo do dia às 9h, um lembrete na sexta. Você pede pela conversa e aprova o cartão; ela aparece aqui.</p>
+<a class="botao primario" href="/conversa?criar=rotina">Criar pela conversa</a>
+</section>
+
+<section id="linha-do-dia" class="dia-linha" aria-labelledby="hoje-titulo" hidden>
+<header class="secao-cab">
+<h2 id="hoje-titulo">Hoje</h2>
+<p id="hoje-resumo" class="resumo"></p>
+</header>
+<div class="grade" id="grade">
+<div class="eixo" aria-hidden="true"><span class="eixo-fuso">Horário de São Paulo</span><span class="eixo-horas" id="eixo-horas"></span></div>
+<ol class="raias" id="raias"></ol>
+<div class="agora-camada" aria-hidden="true"><span class="passado"></span><span id="agora"><b id="agora-hora"></b></span></div>
+</div>
+<section id="nao-hoje" class="nao-hoje" aria-labelledby="nao-hoje-titulo" hidden>
+<h3 id="nao-hoje-titulo">Não roda hoje</h3>
+<ul id="nao-hoje-lista"></ul>
+</section>
+<ul class="legenda" aria-label="Legenda das marcas">
+<li><i class="marca-mini" data-estado="entregue"></i>Entregue</li>
+<li><i class="marca-mini" data-estado="nada"></i>Nada a avisar</li>
+<li><i class="marca-mini" data-estado="falha"></i>Falhou</li>
+<li><i class="marca-mini" data-estado="sem registro"></i>Sem registro</li>
+<li><i class="marca-mini" data-estado="previsto"></i>Vai rodar</li>
+<li><i class="marca-mini" data-estado="previsto" data-uma-vez></i>Lembrete de uma vez</li>
+<li><i class="marca-mini" data-estado="desligada"></i>Desligada</li>
+</ul>
+</section>
+
+<section id="todas" class="todas" aria-labelledby="todas-titulo" hidden>
+<header class="secao-cab"><h2 id="todas-titulo">Todas as rotinas</h2><p id="todas-conta" class="resumo"></p></header>
+<div class="lista-cab" aria-hidden="true"><span>Rotina</span><span>Quando</span><span>Para onde vai</span><span>Última vez</span></div>
+<ul id="lista-rotinas" class="lista-rotinas"></ul>
+</section>
+</main>
+
+<div id="dica" class="dica" aria-hidden="true" hidden><b id="dica-hora"></b><span id="dica-texto"></span></div>
+
+<dialog id="ficha-rotina" class="ficha-rotina" aria-labelledby="ficha-nome">
+<div class="ficha-rolo">
+<header class="ficha-cab">
+<span id="ficha-ico" class="ficha-ico" aria-hidden="true"></span>
+<div class="ficha-titulo"><h2 id="ficha-nome" tabindex="-1"></h2><p id="ficha-quem" class="ficha-quem"></p></div>
+<button type="button" id="ficha-fechar" class="fechar" aria-label="Fechar a ficha" title="Fechar (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</header>
+
+<div id="ficha-liga-caixa" class="ficha-liga">
+<button type="button" id="ficha-ligada" class="interruptor" role="switch" aria-checked="true" aria-describedby="ficha-liga-texto"><span class="chave" aria-hidden="true"></span><span>Rodar no horário</span></button>
+<p id="ficha-liga-texto" class="liga-texto"></p>
+</div>
+<p id="ficha-uma-vez" class="ficha-aviso lembrete" hidden>Lembrete de uma vez: toca no dia marcado e sai da lista depois de entregue. Para mudar a data, peça pela conversa.</p>
+<p id="ficha-erro" class="ficha-erro" role="alert" hidden></p>
+
+<section class="ficha-bloco" aria-labelledby="ficha-quando-t">
+<h3 id="ficha-quando-t">Quando</h3>
+<p id="ficha-quando" class="ficha-quando"></p>
+<p id="ficha-proxima" class="ficha-proxima"></p>
+<form id="ficha-horario" class="ficha-horario">
+<div class="campo"><label for="ficha-hora">Hora</label><input type="time" id="ficha-hora" required></div>
+<div class="campo"><label for="ficha-dias">Dias</label><select id="ficha-dias"></select></div>
+<button type="submit" id="ficha-salvar-horario" disabled>Salvar horário</button>
+</form>
+<p id="ficha-so-conversa" class="ficha-nota" hidden>Este horário só muda pela conversa. <a href="/conversa?de=rotinas">Mudar pela conversa</a></p>
+</section>
+
+<section class="ficha-bloco" aria-labelledby="ficha-canal-t">
+<h3 id="ficha-canal-t">Para onde vai</h3>
+<ul id="ficha-canal" class="canais"></ul>
+</section>
+
+<section class="ficha-bloco" aria-labelledby="ficha-faz-t">
+<h3 id="ficha-faz-t">O que faz</h3>
+<div id="ficha-faz" class="ficha-faz"></div>
+</section>
+
+<section class="ficha-bloco" aria-labelledby="ficha-ultimas-t">
+<h3 id="ficha-ultimas-t">Últimas vezes</h3>
+<ol id="ficha-ultimas" class="ultimas"></ol>
+</section>
+</div>
+
+<footer class="ficha-pe" id="ficha-pe">
+<a id="ficha-conversa" class="link" href="/conversa?de=rotinas">Mudar o pedido ou quem recebe pela conversa</a>
+<button type="button" id="ficha-apagar" class="texto-perigo">Apagar</button>
+</footer>
+<section id="ficha-apagar-confirma" class="apagar-confirma" role="alertdialog" aria-labelledby="apagar-t" aria-describedby="apagar-d" tabindex="-1" hidden>
+<h3 id="apagar-t"></h3>
+<p id="apagar-d">Ela para de rodar e sai da lista. Para ter de volta, é preciso criar de novo pela conversa.</p>
+<div class="apagar-bts"><button type="button" id="apagar-nao">Cancelar</button><button type="button" id="apagar-sim" class="perigo-cheio">Apagar rotina</button></div>
+</section>
+</dialog>
+</body>
+</html>

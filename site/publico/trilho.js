@@ -39,6 +39,7 @@ document.getElementById('fab-conversa')?.addEventListener('click', e => {
   const q = new URLSearchParams(location.search), p = location.pathname, de = new URLSearchParams();
   const ligar = (tipo, chave) => { if (q.get(chave)) { de.set('de', tipo); de.set(chave, q.get(chave)); } };
   if (p === '/skill') ligar('skill', 'skill'); else if (p === '/projetos') ligar('projeto', 'projeto'); else if (p === '/pessoas') ligar('pessoa', 'pessoa');
+  else if (p === '/rotinas') de.set('de', 'rotinas');
   else if (p === '/') de.set('de', location.hash === '#rotinas' ? 'rotinas' : 'mapa');
   if (de.size) { e.preventDefault(); location.href = '/conversa?' + de; }
 });
