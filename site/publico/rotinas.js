@@ -1,18 +1,17 @@
-// Tela Rotinas (peça 11): o dia como raias (uma por rotina, as horas da esquerda para a direita, o agora cortando todas),
-// a lista de todas as rotinas e a ficha lateral com o interruptor e a troca de horário. Só o dono chega aqui.
+// Tela Rotinas (peça 11): a semana em 5 colunas (Hoje, Amanhã e os três dias seguintes), cada uma em Manhã / Tarde / Noite,
+// a faixa das que rodam o dia todo e a ficha lateral com o interruptor e a troca de horário. Só o dono chega aqui.
 // O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
 import { DIAS } from '/criar.mjs';
-import { colide, diaEmPalavras, horaSP, janelaDeHoras, naoRodaHoje, ordemDaLista, ordemDasRaias, passadoCurto, posicao, proximaEmPalavras, resumoDoDia } from '/rotinas-dia.mjs';
+import {
+  dataCurta, diaDaSemana, diaEmPalavras, diasEmTexto, faixaDeDias, fraseDoCartao, horaSP, lerHorario, minutoSP, nomeDoDia, PALAVRA,
+  parteDoDia, passadoCurto, proximaEmPalavras, quandoFoi, SEMANA, SEMANA_CURTA, somarDias, vezesDoDia, diasEntre,
+} from '/rotinas-dia.mjs';
 
 const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const MINUTO = 60000;
-// O que cada estado diz na dica e no leitor de tela.
-const TEXTO = {
-  previsto: 'Vai rodar', entregue: 'Mensagem entregue', nada: 'Rodou, mas não tinha nada a avisar', falha: 'Falhou',
-  'sem entrega': 'Nada entregue', 'sem registro': 'Sem registro: não dá para saber se rodou', desligada: 'Desligada, não roda',
-};
-const COR = { previsto: 'var(--amber)', entregue: 'var(--green)', nada: 'var(--amber)', 'sem entrega': 'var(--amber)', falha: 'var(--red)', 'sem registro': '#8090ad', desligada: '#6f7c97' };
+const DIAS_NA_TELA = 5;
+const ANTES = -14, DEPOIS = 30;
 const ICONE = {
   entregue: '<path d="m6.5 12.5 3.5 3.5 7.5-8"/>', nada: '<path d="M7.5 12h9"/>', 'sem entrega': '<path d="M12 7v6"/><path d="M12 16.8v.01"/>',
   falha: '<path d="m8 8 8 8M16 8l-8 8"/>', 'sem registro': '<path d="M9.8 9.6a2.3 2.3 0 1 1 3.2 2.1c-.6.3-1 .8-1 1.4v.3"/><path d="M12 16.8v.01"/>',
@@ -25,7 +24,7 @@ const ICONE_FICHA = {
 };
 
 let dados = null, csrf = null, desvio = 0, detalhe = null, aberta = null, origem = null, salvando = false, lendo = false;
-let inicio = 7, fim = 20, baseHorario = null;
+let baseHorario = null, inicio = 0, escolhido = 0;
 
 function elemento(tag, texto, classe) {
   const n = document.createElement(tag);
@@ -52,173 +51,146 @@ const pedir = (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content
 const agoraIso = () => new Date(Date.now() + desvio).toISOString();
 const pessoaNome = (id) => dados.pessoas.find((p) => p.id === id)?.nome ?? id;
 const variasPessoas = () => dados.pessoas.length > 1;
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const rotinaDe = (id) => dados?.rotinas.find((x) => x.id === id);
 
-// O texto da execução: o da linha do log que casou (mesma regra de [t, t+60 min)), senão o do estado.
-function textoDaExecucao(r, h) {
-  if (h.estado === 'previsto' || h.estado === 'desligada' || h.estado === 'sem registro') return TEXTO[h.estado];
-  const t = Date.parse(h.quando), u = r.ultimas.find((x) => Date.parse(x.quando) >= t && Date.parse(x.quando) < t + 3600e3);
-  return u?.texto ?? TEXTO[h.estado];
-}
-
 function avatar(pessoa) { const a = elemento('span', pessoaNome(pessoa)[0].toUpperCase(), 'av'); a.setAttribute('aria-hidden', 'true'); return a; }
-function etiquetas(r) {
-  const e = [];
-  if (r.deUmaVez) e.push(elemento('span', 'Uma vez', 'etq uma-vez'));
-  if (!r.ligada) e.push(elemento('span', 'Desligada', 'etq desligada'));
-  return e;
+// A bolinha de estado: cheia = já rodou (verde deu certo, âmbar não entregou, rosa falhou); anel = ainda vai rodar; tracejada = desligada.
+function bola(estado) { const i = elemento('i', undefined, 'bola'); i.dataset.estado = estado; i.setAttribute('aria-hidden', 'true'); return i; }
+// A última vez em uma frase curta: "Entregue hoje às 09:00".
+function ultimaFrase(r) {
+  if (!r.ligada) return { estado: 'desligada', texto: 'Desligada' };
+  const u = r.ultimas[0];
+  if (!u) return { estado: 'nunca', texto: r.deUmaVez ? 'Ainda não tocou' : 'Ainda não rodou' };
+  return { estado: u.resultado, texto: `${PALAVRA[u.resultado] ?? 'Rodou'} ${quandoFoi(u.quando, dados.dia)}` };
 }
 
-// ---- linha do dia ----
-function raia(r) {
-  const li = elemento('li'), b = elemento('button', undefined, 'raia');
-  b.type = 'button'; b.dataset.rotina = r.id; b.dataset.ligada = String(r.ligada); if (r.deUmaVez) b.dataset.umaVez = '';
-  const info = elemento('span', undefined, 'raia-info'), nome = elemento('span', undefined, 'raia-nome');
-  nome.append(elemento('span', r.nome), ...etiquetas(r));
-  if (variasPessoas()) info.append(avatar(r.pessoa)); else info.classList.add('sem-av');
-  info.append(nome, elemento('span', r.quando, 'raia-quando'));
-  const pista = elemento('span', undefined, 'pista');
-  if (r.hoje === null) {
-    const f = elemento('span', undefined, 'faixa'); f.dataset.faixa = '';
-    f.style.setProperty('--n', String((fim - inicio) * 2));
-    f.append(elemento('span', r.quando), elemento('span', `${r.vezesHoje} vezes hoje`, 'vezes'));
-    pista.append(f);
-  } else {
-    for (const h of r.hoje) {
-      const m = elemento('span', undefined, 'execucao'), p = posicao(h.quando, inicio, fim), ponto = elemento('i', undefined, 'ponto');
-      m.dataset.execucao = h.quando; m.dataset.estado = h.estado; if (r.deUmaVez) m.dataset.umaVez = '';
-      m.style.setProperty('--pos', p.toFixed(4)); if (p > 0.86) m.classList.add('perto-do-fim');
-      ponto.append(icone(ICONE[h.estado])); m.append(ponto);
-      if (r.hoje.length <= 4) m.append(elemento('time', horaSP(h.quando)));
-      pista.append(m);
-    }
-  }
-  const fala = r.hoje === null ? `${r.vezesHoje} vezes hoje.` : r.hoje.map((h) => `Hoje às ${horaSP(h.quando)}: ${textoDaExecucao(r, h)}.`).join(' ');
-  b.setAttribute('aria-label', `${r.nome}${variasPessoas() ? `, de ${pessoaNome(r.pessoa)}` : ''}. ${r.quando}.${r.ligada ? '' : ' Desligada.'} ${fala}`);
-  b.append(info, pista); li.append(b);
+// ---- a semana ----
+function faixaDoDia(r, h) {
+  const li = elemento('li'), b = elemento('button', undefined, 'faixa');
+  b.type = 'button'; b.dataset.rotina = r.id; b.dataset.foco = `${r.id}|faixa`; b.dataset.ligada = String(r.ligada); if (r.deUmaVez) b.dataset.umaVez = '';
+  const u = ultimaFrase(r), ult = elemento('span', undefined, 'faixa-ultima'); ult.dataset.estado = u.estado;
+  ult.append(bola(u.estado), elemento('span', u.texto));
+  const dias = diasEmTexto(r, dados.dia, h);
+  b.append(elemento('span', h.intervalo, 'faixa-hora'), elemento('span', r.nome, 'faixa-nome'), elemento('span', dias, 'faixa-dias'), ult);
+  b.setAttribute('aria-label', `${r.nome}${variasPessoas() ? `, de ${pessoaNome(r.pessoa)}` : ''}. ${dias}, ${h.intervalo.toLowerCase()}. ${u.texto}.`);
+  li.append(b);
   return li;
 }
 
-function resumo() {
-  const conta = resumoDoDia(dados.rotinas), partes = [];
-  const parte = (n, texto, classe) => { if (!n) return; const s = elemento('span', undefined, classe); s.append(elemento('b', String(n)), ` ${texto}`); partes.push(s); };
-  parte(conta.entregue, conta.entregue === 1 ? 'entregue' : 'entregues');
-  parte(conta.nada, 'sem nada a avisar');
-  parte(conta['sem entrega'], 'sem entrega');
-  parte(conta.falha, conta.falha === 1 ? 'falhou' : 'falharam', 'r-falha');
-  parte(conta['sem registro'], 'sem registro');
-  const p = $('hoje-resumo'); p.replaceChildren();
-  if (partes.length) { p.append('Até agora: '); partes.forEach((s, i) => { if (i) p.append(i === partes.length - 1 ? ' e ' : ', '); p.append(s); }); p.append('.'); }
-  else p.append('Nada rodou ainda hoje.');
-  if (conta.previsto) { p.append(' Faltam '); p.append(elemento('b', String(conta.previsto))); p.append(' hoje.'); }
-}
-
-// O rótulo de hora que ficaria por baixo da pílula do agora some; a conta é em px, do que está na tela. O primeiro e o último também.
-function ajustarEixo() {
-  const pilula = $('agora-hora').getBoundingClientRect();
-  const rotulos = [...document.querySelectorAll('#eixo-horas .eixo-h')];
-  for (const n of rotulos) {
-    n.classList.remove('perto-do-agora');
-    if (!n.offsetWidth) continue;
-    const h = Number(n.dataset.h);
-    if (h === inicio || h === fim || colide(n.getBoundingClientRect(), pilula, 6)) n.classList.add('perto-do-agora');
+function cartao(r, x, estado, dia, k) {
+  const li = elemento('li'), b = elemento('button', undefined, 'vez');
+  b.type = 'button'; b.dataset.rotina = r.id; b.dataset.foco = `${r.id}|${dia}|${x.min}`; b.dataset.estado = estado; b.dataset.ligada = String(r.ligada);
+  if (r.deUmaVez) b.dataset.lembrete = '';
+  const texto = elemento('span', undefined, 'vez-texto');
+  texto.append(elemento('span', r.nome, 'vez-nome'));
+  if (variasPessoas()) texto.append(elemento('span', pessoaNome(r.pessoa), 'vez-quem'));
+  const frase = fraseDoCartao(r, estado);
+  if (frase) {
+    const f = elemento('span', undefined, 'vez-frase');
+    if (PALAVRA[estado] || !r.ligada) f.append(bola(estado));
+    f.append(elemento('span', frase)); texto.append(f);
   }
+  b.append(elemento('span', x.texto, 'vez-hora'), texto);
+  const quando = k === 0 ? 'hoje' : k === 1 ? 'amanhã' : k === -1 ? 'ontem' : SEMANA[diaDaSemana(dia)];
+  b.setAttribute('aria-label', `${r.nome}${variasPessoas() ? `, de ${pessoaNome(r.pessoa)}` : ''}, ${quando} às ${x.texto}${frase ? `: ${frase}` : estado === 'previsto' ? ': ainda vai rodar' : ''}.`);
+  li.append(b);
+  return li;
 }
 
-function posicionarAgora() {
-  const agora = agoraIso(), grade = $('grade'), p = posicao(agora, inicio, fim);
-  grade.style.setProperty('--agora', p.toFixed(4));
-  const b = $('agora-hora');
-  b.textContent = `Agora ${horaSP(agora)}`;
-  // A linha fica no horário; só o rótulo desliza para caber na camada. De madrugada e perto da meia-noite
-  // a pílula passaria da borda e a página rolaria de lado no telefone.
-  const largura = b.parentElement.parentElement.getBoundingClientRect().width, meia = b.offsetWidth / 2, x = p * largura;
-  b.style.setProperty('--dx', `${Math.min(Math.max(-x, -meia), largura - x - 2 * meia)}px`);
-  ajustarEixo();
-}
+function coluna(dia, i, ctx) {
+  const k = diasEntre(ctx.hoje, dia);
+  const col = elemento('section', undefined, 'coluna'); col.id = `dia-${dia}`; col.dataset.dia = dia;
+  col.dataset.quando = k < 0 ? 'passou' : k === 0 ? 'hoje' : 'vem';
+  if (i === escolhido) col.dataset.escolhido = '';
+  col.setAttribute('aria-labelledby', `cab-${dia}`);
+  const cab = elemento('h2', undefined, 'coluna-cab'); cab.id = `cab-${dia}`;
+  const sub = k >= -1 && k <= 1 ? `${SEMANA[diaDaSemana(dia)]}, ${dataCurta(dia)}` : dataCurta(dia);
+  cab.append(elemento('span', nomeDoDia(ctx.hoje, dia), 'coluna-nome'), elemento('span', sub, 'coluna-data'));
 
-function desenharDia() {
-  ({ inicio, fim } = janelaDeHoras(agoraIso(), dados.rotinas));
-  $('grade').style.setProperty('--horas', String(fim - inicio));
-  const horas = [];
-  for (let h = inicio; h <= fim; h++) {
-    const s = elemento('span', `${String(h).padStart(2, '0')}:00`, 'eixo-h'); s.dataset.h = String(h);
-    s.style.setProperty('--pos', ((h - inicio) / (fim - inicio)).toFixed(4));
-    if (h % 3 === 0) s.classList.add('a-cada-3');
-    horas.push(s);
+  const vezes = vezesDoDia(dados.rotinas, dia, ctx), corpo = elemento('div', undefined, 'coluna-corpo');
+  if (!vezes.length) corpo.append(elemento('p', 'Nada programado', 'vazio'));
+  let parte = null, ul = null, agoraPosto = k !== 0;
+  const linhaAgora = () => { const d = elemento('div', undefined, 'agora'); d.setAttribute('aria-hidden', 'true'); d.append(elemento('span', `Agora, ${horaSP(agoraIso())}`)); return d; };
+  for (const { r, x, estado } of vezes) {
+    if (!agoraPosto && x.min > ctx.agoraMin) { corpo.append(linhaAgora()); agoraPosto = true; ul = null; }
+    const p = parteDoDia(x.min);
+    if (p !== parte) { parte = p; corpo.append(elemento('h3', p, 'parte')); ul = null; }
+    if (!ul) { ul = elemento('ul', undefined, 'vezes'); corpo.append(ul); }
+    ul.append(cartao(r, x, estado, dia, k));
   }
-  $('eixo-horas').replaceChildren(...horas);
-  $('raias').replaceChildren(...ordemDasRaias(dados.rotinas).map(raia));
-  const fora = naoRodaHoje(dados.rotinas);
-  $('nao-hoje').hidden = !fora.length;
-  $('nao-hoje-lista').replaceChildren(...fora.map((r) => {
-    const li = elemento('li'), b = elemento('button', undefined, 'cedo');
-    b.type = 'button'; b.dataset.rotina = r.id; b.dataset.ligada = String(r.ligada); if (r.deUmaVez) b.dataset.umaVez = '';
-    if (variasPessoas()) b.append(avatar(r.pessoa));
-    const prox = !r.ligada ? 'Desligada' : r.proxima ? `${r.deUmaVez ? 'Lembrete' : 'Próxima'}: ${proximaEmPalavras(r.proxima, dados.dia)}` : 'Fora dos próximos 7 dias';
-    b.append(elemento('b', r.nome), elemento('small', prox));
-    li.append(b);
-    return li;
-  }));
-  resumo();
-  posicionarAgora();
+  if (!agoraPosto && vezes.length) corpo.append(linhaAgora());
+  col.append(cab, corpo);
+  return col;
 }
 
-// ---- lista ----
-function desenharLista() {
-  $('todas-conta').textContent = plural(dados.rotinas.length, 'rotina', 'rotinas');
-  $('lista-rotinas').replaceChildren(...ordemDaLista(dados.rotinas).map((r) => {
-    const li = elemento('li'), b = elemento('button', undefined, 'linha-rotina');
-    b.type = 'button'; b.dataset.abrir = r.id; b.dataset.ligada = String(r.ligada);
-    const nome = elemento('span', undefined, 'lr-nome');
-    if (variasPessoas()) nome.append(avatar(r.pessoa));
-    nome.append(elemento('b', r.nome), ...etiquetas(r));
-    const canal = elemento('span', undefined, 'lr-canal');
-    canal.append(...r.canal.map((c) => elemento('span', c, c === 'Destino inválido' ? 'invalido' : undefined)));
-    const u = r.ultimas[0], ult = elemento('span', undefined, 'lr-ultima');
-    if (u) {
-      const mini = elemento('i', undefined, 'marca-mini'); mini.dataset.estado = u.resultado;
-      ult.dataset.resultado = u.resultado; ult.append(mini, elemento('span', u.texto), elemento('small', passadoCurto(u.quando, dados.dia)));
-    } else { ult.classList.add('nunca'); ult.append(elemento('span', 'Ainda não rodou')); }
-    b.append(nome, elemento('span', r.quando, 'lr-quando'), canal, ult);
-    li.append(b);
-    return li;
-  }));
+function tira(dia, i, ctx) {
+  const b = elemento('button', undefined, 'tira-dia'); b.type = 'button';
+  b.dataset.foco = `tira|${dia}`; b.setAttribute('aria-controls', `dia-${dia}`); b.setAttribute('aria-pressed', String(i === escolhido));
+  if (dia === ctx.hoje) b.dataset.hoje = '';
+  const falhou = vezesDoDia(dados.rotinas, dia, ctx).some((v) => v.estado === 'falha');
+  if (falhou) b.dataset.falhou = '';
+  const k = diasEntre(ctx.hoje, dia), d = new Date(`${dia}T12:00:00Z`).getUTCDate();
+  b.append(elemento('span', k >= -1 && k <= 1 ? nomeDoDia(ctx.hoje, dia) : `${SEMANA_CURTA[diaDaSemana(dia)]} ${d}`, 'tira-nome'));
+  b.setAttribute('aria-label', `${nomeDoDia(ctx.hoje, dia)}, ${dataCurta(dia)}${falhou ? ', uma falhou' : ''}`);
+  b.addEventListener('click', () => { escolhido = i; redesenharSemana(); });
+  return b;
 }
 
-// Redesenhar não pode tirar o foco de quem está navegando pelas raias ou pela lista.
+function desenharSemana() {
+  const hoje = dados.dia, ctx = { hoje, agoraMin: minutoSP(agoraIso()) };
+  escolhido = Math.min(escolhido, DIAS_NA_TELA - 1);
+  const dias = Array.from({ length: DIAS_NA_TELA }, (_, i) => somarDias(hoje, inicio + i));
+  const lidas = dados.rotinas.map((r) => ({ r, h: lerHorario(r) })), todoDia = lidas.filter(({ h }) => h.intervalo);
+  $('dia-todo').hidden = !todoDia.length;
+  $('dia-todo-lista').replaceChildren(...todoDia.map(({ r, h }) => faixaDoDia(r, h)));
+  $('dias-faixa').textContent = faixaDeDias([dias[0], dias.at(-1)]);
+  $('dias-hoje').hidden = inicio === 0;
+  $('dias-antes').setAttribute('aria-disabled', String(inicio <= ANTES));
+  $('dias-depois').setAttribute('aria-disabled', String(inicio >= DEPOIS));
+  const colunas = $('colunas');
+  colunas.dataset.dias = String(DIAS_NA_TELA);
+  colunas.replaceChildren(...dias.map((dia, i) => coluna(dia, i, ctx)));
+  $('dias-tira').replaceChildren(...dias.map((dia, i) => tira(dia, i, ctx)));
+}
+
+// Redesenhar não pode tirar o foco de quem está navegando pelos cartões, pela tira ou pelas setas.
+function guardarFoco() {
+  const f = document.activeElement;
+  if (!f || !f.closest?.('main')) return null;
+  return f.dataset?.foco ? `[data-foco="${f.dataset.foco}"]` : f.id ? `#${f.id}` : null;
+}
+function redesenharSemana() {
+  const seletor = guardarFoco();
+  desenharSemana();
+  if (seletor) document.querySelector(seletor)?.focus();
+}
 function desenhar() {
-  const foco = document.activeElement?.closest?.('main') ? document.activeElement : null;
-  const seletor = foco?.dataset?.rotina ? `button[data-rotina="${foco.dataset.rotina}"]` : foco?.dataset?.abrir ? `[data-abrir="${foco.dataset.abrir}"]` : null;
   $('rotinas-dia').textContent = diaEmPalavras(dados.dia);
   const vazio = !dados.rotinas.length;
   $('rotinas-vazio').hidden = !vazio;
-  $('linha-do-dia').hidden = vazio;
-  $('todas').hidden = vazio;
-  if (!vazio) { desenharDia(); desenharLista(); }
-  if (seletor) document.querySelector(seletor)?.focus();
+  $('semana').hidden = vazio;
+  if (!vazio) redesenharSemana();
   if (aberta) {
     if (rotinaDe(aberta)) preencherFicha(aberta);
     else { origem = null; $('ficha-rotina').close(); }
   }
 }
 
-// ---- dica do ponteiro ----
-$('raias').addEventListener('pointerover', (e) => {
-  const m = e.target.closest('.execucao'); if (!m) return;
-  const r = rotinaDe(m.closest('[data-rotina]').dataset.rotina), h = r?.hoje?.find((x) => x.quando === m.dataset.execucao);
-  if (!h) return;
-  const caixa = m.querySelector('.ponto').getBoundingClientRect(), dica = $('dica');
-  $('dica-hora').textContent = `${h.estado === 'previsto' || h.estado === 'desligada' ? 'Hoje às' : 'Hoje,'} ${horaSP(h.quando)}`;
-  $('dica-texto').textContent = textoDaExecucao(r, h);
-  dica.style.setProperty('--c', COR[h.estado]);
-  dica.style.setProperty('--x', `${Math.round(caixa.left + caixa.width / 2)}px`);
-  dica.style.setProperty('--y', `${Math.round(caixa.top)}px`);
-  dica.hidden = false;
+// Andar um dia: ‹ › e as setas do teclado (fora de campo e com a ficha fechada).
+function andar(passo) {
+  if (!dados) return;
+  const novo = Math.min(DEPOIS, Math.max(ANTES, inicio + passo));
+  if (novo === inicio) return;
+  inicio = novo; redesenharSemana();
+}
+$('dias-antes').addEventListener('click', () => andar(-1));
+$('dias-depois').addEventListener('click', () => andar(1));
+$('dias-hoje').addEventListener('click', () => { inicio = 0; escolhido = 0; desenharSemana(); $('dias-depois').focus(); });
+document.addEventListener('keydown', (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !dados || $('ficha-rotina').open) return;
+  if (e.target.closest?.('input, select, textarea, [contenteditable]')) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); andar(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); andar(1); }
 });
-$('raias').addEventListener('pointerout', (e) => { if (e.target.closest('.execucao') && !e.relatedTarget?.closest?.('.execucao')) $('dica').hidden = true; });
-addEventListener('scroll', () => { $('dica').hidden = true; }, { passive: true });
 
 // ---- ficha ----
 const ficha = $('ficha-rotina');
@@ -275,8 +247,8 @@ function preencherFicha(id) {
   $('ficha-so-conversa').hidden = Boolean(editavel);
   if (editavel && !salvando) {
     // Uma leitura nova não apaga o que a pessoa está digitando: só troca o valor se o campo ainda é o da leitura anterior.
-    const igual = baseHorario?.id === id && $('ficha-hora').value === baseHorario.hora && $('ficha-dias').value === baseHorario.dias;
-    if (igual || baseHorario?.id !== id) { $('ficha-hora').value = r.editavel.hora; $('ficha-dias').value = r.editavel.dias; }
+    const igual = baseHorario?.id === id && lerHora() === baseHorario.hora && $('ficha-dias').value === baseHorario.dias;
+    if (igual || baseHorario?.id !== id) { porHora(r.editavel.hora); $('ficha-dias').value = r.editavel.dias; }
     baseHorario = { id, ...r.editavel };
     mudouHorario();
   }
@@ -291,9 +263,9 @@ function preencherFicha(id) {
 
 function abrirFicha(id, botao) {
   aberta = id; baseHorario = null; detalhe = null;
-  origem = botao.dataset.abrir ? `[data-abrir="${id}"]` : `button[data-rotina="${id}"]`;
+  origem = botao.dataset.foco ? `[data-foco="${botao.dataset.foco}"]` : null;
   $('ficha-erro').hidden = true; $('ficha-apagar-confirma').hidden = true; $('ficha-pe').hidden = false;
-  preencherFicha(id); $('dica').hidden = true;
+  preencherFicha(id);
   ficha.showModal(); ficha.querySelector('.ficha-rolo').scrollTop = 0; $('ficha-nome').focus();
   buscar(`/api/rotinas/${encodeURIComponent(id)}`)
     .then((d) => { if (aberta === id) { detalhe = d; desenharFaz(rotinaDe(id)); } })
@@ -307,8 +279,8 @@ ficha.addEventListener('close', () => {
 ficha.addEventListener('click', (e) => { if (e.target === ficha) ficha.close(); });
 $('ficha-fechar').addEventListener('click', () => ficha.close());
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-rotina], button[data-abrir]');
-  if (b && dados) abrirFicha(b.dataset.rotina ?? b.dataset.abrir, b);
+  const b = e.target.closest('button[data-rotina]');
+  if (b && dados) abrirFicha(b.dataset.rotina, b);
 });
 
 const mostrarErro = (texto) => { $('ficha-erro').textContent = texto; $('ficha-erro').hidden = false; };
@@ -349,15 +321,28 @@ chave.addEventListener('click', async () => {
 $('ficha-dias').replaceChildren(...DIAS.map(([valor, rotulo]) => { const o = elemento('option', rotulo); o.value = valor; return o; }));
 function mudouHorario() {
   const r = rotinaDe(aberta), botao = $('ficha-salvar-horario');
-  botao.disabled = !r?.editavel || ($('ficha-hora').value === r.editavel.hora && $('ficha-dias').value === r.editavel.dias) || !$('ficha-hora').value;
+  botao.disabled = !r?.editavel || (lerHora() === r.editavel.hora && $('ficha-dias').value === r.editavel.dias);
 }
-$('ficha-hora').addEventListener('input', mudouHorario);
+// A hora é de 24 h por dois seletores: não depende da língua do navegador (o campo de hora do navegador mostra "06:00 PM" em inglês).
+// Minuto de 5 em 5, mais o valor atual quando não é múltiplo de 5. O que vai ao servidor segue "HH:MM".
+const selHora = $('ficha-hora-h'), selMinuto = $('ficha-hora-m');
+const opcao = (v) => { const o = elemento('option', v); o.value = v; return o; };
+selHora.replaceChildren(...Array.from({ length: 24 }, (_, i) => opcao(String(i).padStart(2, '0'))));
+function minutosCom(atual) {
+  const v = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+  if (atual && !v.includes(atual)) v.push(atual);
+  selMinuto.replaceChildren(...v.sort().map(opcao));
+}
+minutosCom(null);
+const lerHora = () => `${selHora.value}:${selMinuto.value}`;
+function porHora(hora) { const [h, m] = hora.split(':'); minutosCom(m); selHora.value = h; selMinuto.value = m; }
+selHora.addEventListener('change', mudouHorario); selMinuto.addEventListener('change', mudouHorario);
 $('ficha-dias').addEventListener('change', mudouHorario);
 $('ficha-horario').addEventListener('submit', async (e) => {
   e.preventDefault();
   const r = rotinaDe(aberta), botao = $('ficha-salvar-horario');
   if (!r || salvando || botao.disabled) return;
-  const hora = $('ficha-hora').value, dias = $('ficha-dias').value;
+  const hora = lerHora(), dias = $('ficha-dias').value;
   botao.textContent = 'Salvando…'; botao.setAttribute('aria-busy', 'true'); travar(true); $('ficha-erro').hidden = true;
   try {
     const d = await pedir('/api/rotinas/horario', { id: r.id, hora, dias });
@@ -369,7 +354,7 @@ $('ficha-horario').addEventListener('submit', async (e) => {
     botao.textContent = 'Salvar horário'; botao.removeAttribute('aria-busy'); travar(false);
     mostrarErro(`Não deu para salvar o horário: ${semPonto(err.message)}.`);
   }
-  if (document.activeElement === botao || document.activeElement === document.body) $('ficha-hora').focus();
+  if (document.activeElement === botao || document.activeElement === document.body) selHora.focus();
 });
 
 // Apagar: confirma na própria ficha.
@@ -396,7 +381,7 @@ $('apagar-sim').addEventListener('click', async () => {
 // ---- leitura ----
 function falhaDeLeitura(texto) {
   $('rotinas-carregando').hidden = true; $('rotinas-erro').hidden = false; $('rotinas-erro-texto').textContent = texto;
-  $('rotinas-vazio').hidden = true; $('linha-do-dia').hidden = true; $('todas').hidden = true;
+  $('rotinas-vazio').hidden = true; $('semana').hidden = true;
   $('rotinas-dia').textContent = ''; $('rotinas').setAttribute('aria-busy', 'false'); $('rotinas-status').textContent = '';
 }
 // Silenciosa (a cada 60 s e ao voltar para a aba): se falhar, a tela de antes fica como está.
@@ -420,7 +405,6 @@ async function carregar({ silenciosa = false } = {}) {
 $('rotinas-tentar').addEventListener('click', () => carregar());
 setInterval(() => { if (!document.hidden) carregar({ silenciosa: true }); }, MINUTO);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && dados) carregar({ silenciosa: true }); });
-// O agora anda pelo relógio da página, sem esperar a próxima leitura.
-setInterval(() => { if (dados?.rotinas.length) posicionarAgora(); }, MINUTO);
-addEventListener('resize', () => { if (dados?.rotinas.length) posicionarAgora(); });
+// O "Agora" e o dia em curso andam pelo relógio da página, sem esperar a próxima leitura.
+setInterval(() => { if (dados?.rotinas.length) redesenharSemana(); }, MINUTO);
 carregar();

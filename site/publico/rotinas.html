@@ -13,7 +13,7 @@
 <script type="module" src="/rotinas.js"></script>
 </head>
 <body class="editor-page rotinas-page">
-<a class="skip" href="#lista-rotinas">Ir para a lista de rotinas</a>
+<a class="skip" href="#colunas">Ir para as rotinas</a>
 <!--trilho-->
 
 <main class="rotinas vidro" id="rotinas" aria-busy="true">
@@ -32,13 +32,8 @@
 </div>
 
 <div id="rotinas-carregando" class="carregando" aria-hidden="true">
-<div class="osso osso-titulo"></div>
-<div class="osso-eixo"></div>
-<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
-<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
-<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
-<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
-<div class="osso-raia"><span class="osso osso-nome"></span><span class="osso-pista"><i></i></span></div>
+<div class="osso osso-nav"></div>
+<div class="osso-colunas"><div class="osso-coluna"><span class="osso"></span><i class="osso"></i><i class="osso"></i></div><div class="osso-coluna"><span class="osso"></span><i class="osso"></i><i class="osso"></i></div><div class="osso-coluna"><span class="osso"></span><i class="osso"></i><i class="osso"></i></div><div class="osso-coluna"><span class="osso"></span><i class="osso"></i><i class="osso"></i></div><div class="osso-coluna"><span class="osso"></span><i class="osso"></i><i class="osso"></i></div></div>
 </div>
 <p class="visually-hidden" role="status" id="rotinas-status">Carregando as rotinas…</p>
 
@@ -49,39 +44,18 @@
 <a class="botao primario" href="/conversa?criar=rotina">Criar pela conversa</a>
 </section>
 
-<section id="linha-do-dia" class="dia-linha" aria-labelledby="hoje-titulo" hidden>
-<header class="secao-cab">
-<h2 id="hoje-titulo">Hoje</h2>
-<p id="hoje-resumo" class="resumo"></p>
-</header>
-<div class="grade" id="grade">
-<div class="eixo" aria-hidden="true"><span class="eixo-fuso">Horário de São Paulo</span><span class="eixo-horas" id="eixo-horas"></span></div>
-<ol class="raias" id="raias"></ol>
-<div class="agora-camada" aria-hidden="true"><span class="passado"></span><span id="agora"><b id="agora-hora"></b></span></div>
-</div>
-<section id="nao-hoje" class="nao-hoje" aria-labelledby="nao-hoje-titulo" hidden>
-<h3 id="nao-hoje-titulo">Não roda hoje</h3>
-<ul id="nao-hoje-lista"></ul>
-</section>
-<ul class="legenda" aria-label="Legenda das marcas">
-<li><i class="marca-mini" data-estado="entregue"></i>Entregue</li>
-<li><i class="marca-mini" data-estado="nada"></i>Nada a avisar</li>
-<li><i class="marca-mini" data-estado="falha"></i>Falhou</li>
-<li><i class="marca-mini" data-estado="sem registro"></i>Sem registro</li>
-<li><i class="marca-mini" data-estado="previsto"></i>Vai rodar</li>
-<li><i class="marca-mini" data-estado="previsto" data-uma-vez></i>Lembrete de uma vez</li>
-<li><i class="marca-mini" data-estado="desligada"></i>Desligada</li>
-</ul>
-</section>
-
-<section id="todas" class="todas" aria-labelledby="todas-titulo" hidden>
-<header class="secao-cab"><h2 id="todas-titulo">Todas as rotinas</h2><p id="todas-conta" class="resumo"></p></header>
-<div class="lista-cab" aria-hidden="true"><span>Rotina</span><span>Quando</span><span>Para onde vai</span><span>Última vez</span></div>
-<ul id="lista-rotinas" class="lista-rotinas"></ul>
+<section id="semana" class="semana" aria-label="A semana" hidden>
+<section id="dia-todo" class="dia-todo" aria-label="Rodam o dia todo" hidden><ul id="dia-todo-lista"></ul></section>
+<nav class="dias-nav" aria-label="Dias">
+<button type="button" id="dias-antes" class="seta" aria-label="Um dia antes" title="Um dia antes (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+<p id="dias-faixa" class="dias-faixa" aria-live="polite"></p>
+<button type="button" id="dias-depois" class="seta" aria-label="Um dia depois" title="Um dia depois (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+<button type="button" id="dias-hoje" class="volta-hoje" hidden>Voltar para hoje</button>
+</nav>
+<div id="dias-tira" class="dias-tira" role="group" aria-label="Escolher o dia"></div>
+<div id="colunas" class="colunas"></div>
 </section>
 </main>
-
-<div id="dica" class="dica" aria-hidden="true" hidden><b id="dica-hora"></b><span id="dica-texto"></span></div>
 
 <dialog id="ficha-rotina" class="ficha-rotina" aria-labelledby="ficha-nome">
 <div class="ficha-rolo">
@@ -103,8 +77,8 @@
 <p id="ficha-quando" class="ficha-quando"></p>
 <p id="ficha-proxima" class="ficha-proxima"></p>
 <form id="ficha-horario" class="ficha-horario">
-<div class="campo"><label for="ficha-hora">Hora</label><input type="time" id="ficha-hora" required></div>
-<div class="campo"><label for="ficha-dias">Dias</label><select id="ficha-dias"></select></div>
+<div class="campo campo-hora" role="group" aria-labelledby="ficha-hora-rotulo"><span id="ficha-hora-rotulo" class="campo-rotulo">Hora (24 h)</span><span class="hora-par"><select id="ficha-hora-h" aria-label="Hora"></select><b aria-hidden="true">:</b><select id="ficha-hora-m" aria-label="Minuto"></select></span></div>
+<div class="campo campo-dias"><label for="ficha-dias" class="campo-rotulo">Dias</label><select id="ficha-dias"></select></div>
 <button type="submit" id="ficha-salvar-horario" disabled>Salvar horário</button>
 </form>
 <p id="ficha-so-conversa" class="ficha-nota" hidden>Este horário só muda pela conversa. <a href="/conversa?de=rotinas">Mudar pela conversa</a></p>
