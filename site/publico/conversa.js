@@ -1073,6 +1073,7 @@ async function abrir() {
     skillsP.catch(() => {}); histP.catch(() => {});
     const dados = await agenteP;
     csrf = dados.csrf; agente = dados.agente;
+    ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null);
     // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
@@ -1628,3 +1629,12 @@ $('lightbox').addEventListener('click', e => { if (e.target === $('lightbox') ||
 document.addEventListener('visibilitychange', recarregar);
 sincronizarTrilha();
 abrir();
+// Voz: só existe com o módulo ligado (o /api/agente traz `voz` só para o dono). Sem ela, nada é pedido nem pintado.
+let voz = null;
+function ligarVoz(dados) {
+  if (!dados.voz) return;
+  if (voz) { voz.atualizar(dados.voz); return; }
+  import('./voz-tela.js').then(m => {
+    voz = m.montarVoz({ estado: dados.voz, pedir, conversaAtual: () => conversa, aoErro: erroDoChat, aoFechar: () => { recarregar(); } });
+  }).catch(() => {});
+}

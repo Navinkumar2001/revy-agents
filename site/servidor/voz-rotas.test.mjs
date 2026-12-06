@@ -3,7 +3,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -102,8 +101,6 @@ test('voz ligada: os arquivos voz* saem com o tipo certo, só com sessão', asyn
   for (const arq of ESTATICOS) {
     const sem = await fetch(url + arq, { redirect: 'manual' });
     assert.notEqual(sem.status, 200, `${arq} sem sessão`);
-    // voz-tela.js e voz.css chegam com a tela (Task 7); enquanto não existem, o 404 é o de arquivo ausente.
-    if (!existsSync(join(import.meta.dirname, '..', 'publico', arq.slice(1)))) { assert.equal((await ana.get(arq)).status, 404, arq); continue; }
     const r = await ana.get(arq);
     assert.equal(r.status, 200, arq);
     assert.match(r.headers.get('content-type'), arq.endsWith('.css') ? /^text\/css/ : /^text\/javascript/);
