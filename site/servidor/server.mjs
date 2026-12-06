@@ -56,7 +56,8 @@ import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs'
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { criarSessoes } from './sessoes.mjs';
 import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs';
-import { criarVoz } from './voz.mjs';
+import { criarVoz, opcoesDaVoz, normalizarVoz, validarVoz, AJUSTES_PADRAO } from './voz.mjs';
+import { lerVozDoCliente, gravarVozNoCliente } from './voz-ajustes.mjs';
 import { fontesDaPessoa, iniciarPanorama } from './voz-panorama.mjs';
 import { raizDoWorkspace } from "../../ops/comum/raizes.mjs";
 
@@ -150,6 +151,7 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-sr
 const CSP_VPS = CSP.replace("img-src 'self' blob:", "img-src 'self' blob: data:");
 // Voz: o navegador fala direto com o Google por WebSocket. Só a /conversa do dono, com o módulo voz ligado; desligado, vale a CSP de sempre.
 const CSP_VOZ = CSP.replace("connect-src 'self'", "connect-src 'self' wss://generativelanguage.googleapis.com");
+const ROTA_VOZ_PERFIL = '/api/perfil/voz';
 const ROTAS_VOZ = ['/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 const COOKIE = 'painel_sessao';
 const SESSAO_MS = 90 * 24 * 3600000, TENTATIVAS = 5, BLOQUEIO_MS = 60000;
@@ -217,7 +219,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
 }
 
 export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  voz = criarVoz({ env: env ?? process.env, agora, panorama: ({ pessoa }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }) }) }) }) {
+  voz = criarVoz({ env: env ?? process.env, agora, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -470,7 +472,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,csrf});
+            return json(200,{...lerPerfil(raiz,eu),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
           }
           if (caminho === '/api/perfil/uso') {
             const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
@@ -595,6 +597,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
+        if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
         if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -706,6 +709,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho.startsWith('/api/perfil/')) {
           const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
           if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
+          // O jeito da voz: só o dono, lista fechada; vale a partir da próxima chamada.
+          if (caminho === ROTA_VOZ_PERFIL) {
+            if (!ehDono()) throw erro(403,'Só o dono ajusta a voz.');
+            const ajustes = validarVoz(dados);
+            return json(200,{ajustes,commit:await gravarNoGit([gravarVozNoCliente(raiz,ajustes)])});
+          }
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
           if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
           if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));

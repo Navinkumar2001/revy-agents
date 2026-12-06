@@ -52,6 +52,20 @@
 .brand-chip{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--raised);border:1px solid var(--line);flex-shrink:0;color:var(--ink);font-size:13px}
 .brand-chip svg{width:18px;height:18px;display:block}
 .brand-chip.light{background:var(--ink);border-color:var(--ink)}
+/* Voz: resumo e, em Editar, o formulário (mesmo desenho da senha). */
+.voz-form{display:grid;gap:18px;max-width:420px;margin-top:16px}
+.voz-form fieldset{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}
+.voz-form legend,.voz-campo label{font-size:13px;font-weight:650;padding:0;margin-bottom:2px}
+.voz-campo{display:grid;gap:6px}
+.voz-form input:not([type=radio]):not([type=checkbox]),.voz-form select{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px;width:100%;min-width:0}
+.voz-form input:focus,.voz-form select:focus{outline:0;border-color:var(--gelo)}
+.voz-form .dica{margin:0;font-size:13px;color:var(--muted)}
+.voz-modo,.voz-marca{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--poco);cursor:pointer}
+.voz-modo:has(input:checked){border-color:var(--claro)}
+.voz-modo input,.voz-marca input{margin:3px 0 0;flex-shrink:0}
+.voz-marca{align-items:center}.voz-marca input{margin:0}
+.voz-modo-texto{display:grid;gap:2px;font-size:14px}
+.voz-modo-texto span{color:var(--muted);font-size:13px}
 @media(max-width:700px){
   .perfil{margin:0 auto;padding:24px 18px;overflow:visible;flex-shrink:0}
   .cracha{grid-template-columns:auto minmax(0,1fr);gap:6px 16px}

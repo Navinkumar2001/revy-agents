@@ -1,7 +1,7 @@
 // A tela de voz da Conversa: o botão Falar, a tela que cobre a página e a chamada em si (microfone, WebSocket do Google,
 // ferramentas, transcrição e o cartão de aprovação). Só o dono, com o módulo `voz` ligado; conversa.js carrega este arquivo
 // por import() quando o /api/agente traz `voz`. Nada daqui roda sem o clique: microfone e áudio só nascem dentro dele.
-import { TAXA_ENTRADA, TAXA_SAIDA, ROTULOS, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, nivel as nivelDe, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, respostaDeFerramenta, urlDoGoogle } from './voz.mjs';
+import { TAXA_ENTRADA, TAXA_SAIDA, rotuloDaVoz, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, mensagemDeJeito, nivel as nivelDe, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, respostaDeFerramenta, urlDoGoogle } from './voz.mjs';
 import { aprovacaoValida, situacaoDaAprovacao } from './passos.mjs';
 
 // Por que a chamada acabou sem a pessoa pedir: vira a linha de erro da Conversa.
@@ -146,7 +146,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     tela.dataset.estado = c.conectando ? 'conectando' : base;
     tela.classList.toggle('vz-esperando', esperando);
     tela.toggleAttribute('data-fechar', false);
-    d.estado.textContent = esperando ? 'Esperando sua aprovação' : ROTULOS[tela.dataset.estado];
+    d.estado.textContent = esperando ? 'Esperando sua aprovação' : rotuloDaVoz(tela.dataset.estado, c.dados?.nome);
     d.orbe.toggleAttribute('hidden', false); d.sinal.toggleAttribute('hidden', true); d.falta.toggleAttribute('hidden', true);
     const aviso = c.aviso, mostrarLegenda = !esperando;
     d.legenda.toggleAttribute('hidden', !mostrarLegenda);
@@ -229,6 +229,8 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     chamada.desvio = Number.isFinite(r.inicio) ? r.inicio - Date.now() : 0;
     // As camadas saem já, em paralelo ao microfone e à conexão com o Google; cada uma tem a sua requisição.
     chamada.contexto = criarEntregaDeContexto({ enviar: (m) => enviar(chamada, m) });
+    // O jeito vai primeiro: a fila guarda a ordem, e as camadas só chegam depois de uma requisição.
+    chamada.contexto.chegou(mensagemDeJeito(r.jeito));
     for (const camada of r.camadas ?? []) {
       pedir('/api/agente/voz/contexto', { chamada: r.chamada, camada }).then((x) => {
         if (!chamada.fechada && x && !x.vazia && typeof x.texto === 'string' && x.texto) chamada.contexto.chegou(mensagemDeContexto({ fonte: String(x.fonte ?? camada), texto: x.texto }));

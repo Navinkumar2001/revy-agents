@@ -70,7 +70,7 @@ async function esperar(condicao, ms = 8000) {
 }
 
 // `voz` falsa: o servidor real chama estas funções nas rotas /api/agente/voz/*.
-function vozFalsa({ pronta = true, falta = [], minutos = 10, silencio = 600, falhaIniciar = null, camadas = [], demoraFerramenta = null, demoraIniciar = false } = {}) {
+function vozFalsa({ pronta = true, falta = [], minutos = 10, silencio = 600, falhaIniciar = null, camadas = [], demoraFerramenta = null, demoraIniciar = false, jeito, nome } = {}) {
   const f = { chamadas: [], liberar: null };
   Object.assign(f, {
     aoEntregar() {}, encerrarTodas: async () => {},
@@ -80,7 +80,7 @@ function vozFalsa({ pronta = true, falta = [], minutos = 10, silencio = 600, fal
       f.chamadas.push('iniciar');
       if (falhaIniciar) throw falhaIniciar;
       if (demoraIniciar) await new Promise(() => {});
-      return { chamada: 'chamada-de-teste-1', sessao: { clientSecret: 'chave-falsa-teste', websocketUrl: GOOGLE, protocol: 'google-live-bidi', audio: {}, initialMessage: { setup: { model: 'modelo-falso' } }, model: 'modelo-falso' }, limites: { minutos, silencioSegundos: silencio }, camadas };
+      return { chamada: 'chamada-de-teste-1', sessao: { clientSecret: 'chave-falsa-teste', websocketUrl: GOOGLE, protocol: 'google-live-bidi', audio: {}, initialMessage: { setup: { model: 'modelo-falso' } }, model: 'modelo-falso' }, limites: { minutos, silencioSegundos: silencio }, camadas, ...(jeito && { jeito }), ...(nome && { nome }) };
     },
     async contexto() { f.chamadas.push('contexto'); return { fonte: 'Agenda', texto: 'Amanhã às 9h: revisão do cronograma.' }; },
     async ferramenta(p) { f.chamadas.push('ferramenta'); f.ultimaFerramenta = p; if (demoraFerramenta) await new Promise((ok) => { f.liberar = ok; }); return { resultado: 'Amanhã às 9h tem a revisão do cronograma.' }; },
@@ -297,6 +297,29 @@ test('contexto pré-carregado: as camadas são pedidas antes do Google responder
   await esperar(() => textos(r.estado).length === 2);
   assert.ok(textos(r.estado).every((x) => x.includes('Amanhã às 9h: revisão do cronograma.') && x.startsWith('CONTEXTO')));
   assert.ok(r.estado.google.filter((m) => m.clientContent).every((m) => m.clientContent.turnComplete === false));
+});
+
+test('o jeito da voz vai antes das camadas, sem fechar o turno, e o status carrega o nome', { ...sem, timeout: 60_000 }, async (t) => {
+  const voz = vozFalsa({ camadas: ['pessoa', 'agenda'], jeito: 'JEITO DA CONVERSA\nSeu nome é Jarvis.\nTom direto.', nome: 'Jarvis' });
+  const r = await abrir(t, { voz, google: { semSetup: true } });
+  await r.p.locator('#voz').click();
+  await esperar(() => voz.chamadas.filter((x) => x === 'contexto').length === 2);
+  await pausa();
+  assert.deepEqual(textos(r.estado), []);
+  r.estado.sockGoogle[0].send(JSON.stringify({ setupComplete: {} }));
+  await esperar(() => textos(r.estado).length === 3);
+  const t3 = textos(r.estado);
+  assert.ok(t3[0].startsWith('JEITO DA CONVERSA') && t3[0].includes('Jarvis'));
+  assert.ok(t3.slice(1).every((x) => x.startsWith('CONTEXTO')));
+  assert.ok(r.estado.google.filter((m) => m.clientContent).every((m) => m.clientContent.turnComplete === false));
+  await esperar(async () => /^Jarvis está /.test(await r.p.locator('#voz-estado').textContent()));
+});
+
+test('fixa: sem nome na resposta do iniciar, o status segue como hoje', { ...sem, timeout: 60_000 }, async (t) => {
+  const voz = vozFalsa({ camadas: [] });
+  const r = await abrir(t, { voz });
+  await r.p.locator('#voz').click();
+  await esperar(async () => ['Ouvindo', 'Falando'].includes(await r.p.locator('#voz-estado').textContent()));
 });
 
 test('Esc enquanto o áudio carrega: nenhum WebSocket, nenhuma trilha viva e nenhuma consulta depois', sem, async (t) => {

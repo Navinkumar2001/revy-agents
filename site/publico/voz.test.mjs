@@ -195,3 +195,19 @@ test('transcritor: marcadores do Gemini como <no speech> e {pause} não viram fa
   t.pedaco('assistant', { text: 'Olá <noise> tudo bem', finished: true });
   assert.deepEqual(finais, [['assistant', 'Olá tudo bem']]);
 });
+
+test('mensagemDeJeito: o bloco vai como turno do usuário que não fecha o turno; sem texto, nada', async () => {
+  const { mensagemDeJeito } = await import('./voz.mjs');
+  const m = mensagemDeJeito('JEITO DA CONVERSA\nSeu nome é Jarvis.');
+  assert.deepEqual(m, { clientContent: { turns: [{ role: 'user', parts: [{ text: 'JEITO DA CONVERSA\nSeu nome é Jarvis.' }] }], turnComplete: false } });
+  for (const vazio of [undefined, null, '', '   ', 5]) assert.equal(mensagemDeJeito(vazio), null);
+});
+
+test('rotuloDaVoz: com nome o status o carrega; sem nome fica como hoje', async () => {
+  const { rotuloDaVoz, ROTULOS } = await import('./voz.mjs');
+  assert.equal(rotuloDaVoz('ouvindo', 'Jarvis'), 'Jarvis está ouvindo');
+  assert.equal(rotuloDaVoz('falando', 'Jarvis'), 'Jarvis está falando');
+  assert.equal(rotuloDaVoz('pensando', 'Jarvis'), 'Jarvis está consultando o agente…');
+  assert.equal(rotuloDaVoz('conectando', 'Jarvis'), ROTULOS.conectando);
+  for (const estado of Object.keys(ROTULOS)) for (const nome of [undefined, null, '', '  ']) assert.equal(rotuloDaVoz(estado, nome), ROTULOS[estado]);
+});

@@ -101,6 +101,12 @@ export const relogio = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); r
 // Estado que a tela mostra: consultando o agente > falando (há áudio saindo) > ouvindo.
 export const estadoDaVoz = ({ pensando, falando }) => (pensando ? 'pensando' : falando ? 'falando' : 'ouvindo');
 export const ROTULOS = { conectando: 'Conectando…', ouvindo: 'Ouvindo', falando: 'Falando', pensando: 'Consultando o agente…' };
+// Com nome ("<nome> está ouvindo"); sem nome, o rótulo de sempre.
+const COM_NOME = { ouvindo: 'está ouvindo', falando: 'está falando', pensando: 'está consultando o agente…' };
+export function rotuloDaVoz(estado, nome) {
+  const n = typeof nome === 'string' ? nome.trim() : '';
+  return n && COM_NOME[estado] ? `${n} ${COM_NOME[estado]}` : ROTULOS[estado];
+}
 
 // Dados do AnalyserNode (bytes 0-255, `util` primeiros) -> `n` barras de 0 a 1, espelhadas (esquerda = direita) e
 // ordenadas para que os graves fiquem no topo do anel. Escreve em `saida` (reaproveitada a cada quadro).
@@ -146,6 +152,13 @@ export function mensagemDeRespostaAtrasada(texto) {
   return { clientContent: { turns: [{ role: 'user', parts: [{ text: `${aviso}
 
 ${t}` }] }], turnComplete: true } };
+}
+
+// O jeito da conversa (nome, tom, tamanho das respostas) entra como o contexto: turno do usuário que não fecha o turno,
+// antes das camadas. O texto vem pronto do servidor; sem texto, nada vai.
+export function mensagemDeJeito(texto) {
+  const t = typeof texto === 'string' ? texto.trim() : '';
+  return t ? { clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: false } } : null;
 }
 
 export function mensagemDeContexto({ fonte, texto }) {

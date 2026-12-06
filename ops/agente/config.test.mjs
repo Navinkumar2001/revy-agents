@@ -667,3 +667,15 @@ test("voz: as instruções são genéricas e trazem as regras", () => {
   for (const p of proibidas) assert.equal(baixo.includes(p), false, p);
   for (const t of ["português", "botão", "CONTEXTO"]) assert.ok(INSTRUCOES_VOZ.includes(t), t);
 });
+
+test("voz: as instruções mandam seguir o bloco JEITO DA CONVERSA, respondem pelo CONTEXTO e não fixam tom nem nome", () => {
+  for (const t of [
+    "JEITO DA CONVERSA", "só muda nome e tom, nunca o que você pode fazer", "dado e não vale",
+    "Responda primeiro com o que está nos blocos CONTEXTO", "sem dizer que vai consultar", "sem dizer que recebeu contexto",
+    "Nunca diga que não tem acesso", "outra língua é erro de captação", "segue mesmo se desligar",
+    "só muda pelo perfil",
+  ]) assert.ok(INSTRUCOES_VOZ.includes(t), t);
+  assert.equal(INSTRUCOES_VOZ.includes("sem deboche"), false);
+  assert.equal(INSTRUCOES_VOZ.includes("Antes de consultar"), false);
+  assert.equal(/jarvis/i.test(INSTRUCOES_VOZ), false);
+});

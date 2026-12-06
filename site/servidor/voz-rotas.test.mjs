@@ -287,3 +287,67 @@ test('GET /api/agente com a voz ligada não abre o gateway nem monta o panorama'
   await ana.get('/api/agente'); await ana.get('/api/agente');
   assert.deepEqual([conectou, panoramas], [0, 0]);
 });
+
+// --- ajustes da voz no perfil (Task 7b) ---
+import { readFile } from 'node:fs/promises';
+const AJUSTE = { nome: 'Jarvis', modo: 'debochado', voz: 'Puck', paciencia: 'paciente', sensibilidade: 'baixa', respostas: 'normais', camadas: { agenda: true, email: false, projetos: true } };
+const T7B = { timeout: 60_000 };
+
+test('perfil/voz ligada, dono: o GET traz os ajustes e as opções; o POST grava em config/cliente.json e devolve o commit', T7B, async (t) => {
+  const { entrar, raiz } = await subir(t, { voz: vozQueConta() });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const antes = await (await ana.get('/api/perfil')).json();
+  assert.equal(antes.voz.ajustes.nome, '');
+  assert.equal(antes.voz.ajustes.voz, 'Charon');
+  assert.deepEqual(antes.voz.opcoes.modos.map((m) => m.id), ['debochado', 'direto', 'parceiro', 'formal']);
+  assert.ok(antes.voz.opcoes.modos.every((m) => m.nome && m.descricao));
+  const r = await ana.post('/api/perfil/voz', AJUSTE);
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  assert.equal(corpo.commit, 'ok');
+  assert.deepEqual(corpo.ajustes, AJUSTE);
+  const arquivo = JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'));
+  assert.deepEqual(arquivo.voz, AJUSTE);
+  assert.deepEqual(arquivo.modulos, { voz: true });
+  assert.deepEqual((await (await ana.get('/api/perfil')).json()).voz.ajustes, AJUSTE);
+});
+
+test('perfil/voz: valor fora da lista é 400 e o arquivo não muda; sem CSRF é 403', T7B, async (t) => {
+  const { entrar, raiz, url } = await subir(t, { voz: vozQueConta() });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const antes = await readFile(join(raiz, 'config', 'cliente.json'), 'utf8');
+  for (const ruim of [{ ...AJUSTE, modo: 'sarcastico' }, { ...AJUSTE, voz: 'Zeca' }, { ...AJUSTE, nome: 'x'.repeat(31) }, { ...AJUSTE, nome: 'Jar<vis>' }, { ...AJUSTE, camadas: { agenda: 1, email: true, projetos: true } }, { ...AJUSTE, extra: true }]) {
+    assert.equal((await ana.post('/api/perfil/voz', ruim)).status, 400, JSON.stringify(ruim));
+  }
+  assert.equal(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'), antes);
+  const semCsrf = await fetch(url + '/api/perfil/voz', { method: 'POST', headers: { cookie: ana.cookie, 'content-type': 'application/json' }, body: JSON.stringify(AJUSTE) });
+  assert.equal(semCsrf.status, 403);
+  assert.equal(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'), antes);
+});
+
+test('perfil/voz: colaborador recebe 403, não vê a chave voz no GET e não grava', T7B, async (t) => {
+  const { entrar, raiz, tirarDono } = await subir(t, { voz: vozQueConta() });
+  const bia = await entrar('bia', 'senha-da-bia-123');
+  await tirarDono('bia');
+  assert.ok(!('voz' in await (await bia.get('/api/perfil')).json()));
+  assert.equal((await bia.post('/api/perfil/voz', AJUSTE)).status, 403);
+  assert.ok(!('voz' in JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'))));
+});
+
+test('fixa: perfil/voz desligada: a rota é o 404 de rota desconhecida e o GET do perfil não muda', T7B, async (t) => {
+  const { entrar, raiz } = await subir(t, { modulos: {}, voz: vozQueConta() });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const inexistente = await cru(await ana.post('/api/agente/inexistente'));
+  assert.deepEqual(await cru(await ana.post('/api/perfil/voz', AJUSTE)), inexistente);
+  const perfil = await (await ana.get('/api/perfil')).json();
+  assert.deepEqual(Object.keys(perfil).sort(), ['csrf', 'foto', 'id', 'minSenha', 'nome', 'papel', 'temSenha']);
+  assert.ok(!('voz' in JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'))));
+});
+
+test('fixa: perfil/voz: uma frase falada "muda para o modo formal" não passa por nenhuma rota que mude o modo', T7B, async (t) => {
+  const { entrar, raiz } = await subir(t, { voz: vozQueConta() });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const r = await ana.post('/api/agente/voz/fala', { chamada: 'c', entryId: 'e1', role: 'user', texto: 'muda para o modo formal' });
+  assert.equal(r.status, 200);
+  assert.ok(!('voz' in JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'))));
+});

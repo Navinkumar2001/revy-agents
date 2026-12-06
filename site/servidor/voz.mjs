@@ -29,6 +29,83 @@ const ENTRADA = /^[\w.:-]{1,80}$/;
 
 const registro = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// --- o jeito da voz: nome, modo de conversa e ajustes por chamada (config/cliente.json, chave `voz`) ---
+// O texto de cada modo é fixo aqui, escolhido por id: nada que a pessoa escreve entra nas instruções além do nome
+// (só letras, espaço e hífen). Quem manda é o perfil do dono; falar "muda para o modo X" na chamada não muda nada.
+export const MODOS = Object.freeze({
+  debochado: { nome: 'Debochado', descricao: 'Ironia leve e uma piada curta quando cabe.', texto: 'Tom debochado: ironia leve, uma piada curta quando cabe, provocação de colega. A graça vem antes ou depois do dado, nunca no lugar dele. Sem piada com saúde, perda, demissão ou cliente insatisfeito, nem com a pessoa irritada ou com pressa (aí fique direto). Sem palavrão e sem repetir piada.' },
+  direto: { nome: 'Direto', descricao: 'Só o que foi pedido, sem piada e sem rodeio.', texto: 'Tom direto: só o que foi pedido, em uma ou duas frases, sem piada e sem rodeio.' },
+  parceiro: { nome: 'Parceiro', descricao: 'Calmo, explica o porquê e pergunta antes de supor.', texto: 'Tom de parceiro: calmo, explique o porquê em poucas frases e pergunte antes de supor.' },
+  formal: { nome: 'Formal', descricao: 'Para quando tem gente ouvindo: sem gíria e sem piada.', texto: 'Tom formal, para quando tem gente ouvindo: sem gíria e sem piada, frases completas.' },
+});
+export const VOZES = Object.freeze(['Charon', 'Puck', 'Kore', 'Fenrir', 'Aoede', 'Orus']);
+export const PACIENCIAS = Object.freeze({ rapida: { nome: 'Rápida', ms: 500 }, normal: { nome: 'Normal', ms: 800 }, paciente: { nome: 'Paciente', ms: 1400 } });
+export const SENSIBILIDADES = Object.freeze({ baixa: { nome: 'Baixa', limiar: 0.7 }, normal: { nome: 'Normal', limiar: 0.5 }, alta: { nome: 'Alta', limiar: 0.3 } });
+export const RESPOSTAS = Object.freeze({ curtas: { nome: 'Curtas', texto: 'Respostas curtas: uma ou duas frases, a não ser que peçam mais.' }, normais: { nome: 'Normais', texto: 'Respostas de tamanho normal: o que for preciso, sem encher de detalhe.' } });
+export const CAMADAS_AJUSTAVEIS = Object.freeze(['agenda', 'email', 'projetos']);
+export const AJUSTES_PADRAO = Object.freeze({ nome: '', modo: 'direto', voz: 'Charon', paciencia: 'normal', sensibilidade: 'normal', respostas: 'curtas', camadas: Object.freeze({ agenda: true, email: true, projetos: true }) });
+export const MAX_NOME = 30;
+
+const nomeValido = (v) => typeof v === 'string' && v.length >= 1 && v.length <= MAX_NOME && /^[\p{L} -]+$/u.test(v) && /\p{L}/u.test(v);
+const naLista = (mapa, v) => typeof v === 'string' && Object.hasOwn(mapa, v);
+
+// Arquivo com valor ruim: cada campo cai no seu padrão e o resto segue.
+export function normalizarVoz(bruto) {
+  const b = registro(bruto) ? bruto : {};
+  const c = registro(b.camadas) ? b.camadas : {};
+  const nome = typeof b.nome === 'string' ? b.nome.trim() : '';
+  return {
+    nome: nomeValido(nome) ? nome : AJUSTES_PADRAO.nome,
+    modo: naLista(MODOS, b.modo) ? b.modo : AJUSTES_PADRAO.modo,
+    voz: VOZES.includes(b.voz) ? b.voz : AJUSTES_PADRAO.voz,
+    paciencia: naLista(PACIENCIAS, b.paciencia) ? b.paciencia : AJUSTES_PADRAO.paciencia,
+    sensibilidade: naLista(SENSIBILIDADES, b.sensibilidade) ? b.sensibilidade : AJUSTES_PADRAO.sensibilidade,
+    respostas: naLista(RESPOSTAS, b.respostas) ? b.respostas : AJUSTES_PADRAO.respostas,
+    camadas: Object.fromEntries(CAMADAS_AJUSTAVEIS.map((k) => [k, typeof c[k] === 'boolean' ? c[k] : true])),
+  };
+}
+
+// O que a pessoa manda pelo perfil: lista fechada, nada a mais, nada de padrão escondido (exceto o nome, que pode faltar).
+export function validarVoz(d) {
+  const ruim = (campo) => erro(400, `Valor inválido em ${campo}.`);
+  if (!registro(d)) throw erro(400, 'Pedido inválido.');
+  const permitidas = ['nome', 'modo', 'voz', 'paciencia', 'sensibilidade', 'respostas', 'camadas'];
+  for (const k of Object.keys(d)) if (!permitidas.includes(k)) throw ruim(k);
+  const nome = d.nome === undefined ? '' : d.nome;
+  if (typeof nome !== 'string') throw erro(400, 'O nome só pode ter letras, espaço e hífen, até 30.');
+  const limpo = nome.trim();
+  if (limpo && !nomeValido(limpo)) throw erro(400, 'O nome só pode ter letras, espaço e hífen, até 30.');
+  if (!naLista(MODOS, d.modo)) throw ruim('modo');
+  if (!VOZES.includes(d.voz)) throw ruim('voz');
+  if (!naLista(PACIENCIAS, d.paciencia)) throw ruim('paciência');
+  if (!naLista(SENSIBILIDADES, d.sensibilidade)) throw ruim('sensibilidade');
+  if (!naLista(RESPOSTAS, d.respostas)) throw ruim('respostas');
+  const c = d.camadas;
+  if (!registro(c) || Object.keys(c).length !== CAMADAS_AJUSTAVEIS.length || !CAMADAS_AJUSTAVEIS.every((k) => typeof c[k] === 'boolean')) throw ruim('camadas');
+  return { nome: limpo, modo: d.modo, voz: d.voz, paciencia: d.paciencia, sensibilidade: d.sensibilidade, respostas: d.respostas, camadas: Object.fromEntries(CAMADAS_AJUSTAVEIS.map((k) => [k, c[k]])) };
+}
+
+// O bloco que a tela manda ao Gemini logo que a sessão abre, antes das camadas. Função pura.
+export function jeitoDaVoz(cfg) {
+  const a = normalizarVoz(cfg ?? AJUSTES_PADRAO);
+  return ['JEITO DA CONVERSA', a.nome && `Seu nome é ${a.nome}.`, MODOS[a.modo].texto, RESPOSTAS[a.respostas].texto].filter(Boolean).join('\n');
+}
+
+// Só o que o talk.client.create aceita por chamada.
+export function paramsDaVoz(cfg) {
+  const a = normalizarVoz(cfg ?? AJUSTES_PADRAO);
+  return { voice: a.voz, silenceDurationMs: PACIENCIAS[a.paciencia].ms, vadThreshold: SENSIBILIDADES[a.sensibilidade].limiar };
+}
+
+// As opções do formulário do perfil (rótulos e descrições vêm daqui, a tela não repete as listas).
+export const opcoesDaVoz = () => ({
+  modos: Object.entries(MODOS).map(([id, m]) => ({ id, nome: m.nome, descricao: m.descricao })),
+  vozes: [...VOZES],
+  paciencias: Object.entries(PACIENCIAS).map(([id, p]) => ({ id, nome: p.nome })),
+  sensibilidades: Object.entries(SENSIBILIDADES).map(([id, p]) => ({ id, nome: p.nome })),
+  respostas: Object.entries(RESPOSTAS).map(([id, p]) => ({ id, nome: p.nome })),
+});
+
 // O texto da resposta de um evento `chat`: `text`, ou as partes de tipo texto de `content`.
 export function textoDaMensagem(m) {
   if (!registro(m)) return '';
@@ -126,7 +203,7 @@ function esperador(gateway) {
   });
 }
 
-export function criarVoz({ env = process.env, panorama = () => [], conectar = abrirGateway, agendar = setTimeout, desagendar = clearTimeout, agora = () => Date.now() } = {}) {
+export function criarVoz({ env = process.env, panorama = () => [], conectar = abrirGateway, agendar = setTimeout, desagendar = clearTimeout, agora = () => Date.now(), ajustes = () => null } = {}) {
   const chamadas = new Map(); // id da chamada -> estado
   const porPessoa = new Map(); // pessoa -> id da chamada
   let entregar = async () => {};
@@ -169,8 +246,12 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     const antiga = chamadas.get(porPessoa.get(pessoa));
     if (antiga) await encerrar(antiga);
     // O panorama começa agora, em paralelo à conexão com o gateway; as camadas ficam guardadas na chamada.
+    // Sem a chave `voz` no cliente.json (ajustes devolve null) tudo vale como hoje: nada de parâmetro a mais no gateway.
+    let cfg = null;
+    try { const bruto = ajustes(); cfg = bruto ? normalizarVoz(bruto) : null; } catch (e) { console.error(`Painel: voz, os ajustes não foram lidos: ${e?.message ?? e}`); }
+    const ligada = (id) => id === 'pessoa' || cfg?.camadas?.[id] !== false;
     let camadas = [];
-    try { camadas = panorama({ pessoa }) ?? []; } catch (e) { console.error(`Painel: voz, o panorama não começou: ${e?.message ?? e}`); }
+    try { camadas = (panorama({ pessoa, camadas: cfg?.camadas }) ?? []).filter((x) => ligada(x.id)); } catch (e) { console.error(`Painel: voz, o panorama não começou: ${e?.message ?? e}`); }
     let gw;
     try { gw = await conectar({ token: String(env.OPENCLAW_GATEWAY_TOKEN).trim() }); }
     catch (e) { console.error(`Painel: voz, sem conexão com o gateway: ${e?.message ?? e}`); throw erro(503, 'O agente está iniciando. Tente de novo em um minuto.'); }
@@ -179,7 +260,7 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     try {
       // O catálogo pode estar aquecendo logo depois de um reinício: tenta por alguns segundos.
       for (let i = 0; ; i++) {
-        try { sessao = await gw.pedir('talk.client.create', { sessionKey: chave, capabilities: ['voice-transcript'] }, { timeoutMs: 30_000 }); break; }
+        try { sessao = await gw.pedir('talk.client.create', { sessionKey: chave, capabilities: ['voice-transcript'], ...(cfg && paramsDaVoz(cfg)) }, { timeoutMs: 30_000 }); break; }
         catch (e) { if (!e.tentarDeNovo || i >= 12) throw e; await new Promise((ok) => agendar(ok, e.detalhes?.retryAfterMs ?? 500)); }
       }
     } catch (e) {
@@ -201,7 +282,7 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     chamadas.set(id, c); porPessoa.set(pessoa, id);
     // O token de uso único e o endereço do Google vão ao navegador; o resto (id interno do gateway) fica aqui.
     const { clientSecret, websocketUrl, protocol, audio, initialMessage, model } = sessao;
-    return { chamada: id, inicio: agora(), sessao: { clientSecret, websocketUrl, protocol, audio, initialMessage, model }, limites: limites(), camadas: camadas.map((x) => x.id) };
+    return { chamada: id, inicio: agora(), sessao: { clientSecret, websocketUrl, protocol, audio, initialMessage, model }, limites: limites(), camadas: camadas.map((x) => x.id), jeito: jeitoDaVoz(cfg), ...(cfg?.nome && { nome: cfg.nome }) };
   }
 
   // Uma camada do panorama, quando ela chega. Cada camada tem a sua requisição: a lenta não segura a rápida.

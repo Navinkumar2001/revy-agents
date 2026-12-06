@@ -359,3 +359,95 @@ test('abrirGateway: token recusado rejeita; fechar rejeita os pedidos pendentes'
   assert.equal(gw.aberto, false);
   await assert.rejects(abrirGateway({ token: '', Socket: function () { return SocketFalso(); } }), /OPENCLAW_GATEWAY_TOKEN/);
 });
+
+// --- o jeito da voz (peça 9, Task 7b) ---
+import { MODOS, VOZES, AJUSTES_PADRAO, normalizarVoz, validarVoz, jeitoDaVoz, paramsDaVoz } from './voz.mjs';
+
+test('jeitoDaVoz: cada modo tem o seu texto, e o nome entra só quando existe', () => {
+  assert.deepEqual(Object.keys(MODOS), ['debochado', 'direto', 'parceiro', 'formal']);
+  const textos = new Set();
+  for (const modo of Object.keys(MODOS)) {
+    const j = jeitoDaVoz({ ...AJUSTES_PADRAO, modo, nome: 'Jarvis' });
+    assert.ok(j.startsWith('JEITO DA CONVERSA'), modo);
+    assert.ok(j.includes('Jarvis'), modo);
+    assert.ok(j.includes(MODOS[modo].texto), modo);
+    textos.add(j);
+  }
+  assert.equal(textos.size, 4);
+  assert.ok(jeitoDaVoz({ ...AJUSTES_PADRAO, modo: 'debochado' }).includes('ironia leve'));
+  const sem = jeitoDaVoz({ ...AJUSTES_PADRAO, nome: '' });
+  assert.ok(!/seu nome/i.test(sem));
+  assert.ok(/seu nome é Jarvis/i.test(jeitoDaVoz({ ...AJUSTES_PADRAO, nome: 'Jarvis' })));
+});
+
+test('jeitoDaVoz: o tamanho das respostas entra no bloco e sem configuração vale o padrão neutro', () => {
+  assert.notEqual(jeitoDaVoz({ ...AJUSTES_PADRAO, respostas: 'curtas' }), jeitoDaVoz({ ...AJUSTES_PADRAO, respostas: 'normais' }));
+  assert.equal(jeitoDaVoz(undefined), jeitoDaVoz(AJUSTES_PADRAO));
+  assert.equal(jeitoDaVoz(null), jeitoDaVoz(AJUSTES_PADRAO));
+  assert.equal(AJUSTES_PADRAO.nome, '');
+  assert.equal(AJUSTES_PADRAO.voz, 'Charon');
+});
+
+test('normalizarVoz: valor ruim cai no padrão daquele campo e os outros ficam', () => {
+  const n = normalizarVoz({ nome: 'Jarvis', modo: 'sarcastico', voz: 'Puck', paciencia: 'paciente', sensibilidade: 'x', respostas: 3, camadas: { agenda: false, email: 'sim', projetos: true } });
+  assert.deepEqual(n, { nome: 'Jarvis', modo: AJUSTES_PADRAO.modo, voz: 'Puck', paciencia: 'paciente', sensibilidade: 'normal', respostas: 'curtas', camadas: { agenda: false, email: true, projetos: true } });
+  for (const ruim of [null, 5, 'x', [], undefined]) assert.deepEqual(normalizarVoz(ruim), AJUSTES_PADRAO);
+  for (const nome of ['Ja<rvis', 'a'.repeat(31), '123', '---', 'Jar\nvis', 7]) assert.equal(normalizarVoz({ nome }).nome, '', String(nome));
+  assert.equal(normalizarVoz({ nome: '  Ana-Lúcia Évora ' }).nome, 'Ana-Lúcia Évora');
+});
+
+test('validarVoz: lista fechada, nome limpo, nada de chave a mais', () => {
+  const ok = { nome: ' Jarvis ', modo: 'parceiro', voz: 'Kore', paciencia: 'rapida', sensibilidade: 'alta', respostas: 'normais', camadas: { agenda: true, email: false, projetos: true } };
+  assert.deepEqual(validarVoz(ok), { ...ok, nome: 'Jarvis' });
+  assert.equal(validarVoz({ ...ok, nome: '' }).nome, '');
+  const { nome, ...semNome } = ok;
+  assert.equal(validarVoz(semNome).nome, '');
+  const ruins = [{ modo: 'x' }, { voz: 'Zeca' }, { paciencia: 'lenta' }, { sensibilidade: 'm' }, { respostas: 'longas' }, { nome: 'a'.repeat(31) }, { nome: 'Jar<vis>' }, { nome: 'Jarvis1' }, { nome: 5 }, { camadas: { agenda: true, email: 'x', projetos: true } }, { camadas: { agenda: true, email: true } }, { camadas: { agenda: true, email: true, projetos: true, pessoa: false } }, { camadas: null }, { extra: 1 }];
+  for (const r of ruins) assert.throws(() => validarVoz({ ...ok, ...r }), { status: 400 }, JSON.stringify(r));
+  assert.throws(() => validarVoz(null), { status: 400 });
+});
+
+test('paramsDaVoz: voz, silêncio e sensibilidade pelos mapas fixos', () => {
+  assert.deepEqual(paramsDaVoz({ ...AJUSTES_PADRAO, paciencia: 'rapida', sensibilidade: 'baixa', voz: 'Orus' }), { voice: 'Orus', silenceDurationMs: 500, vadThreshold: 0.7 });
+  assert.deepEqual(paramsDaVoz({ ...AJUSTES_PADRAO, paciencia: 'normal', sensibilidade: 'normal' }), { voice: 'Charon', silenceDurationMs: 800, vadThreshold: 0.5 });
+  assert.deepEqual(paramsDaVoz({ ...AJUSTES_PADRAO, paciencia: 'paciente', sensibilidade: 'alta' }), { voice: 'Charon', silenceDurationMs: 1400, vadThreshold: 0.3 });
+  assert.deepEqual(VOZES, ['Charon', 'Puck', 'Kore', 'Fenrir', 'Aoede', 'Orus']);
+});
+
+test('iniciar sem a chave voz: o talk.client.create é o de hoje e o jeito é o neutro', async () => {
+  const gw = gatewayFalso({ 'talk.client.create': SESSAO });
+  const v = voz(gw, { ajustes: () => null });
+  const conversa = randomUUID();
+  const r = await v.iniciar({ pessoa: 'ana', conversa });
+  assert.deepEqual(gw.chamou('talk.client.create')[0][1], { sessionKey: `agent:ana:explicit:${conversa}`, capabilities: ['voice-transcript'] });
+  assert.equal(r.jeito, jeitoDaVoz(AJUSTES_PADRAO));
+  assert.ok(!('nome' in r));
+  await v.encerrarTodas();
+});
+
+test('iniciar com ajustes: voice, silenceDurationMs e vadThreshold vão ao gateway, e o nome e o jeito voltam', async () => {
+  const gw = gatewayFalso({ 'talk.client.create': SESSAO });
+  const cfg = { ...AJUSTES_PADRAO, nome: 'Jarvis', modo: 'debochado', voz: 'Puck', paciencia: 'paciente', sensibilidade: 'baixa' };
+  const v = voz(gw, { ajustes: () => cfg });
+  const conversa = randomUUID();
+  const r = await v.iniciar({ pessoa: 'ana', conversa });
+  assert.deepEqual(gw.chamou('talk.client.create')[0][1], { sessionKey: `agent:ana:explicit:${conversa}`, capabilities: ['voice-transcript'], voice: 'Puck', silenceDurationMs: 1400, vadThreshold: 0.7 });
+  assert.equal(r.nome, 'Jarvis');
+  assert.equal(r.jeito, jeitoDaVoz(cfg));
+  await v.encerrarTodas();
+});
+
+test('iniciar pula as camadas desligadas e passa a lista ao panorama; pessoa sempre vai', async () => {
+  const gw = gatewayFalso({ 'talk.client.create': SESSAO });
+  const todas = ['pessoa', 'projetos', 'agenda', 'email'].map((id) => ({ id, promessa: Promise.resolve({ fonte: id, texto: id }) }));
+  let recebido;
+  const v = voz(gw, { ajustes: () => ({ ...AJUSTES_PADRAO, camadas: { agenda: false, email: false, projetos: true } }), panorama: (p) => { recebido = p; return todas; } });
+  const r = await v.iniciar({ pessoa: 'ana', conversa: randomUUID() });
+  assert.deepEqual(r.camadas, ['pessoa', 'projetos']);
+  assert.deepEqual(recebido.camadas, { agenda: false, email: false, projetos: true });
+  await v.encerrarTodas();
+  const gw2 = gatewayFalso({ 'talk.client.create': SESSAO });
+  const v2 = voz(gw2, { panorama: () => todas });
+  assert.deepEqual((await v2.iniciar({ pessoa: 'ana', conversa: randomUUID() })).camadas, ['pessoa', 'projetos', 'agenda', 'email']);
+  await v2.encerrarTodas();
+});
