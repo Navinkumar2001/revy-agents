@@ -61,6 +61,13 @@ test('peça 8: linha para skill do motor desligada diz qual módulo', (t) => {
     ['`entrevista` listada no SKILLS.md, mas a skill do motor está desligada (modulos.entrevista)']);
 });
 
+test('peça 8: linha de skill do motor desligada com pasta só de LOGS.md no workspace diz qual módulo', (t) => {
+  const { raiz } = cenario(t, { motor: ['entrevista'], workspace: { 'Skills/entrevista/LOGS.md': '# Log\n' } });
+  writeFileSync(join(raiz, 'SKILLS.md'), LINHA('entrevista'));
+  assert.deepEqual(achadosDeSkills(lint(raiz, { motor: raizDoMotor() })),
+    ['`entrevista` listada no SKILLS.md, mas a skill do motor está desligada (modulos.entrevista)']);
+});
+
 test('peça 8: pasta só com LOGS.md de skill do motor passa, ligada ou não; de outro nome continua erro (fixa no segundo caso)', (t) => {
   for (const modulos of [{}, { entrevista: true }]) {
     const { raiz } = cenario(t, { modulos, motor: ['entrevista'], workspace: { 'Skills/entrevista/LOGS.md': '# Log\n', 'Skills/qualquer/LOGS.md': '# Log\n' } });

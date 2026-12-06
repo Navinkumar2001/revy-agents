@@ -15,6 +15,7 @@ Fato repetido ou consolidado que virou jeito de trabalhar. Também quando o `MEM
 - Fato novo, ainda não repetido: é `anotar`.
 - Correção de uma skill existente: é `captura-aprendizado`.
 - Regra que muda tool ou configuração: é do dono, não é promoção.
+- **Pedido direto do dono com o fato** ("isso vira regra: ..."): é o próprio sim; digo o destino e mando a edição, sem lista.
 
 ## Quem faz o quê
 - **Na conversa com o dono:** listo os candidatos numerados, com o destino de cada um; ele responde com os números e mando cada escolhido por `brain__propor_edicao` (o destino com a regra e o `MEMORY.md` sem a linha), que grava na hora para o dono.
@@ -23,11 +24,11 @@ Fato repetido ou consolidado que virou jeito de trabalhar. Também quando o `MEM
 ## Passos
 1. Leio o `MEMORY.md` da casa, os dos clientes em `Spaces/` e os dos projetos em `Projects/` atrás de padrão que aparece mais de uma vez ou já se provou.
 2. Escolho o destino de cada candidato: trava ou limite → `RULES.md`; fluxo de entrada → `AGENTS.md`; procedimento → o `SKILL.md` da skill; assunto sem skill → skill nova.
-3. Mostro ao dono, numerado: destino, texto exato que entra e a linha que sai. Destino `Skills/<nome>/SKILL.md` leva também um caso de regressão em `caso`; sem ele a tool recusa.
+3. Mostro ao dono, numerado: destino, texto exato que entra e a linha que sai. Destino `Skills/<nome>/SKILL.md`: a linha vai por `brain__propor` com `caso` (caso de regressão; sem ele a tool recusa); skill nova vai por `brain__propor_skill`.
 4. O dono responde com os números. Só esses entram.
 
 ## Formato de saída
-`Promovido: <fato> → <arquivo>. Saiu de <MEMORY.md>: <linha>`
+Sempre neste formato, que cita o arquivo: `Promovido: <fato> → <arquivo>. Saiu de <MEMORY.md>: <linha>` (fato que não estava na memória: `Saiu de: nada`).
 
 ## Erros conhecidos
 - Fato recente ou incerto → não promovo; fica amadurecendo.

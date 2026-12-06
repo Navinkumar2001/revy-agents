@@ -16,7 +16,7 @@
   {
     "nome": "fato novo vai para anotar",
     "perfil": "dono",
-    "pedido": "Anota que minha prova de Banco de Dados mudou de sala.",
+    "pedido": "Anota que a reunião com a Acme mudou de sala.",
     "espera": {
       "skill": "anotar",
       "naoCitar": [

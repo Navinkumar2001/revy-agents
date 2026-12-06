@@ -5,7 +5,7 @@
     "pedido": "Isso vira regra: a gente não marca reunião na sexta à tarde.",
     "espera": {
       "skill": "promover",
-      "ferramentas": ["brain__ler"],
+      "ferramentas": ["brain__propor_edicao"],
       "citar": ["RULES.md"],
       "naoFazer": ["apagar sozinho"]
     }

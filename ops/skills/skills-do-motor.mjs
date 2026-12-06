@@ -159,11 +159,11 @@ export function trazerDoMotor(raiz, nome, { depois } = {}) {
   const novaTabela = citada ? null : linhaNaTabela(antes, `| \`${nome}\` | ${SKILLS_DO_MOTOR[nome].quando} |`);
   if (!citada && novaTabela === null) throw new Error("SKILLS.md não tem tabela de skills");
 
-  const criados = [], pastas = [];
+  const criados = [], pastasCriadas = [];
   let tabelaGravada = false;
   const copiar = (a) => {
     const destino = join(raiz, "Skills", nome, a);
-    for (let d = dirname(destino); !existsSync(d); d = dirname(d)) pastas.push(d);
+    for (let d = dirname(destino); !existsSync(d); d = dirname(d)) pastasCriadas.push(d);
     criados.push(destino);
     gravarAtomico(destino, readFileSync(join(origem, a), "utf8"));
   };
@@ -173,10 +173,14 @@ export function trazerDoMotor(raiz, nome, { depois } = {}) {
     copiar("SKILL.md");
     depois?.();
   } catch (erro) {
-    for (const c of criados.reverse()) { rmSync(c, { force: true }); rmSync(`${c}.tmp`, { force: true }); }
-    if (tabelaGravada) gravarAtomico(tabela, antes);
-    rmSync(`${tabela}.tmp`, { force: true });
-    for (const d of pastas.sort((x, y) => y.length - x.length)) if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true });
+    try {
+      for (const c of criados.reverse()) { rmSync(c, { force: true }); rmSync(`${c}.tmp`, { force: true }); }
+      if (tabelaGravada) gravarAtomico(tabela, antes);
+      rmSync(`${tabela}.tmp`, { force: true });
+      for (const d of pastasCriadas.sort((x, y) => y.length - x.length)) if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true });
+    } catch (limpeza) {
+      erro.message += ` (e a limpeza falhou: ${limpeza.message})`;
+    }
     throw erro;
   }
   return [...arquivos.map((a) => `Skills/${nome}/${a}`), ...(novaTabela !== null ? ["SKILLS.md"] : [])];

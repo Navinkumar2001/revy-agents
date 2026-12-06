@@ -203,6 +203,17 @@ test("trazerDoMotor: escrita depois da cópia que falha desfaz a cópia e a linh
   assert.equal(existsSync(join(raiz, "Skills", "lint")), false);
 });
 
+test("trazerDoMotor: se a limpeza também falha, o erro original continua visível", (t) => {
+  const { raiz } = cenario(t);
+  const tabela = join(raiz, "SKILLS.md");
+  // a limpeza regrava SKILLS.md: uma pasta com o nome do .tmp faz essa regravação falhar
+  const depois = () => { mkdirSync(`${tabela}.tmp`); throw new Error("falhou depois"); };
+  let erro;
+  try { trazerDoMotor(raiz, "lint", { depois }); } catch (e) { erro = e; }
+  assert.ok(erro);
+  assert.match(erro.message, /falhou depois/);
+});
+
 test("pastaSoComLog: só nome de skill do motor com LOGS.md/LEARNINGS.md", (t) => {
   const { raiz } = cenario(t, { workspace: { "Skills/entrevista/LOGS.md": "x\n", "Skills/outra/LOGS.md": "x\n", "Skills/lint/LOGS.md": "x\n", "Skills/lint/notas.md": "x\n" } });
   assert.equal(pastaSoComLog(raiz, "entrevista"), true);

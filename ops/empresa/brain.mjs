@@ -139,9 +139,11 @@ export function listar(raiz, pessoa, pasta = "") {
     return linhas.sort().join("\n");
   }
   const { rel, abs } = resolver(raiz, pessoa, pasta);
+  // Pasta do workspace só com LOGS.md/LEARNINGS.md de skill do motor que não está visível (módulo desligado): não é skill.
+  const soLog = (n) => rel === "Skills" && pastaSoComLog(raiz, n) && origemDaSkill(raiz, n) === null;
   const doMotor = itensDoMotor(raiz, rel);
   if (doMotor && !existsSync(join(abs, "_indice.md"))) {
-    const doWorkspace = existsSync(abs) && statSync(abs).isDirectory() ? readdirSync(abs).filter((n) => !n.startsWith(".")) : [];
+    const doWorkspace = existsSync(abs) && statSync(abs).isDirectory() ? readdirSync(abs).filter((n) => !n.startsWith(".") && !soLog(n)) : [];
     return [...new Set([...doWorkspace, ...doMotor])].filter((n) => podeVer(raiz, pessoa, `${rel}/${n}`)).sort().join("\n");
   }
   if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error(`não existe: ${rel}`);
@@ -152,7 +154,7 @@ export function listar(raiz, pessoa, pasta = "") {
     if (memoriaProjetosLigada(raiz) && !/^\s*[-*] /m.test(readFileSync(indice, "utf8"))) return "(vazia: nenhum item guardado nesta pasta)";
     return textoDe(raiz, pessoa, indice);
   }
-  return readdirSync(abs).filter((n) => !n.startsWith(".") && podeVer(raiz, pessoa, `${rel}/${n}`)).sort().join("\n");
+  return readdirSync(abs).filter((n) => !n.startsWith(".") && !soLog(n) && podeVer(raiz, pessoa, `${rel}/${n}`)).sort().join("\n");
 }
 
 // ---------------------------------------------------------------------------

@@ -2195,6 +2195,23 @@ test("peça 8, ligado: entrevista do motor aparece na listagem, abre e entra no 
   assert.equal(readFileSync(join(r, "SKILLS.md"), "utf8").includes("entrevista"), false);
 });
 
+test("peça 8: pasta do workspace só com LOGS.md de skill do motor desligada não aparece na listagem; ligada, uma vez; de outro nome, continua", (t) => {
+  const r = raiz(); motorDeSkills(t, r);
+  for (const n of ["entrevista", "qualquer"]) { mkdirSync(join(r, "Skills", n), { recursive: true }); writeFileSync(join(r, "Skills", n, "LOGS.md"), "# Log\n"); }
+  const nomes = () => listar(r, "ana", "Skills").split("\n");
+  assert.equal(nomes().includes("entrevista"), false);
+  assert.equal(nomes().includes("qualquer"), true);
+  comModulos(r, { entrevista: true });
+  assert.equal(nomes().filter((n) => n === "entrevista").length, 1);
+  assert.equal(nomes().includes("qualquer"), true);
+});
+
+test("peça 8: o mesmo na listagem sem skill do motor visível (ramo sem união)", (t) => {
+  const r = raiz(); motorDeSkills(t, r, ["entrevista"]);
+  mkdirSync(join(r, "Skills", "entrevista"), { recursive: true }); writeFileSync(join(r, "Skills", "entrevista", "LOGS.md"), "# Log\n");
+  assert.equal(listar(r, "ana", "Skills").split("\n").includes("entrevista"), false);
+});
+
 test("peça 8: workspace sem Skills/ mostra a pasta na raiz quando o motor traz skill", (t) => {
   const r = raiz(); rmSync(join(r, "Skills"), { recursive: true, force: true }); motorDeSkills(t, r);
   assert.match(listar(r, "ana", ""), /^Skills\/$/m);

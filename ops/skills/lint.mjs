@@ -10,7 +10,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node
 import { dirname, join, resolve } from "node:path";
 import { scriptsDoCabecalho, validarCasos } from "./scripts.mjs";
 import { problemasDaSkill } from "./skills.mjs";
-import { moduloDesligado, nomeDeSkillDoMotor, origemDaSkill, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
+import { moduloDesligado, nomeDeSkillDoMotor, origemDaSkill, pastaSoComLog, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerFato } from "../empresa/fatos.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -148,7 +148,7 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
   const tools = existsSync(join(raiz, "TOOLS.md")) ? idsDaTabela(ler(join(raiz, "TOOLS.md"))) : new Map();
   const linhasSkills = existsSync(join(raiz, "SKILLS.md")) ? ler(join(raiz, "SKILLS.md")).split(/\r?\n/) : [];
   for (const [nome, linha] of listadas) {
-    if (!nomes.includes(nome) && origemDaSkill(raiz, nome) !== "motor") {
+    if ((!nomes.includes(nome) || pastaSoComLog(raiz, nome)) && origemDaSkill(raiz, nome) !== "motor") {
       const modulo = moduloDesligado(raiz, nome);
       if (modulo) skill(`\`${nome}\` listada no SKILLS.md, mas a skill do motor está desligada (modulos.${modulo})`, "SKILLS.md", linha);
       else skill(`\`${nome}\` listada no SKILLS.md mas não existe em Skills/`, "SKILLS.md", linha);

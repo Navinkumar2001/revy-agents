@@ -9,7 +9,7 @@ owner: dono
 
 ## Quando usar
 - A pessoa diz "quero ensinar uma tarefa", "deixa eu te mostrar como eu faço".
-- O dono diz "entrevista a @ana": agendo o convite com `brain__propor_cron`, como lembrete de uma vez daqui a 2 minutos (`horario` `M H D Mês *` no horário de São Paulo), `pedido` `Lembrete: o dono pediu para eu aprender o que você faz toda semana. Quando puder, responda: quero ensinar uma tarefa.` e `enviaPara: ["ana"]`. Conto ao dono que agendei e mando o mesmo texto para ele repassar se a pessoa não tiver Telegram nem WhatsApp no cadastro. A entrevista corre no perfil de quem foi convidado, quando responder.
+- O dono diz "entrevista a @ana": agendo o convite com `brain__propor_cron`, como lembrete de uma vez daqui a 2 minutos (`horario` `M H D Mês *` no horário de São Paulo), `pedido` `Lembrete: o dono pediu para eu aprender o que você faz toda semana. Quando puder, responda: quero ensinar uma tarefa.` e `enviaPara: ["ana"]` (o slug do cadastro; se o dono citar alguém que não aparece na pasta, pergunto o @ certo antes). Conto ao dono que agendei e mando o mesmo texto para ele repassar se a pessoa não tiver Telegram nem WhatsApp no cadastro. A entrevista corre no perfil de quem foi convidado, quando responder.
 
 ## Quando não usar
 - Correção de uma skill que já existe: é `captura-aprendizado`.
@@ -46,7 +46,7 @@ Rascunho enviado: o `SKILL.md` completo, com frontmatter (`name`, `description` 
 - A pessoa não sabe responder o que tem que aparecer: sugiro a partir do caso real que a pessoa contou e peço só o sim.
 - A tool recusa por contrato (critério, exemplos, seção): corrijo o rascunho e mando de novo, sem voltar a perguntar o que a pessoa já confirmou.
 - Tarefa que usa tool que a pessoa não tem: escrevo o rascunho e aviso o dono na proposta.
-- Convite para quem não tem canal (sem id do Telegram com o Telegram de várias pessoas ligado, sem WhatsApp): a entrega do lembrete falha e aparece nas falhas das rotinas; o dono repassa o texto que eu mandei.
+- Convite para quem não tem canal (sem id do Telegram com o Telegram de várias pessoas ligado, sem WhatsApp): a entrega do lembrete falha e aparece nas falhas das rotinas; o dono repassa o texto que eu mandei. Convite que não saiu fica na lista de rotinas: digo ao dono para apagar a rotina depois de repassar o texto.
 
 ## Exemplos de pedido
 - "Quero ensinar uma tarefa."

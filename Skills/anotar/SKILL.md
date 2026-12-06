@@ -29,7 +29,7 @@ Com "sim", sigo o caminho do motivo. Com "não" ou silêncio, sigo a conversa e 
    - **Da pessoa** ("prefiro resposta curta", "me chama de Bia") → meu `MEMORY.md` da área privada, com `edit`. Grava direto.
    - **Da casa** (regra de trabalho, contexto geral) → `brain__propor` com caminho `MEMORY.md`.
    - **De um projeto** → `brain__propor` com caminho `Projects/<slug>/MEMORY.md`. Decisão: `Projects/<slug>/INSTRUCOES.md`, seção Decisões. Com `tipo`, `ate` e `fonte` só quando a tool oferece esses campos. Projeto ambíguo: `brain__listar` em `Projects`; se continuar ambíguo, pergunto qual.
-   - **De um cliente** ("o Silva só aceita reunião de manhã") → `brain__propor` com caminho `Spaces/<cliente>/MEMORY.md`. Decisão tomada com o cliente → `Spaces/<cliente>/decisoes.md`.
+   - **De um cliente** ("a Acme só aceita reunião de manhã") → `brain__propor` com caminho `Spaces/<cliente>/MEMORY.md`. Decisão tomada com o cliente → `Spaces/<cliente>/decisoes.md`.
    - **Segredo** (senha, token, chave, endereço iCal) → recusa; segredo não vira memória.
 2. Na chamada mando só o fato, em uma linha. Data e autor a tool põe.
 3. Uma chamada basta. Não procuro o dono nem aviso ninguém: a tool cuida disso. Para o dono a tool grava na hora; para outra pessoa manda ao dono aprovar: confirmo em uma linha o que a tool respondeu.
@@ -44,7 +44,7 @@ Com "sim", sigo o caminho do motivo. Com "não" ou silêncio, sigo a conversa e 
 ## Erros conhecidos
 - Projeto ou cliente ambíguo → `brain__listar` em `Projects` ou `Spaces`, e se continuar ambíguo pergunto qual.
 - Pedido com segredo no meio → anoto o resto e aviso o que ficou de fora.
-- Fato com fonte viva (preço, contato, status, data de prova) → não anoto; isso se consulta na hora.
+- Fato com fonte viva (preço, contato, status, data de entrega) → não anoto; isso se consulta na hora.
 - A tool avisou que já existe algo parecido → conto isso a quem pediu.
 
 ## Exemplos de pedido
