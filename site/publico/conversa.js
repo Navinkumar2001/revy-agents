@@ -85,7 +85,8 @@ function ajustar() {
 }
 function controles() {
   const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura);
-  voz?.bloquear(!podeEscrever);
+  // Falar não abre em cima de um turno de texto: as duas escritas disputariam a mesma conversa.
+  voz?.bloquear(!podeEscrever || ocupada());
   const livre = !ocupada() && podeEscrever;
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
@@ -1132,6 +1133,8 @@ const tentativasOcupada = new Map();
 // `daFila`: {texto, skill} que estava esperando na fila; não mexe no campo, que pode ter outra mensagem sendo escrita.
 async function enviar(evento, daFila) {
   evento?.preventDefault();
+  // Com a tela de voz aberta a conversa é dela: nada de turno de texto por baixo.
+  if (voz?.ocupada?.()) return;
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
   if (!daFila && ocupada()) { if (texto && !$('enviar').disabled) porNaFila(conversa, { texto, skill: skillEscolhida }); return; }
   if (ocupada() || !agente?.disponivel || (!texto && !pend.length) || (!daFila && $('enviar').disabled)) return;
@@ -1237,7 +1240,7 @@ function agoraJa() {
 }
 // Manda a próxima da fila quando a conversa está aberta e livre.
 function seguirFila(id) {
-  if (conversa !== id || emCurso.has(id) || !agente?.disponivel || somenteLeitura) return;
+  if (conversa !== id || emCurso.has(id) || !agente?.disponivel || somenteLeitura || voz?.ocupada?.()) return;
   const item = filas.proxima(id);
   if (!item) return;
   pintarFila();
@@ -1632,11 +1635,37 @@ document.addEventListener('visibilitychange', recarregar);
 sincronizarTrilha();
 abrir();
 // Voz: só existe com o módulo ligado (o /api/agente traz `voz` só para o dono). Sem ela, nada é pedido nem pintado.
+let vigiaDaVoz = null;
+function pararVigiaDaVoz() { if (vigiaDaVoz) { clearInterval(vigiaDaVoz); vigiaDaVoz = null; } }
+// Depois da chamada: a fala já entrou em `atuais`; se ficou consulta preparando, a resposta escrita chega depois
+// (até 20 min) e precisa ser buscada enquanto a pessoa está na mesma conversa, senão o próximo save a apagaria.
+function aoFecharDaVoz(motivo, { pendente } = {}) {
+  const id = conversa, antes = atuais.length;
+  recarregar();
+  pararVigiaDaVoz();
+  if (!pendente) return;
+  const fim = Date.now() + 20 * 60_000;
+  vigiaDaVoz = setInterval(() => {
+    if (document.hidden) return;
+    if (conversa !== id || Date.now() > fim) { pararVigiaDaVoz(); return; }
+    recarregar().then(() => { if (conversa !== id || atuais.length > antes || Date.now() > fim) pararVigiaDaVoz(); }, () => {});
+  }, 15_000);
+}
 function ligarVoz(dados) {
   if (!dados.voz) return;
   if (voz) { voz.atualizar(dados.voz); return; }
   import('./voz-tela.js').then(m => {
-    voz = m.montarVoz({ estado: dados.voz, pedir, conversaAtual: () => conversa, csrf: () => csrf, aoErro: erroDoChat, aoFechar: () => { recarregar(); } });
+    voz = m.montarVoz({
+      estado: dados.voz, pedir, conversaAtual: () => conversa, csrf: () => csrf, aoErro: erroDoChat,
+      // A fala finalizada entra na conversa escrita na hora: o próximo save completo leva a transcrição junto.
+      aoFalar: (role, texto, id) => {
+        if (id !== conversa) return;
+        atuais.push({ role, texto, voz: true });
+        if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
+        desenhar(role, texto);
+      },
+      aoFechar: aoFecharDaVoz,
+    });
     controles();
   }).catch(() => {});
 }

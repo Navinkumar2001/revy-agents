@@ -207,7 +207,7 @@ test('rotas de voz: desligar com o agente preparando grava a resposta na convers
   const resposta = ana.post('/api/agente/voz/ferramenta', { chamada, id: 'c1', nome: 'openclaw_agent_consult', args: { question: 'prepara o resumo' } });
   await new Promise((ok) => setTimeout(ok, 50));
   await ana.post('/api/agente/voz/encerrar', { chamada });
-  assert.deepEqual(await (await resposta).json(), { resultado: AINDA_PREPARANDO });
+  assert.deepEqual(await (await resposta).json(), { resultado: AINDA_PREPARANDO, depois: true });
   gw.emitir(chat('r-fundo', 'final', { text: 'Resumo pronto.' }));
   await new Promise((ok) => setTimeout(ok, 50));
   assert.deepEqual(registros.map(([p, e]) => [p, e.id, e.mensagens[0].role, e.mensagens[0].texto]), [['ana', conversa, 'assistant', 'Resumo pronto.']]);

@@ -168,7 +168,7 @@ test('ferramenta: interromper não para o agente; a resposta vai escrita para a 
   const cortada = v.ferramenta({ pessoa: 'ana', chamada, id: 'b', nome: 'openclaw_agent_consult', args: {}, sinal: parar.signal });
   await new Promise((ok) => setTimeout(ok, 5));
   parar.abort();
-  assert.deepEqual(await cortada, { resultado: AINDA_PREPARANDO });
+  assert.deepEqual(await cortada, { resultado: AINDA_PREPARANDO, depois: true });
   assert.equal(gw.chamou('chat.abort').length, 0);
   gw.emitir(chat('run-b', 'final', { text: 'Relatório pronto.' }));
   await new Promise((ok) => setTimeout(ok, 5));
@@ -186,7 +186,7 @@ test('ferramenta: desligar no meio não para o agente; o gateway só fecha depoi
   const andamento = v.ferramenta({ pessoa: 'ana', chamada, id: 'p', nome: 'openclaw_agent_consult', args: { question: 'prepara a proposta' } });
   await new Promise((ok) => setTimeout(ok, 5));
   await v.encerrar({ pessoa: 'ana', chamada });
-  assert.deepEqual(await andamento, { resultado: AINDA_PREPARANDO });
+  assert.deepEqual(await andamento, { resultado: AINDA_PREPARANDO, depois: true });
   assert.equal(v.ativas(), 0);
   assert.equal(gw.chamou('chat.abort').length, 0);
   assert.equal(gw.aberto, true);
@@ -208,7 +208,7 @@ test('ferramenta: consulta longa; a voz avisa que segue preparando e a falha dep
   await new Promise((ok) => setTimeout(ok, 5));
   const [demorou] = agendados.find(([, ms]) => ms === ESPERA_DA_VOZ_MS);
   demorou();
-  assert.deepEqual(await andamento, { resultado: AINDA_PREPARANDO });
+  assert.deepEqual(await andamento, { resultado: AINDA_PREPARANDO, depois: true });
   gw.emitir(chat('run-l', 'error', undefined, 'provider caiu'));
   await new Promise((ok) => setTimeout(ok, 5));
   assert.equal(entregues.length, 1);

@@ -12,6 +12,8 @@ export const MOTIVOS_DA_VOZ = {
 };
 
 const FRASE_GATEWAY = 'O gateway ainda não carregou a voz. Reinicie o gateway.';
+// O servidor não conhece mais esta chamada (teto, segunda chamada, reinício do painel): a tela fecha como numa queda.
+const encerradaNoServidor = (e) => [403, 404, 410].includes(e?.status);
 const AVISO_FIM = 'Depois de colocar, reinicie o gateway e o painel.';
 const LEGENDA_CELULAR = 70, LEGENDA_TELA = 140;
 const ESPERA_PREPARO_MS = 15_000, ESPERA_INICIAR_MS = 30_000, AVISO_DECISAO_MS = 3000, PASSO_VIGIA_MS = 3000, ULTIMO_MINUTO_MS = 60_000;
@@ -183,14 +185,14 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     if (estado.pronta === false) { pintarQuadro({ estado: 'nao-pronta', sinal: 'chave', ...fraseDaFalta(estado.falta) }); return; }
     const podeVoz = Boolean(navigator.mediaDevices?.getUserMedia && window.AudioContext && window.AudioWorkletNode && window.WebSocket);
     if (!podeVoz) { pintarQuadro(QUADRO_SEM_SUPORTE); return; }
-    c = novaChamada();
+    const nova = novaChamada(); c = nova;
     // Os contextos de áudio nascem aqui, dentro do clique: o iPhone só libera o som assim.
     try {
-      c.entrada = new AudioContext({ sampleRate: TAXA_ENTRADA }); c.saida = new AudioContext({ sampleRate: TAXA_SAIDA });
-      c.entrada.resume?.().catch(() => {}); c.saida.resume?.().catch(() => {});
+      nova.entrada = new AudioContext({ sampleRate: TAXA_ENTRADA }); nova.saida = new AudioContext({ sampleRate: TAXA_SAIDA });
+      nova.entrada.resume?.().catch(() => {}); nova.saida.resume?.().catch(() => {});
     } catch { c = null; pintarQuadro(QUADRO_SEM_SUPORTE); return; }
     pintarChamada();
-    conectar(c).catch((e) => { if (c && !c.fechada) falhar(e); });
+    conectar(nova).catch((e) => { if (c === nova && !nova.fechada) falhar(e); });
   }
 
   function novaChamada() {
@@ -198,6 +200,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
       fechada: false, conectando: true, pronto: false, consultas: new Map(), falando: false, legenda: { lado: 'user', texto: '' }, aviso: null, cartao: null,
       fontes: new Set(), trilhas: [], ws: null, entrada: null, saida: null, nivelEntrada: 0, nivelSaida: 0, ultimaAtividade: Date.now(), t0: Date.now(),
       minutos: 10, silencio: 60, timers: new Set(), vigia: null, tique: null, quadro: 0, nivel: 0, entradaN: 0, desvio: 0, dados: null,
+      pendente: false, salvando: new Set(),
     };
   }
 
@@ -234,7 +237,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     for (const camada of r.camadas ?? []) {
       pedir('/api/agente/voz/contexto', { chamada: r.chamada, camada }).then((x) => {
         if (!chamada.fechada && x && !x.vazia && typeof x.texto === 'string' && x.texto) chamada.contexto.chegou(mensagemDeContexto({ fonte: String(x.fonte ?? camada), texto: x.texto }));
-      }, () => {});
+      }, (e) => { if (!chamada.fechada && encerradaNoServidor(e)) fechar('queda'); });
     }
     chamada.transcritor = criarTranscritor({
       aoFinal: (role, texto) => falaFinal(chamada, role, texto),
@@ -333,10 +336,16 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     const parar = new AbortController(); chamada.consultas.set(id, parar); pintarChamada();
     let resposta;
     try { resposta = await pedir('/api/agente/voz/ferramenta', { chamada: chamada.dados.chamada, id, nome, args: f.args ?? {} }, parar.signal); }
-    catch (e) { resposta = parar.signal.aborted ? { cancelado: true } : { erro: 'Não consegui consultar o agente agora.' }; }
+    catch (e) {
+      chamada.consultas.delete(id);
+      if (!parar.signal.aborted && encerradaNoServidor(e)) { pintarChamada(); fechar('queda'); return; }
+      resposta = parar.signal.aborted ? { cancelado: true } : { erro: 'Não consegui consultar o agente agora.' };
+    }
     chamada.consultas.delete(id);
+    // `depois`: o agente não terminou enquanto a voz esperava; a resposta chega escrita mais tarde.
+    if (resposta?.depois === true) chamada.pendente = true;
     if (chamada.fechada) return;
-    if (!parar.signal.aborted) enviar(chamada, respostaDeFerramenta(id, nome, resposta, sessao.model));
+    if (!parar.signal.aborted) enviar(chamada, respostaDeFerramenta(id, nome, resposta?.depois ? { resultado: resposta.resultado } : resposta, sessao.model));
     chamada.ultimaAtividade = Date.now(); pintarChamada();
   }
 
@@ -345,8 +354,12 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     chamada.ultimaAtividade = Date.now();
     chamada.legenda = { lado: role === 'user' ? 'user' : 'agente', texto };
     if (!chamada.aviso) pintarChamada();
-    aoFalar(role, texto);
-    pedir('/api/agente/voz/fala', { chamada: chamada.dados.chamada, entryId: `${chamada.dados.chamada.slice(0, 8)}-${role === 'user' ? 'u' : 'a'}-${++contaFalas}`, role, texto }).catch(() => {});
+    // A conversa escrita recebe a fala na hora: o próximo save completo do painel leva a transcrição junto.
+    aoFalar(role, texto, chamada.conversa);
+    const envio = pedir('/api/agente/voz/fala', { chamada: chamada.dados.chamada, entryId: `${chamada.dados.chamada.slice(0, 8)}-${role === 'user' ? 'u' : 'a'}-${++contaFalas}`, role, texto })
+      .catch((e) => { if (encerradaNoServidor(e)) fechar('queda'); });
+    chamada.salvando.add(envio);
+    envio.then(() => chamada.salvando.delete(envio));
   }
 
   // A cada segundo: o teto da chamada, o silêncio, o aviso do último minuto e a contagem do cartão.
@@ -450,18 +463,24 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     c = null;
   }
 
-  function fechar(motivo = 'encerrar') {
+  async function fechar(motivo = 'encerrar') {
     if (!aberta) return;
     const chamada = c, id = chamada?.dados?.chamada;
+    // Consulta que ficou preparando depois da voz: o servidor entrega a resposta escrita mais tarde e a Conversa
+    // precisa buscar essa resposta para o próximo save completo não apagá-la.
+    const pendente = Boolean(chamada && !chamada.fechada && (chamada.pendente || chamada.consultas.size > 0));
     if (chamada && !chamada.fechada) { chamada.transcritor?.fechar('user'); chamada.transcritor?.fechar('assistant'); }
+    const salvando = chamada ? [...chamada.salvando] : [];
     desmontarChamada();
     aberta = false;
     document.removeEventListener('keydown', aoTeclar, true);
     tela.hidden = true; soltarPagina();
+    // As últimas falas chegam ao servidor antes do recarregar, senão ele leria a conversa sem elas.
+    await Promise.allSettled(salvando);
     if (id) pedir('/api/agente/voz/encerrar', { chamada: id }).catch(() => {});
     d.botao.focus();
     if (MOTIVOS_DA_VOZ[motivo]) aoErro(MOTIVOS_DA_VOZ[motivo]);
-    aoFechar(motivo);
+    aoFechar(motivo, { pendente });
   }
 
   d.botao.addEventListener('click', abrir);

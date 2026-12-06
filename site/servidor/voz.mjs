@@ -346,7 +346,7 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
         return entregarDepois(c, { texto: FALHOU_DEPOIS, erro: true });
       },
     );
-    return { resultado: AINDA_PREPARANDO };
+    return { resultado: AINDA_PREPARANDO, depois: true };
   }
 
   // Fala finalizada (da pessoa ou do assistente). Vai para a sessão do agente; quem chama grava no histórico do painel.

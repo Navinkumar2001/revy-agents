@@ -90,7 +90,7 @@ function vozFalsa({ pronta = true, falta = [], minutos = 10, silencio = 600, fal
   return f;
 }
 
-async function subir(t, { modulos = { voz: true }, voz }) {
+async function subir(t, { modulos = { voz: true }, voz, agente, env = {} }) {
   const raiz = await mkdtemp(join(tmpdir(), 'voz-layout-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
@@ -98,7 +98,7 @@ async function subir(t, { modulos = { voz: true }, voz }) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
   const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
   const push = { avisar: async () => ({}), chavePublica: () => 'k' };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => T, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, voz, env: {} });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => T, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, voz, env, ...(agente && { agente }) });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => s.close(ok)));
   // a bia só vira colaboradora depois de entrar (o login dela exige ser dona na hora de gravar a senha)
   return { url: `http://127.0.0.1:${s.address().port}`, rebaixar: () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} })) };
@@ -112,8 +112,8 @@ async function navegador(t) {
 test.after(async () => { await navegadorUnico?.close(); });
 
 // Abre /conversa como `pessoa`. `relogio`: instala o relógio falso (true, ou a hora do navegador); `mic`: 'fake' | 'negado' | 'sem-worklet'.
-async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFalsa(), largura = 1440, altura = 900, reduzir = true, relogio = null, mic = 'fake', google = {}, pendentes = () => [], caminho = '/conversa', segurarWorklet = false, conversasDoBanco = null } = {}) {
-  const { url, rebaixar } = await subir(t, { modulos, voz });
+async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFalsa(), largura = 1440, altura = 900, reduzir = true, relogio = null, mic = 'fake', google = {}, pendentes = () => [], caminho = '/conversa', segurarWorklet = false, conversasDoBanco = null, agente = null, env = {} } = {}) {
+  const { url, rebaixar } = await subir(t, { modulos, voz, agente, env });
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: pessoa, senha: `senha-da-${pessoa}-123` }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   if (pessoa === 'bia') await rebaixar();
@@ -363,6 +363,34 @@ test('sair da página no meio da chamada avisa o servidor (keepalive, com o CSRF
   await r.p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await esperar(() => r.voz.chamadas.includes('encerrar'));
   assert.equal(await trilhasFim(r.p), true);
+});
+
+// --- a conversa escrita e o turno de texto ---
+test('fixa: a fala da chamada entra na conversa e o próximo save completo não a apaga', sem, async (t) => {
+  const r = await chamar(t, { relogio: true, pendentes: () => [] });
+  const salvos = [];
+  await r.p.route('**/api/conversas/salvar', (rota) => { salvos.push(rota.request().postDataJSON()); rota.fulfill({ json: { id: 'x', quando: new Date(T).toISOString() } }); });
+  r.estado.sockGoogle[0].send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Lembrar de comprar café' } } }));
+  await esperar(() => r.voz.chamadas.includes('fala'));
+  await r.p.keyboard.press('Escape');
+  await r.p.locator('#voz-tela').waitFor({ state: 'hidden' });
+  // Trocar de conversa passa pelo persistir(): o servidor recebe a lista inteira da conversa anterior.
+  await r.p.locator('#nova-conversa').click();
+  await esperar(() => salvos.length > 0);
+  const mensagens = salvos.flatMap((s) => s.mensagens ?? []);
+  assert.ok(mensagens.some((m) => m.role === 'user' && m.texto === 'Lembrar de comprar café' && m.voz === true), JSON.stringify(mensagens));
+});
+
+test('fixa: Falar some enquanto um turno de texto responde e volta quando ele termina', sem, async (t) => {
+  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true };
+  const r = await chamar(t, { relogio: true, pendentes: () => [], agente, env: { OPENCODE_API_KEY: 'chave-falsa-teste' } });
+  await r.p.keyboard.press('Escape');
+  await r.p.locator('#voz-tela').waitFor({ state: 'hidden' });
+  await r.p.route('**/api/agente/mensagem', (rota) => setTimeout(() => rota.fulfill({ json: { mensagem: 'Certo.' } }), 500));
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#chat-form').evaluate((f) => f.requestSubmit());
+  await r.p.locator('#voz').waitFor({ state: 'hidden' });
+  await r.p.locator('#voz').waitFor({ state: 'visible' });
 });
 
 // --- aprovação ---
