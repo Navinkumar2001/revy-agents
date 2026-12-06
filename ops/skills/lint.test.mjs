@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lint } from './lint.mjs';
 import { raizDoMotor } from '../comum/raizes.mjs';
+import { cenario } from './skills-do-motor.test.mjs';
 
 const achadosDaMemoria = (r) => r.categorias.find((c) => c.id === 'memoria').achados;
 
@@ -42,4 +43,30 @@ test('memória: linha tipada vale como fato com data; linha sem data ou com text
     'fato sem data (formato: `- AAAA-MM-DD: fato` ou `- AAAA-MM-DD [tipo · ...]: fato`)',
     'fato sem data (formato: `- AAAA-MM-DD: fato` ou `- AAAA-MM-DD [tipo · ...]: fato`)',
   ]);
+});
+
+const achadosDeSkills = (r) => r.categorias.find((c) => c.id === 'skills').achados.map((a) => a.mensagem);
+const LINHA = (nome) => `# SKILLS.md\n\n| Skill | Quando usar |\n|---|---|\n| \`${nome}\` | x |\n`;
+
+test('peça 8: linha do SKILLS.md para skill do motor visível não é erro', (t) => {
+  const { raiz } = cenario(t, { motor: ['lint'] });
+  writeFileSync(join(raiz, 'SKILLS.md'), LINHA('lint'));
+  assert.deepEqual(achadosDeSkills(lint(raiz, { motor: raizDoMotor() })), []);
+});
+
+test('peça 8: linha para skill do motor desligada diz qual módulo', (t) => {
+  const { raiz } = cenario(t, { motor: ['entrevista'] });
+  writeFileSync(join(raiz, 'SKILLS.md'), LINHA('entrevista'));
+  assert.deepEqual(achadosDeSkills(lint(raiz, { motor: raizDoMotor() })),
+    ['`entrevista` listada no SKILLS.md, mas a skill do motor está desligada (modulos.entrevista)']);
+});
+
+test('peça 8: pasta só com LOGS.md de skill do motor passa, ligada ou não; de outro nome continua erro (fixa no segundo caso)', (t) => {
+  for (const modulos of [{}, { entrevista: true }]) {
+    const { raiz } = cenario(t, { modulos, motor: ['entrevista'], workspace: { 'Skills/entrevista/LOGS.md': '# Log\n', 'Skills/qualquer/LOGS.md': '# Log\n' } });
+    writeFileSync(join(raiz, 'SKILLS.md'), '# SKILLS.md\n\n| Skill | Quando usar |\n|---|---|\n');
+    const msgs = achadosDeSkills(lint(raiz, { motor: raizDoMotor() }));
+    assert.ok(!msgs.some((m) => m.includes('Skills/entrevista/')), JSON.stringify(msgs));
+    assert.ok(msgs.includes('`Skills/qualquer/` sem SKILL.md'), JSON.stringify(msgs));
+  }
 });

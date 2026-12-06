@@ -4,6 +4,7 @@ import { lstatSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { nomeDeSkillDoMotor, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
 
 const RAIZ = raizDoWorkspace();
 const SKILLS = join(RAIZ, "Skills");
@@ -14,12 +15,15 @@ test("Skills/ só tem pasta de verdade: symlink para o gustavo-kit quebra na VPS
     const st = lstatSync(join(SKILLS, n));
     assert.ok(!st.isSymbolicLink(), `${n} é symlink`);
     assert.ok(st.isDirectory(), `${n} não é pasta`);
+    if (!existsSync(join(SKILLS, n, "SKILL.md")) && nomeDeSkillDoMotor(n)
+      && readdirSync(join(SKILLS, n)).every((i) => SO_DO_WORKSPACE.includes(i))) continue;
     assert.ok(existsSync(join(SKILLS, n, "SKILL.md")), `${n} sem SKILL.md`);
   }
 });
 
 test("nenhuma skill manda carregar research-skills-* nem rodar script Python", () => {
   for (const n of nomes) {
+    if (!existsSync(join(SKILLS, n, "SKILL.md"))) continue;
     const texto = readFileSync(join(SKILLS, n, "SKILL.md"), "utf8");
     // Aprendizados datados podem contar a história; o que vale é Passos e o cabeçalho.
     const corpo = texto.split(/^## Aprendizados/m)[0];
