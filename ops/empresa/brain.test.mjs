@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { lerErros } from "../comum/erros.mjs";
@@ -14,10 +14,15 @@ import { criarFila } from "./fila.mjs";
 import { salvarProjeto } from "./projetos.mjs";
 import { linkOuPular } from "../testes/teste-fs.mjs";
 import { arquivoCrons, arquivoPessoas, relativo, arquivoErros } from "../comum/caminhos.mjs";
+import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
 
 const SERVIDOR = join(dirname(fileURLToPath(import.meta.url)), "brain-mcp.mjs");
 // Montado em pedaços para o arquivo de teste não parecer conter um segredo.
 const TOKEN_FALSO = "gh" + "p_" + "a1B2".repeat(9);
+
+// Testes antigos: sem skill do motor. Os da peça 8 trocam pela pasta deles (motorDeSkills).
+const SEM_SKILLS_DO_MOTOR = mkdtempSync(join(tmpdir(), "sem-skills-motor-"));
+after(() => rmSync(SEM_SKILLS_DO_MOTOR, { recursive: true, force: true }));
 
 function raiz(extra = {}) {
   const r = mkdtempSync(join(tmpdir(), "brain-")); mkdirSync(join(r, "config"), { recursive: true }); mkdirSync(join(r, "estado"), { recursive: true });
@@ -74,6 +79,7 @@ Ver \`casos.json\`.
     mkdirSync(dirname(join(r, caminho)), { recursive: true });
     writeFileSync(join(r, caminho), conteudo);
   }
+  usarSkillsDoMotor(r, SEM_SKILLS_DO_MOTOR);
   // A fila de cada raiz de teste fica na memória; os testes do MCP, que roda em outro processo, usam o Postgres.
   usarFila(r, filaEmMemoria());
   return r;
@@ -2151,4 +2157,69 @@ test("MCP tools/call propor de colaborador: a fonte sai com @pessoa na frente", 
     assert.equal(p.tipoFato, "prazo");
     assert.match(p.linha, /até 2026-11-30 · @ana Gmail "x"\]: entregar/);
   } finally { s.fechar(); }
+});
+
+// Peça 8: pasta Skills/ de um motor falso, com skills que passam no contrato (CONTEUDO_SKILL com o nome trocado).
+const casosDe = (nome) => CASOS_SKILL.map((c) => ({ ...c, espera: { ...c.espera, ...(c.espera.skill === "enviar-orcamento" ? { skill: nome } : {}) } }));
+function motorDeSkills(t, r, nomes = ["lint", "entrevista"]) {
+  const pasta = mkdtempSync(join(tmpdir(), "motor-skills-"));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  for (const nome of nomes) {
+    mkdirSync(join(pasta, nome), { recursive: true });
+    writeFileSync(join(pasta, nome, "SKILL.md"), CONTEUDO_SKILL.replaceAll("enviar-orcamento", nome));
+    writeFileSync(join(pasta, nome, "casos.json"), JSON.stringify(casosDe(nome), null, 2) + "\n");
+  }
+  usarSkillsDoMotor(r, pasta);
+  return pasta;
+}
+const comModulos = (r, modulos) => writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ nome: "Teste", modulos }));
+
+test("peça 8, desligado: listar, ler e SKILLS.md iguais aos de hoje com as skills todas no workspace (fixa)", (t) => {
+  const r = raiz();
+  mkdirSync(join(r, "Skills", "lint"), { recursive: true });
+  writeFileSync(join(r, "Skills", "lint", "SKILL.md"), CONTEUDO_SKILL.replaceAll("enviar-orcamento", "lint"));
+  const ver = () => ({ raiz: listar(r, "ana", ""), skills: listar(r, "ana", "Skills"), lint: listar(r, "ana", "Skills/lint"), indice: ler(r, "ana", "SKILLS.md"), md: ler(r, "ana", "Skills/lint/SKILL.md") });
+  const antes = ver();
+  motorDeSkills(t, r);
+  assert.deepEqual(ver(), antes);
+  assert.throws(() => ler(r, "ana", "Skills/entrevista/SKILL.md"), /não existe/);
+});
+
+test("peça 8, ligado: entrevista do motor aparece na listagem, abre e entra no índice", (t) => {
+  const r = raiz(); const pasta = motorDeSkills(t, r); comModulos(r, { entrevista: true });
+  assert.match(listar(r, "ana", "Skills"), /^entrevista$/m);
+  assert.equal(ler(r, "ana", "Skills/entrevista/SKILL.md"), readFileSync(join(pasta, "entrevista", "SKILL.md"), "utf8"));
+  assert.equal(listar(r, "ana", "Skills/entrevista"), "SKILL.md\ncasos.json");
+  assert.match(ler(r, "ana", "SKILLS.md"), /\| `entrevista` \| "quero ensinar uma tarefa" \|/);
+  assert.equal(readFileSync(join(r, "SKILLS.md"), "utf8").includes("entrevista"), false);
+});
+
+test("peça 8: workspace sem Skills/ mostra a pasta na raiz quando o motor traz skill", (t) => {
+  const r = raiz(); rmSync(join(r, "Skills"), { recursive: true, force: true }); motorDeSkills(t, r);
+  assert.match(listar(r, "ana", ""), /^Skills\/$/m);
+  assert.equal(listar(r, "ana", "Skills"), "lint");
+});
+
+test("peça 8: Skills/_indice.md do workspace continua valendo na listagem", (t) => {
+  const r = raiz(); motorDeSkills(t, r);
+  writeFileSync(join(r, "Skills", "_indice.md"), "# Skills\n\n- `anotar/` — anotar\n");
+  assert.equal(listar(r, "ana", "Skills"), "# Skills\n\n- `anotar/` — anotar\n");
+});
+
+test("peça 8: a cópia do workspace vale no lugar da do motor", (t) => {
+  const r = raiz(); motorDeSkills(t, r); comModulos(r, { entrevista: true });
+  mkdirSync(join(r, "Skills", "entrevista"), { recursive: true });
+  writeFileSync(join(r, "Skills", "entrevista", "SKILL.md"), "do workspace\n");
+  assert.equal(ler(r, "ana", "Skills/entrevista/SKILL.md"), "do workspace\n");
+  assert.equal(listar(r, "ana", "Skills").split("\n").filter((n) => n === "entrevista").length, 1);
+});
+
+test("peça 8: caminho estranho em skill do motor é recusado; LOGS.md plantado no motor nunca é lido nem listado", (t) => {
+  const r = raiz(); const pasta = motorDeSkills(t, r); comModulos(r, { entrevista: true });
+  writeFileSync(join(pasta, "entrevista", "LOGS.md"), "plantado\n");
+  for (const c of ["Skills/entrevista/../../ops/x.md", "Skills\\entrevista\\..\\..\\estado\\x.md", "/Skills/entrevista/SKILL.md/.."]) {
+    assert.throws(() => ler(r, "ana", c), /fora do alcance|não existe/, c);
+  }
+  assert.throws(() => ler(r, "ana", "Skills/entrevista/LOGS.md"), /não existe/);
+  assert.equal(listar(r, "ana", "Skills/entrevista"), "SKILL.md\ncasos.json");
 });

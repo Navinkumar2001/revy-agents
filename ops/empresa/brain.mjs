@@ -31,6 +31,7 @@ import { PESSOA_COLETA } from "../pessoas/pessoa-base.mjs";
 import { NIVEIS, NOME_ACAO, NOME_SKILL, comScriptDeclarado, validarCasos, rodarCasos, registrarAprovacao } from "../skills/scripts.mjs";
 import { checarProposta, chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { revisarSkill, problemasDaSkill, validarCasoRegressao } from "../skills/skills.mjs";
+import { arquivoDoMotor, indiceDeSkills, itensDoMotor, skillsDoMotor } from "../skills/skills-do-motor.mjs";
 import { paradas, repetidas } from "./limpeza.mjs";
 import { relativo, arquivoCrons, arquivoPessoas, PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
@@ -86,7 +87,8 @@ function relativoPermitido(rel, raiz) {
 // Devolve { rel, abs } de um caminho permitido, ou lança. Confere duas vezes: o
 // caminho pedido e, se existir, o caminho real, para link não servir de atalho.
 // `total` (só a coleta de fatos, via propor com alcanceTotal) pula o podeVer: o resto das regras fica.
-function resolver(raiz, pessoa, caminho, { total = false } = {}) {
+// `motor` (só na leitura) deixa o arquivo de uma skill do motor valer quando o workspace não tem o SKILL.md dela.
+function resolver(raiz, pessoa, caminho, { total = false, motor = false } = {}) {
   exigirPessoa(pessoa);
   if (typeof caminho !== "string") throw recusa();
   let limpo = caminho.trim().replaceAll("\\", "/");
@@ -95,6 +97,8 @@ function resolver(raiz, pessoa, caminho, { total = false } = {}) {
   if (!limpo || CONTROLE.test(limpo) || limpo.startsWith("/") || /^[A-Za-z]:/.test(limpo)) throw recusa();
   const rel = posix.normalize(limpo).replace(/\/$/, "");
   if (rel.startsWith("..") || !relativoPermitido(rel, raiz) || (!total && !podeVer(raiz, pessoa, rel))) throw recusa();
+  const doMotor = motor ? arquivoDoMotor(raiz, rel) : null;
+  if (doMotor) return { rel, abs: doMotor, doMotor: true };
   const abs = join(raiz, rel);
   if (existsSync(abs)) {
     // `.native` devolve o nome canônico do disco: o apelido 8.3 do Windows ("PROJET~1") vira o nome de verdade.
@@ -106,15 +110,16 @@ function resolver(raiz, pessoa, caminho, { total = false } = {}) {
 
 // Caminho absoluto de um arquivo da pasta do brain, com as mesmas regras do `ler`.
 export function caminhoDaEmpresa(raiz, pessoa, caminho) {
-  const { rel, abs } = resolver(raiz, pessoa, caminho);
+  const { rel, abs } = resolver(raiz, pessoa, caminho, { motor: true });
   if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`não existe: ${rel}`);
   return abs;
 }
 
 export function ler(raiz, pessoa, caminho) {
-  const { rel, abs } = resolver(raiz, pessoa, caminho);
+  const { rel, abs } = resolver(raiz, pessoa, caminho, { motor: true });
   if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`não existe: ${rel}`);
-  return textoDe(raiz, pessoa, abs);
+  const texto = textoDe(raiz, pessoa, abs);
+  return rel === "SKILLS.md" ? indiceDeSkills(raiz, texto) : texto;
 }
 
 // Texto de um arquivo da empresa; um _indice.md sai sem as linhas de projeto alheio.
@@ -129,9 +134,16 @@ export function listar(raiz, pessoa, pasta = "") {
   exigirPessoa(pessoa);
   if (!pasta || pasta === "." || pasta === "/") {
     const itens = readdirSync(raiz).filter((n) => relativoPermitido(n, raiz));
-    return itens.map((n) => (statSync(join(raiz, n)).isDirectory() ? `${n}/` : n)).sort().join("\n");
+    const linhas = itens.map((n) => (statSync(join(raiz, n)).isDirectory() ? `${n}/` : n));
+    if (!itens.includes("Skills") && skillsDoMotor(raiz).length) linhas.push("Skills/");
+    return linhas.sort().join("\n");
   }
   const { rel, abs } = resolver(raiz, pessoa, pasta);
+  const doMotor = itensDoMotor(raiz, rel);
+  if (doMotor && !existsSync(join(abs, "_indice.md"))) {
+    const doWorkspace = existsSync(abs) && statSync(abs).isDirectory() ? readdirSync(abs).filter((n) => !n.startsWith(".")) : [];
+    return [...new Set([...doWorkspace, ...doMotor])].filter((n) => podeVer(raiz, pessoa, `${rel}/${n}`)).sort().join("\n");
+  }
   if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error(`não existe: ${rel}`);
   const indice = join(abs, "_indice.md");
   if (existsSync(indice)) {

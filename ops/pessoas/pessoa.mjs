@@ -23,6 +23,7 @@ import { lerCrons } from "../aprovacao/crons.mjs";
 import { donoDoTelegram } from "../canal/telegram.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { indiceDeSkills } from "../skills/skills-do-motor.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
 // não tem Telegram nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
@@ -155,7 +156,8 @@ export function definirTelegram(raiz, pessoa, id) {
 function copiar(raiz, pasta, pessoa) {
   for (const nome of COPIAS) {
     if (!existsSync(join(raiz, nome))) continue;
-    writeFileSync(join(pasta, nome), paraPerfil(readFileSync(join(raiz, nome), "utf8"), pessoa));
+    const texto = readFileSync(join(raiz, nome), "utf8");
+    writeFileSync(join(pasta, nome), paraPerfil(nome === "SKILLS.md" ? indiceDeSkills(raiz, texto) : texto, pessoa));
   }
   tirarSemeado(pasta);
 }

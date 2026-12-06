@@ -1,12 +1,13 @@
 // skills.test.mjs: fusão de skills-contrato, skills-checagem, skills-log, skills-resultado, skills-semanal.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { disparar, lerMarca, montarPrompt, precisaRodar, problemasDaSkill, revisarSkill, validarCasoRegressao } from "./skills.mjs";
+import { anotarLog, disparar, lerMarca, montarPrompt, precisaRodar, problemasDaSkill, revisarSkill, validarCasoRegressao } from "./skills.mjs";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptDoMotor } from "../comum/raizes.mjs";
+import { usarSkillsDoMotor } from "./skills-do-motor.mjs";
 
 // ---- skills-contrato ----
 const CONTEUDO = `---
@@ -242,4 +243,15 @@ test("marca velha volta a disparar e gateway desligado não dispara", () => {
   assert.equal(precisaRodar(r, agora + 8 * 24 * 60 * 60 * 1000), true);
   assert.equal(disparar(raiz(), { agora, iniciar, env: { BRAIN_SKILLS_GATEWAY: "0" } }), null);
   assert.equal(lerMarca(r)?.em, new Date(agora).toISOString());
+});
+
+test("anotarLog: skill do motor grava o LOGS.md no workspace", (t) => {
+  const r = mkdtempSync(join(tmpdir(), "log-motor-")); const pasta = mkdtempSync(join(tmpdir(), "motor-skills-"));
+  t.after(() => { rmSync(r, { recursive: true, force: true }); rmSync(pasta, { recursive: true, force: true }); });
+  mkdirSync(join(pasta, "lint"), { recursive: true }); writeFileSync(join(pasta, "lint", "SKILL.md"), "---\nname: lint\n---\n");
+  usarSkillsDoMotor(r, pasta);
+  assert.equal(anotarLog(r, { pessoa: "ana", skill: "lint", texto: "rodou", agora: Date.parse("2026-12-06T12:00:00Z") }), "Skills/lint/LOGS.md");
+  assert.match(readFileSync(join(r, "Skills/lint/LOGS.md"), "utf8"), /@ana: rodou/);
+  assert.equal(existsSync(join(pasta, "lint", "LOGS.md")), false);
+  assert.throws(() => anotarLog(r, { pessoa: "ana", skill: "entrevista", texto: "x" }), /skill inexistente/);
 });

@@ -1,12 +1,17 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIAS, juntarDiario, adicionar, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
+import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
+
+// Testes antigos: sem skill do motor. Os da peça 8 trocam pela pasta deles.
+const SEM_SKILLS_DO_MOTOR = mkdtempSync(join(tmpdir(), "sem-skills-motor-"));
+after(() => rmSync(SEM_SKILLS_DO_MOTOR, { recursive: true, force: true }));
 
 test("ehDesenvolvedor: só quem tem a marca booleana", () => {
   const r = mkdtempSync(join(tmpdir(), "dev-"));
@@ -34,6 +39,7 @@ function raiz() {
   const r = mkdtempSync(join(tmpdir(), "pessoa-"));
   for (const nome of COPIAS) writeFileSync(join(r, nome), `# ${nome} v1\n`);
   writeFileSync(join(r, "MEMORY.md"), "# MEMORY.md da empresa\n");
+  usarSkillsDoMotor(r, SEM_SKILLS_DO_MOTOR);
   return r;
 }
 
@@ -342,4 +348,32 @@ test("CLI telegram: grava e tira; id torto sai com erro", () => {
   assert.equal(cli(r, ["telegram", "lu", "--tirar"]).codigo, 0);
   assert.equal(lerPessoas(r).lu.telegram, undefined);
   assert.notEqual(cli(r, ["telegram", "lu", "@lu"]).codigo, 0);
+});
+
+// Peça 8: a cópia do SKILLS.md junta as skills do motor que estão ligadas.
+const TABELA = "# SKILLS.md\n\n| Skill | Quando usar |\n|---|---|\n| `anotar` | anotar um fato |\n\nSkill nova: alguém pede, o dono aprova.\n";
+
+test("peça 8: sem skill do motor, a cópia do SKILLS.md em tabela sai igual à do workspace (fixa)", () => {
+  const r = raiz();
+  writeFileSync(join(r, "SKILLS.md"), TABELA);
+  adicionar(r, "ana");
+  assert.equal(readFileSync(join(r, "privado", "ana", "SKILLS.md"), "utf8"), paraPerfil(TABELA, "ana"));
+});
+
+test("peça 8: entrevista ligada entra na cópia do SKILLS.md, sem mudar o do workspace", (t) => {
+  const r = raiz();
+  writeFileSync(join(r, "SKILLS.md"), TABELA);
+  adicionar(r, "ana");
+  const pasta = mkdtempSync(join(tmpdir(), "motor-skills-"));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  mkdirSync(join(pasta, "entrevista"), { recursive: true });
+  writeFileSync(join(pasta, "entrevista", "SKILL.md"), "---\nname: entrevista\n---\n");
+  usarSkillsDoMotor(r, pasta);
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ nome: "Teste", modulos: { entrevista: true } }));
+  const antes = readFileSync(join(r, "SKILLS.md"), "utf8");
+  sincronizar(r);
+  const esperado = paraPerfil(TABELA.replace("fato |\n", 'fato |\n| `entrevista` | "quero ensinar uma tarefa" |\n'), "ana");
+  assert.equal(readFileSync(join(r, "privado", "ana", "SKILLS.md"), "utf8"), esperado);
+  assert.equal(readFileSync(join(r, "SKILLS.md"), "utf8"), antes);
 });

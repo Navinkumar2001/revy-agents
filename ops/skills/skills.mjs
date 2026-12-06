@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { gravarAtomico } from "../comum/util.mjs";
 import { acharSegredos } from "../empresa/git-sync.mjs";
 import { NOME_SKILL } from "./scripts.mjs";
+import { origemDaSkill } from "./skills-do-motor.mjs";
 import { spawn } from "node:child_process";
 import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 
@@ -226,7 +227,7 @@ const CABECALHO = "# Log da skill\n\nRegistro de uso, gravado pelo agente sem ap
 const QUANDO = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function anotarLog(raiz, { pessoa, skill, texto, agora = Date.now() }) {
-  if (typeof skill !== "string" || !NOME_SKILL.test(skill) || !existsSync(join(raiz, "Skills", skill, "SKILL.md"))) throw new Error(`skill inexistente: ${skill}`);
+  if (typeof skill !== "string" || !NOME_SKILL.test(skill) || !origemDaSkill(raiz, skill)) throw new Error(`skill inexistente: ${skill}`);
   const limpo = String(texto ?? "").trim().replace(/^-\s*/, "").replace(/\s+/g, " ");
   if (!limpo) throw new Error("texto vazio");
   if (/[\u0000-\u001f\u007f]/.test(limpo)) throw new Error("texto com caractere de controle");
