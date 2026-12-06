@@ -16,7 +16,7 @@ const AGORA = Date.parse('2026-11-09T15:00:00Z');
 async function subir(t) {
   const raiz = await mkdtemp(join(tmpdir(), 'acesso-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, telegramMultipessoa: true, rotinas: true } })); // as rotas de contas e a do Telegram só existem com o módulo ligado
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, telegramMultipessoa: true, rotinas: true, voz: true } })); // as rotas de contas e a do Telegram só existem com o módulo ligado
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
@@ -35,7 +35,7 @@ async function subir(t) {
 }
 
 const LEITURAS = ['/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/agente/gasto', '/api/push'];
-const ESCRITAS = ['/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar'];
+const ESCRITAS = ['/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 
 test('quem deixou de ser dono com a sessão aberta leva recusa nas rotas só do dono', async (t) => {
   const { url, entrar, tirarDono } = await subir(t);

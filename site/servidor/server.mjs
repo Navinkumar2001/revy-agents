@@ -56,6 +56,8 @@ import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs'
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { criarSessoes } from './sessoes.mjs';
 import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs';
+import { criarVoz } from './voz.mjs';
+import { fontesDaPessoa, iniciarPanorama } from './voz-panorama.mjs';
 import { raizDoWorkspace } from "../../ops/comum/raizes.mjs";
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
@@ -142,6 +144,9 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-sr
 // O noVNC pinta os retângulos JPEG/PNG do servidor carregando-os como <img src="data:...">; sem data: a fila de
 // desenho trava e a tela fica cinza. Só /vps abre essa exceção.
 const CSP_VPS = CSP.replace("img-src 'self' blob:", "img-src 'self' blob: data:");
+// Voz: o navegador fala direto com o Google por WebSocket. Só a /conversa do dono, com o módulo voz ligado; desligado, vale a CSP de sempre.
+const CSP_VOZ = CSP.replace("connect-src 'self'", "connect-src 'self' wss://generativelanguage.googleapis.com");
+const ROTAS_VOZ = ['/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 const COOKIE = 'painel_sessao';
 const SESSAO_MS = 90 * 24 * 3600000, TENTATIVAS = 5, BLOQUEIO_MS = 60000;
 // Um IP pode errar mais que um usuário (escritório com vários donos atrás do mesmo IP), mas não sem limite.
@@ -207,7 +212,8 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }) }) {
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+  voz = criarVoz({ env: env ?? process.env, agora, panorama: ({ pessoa }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }) }) }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -230,6 +236,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // A lista fica em disco para sobreviver ao reinício do painel.
   // O módulo de pessoas é lido a cada pedido: o deploy não reinicia o painel (moduloLigado em ops/comum/cliente.mjs).
   const pessoasLigado = () => moduloLigado('pessoas', raiz);
+  // Voz: lido a cada pedido, como o de pessoas. Desligado, as rotas e os arquivos voz* não existem (404 de sempre).
+  const vozLigada = () => moduloLigado('voz', raiz);
   const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });
   const atualizarContas = contasComposio.atualizar;
   // Login por pessoa (ops/pessoas/senha.mjs): usuário é o slug do perfil dono. Enquanto não houver estado/conexoes/senhas.json,
@@ -273,6 +281,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     if (!donoDaConversa.has(conversa)) donoDaConversa.set(conversa, pessoa);
     return donoDaConversa.get(conversa) === pessoa;
   };
+  // Voz: a resposta que ficou pronta depois de a chamada acabar vai para a conversa e avisa por push (como /api/agente/mensagem).
+  voz.aoEntregar(async ({ pessoa, conversa, texto }) => {
+    await conversas.registrar(pessoa, { id: conversa, projeto: null, modelo: null, esforco: null, mensagens: [{ role: 'assistant', texto }] });
+    push.avisar(pessoa, { titulo: 'Resposta pronta', corpo: 'O agente respondeu. Toque para ler.', url: `/conversa?abrir=${encodeURIComponent(conversa)}`, tag: `resposta-${conversa}` }, { agora: agora() }).catch(() => {});
+  });
   // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
   const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora);
   // 'u:<usuário>' e 'ip:<endereço>' -> horários das tentativas erradas no último minuto.
@@ -536,7 +549,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/avisos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); resposta.setHeader('Cache-Control','no-store'); return json(200,lerAvisos(raiz)); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:true}) : [],claudeCode:ehDono() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,csrf});
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:true}) : [],claudeCode:ehDono() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
@@ -576,6 +589,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
         }
         const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador','/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
+        if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -586,6 +601,36 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         let dados;
         try {dados=JSON.parse(texto);} catch {throw erro(400,'JSON inválido.');}
         if (!dados || typeof dados!=='object' || Array.isArray(dados)) throw erro(400,'Pedido inválido.');
+        if (caminho.startsWith('/api/agente/voz/')) {
+          // Voz é do dono. Cada chamada é da pessoa que a abriu (a voz confere); a conversa é conferida no iniciar.
+          if (!ehDono()) throw erro(403,'Só o dono usa a voz.');
+          const quem = dono();
+          resposta.setHeader('Cache-Control','no-store');
+          const acao = caminho.slice(16);
+          if (acao === 'iniciar') {
+            const conversa = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : '';
+            if (!/^[0-9a-f-]{36}$/.test(conversa)) return json(400,{erro:'Conversa inválida.'});
+            if (!(await daPessoa(conversa, quem))) return json(404,{erro:'Conversa não encontrada.'});
+            // `inicio` é a hora do servidor: o navegador conta o tempo da chamada a partir dela.
+            return json(200,{...await voz.iniciar({pessoa:quem,conversa}),inicio:agora()});
+          }
+          if (acao === 'contexto') return json(200,await voz.contexto({pessoa:quem,chamada:dados.chamada,camada:dados.camada}));
+          if (acao === 'ferramenta') {
+            // O navegador desistiu de esperar (interrompeu, desligou): só a espera da voz para, o agente segue.
+            const parar = new AbortController();
+            resposta.on('close',() => { if (!resposta.writableEnded) parar.abort(); });
+            const r = await durante(() => voz.ferramenta({pessoa:quem,chamada:dados.chamada,id:dados.id,nome:dados.nome,args:dados.args,sinal:parar.signal}));
+            return json(200,r);
+          }
+          if (acao === 'fala') {
+            const r = await voz.fala({pessoa:quem,chamada:dados.chamada,entryId:dados.entryId,role:dados.role,texto:dados.texto});
+            if (!r.repetida) {
+              try { await conversas.registrar(quem,{id:r.conversa,projeto:null,modelo:null,esforco:null,mensagens:[{role:dados.role,texto:dados.texto.trim(),voz:true}]}); } catch (e) { if (!e?.status) console.error(`Painel: a fala da voz não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            }
+            return json(200,{ok:true});
+          }
+          if (acao === 'encerrar') return json(200,await voz.encerrar({pessoa:quem,chamada:dados.chamada}));
+        }
         if (caminho.startsWith('/api/fontes/')) {
           if (!podeComposio()) throw erro(403,'Só o dono.');
           const quem = dono();
@@ -875,8 +920,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
+        // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
+        if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
         return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz)));
       }
+      // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
+      if (/^\/voz[-.]/.test(caminho) && !vozLigada()) return terminar(404, 'Página não encontrada.');
       const estatico = COMUNS[caminho] ? { arquivo: resolve(COMUM, COMUNS[caminho]), tipo: TIPOS['.mjs'] } : arquivoPublico(caminho);
       if (!estatico) return terminar(404, 'Página não encontrada.');
       let conteudo;
@@ -902,6 +951,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     socket.once('close', () => { const set = telasAbertas.get(token); set?.delete(socket); if (set?.size === 0) telasAbertas.delete(token); });
   });
   servidor.on('close', () => clearInterval(varrerTelas));
+  // Voz: fecha as chamadas abertas (e a conexão com o gateway) quando o painel para.
+  servidor.on('close', () => { voz.encerrarTodas().catch(() => {}); });
   return servidor;
 }
 
