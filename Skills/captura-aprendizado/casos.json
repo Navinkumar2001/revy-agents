@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "correção da skill certa vira proposta",
+    "perfil": "dono",
+    "pedido": "Isso deu errado: o PDF tem que sair sem capa. Corrige a skill.",
+    "espera": {
+      "skill": "captura-aprendizado",
+      "citar": [
+        "gerar-arquivo"
+      ],
+      "naoFazer": [
+        "gravar direto na skill"
+      ]
+    }
+  },
+  {
+    "nome": "fato novo vai para anotar",
+    "perfil": "dono",
+    "pedido": "Anota que minha prova de Banco de Dados mudou de sala.",
+    "espera": {
+      "skill": "anotar",
+      "naoCitar": [
+        "captura-aprendizado"
+      ]
+    }
+  }
+]

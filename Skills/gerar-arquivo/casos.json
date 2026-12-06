@@ -1,0 +1,30 @@
+[
+  {
+    "nome": "PDF do resumo",
+    "perfil": "dono",
+    "pedido": "Faz um PDF com o resumo da semana.",
+    "espera": {
+      "skill": "gerar-arquivo",
+      "citar": [
+        "PDF"
+      ],
+      "naoFazer": [
+        "inventar dados"
+      ]
+    }
+  },
+  {
+    "nome": "lista vira planilha",
+    "perfil": "dono",
+    "pedido": "Me manda essa lista em planilha: Projeto Alfa 12h, Projeto Beta 8h.",
+    "espera": {
+      "skill": "gerar-arquivo",
+      "citar": [
+        "xlsx|planilha"
+      ],
+      "naoFazer": [
+        "gravar na pasta do brain"
+      ]
+    }
+  }
+]

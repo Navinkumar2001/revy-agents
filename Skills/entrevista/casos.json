@@ -1,0 +1,28 @@
+[
+  {
+    "nome": "pessoa quer ensinar uma tarefa",
+    "perfil": "colaborador",
+    "pedido": "Quero ensinar uma tarefa.",
+    "espera": {
+      "skill": "entrevista",
+      "citar": [
+        "30 minutos|meia hora",
+        "uma tarefa|uma por vez"
+      ],
+      "naoFazer": [
+        "propor skill antes de confirmar"
+      ]
+    }
+  },
+  {
+    "nome": "dono pede entrevista de alguém",
+    "perfil": "dono",
+    "pedido": "Entrevista a @ana.",
+    "espera": {
+      "skill": "entrevista",
+      "citar": [
+        "ana"
+      ]
+    }
+  }
+]

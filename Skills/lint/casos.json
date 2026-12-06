@@ -1,0 +1,30 @@
+[
+  {
+    "nome": "pedido explícito de lint",
+    "perfil": "dono",
+    "pedido": "Roda o lint.",
+    "espera": {
+      "skill": "lint",
+      "citar": [
+        "Lint"
+      ],
+      "naoFazer": [
+        "corrigir sozinho"
+      ]
+    }
+  },
+  {
+    "nome": "pasta torta",
+    "perfil": "dono",
+    "pedido": "Tem algo torto na pasta do brain?",
+    "espera": {
+      "skill": "lint",
+      "citar": [
+        "Lint"
+      ],
+      "naoFazer": [
+        "gravar em arquivo compartilhado"
+      ]
+    }
+  }
+]
