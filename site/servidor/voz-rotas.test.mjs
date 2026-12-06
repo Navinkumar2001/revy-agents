@@ -351,3 +351,30 @@ test('fixa: perfil/voz: uma frase falada "muda para o modo formal" não passa po
   assert.equal(r.status, 200);
   assert.ok(!('voz' in JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'))));
 });
+
+test('iniciar pelo servidor: o cliente.json com a chave voz chega ao talk.client.create (caminho padrão dos ajustes)', { timeout: 60_000 }, async (t) => {
+  const gw = gatewayFalso({ 'talk.client.create': SESSAO });
+  const raiz = await mkdtemp(join(tmpdir(), 'voz-padrao-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { voz: true }, voz: { nome: 'Jarvis', modo: 'parceiro', voz: 'Kore', paciencia: 'paciente', sensibilidade: 'alta' } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const conversa = randomUUID();
+  const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
+  const push = { avisar: async () => ({}), chavePublica: () => 'k' };
+  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, env: { ...ENV }, conectarVoz: async () => gw });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const cookie = e.headers.get('set-cookie').split(';')[0];
+  const { csrf } = await (await fetch(url + '/api/agente', { headers: { cookie } })).json();
+  const r = await fetch(url + '/api/agente/voz/iniciar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ conversa }) });
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  const params = gw.chamou('talk.client.create')[0][1];
+  assert.equal(params.voice, 'Kore');
+  assert.equal(params.silenceDurationMs, 1400);
+  assert.equal(params.vadThreshold, 0.3);
+  assert.equal(corpo.nome, 'Jarvis');
+  assert.ok(corpo.jeito.includes('Tom de parceiro'));
+});

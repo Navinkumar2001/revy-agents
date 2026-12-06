@@ -676,6 +676,7 @@ test("voz: as instruções mandam seguir o bloco JEITO DA CONVERSA, respondem pe
     "só muda pelo perfil",
   ]) assert.ok(INSTRUCOES_VOZ.includes(t), t);
   assert.equal(INSTRUCOES_VOZ.includes("sem deboche"), false);
-  assert.equal(INSTRUCOES_VOZ.includes("Antes de consultar"), false);
+  assert.ok(INSTRUCOES_VOZ.includes("Quando for mesmo consultar o agente, diga antes, numa frase curta, o que vai buscar, nomeando a coisa"));
+  assert.ok(INSTRUCOES_VOZ.includes("nunca só \"um momento\""));
   assert.equal(/jarvis/i.test(INSTRUCOES_VOZ), false);
 });
