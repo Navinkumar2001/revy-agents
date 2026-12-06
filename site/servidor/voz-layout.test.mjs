@@ -520,6 +520,15 @@ test('fechar é fechar: sem ninguém falar por `silencioSegundos`, a chamada cai
   assert.equal(await r.p.locator('#chat-erro').textContent(), 'A conversa por voz terminou depois de um tempo sem fala.');
 });
 
+test('chamada morta no servidor: 404 na ferramenta fecha a tela como queda', sem, async (t) => {
+  const r = await chamar(t, { relogio: true, pendentes: () => [] });
+  await r.p.route('**/api/agente/voz/ferramenta', (rota) => rota.fulfill({ status: 404, json: { erro: 'A conversa por voz já terminou.' } }));
+  r.estado.sockGoogle[0].send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'morta', name: 'openclaw_agent_consult', args: {} }] } }));
+  await r.p.locator('#voz-tela').waitFor({ state: 'hidden' });
+  assert.equal(await r.p.locator('#chat-erro').textContent(), MOTIVOS_DA_VOZ.queda);
+  await tudoFechado(r);
+});
+
 test('fechar é fechar: o Google que cai no meio derruba a chamada com a frase da queda', sem, async (t) => {
   const r = await chamar(t, { relogio: true, pendentes: () => [] });
   r.estado.sockGoogle[0].close();

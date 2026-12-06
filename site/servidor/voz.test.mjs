@@ -114,6 +114,16 @@ test('iniciar: catálogo aquecendo (retryable) tenta de novo', async () => {
   await v.encerrarTodas();
 });
 
+test('iniciar: o navegador desiste e o servidor para de tentar e fecha o gateway', async () => {
+  let tentativas = 0;
+  const gw = gatewayFalso({ 'talk.client.create': () => { tentativas++; throw Object.assign(new Error('warming'), { tentarDeNovo: true, detalhes: { retryAfterMs: 1 } }); } });
+  const parar = new AbortController();
+  const v = criarVoz({ env: ENV, conectar: async () => gw, agendar: (f) => { parar.abort(); setTimeout(f, 0); } });
+  await assert.rejects(v.iniciar({ pessoa: 'ana', conversa: randomUUID(), sinal: parar.signal }), (e) => e?.name === 'AbortError');
+  assert.equal(tentativas, 1);
+  assert.equal(gw.aberto, false);
+});
+
 test('iniciar: sessão de outro tipo (webrtc, sem token) é recusada e fechada', async () => {
   const gw = gatewayFalso({ 'talk.client.create': { voiceSessionId: 'vs-9', provider: 'openai', transport: 'webrtc', clientSecret: 'x' } });
   await assert.rejects(voz(gw).iniciar({ pessoa: 'ana', conversa: randomUUID() }), { status: 503 });

@@ -1046,9 +1046,10 @@ async function pedir(url, dados, signal) {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(dados), signal,
   } : { cache: 'no-store' });
   let resultado;
-  try { resultado = await resposta.json(); } catch { throw Object.assign(new Error(semJson(resposta.status)), { caminho: caiuNoCaminho(resposta.status) }); }
+  try { resultado = await resposta.json(); } catch { throw Object.assign(new Error(semJson(resposta.status)), { caminho: caiuNoCaminho(resposta.status), status: resposta.status }); }
   if (resposta.status === 401) { location.href = '/entrar'; throw new Error(resultado.erro || 'Sessão encerrada.'); }
-  if (!resposta.ok) throw new Error(resultado.erro || 'Não foi possível concluir. Tente novamente.');
+  // O status fica no erro: a tela de voz fecha quando o servidor não conhece mais a chamada (403/404/410).
+  if (!resposta.ok) throw Object.assign(new Error(resultado.erro || 'Não foi possível concluir. Tente novamente.'), { status: resposta.status });
   return resultado;
 }
 // Estado vazio: os pedidos de exemplo vêm do servidor (skills que a pessoa vê); sem eles ficam os fixos do HTML.

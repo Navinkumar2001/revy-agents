@@ -194,6 +194,7 @@ test('rotas de voz: consulta ao agente pela ponte e erro de chamada que já acab
   assert.deepEqual(await (await resposta).json(), { resultado: 'Resposta do agente.' });
   await ana.post('/api/agente/voz/encerrar', { chamada });
   assert.equal((await ana.post('/api/agente/voz/ferramenta', { chamada, id: 'c2', nome: 'openclaw_agent_consult', args: {} })).status, 404);
+  assert.equal((await ana.post('/api/agente/voz/fala', { chamada, entryId: 'e2', role: 'user', texto: 'ainda aí?' })).status, 404);
   assert.equal((await ana.post('/api/agente/voz/rota-que-nao-existe', {})).status, 404);
 });
 

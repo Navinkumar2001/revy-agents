@@ -618,8 +618,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const conversa = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : '';
             if (!/^[0-9a-f-]{36}$/.test(conversa)) return json(400,{erro:'Conversa inválida.'});
             if (!(await daPessoa(conversa, quem))) return json(404,{erro:'Conversa não encontrada.'});
+            // O navegador pode desistir durante o sino do catálogo; aí o servidor para e não cria a sessão.
+            const parar = new AbortController();
+            resposta.on('close',() => { if (!resposta.writableEnded) parar.abort(); });
             // `inicio` é a hora do servidor: o navegador conta o tempo da chamada a partir dela.
-            return json(200,{...await voz.iniciar({pessoa:quem,conversa}),inicio:agora()});
+            const r = await voz.iniciar({pessoa:quem,conversa,sinal:parar.signal});
+            // Enquanto a chamada existir o deploy espera (até o teto do servidor), como espera por um turno em andamento.
+            if (typeof voz.fim === 'function') Promise.resolve(durante(() => voz.fim({ pessoa: quem, chamada: r.chamada }))).catch(() => {});
+            return json(200,{...r,inicio:agora()});
           }
           if (acao === 'contexto') return json(200,await voz.contexto({pessoa:quem,chamada:dados.chamada,camada:dados.camada}));
           if (acao === 'ferramenta') {
@@ -964,8 +970,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     socket.once('close', () => { const set = telasAbertas.get(token); set?.delete(socket); if (set?.size === 0) telasAbertas.delete(token); });
   });
   servidor.on('close', () => clearInterval(varrerTelas));
-  // Voz: fecha as chamadas abertas (e a conexão com o gateway) quando o painel para.
+  // Voz: fecha as chamadas abertas (e a conexão com o gateway) quando o painel para. O SIGTERM do deploy chama isto direto.
   servidor.on('close', () => { voz.encerrarTodas().catch(() => {}); });
+  servidor.encerrarVoz = () => voz.encerrarTodas().catch(() => {});
   return servidor;
 }
 
@@ -1005,6 +1012,14 @@ function iniciar() {
       console.error('Painel: não foi possível abrir a porta local.');
       process.exitCode = 1;
     });
+    // Deploy (systemd) manda SIGTERM: fecha as chamadas de voz antes de sair, para o Google não continuar a sessão.
+    const encerrar = () => {
+      servidor.encerrarVoz?.();
+      servidor.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 10_000).unref();
+    };
+    process.once('SIGTERM', encerrar);
+    process.once('SIGINT', encerrar);
     const host = hospedeDoPainel();
     servidor.listen(porta, host, () => console.log(`Painel local em http://${host}:${porta}`));
   } catch {

@@ -229,6 +229,7 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
   async function encerrar(c) {
     if (c.encerrada) return;
     c.encerrada = true;
+    c.resolverFim?.();
     desagendar(c.relogio);
     chamadas.delete(c.id);
     if (porPessoa.get(c.pessoa) === c.id) porPessoa.delete(c.pessoa);
@@ -240,8 +241,10 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     if (!c.pendentes.size) c.gw.fechar();
   }
 
-  async function iniciar({ pessoa, conversa }) {
+  async function iniciar({ pessoa, conversa, sinal }) {
     if (!estado().pronta) throw erro(503, 'A conversa por voz não está ligada.');
+    const cancelada = () => Object.assign(new Error('cancelado'), { name: 'AbortError' });
+    if (sinal?.aborted) throw cancelada();
     // Uma chamada por pessoa: abrir outra (outra aba, outro aparelho) encerra a anterior.
     const antiga = chamadas.get(porPessoa.get(pessoa));
     if (antiga) await encerrar(antiga);
@@ -255,16 +258,20 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     let gw;
     try { gw = await conectar({ token: String(env.OPENCLAW_GATEWAY_TOKEN).trim() }); }
     catch (e) { console.error(`Painel: voz, sem conexão com o gateway: ${e?.message ?? e}`); throw erro(503, 'O agente está iniciando. Tente de novo em um minuto.'); }
+    // O navegador desistiu (fechou a tela, o iniciar passou de 30 s): não cria sessão para ninguém.
+    if (sinal?.aborted) { gw.fechar(); throw cancelada(); }
     const chave = chaveDaConversa(pessoa, conversa);
     let sessao;
     try {
       // O catálogo pode estar aquecendo logo depois de um reinício: tenta por alguns segundos.
       for (let i = 0; ; i++) {
+        if (sinal?.aborted) { gw.fechar(); throw cancelada(); }
         try { sessao = await gw.pedir('talk.client.create', { sessionKey: chave, capabilities: ['voice-transcript'], ...(cfg && paramsDaVoz(cfg)) }, { timeoutMs: 30_000 }); break; }
         catch (e) { if (!e.tentarDeNovo || i >= 12) throw e; await new Promise((ok) => agendar(ok, e.detalhes?.retryAfterMs ?? 500)); }
       }
     } catch (e) {
       gw.fechar();
+      if (e?.name === 'AbortError') throw e;
       console.error(`Painel: voz, o gateway recusou a sessão: ${e?.codigo ?? ''} ${e?.message ?? e}`);
       throw erro(503, 'A conversa por voz não está disponível agora. Tente de novo em instantes.');
     }
@@ -276,6 +283,8 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     }
     const id = randomUUID();
     const c = { id, pessoa, conversa, chave, gw, voiceSessionId: sessao.voiceSessionId, esperar: esperador(gw), pendentes: new Set(), desistencias: new Set(), entradas: new Set(), camadas, desde: agora(), encerrada: false };
+    // Resolve quando a chamada termina: o deploy automático espera por ela, como espera por um turno em andamento.
+    c.fim = new Promise((resolver) => { c.resolverFim = resolver; });
     c.relogio = agendar(() => { encerrar(c).catch(() => {}); }, MINUTOS_POR_CHAMADA * 60_000 + FOLGA_DO_SERVIDOR_MS);
     c.relogio?.unref?.();
     gw.aoFechar(() => { encerrar(c).catch(() => {}); });
@@ -367,5 +376,10 @@ export function criarVoz({ env = process.env, panorama = () => [], conectar = ab
     return { encerrada: true };
   }
 
-  return { aoEntregar: (f) => { entregar = f; }, estado, limites, iniciar, contexto, ferramenta, fala, encerrar: terminar, ativas: () => chamadas.size, encerrarTodas: () => Promise.all([...chamadas.values()].map(encerrar)) };
+  return {
+    aoEntregar: (f) => { entregar = f; }, estado, limites, iniciar, contexto, ferramenta, fala, encerrar: terminar,
+    // A promessa do fim de uma chamada, para o painel segurar o deploy enquanto ela existe.
+    fim: ({ pessoa, chamada }) => { const c = chamadas.get(chamada); return c && c.pessoa === pessoa ? c.fim : Promise.resolve(); },
+    ativas: () => chamadas.size, encerrarTodas: () => Promise.all([...chamadas.values()].map(encerrar)),
+  };
 }
