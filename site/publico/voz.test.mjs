@@ -128,6 +128,12 @@ test('pedidoDaChamada: só o pendente desta conversa, criado depois do início e
   const t1 = { id: 't1', sessao: 'abc-123', criado: 1600, estado: 'pendente' };
   const t2 = { id: 't2', sessao: 'abc-123', criado: 1600, estado: 'pendente' };
   assert.equal(pedidoDaChamada([t1, t2], chamada), t1);
+  // A conversa que nasceu pela voz: o OpenClaw dá à sessão um id próprio e o plugin grava esse id em `sessao`;
+  // a chave (`agent:<pessoa>:explicit:<conversa>`) é o que ainda aponta para a conversa aberta.
+  const c1 = { id: 'c1', sessao: 'id-do-openclaw', chave: 'agent:ana:explicit:abc-123', criado: 1700, estado: 'pendente', rotina: false };
+  assert.equal(pedidoDaChamada([c1], chamada), c1);
+  const c2 = { id: 'c2', sessao: 'id-do-openclaw', chave: 'agent:ana:explicit:outra-conversa', criado: 1800, estado: 'pendente', rotina: false };
+  assert.equal(pedidoDaChamada([c2], chamada), null);
 });
 
 test('transcritor: a pessoa chega completa; o assistente junta pedaços até fechar', () => {

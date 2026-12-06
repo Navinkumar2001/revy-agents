@@ -187,8 +187,8 @@ export function pedidoDaChamada(pendentes, { conversa, inicio }) {
   let melhor = null;
   for (const p of pendentes) {
     if (p?.estado !== 'pendente' || p.rotina === true) continue;
-    const sessao = String(p.sessao ?? '').toLowerCase();
-    if (sessao !== alvo && !sessao.endsWith(sufixo)) continue;
+    const sessao = String(p.sessao ?? '').toLowerCase(), chave = String(p.chave ?? '').toLowerCase();
+    if (sessao !== alvo && !sessao.endsWith(sufixo) && !chave.endsWith(sufixo)) continue;
     if (!(Number(p.criado) >= inicio)) continue;
     if (!melhor || Number(p.criado) > Number(melhor.criado)) melhor = p;
   }

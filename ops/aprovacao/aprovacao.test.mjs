@@ -92,7 +92,8 @@ test("o painel recebe só o necessário: sem hash nem destino do Telegram", asyn
   const e = estado(t);
   const a = (await conferir(e, { agente: "ana", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" }, canal: "telegram", destino: { chat: "123456" } }, 1)).aprovacao;
   const p = publica(a);
-  assert.deepEqual(Object.keys(p).sort(), ["caminho", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
+  assert.deepEqual(Object.keys(p).sort(), ["caminho", "chave", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
+  assert.equal(p.chave, "k");
   assert.ok(!JSON.stringify(p).includes("5551999"));
 });
 
