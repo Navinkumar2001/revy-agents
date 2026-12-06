@@ -70,7 +70,7 @@ async function esperar(condicao, ms = 8000) {
 }
 
 // `voz` falsa: o servidor real chama estas funções nas rotas /api/agente/voz/*.
-function vozFalsa({ pronta = true, falta = [], minutos = 10, silencio = 600, falhaIniciar = null, camadas = [], demoraFerramenta = null } = {}) {
+function vozFalsa({ pronta = true, falta = [], minutos = 10, silencio = 600, falhaIniciar = null, camadas = [], demoraFerramenta = null, demoraIniciar = false } = {}) {
   const f = { chamadas: [], liberar: null };
   Object.assign(f, {
     aoEntregar() {}, encerrarTodas: async () => {},
@@ -79,6 +79,7 @@ function vozFalsa({ pronta = true, falta = [], minutos = 10, silencio = 600, fal
     async iniciar() {
       f.chamadas.push('iniciar');
       if (falhaIniciar) throw falhaIniciar;
+      if (demoraIniciar) await new Promise(() => {});
       return { chamada: 'chamada-de-teste-1', sessao: { clientSecret: 'chave-falsa-teste', websocketUrl: GOOGLE, protocol: 'google-live-bidi', audio: {}, initialMessage: { setup: { model: 'modelo-falso' } }, model: 'modelo-falso' }, limites: { minutos, silencioSegundos: silencio }, camadas };
     },
     async contexto() { f.chamadas.push('contexto'); return { fonte: 'Agenda', texto: 'Amanhã às 9h: revisão do cronograma.' }; },
@@ -111,7 +112,7 @@ async function navegador(t) {
 test.after(async () => { await navegadorUnico?.close(); });
 
 // Abre /conversa como `pessoa`. `relogio`: instala o relógio falso (true, ou a hora do navegador); `mic`: 'fake' | 'negado' | 'sem-worklet'.
-async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFalsa(), largura = 1440, altura = 900, reduzir = true, relogio = null, mic = 'fake', google = {}, pendentes = () => [], caminho = '/conversa' } = {}) {
+async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFalsa(), largura = 1440, altura = 900, reduzir = true, relogio = null, mic = 'fake', google = {}, pendentes = () => [], caminho = '/conversa', segurarWorklet = false, conversasDoBanco = null } = {}) {
   const { url, rebaixar } = await subir(t, { modulos, voz });
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: pessoa, senha: `senha-da-${pessoa}-123` }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
@@ -121,7 +122,7 @@ async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFals
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage();
   const estado = { pedidos: [], decididas: [], pendentesGets: 0, google: [], sockGoogle: [], fechados: [], conversa: null, lista: pendentes, falhaDecidir: null };
-  await p.addInitScript((modo) => {
+  await p.addInitScript(({ modo, segurar }) => {
     window.__gum = 0; window.__trilhas = [];
     const md = navigator.mediaDevices, orig = md?.getUserMedia?.bind(md);
     if (md) md.getUserMedia = async (c) => {
@@ -130,7 +131,12 @@ async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFals
       const s = await orig(c); window.__trilhas.push(...s.getTracks()); return s;
     };
     if (modo === 'sem-worklet') delete window.AudioWorkletNode;
-  }, mic);
+    // O worklet fica preso até o teste soltar: dá tempo de fechar a chamada no meio do preparo do áudio.
+    if (segurar) {
+      const orig = AudioWorklet.prototype.addModule;
+      AudioWorklet.prototype.addModule = function (...a) { return new Promise((ok) => { window.__soltarWorklet = () => ok(orig.apply(this, a)); }); };
+    }
+  }, { modo: mic, segurar: segurarWorklet });
   p.on('request', (r) => { estado.pedidos.push(`${r.method()} ${new URL(r.url()).pathname}`); if (r.url().endsWith('/api/agente/voz/iniciar')) estado.conversa = r.postDataJSON().conversa; });
   // O sino do trilho também consulta esta rota (a cada 45 s): só a vigia da voz leva ?de=voz e entra na conta.
   await p.route('**/api/aprovacoes/pendentes*', (r) => { if (new URL(r.request().url()).searchParams.get('de') === 'voz') estado.pendentesGets++; r.fulfill({ json: { aprovacoes: estado.lista(estado.conversa) } }); });
@@ -139,6 +145,7 @@ async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFals
     if (estado.falhaDecidir) return r.fulfill({ status: 409, json: { erro: estado.falhaDecidir } });
     r.fulfill({ json: { aprovacao: { id: corpo.id, estado: corpo.decisao === 'aceitar' ? 'aceito' : 'recusado' } } });
   });
+  if (conversasDoBanco) await p.route('**/api/conversas', (rota) => rota.fulfill({ json: { conversas: conversasDoBanco } }));
   // O Google falso: responde o setup e deixa o teste empurrar mensagens.
   await p.routeWebSocket(/generativelanguage\.googleapis\.com/, (ws) => {
     estado.sockGoogle.push(ws); estado.fechados.push(false);
@@ -290,6 +297,49 @@ test('contexto pré-carregado: as camadas são pedidas antes do Google responder
   await esperar(() => textos(r.estado).length === 2);
   assert.ok(textos(r.estado).every((x) => x.includes('Amanhã às 9h: revisão do cronograma.') && x.startsWith('CONTEXTO')));
   assert.ok(r.estado.google.filter((m) => m.clientContent).every((m) => m.clientContent.turnComplete === false));
+});
+
+test('Esc enquanto o áudio carrega: nenhum WebSocket, nenhuma trilha viva e nenhuma consulta depois', sem, async (t) => {
+  const r = await abrir(t, { segurarWorklet: true, relogio: true, pendentes: () => [] });
+  await r.p.locator('#voz').click();
+  await r.p.waitForFunction(() => window.__soltarWorklet); // o /iniciar já voltou e o worklet está preso
+  assert.equal(await dado(r.p), 'conectando');
+  await r.p.keyboard.press('Escape');
+  await r.p.evaluate(() => window.__soltarWorklet());
+  await pausa(); await pausa();
+  assert.equal(r.estado.sockGoogle.length, 0, 'abriu WebSocket para uma chamada fechada');
+  assert.equal(await trilhasFim(r.p), true);
+  await r.p.clock.runFor(10_000); await estabilizar(r);
+  assert.equal(r.estado.pendentesGets, 0);
+});
+
+test('Falar some em conversa só de leitura (Telegram) e volta numa conversa nova', sem, async (t) => {
+  const lida = { id: '99999999-aaaa-bbbb-cccc-dddddddddddd', titulo: 'Conversa do Telegram', quando: new Date(T).toISOString(), canal: 'telegram', mensagens: [{ role: 'user', texto: 'oi' }, { role: 'assistant', texto: 'olá' }] };
+  const r = await abrir(t, { conversasDoBanco: [lida] });
+  await r.p.locator('#voz').waitFor();
+  await r.p.locator('.hist-abrir').first().click();
+  await r.p.locator('#voz').waitFor({ state: 'hidden' });
+  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#voz').waitFor({ state: 'visible' });
+});
+
+test('iniciar que não responde em 30 s termina na tela de erro simples, sem WebSocket', sem, async (t) => {
+  const r = await abrir(t, { voz: vozFalsa({ demoraIniciar: true }), relogio: true });
+  await r.p.locator('#voz').click();
+  await esperar(() => r.voz.chamadas.includes('iniciar'));
+  await pausa();
+  await r.p.clock.runFor(31_000);
+  await r.p.waitForFunction(() => document.querySelector('#voz-tela').dataset.estado === 'nao-pronta');
+  assert.equal(await r.p.locator('#voz-estado').textContent(), 'Não consegui conectar a voz');
+  assert.equal(r.estado.sockGoogle.length, 0);
+  assert.equal(await trilhasFim(r.p), true);
+});
+
+test('sair da página no meio da chamada avisa o servidor (keepalive, com o CSRF)', sem, async (t) => {
+  const r = await chamar(t, {});
+  await r.p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await esperar(() => r.voz.chamadas.includes('encerrar'));
+  assert.equal(await trilhasFim(r.p), true);
 });
 
 // --- aprovação ---

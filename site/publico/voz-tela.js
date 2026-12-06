@@ -14,7 +14,7 @@ export const MOTIVOS_DA_VOZ = {
 const FRASE_GATEWAY = 'O gateway ainda não carregou a voz. Reinicie o gateway.';
 const AVISO_FIM = 'Depois de colocar, reinicie o gateway e o painel.';
 const LEGENDA_CELULAR = 70, LEGENDA_TELA = 140;
-const ESPERA_PREPARO_MS = 15_000, AVISO_DECISAO_MS = 3000, PASSO_VIGIA_MS = 3000, ULTIMO_MINUTO_MS = 60_000;
+const ESPERA_PREPARO_MS = 15_000, ESPERA_INICIAR_MS = 30_000, AVISO_DECISAO_MS = 3000, PASSO_VIGIA_MS = 3000, ULTIMO_MINUTO_MS = 60_000;
 
 // O que falta no servidor, em frase. `partes` alterna texto e nome de variável (este último vai em <code>).
 export function fraseDaFalta(falta) {
@@ -114,7 +114,7 @@ function montarDom() {
   return { botao, tela, orbe, sinal, sinais, teto, tetoTempo, estado, legenda, falta, aprovacao, encerrar, encerrarTexto };
 }
 
-export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, aoFalar = () => {}, aoFechar = () => {}, aoErro = () => {} }) {
+export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = () => '', aoFalar = () => {}, aoFechar = () => {}, aoErro = () => {} }) {
   let estado = estadoInicial ?? {};
   if (!document.querySelector('link[href="/voz.css"]')) document.head.append(el('link', { atributos: { rel: 'stylesheet', href: '/voz.css' } }));
   const d = montarDom();
@@ -216,9 +216,13 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, aoFalar
     catch (causa) { throw Object.assign(new Error('microfone'), { etapa: 'microfone', causa }); }
     chamada.trilhas = fluxo.getAudioTracks();
     if (chamada.fechada) { for (const t of fluxo.getTracks()) t.stop(); return; }
+    // A conversa da chamada fica congelada aqui: vale para o /iniciar e para a escolha do pedido de aprovação.
+    chamada.conversa = conversaAtual();
     let r;
-    try { r = await pedir('/api/agente/voz/iniciar', { conversa: conversaAtual() }); }
-    catch (e) { throw Object.assign(new Error(e?.message), { etapa: 'iniciar' }); }
+    const limite = new AbortController(), espera = setTimeout(() => limite.abort(), ESPERA_INICIAR_MS);
+    try { r = await pedir('/api/agente/voz/iniciar', { conversa: chamada.conversa }, limite.signal); }
+    catch (e) { throw Object.assign(new Error(limite.signal.aborted ? 'A conversa por voz demorou para responder. Tente de novo.' : e?.message), { etapa: 'iniciar' }); }
+    finally { clearTimeout(espera); }
     if (chamada.fechada) { pedir('/api/agente/voz/encerrar', { chamada: r.chamada }).catch(() => {}); return; }
     chamada.dados = r; chamada.minutos = Number(r.limites?.minutos) > 0 ? Number(r.limites.minutos) : 10; chamada.silencio = Number(r.limites?.silencioSegundos) > 0 ? Number(r.limites.silencioSegundos) : 60;
     // A hora do servidor manda: o cartão de aprovação compara com ela, não com o relógio do aparelho.
@@ -236,6 +240,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, aoFalar
     });
     const url = urlDoGoogle(r.sessao);
     await prepararAudio(chamada, fluxo);
+    if (chamada.fechada) return;
     await abrirSocket(chamada, url, r.sessao);
   }
 
@@ -261,6 +266,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, aoFalar
 
   function abrirSocket(chamada, url, sessao) {
     return new Promise((ok, no) => {
+      if (chamada.fechada) return ok();
       const ws = new WebSocket(url); chamada.ws = ws; ws.binaryType = 'arraybuffer';
       const limite = setTimeout(() => no(new Error('a voz não respondeu')), ESPERA_PREPARO_MS); chamada.timers.add(limite);
       ws.onopen = () => { if (sessao.initialMessage && typeof sessao.initialMessage === 'object') ws.send(JSON.stringify(sessao.initialMessage)); };
@@ -377,7 +383,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, aoFalar
     let lista;
     try { lista = (await pedir('/api/aprovacoes/pendentes?de=voz')).aprovacoes; } catch { lista = null; } finally { chamada.vigiando = false; }
     if (chamada.fechada || !lista) return;
-    const achado = pedidoDaChamada(lista, { conversa: conversaAtual(), inicio: chamada.dados.inicio });
+    const achado = pedidoDaChamada(lista, { conversa: chamada.conversa, inicio: chamada.dados.inicio });
     const valido = achado ? aprovacaoValida(achado) : null;
     if (!valido) { if (chamada.cartao && !chamada.decidindo) { chamada.cartao = null; pintarChamada(); } return; }
     if (chamada.cartao?.id === valido.id) { chamada.cartao = valido; pintarCartao(chamada); return; }
@@ -458,10 +464,18 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, aoFalar
 
   d.botao.addEventListener('click', abrir);
   d.encerrar.addEventListener('click', () => fechar('encerrar'));
-  addEventListener('pagehide', () => { if (aberta) { desmontarChamada(); aberta = false; } });
+  addEventListener('pagehide', () => {
+    if (!aberta) return;
+    const id = c?.dados?.chamada;
+    desmontarChamada(); aberta = false;
+    // A página está saindo: o aviso ao servidor vai com keepalive (o `pedir` da página não aceita essa opção).
+    if (id) fetch('/api/agente/voz/encerrar', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf() }, body: JSON.stringify({ chamada: id }) }).catch(() => {});
+  });
 
   return {
     atualizar(novo) { estado = novo ?? estado; },
+    // Conversa só de leitura ou agente fora do ar: não há chamada possível, o botão some (como a caixa de texto desliga).
+    bloquear(sim) { d.botao.toggleAttribute('hidden', Boolean(sim)); },
     ocupada: () => aberta,
   };
 }

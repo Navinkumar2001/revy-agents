@@ -12,6 +12,7 @@ import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contex
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
+let voz = null; // a tela de voz, quando o módulo está ligado (ligarVoz, no fim do arquivo)
 // Conversas esperando o agente: id -> {abortar, pendente, passos}. Cada conversa responde uma vez por vez (o servidor
 // trava igual), mas várias andam juntas. `pendente` é a bolha "digitando", que segue viva fora da tela.
 const emCurso = new Map();
@@ -84,6 +85,7 @@ function ajustar() {
 }
 function controles() {
   const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura);
+  voz?.bloquear(!podeEscrever);
   const livre = !ocupada() && podeEscrever;
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
@@ -1630,11 +1632,11 @@ document.addEventListener('visibilitychange', recarregar);
 sincronizarTrilha();
 abrir();
 // Voz: só existe com o módulo ligado (o /api/agente traz `voz` só para o dono). Sem ela, nada é pedido nem pintado.
-let voz = null;
 function ligarVoz(dados) {
   if (!dados.voz) return;
   if (voz) { voz.atualizar(dados.voz); return; }
   import('./voz-tela.js').then(m => {
-    voz = m.montarVoz({ estado: dados.voz, pedir, conversaAtual: () => conversa, aoErro: erroDoChat, aoFechar: () => { recarregar(); } });
+    voz = m.montarVoz({ estado: dados.voz, pedir, conversaAtual: () => conversa, csrf: () => csrf, aoErro: erroDoChat, aoFechar: () => { recarregar(); } });
+    controles();
   }).catch(() => {});
 }
