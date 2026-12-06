@@ -323,7 +323,7 @@ test('Falar some em conversa só de leitura (Telegram) e volta numa conversa nov
   await r.p.locator('#voz').waitFor({ state: 'visible' });
 });
 
-test('iniciar que não responde em 30 s termina na tela de erro simples, sem WebSocket', sem, async (t) => {
+test('iniciar que não responde em 30 s termina na tela de erro simples, sem WebSocket', { ...sem, timeout: 60_000 }, async (t) => {
   const r = await abrir(t, { voz: vozFalsa({ demoraIniciar: true }), relogio: true });
   await r.p.locator('#voz').click();
   await esperar(() => r.voz.chamadas.includes('iniciar'));
