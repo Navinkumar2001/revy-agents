@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
-import { versaoDaRotina } from "../aprovacao/rotinas.mjs";
+import { ligarRotina, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarFila } from "./fila.mjs";
 import { salvarProjeto } from "./projetos.mjs";
@@ -704,8 +704,21 @@ test("proporCron com id de rotina existente troca a entrada na aprovação, com 
   const mudada = lista.find((c) => c.id === velha.id);
   assert.equal(mudada.horario, "33 9 * * *");
   assert.equal(mudada.pessoa, "ana");
+  assert.ok(!("ligada" in mudada));
   assert.equal(lista.filter((c) => c.id === nova.id).length, 0);
   assert.ok(lista.some((c) => c.id === outra.id), "a rotina de outra pessoa fica");
+});
+
+test("aprovar a mudança de uma rotina desligada mantém ela desligada", async () => {
+  const r = raiz();
+  const velha = await proporCron(r, CRON);
+  await aprovar(r, velha.id, { por: "dono", agora: T0 + 5 });
+  ligarRotina(r, velha.id, false);
+  const nova = await proporCron(r, { ...CRON, id: velha.id, horario: "33 9 * * *", agora: T0 + 10 });
+  await aprovar(r, nova.id, { por: "dono", agora: T0 + 20 });
+  const c = JSON.parse(readFileSync(arquivoCrons(r), "utf8")).find((x) => x.id === velha.id);
+  assert.equal(c.horario, "33 9 * * *");
+  assert.equal(c.ligada, false);
 });
 
 test("proporCron com id que não é rotina da pessoa recusa", async () => {
@@ -1110,6 +1123,24 @@ test("MCP: crons mostra só os crons da pessoa da conexão", async () => {
     } finally {
       vazio.fechar();
     }
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: crons diz quando a rotina está desligada; a ligada sai como antes", async () => {
+  const r = raiz();
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoCrons(r), JSON.stringify([
+    { id: "c1", pessoa: "ana", horario: "0 8 * * 1-5", pedido: "resumir as horas", enviaPara: [], ligada: false },
+    { id: "c2", pessoa: "ana", horario: "0 9 * * *", pedido: "olhar a fila", enviaPara: [] },
+  ]));
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    const [l1, l2] = (await s.chamar("crons")).texto.split("\n");
+    assert.match(l1, /^c1 .*última execução: ainda não rodou; desligada: não roda até alguém ligar de novo na tela de rotinas\)$/);
+    assert.match(l2, /^c2 .*última execução: ainda não rodou\)$/);
   } finally {
     s.fechar();
   }

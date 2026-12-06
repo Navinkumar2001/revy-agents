@@ -8,8 +8,9 @@
 // ops/aprovacao/aprovacao.mjs): médio passa; alto (enviar, publicar, apagar, convidar, compartilhar) pede "sim" nas
 // cinco primeiras execuções e, depois delas, sempre que aparecer um destinatário que esta rotina ainda não
 // usou com "sim" (decisão de 24 out 2026). Um dono
-// também pode liberar antes (botão "Liberar" na tarefa, no painel, ou a linha de comando abaixo). Editar horário, pedido, enviaPara ou projeto muda a versão: lista, contagem e
-// liberação deixam de valer.
+// também pode liberar antes (botão "Liberar" na tarefa, no painel, ou a linha de comando abaixo). Editar horário,
+// pedido, enviaPara ou projeto pela conversa muda a versão: lista, contagem e liberação deixam de valer. Pela tela
+// de rotinas o dono muda só o horário, e a versão acompanha: o clique dele vale como o sim (peça 11).
 //
 // O timer grava o vínculo sessão → cron (tabela rotinas_em_execucao) antes de chamar o gateway; o
 // gancho do plugin consulta esse vínculo para saber que a chamada é de rotina.
@@ -20,7 +21,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { destinatariosDe, ehArriscada, nivelDeRisco } from "./aprovacao.mjs";
-import { lerCrons } from "./crons.mjs";
+import { eDeUmaVez, lerCrons, validarHorario } from "./crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
@@ -117,6 +118,26 @@ function mudarCron(raiz, id, mudar) {
   mudar(c, daVersao(c));
   gravarAtomico(arquivoCrons(raiz), JSON.stringify(lista, null, 2) + "\n");
   return c;
+}
+
+// Desligar mantém a rotina no arquivo; religar apaga o campo, para a entrada voltar igual ao que era.
+export function ligarRotina(raiz, id, ligada) {
+  if (typeof ligada !== "boolean") throw new Error("ligada: true ou false");
+  return mudarCron(raiz, id, (c) => {
+    if (eDeUmaVez(c)) throw new Error("lembrete de uma vez não desliga: apague ou mude pela conversa");
+    if (ligada) delete c.ligada; else c.ligada = false;
+  });
+}
+
+// O clique do dono no horário vale como o sim: a versão que valia acompanha o horário novo.
+export function mudarHorarioDaRotina(raiz, id, horario) {
+  const novo = validarHorario(horario);
+  return mudarCron(raiz, id, (c) => {
+    if (eDeUmaVez(c)) throw new Error("lembrete de uma vez muda pela conversa");
+    const valia = typeof c.versao === "string" && c.versao === versaoDaRotina(c);
+    c.horario = novo;
+    if (valia) c.versao = versaoDaRotina(c);
+  });
 }
 
 // O "sim" do "quer liberar?": a tool entra na lista da versão atual.

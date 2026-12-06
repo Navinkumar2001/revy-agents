@@ -340,7 +340,7 @@ const TOOLS = [
       const lista = cronsDe(RAIZ, PESSOA);
       if (!lista.length) return "Você não tem nenhum cron ativo.";
       const ultimas = ultimasExecucoes(RAIZ);
-      return lista.map((c) => `${c.id}  ${c.nome ? `${c.nome}  ` : ""}${descreverHorario(c.horario)}  ${c.pedido}  (envia para: ${c.enviaPara?.length ? c.enviaPara.join(", ") : "só você"}; última execução: ${ultimas[c.id] ?? "ainda não rodou"})`).join("\n");
+      return lista.map((c) => `${c.id}  ${c.nome ? `${c.nome}  ` : ""}${descreverHorario(c.horario)}  ${c.pedido}  (envia para: ${c.enviaPara?.length ? c.enviaPara.join(", ") : "só você"}; última execução: ${ultimas[c.id] ?? "ainda não rodou"}${c.ligada === false ? "; desligada: não roda até alguém ligar de novo na tela de rotinas" : ""})`).join("\n");
     },
   },
   {

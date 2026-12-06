@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { registroNoBanco } from "./aprovacao.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { EXECUCOES_COM_SIM, contarArriscada, decidirNaRotina, liberarAcao, liberarArriscada, nomeComum, prontasParaLiberar, validarAcoes, versaoDaRotina, vinculosEmMemoria, vinculosNoBanco } from "./rotinas.mjs";
+import { EXECUCOES_COM_SIM, contarArriscada, decidirNaRotina, liberarAcao, liberarArriscada, ligarRotina, mudarHorarioDaRotina, nomeComum, prontasParaLiberar, validarAcoes, versaoDaRotina, vinculosEmMemoria, vinculosNoBanco } from "./rotinas.mjs";
 import { rotinasDoTimer } from "../operacao/timer.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 
@@ -156,4 +156,76 @@ test("o nome da tool vem em minúsculas do gateway e casa com a lista aprovada",
   assert.deepEqual(lerCron(r).destinatarios, { [EMAIL]: ["a@x.com"] });
   liberarAcao(r, "c1", "composio__gmail_send_email");
   assert.deepEqual(lerCron(r).acoes, [EMAIL, "composio__GMAIL_FETCH_EMAILS"]);
+});
+
+const lembrete = { ...base, id: "l1", pedido: "Lembrete: pagar a conta", horario: "30 14 12 12 *" };
+const arquivo = (r) => readFileSync(arquivoCrons(r), "utf8");
+
+test("ligarRotina: desligar grava ligada false sem apagar nem mexer na versão; religar volta igual ao que era", () => {
+  const r = raizCom([aprovado(), { ...base, id: "c2" }]);
+  ligarRotina(r, "c2", true); // normaliza o arquivo para o formato de mudarCron
+  const antes = arquivo(r);
+  const c = ligarRotina(r, "c1", false);
+  assert.equal(c.ligada, false);
+  const lista = JSON.parse(arquivo(r));
+  assert.equal(lista.length, 2);
+  assert.equal(lista[0].ligada, false);
+  assert.equal(lista[0].pedido, "resumir e mandar");
+  assert.equal(lista[0].versao, versaoDaRotina(base));
+  assert.equal(decidirNaRotina(lista[0], "composio__GMAIL_FETCH_EMAILS", {}), "passa");
+  ligarRotina(r, "c1", true);
+  assert.equal(arquivo(r), antes);
+  assert.ok(!("ligada" in lerCron(r)));
+});
+
+test("ligarRotina: id que não existe, valor que não é booleano e lembrete de uma vez lançam sem mudar o arquivo", () => {
+  const r = raizCom([aprovado(), lembrete]);
+  const antes = arquivo(r);
+  assert.throws(() => ligarRotina(r, "nao", false), /cron nao não existe/);
+  assert.throws(() => ligarRotina(r, "c1", "nao"), /ligada: true ou false/);
+  assert.throws(() => ligarRotina(r, "l1", false), /lembrete de uma vez não desliga: apague ou mude pela conversa/);
+  assert.equal(arquivo(r), antes);
+});
+
+test("mudarHorarioDaRotina: troca o horário; versão que valia acompanha e as ações seguem aprovadas", () => {
+  const r = raizCom([aprovado({ arriscadas: { [EMAIL]: 3 }, ligada: false })]);
+  const c = mudarHorarioDaRotina(r, "c1", " 30  7 * * 1-5 ");
+  assert.equal(c.horario, "30 7 * * 1-5");
+  const gravado = lerCron(r);
+  assert.equal(gravado.horario, "30 7 * * 1-5");
+  assert.equal(gravado.versao, versaoDaRotina(gravado));
+  assert.deepEqual(gravado.arriscadas, { [EMAIL]: 3 });
+  assert.equal(gravado.ligada, false, "a pausa continua");
+  assert.equal(decidirNaRotina(gravado, "composio__GMAIL_FETCH_EMAILS", {}), "passa");
+});
+
+test("mudarHorarioDaRotina: versão que não valia continua não valendo; sem versão fica sem", () => {
+  const r = raizCom([{ ...aprovado(), versao: "velha" }, { ...base, id: "c2" }]);
+  mudarHorarioDaRotina(r, "c1", "0 10 * * *");
+  mudarHorarioDaRotina(r, "c2", "0 10 * * *");
+  const [c1, c2] = JSON.parse(arquivo(r));
+  assert.equal(c1.versao, "velha");
+  assert.ok(!("versao" in c2));
+});
+
+// Decisão 15: ler e gravar no mesmo tick, sem await no meio. Quem trocar por versão assíncrona quebra este teste.
+test("ligarRotina e mudarHorarioDaRotina são síncronas: o arquivo já mudou quando a chamada volta", () => {
+  const r = raizCom([aprovado()]);
+  const a = ligarRotina(r, "c1", false);
+  assert.equal(typeof a?.then, "undefined");
+  assert.equal(lerCron(r).ligada, false);
+  const b = mudarHorarioDaRotina(r, "c1", "0 10 * * *");
+  assert.equal(typeof b?.then, "undefined");
+  assert.equal(lerCron(r).horario, "0 10 * * *");
+  assert.equal(ligarRotina.constructor.name, "Function");
+  assert.equal(mudarHorarioDaRotina.constructor.name, "Function");
+});
+
+test("mudarHorarioDaRotina: horário inválido, id que não existe e lembrete de uma vez lançam sem mudar o arquivo", () => {
+  const r = raizCom([aprovado(), lembrete]);
+  const antes = arquivo(r);
+  assert.throws(() => mudarHorarioDaRotina(r, "c1", "0 25 * * *"), /horário inválido/);
+  assert.throws(() => mudarHorarioDaRotina(r, "nao", "0 9 * * *"), /cron nao não existe/);
+  assert.throws(() => mudarHorarioDaRotina(r, "l1", "0 9 * * *"), /lembrete de uma vez muda pela conversa/);
+  assert.equal(arquivo(r), antes);
 });

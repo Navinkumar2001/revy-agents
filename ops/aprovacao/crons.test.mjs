@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
-import { PREAMBULO, casa, descreverHorario, devidos, lerCrons, removerCron, rodarDevidos, ultimasExecucoes, validarDestino, validarHorario } from "./crons.mjs";
+import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, lerCrons, removerCron, rodarDevidos, rotinaLigada, ultimasExecucoes, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { lerAvisos } from "../operacao/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
@@ -545,4 +545,80 @@ test("config/crons.json: rotina-trabalho às 9h só de segunda a sexta, no tópi
   assert.match(c.pedido, /Skills\/rotina-trabalho\/SKILL\.md/);
   assert.equal(casa(c.horario, new Date("2026-12-01T12:00:00Z")), true); // ter 09:00 SP
   assert.equal(casa(c.horario, new Date("2026-12-05T12:00:00Z")), false); // sáb 09:00 SP
+});
+
+test("rotinaLigada: só ligada false desliga; eDeUmaVez: lembrete de data fixa", () => {
+  assert.equal(rotinaLigada(cron()), true);
+  assert.equal(rotinaLigada(cron({ ligada: true })), true);
+  assert.equal(rotinaLigada(cron({ ligada: "false" })), true);
+  assert.equal(rotinaLigada(cron({ ligada: false })), false);
+  assert.equal(eDeUmaVez({ pedido: "Lembrete: pagar a conta", horario: "30 14 12 12 *" }), true);
+  assert.equal(eDeUmaVez({ pedido: "resumir", horario: "30 14 12 12 *" }), false);
+  assert.equal(eDeUmaVez({ pedido: "Lembrete: pagar a conta", horario: "0 9 * * 1-5" }), false);
+});
+
+test("rodarDevidos: rotina com ligada false não roda nem escreve no log; sem o campo roda como sempre", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "c1", ligada: false }), cron({ id: "c2" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "oi", enviar: async () => {} });
+  assert.deepEqual(res.rodados.map((x) => x.id), ["c2"]);
+  assert.deepEqual(res.falhas, []);
+  assert.ok(log(r).every((l) => l.id !== "c1"));
+});
+
+test("rodarDevidos: religada roda no horário seguinte, lendo o arquivo de novo, sem recuperar o que perdeu", async () => {
+  const r = repo();
+  gravar(r, [cron({ ligada: false })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => assert.fail("rodou desligada") });
+  gravar(r, [cron()]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + 30 * MIN, perguntar: async () => assert.fail("recuperou o das 08:00") });
+  let rodou = 0;
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + 24 * 60 * MIN, perguntar: async () => { rodou++; return "oi"; }, enviar: async () => {} });
+  assert.equal(rodou, 1);
+});
+
+test("rodarDevidos: a adiada da rodada anterior que foi desligada não roda", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "c1" }), cron({ id: "c2" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  let t = 0;
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => "oi", enviar: async () => {}, orcamentoMs: 15 * MIN, relogio: () => (t += 10 * MIN) });
+  assert.equal(res.adiados, 1);
+  gravar(r, [cron({ id: "c1" }), cron({ id: "c2", ligada: false })]);
+  const depois = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + MIN, perguntar: async () => assert.fail("rodou a adiada desligada") });
+  assert.deepEqual(depois.rodados, []);
+});
+
+test("execucoesDoDia: cada minuto do dia de São Paulo em que o horário casa, igual ao casa()", () => {
+  const agora = Date.parse("2026-12-07T15:00:00Z"); // segunda, 12:00 em São Paulo
+  const inicio = Date.parse("2026-12-07T03:00:00Z"); // 00:00 em São Paulo
+  for (const h of ["0 9 * * 1-5", "0 18 * * *", "*/30 * * * *", "15 8,12 * * 1", "0 9 * * 6", "59 23 7 12 *", "0 0 * * *", "0 9 * * 0,7"]) {
+    const esperado = [];
+    for (let i = 0; i < 1440; i++) { const t = inicio + i * MIN; if (casa(h, new Date(t))) esperado.push(new Date(t).toISOString()); }
+    assert.deepEqual(execucoesDoDia(h, agora), esperado, h);
+  }
+  assert.deepEqual(execucoesDoDia("0 9 * * 1-5", Date.parse("2026-12-05T15:00:00Z")), []); // sábado
+  // 23:30 de segunda em São Paulo já é terça em UTC: o dia é a segunda.
+  assert.deepEqual(execucoesDoDia("0 0 * * *", Date.parse("2026-12-08T02:30:00Z")), ["2026-12-07T03:00:00.000Z"]);
+  assert.deepEqual(execucoesDoDia("0 9 * * 0,7", Date.parse("2026-12-06T15:00:00Z")), ["2026-12-06T12:00:00.000Z"]); // domingo como 0 e 7, uma vez só
+  // Lembrete de uma vez: só no dia dele; "a cada N" sem regra própria.
+  assert.deepEqual(execucoesDoDia("30 14 7 12 *", Date.parse("2026-12-08T15:00:00Z")), []);
+  assert.equal(execucoesDoDia("*/30 * * * *", agora).length, 48);
+  // Dia do mês e da semana restritos: basta um (dia 1 ou sexta).
+  assert.deepEqual(execucoesDoDia("0 9 1 * 5", Date.parse("2026-12-04T15:00:00Z")), ["2026-12-04T12:00:00.000Z"]); // sexta, 4 dez
+  assert.deepEqual(execucoesDoDia("0 9 1 * 5", Date.parse("2026-12-01T15:00:00Z")), ["2026-12-01T12:00:00.000Z"]); // terça, dia 1
+  assert.deepEqual(execucoesDoDia("0 9 1 * 5", agora), []); // segunda, 7 dez
+  assert.throws(() => execucoesDoDia("lixo", agora), ERRO);
+});
+
+test("CLI listar: rotina desligada ganha a coluna desligada; a ligada sai como antes", () => {
+  const r = repo();
+  gravar(r, [cron({ id: "a" }), cron({ id: "b", ligada: false })]);
+  const l = spawnSync("node", [SCRIPT, "listar", "--raiz", r], { encoding: "utf8" });
+  assert.equal(l.status, 0, l.stderr);
+  const [a, b] = l.stdout.trimEnd().split("\n");
+  assert.equal(a, ["a", "0 8 * * *", "ana", "ana", "resumir as horas"].join("\t"));
+  assert.equal(b, ["b", "0 8 * * *", "ana", "ana", "resumir as horas", "desligada"].join("\t"));
 });

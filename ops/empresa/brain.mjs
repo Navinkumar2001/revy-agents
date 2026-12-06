@@ -781,6 +781,8 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   // Proposta que muda uma rotina: a entrada antiga (da mesma pessoa) sai e a nova ocupa o lugar dela, com o mesmo id.
   const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
   const entrada = { id: antiga >= 0 ? proposta.muda : id, pessoa, ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), horario, pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString() };
+  // Mudar pela conversa não religa a rotina que o dono desligou na tela.
+  if (antiga >= 0 && lista[antiga].ligada === false) entrada.ligada = false;
   if (antiga >= 0) lista[antiga] = entrada; else lista.push(entrada);
   mkdirSync(dirname(arquivo), { recursive: true });
   gravarAtomico(arquivo, JSON.stringify(lista, null, 2) + "\n");

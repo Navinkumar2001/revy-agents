@@ -31,10 +31,12 @@ export const PREAMBULO = `[Execução agendada, aprovada pelo dono, sem ninguém
 const eLembrete = (pedido) => /^lembrete\b/i.test(String(pedido).trim());
 // Lembrete com minuto, hora, dia e mês fixos e qualquer dia da semana é de uma vez ("daqui 3 minutos", "dia 12 às 8h"):
 // entregue, sai da lista. Antes ficava e voltaria a disparar no mesmo dia do ano seguinte (VPS, 03/12/2026).
-const eDeUmaVez = (c) => {
+export const eDeUmaVez = (c) => {
   const campos = String(c.horario ?? "").trim().split(/\s+/);
   return eLembrete(c.pedido) && campos.length === 5 && campos.slice(0, 4).every((v) => /^\d+$/.test(v)) && campos[4] === "*";
 };
+// Desligada pela tela de rotinas (peça 11): fica no arquivo e não roda. Sem o campo, ligada.
+export const rotinaLigada = (c) => c?.ligada !== false;
 // A última execução de cada cron, em palavras, pelo crons.log. Sem isto o agente dizia "não rodou" de uma rotina
 // que rodou e respondeu NADA A ENVIAR (11 nov 2026), e propunha outra no lugar.
 export function ultimasExecucoes(raiz) {
@@ -160,6 +162,25 @@ export function casa(horario, data) {
   return min.valores.has(Number(p.minute)) && hora.valores.has(Number(p.hour)) && mes.valores.has(Number(p.month)) && diaOk;
 }
 
+// Cada minuto do dia de São Paulo que contém `agora` em que o horário casa, em ordem.
+// São Paulo sem horário de verão desde 2019: deslocamento fixo. O teste compara com casa(), que usa Intl.
+export function execucoesDoDia(horario, agora) {
+  const [min, hora, dia, mes, sem] = lerHorario(horario).lidos;
+  const d = new Intl.DateTimeFormat("en-CA", { timeZone: FUSO }).format(new Date(agora));
+  const inicio = Date.parse(`${d}T03:00:00Z`);
+  const lista = [];
+  for (let i = 0; i < 1440; i++) {
+    const t = inicio + i * 60000;
+    const p = new Date(t - 3 * 3600000);
+    const diaSemana = p.getUTCDay();
+    const noDia = dia.valores.has(p.getUTCDate());
+    const naSemana = sem.valores.has(diaSemana) || (diaSemana === 0 && sem.valores.has(7));
+    const diaOk = !dia.curinga && !sem.curinga ? noDia || naSemana : noDia && naSemana;
+    if (min.valores.has(p.getUTCMinutes()) && hora.valores.has(p.getUTCHours()) && mes.valores.has(p.getUTCMonth() + 1) && diaOk) lista.push(new Date(t).toISOString());
+  }
+  return lista;
+}
+
 // Crons com ao menos um minuto casando em (desde, ate], cada um uma vez. Janela de no máximo 60 minutos.
 export function devidos(crons, desde, ate) {
   const inicio = Math.max(desde, ate - JANELA_MAX_MS);
@@ -267,7 +288,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   const anotar = (c, erro) => registrarErro(raiz, { pessoa: /^[a-z][a-z0-9-]*$/.test(c.pessoa) ? c.pessoa : null, origem: "cron", tipo: "cron", frase: erro, agora });
   // Horário inválido (entrada antiga ou editada à mão) falha só aquele cron.
   const lista = [];
-  const todos = lerCrons(raiz);
+  const todos = lerCrons(raiz).filter(rotinaLigada);
   // Os adiados da rodada anterior vão primeiro; quem também casou na janela nova roda uma vez só.
   lista.push(...todos.filter((c) => pendentes.includes(c.id)));
   for (const c of todos) {
@@ -379,7 +400,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [comando, arg] = args;
   try {
     if (comando === "listar") {
-      for (const c of lerCrons(raiz)) console.log([c.id, c.horario, c.pessoa, c.enviaPara?.length ? c.enviaPara.join(",") : c.pessoa, c.pedido].join("\t"));
+      for (const c of lerCrons(raiz)) console.log([c.id, c.horario, c.pessoa, c.enviaPara?.length ? c.enviaPara.join(",") : c.pessoa, c.pedido, ...(c.ligada === false ? ["desligada"] : [])].join("\t"));
     } else if (comando === "remover" && arg) {
       removerCron(raiz, arg);
       console.log(`cron ${arg} removido`);
