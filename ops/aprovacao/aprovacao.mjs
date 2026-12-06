@@ -256,7 +256,7 @@ export function caminhoDaDecisao(r) {
 export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado: ${acaoDoTitulo(r.titulo)}. Pode fazer.` : `Recusei: ${acaoDoTitulo(r.titulo)}.`;
 
 // A chave só sai quando é a conversa explícita do painel (a voz e o agente usam agent:<pessoa>:explicit:<id>).
-// A do Telegram/WhatsApp carrega o destino e continua daqui de dentro.
+// A do mensageiro carrega o destino e continua daqui de dentro.
 const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
 // O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
