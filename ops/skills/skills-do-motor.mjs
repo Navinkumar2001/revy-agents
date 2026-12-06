@@ -1,9 +1,10 @@
 // Skills do motor: a pasta Skills/ do motor e a do workspace se completam.
 // A resolução é por arquivo: o SKILL.md do workspace vale no lugar do motor; LOGS.md e LEARNINGS.md são sempre
 // do workspace; o motor nunca é gravado. Regra da spec de 2 dez.
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { moduloLigado } from "../comum/cliente.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 
 export const SKILLS_DO_MOTOR = Object.freeze({
@@ -115,6 +116,79 @@ export function linhaNaTabela(texto, linha) {
   if (ultima < 0) return null;
   linhas.splice(ultima + 1, 0, linha);
   return linhas.join(eol);
+}
+
+function citadasNaTabela(texto) {
+  const nomes = new Set();
+  for (const linha of texto.split(/\r?\n/)) {
+    const m = linha.match(/^\s*\|\s*`([^`]+)`\s*\|/);
+    if (m) nomes.add(m[1]);
+  }
+  return nomes;
+}
+
+// Arquivos de uma skill do motor, relativos com "/": recursivo, sem link, sem nome com ponto na frente,
+// sem os que são sempre do workspace, em ordem.
+function arquivosDaSkill(pasta, rel = "") {
+  const arquivos = [];
+  for (const nome of readdirSync(pasta).sort()) {
+    if (nome.startsWith(".") || (!rel && SO_DO_WORKSPACE.includes(nome))) continue;
+    const caminho = join(pasta, nome);
+    if (ehLink(caminho)) continue;
+    if (lstatSync(caminho).isDirectory()) arquivos.push(...arquivosDaSkill(caminho, `${rel}${nome}/`));
+    else arquivos.push(`${rel}${nome}`);
+  }
+  return arquivos.sort();
+}
+
+// Copia a skill do motor para o workspace antes de mudar (a cópia do workspace vale no lugar da do motor).
+// Confere tudo antes de tocar o disco. SKILL.md por último: é ele que faz a cópia valer.
+// Qualquer falha, na cópia ou no `depois`, apaga o que esta chamada criou e devolve o SKILLS.md de antes.
+export function trazerDoMotor(raiz, nome, { depois } = {}) {
+  if (existsSync(join(raiz, "Skills", nome, "SKILL.md"))) throw new Error(`a skill ${nome} já está no workspace`);
+  if (origemDaSkill(raiz, nome) !== "motor") throw new Error(`a skill ${nome} não vem do motor`);
+  const origem = join(pastaDoMotor(raiz), nome);
+  const arquivos = arquivosDaSkill(origem); // relativos com "/", recursivo, sem link, sem nome com ponto na frente, sem SO_DO_WORKSPACE, em .sort()
+  for (const a of arquivos) {
+    if (existsSync(join(raiz, "Skills", nome, a))) throw new Error(`Skills/${nome}/${a} já existe no workspace sem o SKILL.md: resolva antes`);
+  }
+  const tabela = join(raiz, "SKILLS.md");
+  const antes = existsSync(tabela) ? readFileSync(tabela, "utf8") : "";
+  const citada = citadasNaTabela(antes).has(nome);
+  const novaTabela = citada ? null : linhaNaTabela(antes, `| \`${nome}\` | ${SKILLS_DO_MOTOR[nome].quando} |`);
+  if (!citada && novaTabela === null) throw new Error("SKILLS.md não tem tabela de skills");
+
+  const criados = [], pastas = [];
+  let tabelaGravada = false;
+  const copiar = (a) => {
+    const destino = join(raiz, "Skills", nome, a);
+    for (let d = dirname(destino); !existsSync(d); d = dirname(d)) pastas.push(d);
+    criados.push(destino);
+    gravarAtomico(destino, readFileSync(join(origem, a), "utf8"));
+  };
+  try {
+    for (const a of arquivos) if (a !== "SKILL.md") copiar(a);
+    if (novaTabela !== null) { gravarAtomico(tabela, novaTabela); tabelaGravada = true; }
+    copiar("SKILL.md");
+    depois?.();
+  } catch (erro) {
+    for (const c of criados.reverse()) { rmSync(c, { force: true }); rmSync(`${c}.tmp`, { force: true }); }
+    if (tabelaGravada) gravarAtomico(tabela, antes);
+    rmSync(`${tabela}.tmp`, { force: true });
+    for (const d of pastas.sort((x, y) => y.length - x.length)) if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true });
+    throw erro;
+  }
+  return [...arquivos.map((a) => `Skills/${nome}/${a}`), ...(novaTabela !== null ? ["SKILLS.md"] : [])];
+}
+
+// Pasta do workspace só com arquivos que são sempre do workspace: a skill do motor continua valendo.
+export function pastaSoComLog(raiz, nome) {
+  if (!nomeDeSkillDoMotor(nome)) return false;
+  const pasta = join(raiz, "Skills", nome);
+  if (!existsSync(pasta)) return false;
+  let itens;
+  try { itens = readdirSync(pasta); } catch { return false; }
+  return itens.every((n) => SO_DO_WORKSPACE.includes(n));
 }
 
 export function indiceDeSkills(raiz, texto) {

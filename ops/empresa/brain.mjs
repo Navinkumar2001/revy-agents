@@ -31,7 +31,7 @@ import { PESSOA_COLETA } from "../pessoas/pessoa-base.mjs";
 import { NIVEIS, NOME_ACAO, NOME_SKILL, comScriptDeclarado, validarCasos, rodarCasos, registrarAprovacao } from "../skills/scripts.mjs";
 import { checarProposta, chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { revisarSkill, problemasDaSkill, validarCasoRegressao } from "../skills/skills.mjs";
-import { arquivoDoMotor, indiceDeSkills, itensDoMotor, skillsDoMotor } from "../skills/skills-do-motor.mjs";
+import { arquivoDoMotor, indiceDeSkills, itensDoMotor, origemDaSkill, pastaSoComLog, skillsDoMotor, SO_DO_WORKSPACE, trazerDoMotor } from "../skills/skills-do-motor.mjs";
 import { paradas, repetidas } from "./limpeza.mjs";
 import { relativo, arquivoCrons, arquivoPessoas, PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
@@ -256,7 +256,7 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
   exigirPessoa(pessoa);
   // Só a coleta alcança projeto fechado: de outra pessoa a flag é ignorada (a pessoa passa pelo podeVer de sempre).
   const total = alcanceTotal === true && pessoa === PESSOA_COLETA;
-  const { rel, abs } = resolver(raiz, pessoa, caminho, { total });
+  const { rel, abs } = resolver(raiz, pessoa, caminho, { total, motor: true });
   if (!rel.endsWith(".md") || (existsSync(abs) && !statSync(abs).isFile())) throw recusa();
   if (typeof texto !== "string" || !texto.trim()) throw new Error("texto vazio");
   // Antes de qualquer regex: a limpeza abaixo varre o texto inteiro, e um texto de centenas de KB travava o processo.
@@ -282,6 +282,10 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
   } else if (caso) {
     throw new Error("caso só vale para Skills/<nome>/SKILL.md");
   }
+  // Linha solta num arquivo de skill do motor criaria no workspace um arquivo só com ela (um SKILL.md assim
+  // esconderia o do motor). Só LOGS.md e LEARNINGS.md, que são sempre do workspace, recebem linha.
+  const daSkill = rel.match(/^Skills\/([a-z0-9-]+)\/(.+)$/);
+  if (!caso && daSkill && origemDaSkill(raiz, daSkill[1]) === "motor" && !SO_DO_WORKSPACE.includes(daSkill[2])) throw recusa();
   if (tipo !== undefined && !TIPOS.includes(tipo)) throw new Error(`tipo inválido: use ${TIPOS.join(", ")}`);
   if (ate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(ate)) throw new Error("ate no formato AAAA-MM-DD");
   if (fonte !== undefined && (typeof fonte !== "string" || fonte.length > 200)) throw new Error("fonte: texto curto (até 200 caracteres)");
@@ -322,7 +326,8 @@ export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos,
   exigirPessoa(pessoa);
   if (!SLUG.test(nome ?? "")) throw new Error("nome inválido: use letras minúsculas, números e hífen");
   if (nome.length > MAX_NOME_SKILL) throw new Error(`nome longo demais (máximo ${MAX_NOME_SKILL} caracteres)`);
-  if (existsSync(join(raiz, "Skills", nome))) throw new Error(`já existe a skill ${nome}`);
+  if (origemDaSkill(raiz, nome) === "motor") throw new Error(`já existe a skill ${nome} (vem do motor: para mudar, proponha uma edição de Skills/${nome}/SKILL.md)`);
+  if (existsSync(join(raiz, "Skills", nome)) && !pastaSoComLog(raiz, nome)) throw new Error(`já existe a skill ${nome}`);
   if ((await pendentes(raiz)).some((p) => p.tipo === "skill" && p.nome === nome)) throw new Error(`já há proposta pendente para a skill ${nome}`);
   if (typeof quando !== "string" || !quando.trim()) throw new Error("quando vazio");
   if (typeof conteudo === "string") conteudo = nomeComumDasTools(conteudo);
@@ -370,6 +375,7 @@ export async function proporScript(raiz, { pessoa, skill, acao, nivel, codigo, c
   if (!NOME_SKILL.test(skill ?? "")) throw new Error("skill inválida");
   if (!NOME_ACAO.test(acao ?? "")) throw new Error("acao inválida: minúsculas, números e hífen");
   if (!NIVEIS.includes(nivel)) throw new Error("nivel: 1, 2 ou 3");
+  if (origemDaSkill(raiz, skill) === "motor") throw new Error(`a skill ${skill} vem do motor: proponha antes uma edição de Skills/${skill}/SKILL.md (isso traz a skill para o workspace) e depois o script`);
   const md = join(raiz, "Skills", skill, "SKILL.md");
   if (!existsSync(md)) throw new Error(`a skill ${skill} não existe`);
   const casosTexto = typeof casos === "string" ? casos : JSON.stringify(casos ?? null);
@@ -418,7 +424,7 @@ const sha256 = (texto) => createHash("sha256").update(texto).digest("hex");
 // agente viu: se o arquivo mudar antes do "sim", a aprovação não sobrescreve.
 export async function proporEdicao(raiz, { pessoa, caminho, conteudo, prova, agora = Date.now() }) {
   exigirPessoa(pessoa);
-  const { rel, abs } = resolver(raiz, pessoa, caminho);
+  const { rel, abs } = resolver(raiz, pessoa, caminho, { motor: true });
   if (!rel.endsWith(".md") || !existsSync(abs) || !statSync(abs).isFile()) throw recusa();
   if (typeof conteudo !== "string" || !conteudo.trim()) throw new Error("conteúdo vazio");
   conteudo = nomeComumDasTools(conteudo);
@@ -630,6 +636,13 @@ function aplicarLinha(raiz, proposta) {
   const { rel, abs } = resolver(raiz, proposta.pessoa, proposta.caminho, { total: proposta.alcanceTotal === true });
   const mexidos = [rel];
   const skill = rel.match(/^Skills\/([a-z0-9-]+)\/SKILL\.md$/)?.[1];
+  // Correção de skill que vem do motor: o workspace não tem o SKILL.md, então o ramo de baixo lançaria
+  // "a skill não tem SKILL.md". Confere tudo em memória, depois traz a skill e grava no workspace.
+  if (proposta.caso && skill && origemDaSkill(raiz, skill) === "motor") return aplicarCasoNoMotor(raiz, proposta, { rel, abs, skill });
+  // Linha solta num arquivo de skill do motor criaria no workspace um arquivo só com ela (um SKILL.md assim
+  // esconderia o do motor). Só LOGS.md e LEARNINGS.md, que são sempre do workspace, recebem linha.
+  const daSkill = rel.match(/^Skills\/([a-z0-9-]+)\/(.+)$/);
+  if (!proposta.caso && daSkill && origemDaSkill(raiz, daSkill[1]) === "motor" && !SO_DO_WORKSPACE.includes(daSkill[2])) throw recusa();
 
   // Lê e valida casos.json antes de escrever: falha aqui deixa o SKILL.md intacto.
   let casosArq = null;
@@ -682,6 +695,30 @@ function aplicarLinha(raiz, proposta) {
   return mexidos;
 }
 
+// A correção (linha em Aprendizados mais o caso de regressão) sobre a versão do motor, gravada na cópia do workspace.
+function aplicarCasoNoMotor(raiz, proposta, { rel, abs, skill }) {
+  const validado = validarCasoRegressao(proposta.caso, skill);
+  if (!validado.ok) throw new Error(`caso inválido: ${validado.erros.join("; ")}`);
+  const casosRel = posix.join(posix.dirname(rel), "casos.json");
+  const mdMotor = arquivoDoMotor(raiz, rel), casosMotor = arquivoDoMotor(raiz, casosRel);
+  if (!mdMotor) throw new Error("a skill não tem SKILL.md");
+  if (!casosMotor) throw new Error("a skill não tem casos.json");
+  let listaCasos;
+  try { listaCasos = JSON.parse(readFileSync(casosMotor, "utf8")); } catch { throw new Error("casos.json inválido"); }
+  if (!Array.isArray(listaCasos)) throw new Error("casos.json inválido");
+  if (!listaCasos.some((c) => JSON.stringify(c) === JSON.stringify(proposta.caso))) listaCasos = [...listaCasos, proposta.caso];
+  const novo = inserirAprendizado(readFileSync(mdMotor, "utf8"), proposta.linha);
+  const contrato = problemasDaSkill({ nome: skill, conteudo: novo, casos: listaCasos });
+  if (!contrato.ok) throw new Error(`a skill não passou no contrato: ${contrato.erros.join("; ")}`);
+  const copiados = trazerDoMotor(raiz, skill, {
+    depois: () => {
+      gravarAtomico(join(raiz, casosRel), JSON.stringify(listaCasos, null, 2) + "\n");
+      gravarAtomico(abs, comQuebraFinal(novo));
+    },
+  });
+  return [...new Set([...copiados, casosRel, rel])];
+}
+
 function aplicarSkill(raiz, proposta) {
   const { nome, quando, conteudo, casos } = proposta;
   if (!SLUG.test(nome ?? "")) throw new Error("nome inválido");
@@ -689,7 +726,8 @@ function aplicarSkill(raiz, proposta) {
   const contrato = problemasDaSkill({ nome, conteudo, casos });
   if (!contrato.ok) throw new Error(`a skill não passou no contrato: ${contrato.erros.join("; ")}`);
   const { rel, abs } = resolver(raiz, proposta.pessoa, `Skills/${nome}/SKILL.md`);
-  if (existsSync(join(raiz, "Skills", nome))) throw new Error(`já existe a skill ${nome}`);
+  if (origemDaSkill(raiz, nome) === "motor") throw new Error(`já existe a skill ${nome} (vem do motor: para mudar, proponha uma edição de Skills/${nome}/SKILL.md)`);
+  if (existsSync(join(raiz, "Skills", nome)) && !pastaSoComLog(raiz, nome)) throw new Error(`já existe a skill ${nome}`);
   // Lê e confere a tabela antes de gravar qualquer coisa.
   const tabela = join(raiz, "SKILLS.md");
   const linhas = existsSync(tabela) ? readFileSync(tabela, "utf8").split("\n") : [];
@@ -707,6 +745,14 @@ function aplicarSkill(raiz, proposta) {
 function aplicarEdicao(raiz, proposta) {
   // Confere de novo o caminho e o estado do arquivo: falha aqui e continua pendente.
   const { rel, abs } = resolver(raiz, proposta.pessoa, proposta.caminho);
+  // Arquivo de skill que vem do motor: a base é a do motor; a skill vem para o workspace e a edição grava lá.
+  const doMotor = arquivoDoMotor(raiz, rel);
+  if (doMotor) {
+    if (!rel.endsWith(".md")) throw recusa();
+    if (sha256(readFileSync(doMotor, "utf8")) !== proposta.base) throw new Error("o arquivo mudou desde a proposta");
+    const copiados = trazerDoMotor(raiz, rel.split("/")[1], { depois: () => gravarAtomico(abs, proposta.conteudo) });
+    return [...new Set([...copiados, rel])];
+  }
   if (!rel.endsWith(".md") || !existsSync(abs) || !statSync(abs).isFile()) throw recusa();
   if (sha256(readFileSync(abs, "utf8")) !== proposta.base) throw new Error("o arquivo mudou desde a proposta");
   gravarAtomico(abs, proposta.conteudo);
@@ -745,6 +791,7 @@ function aplicarConfirmacao(raiz, proposta, { agora }) {
 function aplicarScript(raiz, proposta, { agora, aprovacoes } = {}) {
   const { skill, acao, nivel, dominios, tools, chaves = [], grava = [], codigo, casos } = proposta;
   if (!NOME_SKILL.test(skill ?? "") || !NOME_ACAO.test(acao ?? "")) throw new Error("skill ou acao inválida");
+  if (origemDaSkill(raiz, skill) === "motor") throw new Error(`a skill ${skill} vem do motor: proponha antes uma edição de Skills/${skill}/SKILL.md (isso traz a skill para o workspace) e depois o script`);
   const md = join(raiz, "Skills", skill, "SKILL.md");
   if (!existsSync(md)) throw new Error(`a skill ${skill} não existe mais`);
   const novoMd = comScriptDeclarado(readFileSync(md, "utf8"), { acao, nivel, dominios, tools, chaves, grava });

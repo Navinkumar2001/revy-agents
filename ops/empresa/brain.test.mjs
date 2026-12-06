@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { ligarRotina, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -15,6 +15,7 @@ import { salvarProjeto } from "./projetos.mjs";
 import { linkOuPular } from "../testes/teste-fs.mjs";
 import { arquivoCrons, arquivoPessoas, relativo, arquivoErros } from "../comum/caminhos.mjs";
 import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
+import { hashDa } from "../skills/skills-do-motor.test.mjs";
 
 const SERVIDOR = join(dirname(fileURLToPath(import.meta.url)), "brain-mcp.mjs");
 // Montado em pedaços para o arquivo de teste não parecer conter um segredo.
@@ -2222,4 +2223,64 @@ test("peça 8: caminho estranho em skill do motor é recusado; LOGS.md plantado 
   }
   assert.throws(() => ler(r, "ana", "Skills/entrevista/LOGS.md"), /não existe/);
   assert.equal(listar(r, "ana", "Skills/entrevista"), "SKILL.md\ncasos.json");
+});
+
+const CASO = (skill, pedido) => ({ nome: `regressão de ${skill}`, pedido, espera: { skill, citar: ["tarefa"] } });
+
+test("peça 8: correção de skill do motor aprovada copia a skill para o workspace e grava lá, sem tocar o motor", async (t) => {
+  const r = raiz(); const pasta = motorDeSkills(t, r); comModulos(r, { entrevista: true }); const antes = hashDa(pasta);
+  // lint já tem linha no SKILLS.md do raiz(); entrevista não tem
+  const pl = await propor(r, { pessoa: "ana", caminho: "Skills/lint/SKILL.md", texto: "Roda o lint antes de opinar.", caso: CASO("lint", "Roda o lint da tarefa."), agora: T0 });
+  const pe = await propor(r, { pessoa: "ana", caminho: "Skills/entrevista/SKILL.md", texto: "Uma tarefa por vez.", caso: CASO("entrevista", "Quero ensinar uma tarefa."), agora: T0 });
+  assert.equal(existsSync(join(r, "Skills", "lint")), false);
+  const rl = await aprovar(r, pl.id, { por: "dono", agora: T0 + 1000 });
+  const re = await aprovar(r, pe.id, { por: "dono", agora: T0 + 2000 });
+  assert.deepEqual([...rl.mexidos].sort(), ["Skills/lint/SKILL.md", "Skills/lint/casos.json"]);
+  assert.deepEqual([...re.mexidos].sort(), ["SKILLS.md", "Skills/entrevista/SKILL.md", "Skills/entrevista/casos.json"]);
+  assert.match(readFileSync(join(r, "Skills/lint/SKILL.md"), "utf8"), /Roda o lint antes de opinar/);
+  assert.equal(JSON.parse(readFileSync(join(r, "Skills/lint/casos.json"), "utf8")).at(-1).regressao, true);
+  const tabela = readFileSync(join(r, "SKILLS.md"), "utf8");
+  assert.equal(tabela.match(/`lint`/g).length, 1);
+  assert.match(tabela, /\| `entrevista` \| "quero ensinar uma tarefa" \|/);
+  assert.equal(hashDa(pasta), antes);
+});
+
+test("peça 8: aprovação que falha não deixa cópia no workspace", async (t) => {
+  const r = raiz(); const pasta = motorDeSkills(t, r);
+  const p = await proporEdicao(r, { pessoa: "ana", caminho: "Skills/lint/SKILL.md", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "lint").replace("## Passos", "## Passos\n1. Novo passo."), agora: T0 });
+  const antes = hashDa(r);
+  writeFileSync(join(pasta, "lint", "SKILL.md"), readFileSync(join(pasta, "lint", "SKILL.md"), "utf8") + "\nmudou no motor\n");
+  await assert.rejects(() => aprovar(r, p.id, { por: "dono", agora: T0 + 1000 }), /o arquivo mudou desde a proposta/);
+  assert.equal(existsSync(join(r, "Skills", "lint")), false);
+  assert.equal(hashDa(r), antes);
+});
+
+test("peça 8: propor_edicao de skill do motor aprovada grava a versão nova no workspace", async (t) => {
+  const r = raiz(); const pasta = motorDeSkills(t, r); const antes = hashDa(pasta);
+  const novo = CONTEUDO_SKILL.replaceAll("enviar-orcamento", "lint").replace("## Passos", "## Passos\n1. Novo passo.");
+  const p = await proporEdicao(r, { pessoa: "ana", caminho: "Skills/lint/SKILL.md", conteudo: novo, agora: T0 });
+  const res = await aprovar(r, p.id, { por: "dono", agora: T0 + 1000 });
+  assert.deepEqual([...res.mexidos].sort(), ["Skills/lint/SKILL.md", "Skills/lint/casos.json"]);
+  assert.equal(readFileSync(join(r, "Skills/lint/SKILL.md"), "utf8"), novo);
+  assert.equal(hashDa(pasta), antes);
+});
+
+test("peça 8: linha solta em arquivo de skill do motor é recusada", async (t) => {
+  const r = raiz(); motorDeSkills(t, r);
+  await assert.rejects(() => propor(r, { pessoa: "ana", caminho: "Skills/lint/notas.md", texto: "x", agora: T0 }), /fora do alcance/);
+  await assert.rejects(() => propor(r, { pessoa: "ana", caminho: "Skills/lint/casos.md", texto: "x", agora: T0 }), /fora do alcance/);
+  assert.equal(existsSync(join(r, "Skills", "lint")), false);
+});
+
+test("peça 8: nome de skill do motor visível é recusado no propor_skill; desligada e só com log, fica livre", async (t) => {
+  const r = raiz(); motorDeSkills(t, r);
+  mkdirSync(join(r, "Skills", "entrevista"), { recursive: true }); writeFileSync(join(r, "Skills", "entrevista", "LOGS.md"), "# Log\n");
+  await assert.rejects(() => proporSkill(r, { ...SKILL, nome: "lint", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "lint"), casos: casosDe("lint") }), /já existe a skill lint \(vem do motor/);
+  const p = await proporSkill(r, { ...SKILL, nome: "entrevista", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "entrevista"), casos: casosDe("entrevista") });
+  assert.equal(p.nome, "entrevista");
+});
+
+test("peça 8: script em skill do motor pede a edição antes", async (t) => {
+  const r = raiz(); motorDeSkills(t, r);
+  await assert.rejects(() => proporScript(r, { pessoa: "ana", skill: "lint", acao: "contar", nivel: 1, codigo: "x", casos: "[]" }), /vem do motor: proponha antes uma edição de Skills\/lint\/SKILL\.md/);
 });
