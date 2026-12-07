@@ -173,14 +173,20 @@ export function trazerDoMotor(raiz, nome, { depois } = {}) {
     copiar("SKILL.md");
     depois?.();
   } catch (erro) {
-    try {
-      for (const c of criados.reverse()) { rmSync(c, { force: true }); rmSync(`${c}.tmp`, { force: true }); }
-      if (tabelaGravada) gravarAtomico(tabela, antes);
-      rmSync(`${tabela}.tmp`, { force: true });
-      for (const d of pastasCriadas.sort((x, y) => y.length - x.length)) if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true });
-    } catch (limpeza) {
-      erro.message += ` (e a limpeza falhou: ${limpeza.message})`;
+    // Cada remoção é independente: um caminho que não dá para apagar (filho de arquivo, por exemplo)
+    // não pode parar a limpeza do resto e deixar cópia pela metade no workspace.
+    const limpezas = [];
+    const limpar = (fn) => { try { fn(); } catch (e) { limpezas.push(e); } };
+    for (const c of criados.reverse()) {
+      limpar(() => rmSync(c, { force: true }));
+      limpar(() => rmSync(`${c}.tmp`, { force: true }));
     }
+    if (tabelaGravada) limpar(() => gravarAtomico(tabela, antes));
+    limpar(() => rmSync(`${tabela}.tmp`, { force: true }));
+    for (const d of pastasCriadas.sort((x, y) => y.length - x.length)) {
+      limpar(() => { if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true }); });
+    }
+    if (limpezas.length) erro.message += ` (e a limpeza falhou: ${limpezas[0].message})`;
     throw erro;
   }
   return [...arquivos.map((a) => `Skills/${nome}/${a}`), ...(novaTabela !== null ? ["SKILLS.md"] : [])];
