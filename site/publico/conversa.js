@@ -7,7 +7,7 @@ import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fila-envio.mjs';
-import { bolinha, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar } from './claude-code.mjs';
+import { bolinha, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 
 const $ = id => document.getElementById(id);
@@ -65,6 +65,7 @@ let telaAtual = null, exemplosGerais = null;
 const navegador = 'meu';
 // Modelo e esforço da conversa (/api/agente traz a lista com chave e o padrão: DeepSeek no esforço máximo).
 let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null;
+let contaFixa = null, contaAtual = null, avisoConta = null; // conta do Claude da conversa (ver recalcularConta)
 const nomeCurtoModelo = ref => (modelos.find(m => m.ref === ref)?.nome ?? String(ref ?? '').split('/').pop()).replace(/^Claude /, '');
 const ESFORCOS = { off: 'sem raciocínio', minimal: 'mínimo', low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' };
 const movimento = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
@@ -120,7 +121,7 @@ function escolher(nome) {
   skillEscolhida = nome;
   $('chip-skill').hidden = !nome;
   $('chip-skill').querySelector('span').textContent = nome ? `/${nome}` : '';
-  fecharSlash(); controles();
+  fecharSlash(); controles(); pintarEstadoClaudeCode();
 }
 function fecharSlash() { achadas = []; $('slash').hidden = true; $('pedido').setAttribute('aria-expanded', 'false'); $('pedido').removeAttribute('aria-activedescendant'); }
 function pintarSlash() {
@@ -233,7 +234,7 @@ function persistir() {
   if (!conversa) return;
   hist.ativa = conversa;
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
-    const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
+    const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
     if (i >= 0 && canalDeZap(hist.itens[i].canal)) { gravarHist(); renderHist(); return; }
     salvarEntrada(entrada);
@@ -325,13 +326,36 @@ function pintarModelo() {
   sm.parentElement.hidden = se.parentElement.hidden = !modelos.length; se.disabled = (m?.esforcos.length ?? 0) < 2;
   pintarEstadoClaudeCode();
 }
+// Conta do Claude da conversa (contas ligadas: o estado traz `contas` e `padrao`). `contaFixa` é a escolha à mão ou a
+// conta que a conversa já usou (salva no banco); sem ela, a skill do chip e o projeto levam o seletor para a padrão deles.
+function contasLigadas() { return Array.isArray(estadoClaudeCode?.contas); }
+function contaPara(skill) {
+  return contaDaConversa({ contas: estadoClaudeCode?.contas, padrao: estadoClaudeCode?.padrao, escolhida: contaFixa,
+    skill: skills.find(s => s.nome === skill)?.contaClaude, projeto: projetos[projetoAtual]?.contaClaude });
+}
+function recalcularConta() {
+  if (!contasLigadas()) { contaAtual = null; avisoConta = null; return; }
+  ({ conta: contaAtual, aviso: avisoConta } = contaPara(skillEscolhida));
+}
+// O login que vale é o da conta escolhida; sem as contas, o estado único de sempre.
+function estadoDaConta() { return (contasLigadas() && estadoClaudeCode.contas.find(c => c.nome === contaAtual)) || estadoClaudeCode; }
+function pintarConta() {
+  const caixa = $('cc-conta'), aviso = $('cc-conta-aviso'), visivel = ehClaudeCode(modeloAtual) && contasLigadas();
+  caixa.hidden = !visivel; aviso.hidden = !visivel || !avisoConta;
+  if (!visivel) return;
+  const sel = $('escolher-conta');
+  sel.replaceChildren(...estadoClaudeCode.contas.map(c => new Option(rotuloDaConta(c), c.nome, false, c.nome === contaAtual)));
+  sel.value = contaAtual;
+  aviso.textContent = avisoConta ?? '';
+}
 // Bolinha do Claude Code (logado / login expirou / binário ausente): só aparece com ele escolhido.
 function pintarEstadoClaudeCode() {
   const el = $('cc-estado'), ligado = ehClaudeCode(modeloAtual);
   el.hidden = !ligado;
+  recalcularConta(); pintarConta();
   pintarEscrita(); pintarNavegador();
   if (!ligado) return;
-  const b = bolinha(estadoClaudeCode);
+  const b = bolinha(estadoDaConta());
   el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude Code: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
 }
 // "Liberar escrita" (spec de 30 nov 2026): a conversa do Claude Code começa só lendo; o clique libera editar e empurrar.
@@ -471,6 +495,7 @@ async function pintarGasto() {
 }
 // Botão "Projetos" acima da caixa de texto: vira a etiqueta do projeto quando a conversa tem um.
 function pintarProjeto() {
+  pintarEstadoClaudeCode();
   const botao = $('escolher-projeto');
   botao.classList.toggle('ligado', Boolean(projetoAtual));
   botao.style.removeProperty('--cor');
@@ -1099,7 +1124,7 @@ async function abrir() {
       atuais = [];
     }
     hist.ativa = conversa;
-    try { projetos = Object.fromEntries((await projetosP).map(p => [p.slug, { nome: p.nome, icone: p.icone, cor: p.cor }])); } catch { /* sem projetos: tudo vira "sem projeto" no envio */ }
+    try { projetos = Object.fromEntries((await projetosP).map(p => [p.slug, { nome: p.nome, icone: p.icone, cor: p.cor, contaClaude: p.contaClaude }])); } catch { /* sem projetos: tudo vira "sem projeto" no envio */ }
     gravarHist(); renderHist(); pintarProjeto();
     // Criação começa sempre em conversa nova: a que estava aberta vai para o histórico.
     const tipo = tipoDeCriacao(location.search), deTela = new URLSearchParams(location.search).get('de');
@@ -1142,11 +1167,14 @@ async function enviar(evento, daFila) {
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
   // Sem login (ou sem binário) o servidor nem executa: a tela já diz o que fazer, sem perder o texto.
-  if (ehClaudeCode(modeloAtual) && !podeEnviar(estadoClaudeCode)) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoClaudeCode)) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(bolinha(estadoClaudeCode).dica); } }
+  if (ehClaudeCode(modeloAtual) && !podeEnviar(estadoDaConta())) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoDaConta())) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(bolinha(estadoClaudeCode).dica); } }
   // A resposta volta para esta conversa mesmo que a pessoa abra outra no meio.
   const id = conversa, abortar = new AbortController();
   $('chat-erro').hidden = true; falhas.delete(id);
   const skill = daFila ? (daFila.skill ?? null) : skillEscolhida;
+  // A conta sai antes de o chip da skill sumir, e a conversa fica nela dali em diante (o Claude retoma a sessão dela).
+  const contaDoEnvio = ehClaudeCode(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined;
+  if (contaDoEnvio) contaFixa = contaDoEnvio;
   const anexos = daFila ? [] : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = daFila ? [] : pend;
   if (!daFila) { pend = []; pintarAnexos(); }
   // Conversa que continua outra: o primeiro envio leva o resumo, que o agente desta sessão nova não viu.
@@ -1158,7 +1186,7 @@ async function enviar(evento, daFila) {
   const viaClaudeCode = ehClaudeCode(modeloAtual);
   emCurso.set(id, { abortar, pendente, passos, claudeCode: viaClaudeCode }); controles(); persistir();
   try {
-    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     limparFechando();
     await concluir(id, r, { passos, pendente, guardados });
   } catch (e) {
@@ -1427,7 +1455,7 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
@@ -1439,7 +1467,7 @@ function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('ped
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
+  conversa = entrada.id; contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }) }));
@@ -1592,6 +1620,8 @@ $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidde
 document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });
 $('alternar-hist').addEventListener('click', alternarTrilha);
+// Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
+$('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir(); });
 $('escolher-modelo').addEventListener('change', e => { pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); } });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
 $('resumir').addEventListener('click', resumirEContinuar);

@@ -50,3 +50,27 @@ test('textoDoLimite: janela sem dado', () => {
   assert.equal(textoDoLimite({ janela: null, lidoEm: AGORA }, { rotulo: '5h', agora: AGORA }), '5h sem dado');
   assert.equal(textoDoLimite({ janela: janela(undefined, undefined) }, { rotulo: '7d', agora: AGORA }), '7d sem dado');
 });
+
+// Os mesmos casos de contaEfetiva (ops/claude-code/contas.test.mjs): as duas regras não podem divergir.
+test('contaDaConversa: escolhida > skill > projeto > padrão, e conta que sumiu vira aviso', async () => {
+  const { contaDaConversa } = await import('./claude-code.mjs');
+  const contas = [{ nome: 'pessoal' }, { nome: 'trabalho' }, { nome: 'casa' }], padrao = 'trabalho';
+  assert.deepEqual(contaDaConversa({ contas, padrao, escolhida: 'casa', skill: 'trabalho', projeto: 'pessoal' }), { conta: 'casa', aviso: null });
+  assert.deepEqual(contaDaConversa({ contas, padrao, skill: 'casa', projeto: 'trabalho' }), { conta: 'casa', aviso: null });
+  assert.deepEqual(contaDaConversa({ contas, padrao, projeto: 'casa' }), { conta: 'casa', aviso: null });
+  assert.deepEqual(contaDaConversa({ contas, padrao }), { conta: 'trabalho', aviso: null });
+  assert.deepEqual(contaDaConversa({ contas, padrao, escolhida: '', skill: undefined, projeto: null }), { conta: 'trabalho', aviso: null });
+  assert.deepEqual(contaDaConversa({ contas, padrao, escolhida: 'sumiu', skill: 'casa' }), { conta: 'casa', aviso: 'A conta sumiu não existe mais; usando casa.' });
+  assert.deepEqual(contaDaConversa({ contas, padrao, escolhida: 'sumiu', skill: 'foi', projeto: 'casa' }), { conta: 'casa', aviso: 'A conta sumiu não existe mais; usando casa.' });
+  assert.deepEqual(contaDaConversa({ contas: [{ nome: 'pessoal' }], padrao: 'sumiu' }), { conta: 'pessoal', aviso: 'A conta sumiu não existe mais; usando pessoal.' });
+  assert.deepEqual(contaDaConversa({ contas: [{ nome: 'pessoal' }], padrao: 'pessoal', escolhida: 'sumiu' }), { conta: 'pessoal', aviso: 'A conta sumiu não existe mais; usando pessoal.' });
+  assert.deepEqual(contaDaConversa({}), { conta: 'pessoal', aviso: null });
+});
+
+test('corpoDoClaudeCode leva a conta só quando vem; rotuloDaConta mostra o uso das janelas lidas', async () => {
+  const { corpoDoClaudeCode, rotuloDaConta } = await import('./claude-code.mjs');
+  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' }), { texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' });
+  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
+  assert.equal(rotuloDaConta({ nome: 'trabalho', limites: { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1 }, seteDias: { uso: 0.651, renovaEm: 2 } } } }), 'trabalho · 5h 34% · 7d 65%');
+  assert.equal(rotuloDaConta({ nome: 'casa', limites: null }), 'casa');
+});

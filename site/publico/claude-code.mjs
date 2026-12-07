@@ -5,7 +5,8 @@ export const rotaDaMensagem = ref => ehClaudeCode(ref) ? '/api/claude-code/mensa
 export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cancelar' : '/api/agente/cancelar';
 
 // O Claude Code só leva texto, conversa e esforço: anexos, skill, projeto e criação são do agente.
-export const corpoDoClaudeCode = ({ texto, conversa, esforco }) => ({ texto, conversa, ...(esforco && { esforco }) });
+// A conta só vai quando as contas estão ligadas (o seletor existe); sem ela o servidor usa a pessoal.
+export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta }) => ({ texto, conversa, ...(esforco && { esforco }), ...(conta && { conta }) });
 
 const ROTULOS = {
   logado: ['logado', 'Claude Code logado na VPS.'],
@@ -40,4 +41,24 @@ export function textoDoLimite({ janela, lidoEm } = {}, { rotulo = '', agora = Da
   const horas = Math.floor((agora - lidoEm) / 3_600_000);
   const lido = Number.isFinite(lidoEm) && agora - lidoEm > 3_600_000 ? ` · lido há ${horas} h` : '';
   return `${rotulo} ${pct}% · renova ${renova}${lido}`;
+}
+
+// Qual conta a conversa usa: escolha à mão > skill > projeto > padrão geral > pessoal. Conta que sumiu do registro
+// é pulada com aviso. A mesma regra de ops/claude-code/contas.mjs (contaEfetiva), aqui para o navegador.
+const NOME_CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/;
+export function contaDaConversa({ contas, padrao, escolhida, skill, projeto } = {}) {
+  const nomes = new Set(['pessoal']);
+  for (const c of Array.isArray(contas) ? contas : []) if (typeof c?.nome === 'string' && NOME_CONTA.test(c.nome)) nomes.add(c.nome);
+  const pedidos = [escolhida, skill, projeto, padrao].filter((v) => typeof v === 'string' && v.trim() !== '');
+  const conta = pedidos.find((v) => nomes.has(v)) ?? 'pessoal';
+  const i = pedidos.indexOf(conta);
+  const perdida = (i === -1 ? pedidos : pedidos.slice(0, i)).find((v) => !nomes.has(v));
+  return { conta, aviso: perdida ? `A conta ${perdida} não existe mais; usando ${conta}.` : null };
+}
+
+// A opção do seletor: "trabalho · 5h 34% · 7d 65%"; janela sem leitura fica de fora.
+export function rotuloDaConta(conta) {
+  const j = conta?.limites?.janelas ?? {};
+  const pct = (janela, rotulo) => (Number.isFinite(janela?.uso) ? `${rotulo} ${Math.round(janela.uso * 100)}%` : null);
+  return [conta?.nome ?? '', pct(j.cincoHoras, '5h'), pct(j.seteDias, '7d')].filter(Boolean).join(' · ');
 }

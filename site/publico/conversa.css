@@ -429,6 +429,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 
 /* Claude Code: bolinha de estado ao lado do seletor de modelo */
 .editor-page .cv-cc-estado{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);white-space:nowrap}
+.editor-page .cv-cc-aviso{font-size:.78rem;color:var(--amber);white-space:nowrap}
 .editor-page .cv-cc-estado[hidden]{display:none}
 .editor-page .cv-cc-estado i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .editor-page .cv-cc-logado i{background:#2e9e5b}
