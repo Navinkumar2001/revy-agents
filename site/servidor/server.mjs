@@ -557,7 +557,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Cache-Control','no-store');
             // ?conversa=<id>: junta se a escrita está liberada nessa conversa (o Chat pinta o botão e o selo).
             const conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
-            const base = await claudeCode.estado();
+            // Com as contas ligadas, junta a lista (login e uso de cada uma) e a padrão, para o seletor da Conversa.
+            const base = {...(await claudeCode.estado()),...(contasClaudeLigado() && {contas:await claudeCode.contas(),padrao:lerContas(raiz).padrao})};
             if (!conversa) return json(200,base);
             if (!(await daPessoa(conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
             return json(200,{...base,escrita:claudeCode.escrita(conversa),navegador:claudeCode.navegador(conversa),navegadores:await claudeCode.listarNavegadores()});
@@ -873,17 +874,19 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const quem = dono();
+          // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador.
+          const conta = contasClaudeLigado() && typeof dados.conta === 'string' && dados.conta ? dados.conta : 'pessoal';
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
           const r = await durante(async () => {
-            const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem});
+            const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta});
             const pergunta = {role:'user',texto:dados.texto};
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
-            try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,...(contasClaudeLigado() && {contaClaude:conta}),mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
             return r;
           });
           resposta.setHeader('Cache-Control','no-store');
-          return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null}});
+          return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null,...(contasClaudeLigado() && {conta})}});
         }
         if (caminho === '/api/agente/mensagem') {
           // O agente segue mesmo com a aba fechada: a troca vai para o banco e o push avisa. Quem para é /api/agente/cancelar.

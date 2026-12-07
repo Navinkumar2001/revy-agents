@@ -15,6 +15,27 @@ test("validar recusa o que o painel não desenha", () => {
   assert.equal(validar({ id: id.toUpperCase(), titulo: "  a \n b ", mensagens: [] }).titulo, "a b");
 });
 
+test("validar: a conta do Claude segue a regra do nome da conta", () => {
+  const id = randomUUID();
+  assert.equal(validar({ id, contaClaude: "trabalho", mensagens: [] }).contaClaude, "trabalho");
+  assert.equal(validar({ id, mensagens: [] }).contaClaude, null);
+  for (const contaClaude of ["../x", "Trabalho", "", 3]) assert.throws(() => validar({ id, contaClaude, mensagens: [] }), /Conta do Claude inválida/);
+});
+
+test("a conta do Claude grava, lista e não some quando o navegador salva sem ela", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID();
+  await registrar(banco, "gustavo", { id, modelo: "claude-code", contaClaude: "trabalho", mensagens: msgs });
+  assert.equal((await listar(banco, "gustavo"))[0].contaClaude, "trabalho");
+  await salvar(banco, "gustavo", { id, titulo: "x", modelo: "claude-code", mensagens: msgs });
+  assert.equal((await listar(banco, "gustavo"))[0].contaClaude, "trabalho");
+  await salvar(banco, "gustavo", { id, titulo: "x", modelo: "claude-code", contaClaude: "pessoal", mensagens: msgs });
+  assert.equal((await listar(banco, "gustavo"))[0].contaClaude, "pessoal");
+  const sem = randomUUID();
+  await salvar(banco, "gustavo", { id: sem, titulo: "sem conta", mensagens: msgs });
+  assert.equal((await listar(banco, "gustavo")).find((c) => c.id === sem).contaClaude, undefined);
+});
+
 test("salvar e listar: só as da pessoa, com os dados extras, a mais nova primeiro", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const a = randomUUID(), b = randomUUID();

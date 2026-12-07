@@ -5,18 +5,19 @@ export const MAX_HIST = 20, MAX_MSGS = 100;
 const MAX_TEXTO = 200_000, MAX_DADOS = 64_000, MAX_TITULO = 80;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/; // o mesmo nome de ops/claude-code/contas.mjs
 const falha = (status, mensagem) => Object.assign(new Error(mensagem), { status });
 
 // Linhas do banco -> o formato que o painel guardava no navegador.
 function montar(conversas, mensagens) {
-  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, mensagens: [] }]));
+  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, mensagens: [] }]));
   for (const m of mensagens) por.get(m.conversa)?.mensagens.push({ ...m.dados, role: m.papel, texto: m.texto });
   return [...por.values()];
 }
 
 export async function listar(banco, pessoa, { limite = MAX_HIST } = {}) {
   const { rows: conversas } = await banco.consultar(
-    "select id, titulo, projeto, canal, modelo, esforco, atualizada from conversas where pessoa = $1 and not oculta order by atualizada desc limit $2",
+    "select id, titulo, projeto, canal, modelo, esforco, conta_claude, atualizada from conversas where pessoa = $1 and not oculta order by atualizada desc limit $2",
     [pessoa, limite],
   );
   if (!conversas.length) return [];
@@ -33,12 +34,13 @@ export async function listar(banco, pessoa, { limite = MAX_HIST } = {}) {
 // Confere o que veio do navegador: o banco só guarda o que o painel sabe desenhar.
 export function validar(entrada) {
   if (!entrada || typeof entrada !== "object") throw falha(400, "Conversa inválida.");
-  const { id, titulo = "", projeto = null, modelo = null, esforco = null, mensagens } = entrada;
+  const { id, titulo = "", projeto = null, modelo = null, esforco = null, contaClaude = null, mensagens } = entrada;
   if (typeof id !== "string" || !UUID.test(id)) throw falha(400, "Conversa inválida.");
   if (typeof titulo !== "string") throw falha(400, "Título inválido.");
   if (projeto !== null && projeto !== undefined && (typeof projeto !== "string" || !SLUG.test(projeto))) throw falha(400, "Projeto inválido.");
   // Modelo e esforço só como rótulo da conversa; quem confere a escolha de verdade é o envio.
   for (const v of [modelo, esforco]) if (v !== null && (typeof v !== "string" || !/^[a-z0-9./-]{1,80}$/i.test(v))) throw falha(400, "Modelo inválido.");
+  if (contaClaude !== null && (typeof contaClaude !== "string" || !CONTA.test(contaClaude))) throw falha(400, "Conta do Claude inválida.");
   if (!Array.isArray(mensagens) || mensagens.length > MAX_MSGS) throw falha(400, "Mensagens inválidas.");
   const linhas = mensagens.map((m, ordem) => {
     if (!m || typeof m !== "object" || !["user", "assistant"].includes(m.role) || typeof m.texto !== "string" || m.texto.length > MAX_TEXTO) throw falha(400, "Mensagens inválidas.");
@@ -46,7 +48,7 @@ export function validar(entrada) {
     if (JSON.stringify(dados).length > MAX_DADOS) throw falha(400, "Mensagem grande demais.");
     return { ordem, papel: role, texto, dados };
   });
-  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, linhas };
+  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, contaClaude, linhas };
 }
 
 export async function salvar(banco, pessoa, entrada) {
@@ -54,11 +56,11 @@ export async function salvar(banco, pessoa, entrada) {
   return banco.transacao(async (q) => {
     // Conversa de outra pessoa ou do Telegram não muda: o update não casa e nada volta.
     const { rows } = await q(
-      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco) values ($1, $2, $3, $4, $5, $6)
-       on conflict (id) do update set titulo = excluded.titulo, projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, atualizada = now(), oculta = false
+      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco, conta_claude) values ($1, $2, $3, $4, $5, $6, $7)
+       on conflict (id) do update set titulo = excluded.titulo, projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, conta_claude = coalesce(excluded.conta_claude, conversas.conta_claude), atualizada = now(), oculta = false
        where conversas.pessoa = excluded.pessoa and conversas.canal = 'painel'
        returning atualizada`,
-      [c.id, pessoa, c.titulo, c.projeto, c.modelo, c.esforco],
+      [c.id, pessoa, c.titulo, c.projeto, c.modelo, c.esforco, c.contaClaude],
     );
     if (!rows.length) throw falha(404, "Conversa não encontrada.");
     await q("delete from mensagens where conversa = $1", [c.id]);
@@ -80,11 +82,11 @@ export async function registrar(banco, pessoa, entrada) {
   const c = validar(entrada);
   return banco.transacao(async (q) => {
     const { rows } = await q(
-      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco) values ($1, $2, $3, $4, $5, $6)
-       on conflict (id) do update set atualizada = now(), oculta = false, modelo = coalesce(excluded.modelo, conversas.modelo), esforco = coalesce(excluded.esforco, conversas.esforco)
+      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco, conta_claude) values ($1, $2, $3, $4, $5, $6, $7)
+       on conflict (id) do update set atualizada = now(), oculta = false, modelo = coalesce(excluded.modelo, conversas.modelo), esforco = coalesce(excluded.esforco, conversas.esforco), conta_claude = coalesce(excluded.conta_claude, conversas.conta_claude)
        where conversas.pessoa = excluded.pessoa and conversas.canal = 'painel'
        returning id`,
-      [c.id, pessoa, tituloDe(c.linhas.find((l) => l.papel === "user")?.texto ?? ""), c.projeto, c.modelo, c.esforco],
+      [c.id, pessoa, tituloDe(c.linhas.find((l) => l.papel === "user")?.texto ?? ""), c.projeto, c.modelo, c.esforco, c.contaClaude],
     );
     if (!rows.length) return null;
     if (c.linhas.length) await q(

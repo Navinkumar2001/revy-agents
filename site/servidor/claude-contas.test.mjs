@@ -20,13 +20,15 @@ function loginFalso() {
     encerrar: (nome) => feitos.push(['encerrar', nome]),
   };
 }
-const ccFalso = (logadas = new Set()) => ({
+const ccFalso = (logadas = new Set(), envios = []) => ({
   estado: async ({ conta = 'pessoal' } = {}) => ({ estado: logadas.has(conta) || conta === 'pessoal' ? 'logado' : 'expirou', dica: '' }),
   contas: async () => [{ nome: 'pessoal', estado: 'logado', limites: null }],
-  andamento: () => null, cancelar: () => true, listarNavegadores: () => [],
+  enviar: async (a) => { envios.push(a); return { mensagem: 'ok', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
+  escrita: () => false, navegador: () => null,
+  andamento: () => null, cancelar: () => true, listarNavegadores: async () => [],
 });
 
-async function subir(t, { modulos = { contasClaude: true }, logadas } = {}) {
+async function subir(t, { modulos = { contasClaude: true }, logadas, envios, gravadas = [] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'cc-contas-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const casa = join(raiz, 'casa');
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
@@ -35,7 +37,7 @@ async function subir(t, { modulos = { contasClaude: true }, logadas } = {}) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
   usarFila(raiz, filaEmMemoria());
   const login = loginFalso(), commits = [];
-  const s = criarServidor({ raiz, senha: 'x', env: {}, claudeCode: ccFalso(logadas), casaClaude: casa, loginClaude: login, sincronizar: ({ apenas }) => { commits.push(apenas); return { status: 'ok' }; }, pausaSync: 0 });
+  const s = criarServidor({ raiz, senha: 'x', env: {}, claudeCode: ccFalso(logadas, envios), conversas: { donaDe: async () => 'ana', registrar: async (quem, c) => { gravadas.push(c); return { id: c.id }; }, listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' }, casaClaude: casa, loginClaude: login, sincronizar: ({ apenas }) => { commits.push(apenas); return { status: 'ok' }; }, pausaSync: 0 });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => s.close(ok)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -44,7 +46,8 @@ async function subir(t, { modulos = { contasClaude: true }, logadas } = {}) {
   const { csrf } = await perfil();
   const post = async (rota, corpo) => { const r = await fetch(url + rota, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }); return { status: r.status, corpo: await r.json().catch(() => ({})) }; };
   const rebaixar = () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {}, bia: { dono: true } }));
-  return { raiz, casa, login, commits, post, perfil, rebaixar };
+  const get = async (rota) => (await fetch(url + rota, { headers: auth })).json();
+  return { raiz, casa, login, commits, post, get, perfil, rebaixar };
 }
 const registro = (raiz) => JSON.parse(readFileSync(join(raiz, 'config', 'contas-claude.json'), 'utf8'));
 
@@ -117,4 +120,34 @@ test('renomear e remover mexem no registro e na pasta, encerram o login aberto e
   assert.deepEqual(registro(s.raiz).contas.map((c) => c.nome), ['pessoal']);
   assert.deepEqual(s.login.feitos.filter(([o]) => o === 'encerrar'), [['encerrar', 'trabalho'], ['encerrar', 'firma']]);
   assert.equal(s.commits.length, 3);
+});
+
+test('estado do Claude Code traz as contas e a padrão só com o módulo ligado', async (t) => {
+  const ligado = await subir(t);
+  const e = await ligado.get('/api/claude-code/estado');
+  assert.equal(e.estado, 'logado');
+  assert.equal(e.padrao, 'pessoal');
+  assert.deepEqual(e.contas.map((c) => c.nome), ['pessoal']);
+  const desligado = await subir(t, { modulos: {} });
+  const d = await desligado.get('/api/claude-code/estado');
+  assert.equal(d.contas, undefined);
+  assert.equal(d.padrao, undefined);
+});
+
+test('mensagem leva a conta ao Claude Code, grava na conversa e devolve na escolha; desligado é sempre a pessoal', async (t) => {
+  const envios = [], gravadas = [];
+  const s = await subir(t, { envios, gravadas });
+  const id = '0b0c036e-0000-4000-8000-000000000001';
+  const r = await s.post('/api/claude-code/mensagem', { texto: 'oi', conversa: id, conta: 'trabalho' });
+  assert.equal(r.status, 200);
+  assert.equal(envios[0].conta, 'trabalho');
+  assert.equal(r.corpo.escolha.conta, 'trabalho');
+  assert.equal(gravadas[0].contaClaude, 'trabalho');
+  const e2 = [], g2 = [];
+  const d = await subir(t, { modulos: {}, envios: e2, gravadas: g2 });
+  const r2 = await d.post('/api/claude-code/mensagem', { texto: 'oi', conversa: id, conta: 'trabalho' });
+  assert.equal(r2.status, 200);
+  assert.equal(e2[0].conta, 'pessoal');
+  assert.equal(r2.corpo.escolha.conta, undefined);
+  assert.equal(g2[0].contaClaude, undefined);
 });
