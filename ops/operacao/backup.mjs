@@ -137,15 +137,22 @@ const dentroDe = (pasta, caminho) => {
 };
 
 // O que vai além do estado do OpenClaw, só o que existe: argumentos do tar no formato `-C <base> <caminho>`.
-// .env e estado/ do repositório; na casa, os logins do Claude Code e do gh e o perfil do navegador (`navegador`, absoluto).
+// .env e estado/ do repositório; na casa, os logins do Claude Code (o de ~/.claude e o de cada conta em ~/.claude-contas/<nome>,
+// só o .credentials.json: o histórico é o mesmo da pessoal) e do gh e o perfil do navegador (`navegador`, absoluto).
 // Os caminhos da casa ficam relativos a ela; um perfil fora da casa fica relativo à raiz do disco.
-function extrasDoBackup({ raiz, casa, navegador }) {
-  const itens = [[resolve(raiz), ".env"], [resolve(raiz), "estado"], [casa, join(".claude", ".credentials.json")], [casa, join(".config", "gh")]];
+export function extrasDoBackup({ raiz, casa, navegador }) {
+  const itens = [[resolve(raiz), ".env"], [resolve(raiz), "estado"], [casa, join(".claude", ".credentials.json")], ...loginsDasContas(casa), [casa, join(".config", "gh")]];
   if (navegador) {
     const abs = resolve(navegador);
     itens.push(dentroDe(casa, abs) ? [casa, relative(casa, abs)] : [parse(abs).root, relative(parse(abs).root, abs)]);
   }
   return itens.filter(([base, caminho]) => existsSync(join(base, caminho))).flatMap(([base, caminho]) => ["-C", base, caminho]);
+}
+
+function loginsDasContas(casa) {
+  let pastas;
+  try { pastas = readdirSync(join(casa, ".claude-contas"), { withFileTypes: true }); } catch { return []; }
+  return pastas.filter((p) => p.isDirectory()).map((p) => [casa, join(".claude-contas", p.name, ".credentials.json")]);
 }
 
 // Um backup. Devolve { arquivo, bytes, entradas, removidos }; lança com causa fixa se algo falhar,
