@@ -317,6 +317,19 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
   return todosDela.filter((r) => r.chave === chave).at(-1) ?? todosDela.filter((r) => r.cron).at(-1) ?? null;
 }
 
+// A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do
+// agente. Esta nota vai no prompt dos canais de mensagem para ele saber do pedido quando a pessoa responde "pq?".
+export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now()) {
+  const abertos = (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente" && r.cron).slice(-3);
+  if (!abertos.length) return "";
+  const hora = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  const linhas = abertos.map((r) => r.tipo === "liberar"
+    ? `- ${hora(r.criado)}: ${r.titulo}. A rotina rodou sozinha e pulou "${r.tool}" porque ação com efeito (gravar, enviar, apagar) só roda em rotina depois que o dono libera. "sim" libera essa ação nessa rotina daqui para a frente; "não" deixa como está e a ação continua sendo pulada.`
+    : `- ${hora(r.criado)}: ${r.titulo}${r.onde ? ` (${r.onde})` : ""}. A rotina parou esperando o "sim" para essa ação. "sim" deixa fazer agora; "não" cancela só essa vez.`);
+  return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas,
+    'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.'].join("\n");
+}
+
 // Resposta do Telegram: "sim" e "não" e as variações curtas; o resto não decide.
 export function respostaDeTexto(texto) {
   const t = String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");

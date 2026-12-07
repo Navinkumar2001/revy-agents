@@ -242,13 +242,23 @@ export default {
       marcarBarrado(ctx, ev);
       return { block: true, blockReason: `Ação arriscada desta rotina espera o "sim" de @${cron.pessoa} (pedido ${r.aprovacao.id}). Pare aqui e diga em uma linha o que ia fazer; depois do "sim" a rotina continua.` };
     }
+    const doMensageiro = (canal) => canal === "telegram" || canal === "whatsapp";
+    // A pergunta de rotina chega à pessoa fora da sessão: sem esta nota, um "pq?" depois dela fica sem contexto.
+    api.on("before_prompt_build", async (ev = {}, ctx = {}) => {
+      try {
+        const canal = canalDe(ctx);
+        if (!doMensageiro(canal) || ctx.jobId || !ctx.agentId) return undefined;
+        const a = await aprovacao, nota = await a.notaDosPedidosDeRotina(a.registro, ctx.agentId);
+        return nota ? { appendSystemContext: nota } : undefined;
+      } catch { return undefined; }
+    });
     // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o
     // modelo ler a mensagem. O modelo vê o "sim" e refaz a chamada; o "não", e pergunta o que mudar.
     // Sem pedido na conversa, vale para o pedido de rotina mais recente da pessoa (o primeiro "sim" vale).
     api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
       try {
         const canal = canalDe(ctx);
-        if (canal !== "telegram" && canal !== "whatsapp") return undefined;
+        if (!doMensageiro(canal)) return undefined;
         const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
         if (!decisao) return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
         const alvo = await a.alvoDoSim(a.registro, ctx.agentId, chave(ctx));

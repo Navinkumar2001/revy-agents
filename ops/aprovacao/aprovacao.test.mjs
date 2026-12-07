@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -135,6 +135,22 @@ test("sim do Telegram sem pedido na conversa vai para o pedido de rotina mais re
   assert.equal(publica(daRotina).rotina, true);
   const naConversa = (await conferir(e, { agente: "gustavo", chave: "dm", sessao: "d", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "z" } }, agora)).aprovacao;
   assert.equal((await alvoDoSim(e, "gustavo", "dm", agora)).id, naConversa.id);
+});
+
+test("pedido de rotina aberto vira nota no prompt: um \"pq?\" depois da pergunta tem resposta", async () => {
+  const e = registroEmMemoria(), agora = Date.parse("2026-12-06T21:03:00Z");
+  assert.equal(await notaDosPedidosDeRotina(e, "gustavo", agora), "");
+  await e.gravar({ id: "a1a1a1a1a1a1a1a1", tipo: "liberar", agente: "gustavo", chave: "rotina:c1", tool: "github__gravar_arquivo", cron: "c1", titulo: 'Liberar "github__gravar_arquivo" na rotina "Emails de recrutamento"', criado: agora, expira: agora + 86_400_000, estado: "pendente" });
+  await e.gravar({ id: "b2b2b2b2b2b2b2b2", tipo: "liberar", agente: "louise", chave: "rotina:c2", tool: "x__y", cron: "c2", titulo: "outra pessoa", criado: agora, expira: agora + 86_400_000, estado: "pendente" });
+  const nota = await notaDosPedidosDeRotina(e, "gustavo", agora + 1000);
+  assert.match(nota, /Emails de recrutamento/);
+  assert.match(nota, /github__gravar_arquivo/);
+  assert.match(nota, /18:03/);
+  assert.match(nota, /libera/i);
+  assert.doesNotMatch(nota, /outra pessoa/);
+  // decidido, some da nota
+  await decidir(e, { id: "a1a1a1a1a1a1a1a1", agente: "gustavo", decisao: "recusar" }, agora + 2000);
+  assert.equal(await notaDosPedidosDeRotina(e, "gustavo", agora + 3000), "");
 });
 
 test("Composio: toda escrita pede sim, com a pergunta em português; leitura passa", () => {
