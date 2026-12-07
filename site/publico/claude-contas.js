@@ -55,7 +55,7 @@ export function montarContas({ dados, pedir, antes }) {
     try { r = await pedir('/api/claude-contas/adicionar', { nome }); }
     catch (e) {
       // A conta nova entra no registro antes do link: se o link falhou, ela aparece mesmo assim, sem login.
-      if (!contas.some((c) => c.nome === nome) && !/inválido|existe/i.test(e.message)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); }
+      if (!contas.some((c) => c.nome === nome) && /não mostrou o link|demorou para mostrar/.test(e.message)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); }
       throw e;
     }
     if (!contas.some((c) => c.nome === nome)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); li = lista.querySelector(`[data-conta="${nome}"]`); }

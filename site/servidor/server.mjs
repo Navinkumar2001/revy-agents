@@ -886,8 +886,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Com um turno ou a leitura do uso rodando na conta, mexer na pasta dela deixaria o claude gravando no lugar velho.
           // Um login aberto e esquecido não segura: ele é encerrado antes.
           if (claudeCode.emUso?.(de)) throw erro(409,`A conta ${de} está em uso agora. Espere terminar e tente de novo.`);
-          loginClaude.encerrar(de);
           const r = acao === 'renomear' ? renomearConta(raiz, de, para, { home: casaClaude }) : removerConta(raiz, de, { home: casaClaude });
+          loginClaude.encerrar(de);
           // Skills e projetos que apontavam para ela seguem o nome novo (ou ficam sem conta), no mesmo commit; o uso e as
           // conversas também. Conversa que o banco não conseguiu trocar cai na padrão com aviso, na hora de rodar.
           const mexidos = [...r.mexidos, ...trocarReferencias(raiz, de, para)];
