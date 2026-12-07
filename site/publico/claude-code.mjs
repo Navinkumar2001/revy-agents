@@ -6,7 +6,7 @@ export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cance
 
 // O Claude Code só leva texto, conversa e esforço: anexos, skill, projeto e criação são do agente.
 // A conta só vai quando as contas estão ligadas (o seletor existe); sem ela o servidor usa a pessoal.
-export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta }) => ({ texto, conversa, ...(esforco && { esforco }), ...(conta && { conta }) });
+export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos }) => ({ texto, conversa, ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }) });
 
 const ROTULOS = {
   logado: ['logado', 'Claude Code logado na VPS.'],

@@ -708,3 +708,17 @@ test('atualizarLimites sem leitura é erro que a tela mostra; emUso vale enquant
   await assert.rejects(p, { status: 502 });
   assert.equal(cc.emUso('trabalho'), false);
 });
+
+test('anexos: caminho absoluto vai na nota ao Claude; nome fora do padrão ou arquivo que não existe é 400', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  mkdirSync(join(raiz, 'privado', 'ana', 'arquivos'), { recursive: true });
+  writeFileSync(join(raiz, 'privado', 'ana', 'arquivos', 'recebido-2026-12-07-IMG_1.png'), Buffer.from('89504e47', 'hex'));
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, segredos: () => [], ciclo: cicloFalso() });
+  await cc.enviar({ texto: '', conversa: CONVERSA, pessoa: 'ana', anexos: ['recebido-2026-12-07-IMG_1.png'] });
+  assert.match(chamadas[0].texto, /o dono anexou um arquivo/);
+  assert.ok(chamadas[0].texto.includes(join(raiz, 'privado', 'ana', 'arquivos', 'recebido-2026-12-07-IMG_1.png')));
+  assert.match(chamadas[0].texto, /Veja o anexo\.$/);
+  for (const anexos of [['../segredo.png'], ['recebido-2026-12-07-nao-existe.png'], 'x'])
+    await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', anexos }), (e) => e.status === 400);
+  assert.equal(chamadas.length, 1);
+});

@@ -27,6 +27,8 @@ import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
+import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
+import { localizarArquivo } from './arquivos.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIMITE_TEXTO = 4000;
@@ -44,6 +46,8 @@ const DEPOIS_DO_COMMIT = (brain) => brain
 const SEM_CONVERSA = /No conversation found with session ID/i;
 const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no Claude Code; esta é uma conversa nova, sem o histórico dela. Se precisar de algo de antes, pergunte.]';
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
+// Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
+export const notaDeAnexosDoClaude = (caminhos) => `[Painel: o dono anexou ${caminhos.length === 1 ? 'um arquivo' : `${caminhos.length} arquivos`} a esta mensagem. Abra com Read antes de responder:\n${caminhos.map((c) => `- ${c}`).join('\n')}]`;
 const NOTA = (cwd, branch, leitura, livre, brain) => leitura
   ? "[Painel: conversa do Claude Code SÓ LEITURA (o dono não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em \"Liberar escrita\".]"
   : livre
@@ -89,7 +93,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
-  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal' }) {
+  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos }) {
+    // Anexos: os mesmos do chat do agente (salvos por /api/arquivos/enviar). O Claude Code recebe o caminho absoluto e abre com Read.
+    let arquivos = [];
+    if (anexos !== undefined && anexos !== null) {
+      if (!Array.isArray(anexos) || anexos.length > MAX_ANEXOS || anexos.some((n) => typeof n !== 'string' || !NOME_GERADO.test(n))) throw erro(400, 'Anexos inválidos.');
+      arquivos = [...new Set(anexos)].map((n) => localizarArquivo(raiz, pessoa, n));
+      if (arquivos.some((a) => !a)) throw erro(400, 'Anexos inválidos.');
+    }
+    if (arquivos.length && typeof texto === 'string' && !texto.trim()) texto = arquivos.length === 1 ? 'Veja o anexo.' : 'Veja os anexos.';
     if (typeof texto !== 'string' || !texto.trim() || texto.length > LIMITE_TEXTO) throw erro(400, 'Texto inválido.');
     try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
@@ -184,6 +196,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const nota = NOTA(p.cwd, p.branch, leitura, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
+      if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
       const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),

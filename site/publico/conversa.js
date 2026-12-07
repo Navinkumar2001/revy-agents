@@ -94,8 +94,9 @@ function controles() {
   if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
-  // Com o turno em curso, o botão é só o Parar: Enter sempre põe na fila (como no Claude); a fila aparece na conversa.
-  $('enviar').hidden = ocupada();
+  // Com o turno em curso, Enter põe na fila (como no Claude); a fila aparece na conversa. No celular não há Enter: com
+  // texto escrito, o botão de enviar volta ao lado do Parar e põe na fila (7 dez 2026).
+  $('enviar').hidden = ocupada() && !$('pedido').value.trim();
   const rotuloEnviar = ocupada() ? 'Pôr na fila (Enter)' : 'Enviar (Enter)';
   $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() ? 'Pôr mensagem na fila' : 'Enviar mensagem');
   $('anexar').disabled = !livre || pend.length >= MAX_ANEXOS;
@@ -364,8 +365,12 @@ function pintarConta() {
   aviso.textContent = avisoConta ?? '';
 }
 // Bolinha do Claude Code (logado / login expirou / binário ausente): só aparece com ele escolhido.
+// O /api/agente da abertura traz o estado rápido, sem a lista de contas: conversa reaberta no Claude Code (ou página
+// recarregada com ele escolhido) ficava sem o seletor da conta. Falta a lista: pede uma vez o estado completo.
+let contasPedidas = false;
 function pintarEstadoClaudeCode() {
   const el = $('cc-estado'), ligado = ehClaudeCode(modeloAtual);
+  if (ligado && !contasPedidas && estadoClaudeCode && !Array.isArray(estadoClaudeCode.contas)) { contasPedidas = true; atualizarEstadoClaudeCode(); }
   el.hidden = !ligado;
   recalcularConta(); pintarConta();
   pintarEscrita(); pintarNavegador();
@@ -387,7 +392,8 @@ function pintarEscrita() {
 // Navegador do Claude Code nesta conversa. Opção fora do ar some da lista, menos a escolha atual (fica desabilitada, com o motivo).
 let navegadorAtual = 'nenhum', navegadoresDisp = [];
 function pintarNavegador() {
-  const caixa = $('cc-navegador'), sel = $('escolher-navegador'), visivel = ehClaudeCode(modeloAtual) && Boolean(conversa) && navegadoresDisp.length > 0;
+  // Seletor escondido desde 7 dez 2026: toda conversa do Claude Code usa a VPS · Playwright (NAVEGADOR_PADRAO no servidor).
+  const caixa = $('cc-navegador'), sel = $('escolher-navegador'), visivel = false;
   caixa.hidden = !visivel;
   if (!visivel) return;
   sel.replaceChildren(...navegadoresDisp.filter(n => n.ok || n.id === navegadorAtual).map(n => {
@@ -454,14 +460,14 @@ let trocaPendente = null;
 function pedirTroca(ref) {
   const novo = modelos.find(m => m.ref === ref);
   const texto = novo && ref !== modeloAtual ? avisoDeTroca(atuais, novo) : null;
-  if (!texto) { usarModelo(ref, esforcoAtual); persistir({ escolha: true }); return; }
+  if (!texto) { usarModelo(ref, null); persistir({ escolha: true }); return; }
   trocaPendente = ref; pintarModelo();
   $('troca-texto').textContent = texto; $('troca-sim').textContent = `Trocar para ${novo.nome}`;
   $('troca-modelo').hidden = false; $('troca-modelo').focus();
 }
 function fecharTroca(confirmar = false) {
   const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
-  if (confirmar && ref) { usarModelo(ref, esforcoAtual); persistir({ escolha: true }); }
+  if (confirmar && ref) { usarModelo(ref, null); persistir({ escolha: true }); }
   if (ref) $('escolher-modelo').focus();
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
@@ -1206,7 +1212,7 @@ async function enviar(evento, daFila) {
   const viaClaudeCode = ehClaudeCode(modeloAtual);
   emCurso.set(id, { abortar, pendente, passos, claudeCode: viaClaudeCode }); controles(); persistir();
   try {
-    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome) }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     limparFechando();
     // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
     if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }

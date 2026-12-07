@@ -323,8 +323,9 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         timeoutSeconds: 600,
         // Fuso do "Current date" e dos envelopes do OpenClaw. Sem isto vale o do computador onde o gateway roda.
         userTimezone: "America/Sao_Paulo",
-        // Desligado: os crons cobrem o que tem hora marcada.
-        heartbeat: { every: "0m" },
+        // Desligado: os crons cobrem o que tem hora marcada. `target: "none"`: o OpenClaw ainda acorda o agente quando um
+        // exec em segundo plano termina, e essa rodada ia para o Telegram com o "First heartbeat alert" em inglês (7 dez 2026).
+        heartbeat: { every: "0m", target: "none" },
         // Com vários agentes o `openclaw message send` (aviso e pergunta do plugin) só envia se houver
         // agente do sistema. É a reflexão, que só lê: ele também recebe o que nenhum binding pega, e o
         // Telegram inteiro já tem binding para o dono. A entrega dos crons e dos alertas não passa por

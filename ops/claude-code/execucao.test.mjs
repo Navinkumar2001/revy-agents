@@ -135,6 +135,16 @@ test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
   assert.equal(h.resultado().uso.janela, 200000);
 });
 
+test('contexto é o da última chamada da conversa, não a soma do turno nem a do subagente', () => {
+  const f = criarFluxo();
+  const chamada = (usage, extra = {}) => JSON.stringify({ type: 'assistant', ...extra, message: { content: [], usage } });
+  f.linha(chamada({ input_tokens: 5, cache_read_input_tokens: 90000, cache_creation_input_tokens: 5 }));
+  f.linha(chamada({ input_tokens: 2, cache_read_input_tokens: 140000, cache_creation_input_tokens: 3998 }));
+  f.linha(chamada({ input_tokens: 1, cache_read_input_tokens: 500 }, { parent_tool_use_id: 'toolu_1' }));
+  f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 7, cache_read_input_tokens: 2800000, cache_creation_input_tokens: 4003 } }));
+  assert.equal(f.resultado().uso.contexto, 144000);
+});
+
 test('result com is_error vira erro com a mensagem', () => {
   const f = criarFluxo();
   f.linha(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Invalid API key · Please run /login' }));

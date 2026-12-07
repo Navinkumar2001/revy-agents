@@ -72,7 +72,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
         },
         timeoutSeconds: 600,
         userTimezone: "America/Sao_Paulo",
-        heartbeat: { every: "0m" },
+        heartbeat: { every: "0m", target: "none" },
       },
       entries: {
         ana: {

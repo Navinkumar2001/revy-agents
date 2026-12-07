@@ -10,6 +10,9 @@ export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "pc-playwright", nome: "PC · Playwright" }),
 ]);
 
+// Padrão de toda conversa do Claude Code (pedido do Gustavo, 7 dez 2026): o seletor sumiu do Chat.
+export const NAVEGADOR_PADRAO = "vps-playwright";
+
 const PORTA_PADRAO = 8931;
 const PORTA_PAINEL_PADRAO = 8787;
 

@@ -20,7 +20,8 @@ test('bolinha: um estado por classe, com rótulo e dica; desconhecido vale login
 test('só logado envia; o corpo leva texto, conversa e esforço e nada do agente', () => {
   assert.equal(podeEnviar({ estado: 'logado' }), true);
   assert.equal(podeEnviar({ estado: 'expirou' }), false);
-  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'], skill: 's' }), { texto: 'oi', conversa: 'c', esforco: 'high' });
+  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'], skill: 's' }), { texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'] });
+  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', anexos: [] }), { texto: 'oi', conversa: 'c' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
 });
 

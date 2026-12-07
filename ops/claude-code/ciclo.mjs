@@ -15,7 +15,7 @@ import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { mensagemDeCommit } from "./commit.mjs";
 import { conferirPR as conferirPRPadrao } from "./pr-existente.mjs";
 import { REPO_TRAVADO } from "./repos.mjs";
-import { NAVEGADORES } from "./navegadores.mjs";
+import { NAVEGADORES, NAVEGADOR_PADRAO } from "./navegadores.mjs";
 const URL_REPO_TRAVADO = "https://github.com/AcmeLabs/repo-travado.git";
 import { executar as executarPadrao } from "./proc.mjs";
 import { ambienteDoFilho } from "./ambiente.mjs";
@@ -489,7 +489,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // Navegador do Chat: gravado como o `liberar` grava a escrita, e preservado pelo `gravar` pelo mesmo motivo.
-  const navegador = (conversa) => (UUID_CONVERSA.test(String(conversa)) ? ler(conversa)?.navegador : null) ?? "nenhum";
+  const navegador = (conversa) => (UUID_CONVERSA.test(String(conversa)) ? ler(conversa)?.navegador ?? NAVEGADOR_PADRAO : "nenhum");
   function escolherNavegador({ conversa, id }) {
     if (!UUID_CONVERSA.test(String(conversa))) throw new Error("conversa inválida");
     if (!NAVEGADORES.some((n) => n.id === id)) throw new Error(`navegador desconhecido: ${id}`);

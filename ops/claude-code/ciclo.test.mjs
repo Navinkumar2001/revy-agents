@@ -70,6 +70,7 @@ test('com navegador: só captura nova não vira commit nem junção', async (t) 
 
 test('sem navegador: imagem nova continua indo no commit', async (t) => {
   const c = tudo(t), cl = ciclo(c, { portao: verde });
+  cl.escolherNavegador({ conversa: CONVERSA, id: 'nenhum' });
   const p = await prepararLiberado(cl, { conversa: CONVERSA, titulo: 'imagem' });
   writeFileSync(join(p.cwd, 'logo.png'), 'png');
   await cl.fechar({ conversa: CONVERSA });
@@ -371,8 +372,10 @@ test('repo pessoal: repo vira público na segunda mensagem → não empurra na m
   assert.equal(git(origem, 'rev-parse', 'main'), mainDepois);
 });
 
-test('escolherNavegador: grava, sobrevive ao preparar e a um liberar no meio; conversa antiga lê nenhum; id estranho lança', async (t) => {
+test('escolherNavegador: grava, sobrevive ao preparar e a um liberar no meio; sem escolha vale a VPS; id estranho lança', async (t) => {
   const c = tudo(t), cl = ciclo(c);
+  assert.equal(cl.navegador(CONVERSA), 'vps-playwright');
+  assert.deepEqual(cl.escolherNavegador({ conversa: CONVERSA, id: 'nenhum' }), { id: 'nenhum' });
   assert.equal(cl.navegador(CONVERSA), 'nenhum');
   assert.deepEqual(cl.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' }), { id: 'vps-playwright' });
   assert.equal(cl.navegador(CONVERSA), 'vps-playwright');
@@ -385,7 +388,8 @@ test('escolherNavegador: grava, sobrevive ao preparar e a um liberar no meio; co
   assert.equal(cl.estadoDe(CONVERSA).escrita, true);
   assert.throws(() => cl.escolherNavegador({ conversa: CONVERSA, id: 'chrome' }), /navegador/);
   assert.throws(() => cl.escolherNavegador({ conversa: '../x', id: 'nenhum' }), /conversa inválida/);
-  assert.equal(cl.navegador('11111111-1111-4111-8111-111111111111'), 'nenhum');
+  assert.equal(cl.navegador('11111111-1111-4111-8111-111111111111'), 'vps-playwright');
+  assert.equal(cl.navegador('../x'), 'nenhum');
 });
 
 test('com navegador: o resultado do fechar lista as capturas deixadas de fora; nome com * não vira glob', async (t) => {

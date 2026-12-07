@@ -72,7 +72,8 @@ export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/S
 
 export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
-  let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null;
+  let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null, usoDaChamada = null;
+  // `usage` do `result` soma todas as chamadas do turno (44 chamadas viraram 2,8 milhões); o contexto é o da última.
   const textos = []; // cada bloco `text` do turno, em ordem
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
@@ -84,6 +85,8 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
     const saida = [];
     const blocos = Array.isArray(e.message?.content) ? e.message.content : [];
     if (e.type === "assistant") {
+      // Subagente (Task) tem contexto próprio: só a conversa principal conta.
+      if (!e.parent_tool_use_id && e.message?.usage && typeof e.message.usage === "object") usoDaChamada = e.message.usage;
       for (const b of blocos) {
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
         else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) pendentes.push(b.text); }
@@ -129,7 +132,7 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
     // Sem `result` (ex.: --resume de sessão que não existe), o motivo vem em `errors[]`; o subtype sozinho não diz nada.
     const primeiroErro = Array.isArray(final.errors) ? final.errors.find((e) => typeof e === "string" && e.trim()) : null;
     const erro = final.is_error === true ? String(final.result || primeiroErro || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
-    const u = final.usage ?? {};
+    const u = usoDaChamada ?? final.usage ?? {};
     const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
     const contexto = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens].reduce((s, v) => s + (n(v) ?? 0), 0) || null;
     // A janela é a que o próprio Claude Code informa por modelo (Opus 5.5 = 1M); sem ela, 1M, a dos modelos atuais.
