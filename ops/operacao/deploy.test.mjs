@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fecho, entradasDoGateway, guardarMexido, planejar, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, planejar, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 
@@ -509,4 +509,28 @@ test("mudança no workspace durante a espera sobe na hora e não zera a espera d
   const r = await rodarDeploy({ ...o, agora: T0 + 11 * MIN });
   assert.equal(r.puxou, "puxou");
   assert.equal(alertas.length, 1);
+});
+
+test("gerarUnitsDoCheckout: as units saem do servico.mjs que está no disco, não do carregado antes do pull", (t) => {
+  // 7 dez 2026: o deploy puxou o template novo da unit da prospecção, mas gerou com o código velho na memória e
+  // regravou a unit sem o EnvironmentFile.
+  const motor = mkdtempSync(join(tmpdir(), "motor-novo-"));
+  t.after(() => rmSync(motor, { recursive: true, force: true }));
+  mkdirSync(join(motor, "ops", "operacao"), { recursive: true });
+  writeFileSync(join(motor, "ops", "operacao", "servico.mjs"), [
+    'import { writeFileSync, mkdirSync } from "node:fs";',
+    'import { join } from "node:path";',
+    "export function gerarUnits({ saida, workspace }) {",
+    "  mkdirSync(saida, { recursive: true });",
+    '  const a = join(saida, "brain-painel.service");',
+    '  writeFileSync(a, "do disco " + workspace + "\\n");',
+    '  return [{ nome: "painel", arquivos: [a] }];',
+    "}",
+  ].join("\n"));
+  const saida = join(motor, "saida");
+  const feitos = gerarUnitsDoCheckout({ motor, workspace: "/w", saida, node: process.execPath });
+  assert.deepEqual(feitos.map((f) => f.nome), ["painel"]);
+  assert.equal(readFileSync(feitos[0].arquivos[0], "utf8"), "do disco /w\n");
+  writeFileSync(join(motor, "ops", "operacao", "servico.mjs"), 'export function gerarUnits() { throw new Error("template quebrado"); }\n');
+  assert.throws(() => gerarUnitsDoCheckout({ motor, workspace: "/w", saida, node: process.execPath }), /template quebrado/);
 });

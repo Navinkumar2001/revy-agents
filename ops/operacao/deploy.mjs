@@ -135,6 +135,17 @@ export function planejar(motor, mudados, { ler = lerTexto, workspace = motor } =
 }
 
 // ---- units ----
+// As units saem do código que acabou de chegar, num processo novo. Este processo carregou o servico.mjs de antes do
+// pull: gerar com ele regravava a unit velha (7 dez 2026, a da prospecção perdeu o EnvironmentFile no deploy que
+// trazia o template novo) e a mudança só pegava no deploy seguinte.
+export function gerarUnitsDoCheckout({ motor, workspace, saida, node = process.execPath, executar = executarDeVerdade }) {
+  const script = "import(process.env.BRAIN_DEPLOY_MODULO).then((m) => m.gerarUnits(JSON.parse(process.env.BRAIN_DEPLOY_ARGS))).then((feitos) => process.stdout.write(JSON.stringify(feitos))).catch((e) => { console.error(e?.message ?? e); process.exit(1); })";
+  const env = { ...process.env, BRAIN_DEPLOY_MODULO: pathToFileURL(join(motor, "ops", "operacao", "servico.mjs")).href, BRAIN_DEPLOY_ARGS: JSON.stringify({ motor, workspace, saida, node }) };
+  const r = executar(node, ["-e", script], { cwd: motor, env, timeout: 60_000 });
+  if (r.status !== 0) throw new Error(`gerar as units falhou: ${ultimaLinha(r)}`);
+  return JSON.parse(r.stdout);
+}
+
 // Gera as units numa pasta temporária e copia para `destino` só as que mudaram. Nova: liga (o .timer quando há,
 // senão o .service), como `comandosSystemd`. Mudada: .timer reinicia o timer; .service de serviço sempre de pé volta
 // na lista `reiniciar`; .service de timer não pede nada (a próxima rodada já usa a nova).
@@ -143,7 +154,7 @@ export function planejar(motor, mudados, { ler = lerTexto, workspace = motor } =
 export function sincronizarUnits({ motor, workspace = raizDoWorkspace(), destino, node = process.execPath, executar, gerar = gerarUnits, soVer = false }) {
   const temp = mkdtempSync(join(tmpdir(), "brain-units-"));
   try {
-    const feitos = gerar({ motor, workspace, saida: temp, node });
+    const feitos = gerar({ motor, workspace, saida: temp, node, executar });
     const r = { novas: [], mudadas: [], reiniciar: [] };
     const copiar = [];
     for (const f of feitos) {
@@ -286,7 +297,7 @@ export async function rodarDeploy({
   esperarMs = 8000,
   dormir = (ms) => new Promise((ok) => setTimeout(ok, ms)),
   node = process.execPath,
-  gerar = gerarUnits,
+  gerar = gerarUnitsDoCheckout,
   soPlano = false,
   segurarMs = 0,
 }) {
