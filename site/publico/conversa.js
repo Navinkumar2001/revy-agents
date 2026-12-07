@@ -2,7 +2,7 @@ import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, estadoDoCartao, fontesDoResumo, fraseAoVivo, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
-import { arquivar } from './historico.mjs';
+import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
@@ -186,7 +186,15 @@ function fecharCriacao() {
 }
 function chaves() {
   const dono = agente?.dono || 'geral';
-  return { antiga: `vb:conversas:${dono}`, atual: `vb:conversa-atual:${dono}` };
+  return { antiga: `vb:conversas:${dono}`, atual: `vb:conversa-atual:${dono}`, escolhas: `vb:escolhas:${dono}` };
+}
+// Modelo, esforço, conta e projeto escolhidos à mão na conversa aberta. O banco só a conhece depois da primeira
+// resposta: até lá (e no meio do primeiro turno) é daqui que o F5 repõe as escolhas.
+function guardarEscolhas() {
+  try { localStorage.setItem(chaves().escolhas, JSON.stringify({ id: conversa, em: Date.now(), modelo: modeloAtual, esforco: esforcoAtual, conta: contaFixa, projeto: projetoAtual })); } catch { /* sem armazenamento: o F5 volta ao padrão */ }
+}
+function lerEscolhas(id, quando) {
+  try { return escolhasGuardadas(JSON.parse(localStorage.getItem(chaves().escolhas) || 'null'), id, quando); } catch { return {}; }
 }
 // O ponteiro da conversa ativa só pode ser lido depois que `agente` chegar: a chave leva o dono.
 function lerAtiva() {
@@ -230,24 +238,26 @@ function quandoRelativo(iso) {
 }
 // Arquiva a conversa atual na lista (só quando já tem mensagem do usuário, ou o resumo de uma
 // conversa anterior) e salva tudo.
-function persistir() {
+// `escolha`: a pessoa trocou modelo, esforço, conta ou projeto à mão; grava mesmo sem mensagem nova.
+function persistir({ escolha = false } = {}) {
   if (!conversa) return;
   hist.ativa = conversa;
+  if (escolha) guardarEscolhas();
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
     const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
     if (i >= 0 && canalDeZap(hist.itens[i].canal)) { gravarHist(); renderHist(); return; }
-    salvarEntrada(entrada);
+    salvarEntrada(entrada, { forcar: escolha });
   }
   gravarHist(); renderHist();
 }
-function salvarEntrada(entrada) {
-  const r = arquivar(hist.itens, entrada, { maxItens: MAX_HIST, maxMsgs: MAX_MSGS });
+function salvarEntrada(entrada, { forcar = false } = {}) {
+  const r = arquivar(hist.itens, entrada, { maxItens: MAX_HIST, maxMsgs: MAX_MSGS, forcar });
   hist.itens = r.itens;
   // A pergunta ainda sem resposta fica fora do banco: o servidor a grava junto com a resposta (conversas.registrar
   // acrescenta no fim), e gravá-la antes a deixaria duplicada.
   const mensagens = emCurso.has(entrada.id) && entrada.mensagens.at(-1)?.role === 'user' ? entrada.mensagens.slice(0, -1) : entrada.mensagens;
-  if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, mensagens });
+  if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, mensagens });
 }
 // Resposta (ou resumo) de uma conversa que não está na tela: entra na cópia dela da lista e vai para o banco.
 function anexarFora(id, mensagem) {
@@ -444,14 +454,14 @@ let trocaPendente = null;
 function pedirTroca(ref) {
   const novo = modelos.find(m => m.ref === ref);
   const texto = novo && ref !== modeloAtual ? avisoDeTroca(atuais, novo) : null;
-  if (!texto) { usarModelo(ref, esforcoAtual); persistir(); return; }
+  if (!texto) { usarModelo(ref, esforcoAtual); persistir({ escolha: true }); return; }
   trocaPendente = ref; pintarModelo();
   $('troca-texto').textContent = texto; $('troca-sim').textContent = `Trocar para ${novo.nome}`;
   $('troca-modelo').hidden = false; $('troca-modelo').focus();
 }
 function fecharTroca(confirmar = false) {
   const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
-  if (confirmar && ref) { usarModelo(ref, esforcoAtual); persistir(); }
+  if (confirmar && ref) { usarModelo(ref, esforcoAtual); persistir({ escolha: true }); }
   if (ref) $('escolher-modelo').focus();
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
@@ -543,7 +553,7 @@ function escolherProjeto(slug) {
   fecharMenuProjetos();
   if (ocupada() || slug === projetoAtual) return;
   projetoAtual = slug;
-  pintarProjeto(); persistir(); $('pedido').focus();
+  pintarProjeto(); persistir({ escolha: true }); $('pedido').focus();
 }
 let grudado = true;
 const pertoDoFim = () => { const c = $('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
@@ -1127,6 +1137,11 @@ async function abrir() {
     else {
       conversa = hist.ativa || crypto.randomUUID();
       atuais = [];
+      // Conversa ainda sem mensagem: as escolhas feitas antes do F5 só existem aqui na aba.
+      const guardadas = lerEscolhas(conversa);
+      if (guardadas.projeto) projetoAtual = guardadas.projeto;
+      if (guardadas.contaClaude) contaFixa = guardadas.contaClaude;
+      if (guardadas.modelo && modelos.length) usarModelo(guardadas.modelo, guardadas.esforco);
     }
     hist.ativa = conversa;
     try { projetos = Object.fromEntries((await projetosP).map(p => [p.slug, { nome: p.nome, icone: p.icone, cor: p.cor, contaClaude: p.contaClaude }])); } catch { /* sem projetos: tudo vira "sem projeto" no envio */ }
@@ -1405,7 +1420,11 @@ async function adotarAndamento() {
     if (typeof id !== 'string' || typeof t.texto !== 'string' || emCurso.has(id)) continue;
     const pergunta = { role: 'user', texto: t.texto, skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
     let entrada = hist.itens.find(e => e.id === id);
-    if (!entrada) { entrada = { id, titulo: tituloDe([pergunta]), quando: new Date().toISOString(), mensagens: [] }; hist.itens = [entrada, ...hist.itens]; }
+    // Modelo, esforço, conta e projeto do turno que está rodando: sem eles a conversa reabria no padrão (primeiro turno,
+    // ainda fora do banco) ou na escolha antiga (o banco só grava a nova quando o turno acaba).
+    const escolhas = escolhasDoAndamento(t);
+    if (!entrada) { entrada = { id, titulo: tituloDe([pergunta]), quando: new Date().toISOString(), mensagens: [], ...escolhas }; hist.itens = [entrada, ...hist.itens]; }
+    else Object.assign(entrada, escolhas);
     if (entrada.mensagens.at(-1)?.role !== 'user') entrada.mensagens = [...entrada.mensagens, pergunta];
     const pendente = digitando(false);
     emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id), remoto: true, claudeCode: t.claudeCode === true });
@@ -1443,7 +1462,7 @@ async function terminarRemoto(id, t, falha) {
     const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
-    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, mensagens });
+    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, mensagens });
     if (conversa === id) { mostrar(entrada); inicio(); rolar(true); } else prontas.add(id);
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
     if (pedindo) chamarAtencao(pedindo);
@@ -1628,13 +1647,13 @@ document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolh
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });
 $('alternar-hist').addEventListener('click', alternarTrilha);
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
-$('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir(); });
+$('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
 $('escolher-modelo').addEventListener('change', e => { pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); } });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
 $('resumir').addEventListener('click', resumirEContinuar);
 $('troca-nao').addEventListener('click', () => fecharTroca(false));
 $('troca-modelo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharTroca(false); } });
-$('escolher-esforco').addEventListener('change', e => { esforcoAtual = e.target.value; persistir(); });
+$('escolher-esforco').addEventListener('change', e => { esforcoAtual = e.target.value; persistir({ escolha: true }); });
 $('hist-limpar').addEventListener('click', limparHistorico);
 $('gravar').addEventListener('click', gravar);
 $('fechar-hist').addEventListener('click', fecharGaveta);

@@ -150,6 +150,22 @@ test('sem dono marcado: agente indisponível e aprovar devolve 503', async t => 
  assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 503);
 });
 
+test('andamento leva o modelo e o esforço do turno, para a página recarregada reabrir como estava', async t => {
+ const raiz = await fixture(t);
+ const { criarAgente } = await import('./agente.mjs');
+ let soltar;
+ const ag = criarAgente({ raiz, perguntar: () => new Promise(ok => { soltar = () => ok('Feito.'); }), env: {} });
+ const turno = ag.enviar({ texto: 'isso demora', conversa: CONVERSA, escolha: { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' } });
+ for (let i = 0; i < 100 && !soltar; i++) await new Promise(r => setTimeout(r, 10));
+ assert.deepEqual(ag.andamento().map(({ conversa, modelo, esforco }) => ({ conversa, modelo, esforco })), [{ conversa: CONVERSA, modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' }]);
+ soltar(); await turno;
+ // Sem escolha (o padrão do painel), os campos não aparecem.
+ soltar = null; const outro = ag.enviar({ texto: 'isso demora', conversa: CONVERSA });
+ for (let i = 0; i < 100 && !soltar; i++) await new Promise(r => setTimeout(r, 10));
+ assert.deepEqual(Object.keys(ag.andamento()[0]).sort(), ['conversa', 'desde', 'texto']);
+ soltar(); await outro;
+});
+
 test('PAINEL_DONO escolhe entre vários; sem .env fica indisponível', async t => {
  const raiz = await fixture(t, { pessoas: { ana: { dono: true }, bia: { dono: true } } });
  const { criarAgente } = await import('./agente.mjs');

@@ -217,7 +217,9 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     const parar = new AbortController();
     if (sinal) sinal.addEventListener('abort', () => parar.abort(), { once: true });
-    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false });
+    // Modelo, esforço e projeto vão junto para o andamento: a página recarregada no meio do turno reabre como estava.
+    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false,
+      modelo: typeof escolha?.modelo === 'string' ? escolha.modelo : null, esforco: typeof escolha?.esforco === 'string' ? escolha.esforco : null, projeto: typeof projeto === 'string' ? projeto : null });
     falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;
     try {
@@ -300,7 +302,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const atual = estado(pessoa);
     if (!atual.disponivel) return [];
     return [...ocupados.values()].filter(t => t.dono === atual.dono && !t.resumo)
-      .map(({ conversa, texto, skill, anexos, desde }) => ({ conversa, texto, ...(skill && { skill }), ...(anexos.length && { anexos }), desde }));
+      .map(({ conversa, texto, skill, anexos, desde, modelo, esforco, projeto }) => ({ conversa, texto, ...(skill && { skill }), ...(anexos.length && { anexos }), desde, ...(modelo && { modelo }), ...(esforco && { esforco }), ...(projeto && { projeto }) }));
   }
 
   // O botão de parar. Sem turno em andamento não há o que fazer: devolve false.
