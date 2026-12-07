@@ -496,3 +496,22 @@ test("o dump e o .tgz claro ficam na home, fora do /tmp que o sandbox do Claude 
   const dump = despejarBanco({ tmp: pasta, rodar: () => ({ status: 0, stdout: Buffer.from("x") }) });
   assert.ok(dump.replace(/[\\/]+/g, "/").startsWith(pasta.replace(/[\\/]+/g, "/") + "/"), "o dump nasce na pasta da casa");
 });
+
+test("leva o login de cada conta do Claude em ~/.claude-contas, e só o .credentials.json", async () => {
+  const { extrasDoBackup } = await import("./backup.mjs");
+  const { mkdtempSync: temp, mkdirSync: pasta, writeFileSync: escrever } = await import("node:fs");
+  const { tmpdir: tmp } = await import("node:os");
+  const { join: junto } = await import("node:path");
+  const casa = temp(junto(tmp(), "casa-contas-")), raiz = temp(junto(tmp(), "raiz-contas-"));
+  pasta(junto(casa, ".claude"), { recursive: true });
+  escrever(junto(casa, ".claude", ".credentials.json"), "{}");
+  pasta(junto(casa, ".claude-contas", "trabalho", "projects"), { recursive: true });
+  escrever(junto(casa, ".claude-contas", "trabalho", ".credentials.json"), "{}");
+  pasta(junto(casa, ".claude-contas", "sem-login"), { recursive: true });
+  const args = extrasDoBackup({ raiz, casa });
+  const caminhos = args.filter((_, i) => i % 3 === 2);
+  assert.ok(caminhos.includes(junto(".claude", ".credentials.json")));
+  assert.ok(caminhos.includes(junto(".claude-contas", "trabalho", ".credentials.json")));
+  assert.ok(!caminhos.some((c) => c.includes("sem-login")));
+  assert.ok(!caminhos.some((c) => c.includes("projects")));
+});
