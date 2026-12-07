@@ -126,6 +126,12 @@ export async function janelaDoZap(banco, pessoa, id) {
 }
 
 // O que o painel usa, preso a um banco aberto sob demanda (bancoPreguicoso): o banco só é tocado quando há pedido.
+// Conta do Claude renomeada (ou removida, `para` null): as conversas que estavam nela seguem o nome novo.
+export async function trocarContaClaude(banco, de, para) {
+  const { rowCount } = await banco.consultar("update conversas set conta_claude = $2 where conta_claude = $1", [de, para]);
+  return rowCount ?? 0;
+}
+
 export function criarConversas(abrirBanco) {
   return {
     listar: async (pessoa) => listar(await abrirBanco(), pessoa),
@@ -134,5 +140,6 @@ export function criarConversas(abrirBanco) {
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
     donaDe: async (id) => donaDe(await abrirBanco(), id),
     janelaDoZap: async (pessoa, id) => janelaDoZap(await abrirBanco(), pessoa, id),
+    trocarContaClaude: async (de, para) => trocarContaClaude(await abrirBanco(), de, para),
   };
 }

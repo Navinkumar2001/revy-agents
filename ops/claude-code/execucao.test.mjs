@@ -240,3 +240,14 @@ test('fraseDoLimite com conta troca a assinatura pela conta e pede trocar de con
   );
   assert.match(fraseDoLimite({ tipo: 'seven_day', conta: 'trabalho' }), /limite semanal da conta trabalho/);
 });
+
+test('com a pasta de uma conta, o token OAuth do painel não chega ao filho (o login é o da pasta)', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = 'tok-x';
+  t.after(() => { delete process.env.CLAUDE_CODE_OAUTH_TOKEN; });
+  await rodar(base({ cwd: dir, livre: true, env: { FALSO_CLAUDE: JSON.stringify({ registro }), CLAUDE_CONFIG_DIR: join(dir, 'conta') } }));
+  await rodar(base({ cwd: dir, livre: true, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const [comConta, pessoal] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(comConta.temOauth, false);
+  assert.equal(pessoal.temOauth, true, 'a pessoal segue como antes');
+});

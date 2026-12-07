@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { timingSafeEqual, createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listarSkill, caminhoDaSkill, removerSkill, resumirSkills, salvarSkill, trocarContaDaSkill, erro } from './skills.mjs';
@@ -47,7 +47,9 @@ import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
 import { criarClaudeCode } from './claude-code.mjs';
-import { adicionarConta, lerContas, removerConta, renomearConta } from '../../ops/claude-code/contas.mjs';
+import { adicionarConta, contaEfetiva, lerContas, prepararPasta, removerConta, renomearConta } from '../../ops/claude-code/contas.mjs';
+import { moverLimites } from '../../ops/claude-code/limites.mjs';
+import { trocarReferencias } from './contas-referencias.mjs';
 import { criarLoginClaude } from './claude-login.mjs';
 import { homedir } from 'node:os';
 import { criarTela } from './tela-vps.mjs';
@@ -444,7 +446,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/skills/lista') { resposta.setHeader('Cache-Control','no-store'); return json(200,{skills:resumirSkills(raiz)}); }
           if (caminho === '/api/skills') {
             const skill = new URL(pedido.url,'http://localhost').searchParams.get('skill');
-            return json(200,{skill,arquivos:listarSkill(raiz,skill),scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),...(contasClaudeLigado() && {contasClaude:lerContas(raiz)}),csrf});
+            return json(200,{skill,arquivos:listarSkill(raiz,skill),scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
           }
           if (caminho === '/api/fontes/retorno') {
             dono();
@@ -500,7 +502,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
             return terminar(200,await readFile(f.caminho));
           }
-          if (caminho === '/api/projetos') return json(200,{...await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())}),...(contasClaudeLigado() && {contasClaude:lerContas(raiz)}),csrf});
+          if (caminho === '/api/projetos') return json(200,{...await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())}),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
           if (caminho === '/api/projetos/colheita') return json(200,{...colheitaDe(raiz),csrf});
           if (caminho.startsWith('/api/projetos/')) {
             const [slug, sub, ...nomeParte] = caminho.slice(14).split('/');
@@ -711,6 +713,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho.startsWith('/api/projetos/')) {
           if (['fato','fato-acao'].includes(caminho.slice(14)) && !ehDono()) throw erro(403,'Só o dono.');
+          // A conta padrão do projeto é do Claude Code do dono: quem não é dono, ou o módulo desligado, não mexe nela.
+          if (dados && typeof dados === 'object' && 'contaClaude' in dados && !(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()))) delete dados.contaClaude;
           const r = acaoProjeto(raiz,caminho.slice(14),dados,hojeEmSaoPaulo(agora())), commit = await gravarNoGit(r.mexidos), { mexidos, ...resto } = r;
           return json(200,{...resto,commit});
         }
@@ -781,7 +785,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const arquivo = caminhoDaSkill(raiz,dados.skill);
           if (!existsSync(arquivo)) throw erro(404,'Skill não encontrada.');
           gravarAtomico(arquivo,trocarContaDaSkill(await readFile(arquivo,'utf8'),dados.conta));
-          return json(200,{contaClaude:dados.conta,commit:await gravarNoGit([relative(raiz,arquivo).split(sep).join('/')])});
+          return json(200,{contaClaude:dados.conta,commit:await gravarNoGit([relative(realpathSync(raiz),arquivo).split(sep).join('/')])});
         }
         // Apagar skill ou rotina: só o dono, pela confirmação da ficha. Grava direto e o git acompanha.
         if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
@@ -866,6 +870,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (acao === 'adicionar') {
             const nome = texto(dados.nome);
             const commit = existe(nome) ? null : await gravarNoGit(adicionarConta(raiz, nome, { home: casaClaude }).mexidos);
+            // A pasta e o link do histórico também para conta que já estava no registro (VPS nova, backup, login por SSH).
+            prepararPasta(nome, casaClaude);
             return json(200,{...(await loginClaude.comecar(nome)),commit});
           }
           if (acao === 'codigo') {
@@ -876,17 +882,29 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!r.ok && estado?.estado !== 'logado') throw erro(400,'O Claude recusou o código. Clique em Entrar de novo e use o código novo.');
             return json(200,{estado});
           }
-          const r = acao === 'renomear' ? renomearConta(raiz, texto(dados.de), texto(dados.para), { home: casaClaude }) : removerConta(raiz, texto(dados.nome), { home: casaClaude });
-          loginClaude.encerrar(acao === 'renomear' ? texto(dados.de) : texto(dados.nome));
-          const commit = await gravarNoGit(r.mexidos);
+          const de = acao === 'renomear' ? texto(dados.de) : texto(dados.nome), para = acao === 'renomear' ? texto(dados.para) : null;
+          // Com um turno ou a leitura do uso rodando na conta, mexer na pasta dela deixaria o claude gravando no lugar velho.
+          // Um login aberto e esquecido não segura: ele é encerrado antes.
+          if (claudeCode.emUso?.(de)) throw erro(409,`A conta ${de} está em uso agora. Espere terminar e tente de novo.`);
+          loginClaude.encerrar(de);
+          const r = acao === 'renomear' ? renomearConta(raiz, de, para, { home: casaClaude }) : removerConta(raiz, de, { home: casaClaude });
+          // Skills e projetos que apontavam para ela seguem o nome novo (ou ficam sem conta), no mesmo commit; o uso e as
+          // conversas também. Conversa que o banco não conseguiu trocar cai na padrão com aviso, na hora de rodar.
+          const mexidos = [...r.mexidos, ...trocarReferencias(raiz, de, para)];
+          moverLimites(raiz, de, para);
+          try { await conversas.trocarContaClaude?.(de, para); } catch (e) { console.error(`Painel: as conversas da conta ${de} não foram trocadas: ${e?.message ?? e}`); }
+          const commit = await gravarNoGit(mexidos);
           return json(200,{contas:await claudeCode.contas(),commit});
         }
         if (caminho === '/api/claude-code/mensagem') {
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const quem = dono();
-          // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador.
-          const conta = contasClaudeLigado() && typeof dados.conta === 'string' && dados.conta ? dados.conta : 'pessoal';
+          // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador. Ligado, a mesma regra
+          // do navegador: a escolhida e, sem ela (aba aberta antes de ligar), a padrão do registro; conta que sumiu cai com aviso.
+          const { conta, aviso: avisoConta } = contasClaudeLigado()
+            ? contaEfetiva({ registro: lerContas(raiz), escolhida: typeof dados.conta === 'string' ? dados.conta : null })
+            : { conta: 'pessoal', aviso: null };
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
           const r = await durante(async () => {
             const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta});
@@ -897,7 +915,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return r;
           });
           resposta.setHeader('Cache-Control','no-store');
-          return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null,...(contasClaudeLigado() && {conta})}});
+          return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null,...(contasClaudeLigado() && {conta,...(avisoConta && {avisoConta})})}});
         }
         if (caminho === '/api/agente/mensagem') {
           // O agente segue mesmo com a aba fechada: a troca vai para o banco e o push avisa. Quem para é /api/agente/cancelar.

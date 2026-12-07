@@ -101,8 +101,10 @@ export function problemasDaSkill({ nome, conteudo, casos, contas }) {
     if (!/n[ãa]o usar para/i.test(desc)) erros.push('description sem "Não usar para"');
     if (!fm.tools) erros.push("sem campo tools no frontmatter");
     if (!fm.owner) erros.push("sem campo owner no frontmatter");
+    // Conta fora do registro é aviso, não erro: o lint é o portão do merge no brain, e na hora de rodar a regra da
+    // conta já cai na próxima com aviso. Erro aqui travaria tudo ao desligar o módulo ou renomear uma conta.
     if (contas && fm["conta-claude"] && !(contas.contas ?? []).some((c) => c?.nome === fm["conta-claude"])) {
-      erros.push(`conta-claude: conta ${fm["conta-claude"]} não existe`);
+      avisos.push(`conta-claude: conta ${fm["conta-claude"]} não existe`);
     }
     if (fm.para) {
       if (fm.para !== "dono") erros.push(`para ${fm.para}; o contrato só prevê dono`);

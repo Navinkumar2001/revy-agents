@@ -20,7 +20,8 @@ function loginFalso() {
     encerrar: (nome) => feitos.push(['encerrar', nome]),
   };
 }
-const ccFalso = (logadas = new Set(), envios = []) => ({
+const ccFalso = (logadas = new Set(), envios = [], ocupadas = new Set()) => ({
+  emUso: (conta) => ocupadas.has(conta),
   estado: async ({ conta = 'pessoal' } = {}) => ({ estado: logadas.has(conta) || conta === 'pessoal' ? 'logado' : 'expirou', dica: '' }),
   contas: async () => [{ nome: 'pessoal', estado: 'logado', limites: null }],
   enviar: async (a) => { envios.push(a); return { mensagem: 'ok', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
@@ -28,7 +29,7 @@ const ccFalso = (logadas = new Set(), envios = []) => ({
   andamento: () => null, cancelar: () => true, listarNavegadores: async () => [],
 });
 
-async function subir(t, { modulos = { contasClaude: true }, logadas, envios, gravadas = [] } = {}) {
+async function subir(t, { modulos = { contasClaude: true }, logadas, envios, gravadas = [], ocupadas, trocas = [], padrao = 'pessoal' } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'cc-contas-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const casa = join(raiz, 'casa');
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
@@ -36,8 +37,9 @@ async function subir(t, { modulos = { contasClaude: true }, logadas, envios, gra
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
   usarFila(raiz, filaEmMemoria());
+  if (padrao !== 'pessoal') await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao, contas: [{ nome: 'pessoal' }, { nome: padrao }] }));
   const login = loginFalso(), commits = [];
-  const s = criarServidor({ raiz, senha: 'x', env: {}, claudeCode: ccFalso(logadas, envios), conversas: { donaDe: async () => 'ana', registrar: async (quem, c) => { gravadas.push(c); return { id: c.id }; }, listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' }, casaClaude: casa, loginClaude: login, sincronizar: ({ apenas }) => { commits.push(apenas); return { status: 'ok' }; }, pausaSync: 0 });
+  const s = criarServidor({ raiz, senha: 'x', env: {}, claudeCode: ccFalso(logadas, envios, ocupadas), conversas: { donaDe: async () => 'ana', registrar: async (quem, c) => { gravadas.push(c); return { id: c.id }; }, listar: async () => [], trocarContaClaude: async (de, para) => { trocas.push([de, para]); return 1; } }, push: { avisar: async () => ({}), chavePublica: () => 'k' }, casaClaude: casa, loginClaude: login, sincronizar: ({ apenas }) => { commits.push(apenas); return { status: 'ok' }; }, pausaSync: 0 });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => s.close(ok)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -137,6 +139,7 @@ test('estado do Claude Code traz as contas e a padrão só com o módulo ligado'
 test('mensagem leva a conta ao Claude Code, grava na conversa e devolve na escolha; desligado é sempre a pessoal', async (t) => {
   const envios = [], gravadas = [];
   const s = await subir(t, { envios, gravadas });
+  await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' });
   const id = '0b0c036e-0000-4000-8000-000000000001';
   const r = await s.post('/api/claude-code/mensagem', { texto: 'oi', conversa: id, conta: 'trabalho' });
   assert.equal(r.status, 200);
@@ -150,4 +153,65 @@ test('mensagem leva a conta ao Claude Code, grava na conversa e devolve na escol
   assert.equal(e2[0].conta, 'pessoal');
   assert.equal(r2.corpo.escolha.conta, undefined);
   assert.equal(g2[0].contaClaude, undefined);
+});
+
+test('sem conta no corpo (aba aberta antes de ligar), a mensagem vai para a padrão do registro', async (t) => {
+  const envios = [];
+  const s = await subir(t, { envios, padrao: 'trabalho' });
+  const r = await s.post('/api/claude-code/mensagem', { texto: 'oi', conversa: '0b0c036e-0000-4000-8000-000000000002' });
+  assert.equal(r.status, 200);
+  assert.equal(envios[0].conta, 'trabalho');
+  const sumiu = await s.post('/api/claude-code/mensagem', { texto: 'oi', conversa: '0b0c036e-0000-4000-8000-000000000002', conta: 'foi-embora' });
+  assert.equal(envios[1].conta, 'trabalho');
+  assert.match(sumiu.corpo.escolha.avisoConta, /A conta foi-embora não existe mais; usando trabalho/);
+});
+
+test('renomear leva junto a skill, o projeto, o uso e as conversas; remover tira a conta deles', async (t) => {
+  const trocas = [];
+  const s = await subir(t, { trocas });
+  await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' });
+  await mkdir(join(s.raiz, 'Skills', 'vagas'), { recursive: true });
+  await writeFile(join(s.raiz, 'Skills', 'vagas', 'SKILL.md'), '---\nname: vagas\nconta-claude: trabalho\n---\n\n# Vagas\n');
+  await mkdir(join(s.raiz, 'Projects', 'obra'), { recursive: true });
+  await writeFile(join(s.raiz, 'Projects', 'obra', 'projeto.json'), JSON.stringify({ nome: 'Obra', contaClaude: 'trabalho' }, null, 2) + '\n');
+  await mkdir(join(s.raiz, 'estado', 'claude-code'), { recursive: true });
+  await writeFile(join(s.raiz, 'estado', 'claude-code', 'limites.json'), JSON.stringify({ trabalho: { janelas: {}, lidoEm: 1 } }));
+  assert.equal((await s.post('/api/claude-contas/renomear', { de: 'trabalho', para: 'firma' })).status, 200);
+  assert.match(readFileSync(join(s.raiz, 'Skills', 'vagas', 'SKILL.md'), 'utf8'), /^conta-claude: firma$/m);
+  assert.equal(JSON.parse(readFileSync(join(s.raiz, 'Projects', 'obra', 'projeto.json'), 'utf8')).contaClaude, 'firma');
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(s.raiz, 'estado', 'claude-code', 'limites.json'), 'utf8'))), ['firma']);
+  assert.deepEqual(trocas, [['trabalho', 'firma']]);
+  assert.deepEqual(s.commits.at(-1).sort(), ['Projects/obra/projeto.json', 'Skills/vagas/SKILL.md', 'config/contas-claude.json']);
+  assert.equal((await s.post('/api/claude-contas/remover', { nome: 'firma' })).status, 200);
+  assert.doesNotMatch(readFileSync(join(s.raiz, 'Skills', 'vagas', 'SKILL.md'), 'utf8'), /conta-claude/);
+  assert.equal('contaClaude' in JSON.parse(readFileSync(join(s.raiz, 'Projects', 'obra', 'projeto.json'), 'utf8')), false);
+  assert.deepEqual(trocas.at(-1), ['firma', null]);
+});
+
+test('conta em uso não é renomeada nem removida (409)', async (t) => {
+  const s = await subir(t, { ocupadas: new Set(['trabalho']) });
+  await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' });
+  assert.equal((await s.post('/api/claude-contas/remover', { nome: 'trabalho' })).status, 409);
+  assert.equal((await s.post('/api/claude-contas/renomear', { de: 'trabalho', para: 'firma' })).status, 409);
+  assert.deepEqual(registro(s.raiz).contas.map((c) => c.nome), ['pessoal', 'trabalho']);
+});
+
+test('Entrar de novo numa conta do registro sem pasta cria a pasta e o link do histórico', async (t) => {
+  const s = await subir(t, { padrao: 'trabalho' });
+  assert.equal(existsSync(join(s.casa, '.claude-contas', 'trabalho')), false);
+  assert.equal((await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' })).status, 200);
+  assert.ok(lstatSync(join(s.casa, '.claude-contas', 'trabalho', 'projects')).isSymbolicLink());
+});
+
+test('a conta padrão do projeto só muda pelo dono com o módulo ligado; o registro só vai ao dono', async (t) => {
+  const s = await subir(t, { padrao: 'trabalho' });
+  const criado = await s.post('/api/projetos/criar', { nome: 'Obra X', descricao: 'x', icone: 'O', cor: '#aabbcc', colaboradores: ['ana'], contaClaude: 'trabalho' });
+  assert.equal(criado.status, 200, JSON.stringify(criado.corpo));
+  const slug = criado.corpo.slug;
+  const ler = () => JSON.parse(readFileSync(join(s.raiz, 'Projects', slug, 'projeto.json'), 'utf8'));
+  assert.equal(ler().contaClaude, 'trabalho');
+  await s.rebaixar();
+  assert.equal((await s.post('/api/projetos/salvar', { slug, contaClaude: 'pessoal' })).status, 200);
+  assert.equal(ler().contaClaude, 'trabalho', 'quem não é dono não troca');
+  assert.equal((await s.get('/api/projetos')).contasClaude, undefined);
 });

@@ -143,7 +143,9 @@ test("conta-claude só vale dentro do registro de contas", () => {
   const conteudo = CONTEUDO.replace("owner: dono", "owner: dono\nconta-claude: trabalho");
   assert.deepEqual(problemasDaSkill({ nome: "enviar-orcamento", conteudo, casos: CASOS }), { ok: true, erros: [], avisos: [] });
   const r = problemasDaSkill({ nome: "enviar-orcamento", conteudo, casos: CASOS, contas: { padrao: "pessoal", contas: [{ nome: "pessoal" }] } });
-  assert.deepEqual(r.erros, ["conta-claude: conta trabalho não existe"]);
+  assert.deepEqual(r.erros, []);
+  assert.ok(r.ok);
+  assert.deepEqual(r.avisos, ["conta-claude: conta trabalho não existe"]);
   assert.deepEqual(
     problemasDaSkill({ nome: "enviar-orcamento", conteudo, casos: CASOS, contas: { padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] } }),
     { ok: true, erros: [], avisos: [] },

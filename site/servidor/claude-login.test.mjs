@@ -70,3 +70,24 @@ test('nome de conta inválido não abre processo', async () => {
   await assert.rejects(l.comecar('../fora'), { status: 400 });
   assert.equal(f.chamadas.length, 0);
 });
+
+test('dois cliques seguidos: o primeiro login morre e não derruba o segundo', async () => {
+  const chamadas = [];
+  const iniciar = (bin, args, opcoes) => {
+    const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stderr = new EventEmitter();
+    p.stdin = { write() {}, on() {} };
+    // O processo morto avisa que fechou, como o de verdade.
+    p.kill = () => { p.morto = true; setImmediate(() => p.emit('close', null)); };
+    chamadas.push(p);
+    setImmediate(() => p.stdout.emit('data', `visit:\n${LINK}\nPaste code here if prompted > `));
+    return p;
+  };
+  const l = criarLoginClaude({ bin: 'claude', home: '/casa', env: {}, iniciar });
+  const primeiro = l.comecar('trabalho');
+  const segundo = l.comecar('trabalho');
+  await Promise.allSettled([primeiro]);
+  assert.deepEqual(await segundo, { url: LINK });
+  await new Promise((ok) => setImmediate(ok));
+  assert.equal(l.aberto('trabalho'), true);
+  assert.equal(chamadas[1].morto, undefined);
+});

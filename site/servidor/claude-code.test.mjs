@@ -574,7 +574,7 @@ test('atualizarLimites: roda o claude da conta, lê as janelas do fluxo e grava'
   const janelas = await cc.atualizarLimites('trabalho');
   assert.equal(janelas.cincoHoras.uso, 0.34);
   assert.equal(janelas.seteDias.renovaEm, 1797026400000);
-  assert.deepEqual(chamadas[0].args, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '']);
+  assert.deepEqual(chamadas[0].args, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--tools', '']);
   assert.equal(chamadas[0].opcoes.tempo, 60000);
   assert.ok(chamadas[0].opcoes.ambiente.CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
   assert.equal(chamadas[0].opcoes.cwd, tmpdir());
@@ -611,4 +611,46 @@ test('rota /api/claude-contas/limites: só com o módulo, só dono, valida a con
   assert.deepEqual(await r.json(), { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1796630400000 } } });
   await writeFile(arquivoPessoas(a.raiz), JSON.stringify({ ana: {} }));
   assert.equal((await a.post('/api/claude-contas/limites', { conta: 'trabalho' })).status, 403);
+});
+
+test('enviar numa conta: cria a pasta com o link projects antes de rodar (conta no registro sem pasta)', async (t) => {
+  const raiz = contaRaiz(t), casa = join(raiz, 'casa');
+  const cc = criarClaudeCode({ raiz, home: casa, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok });
+  assert.equal(existsSync(join(casa, '.claude-contas', 'trabalho')), false);
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' });
+  assert.ok(existsSync(join(casa, '.claude-contas', 'trabalho', 'projects')));
+});
+
+test('login expirado de outra conta manda entrar de novo pelo Meu perfil, não rodar /login na VPS', async (t) => {
+  const raiz = contaRaiz(t);
+  const expirado = async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' });
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: expirado, ciclo: cicloFalso(), rodar: ok });
+  assert.match((await cc.estado({ conta: 'trabalho' })).dica, /Entre de novo na conta trabalho em Meu perfil/);
+  assert.match((await cc.estado({ conta: 'pessoal' })).dica, /rode \/login na VPS/);
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' }), (e) => e.status === 503 && /Meu perfil/.test(e.message) && !/\/login/.test(e.message));
+});
+
+test('com o módulo desligado o uso não vira arquivo; ligado vira', async (t) => {
+  const semRaiz = pasta(t);
+  const comJanelas = async (o) => ({ ...(await ok(o)), janelas: { cincoHoras: { uso: 0.1, renovaEm: 1 } } });
+  const sem = criarClaudeCode({ raiz: semRaiz, home: join(semRaiz, 'casa'), estadoPassos: () => semRaiz, login: logado, ciclo: cicloFalso(), rodar: comJanelas });
+  await sem.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(existsSync(join(semRaiz, 'estado', 'claude-code', 'limites.json')), false);
+  const raiz = contaRaiz(t);
+  const com = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: comJanelas });
+  await com.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(lerLimites(raiz).pessoal.janelas.cincoHoras.uso, 0.1);
+});
+
+test('atualizarLimites sem leitura é erro que a tela mostra; emUso vale enquanto roda', async (t) => {
+  const raiz = contaRaiz(t);
+  let soltar;
+  const executarLimites = () => new Promise((ok) => { soltar = () => ok({ status: 1, stdout: '' }); });
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), executarLimites });
+  const p = cc.atualizarLimites('trabalho');
+  assert.equal(cc.emUso('trabalho'), true);
+  assert.equal(cc.emUso('pessoal'), false);
+  soltar();
+  await assert.rejects(p, { status: 502 });
+  assert.equal(cc.emUso('trabalho'), false);
 });

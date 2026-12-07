@@ -37,6 +37,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     // `livre` (conversa liberada, sem sandbox): o ambiente inteiro do painel e a home como pasta de trabalho extra.
     const ambiente = { ...(livre ? ambienteLivre(process.env) : ambienteDoFilho(process.env)), ...env };
     for (const k of SEM_CHAVE) delete ambiente[k];
+    // Com a pasta de uma conta, o login é o dela: um token OAuth do painel ganharia da pasta e rodaria tudo numa conta só.
+    if (env?.CLAUDE_CONFIG_DIR) delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
     let filho;
     try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo({ cwd });

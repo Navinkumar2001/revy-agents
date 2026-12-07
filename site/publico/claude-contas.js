@@ -51,7 +51,13 @@ export function montarContas({ dados, pedir, antes }) {
   }
 
   const entrar = (li, nome) => acao(async () => {
-    const r = await pedir('/api/claude-contas/adicionar', { nome });
+    let r;
+    try { r = await pedir('/api/claude-contas/adicionar', { nome }); }
+    catch (e) {
+      // A conta nova entra no registro antes do link: se o link falhou, ela aparece mesmo assim, sem login.
+      if (!contas.some((c) => c.nome === nome) && !/inválido|existe/i.test(e.message)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); }
+      throw e;
+    }
     if (!contas.some((c) => c.nome === nome)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); li = lista.querySelector(`[data-conta="${nome}"]`); }
     painelDoLogin(li, nome, r.url);
   });
@@ -123,10 +129,11 @@ export function montarContas({ dados, pedir, antes }) {
   const criar = el('button', 'primary-button', 'Criar e entrar'); criar.type = 'submit';
   nova.append(rotulo, campo, criar, el('p', 'dica', 'Minúsculas, números e hífen. Depois você entra nela pelo navegador.'));
   adicionar.addEventListener('click', () => { nova.hidden = !nova.hidden; if (!nova.hidden) campo.focus(); });
-  nova.addEventListener('submit', (e) => { e.preventDefault(); const nome = campo.value.trim(); acao(async () => {
+  // Um pedido por vez: dois cliques abririam dois logins da mesma conta.
+  nova.addEventListener('submit', (e) => { e.preventDefault(); if (criar.disabled) return; const nome = campo.value.trim(); criar.disabled = true; acao(async () => {
     await entrar(null, nome);
     if (contas.some((c) => c.nome === nome)) { nova.hidden = true; campo.value = ''; }
-  }); });
+  }).finally(() => { criar.disabled = false; }); });
 
   pintar();
   antes.before(secao);

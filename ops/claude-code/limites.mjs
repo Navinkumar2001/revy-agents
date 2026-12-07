@@ -17,3 +17,13 @@ export function gravarLimites(raiz, conta, janelas, agora = Date.now()) {
   gravarAtomico(arquivo(raiz), JSON.stringify(registro, null, 2) + "\n");
   return registro;
 }
+
+// Conta renomeada leva o uso junto; removida (`para` null) apaga o dela. Sem arquivo, nada a fazer.
+export function moverLimites(raiz, de, para) {
+  const registro = lerLimites(raiz);
+  if (!Object.hasOwn(registro, de)) return registro;
+  const { [de]: uso, ...resto } = registro;
+  const novo = para ? { ...resto, [para]: uso } : resto;
+  gravarAtomico(arquivo(raiz), JSON.stringify(novo, null, 2) + "\n");
+  return novo;
+}

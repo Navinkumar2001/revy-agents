@@ -9,7 +9,7 @@ import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { estadoDoClaude, executarSimples, BINARIO } from '../../ops/claude-code/login.mjs';
-import { lerContas, pastaDaConta } from '../../ops/claude-code/contas.mjs';
+import { lerContas, pastaDaConta, prepararPasta } from '../../ops/claude-code/contas.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
@@ -53,7 +53,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   const falhas = criarFalhas({ agora });
   const caches = new Map(), renovando = new Map();
   // A pasta da conta só vale com o módulo ligado e fora da pessoal; desligado, tudo roda como antes.
-  const ambienteDaConta = (conta) => (moduloLigado('contasClaude', raiz) && conta !== 'pessoal' ? { CLAUDE_CONFIG_DIR: pastaDaConta(conta, home) } : null);
+  const ligado = () => moduloLigado('contasClaude', raiz);
+  const ambienteDaConta = (conta) => (ligado() && conta !== 'pessoal' ? { CLAUDE_CONFIG_DIR: pastaDaConta(conta, home) } : null);
+  // Antes de rodar numa conta: a pasta e o link `projects` para o histórico da pessoal. A pasta pode faltar mesmo com a
+  // conta no registro (VPS nova, backup restaurado, login por SSH); sem o link o --resume não acharia a conversa.
+  const prepararConta = (conta) => { if (ligado() && conta !== 'pessoal') prepararPasta(conta, home); };
+  // A dica de login de uma conta que não é a pessoal: rodar /login na VPS relogaria o ~/.claude, a conta errada.
+  const comDica = (conta, valor) => (ligado() && conta !== 'pessoal' && valor?.estado === 'expirou'
+    ? { ...valor, dica: `Entre de novo na conta ${conta} em Meu perfil › Contas do Claude.` } : valor);
 
   // `rapido`: quem só pinta a bolinha (abrir o Chat) recebe o último valor na hora, mesmo velho, e a renovação corre em segundo plano.
   async function estado({ forcar = false, rapido = false, conta = 'pessoal' } = {}) {
@@ -62,21 +69,19 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!forcar && cache.valor && (fresco || rapido)) {
       if (!fresco && !renovando.has(conta)) {
         const envConta = ambienteDaConta(conta);
-        renovando.set(conta, login({ bin, ...(envConta && { env: envConta }) }).then((v) => { caches.set(conta, { quando: agora(), valor: v }); }, () => {}).finally(() => { renovando.delete(conta); }));
+        renovando.set(conta, login({ bin, ...(envConta && { env: envConta }) }).then((v) => { caches.set(conta, { quando: agora(), valor: comDica(conta, v) }); }, () => {}).finally(() => { renovando.delete(conta); }));
       }
       return cache.valor;
     }
     const envConta = ambienteDaConta(conta);
-    const valor = await login({ bin, ...(envConta && { env: envConta }) });
+    const valor = comDica(conta, await login({ bin, ...(envConta && { env: envConta }) }));
     caches.set(conta, { quando: agora(), valor });
     return valor;
   }
   // Estado de todas as contas, para o seletor: o login de cada uma e o último uso guardado (ou null).
   async function listarContas() {
     const guardados = limites.ler(raiz);
-    const lista = [];
-    for (const { nome } of contas(raiz).contas) lista.push({ nome, ...(await estado({ rapido: true, conta: nome })), limites: guardados[nome] ?? null });
-    return lista;
+    return Promise.all(contas(raiz).contas.map(async ({ nome }) => ({ nome, ...(await estado({ rapido: true, conta: nome })), limites: guardados[nome] ?? null })));
   }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
@@ -90,12 +95,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     const login = await estado({ forcar: true, conta });
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
+    prepararConta(conta);
     const envConta = ambienteDaConta(conta);
-    const fraseDaConta = (limite) => fraseDoLimite(moduloLigado('contasClaude', raiz) ? { ...limite, conta } : limite);
+    const fraseDaConta = (limite) => fraseDoLimite(ligado() ? { ...limite, conta } : limite);
+    // O uso das janelas só fica guardado com as contas ligadas: desligado, nada de arquivo novo.
+    const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };
 
     const parar = new AbortController();
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
-    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando' };
+    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta };
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
@@ -188,7 +196,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         }
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
         if (e?.limite) {
-          if (e.janelas) limites.gravar(raiz, conta, e.janelas, agora());
+          guardarUso(e.janelas);
           throw erro(429, fraseDaConta(e.limite));
         }
         throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
@@ -197,13 +205,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       ciclo.iniciou(id);
       if (r.erro) {
         if (r.limite) {
-          if (r.janelas) limites.gravar(raiz, conta, r.janelas, agora());
+          guardarUso(r.janelas);
           throw erro(429, fraseDaConta(r.limite));
         }
-        if (/login|api key|auth/i.test(r.erro)) { await estado({ forcar: true, conta }); throw erro(503, 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
+        if (/login|api key|auth/i.test(r.erro)) { const e2 = await estado({ forcar: true, conta }); throw erro(503, ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${e2.dica}` : 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
-      if (r.janelas) limites.gravar(raiz, conta, r.janelas, agora());
+      guardarUso(r.janelas);
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao Gustavo.
       const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
@@ -260,6 +268,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
 
   // Pede ao CLI (prompt mínimo, modelo barato) o uso corrente das janelas da conta. Uma por conta de cada vez.
   const atualizando = new Map();
+  // A conta tem algo rodando agora (um turno ou a leitura do uso)? Renomear ou remover espera acabar.
+  const emUso = (conta) => atualizando.has(conta) || [...ocupados.values()].some((t) => t.conta === conta);
   function atualizarLimites(conta) {
     if (atualizando.has(conta)) return atualizando.get(conta);
     const envConta = ambienteDaConta(conta);
@@ -267,16 +277,19 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       // Gasta modelo: ambiente pela lista de permitidas (nada do .env, sem chave de API) e fora do workspace, para não ler CLAUDE.md nem settings do projeto.
       const ambiente = { ...ambienteDoFilho(process.env), ...(envConta ?? {}) };
       for (const k of SEM_CHAVE) delete ambiente[k];
-      const r = await executarLimites(bin, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', ''], { tempo: 60000, cwd: tmpdir(), ambiente });
+      prepararConta(conta);
+      // --restricted: sem settings nem hooks do usuário da conta, como no rodar.
+      const r = await executarLimites(bin, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--tools', ''], { tempo: 60000, cwd: tmpdir(), ambiente });
       const fluxo = criarFluxo();
       for (const linha of String(r?.stdout ?? '').split('\n')) fluxo.linha(linha);
       const janelas = fluxo.resultado().janelas ?? null;
-      if (janelas) limites.gravar(raiz, conta, janelas, agora());
+      if (!janelas) throw erro(502, r?.timeout ? 'O Claude demorou para responder. Tente de novo.' : 'Não consegui ler o uso dessa conta agora. Tente de novo.');
+      limites.gravar(raiz, conta, janelas, agora());
       return janelas;
     })().finally(() => { atualizando.delete(conta); });
     atualizando.set(conta, promessa);
     return promessa;
   }
 
-  return { estado, enviar, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), liberar, escrita, navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, limpar: () => ciclo.limparParadas() };
+  return { estado, enviar, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), liberar, escrita, navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
 }

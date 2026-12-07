@@ -18,9 +18,10 @@ const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status }
 export function criarLoginClaude({ bin = BINARIO(), home = homedir(), env = process.env, iniciar = spawn, espera = { link: 30_000, codigo: 60_000 } } = {}) {
   const abertos = new Map(); // nome -> { filho, saida, fim, avisar:Set, relogio }
 
-  function encerrar(nome) {
+  // Com `so`, fecha só se o login aberto da conta ainda for aquele: um login antigo que termina não derruba o novo.
+  function encerrar(nome, so) {
     const a = abertos.get(nome);
-    if (!a) return;
+    if (!a || (so && a !== so)) return;
     abertos.delete(nome);
     clearTimeout(a.relogio);
     if (!a.fim) try { a.filho.kill(); } catch { /* já saiu */ }
@@ -52,7 +53,7 @@ export function criarLoginClaude({ bin = BINARIO(), home = homedir(), env = proc
     try { filho = iniciar(bin, ['auth', 'login', '--claudeai'], { env: ambiente, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false }); }
     catch { return Promise.reject(erro(502, 'Não consegui abrir o login do Claude na VPS.')); }
     const a = { filho, saida: '', fim: null, avisar: new Set() };
-    a.relogio = setTimeout(() => encerrar(nome), VIDA);
+    a.relogio = setTimeout(() => encerrar(nome, a), VIDA);
     a.relogio.unref?.();
     const mudou = () => { for (const f of [...a.avisar]) f(); };
     const juntar = (p) => { if (a.saida.length < 65536) a.saida += p; mudou(); };
@@ -65,9 +66,9 @@ export function criarLoginClaude({ bin = BINARIO(), home = homedir(), env = proc
     return esperar(a, () => {
       const m = a.saida.match(LINK);
       if (m) return { url: m[0] };
-      if (a.fim) { encerrar(nome); throw erro(502, 'O Claude não mostrou o link de login.'); }
+      if (a.fim) { encerrar(nome, a); throw erro(502, 'O Claude não mostrou o link de login.'); }
       return null;
-    }, espera.link, erro(504, 'O Claude demorou para mostrar o link de login.')).catch((e) => { encerrar(nome); throw e; });
+    }, espera.link, erro(504, 'O Claude demorou para mostrar o link de login.')).catch((e) => { encerrar(nome, a); throw e; });
   }
 
   // Manda o código ao login aberto e espera o CLI terminar. Devolve { ok } (saiu com 0).
@@ -80,7 +81,7 @@ export function criarLoginClaude({ bin = BINARIO(), home = homedir(), env = proc
     try {
       const fim = await esperar(a, () => a.fim, espera.codigo, erro(504, 'O Claude não respondeu ao código. Clique em Entrar de novo.'));
       return { ok: fim.status === 0 };
-    } finally { encerrar(nome); }
+    } finally { encerrar(nome, a); }
   }
 
   return { comecar, codigo, encerrar, aberto: (nome) => abertos.has(nome) };

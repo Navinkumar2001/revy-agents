@@ -336,6 +336,11 @@ function contaPara(skill) {
 function recalcularConta() {
   if (!contasLigadas()) { contaAtual = null; avisoConta = null; return; }
   ({ conta: contaAtual, aviso: avisoConta } = contaPara(skillEscolhida));
+  // A conversa já está fixa numa conta e a skill do chip pede outra: segue na da conversa, mas diz.
+  const daSkill = skills.find(s => s.nome === skillEscolhida)?.contaClaude;
+  if (!avisoConta && contaFixa && daSkill && daSkill !== contaAtual && estadoClaudeCode.contas.some(c => c.nome === daSkill)) {
+    avisoConta = `A skill ${skillEscolhida} usa a conta ${daSkill}; esta conversa está na ${contaAtual}.`;
+  }
 }
 // O login que vale é o da conta escolhida; sem as contas, o estado único de sempre.
 function estadoDaConta() { return (contasLigadas() && estadoClaudeCode.contas.find(c => c.nome === contaAtual)) || estadoClaudeCode; }
@@ -1167,7 +1172,7 @@ async function enviar(evento, daFila) {
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
   // Sem login (ou sem binário) o servidor nem executa: a tela já diz o que fazer, sem perder o texto.
-  if (ehClaudeCode(modeloAtual) && !podeEnviar(estadoDaConta())) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoDaConta())) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(bolinha(estadoClaudeCode).dica); } }
+  if (ehClaudeCode(modeloAtual) && !podeEnviar(estadoDaConta())) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoDaConta())) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(bolinha(estadoDaConta()).dica); } }
   // A resposta volta para esta conversa mesmo que a pessoa abra outra no meio.
   const id = conversa, abortar = new AbortController();
   $('chat-erro').hidden = true; falhas.delete(id);
@@ -1188,6 +1193,8 @@ async function enviar(evento, daFila) {
   try {
     const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     limparFechando();
+    // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
+    if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }
     await concluir(id, r, { passos, pendente, guardados });
   } catch (e) {
     limparFechando();
