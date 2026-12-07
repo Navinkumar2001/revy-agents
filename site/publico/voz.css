@@ -2,12 +2,11 @@
    e um botão encerra. Tokens da casca (casca.css), sem cor nem fonte nova. O nível da voz chega por --nivel (0 a 1),
    posto com el.style.setProperty, porque a CSP não aceita style inline. */
 
-/* ---------- botão Falar, no cabeçalho da Conversa ---------- */
-.editor-page .cv-falar{margin-left:auto;display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 15px 0 12px;border:1px solid #2f3a55;border-radius:10px;background:transparent;color:var(--ink);font:650 13px/1 Manrope,system-ui,sans-serif;letter-spacing:-.01em;transition:background .18s,border-color .18s}
+/* ---------- botão Falar, na caixa de mensagem ao lado do microfone ---------- */
+.editor-page .cv-falar{display:inline-flex;align-items:center;gap:6px;height:38px;min-height:38px;padding:0 13px 0 10px;border:1px solid #2f3a55;border-radius:19px;background:transparent;color:var(--ink);font:650 13px/1 Manrope,system-ui,sans-serif;letter-spacing:-.01em;transition:background .18s,border-color .18s}
 .editor-page .cv-falar:hover{background:var(--hover);border-color:#51607c}
 .editor-page .cv-falar svg{width:18px;height:18px;stroke:var(--claro);stroke-width:1.9}
 .editor-page .cv-falar[hidden]{display:none}
-.cv-orcamento:not([hidden]) ~ .cv-falar{margin-left:0}
 
 /* ---------- a tela ---------- */
 .vz{--orbe:clamp(176px,27vh,252px);--brilho:rgba(122,169,255,.10);
@@ -113,7 +112,8 @@
   .vz-falta{font-size:15px}
   .editor-page .vz-encerrar{width:min(300px,100%)}
   .vz-pe{padding-bottom:max(28px,calc(env(safe-area-inset-bottom) + 16px))}
-  .editor-page .cv-falar{padding:0 13px 0 11px}
+  .editor-page .cv-falar{width:38px;padding:0;justify-content:center}
+  .editor-page .cv-falar span{display:none}
 }
 @media(max-height:620px){.vz{--orbe:clamp(120px,22vh,180px)}.vz-estado{margin-top:22px}}
 

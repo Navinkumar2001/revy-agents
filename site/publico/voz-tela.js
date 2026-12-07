@@ -121,8 +121,9 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
   if (!document.querySelector('link[href="/voz.css"]')) document.head.append(el('link', { atributos: { rel: 'stylesheet', href: '/voz.css' } }));
   const d = montarDom();
   document.body.append(d.tela);
-  // O botão fica no fim do cabeçalho da Conversa, à direita.
-  (document.querySelector('.cv-topo') ?? document.body).append(d.botao);
+  // O botão fica na caixa de mensagem, ao lado do microfone (antes do enviar); sem a caixa, no cabeçalho.
+  const mic = document.querySelector('#gravar');
+  if (mic) mic.after(d.botao); else (document.querySelector('.cv-topo') ?? document.body).append(d.botao);
 
   const movel = matchMedia('(max-width:760px)'), reduzir = matchMedia('(prefers-reduced-motion: reduce)');
   let c = null; // a chamada aberta; null com a tela fechada
