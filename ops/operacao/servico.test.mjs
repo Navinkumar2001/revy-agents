@@ -457,7 +457,12 @@ test("unit da Lacerda: roda o servidor da prospecção no clone, com as variáve
   assert.match(service, /WorkingDirectory=\/home\/g\/servicos\/lacerda-tech\n/);
   assert.match(service, /ExecStart=\/home\/g\/\.nvm\/versions\/node\/v24\/bin\/node prospeccao\/servidor\.mjs\n/);
   assert.match(service, /Environment=PROSPECCAO_PAINEL=nenhum\n/);
-  assert.match(service, /Environment=PROSPECCAO_AGENTE=claude\n/);
+  assert.match(service, /Environment=PROSPECCAO_AGENTE=openclaw\n/);
+  assert.match(service, /Environment=PROSPECCAO_CONSTRUTOR=claude\n/);
+  // O segredo e a sessão do WhatsApp ficam fora do clone (virada do DeepSeek, 02/12): sem estas linhas o servidor
+  // sobe sem PROSPECCAO_TOKEN e com a sessão vazia do clone.
+  assert.match(service, /EnvironmentFile=\/home\/g\/\.config\/lacerda-prospeccao\/env\n/);
+  assert.match(service, /Environment="?PROSPECCAO_SESSAO=\/home\/g\/\.local\/share\/lacerda-prospeccao\/wa-sessao"?\n/);
   assert.match(service, /Environment="PROSPECCAO_AVISO_CMD=\/home\/g\/\.nvm\/versions\/node\/v24\/bin\/node \/r\/ops\/canal\/avisar\.mjs"\n/);
   assert.match(service, /Environment="?PATH=\/home\/g\/\.nvm\/versions\/node\/v24\/bin:\/home\/g\/\.local\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin"?\n/);
   assert.match(service, /Environment=TZ=America\/Sao_Paulo/);

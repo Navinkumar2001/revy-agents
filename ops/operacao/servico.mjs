@@ -414,8 +414,11 @@ const lacerdaDir = (lacerda, casa) => {
 
 function unitDaLacerda({ motor, workspace, node, lacerda, casa }) {
   const dir = lacerdaDir(lacerda, casa);
-  // O servidor carrega o .env do clone sozinho (variável já definida no ambiente vence o arquivo), então sem --env-file
-  // e sem segredo na unit: o PROSPECCAO_TOKEN fica só no .env do clone.
+  // Desde a virada do DeepSeek (02/12) o segredo não fica no clone, que o agente lê: o env (PROSPECCAO_TOKEN,
+  // OPENCODE_API_KEY...) mora em ~/.config/lacerda-prospeccao/env e a sessão do WhatsApp em ~/.local/share. Sem
+  // o "-" no EnvironmentFile: faltando o arquivo, a unit não sobe, em vez de subir sem token.
+  const config = paraUnit(join(casa, ".config", "lacerda-prospeccao", "env"));
+  const sessao = paraUnit(join(casa, ".local", "share", "lacerda-prospeccao", "wa-sessao"));
   // O aviso (PROSPECCAO_AVISO_CMD) é separado por espaço e rodado sem shell: caminho com espaço não funciona aqui.
   const path = paraUnit([dirname(node), join(casa, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
   // O avisar.mjs é do motor e acha o .env e as pessoas pelo BRAIN_WORKSPACE, que o servidor passa ao filho.
@@ -429,7 +432,10 @@ Type=simple
 Environment=TZ=America/Sao_Paulo
 Environment=${quote(`PATH=${path}`)}
 Environment=PROSPECCAO_PAINEL=nenhum
-Environment=PROSPECCAO_AGENTE=claude
+EnvironmentFile=${config}
+Environment=PROSPECCAO_AGENTE=openclaw
+Environment=PROSPECCAO_CONSTRUTOR=claude
+Environment=${quote(`PROSPECCAO_SESSAO=${sessao}`)}
 Environment=${quote(`PROSPECCAO_AVISO_CMD=${aviso}`)}
 ${ambienteDasRaizes(motor, workspace)}
 WorkingDirectory=${paraUnit(dir)}
