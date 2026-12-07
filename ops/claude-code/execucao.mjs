@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { ambienteDoFilho, ambienteLivre } from "./ambiente.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
-const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
+export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
 
 // --restricted: ignora settings de user/project/local, confina as tools de arquivo às pastas de trabalho e só deixa
 // uma pessoa aprovar escrita em settings/git/config de tools (sem terminal, ninguém: negado). --strict-mcp-config: nenhum MCP.

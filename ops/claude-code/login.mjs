@@ -18,11 +18,12 @@ const DICA_AUSENTE = "O binário claude não está instalado na VPS (instale o C
 const TEMPO = 8000;
 
 // Roda o binário e junta stdout; nunca lança por status diferente de 0, só por não conseguir iniciar.
-// `env` é só o extra de quem chamou (a pasta da conta), por cima do ambiente do painel.
-export function executarSimples(bin, args, { tempo = TEMPO, env } = {}) {
+// `env` é só o extra de quem chamou (a pasta da conta), por cima do ambiente do painel. `ambiente`, quando vem, é o
+// ambiente inteiro do filho, sem nada do painel (a chamada que gasta modelo usa a lista de permitidas).
+export function executarSimples(bin, args, { tempo = TEMPO, env, ambiente, cwd } = {}) {
   return new Promise((ok, falha) => {
     let filho, saida = "", venceu = false;
-    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false, ...(env && { env: { ...process.env, ...env } }) }); } catch (e) { return falha(e); }
+    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false, ...(cwd && { cwd }), ...(ambiente ? { env: ambiente } : env && { env: { ...process.env, ...env } }) }); } catch (e) { return falha(e); }
     const relogio = setTimeout(() => { venceu = true; filho.kill(); }, tempo);
     filho.stdout.on("data", (p) => { if (saida.length < 65536) saida += p; });
     filho.on("error", (e) => { clearTimeout(relogio); falha(e); });

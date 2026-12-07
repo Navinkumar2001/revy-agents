@@ -2,7 +2,7 @@
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
 import { readFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
@@ -20,7 +20,8 @@ import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno } from '../../ops/claude-code/commit.mjs';
-import { rodar as rodarPadrao } from '../../ops/claude-code/execucao.mjs';
+import { rodar as rodarPadrao, SEM_CHAVE } from '../../ops/claude-code/execucao.mjs';
+import { ambienteDoFilho } from '../../ops/claude-code/ambiente.mjs';
 import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
@@ -263,7 +264,10 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (atualizando.has(conta)) return atualizando.get(conta);
     const envConta = ambienteDaConta(conta);
     const promessa = (async () => {
-      const r = await executarLimites(bin, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', ''], { tempo: 60000, ...(envConta && { env: envConta }) });
+      // Gasta modelo: ambiente pela lista de permitidas (nada do .env, sem chave de API) e fora do workspace, para não ler CLAUDE.md nem settings do projeto.
+      const ambiente = { ...ambienteDoFilho(process.env), ...(envConta ?? {}) };
+      for (const k of SEM_CHAVE) delete ambiente[k];
+      const r = await executarLimites(bin, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', ''], { tempo: 60000, cwd: tmpdir(), ambiente });
       const fluxo = criarFluxo();
       for (const linha of String(r?.stdout ?? '').split('\n')) fluxo.linha(linha);
       const janelas = fluxo.resultado().janelas ?? null;

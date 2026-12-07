@@ -566,6 +566,9 @@ test('contas(): estado e limites por conta; conta sem leitura fica com limites n
 
 test('atualizarLimites: roda o claude da conta, lê as janelas do fluxo e grava', async (t) => {
   const raiz = contaRaiz(t), chamadas = [];
+  // Chave de API e resto do .env no ambiente do painel não chegam ao claude (a chave cobraria da API).
+  process.env.ANTHROPIC_API_KEY = 'nao-pode'; process.env.SEGREDO_DO_PAINEL = 'nao-pode';
+  t.after(() => { delete process.env.ANTHROPIC_API_KEY; delete process.env.SEGREDO_DO_PAINEL; });
   const executarLimites = async (bin, args, opcoes) => { chamadas.push({ bin, args, opcoes }); return { status: 0, stdout: EXEMPLO + '\n' }; };
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), executarLimites, agora: () => 42 });
   const janelas = await cc.atualizarLimites('trabalho');
@@ -573,7 +576,11 @@ test('atualizarLimites: roda o claude da conta, lê as janelas do fluxo e grava'
   assert.equal(janelas.seteDias.renovaEm, 1797026400000);
   assert.deepEqual(chamadas[0].args, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '']);
   assert.equal(chamadas[0].opcoes.tempo, 60000);
-  assert.ok(chamadas[0].opcoes.env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
+  assert.ok(chamadas[0].opcoes.ambiente.CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
+  assert.equal(chamadas[0].opcoes.cwd, tmpdir());
+  assert.equal(chamadas[0].opcoes.env, undefined);
+  assert.equal(chamadas[0].opcoes.ambiente.ANTHROPIC_API_KEY, undefined);
+  assert.equal(chamadas[0].opcoes.ambiente.SEGREDO_DO_PAINEL, undefined);
   assert.deepEqual(lerLimites(raiz).trabalho, { janelas, lidoEm: 42 });
 });
 
