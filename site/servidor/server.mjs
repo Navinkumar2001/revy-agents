@@ -2,9 +2,9 @@ import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { timingSafeEqual, createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { listarSkill, removerSkill, resumirSkills, salvarSkill, erro } from './skills.mjs';
+import { listarSkill, caminhoDaSkill, removerSkill, resumirSkills, salvarSkill, trocarContaDaSkill, erro } from './skills.mjs';
 import { estadoDosScripts, revogarScript } from '../../ops/skills/scripts.mjs';
 import { criarAgente } from './agente.mjs';
 import { exemplosDaPessoa } from './exemplos.mjs';
@@ -61,6 +61,7 @@ import { criarVoz, opcoesDaVoz, normalizarVoz, validarVoz, AJUSTES_PADRAO } from
 import { lerVozDoCliente, gravarVozNoCliente } from './voz-ajustes.mjs';
 import { fontesDaPessoa, iniciarPanorama } from './voz-panorama.mjs';
 import { raizDoWorkspace } from "../../ops/comum/raizes.mjs";
+import { gravarAtomico } from '../../ops/comum/util.mjs';
 import { criarVersaoEstatica, GUARDAR } from './versao-estatica.mjs';
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
@@ -440,7 +441,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/skills/lista') { resposta.setHeader('Cache-Control','no-store'); return json(200,{skills:resumirSkills(raiz)}); }
           if (caminho === '/api/skills') {
             const skill = new URL(pedido.url,'http://localhost').searchParams.get('skill');
-            return json(200,{skill,arquivos:listarSkill(raiz,skill),scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),csrf});
+            return json(200,{skill,arquivos:listarSkill(raiz,skill),scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),...(contasClaudeLigado() && {contasClaude:lerContas(raiz)}),csrf});
           }
           if (caminho === '/api/fontes/retorno') {
             dono();
@@ -496,7 +497,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
             return terminar(200,await readFile(f.caminho));
           }
-          if (caminho === '/api/projetos') return json(200,{...await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())}),csrf});
+          if (caminho === '/api/projetos') return json(200,{...await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())}),...(contasClaudeLigado() && {contasClaude:lerContas(raiz)}),csrf});
           if (caminho === '/api/projetos/colheita') return json(200,{...colheitaDe(raiz),csrf});
           if (caminho.startsWith('/api/projetos/')) {
             const [slug, sub, ...nomeParte] = caminho.slice(14).split('/');
@@ -604,7 +605,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -769,6 +770,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return json(200,contasComposio.definirDona(dados,eu()));
         }
         if (caminho === '/api/skills/salvar') { if (sessaoAtual.pessoa && !ehDono()) throw erro(403,'Só o dono.'); return json(200,salvarSkill(raiz,dados)); }
+        // Conta padrão da skill: só o dono; troca, acrescenta ou tira só a linha do frontmatter do SKILL.md.
+        if (caminho === '/api/skills/conta') {
+          if (sessaoAtual.pessoa && !ehDono()) throw erro(403,'Só o dono.');
+          if (dados.conta !== null && !lerContas(raiz).contas.some(c => c.nome === dados.conta)) throw erro(400,'Conta do Claude desconhecida.');
+          const arquivo = caminhoDaSkill(raiz,dados.skill);
+          gravarAtomico(arquivo,trocarContaDaSkill(await readFile(arquivo,'utf8'),dados.conta));
+          return json(200,{contaClaude:dados.conta,commit:await gravarNoGit([relative(raiz,arquivo).split(sep).join('/')])});
+        }
         // Apagar skill ou rotina: só o dono, pela confirmação da ficha. Grava direto e o git acompanha.
         if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         // Revogar script de nível 3: só o dono. Volta a rodar só com nova proposta aprovada.

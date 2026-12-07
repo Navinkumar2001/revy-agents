@@ -57,16 +57,28 @@ export function listarSkill(raiz,skill) {
 export function resumirSkills(raiz) {
  const indice = readFileSync(join(raiz,'SKILLS.md'),'utf8'), lista = [];
  for (const [,nome] of indice.matchAll(/^\|\s*`([a-z][a-z0-9-]*)`\s*\|/gm)) {
-  let descricao = '';
+  let descricao = '', contaClaude = '';
   try {
    const cab = ler(pastaSkill(raiz,nome),'SKILL.md').conteudo.match(/^---\r?\n([\s\S]*?)\r?\n---/);
    descricao = cab?.[1].match(/^description:\s*(.*)$/m)?.[1].replace(/^["']|["']$/g,'').trim() ?? '';
+   contaClaude = cab?.[1].match(/^conta-claude:\s*(.*)$/m)?.[1].replace(/^["']|["']$/g,'').trim() ?? '';
   } catch { continue; }
-  lista.push({nome,descricao:descricao.slice(0,160)});
+  lista.push({nome,descricao:descricao.slice(0,160),...(contaClaude && {contaClaude})});
  }
  return lista.sort((a,b)=>a.nome.localeCompare(b.nome));
 }
 export function lerSkill(raiz,skill,nome) { return ler(pastaSkill(raiz,skill),nome); }
+// Troca só a linha `conta-claude:` do frontmatter; o resto do texto fica byte a byte igual.
+export function trocarContaDaSkill(conteudo, conta) {
+ const texto=String(conteudo??'');
+ const m=texto.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
+ if (!m) throw erro(400,'O SKILL.md não tem frontmatter.');
+ const eol=m[1].includes('\r\n')?'\r\n':'\n', linhas=m[2].split(/\r?\n/), i=linhas.findIndex(l=>/^conta-claude:/.test(l));
+ if (conta == null || conta === '') { if (i>=0) linhas.splice(i,1); }
+ else { const linha=`conta-claude: ${conta}`; if (i>=0) linhas[i]=linha; else linhas.push(linha); }
+ return m[1]+linhas.join(eol)+m[3]+texto.slice(m[0].length);
+}
+export function caminhoDaSkill(raiz,skill) { return caminhoMD(pastaSkill(raiz,skill),'SKILL.md'); }
 export function salvarSkill(raiz,{skill,nome,conteudo,revisao}) {
  validarTexto(conteudo);
  const pasta=pastaSkill(raiz,skill), atual=ler(pasta,nome);

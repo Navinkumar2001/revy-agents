@@ -6,7 +6,7 @@ const MAX_IMAGEM = 2 * 1048576, TIPOS_IMAGEM = ['image/png', 'image/jpeg', 'imag
 const MAX_INSTR = 20000;
 // Memória do projeto: `temMemoria` vem de /api/projetos (só o dono, com o módulo ligado); `mem` é a leitura de /memoria.
 let mem = null, aba = 'instrucoes', aberto = null, criando = null, temMemoria = false, nomeCasa = '';
-let csrf, atual = null, ocupado = false, pessoas = [], skills = [], rotinas = [];
+let csrf, atual = null, ocupado = false, pessoas = [], skills = [], rotinas = [], contasClaude = null;
 // Imagem escolhida antes de o projeto existir: vai junto depois do Criar. `previa` é o blob: da tela.
 let imagemPendente = null, previa = null;
 function aviso(id, texto) { $(id).textContent = texto ?? ''; $(id).hidden = !texto; }
@@ -92,9 +92,18 @@ async function lista() {
   const d = await buscar('/api/projetos');
   csrf = d.csrf; pessoas = d.pessoas;
   temMemoria = d.memoria === true; nomeCasa = d.projetos.find(p => p.slug === '_casa')?.nome ?? '';
+  contasClaude = d.contasClaude ?? null;
+  contasDoClaude();
   try { skills = (await buscar('/api/skills/lista')).skills ?? []; } catch { skills = []; }
   cartoes(d.projetos); travar(false);
   $('importar').hidden = false;
+}
+// Conta padrão do Claude: o campo só aparece com o módulo das contas ligado.
+function contasDoClaude() {
+  $('conta-caixa').hidden = !contasClaude;
+  if (!contasClaude) return;
+  const sem = el('option', null, 'Sem padrão'); sem.value = '';
+  $('p-conta').replaceChildren(sem, ...contasClaude.contas.map(c => { const o = el('option', null, c.nome); o.value = c.nome; return o; }));
 }
 
 function colheita(itens) {
@@ -151,6 +160,7 @@ function preencher(p) {
   $('p-instr').value = p?.instrucoes ?? '';
   colabs(p?.colaboradores ?? []);
   skillsDoProjeto(p?.skills ?? []);
+  $('p-conta').value = p?.contaClaude ?? '';
   limparPrevia(); fecharSugestao(); contar();
   $('form-titulo').textContent = p ? p.nome : 'Novo projeto';
   $('salvar').textContent = p ? 'Salvar alterações' : 'Criar projeto';
@@ -199,7 +209,7 @@ async function abrir(slug) {
   history.replaceState(null, '', '/projetos?projeto=' + encodeURIComponent(slug));
 }
 function dados() {
-  return { nome: $('p-nome').value.trim(), descricao: $('p-desc').value.trim(), icone: '', cor: $('p-cor-hex').value.trim(), colaboradores: [...$('colabs').querySelectorAll('input:checked')].map(c => c.value), skills: [...$('skills-proj').querySelectorAll('input:checked')].map(c => c.value) };
+  return { nome: $('p-nome').value.trim(), descricao: $('p-desc').value.trim(), icone: '', cor: $('p-cor-hex').value.trim(), colaboradores: [...$('colabs').querySelectorAll('input:checked')].map(c => c.value), skills: [...$('skills-proj').querySelectorAll('input:checked')].map(c => c.value), ...(contasClaude ? { contaClaude: $('p-conta').value || null } : {}) };
 }
 $('novo').addEventListener('click', () => { history.replaceState(null, '', '/projetos'); atual = null; mem = null; semAbas(); aviso('proj-erro', null); aviso('proj-msg', null); preencher(null); mostrar('form'); });
 $('voltar').addEventListener('click', async () => { history.replaceState(null, '', '/projetos'); aviso('proj-erro', null); aviso('proj-msg', null); mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } });

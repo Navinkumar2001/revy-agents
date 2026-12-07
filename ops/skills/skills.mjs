@@ -87,7 +87,7 @@ export function validarCasoRegressao(caso, nome) {
   return { ok: erros.length === 0, erros };
 }
 
-export function problemasDaSkill({ nome, conteudo, casos }) {
+export function problemasDaSkill({ nome, conteudo, casos, contas }) {
   const erros = [];
   const avisos = [];
   const texto = String(conteudo ?? "");
@@ -101,6 +101,9 @@ export function problemasDaSkill({ nome, conteudo, casos }) {
     if (!/n[ãa]o usar para/i.test(desc)) erros.push('description sem "Não usar para"');
     if (!fm.tools) erros.push("sem campo tools no frontmatter");
     if (!fm.owner) erros.push("sem campo owner no frontmatter");
+    if (contas && fm["conta-claude"] && !(contas.contas ?? []).some((c) => c?.nome === fm["conta-claude"])) {
+      erros.push(`conta-claude: conta ${fm["conta-claude"]} não existe`);
+    }
     if (fm.para) {
       if (fm.para !== "dono") erros.push(`para ${fm.para}; o contrato só prevê dono`);
       else if (fm.owner !== "dono") erros.push(`para dono difere do owner ${fm.owner}`);

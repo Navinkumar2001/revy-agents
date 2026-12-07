@@ -9,11 +9,38 @@ let linhas = [], exibidas = 0, renderPendente;
 const atual = () => arquivos.get(nome);
 const tamanho = conteudo => new TextEncoder().encode(conteudo).length;
 const modificado = a => a && a.conteudo !== a.salvo;
+const FRONTMATTER = /^(---\r?\n)([\s\S]*?)(\r?\n---)/;
 function elemento(tag, texto, classe) {
   const n = document.createElement(tag);
   if (texto !== undefined) n.textContent = texto;
   if (classe) n.className = classe;
   return n;
+}
+// Conta padrão do Claude: o select do cabeçalho só aparece com o módulo das contas ligado.
+function contaDaSkill(texto) {
+  return FRONTMATTER.exec(texto ?? '')?.[2].match(/^conta-claude:\s*(.*)$/m)?.[1].replace(/^["']|["']$/g, '').trim() ?? '';
+}
+function comConta(texto, conta) {
+  const m = FRONTMATTER.exec(texto ?? '');
+  if (!m) return texto;
+  const eol = m[1].includes('\r\n') ? '\r\n' : '\n';
+  const linhas = m[2].split(/\r?\n/).filter(l => !/^conta-claude:/.test(l));
+  if (conta) linhas.push(`conta-claude: ${conta}`);
+  return m[1] + linhas.join(eol) + m[3] + texto.slice(m[0].length);
+}
+function sincronizarConta() {
+  const a = arquivos.get('SKILL.md');
+  if ($('conta-caixa').hidden || !a) return;
+  $('conta-claude').value = contaDaSkill(a.conteudo);
+}
+function contasNoCabecalho(lista) {
+  if (!lista) return;
+  const sem = elemento('option', 'Sem padrão'); sem.value = '';
+  $('conta-claude').replaceChildren(sem, ...lista.contas.map(c => {
+    const o = elemento('option', c.nome); o.value = c.nome; return o;
+  }));
+  $('conta-caixa').hidden = false;
+  sincronizarConta();
 }
 function avisar(texto, problema = false) {
   $('mensagem-status').textContent = texto;
@@ -33,6 +60,7 @@ async function api(url, dados, signal) {
 function controles() {
   const a = atual(), alterado = modificado(a), excedeu = a && tamanho(a.conteudo) > 32768;
   $('salvar').disabled = trabalhando || !alterado || excedeu || a.conflito;
+  $('conta-claude').disabled = trabalhando;
   $('texto-md').disabled = trabalhando || !a;
   for (const b of $('arquivos').querySelectorAll('button')) {
     b.disabled = trabalhando;
@@ -72,6 +100,7 @@ function documento() {
   $('linhas-diff').replaceChildren(); exibidas = 0;
   $('comparacao').querySelector('table').hidden = !modificado(a);
   if (modificado(a)) maisLinhas(); else $('mais-linhas').hidden = true;
+  sincronizarConta();
   controles();
 }
 function visualizar(proximo) {
@@ -132,6 +161,7 @@ async function abrir() {
       b.addEventListener('click', () => escolher(arquivo.nome)); $('arquivos').append(b);
     }
     if (!arquivos.size) throw new Error('Esta skill não tem arquivos Markdown disponíveis.');
+    contasNoCabecalho(dados.contasClaude);
     escolher(arquivos.has('SKILL.md') ? 'SKILL.md' : arquivos.keys().next().value);
   } catch (e) { $('nome-skill').textContent = skill || 'Skill não selecionada'; avisar(e.message, true); controles(); }
 }
@@ -146,6 +176,23 @@ async function salvar() {
   finally { trabalhando = false; controles(); }
 }
 $('salvar').addEventListener('click', salvar);
+// Trocar a conta grava só o frontmatter no disco; o rascunho local recebe a mesma linha.
+$('conta-claude').addEventListener('change', async () => {
+  if (trabalhando) return;
+  const conta = $('conta-claude').value || null;
+  trabalhando = true; controles(); avisar('Gravando a conta do Claude…');
+  try {
+    await api('/api/skills/conta', { skill, conta });
+    const a = arquivos.get('SKILL.md');
+    if (a) { a.salvo = comConta(a.salvo, conta); a.conteudo = comConta(a.conteudo, conta); }
+    const dados = await api(`/api/skills?skill=${encodeURIComponent(skill)}`);
+    const fresco = dados.arquivos.find(x => x.nome === 'SKILL.md');
+    if (a && fresco) a.revisao = fresco.revisao;
+    documento();
+    avisar(conta ? `Conta do Claude: ${conta}.` : 'Skill sem conta padrão do Claude.');
+  } catch (e) { avisar(e.message, true); sincronizarConta(); }
+  finally { trabalhando = false; controles(); }
+});
 $('mais-linhas').addEventListener('click', maisLinhas);
 for (const [id, m] of [['ver-markdown', 'markdown'], ['ver-diff', 'diff'], ['ver-editar', 'editar']]) $(id).addEventListener('click', () => visualizar(m));
 $('texto-md').addEventListener('input', () => {

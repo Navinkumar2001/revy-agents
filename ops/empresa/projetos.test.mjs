@@ -390,3 +390,22 @@ test('cliente: grava só quando vem, valida o identificador e sobrevive a salvar
   const sem = criarProjeto(r, { ...dados, nome: 'Casa C' }, hoje);
   assert.ok(!('cliente' in JSON.parse(readFileSync(join(r, 'Projects', sem.slug, 'projeto.json'), 'utf8'))));
 });
+
+test('contaClaude: grava só quando vem, valida o nome e sai com null ou vazio', (t) => {
+  const r = fixture(t);
+  const { slug } = criarProjeto(r, { ...dados, contaClaude: 'trabalho' }, hoje);
+  assert.equal(JSON.parse(readFileSync(join(r, 'Projects', slug, 'projeto.json'), 'utf8')).contaClaude, 'trabalho');
+  salvarProjeto(r, slug, { descricao: 'x' });
+  assert.equal(lerProjeto(r, slug).contaClaude, 'trabalho');
+  rejeita(() => salvarProjeto(r, slug, { contaClaude: '../x' }), 400);
+  rejeita(() => salvarProjeto(r, slug, { contaClaude: 'Com Espaço' }), 400);
+  rejeita(() => salvarProjeto(r, slug, { contaClaude: 'a'.repeat(32) }), 400);
+  assert.equal(lerProjeto(r, slug).contaClaude, 'trabalho');
+  salvarProjeto(r, slug, { contaClaude: '' });
+  assert.equal(lerProjeto(r, slug).contaClaude, undefined);
+  salvarProjeto(r, slug, { contaClaude: 'pessoal' });
+  salvarProjeto(r, slug, { contaClaude: null });
+  assert.equal(lerProjeto(r, slug).contaClaude, undefined);
+  const sem = criarProjeto(r, { ...dados, nome: 'Casa C' }, hoje);
+  assert.ok(!('contaClaude' in JSON.parse(readFileSync(join(r, 'Projects', sem.slug, 'projeto.json'), 'utf8'))));
+});

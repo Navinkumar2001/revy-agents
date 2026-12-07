@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { lerSkill, listarSkill, salvarSkill } from './skills.mjs';
+import { lerSkill, listarSkill, resumirSkills, salvarSkill, trocarContaDaSkill } from './skills.mjs';
 import { linkOuPular } from '../../ops/testes/teste-fs.mjs';
 
 test('editor restringe índice, links e revisão antes de gravar', (t) => {
@@ -42,6 +42,28 @@ test('salvar SKILL.md desfaz gravação fora do contrato', () => {
    assert.throws(()=>salvarSkill(raiz,{skill:'anotar',nome:'SKILL.md',conteudo:'# Terceiro\n',revisao:lerSkill(raiz,'anotar','SKILL.md').revisao}),{status:400});
    assert.equal(lerSkill(raiz,'anotar','SKILL.md').conteudo,'# Depois\n');
   }
+ } finally {rmSync(raiz,{recursive:true,force:true});}
+});
+
+test('trocarContaDaSkill acrescenta, troca e tira só a linha do frontmatter', () => {
+ const base='---\nname: anotar\ndescription: teste\n---\n\n# Corpo\nconta-claude: no corpo fica\n';
+ const com=trocarContaDaSkill(base,'trabalho');
+ assert.equal(com,'---\nname: anotar\ndescription: teste\nconta-claude: trabalho\n---\n\n# Corpo\nconta-claude: no corpo fica\n');
+ assert.equal(trocarContaDaSkill(com,'pessoal'),'---\nname: anotar\ndescription: teste\nconta-claude: pessoal\n---\n\n# Corpo\nconta-claude: no corpo fica\n');
+ assert.equal(trocarContaDaSkill(com,null),base);
+ assert.throws(()=>trocarContaDaSkill('# sem frontmatter','trabalho'),{status:400});
+});
+
+test('resumirSkills devolve contaClaude só quando o frontmatter tem a linha', () => {
+ const raiz=mkdtempSync(join(tmpdir(),'skill-resumo-'));
+ try {
+  mkdirSync(join(raiz,'Skills/a'),{recursive:true});mkdirSync(join(raiz,'Skills/b'),{recursive:true});
+  writeFileSync(join(raiz,'SKILLS.md'),'| `a` | a |\n| `b` | b |');
+  writeFileSync(join(raiz,'Skills/a/SKILL.md'),'---\nname: a\ndescription: Usar para a. Não usar para b.\n---\n');
+  writeFileSync(join(raiz,'Skills/b/SKILL.md'),'---\nname: b\ndescription: Usar para b. Não usar para a.\nconta-claude: trabalho\n---\n');
+  const lista=resumirSkills(raiz);
+  assert.equal('contaClaude' in lista.find(s=>s.nome==='a'),false);
+  assert.equal(lista.find(s=>s.nome==='b').contaClaude,'trabalho');
  } finally {rmSync(raiz,{recursive:true,force:true});}
 });
 
@@ -95,5 +117,42 @@ test('painel mostra o script de nível 3 e o dono revoga', async () => {
   const r=await fetch(base+'/api/skills/revogar-script',{method:'POST',headers:{...auth,'content-type':'application/json','x-painel-csrf':estado.csrf},body:JSON.stringify({skill:'anotar',acao:'subir'})});
   assert.equal(r.status,200);
   assert.match((await r.json()).scripts[0].bloqueio,/revogado por @ana/);
+ } finally {await new Promise(r=>servidor.close(r));rmSync(raiz,{recursive:true,force:true});}
+});
+
+test('rota da conta só existe com o módulo ligado, troca só a linha e commita', async () => {
+ const raiz=mkdtempSync(join(tmpdir(),'skill-conta-'));
+ mkdirSync(join(raiz,'Skills/anotar'),{recursive:true});
+ mkdirSync(join(raiz,'config'),{recursive:true});
+ writeFileSync(join(raiz,'SKILLS.md'),'| `anotar` | teste |');
+ const original='---\nname: anotar\ndescription: teste\n---\n\n# Antes\n';
+ writeFileSync(join(raiz,'Skills/anotar/SKILL.md'),original);
+ const commits=[];
+ const servidor=criarServidor({raiz,senha:'fixture',sincronizar:async({apenas})=>{commits.push(apenas);return{status:'ok'};},agente:{estado:()=>({disponivel:true,dono:'ana',motivo:null}),enviar:async()=>({mensagem:'Oi.'})}});
+ await new Promise(r=>servidor.listen(0,'127.0.0.1',r));
+ const base='http://127.0.0.1:'+servidor.address().port;
+ try {
+  const entrada=await fetch(base+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({usuario:'dono',senha:'fixture'})});
+  const auth={cookie:entrada.headers.get('set-cookie').split(';')[0]};
+  const post=(body,csrf)=>fetch(base+'/api/skills/conta',{method:'POST',headers:{...auth,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(body)});
+  const desligado=await (await fetch(base+'/api/skills?skill=anotar',{headers:auth})).json();
+  assert.equal(desligado.contasClaude,undefined);
+  assert.equal((await post({skill:'anotar',conta:'trabalho'},desligado.csrf)).status,404);
+  writeFileSync(join(raiz,'config/cliente.json'),JSON.stringify({modulos:{contasClaude:true}}));
+  writeFileSync(join(raiz,'config/contas-claude.json'),JSON.stringify({padrao:'pessoal',contas:[{nome:'pessoal'},{nome:'trabalho'}]}));
+  const estado=await (await fetch(base+'/api/skills?skill=anotar',{headers:auth})).json();
+  assert.deepEqual(estado.contasClaude.contas.map(c=>c.nome),['pessoal','trabalho']);
+  const trocado=await post({skill:'anotar',conta:'trabalho'},estado.csrf);
+  assert.equal(trocado.status,200);
+  assert.deepEqual(await trocado.json(),{contaClaude:'trabalho',commit:'ok'});
+  assert.equal(readFileSync(join(raiz,'Skills/anotar/SKILL.md'),'utf8'),'---\nname: anotar\ndescription: teste\nconta-claude: trabalho\n---\n\n# Antes\n');
+  assert.deepEqual(commits,[['Skills/anotar/SKILL.md']]);
+  assert.equal((await post({skill:'anotar',conta:'sumiu'},estado.csrf)).status,400);
+  assert.equal((await post({skill:'anotar'},estado.csrf)).status,400);
+  const sem=await post({skill:'anotar',conta:null},estado.csrf);
+  assert.equal(sem.status,200);
+  assert.deepEqual(await sem.json(),{contaClaude:null,commit:'ok'});
+  assert.equal(readFileSync(join(raiz,'Skills/anotar/SKILL.md'),'utf8'),original);
+  assert.deepEqual(commits,[['Skills/anotar/SKILL.md'],['Skills/anotar/SKILL.md']]);
  } finally {await new Promise(r=>servidor.close(r));rmSync(raiz,{recursive:true,force:true});}
 });

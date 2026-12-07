@@ -434,3 +434,17 @@ test('estadoProjetos desligado: o objeto de hoje, mesmas chaves e ordem, sem mem
  const l = await estadoProjetos(raiz, { memoria: true, hoje: '2026-10-29' });
  assert.equal(l.memoria, true); assert.equal(l.projetos[0].slug, '_casa');
 });
+
+test('contaClaude: /api/projetos traz o registro e o projeto guarda a conta', async t => {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, 'config/cliente.json'), JSON.stringify({ modulos: { contasClaude: true } }));
+ await writeFile(join(raiz, 'config/contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
+ const { url, auth, post } = await subir(t, raiz);
+ const lista = await (await fetch(url + '/api/projetos', { headers: auth })).json();
+ assert.deepEqual(lista.contasClaude.contas.map(c => c.nome), ['pessoal', 'trabalho']);
+ await post('/api/projetos/criar', { ...DADOS, contaClaude: 'trabalho' });
+ const um = await (await fetch(url + '/api/projetos/obra-alfa', { headers: auth })).json();
+ assert.equal(um.contaClaude, 'trabalho');
+ assert.equal((await post('/api/projetos/salvar', { slug: 'obra-alfa', contaClaude: '../x' })).status, 400);
+ assert.equal((await (await fetch(url + '/api/projetos/obra-alfa', { headers: auth })).json()).contaClaude, 'trabalho');
+});

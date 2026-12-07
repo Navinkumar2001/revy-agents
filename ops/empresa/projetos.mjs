@@ -24,6 +24,7 @@ export function nomeSeguro(nome) {
 
 export const EXT_PROJETO = ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'md', 'png', 'jpg'];
 const SLUG = /^[a-z0-9][a-z0-9-]{1,40}$/;
+const CONTA_CLAUDE = /^[a-z0-9][a-z0-9-]{0,30}$/;
 const COR = /^#[0-9A-Fa-f]{6}$/;
 const MAX_INSTRUCOES = 20000;
 const MAX_SKILLS = 20;
@@ -104,7 +105,12 @@ function validar(d, pessoas) {
   const fontes = validarFontes(d.fontes);
   if (d.cliente != null && (typeof d.cliente !== 'string' || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(d.cliente))) throw erro(400, 'cliente: identificador da pasta em Spaces.');
   const cliente = d.cliente ?? null;
-  return { nome, descricao, icone, cor: d.cor, colaboradores, skills, fontes, ...(cliente ? { cliente } : {}) };
+  let contaClaude = null;
+  if (d.contaClaude != null && d.contaClaude !== '') {
+    if (typeof d.contaClaude !== 'string' || !CONTA_CLAUDE.test(d.contaClaude)) throw erro(400, 'contaClaude: nome de conta inválido.');
+    contaClaude = d.contaClaude;
+  }
+  return { nome, descricao, icone, cor: d.cor, colaboradores, skills, fontes, ...(cliente ? { cliente } : {}), ...(contaClaude ? { contaClaude } : {}) };
 }
 
 function instrucoesValidas(t) {
