@@ -136,13 +136,19 @@ test('iniciar: o endereço do Google é validado e a query nunca chega ao navega
   }
 });
 
-test('esperador: eventos de chat sem dono não entram para sempre; o mais novo resolve a consulta', async () => {
-  const gw = gatewayFalso({ 'talk.client.create': SESSAO, 'talk.client.toolCall': () => ({ runId: 'alvo', agentId: 'ana', agentSessionKey: 'k' }) });
+test('esperador: eventos de chat sem dono não entram para sempre; o mais antigo é evictado e o mais novo resolve', async () => {
+  const gw = gatewayFalso({ 'talk.client.create': SESSAO, 'talk.client.toolCall': (p) => ({ runId: p.callId, agentId: 'ana', agentSessionKey: 'k' }) });
   const v = voz(gw);
   const { chamada } = await v.iniciar({ pessoa: 'ana', conversa: randomUUID() });
   for (let i = 0; i < 60; i++) gw.emitir(chat(`solto-${i}`, 'final', { text: `t${i}` }));
-  gw.emitir(chat('alvo', 'final', { text: 'texto alvo' }));
-  assert.deepEqual(await v.ferramenta({ pessoa: 'ana', chamada, id: 'c1', nome: 'openclaw_agent_consult', args: {} }), { resultado: 'texto alvo' });
+  // O mais antigo saiu do cap (50): sem evento novo, a consulta não resolve e segue preparando.
+  const parar = new AbortController();
+  const velho = v.ferramenta({ pessoa: 'ana', chamada, id: 'solto-0', nome: 'openclaw_agent_consult', args: {}, sinal: parar.signal });
+  await new Promise((ok) => setTimeout(ok, 5));
+  parar.abort();
+  assert.deepEqual(await velho, { resultado: AINDA_PREPARANDO, depois: true });
+  // O mais novo ficou guardado e resolve a consulta na hora.
+  assert.deepEqual(await v.ferramenta({ pessoa: 'ana', chamada, id: 'solto-59', nome: 'openclaw_agent_consult', args: {} }), { resultado: 't59' });
   await v.encerrarTodas();
 });
 
