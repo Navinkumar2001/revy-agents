@@ -9,7 +9,7 @@ import { raizDoWorkspace } from "./raizes.mjs";
 
 export const MODULOS = Object.freeze([
   "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
-  "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria",
+  "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude",
 ]);
 
 export const PADRAO_CLIENTE = Object.freeze({

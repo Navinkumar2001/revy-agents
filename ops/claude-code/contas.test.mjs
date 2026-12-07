@@ -33,7 +33,7 @@ test('módulo desligado ignora o arquivo do registro', () => {
 });
 
 test('módulo ligado lê o registro e descarta entrada inválida', (t) => {
-  if (!MODULOS.includes('contasClaude')) return t.skip('contasClaude ainda não está em MODULOS; entra com a tarefa do cliente');
+  assert.ok(MODULOS.includes('contasClaude'));
   const r = raiz();
   escreverCliente(r, { contasClaude: true });
   escrever(r, { padrao: 'sumiu', contas: [{ nome: 'trabalho' }, null, { nome: 'MAIÚSCULO' }, { nome: 'trabalho' }, { nome: 'pessoal' }] });
@@ -149,6 +149,17 @@ test('removerConta apaga a pasta e, se era o padrão, volta o padrão para pesso
     mexidos: ['config/contas-claude.json'],
   });
   assert.equal(existsSync(join(home, '.claude-contas', 'trabalho')), false);
+});
+
+test('removerConta não apaga o histórico compartilhado: o link projects sai, o ~/.claude/projects fica', () => {
+  const r = raiz(), home = casa();
+  adicionarConta(r, 'trabalho', { home });
+  const conversa = join(home, '.claude', 'projects', 'x', 'sessao.jsonl');
+  mkdirSync(join(home, '.claude', 'projects', 'x'), { recursive: true });
+  writeFileSync(conversa, 'historico');
+  removerConta(r, 'trabalho', { home });
+  assert.equal(existsSync(join(home, '.claude-contas', 'trabalho')), false);
+  assert.equal(readFileSync(conversa, 'utf8'), 'historico');
 });
 
 test('removerConta de conta que não é padrão mantém o padrão', () => {
