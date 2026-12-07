@@ -326,7 +326,7 @@ test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de
   const p = (n, o) => plistDoServico(n, { raiz, motor: raiz, node, ...o });
   for (const [nome, rodarNome] of [["gateway", "gateway"], ["painel", "painel"], ["timer", "timer"], ["timer-lento", "timer-lento"], ["vigia", "vigia"], ["vigia-resumo", "resumo"]]) {
     const x = p(nome);
-    assert.match(x, new RegExp(`<string>dev\\.gustavo-brain\\.${nome}</string>`));
+    assert.match(x, new RegExp(`<string>dev\\.brain\\.${nome}</string>`));
     assert.match(x, new RegExp(`<string>${node}</string>\\s*<string>--env-file=${raiz}/\\.env</string>\\s*<string>${raiz}/ops/operacao/servico\\.mjs</string>\\s*<string>rodar</string>\\s*<string>${rodarNome}</string>`));
     assert.match(x, new RegExp(`<key>WorkingDirectory</key>\\s*<string>${raiz}</string>`));
     assert.match(x, new RegExp(`<key>PATH</key>\\s*<string>/Users/g/\\.nvm/v24/bin:`));
