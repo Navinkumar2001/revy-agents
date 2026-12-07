@@ -46,7 +46,9 @@ import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
 import { criarClaudeCode } from './claude-code.mjs';
-import { lerContas } from '../../ops/claude-code/contas.mjs';
+import { adicionarConta, lerContas, removerConta, renomearConta } from '../../ops/claude-code/contas.mjs';
+import { criarLoginClaude } from './claude-login.mjs';
+import { homedir } from 'node:os';
 import { criarTela } from './tela-vps.mjs';
 import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
@@ -223,7 +225,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
 }
 
 export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }) }) {
+  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }) }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
@@ -482,7 +484,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+            return json(200,{...lerPerfil(raiz,eu),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
           }
           if (caminho === '/api/perfil/uso') {
             const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
@@ -604,7 +606,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar','/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -841,6 +843,31 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (typeof dados.conta !== 'string' || !lerContas(raiz).contas.some(c => c.nome === dados.conta)) throw erro(400,'Conta do Claude desconhecida.');
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{janelas:await claudeCode.atualizarLimites(dados.conta)});
+        }
+        // Contas do Meu perfil. Adicionar serve também para "Entrar de novo": registra se for nova e abre o login, que
+        // devolve o link; o código colado vai para o mesmo processo. Adicionar, renomear e remover viram commit do dono.
+        if (/^\/api\/claude-contas\/(adicionar|codigo|renomear|remover)$/.test(caminho)) {
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          resposta.setHeader('Cache-Control','no-store');
+          const acao = caminho.slice(19), texto = v => (typeof v === 'string' ? v.trim() : '');
+          const existe = nome => lerContas(raiz).contas.some(c => c.nome === nome);
+          if (acao === 'adicionar') {
+            const nome = texto(dados.nome);
+            const commit = existe(nome) ? null : await gravarNoGit(adicionarConta(raiz, nome, { home: casaClaude }).mexidos);
+            return json(200,{...(await loginClaude.comecar(nome)),commit});
+          }
+          if (acao === 'codigo') {
+            const nome = texto(dados.nome);
+            if (!existe(nome)) throw erro(400,'Conta do Claude desconhecida.');
+            const r = await loginClaude.codigo(nome, dados.codigo);
+            const estado = await claudeCode.estado({ forcar: true, conta: nome });
+            if (!r.ok && estado?.estado !== 'logado') throw erro(400,'O Claude recusou o código. Clique em Entrar de novo e use o código novo.');
+            return json(200,{estado});
+          }
+          const r = acao === 'renomear' ? renomearConta(raiz, texto(dados.de), texto(dados.para), { home: casaClaude }) : removerConta(raiz, texto(dados.nome), { home: casaClaude });
+          loginClaude.encerrar(acao === 'renomear' ? texto(dados.de) : texto(dados.nome));
+          const commit = await gravarNoGit(r.mexidos);
+          return json(200,{contas:await claudeCode.contas(),commit});
         }
         if (caminho === '/api/claude-code/mensagem') {
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');

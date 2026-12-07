@@ -74,3 +74,25 @@
   .uso{grid-template-columns:1fr;gap:12px}
 }
 @media(prefers-reduced-motion:reduce){.foto-troca{transition:none}}
+/* Contas do Claude: uma linha por conta (nome, login, botões) e, embaixo, o uso de 5 h e 7 dias. */
+.cc-contas{list-style:none;margin:16px 0 12px;padding:0;display:grid;gap:10px}
+.cc-conta{padding:14px 16px;border-radius:12px;background:var(--poco);border:1px solid var(--line);display:grid;gap:8px;min-width:0}
+.cc-topo{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.cc-nome{font-weight:650;font-size:15px}
+.cc-estado{font-size:13px;color:var(--red)}
+.cc-estado.ok{color:var(--green)}
+.cc-padrao{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.cc-botoes{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.cc-botoes button,.cc-atualizar{min-height:32px;padding:4px 10px;font-size:13px}
+.cc-remover[data-confirmar=sim]{color:var(--red);border-color:var(--red)}
+.cc-uso{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cc-atualizar{margin-left:auto}
+.cc-login,.cc-nova{display:grid;gap:6px;max-width:420px}
+.cc-nova{margin-top:12px}
+.cc-login label,.cc-nova label{font-size:13px;font-weight:650}
+.cc-login input,.cc-nova input{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px}
+.cc-login input:focus,.cc-nova input:focus{outline:0;border-color:var(--gelo)}
+.cc-login .estado{margin:0}
+.cc-login .primary-button,.cc-nova .primary-button{justify-self:start}
+@media (max-width:600px){.cc-botoes,.cc-atualizar{margin-left:0}}
+.cc-login a{color:var(--gelo);text-decoration:underline;text-underline-offset:2px}

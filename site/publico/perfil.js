@@ -123,5 +123,7 @@ try {
   if (!r.ok) throw new Error(perfil.erro);
   csrf = perfil.csrf; pintar(); estadoPush(); carregarUso();
   // A seção Voz só existe para o dono com o módulo ligado (o servidor manda `voz`); sem ela a página é a de sempre.
+  // As contas do Claude, idem: só o dono com o módulo contasClaude ligado (o servidor manda `contasClaude`).
+  if (perfil.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: perfil.contasClaude, pedir, antes: $('senha-titulo').closest('section') })).catch(() => {});
   if (perfil.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: perfil.voz, pedir, antes: $('senha-titulo').closest('section') })).catch(() => {});
 } catch (e) { $('erro').textContent = e.message || 'Não foi possível abrir o perfil.'; $('erro').hidden = false; }

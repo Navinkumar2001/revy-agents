@@ -1,0 +1,134 @@
+// A seção "Contas do Claude" do Meu perfil (só o dono, só com o módulo contasClaude ligado): cada conta com o login,
+// o uso de 5 h e 7 dias, e os botões Entrar de novo, Renomear e Remover. Adicionar abre o login da conta nova:
+// o painel mostra o link, o Gustavo entra na conta certa no navegador e cola o código que o Claude mostrar.
+import { textoDoLimite } from './claude-code.mjs';
+
+const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
+const botao = (texto, classe) => { const b = el('button', classe, texto); b.type = 'button'; return b; };
+const ESTADOS = { logado: 'logada', expirou: 'login expirou', ausente: 'binário ausente' };
+
+// O que a linha da conta mostra, sem DOM (o teste confere o texto).
+export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
+  const chave = Object.hasOwn(ESTADOS, conta?.estado) ? conta.estado : 'expirou';
+  const l = conta?.limites ?? {};
+  return {
+    estado: ESTADOS[chave], logada: chave === 'logado', padrao: conta?.nome === padrao,
+    uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: '5h', agora }),
+      textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: '7d', agora })],
+  };
+}
+
+// `dados`: { padrao, contas: [{ nome, estado, limites }] }; `pedir(rota, corpo)`; `antes`: nó antes do qual a seção entra.
+export function montarContas({ dados, pedir, antes }) {
+  let { padrao, contas } = dados;
+  const secao = el('section', 'bloco'); secao.id = 'contas-claude'; secao.setAttribute('aria-labelledby', 'contas-claude-titulo');
+  const h = el('h2', null, 'Contas do Claude'); h.id = 'contas-claude-titulo';
+  const lista = el('ul', 'cc-contas');
+  const adicionar = botao('+ Adicionar conta'); adicionar.id = 'cc-adicionar';
+  const nova = el('form', 'cc-nova'); nova.hidden = true;
+  const msg = el('p', 'msg'); msg.id = 'cc-msg'; msg.setAttribute('role', 'status');
+  secao.append(h, el('p', 'estado', 'Cada conta é um login do Claude Code na VPS. A conversa, a skill e o projeto escolhem qual usar.'), lista, adicionar, nova, msg);
+  const dizer = (texto, erro) => { msg.textContent = texto; msg.classList.toggle('erro', !!erro); };
+  const acao = async (fn) => { dizer(''); try { await fn(); } catch (e) { dizer(e.message, true); } };
+
+  // Depois do link: entrar no navegador e colar o código aqui. Fica dentro da linha da conta.
+  function painelDoLogin(li, nome, url) {
+    li.querySelector('.cc-login')?.remove();
+    const caixa = el('form', 'cc-login');
+    const link = el('a', null, 'Abra o login do Claude'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    const passo1 = el('p', 'estado'); passo1.append('1. ', link, ` e entre na conta que vai ser a "${nome}".`);
+    const rotulo = el('label', null, '2. Cole o código que o Claude mostrar'); rotulo.htmlFor = `cc-codigo-${nome}`;
+    const campo = el('input'); campo.id = `cc-codigo-${nome}`; campo.autocomplete = 'off'; campo.spellcheck = false; campo.required = true;
+    const ok = el('button', 'primary-button', 'Confirmar'); ok.type = 'submit';
+    caixa.append(passo1, rotulo, campo, ok);
+    caixa.addEventListener('submit', (e) => { e.preventDefault(); ok.disabled = true; acao(async () => {
+      const r = await pedir('/api/claude-contas/codigo', { nome, codigo: campo.value });
+      contas = contas.map((c) => (c.nome === nome ? { ...c, estado: r.estado?.estado } : c));
+      pintar(); dizer(`Conta ${nome} logada.`);
+    }).finally(() => { ok.disabled = false; }); });
+    li.append(caixa);
+    link.focus();
+  }
+
+  const entrar = (li, nome) => acao(async () => {
+    const r = await pedir('/api/claude-contas/adicionar', { nome });
+    if (!contas.some((c) => c.nome === nome)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); li = lista.querySelector(`[data-conta="${nome}"]`); }
+    painelDoLogin(li, nome, r.url);
+  });
+
+  function renomear(li, nome) {
+    li.querySelector('.cc-login')?.remove();
+    const caixa = el('form', 'cc-login');
+    const rotulo = el('label', null, 'Novo nome'); rotulo.htmlFor = `cc-nome-${nome}`;
+    const campo = el('input'); campo.id = `cc-nome-${nome}`; campo.value = nome; campo.maxLength = 31; campo.autocomplete = 'off';
+    const ok = el('button', 'primary-button', 'Renomear'); ok.type = 'submit';
+    caixa.append(rotulo, campo, ok, el('p', 'dica', 'Minúsculas, números e hífen.'));
+    caixa.addEventListener('submit', (e) => { e.preventDefault(); acao(async () => {
+      const para = campo.value.trim();
+      const r = await pedir('/api/claude-contas/renomear', { de: nome, para });
+      if (padrao === nome) padrao = para;
+      contas = r.contas; pintar(); dizer(`Conta ${nome} agora é ${para}.`);
+    }); });
+    li.append(caixa); campo.select();
+  }
+
+  // Remover pede o segundo clique: o botão vira "Remover mesmo?" por alguns segundos.
+  function remover(b, nome) {
+    if (b.dataset.confirmar !== 'sim') {
+      b.dataset.confirmar = 'sim'; b.textContent = 'Remover mesmo?';
+      setTimeout(() => { if (b.isConnected) { b.dataset.confirmar = ''; b.textContent = 'Remover'; } }, 4000);
+      return;
+    }
+    acao(async () => {
+      const r = await pedir('/api/claude-contas/remover', { nome });
+      if (padrao === nome) padrao = 'pessoal';
+      contas = r.contas; pintar(); dizer(`Conta ${nome} removida. O histórico das conversas fica.`);
+    });
+  }
+
+  const atualizar = (b, nome) => { b.disabled = true; acao(async () => {
+    const r = await pedir('/api/claude-contas/limites', { conta: nome });
+    contas = contas.map((c) => (c.nome === nome ? { ...c, limites: r.janelas ? { janelas: r.janelas, lidoEm: Date.now() } : c.limites } : c));
+    pintar();
+  }).finally(() => { b.disabled = false; }); };
+
+  function pintar() {
+    lista.replaceChildren(...contas.map((c) => {
+      const r = resumoDaConta(c, { padrao });
+      const li = el('li', 'cc-conta'); li.dataset.conta = c.nome;
+      const topo = el('div', 'cc-topo');
+      const nome = el('b', 'cc-nome', c.nome);
+      const estado = el('span', `cc-estado${r.logada ? ' ok' : ''}`, `● ${r.estado}`);
+      topo.append(nome, estado);
+      if (r.padrao) topo.append(el('span', 'cc-padrao', 'padrão'));
+      const botoes = el('div', 'cc-botoes');
+      if (!r.logada) { const b = botao(c.nome === 'pessoal' ? 'Entrar' : 'Entrar de novo'); b.addEventListener('click', () => entrar(li, c.nome)); botoes.append(b); }
+      if (c.nome !== 'pessoal') {
+        const ren = botao('Renomear'); ren.addEventListener('click', () => renomear(li, c.nome));
+        const rem = botao('Remover', 'cc-remover'); rem.addEventListener('click', () => remover(rem, c.nome));
+        botoes.append(ren, rem);
+      }
+      topo.append(botoes);
+      const uso = el('div', 'cc-uso');
+      for (const t of r.uso) uso.append(el('span', null, t));
+      if (r.logada) { const b = botao('Atualizar', 'cc-atualizar'); b.title = 'Lê o uso agora (uma chamada mínima ao Claude)'; b.addEventListener('click', () => atualizar(b, c.nome)); uso.append(b); }
+      li.append(topo, uso);
+      return li;
+    }));
+  }
+
+  // Conta nova: o nome e, ao confirmar, o login dela.
+  const rotulo = el('label', null, 'Nome da conta'); rotulo.htmlFor = 'cc-nova-nome';
+  const campo = el('input'); campo.id = 'cc-nova-nome'; campo.maxLength = 31; campo.autocomplete = 'off'; campo.placeholder = 'trabalho';
+  const criar = el('button', 'primary-button', 'Criar e entrar'); criar.type = 'submit';
+  nova.append(rotulo, campo, criar, el('p', 'dica', 'Minúsculas, números e hífen. Depois você entra nela pelo navegador.'));
+  adicionar.addEventListener('click', () => { nova.hidden = !nova.hidden; if (!nova.hidden) campo.focus(); });
+  nova.addEventListener('submit', (e) => { e.preventDefault(); const nome = campo.value.trim(); acao(async () => {
+    await entrar(null, nome);
+    if (contas.some((c) => c.nome === nome)) { nova.hidden = true; campo.value = ''; }
+  }); });
+
+  pintar();
+  antes.before(secao);
+  return secao;
+}

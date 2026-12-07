@@ -1,0 +1,122 @@
+// A seção "Contas do Claude" do Meu perfil no navegador: só o dono com o módulo ligado, adicionar com link e código,
+// remover com o segundo clique, 1440 e 390 px sem rolagem lateral. Servidor real, login e Claude falsos, nada de rede.
+// Fotos: CONTAS_FOTOS=<pasta>.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { resumoDaConta } from '../publico/claude-contas.js';
+
+const CHROME = encontrarChrome();
+const FOTOS = process.env.CONTAS_FOTOS;
+const sem = { skip: !CHROME, timeout: 90_000 };
+const AGORA = Date.parse('2026-12-07T15:00:00Z'); // 12h em São Paulo
+const LIMITES = { janelas: { cincoHoras: { uso: 0.34, renovaEm: Date.parse('2026-12-08T00:00:00Z') }, seteDias: { uso: 0.65, renovaEm: Date.parse('2026-12-11T22:00:00Z') } }, lidoEm: AGORA };
+
+test('resumoDaConta: login, padrão e o uso das duas janelas; sem leitura diz sem dado', () => {
+  const r = resumoDaConta({ nome: 'pessoal', estado: 'logado', limites: LIMITES }, { padrao: 'pessoal', agora: AGORA });
+  assert.deepEqual(r, { estado: 'logada', logada: true, padrao: true, uso: ['5h 34% · renova 21h', '7d 65% · renova 11 dez'] });
+  const t = resumoDaConta({ nome: 'trabalho', estado: 'qualquer', limites: null }, { padrao: 'pessoal', agora: AGORA });
+  assert.deepEqual(t, { estado: 'login expirou', logada: false, padrao: false, uso: ['5h sem dado', '7d sem dado'] });
+});
+
+async function subir(t, { modulos = { contasClaude: true } } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'contas-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const logadas = new Set(['pessoal']), limites = { pessoal: LIMITES };
+  const { lerContas } = await import('../../ops/claude-code/contas.mjs');
+  const claudeCode = {
+    estado: async ({ conta = 'pessoal' } = {}) => ({ estado: logadas.has(conta) ? 'logado' : 'expirou', dica: '' }),
+    contas: async () => lerContas(raiz).contas.map((c) => ({ nome: c.nome, estado: logadas.has(c.nome) ? 'logado' : 'expirou', limites: limites[c.nome] ?? null })),
+    andamento: () => null, cancelar: () => true, listarNavegadores: () => [],
+  };
+  const loginClaude = {
+    comecar: async (nome) => ({ url: `https://claude.ai/oauth/authorize?conta=${nome}` }),
+    codigo: async (nome, codigo) => { if (codigo === 'codigo-certo-1') logadas.add(nome); return { ok: codigo === 'codigo-certo-1' }; },
+    encerrar: () => {},
+  };
+  const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
+  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, env: {}, claudeCode, loginClaude, casaClaude: join(raiz, 'casa'), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => s.close(ok)));
+  return { raiz, url: `http://127.0.0.1:${s.address().port}` };
+}
+let navegador;
+test.after(async () => { await navegador?.close(); });
+async function abrir(t, { largura = 1440, altura = 900, ...opcoes } = {}) {
+  const srv = await subir(t, opcoes);
+  const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', timezoneId: 'America/Sao_Paulo' });
+  t.after(() => ctx.close());
+  await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
+  const p = await ctx.newPage();
+  await p.clock.setFixedTime(AGORA);
+  const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
+  await p.goto(srv.url + '/perfil');
+  await p.locator('#p-nome').waitFor();
+  return { ...srv, p, pedidos };
+}
+const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome), fullPage: true }); };
+
+test('desligado: sem a seção e sem pedir claude-contas.js', sem, async (t) => {
+  const r = await abrir(t, { modulos: {} });
+  await r.p.waitForTimeout(500); // a página fica com conexão aberta: networkidle não chega
+  assert.equal(await r.p.locator('#contas-claude').count(), 0);
+  assert.ok(!r.pedidos.some((x) => x.includes('claude-contas')));
+});
+
+for (const largura of [1440, 390]) {
+  test(`dono a ${largura} px: lista com uso, adicionar abre o link e o código loga; remover pede confirmação`, sem, async (t) => {
+    const { p, raiz } = await abrir(t, { largura });
+    const pessoal = p.locator('[data-conta="pessoal"]');
+    await pessoal.waitFor();
+    assert.match(await pessoal.textContent(), /● logada/);
+    assert.match(await pessoal.textContent(), /5h 34% · renova 21h/);
+    assert.match(await pessoal.textContent(), /7d 65% · renova 11 dez/);
+    assert.match(await pessoal.textContent(), /padrão/);
+    assert.ok(await semRolagem(p));
+    await foto(p, `perfil-contas-${largura}.png`);
+    await p.locator('#cc-adicionar').click();
+    await p.locator('#cc-nova-nome').fill('trabalho');
+    await p.getByRole('button', { name: 'Criar e entrar' }).click();
+    const trabalho = p.locator('[data-conta="trabalho"]');
+    await trabalho.locator('a').waitFor();
+    assert.equal(await trabalho.locator('a').getAttribute('href'), 'https://claude.ai/oauth/authorize?conta=trabalho');
+    assert.match(await trabalho.textContent(), /login expirou/);
+    assert.ok(await semRolagem(p));
+    await foto(p, `perfil-contas-login-${largura}.png`);
+    await p.locator('#cc-codigo-trabalho').fill('codigo-certo-1');
+    await trabalho.getByRole('button', { name: 'Confirmar' }).click();
+    await p.waitForFunction(() => /● logada/.test(document.querySelector('[data-conta="trabalho"]').textContent));
+    assert.match(await p.locator('#cc-msg').textContent(), /Conta trabalho logada/);
+    const remover = trabalho.getByRole('button', { name: 'Remover' });
+    await remover.click();
+    assert.equal(await p.locator('[data-conta="trabalho"]').count(), 1);
+    await p.getByRole('button', { name: 'Remover mesmo?' }).click();
+    await p.waitForFunction(() => !document.querySelector('[data-conta="trabalho"]'));
+    const { lerContas } = await import('../../ops/claude-code/contas.mjs');
+    assert.deepEqual(lerContas(raiz).contas.map((c) => c.nome), ['pessoal']);
+  });
+}
+
+test('nome fora da regra mostra o erro e não cria a conta', sem, async (t) => {
+  const { p } = await abrir(t);
+  await p.locator('#cc-adicionar').waitFor();
+  await p.locator('#cc-adicionar').click();
+  await p.locator('#cc-nova-nome').fill('Trabalho X');
+  await p.getByRole('button', { name: 'Criar e entrar' }).click();
+  await p.waitForFunction(() => document.querySelector('#cc-msg').classList.contains('erro'));
+  assert.equal(await p.locator('[data-conta]').count(), 1);
+});
