@@ -381,6 +381,61 @@ test('fixa: a fala da chamada entra na conversa e o próximo save completo não 
   assert.ok(mensagens.some((m) => m.role === 'user' && m.texto === 'Lembrar de comprar café' && m.voz === true), JSON.stringify(mensagens));
 });
 
+test('barge-in: a consulta já enviada que o Google cancela liga o polling e a resposta atrasada sobrevive ao save', sem, async (t) => {
+  const voz = vozFalsa({ demoraFerramenta: true });
+  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true };
+  const r = await chamar(t, { voz, agente, relogio: true, pendentes: () => [], env: { OPENCODE_API_KEY: 'chave-falsa-teste' } });
+  const conversa = r.estado.conversa;
+  const entregue = { sim: false }, salvos = [];
+  await r.p.route('**/api/conversas/salvar', (rota) => { salvos.push(rota.request().postDataJSON()); rota.fulfill({ json: { id: conversa, quando: new Date(T).toISOString() } }); });
+  // A conversa do banco ganha a resposta escrita quando o agente termina, depois de a voz desistir.
+  await r.p.route('**/api/conversas', (rota) => {
+    if (rota.request().method() !== 'GET') return rota.fallback();
+    rota.fulfill({ json: { conversas: [{ id: conversa, titulo: 'Voz', quando: new Date(T).toISOString(), mensagens: [
+      { role: 'user', texto: 'Lembrar de comprar café', voz: true },
+      ...(entregue.sim ? [{ role: 'assistant', texto: 'Relatório atrasado pronto.' }] : []),
+    ] }] } });
+  });
+  r.estado.sockGoogle[0].send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Lembrar de comprar café' } } }));
+  await esperar(() => voz.chamadas.includes('fala'));
+  r.estado.sockGoogle[0].send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'barge', name: 'openclaw_agent_consult', args: {} }] } }));
+  await esperar(() => voz.chamadas.includes('ferramenta'));
+  // O Google manda o barge-in e o navegador para de esperar a consulta que já foi enviada.
+  r.estado.sockGoogle[0].send(JSON.stringify({ toolCallCancellation: { ids: ['barge'] } }));
+  await pausa();
+  voz.liberar?.();
+  await r.p.keyboard.press('Escape');
+  await r.p.locator('#voz-tela').waitFor({ state: 'hidden' });
+  await pausa();
+  // O servidor só grava a resposta depois: o vigia de 15 s precisa buscá-la.
+  entregue.sim = true;
+  await r.p.clock.runFor(16_000);
+  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('Relatório atrasado pronto.'));
+  // Um save completo depois (a próxima fala escrita) não pode apagar a resposta atrasada.
+  await r.p.route('**/api/agente/mensagem', (rota) => rota.fulfill({ json: { mensagem: 'Certo.' } }));
+  await r.p.locator('#pedido').fill('e o resto?');
+  await r.p.locator('#chat-form').evaluate((f) => f.requestSubmit());
+  await esperar(() => salvos.length > 0);
+  const mensagens = salvos.flatMap((s) => s.mensagens ?? []);
+  assert.ok(mensagens.some((m) => m.role === 'assistant' && m.texto === 'Relatório atrasado pronto.'), JSON.stringify(mensagens));
+});
+
+test('redesenho do polling preserva o marcador de voz nas falas transcritas', sem, async (t) => {
+  const id = '11111111-aaaa-bbbb-cccc-dddddddddddd';
+  const doBanco = [{ id, titulo: 'Conversa por voz', quando: new Date(T).toISOString(), mensagens: [{ role: 'user', texto: 'Lembrar de comprar café', voz: true }, { role: 'assistant', texto: 'Anotado.' }] }];
+  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true };
+  const r = await abrir(t, { conversasDoBanco: doBanco, agente, relogio: true, env: { OPENCODE_API_KEY: 'chave-falsa-teste' } });
+  const salvos = [];
+  await r.p.route('**/api/conversas/salvar', (rota) => { salvos.push(rota.request().postDataJSON()); rota.fulfill({ json: { id, quando: new Date(T).toISOString() } }); });
+  await r.p.route('**/api/agente/mensagem', (rota) => rota.fulfill({ json: { mensagem: 'Certo.' } }));
+  await r.p.locator('.hist-abrir').first().click();
+  await r.p.locator('#pedido').fill('e amanhã?');
+  await r.p.locator('#chat-form').evaluate((f) => f.requestSubmit());
+  await esperar(() => salvos.length > 0);
+  const mensagens = salvos.flatMap((s) => s.mensagens ?? []);
+  assert.ok(mensagens.some((m) => m.role === 'user' && m.texto === 'Lembrar de comprar café' && m.voz === true), JSON.stringify(mensagens));
+});
+
 test('fixa: Falar some enquanto um turno de texto responde e volta quando ele termina', sem, async (t) => {
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true };
   const r = await chamar(t, { relogio: true, pendentes: () => [], agente, env: { OPENCODE_API_KEY: 'chave-falsa-teste' } });

@@ -1442,7 +1442,7 @@ function mostrar(entrada) {
   conversa = entrada.id; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-    .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }) }));
+    .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }) }));
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove());
   const divs = [];
   for (const m of atuais) { const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null); if (m.resumo) marcarResumo(d); if (m.role === 'assistant') { anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); } divs.push(d); }

@@ -334,8 +334,12 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
   async function consultar(chamada, f, sessao) {
     const id = String(f.id ?? ''), nome = String(f.name ?? '');
     const parar = new AbortController(); chamada.consultas.set(id, parar); pintarChamada();
-    let resposta;
-    try { resposta = await pedir('/api/agente/voz/ferramenta', { chamada: chamada.dados.chamada, id, nome, args: f.args ?? {} }, parar.signal); }
+    let resposta, enviada = false;
+    try {
+      const pedido = pedir('/api/agente/voz/ferramenta', { chamada: chamada.dados.chamada, id, nome, args: f.args ?? {} }, parar.signal);
+      enviada = true;
+      resposta = await pedido;
+    }
     catch (e) {
       chamada.consultas.delete(id);
       if (!parar.signal.aborted && encerradaNoServidor(e)) { pintarChamada(); fechar('queda'); return; }
@@ -343,7 +347,8 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     }
     chamada.consultas.delete(id);
     // `depois`: o agente não terminou enquanto a voz esperava; a resposta chega escrita mais tarde.
-    if (resposta?.depois === true) chamada.pendente = true;
+    // Cancelada pelo Google (barge-in) depois de enviada, a consulta segue no servidor: a escrita também chega.
+    if (resposta?.depois === true || (enviada && parar.signal.aborted)) chamada.pendente = true;
     if (chamada.fechada) return;
     if (!parar.signal.aborted) enviar(chamada, respostaDeFerramenta(id, nome, resposta?.depois ? { resultado: resposta.resultado } : resposta, sessao.model));
     chamada.ultimaAtividade = Date.now(); pintarChamada();
