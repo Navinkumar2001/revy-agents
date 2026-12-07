@@ -60,6 +60,7 @@ import { criarVoz, opcoesDaVoz, normalizarVoz, validarVoz, AJUSTES_PADRAO } from
 import { lerVozDoCliente, gravarVozNoCliente } from './voz-ajustes.mjs';
 import { fontesDaPessoa, iniciarPanorama } from './voz-panorama.mjs';
 import { raizDoWorkspace } from "../../ops/comum/raizes.mjs";
+import { criarVersaoEstatica, GUARDAR } from './versao-estatica.mjs';
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 const PUBLICA = resolve(PASTA, '../publico');
@@ -75,6 +76,8 @@ const PAGINAS = {
 };
 // Os dois módulos de navegador que ficam em ops/comum porque o backend também os importa.
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
+// `?v=` nos endereços do painel, para o navegador guardar JS, CSS e fonte entre páginas (site/servidor/versao-estatica.mjs).
+const VERSAO = criarVersaoEstatica({ pastas: [PUBLICA], arquivos: Object.values(COMUNS).map((n) => resolve(COMUM, n)) });
 // Todo o resto de site/publico/ sai por extensão, com sessão. Html só pela tabela PAGINAS.
 const TIPOS = {
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -326,9 +329,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       resposta.end(pedido.method === 'HEAD' ? undefined : texto);
     };
 
-    let caminho;
+    let caminho, consulta;
     try {
-      caminho = new URL(pedido.url, 'http://localhost').pathname;
+      ({ pathname: caminho, search: consulta } = new URL(pedido.url, 'http://localhost'));
     } catch {
       return terminar(400, 'Caminho inválido.');
     }
@@ -370,6 +373,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       }
       if (PUBLICOS[caminho] && leitura) {
         resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
+        if (caminho !== '/sw.js' && VERSAO.daVersaoAtual(consulta)) resposta.setHeader('Cache-Control', GUARDAR);
         return terminar(200, await readFile(resolve(PUBLICA, PUBLICOS[caminho][0])));
       }
       if (!aberta) return caminho.startsWith('/api/') ? json(401,{erro:'Sessão encerrada. Entre novamente no painel.'}) : ir(302, '/entrar');
@@ -944,7 +948,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
-        return terminar(200, await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz)));
+        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz))));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
       if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');
@@ -953,7 +957,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       let conteudo;
       try { conteudo = await readFile(estatico.arquivo); } catch (falha) { if (falha.code === 'ENOENT' || falha.code === 'EISDIR') return terminar(404, 'Página não encontrada.'); throw falha; }
       resposta.setHeader('Content-Type', estatico.tipo);
-      terminar(200, conteudo);
+      if (VERSAO.daVersaoAtual(consulta)) resposta.setHeader('Cache-Control', GUARDAR);
+      terminar(200, /^text\/(javascript|css)/.test(estatico.tipo) ? VERSAO.marcar(conteudo.toString('utf8')) : conteudo);
     } catch (falha) {
       if (caminho.startsWith('/api/')) return json(falha.status || (falha.code === 'ENOENT' ? 404 : 500),{erro:falha.status ? falha.message : caminho.startsWith('/api/skills') ? 'Não foi possível abrir a skill.' : 'Não foi possível concluir. Tente atualizar.'});
       terminar(falha.status || 500, falha.status ? falha.message : 'Não foi possível ler o estado local. Tente atualizar.');

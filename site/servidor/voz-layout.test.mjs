@@ -189,7 +189,7 @@ test('desligado: a Conversa não tem Falar, não pede nenhum voz* e não abre We
   assert.equal(await p.locator('#voz-tela').count(), 0);
   assert.deepEqual(estado.pedidos.filter((x) => /\/voz[-.\/]/.test(x)), []);
   assert.equal(estado.sockGoogle.length, 0);
-  assert.equal(await p.locator('link[href="/voz.css"]').count(), 0);
+  assert.equal(await p.locator('link[href^="/voz.css?v="]').count(), 0);
 });
 
 test('colaborador (bia): sem Falar e nenhum voz* pedido, mesmo com o módulo ligado', sem, async (t) => {
@@ -221,7 +221,7 @@ test('ligado, sem chave: Falar abre a tela "não pronta" com a frase da chave; n
 test('ligado, pronta: conecta, ouve, a ferramenta vai ao servidor e a resposta volta ao Google; Esc encerra e o foco volta ao Falar', sem, async (t) => {
   const { p, estado, voz } = await abrir(t, {});
   await p.locator('#voz').waitFor();
-  assert.equal(await p.locator('link[href="/voz.css"]').count(), 1);
+  assert.equal(await p.locator('link[href^="/voz.css?v="]').count(), 1);
   await p.locator('#voz').click();
   assert.equal(await p.locator('#voz-tela').getAttribute('data-estado'), 'conectando');
   await esperar(() => estado.google.some((m) => m.setup));

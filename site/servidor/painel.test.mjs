@@ -156,7 +156,7 @@ test('/vps serve o contêiner do noVNC com o carregamento à mostra; sem dono, o
  assert.ok(!html.includes('<!--trilho-->'));assert.ok(!html.includes('data-s="tela"'));
  assert.ok(!/<iframe/.test(html));assert.ok(html.includes('<div id="vps-tela" class="vps-tela"></div>'));
  assert.ok(/<div id="vps-carregando"[^>]*role="status"/.test(html));assert.ok(/<p id="vps-aviso"[^>]*hidden>/.test(html));
- assert.ok(html.includes('<script type="module" src="/vps.js"></script>'));
+ assert.match(html,/<script type="module" src="\/vps\.js\?v=[0-9a-f]{12}"><\/script>/);
 });
 test('perfis exibem papel, atividade observada e rotinas sem conteúdo privado', async t => {
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);
