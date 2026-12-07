@@ -10,6 +10,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node
 import { dirname, join, resolve } from "node:path";
 import { scriptsDoCabecalho, validarCasos } from "./scripts.mjs";
 import { problemasDaSkill } from "./skills.mjs";
+import { lerContas } from "../claude-code/contas.mjs";
 import { moduloDesligado, nomeDeSkillDoMotor, origemDaSkill, pastaSoComLog, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerFato } from "../empresa/fatos.mjs";
@@ -198,7 +199,7 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
         qualidade(`casos.json inválido: ${e.message}`, rel(arqCasos));
       }
     }
-    const contrato = problemasDaSkill({ nome, conteudo: texto, casos });
+    const contrato = problemasDaSkill({ nome, conteudo: texto, casos, contas: lerContas(raiz) });
     for (const erro of contrato.erros) qualidade(erro, /^(caso|casos|nenhum caso)/.test(erro) ? rel(arqCasos) : rel(arq));
     // O aviso de tamanho é do lint, que sabe se existe `references/`; o do contrato repetiria.
     for (const aviso of contrato.avisos.filter((a) => !/150 linhas/.test(a))) qualidadeInfo(aviso, /^(caso|casos|nenhum caso)/.test(aviso) ? rel(arqCasos) : rel(arq));

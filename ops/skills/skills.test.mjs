@@ -139,6 +139,17 @@ test("owner ausente é erro", () => {
   assert.match(r.erros.join("\n"), /sem campo owner no frontmatter/);
 });
 
+test("conta-claude só vale dentro do registro de contas", () => {
+  const conteudo = CONTEUDO.replace("owner: dono", "owner: dono\nconta-claude: trabalho");
+  assert.deepEqual(problemasDaSkill({ nome: "enviar-orcamento", conteudo, casos: CASOS }), { ok: true, erros: [], avisos: [] });
+  const r = problemasDaSkill({ nome: "enviar-orcamento", conteudo, casos: CASOS, contas: { padrao: "pessoal", contas: [{ nome: "pessoal" }] } });
+  assert.deepEqual(r.erros, ["conta-claude: conta trabalho não existe"]);
+  assert.deepEqual(
+    problemasDaSkill({ nome: "enviar-orcamento", conteudo, casos: CASOS, contas: { padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] } }),
+    { ok: true, erros: [], avisos: [] },
+  );
+});
+
 test("caso de regressão exige espera.skill e pelo menos um critério", () => {
   const semSkill = { nome: "regressão", pedido: "Faz um orçamento.", espera: { citar: ["x"] }, regressao: true };
   const semCrit = { nome: "regressão", pedido: "Faz um orçamento.", espera: { skill: "enviar-orcamento" }, regressao: true };
