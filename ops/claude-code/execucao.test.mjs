@@ -213,3 +213,30 @@ test('limite: aviso que não recusou não conta; api_error sozinho conta', () =>
   g.linha(JSON.stringify({ type: 'result', is_error: true, api_error: 'usage_limit_reached', result: 'limit' }));
   assert.deepEqual(g.resultado().limite, { tipo: null, voltaEm: null });
 });
+
+test('rate_limit_event com unifiedWindows vira janelas; janela inválida fica fora', () => {
+  const f = criarFluxo();
+  f.linha(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning', resetsAt: 1797026400, rateLimitType: 'seven_day', utilization: 0.65, unifiedWindows: { five_hour: { utilization: 0.34, resetsAt: 1796630400, status: 'allowed' }, seven_day: { utilization: 0.65, resetsAt: 1797026400, status: 'allowed' } } } }));
+  const r = f.resultado();
+  assert.equal(r.janelas.cincoHoras.uso, 0.34);
+  assert.equal(r.janelas.cincoHoras.renovaEm, 1796630400000);
+  assert.equal(r.janelas.seteDias.uso, 0.65);
+  assert.equal(r.janelas.seteDias.renovaEm, 1797026400000);
+  assert.equal(r.limite, null, 'allowed_warning não é limite batido');
+  assert.equal(criarFluxo().resultado().janelas, null);
+  const g = criarFluxo();
+  g.linha(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 2, resetsAt: 1 }, seven_day: { utilization: 0.5 } } } }));
+  assert.deepEqual(g.resultado().janelas, {});
+  const h = criarFluxo();
+  h.linha(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.34, resetsAt: 1796630400 } } } }));
+  h.linha(JSON.stringify({ type: 'result', result: 'ok' }));
+  assert.equal(h.resultado().janelas.cincoHoras.uso, 0.34);
+});
+
+test('fraseDoLimite com conta troca a assinatura pela conta e pede trocar de conta', () => {
+  assert.equal(
+    fraseDoLimite({ tipo: 'seven_day', voltaEm: Date.UTC(2026, 11, 4, 22), conta: 'trabalho' }),
+    'O Claude Code bateu o limite semanal da conta trabalho. Volta em 4 dez, 19h. Até lá, troque a conta ou o modelo da conversa.',
+  );
+  assert.match(fraseDoLimite({ tipo: 'seven_day', conta: 'trabalho' }), /limite semanal da conta trabalho/);
+});

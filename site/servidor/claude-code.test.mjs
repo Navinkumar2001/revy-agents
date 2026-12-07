@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
+import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
@@ -18,6 +19,14 @@ const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 const FALSO = fileURLToPath(new URL('../../ops/claude-code/teste/claude-falso.mjs', import.meta.url));
 
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'cc-srv-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return p; }
+// Workspace com o módulo das contas ligado e o registro com as contas pedidas.
+function contaRaiz(t, contas = ['pessoal', 'trabalho']) {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { contasClaude: true } }));
+  writeFileSync(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: contas.map((nome) => ({ nome })) }));
+  return raiz;
+}
 function cicloFalso(extra = {}) {
   const estados = new Map(), chamadas = [];
   return {
@@ -513,4 +522,86 @@ test('limite da assinatura vira 429 com a frase em português, e a falha fica pa
   const ok2 = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok, segredos: () => [] });
   await ok2.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(ok2.falhas('ana'), []);
+});
+
+// ---------- contas do Claude ----------
+const JANELAS = {
+  cincoHoras: { uso: 0.34, renovaEm: 1796630400000 },
+  seteDias: { uso: 0.65, renovaEm: 1797026400000 },
+};
+const EXEMPLO = '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1797026400,"rateLimitType":"seven_day","utilization":0.65,"unifiedWindows":{"five_hour":{"utilization":0.34,"resetsAt":1796630400,"status":"allowed"},"seven_day":{"utilization":0.65,"resetsAt":1797026400,"status":"allowed"}}}}';
+
+test('enviar: a conta escolhida leva o CLAUDE_CONFIG_DIR; pessoal ou módulo desligado não leva', async (t) => {
+  const raiz = contaRaiz(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' });
+  assert.equal(r.conta, 'trabalho');
+  assert.ok(chamadas[0].env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(chamadas[1].env, undefined, 'pessoal usa a pasta de sempre');
+  const semRaiz = pasta(t), sem = [];
+  const semModulo = criarClaudeCode({ raiz: semRaiz, home: join(semRaiz, 'casa'), estadoPassos: () => semRaiz, login: logado, ciclo: cicloFalso(), rodar: async (o) => { sem.push(o); return ok(o); } });
+  await semModulo.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(sem[0].env, undefined, 'módulo desligado: nada de conta');
+});
+
+test('enviar: conta fora do registro é 400 Conta do Claude desconhecida', async (t) => {
+  const raiz = contaRaiz(t), semRaiz = pasta(t);
+  for (const r of [raiz, semRaiz]) {
+    const cc = criarClaudeCode({ raiz: r, home: join(r, 'casa'), estadoPassos: () => r, login: logado, ciclo: cicloFalso(), rodar: ok });
+    await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'sumiu' }), (e) => e.status === 400 && e.message === 'Conta do Claude desconhecida.');
+  }
+});
+
+test('contas(): estado e limites por conta; conta sem leitura fica com limites null', async (t) => {
+  const raiz = contaRaiz(t);
+  gravarLimites(raiz, 'trabalho', JANELAS, 1796600000000);
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso() });
+  const r = await cc.contas();
+  assert.deepEqual(r.map((c) => c.nome), ['pessoal', 'trabalho']);
+  assert.equal(r[0].estado, 'logado');
+  assert.deepEqual(r[0].limites, null);
+  assert.deepEqual(r[1].limites, { janelas: JANELAS, lidoEm: 1796600000000 });
+});
+
+test('atualizarLimites: roda o claude da conta, lê as janelas do fluxo e grava', async (t) => {
+  const raiz = contaRaiz(t), chamadas = [];
+  const executarLimites = async (bin, args, opcoes) => { chamadas.push({ bin, args, opcoes }); return { status: 0, stdout: EXEMPLO + '\n' }; };
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), executarLimites, agora: () => 42 });
+  const janelas = await cc.atualizarLimites('trabalho');
+  assert.equal(janelas.cincoHoras.uso, 0.34);
+  assert.equal(janelas.seteDias.renovaEm, 1797026400000);
+  assert.deepEqual(chamadas[0].args, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '']);
+  assert.equal(chamadas[0].opcoes.tempo, 60000);
+  assert.ok(chamadas[0].opcoes.env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
+  assert.deepEqual(lerLimites(raiz).trabalho, { janelas, lidoEm: 42 });
+});
+
+test('atualizarLimites: uma chamada por conta de cada vez devolve a mesma promessa', async (t) => {
+  const raiz = contaRaiz(t);
+  let soltar, vezes = 0;
+  const executarLimites = () => { vezes++; return new Promise((ok) => { soltar = () => ok({ status: 0, stdout: EXEMPLO }); }); };
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), executarLimites });
+  const a = cc.atualizarLimites('trabalho'), b = cc.atualizarLimites('trabalho');
+  assert.equal(a, b);
+  soltar();
+  assert.equal((await a).cincoHoras.uso, 0.34);
+  assert.equal(vezes, 1);
+});
+
+test('rota /api/claude-contas/limites: só com o módulo, só dono, valida a conta e devolve as janelas', async (t) => {
+  const pedidas = [];
+  const cc = falsoCC({ atualizarLimites: async (conta) => { pedidas.push(conta); return { cincoHoras: { uso: 0.34, renovaEm: 1796630400000 } }; } });
+  const a = await subir(t, { ana: { dono: true } }, cc);
+  assert.equal((await a.post('/api/claude-contas/limites', { conta: 'pessoal' })).status, 404, 'desligado, a rota não existe');
+  await writeFile(join(a.raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { contasClaude: true } }));
+  await writeFile(join(a.raiz, 'config', 'contas-claude.json'), JSON.stringify({ contas: [{ nome: 'trabalho' }] }));
+  assert.equal((await a.post('/api/claude-contas/limites', { conta: 'sumiu' })).status, 400);
+  assert.deepEqual(pedidas, []);
+  const r = await a.post('/api/claude-contas/limites', { conta: 'trabalho' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(pedidas, ['trabalho']);
+  assert.deepEqual(await r.json(), { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1796630400000 } } });
+  await writeFile(arquivoPessoas(a.raiz), JSON.stringify({ ana: {} }));
+  assert.equal((await a.post('/api/claude-contas/limites', { conta: 'trabalho' })).status, 403);
 });

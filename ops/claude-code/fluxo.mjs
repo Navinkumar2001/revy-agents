@@ -50,20 +50,29 @@ const saidaDe = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter(
 
 // Limite da assinatura (conta Claude, não API): o CLI manda `rate_limit_event` com status "rejected" e fecha com
 // `result` is_error e api_error "usage_limit_reached" (visto na VPS em 03/12/2026: "You've hit your weekly limit · resets ...").
+// O mesmo evento, com `unifiedWindows`, traz o uso corrente das janelas de 5 horas e 7 dias de cada conta.
 const TIPOS_DE_LIMITE = { five_hour: "de 5 horas", seven_day: "semanal", seven_day_opus: "semanal do Opus", seven_day_sonnet: "semanal do Sonnet" };
+const JANELAS = [["five_hour", "cincoHoras"], ["seven_day", "seteDias"]];
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-export function fraseDoLimite({ tipo, voltaEm } = {}, { fuso = "America/Sao_Paulo" } = {}) {
+// Uso entre 0 e 1 e reset em segundos: fora disso, a janela nem entra.
+const janelaValida = (w) => {
+  const uso = w?.utilization, renovaEm = w?.resetsAt;
+  return Number.isFinite(uso) && uso >= 0 && uso <= 1 && Number.isFinite(renovaEm) ? { uso, renovaEm: renovaEm * 1000 } : null;
+};
+export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/Sao_Paulo" } = {}) {
   let volta = "";
   if (Number.isFinite(voltaEm)) {
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: fuso, day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(voltaEm)).map((x) => [x.type, x.value]));
     volta = ` Volta em ${Number(p.day)} ${MESES[Number(p.month) - 1]}, ${Number(p.hour)}h${p.minute === "00" ? "" : p.minute}.`;
   }
-  return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} da assinatura.${volta} Até lá, troque o modelo da conversa.`;
+  const onde = conta ? `da conta ${conta}` : "da assinatura";
+  const depois = conta ? "Até lá, troque a conta ou o modelo da conversa." : "Até lá, troque o modelo da conversa.";
+  return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
 }
 
 export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
-  let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null;
+  let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null;
   const textos = []; // cada bloco `text` do turno, em ordem
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
@@ -98,9 +107,16 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
         abertos.delete(b.tool_use_id);
         saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: saidaDe(b.content) });
       }
-    } else if (e.type === "rate_limit_event" && e.rate_limit_info?.status === "rejected") {
+    } else if (e.type === "rate_limit_event") {
       const i = e.rate_limit_info;
-      limite = { tipo: typeof i.rateLimitType === "string" ? i.rateLimitType : null, voltaEm: Number.isFinite(i.resetsAt) ? i.resetsAt * 1000 : null };
+      if (i?.unifiedWindows) {
+        janelas ??= {};
+        for (const [de, para] of JANELAS) {
+          const j = janelaValida(i.unifiedWindows[de]);
+          if (j) janelas[para] = j;
+        }
+      }
+      if (i?.status === "rejected") limite = { tipo: typeof i.rateLimitType === "string" ? i.rateLimitType : null, voltaEm: Number.isFinite(i.resetsAt) ? i.resetsAt * 1000 : null };
     } else if (e.type === "result") {
       final = e;
       if (e.api_error === "usage_limit_reached") limite ??= { tipo: null, voltaEm: null };
@@ -109,16 +125,16 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
   }
   // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude.
   function resultado() {
-    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false, limite };
+    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false, limite, janelas };
     const erro = final.is_error === true ? String(final.result || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
     const u = final.usage ?? {};
     const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
     const contexto = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens].reduce((s, v) => s + (n(v) ?? 0), 0) || null;
     // A janela é a que o próprio Claude Code informa por modelo (Opus 5.5 = 1M); sem ela, 1M, a dos modelos atuais.
-    const janelas = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
-    const janela = janelas.length ? Math.max(...janelas) : 1_000_000;
+    const janelasDeContexto = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
+    const janela = janelasDeContexto.length ? Math.max(...janelasDeContexto) : 1_000_000;
     return {
-      texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null,
+      texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
       custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
     };
   }

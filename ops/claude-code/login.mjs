@@ -18,10 +18,11 @@ const DICA_AUSENTE = "O binário claude não está instalado na VPS (instale o C
 const TEMPO = 8000;
 
 // Roda o binário e junta stdout; nunca lança por status diferente de 0, só por não conseguir iniciar.
-export function executarSimples(bin, args, { tempo = TEMPO } = {}) {
+// `env` é só o extra de quem chamou (a pasta da conta), por cima do ambiente do painel.
+export function executarSimples(bin, args, { tempo = TEMPO, env } = {}) {
   return new Promise((ok, falha) => {
     let filho, saida = "", venceu = false;
-    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false }); } catch (e) { return falha(e); }
+    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false, ...(env && { env: { ...process.env, ...env } }) }); } catch (e) { return falha(e); }
     const relogio = setTimeout(() => { venceu = true; filho.kill(); }, tempo);
     filho.stdout.on("data", (p) => { if (saida.length < 65536) saida += p; });
     filho.on("error", (e) => { clearTimeout(relogio); falha(e); });
@@ -41,9 +42,9 @@ export async function versaoDoClaude({ executar = executarSimples, bin = BINARIO
   }
 }
 
-export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now() } = {}) {
+export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env } = {}) {
   let r;
-  try { r = await executar(bin, ["auth", "status", "--json"]); }
+  try { r = await executar(bin, ["auth", "status", "--json"], { env }); }
   catch (e) { return e?.code === "ENOENT" ? { estado: "ausente", dica: DICA_AUSENTE } : { estado: "expirou", dica: DICA_LOGIN }; }
   let info;
   try { info = JSON.parse(r.stdout); } catch { return { estado: "expirou", dica: DICA_LOGIN }; }

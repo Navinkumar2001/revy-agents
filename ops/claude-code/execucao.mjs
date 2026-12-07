@@ -57,7 +57,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       emitir(resto);
       const r = fluxo.resultado();
       // Sem `result`, mas com o limite da assinatura recusado no fluxo: o erro leva o limite para o painel dizer quando volta.
-      const comLimite = (e) => (r.limite ? Object.assign(e, { limite: r.limite }) : e);
+      const comLimite = (e) => (r.limite ? Object.assign(e, { limite: r.limite, ...(r.janelas && { janelas: r.janelas }) }) : e);
       if (!r.completo && codigo !== 0) return falha(comLimite(new Error(erros.trim().split("\n").pop() || `o claude saiu com código ${codigo}`)));
       if (!r.completo) return falha(comLimite(new Error("o fluxo do Claude Code acabou sem resultado")));
       ok(r);

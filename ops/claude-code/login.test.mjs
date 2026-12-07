@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BINARIO, estadoDoClaude, versaoDoClaude } from './login.mjs';
+import { BINARIO, estadoDoClaude, executarSimples, versaoDoClaude } from './login.mjs';
 
 test('BINARIO: CLAUDE_BIN manda; senão o instalador oficial em ~/.local/bin; senão o do PATH', () => {
   const home = '/home/g';
@@ -56,4 +56,18 @@ test('outro erro ao executar vale expirou', async () => {
 test('a resposta nunca leva e-mail nem organização', async () => {
   const r = await estadoDoClaude({ executar: com({ status: 0, stdout: JSON.stringify({ loggedIn: true, email: 'a@b.c', orgName: 'Org' }) }), agora: AGORA });
   assert.deepEqual(Object.keys(r).sort(), ['dica', 'estado']);
+});
+
+test('executarSimples: env vai ao filho junto com o ambiente do painel', async () => {
+  const r = await executarSimples(process.execPath, ['-e', 'process.stdout.write(process.env.CLAUDE_CONFIG_DIR ?? "nada")'], { env: { CLAUDE_CONFIG_DIR: '/h/.claude-contas/trabalho' } });
+  assert.equal(r.stdout, '/h/.claude-contas/trabalho');
+});
+
+test('estadoDoClaude repassa env ao executor', async () => {
+  let visto;
+  const executar = async (bin, args, opcoes) => { visto = { bin, args, opcoes }; return { status: 0, stdout: '{"loggedIn":true}' }; };
+  const env = { CLAUDE_CONFIG_DIR: '/h/.claude-contas/trabalho' };
+  const r = await estadoDoClaude({ executar, bin: 'claude', agora: AGORA, env });
+  assert.equal(r.estado, 'logado');
+  assert.deepEqual(visto, { bin: 'claude', args: ['auth', 'status', '--json'], opcoes: { env } });
 });

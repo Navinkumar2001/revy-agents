@@ -25,3 +25,19 @@ export const podeEnviar = estado => estado?.estado === 'logado';
 export const escritaNoChat = escrita => escrita === true
   ? { ligada: true, rotulo: 'Escrita liberada', ligar: false, dica: 'Ligada: o Claude Code edita, roda testes e o servidor commita e empurra. Clique para voltar a só ler.' }
   : { ligada: false, rotulo: 'Só leitura', ligar: true, dica: 'O Claude Code só lê. Clique para liberar editar, commitar e empurrar.' };
+
+// Uso de uma janela da conta, como o seletor mostra: "5h 34% · renova 21h". No mesmo dia vale a hora;
+// em outro dia, o dia. Leitura com mais de 1 h avisa há quanto tempo foi lida.
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const emSaoPaulo = (ms, opcoes) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', ...opcoes }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+export function textoDoLimite({ janela, lidoEm } = {}, { rotulo = '', agora = Date.now() } = {}) {
+  if (!janela || !Number.isFinite(janela.uso) || !Number.isFinite(janela.renovaEm)) return `${rotulo} sem dado`;
+  const pct = Math.round(janela.uso * 100);
+  const r = emSaoPaulo(janela.renovaEm, { day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
+  const hoje = emSaoPaulo(agora, { day: 'numeric', month: 'numeric', year: 'numeric' });
+  const mesmoDia = r.day === hoje.day && r.month === hoje.month && r.year === hoje.year;
+  const renova = mesmoDia ? `${Number(r.hour)}h${r.minute === '00' ? '' : r.minute}` : `${Number(r.day)} ${MESES[Number(r.month) - 1]}`;
+  const horas = Math.floor((agora - lidoEm) / 3_600_000);
+  const lido = Number.isFinite(lidoEm) && agora - lidoEm > 3_600_000 ? ` · lido há ${horas} h` : '';
+  return `${rotulo} ${pct}% · renova ${renova}${lido}`;
+}
