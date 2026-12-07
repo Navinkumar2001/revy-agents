@@ -12,14 +12,16 @@ const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
 // compactação). Spec do agente da empresa, seção 1: DeepSeek 400 mil, Claude 200 mil.
 // O primeiro é o padrão (opencode-go). O segundo é o mesmo modelo pelo DeepSeek direto (plugin @openclaw/deepseek-provider),
 // a reserva: lá o id é `deepseek-flash`, o nome antigo deepseek-v4.1-flash volta 400 (medido em 11 nov 2026).
+// `imagem`: o opencode-go aceita imagem nesse modelo (7 dez 2026: DeepSeek e MiMo acertaram a cor de um PNG; o Muse errou).
+// Sem `image` no `input`, o OpenClaw nem manda a foto e o agente responde que não vê.
 export const MODELOS = [
-  { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
+  { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000, imagem: true },
   { ref: 'deepseek/deepseek-flash', nome: 'DeepSeek V4.1 Flash (direto)', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
   { ref: 'anthropic/claude-opus-5-5', nome: 'Claude Opus 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
   { ref: 'anthropic/claude-sonnet-5-5', nome: 'Claude Sonnet 5.5', esforcos: claude, padrao: 'high', contexto: 200000 },
   { ref: 'anthropic/claude-haiku-5-5', nome: 'Claude Haiku 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
   { ref: 'opencode-go/muse-spark-1.3-contributor', nome: 'Muse Spark 1.3 Contributor', esforcos: ['minimal', 'low', 'medium', 'high', 'xhigh'], padrao: 'medium', contexto: 256000 },
-  { ref: 'opencode-go/mimo-v2.6-flash', nome: 'MiMo V2.6 Flash', esforcos: ['off'], padrao: 'off', fixo: 'Raciocínio sempre ativo. Este modelo não permite ajustar o esforço.', contexto: 256000 },
+  { ref: 'opencode-go/mimo-v2.6-flash', nome: 'MiMo V2.6 Flash', esforcos: ['off'], padrao: 'off', fixo: 'Raciocínio sempre ativo. Este modelo não permite ajustar o esforço.', contexto: 256000, imagem: true },
 ];
 export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: [MODELOS[1].ref] };
 export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY' };
@@ -81,7 +83,7 @@ export const CATALOGO_MODELOS = {
     // O plugin opencode-go tira os níveis de pensamento de compat.supportedReasoningEfforts. Sem ele, trata o
     // modelo como raciocínio fixo (só "off"): o esforço do painel vira off e o reasoning_content é descartado.
     'opencode-go': { baseUrl: 'https://opencode.ai/zen/go/v1', api: 'openai-completions', models: modelosDe('opencode-go', m => ({
-      input: ['text'], contextWindow: m.contexto, maxTokens: m.ref.includes('deepseek') ? 384000 : 64000,
+      input: m.imagem ? ['text', 'image'] : ['text'], contextWindow: m.contexto, maxTokens: m.ref.includes('deepseek') ? 384000 : 64000,
       ...(!m.fixo && { compat: { supportsReasoningEffort: true, supportedReasoningEfforts: m.esforcos.filter(e => e !== 'off') } }),
     })) },
   },

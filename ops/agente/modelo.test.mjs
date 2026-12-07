@@ -57,6 +57,15 @@ test("os modelos do opencode-go declaram os esforços que o painel oferece; sem 
   assert.equal(go.find(m => m.id === 'mimo-v2.6-flash').compat, undefined);
 });
 
+test("DeepSeek e MiMo do opencode-go recebem imagem; o Muse e o DeepSeek direto ficam só com texto", () => {
+  const go = CATALOGO_MODELOS.providers['opencode-go'].models;
+  const entrada = id => go.find(m => m.id === id).input;
+  assert.deepEqual(entrada('deepseek-v4.1-flash'), ['text', 'image']);
+  assert.deepEqual(entrada('mimo-v2.6-flash'), ['text', 'image']);
+  assert.deepEqual(entrada('muse-spark-1.3-contributor'), ['text']);
+  assert.deepEqual(CATALOGO_MODELOS.providers.deepseek.models.find(m => m.id === 'deepseek-flash').input, ['text']);
+});
+
 test('janela por modelo no catálogo (é o "quando compacta") e preço de entrada nas opções do painel, para o aviso de troca', async () => {
   const { opcoesDaConversa } = await import('./modelo.mjs'); const { PRECOS } = await import('../operacao/consumo.mjs');
   const todos = Object.values(CATALOGO_MODELOS.providers).flatMap(p => p.models);
