@@ -890,10 +890,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           loginClaude.encerrar(de);
           // Skills e projetos que apontavam para ela seguem o nome novo (ou ficam sem conta), no mesmo commit; o uso e as
           // conversas também. Conversa que o banco não conseguiu trocar cai na padrão com aviso, na hora de rodar.
-          const mexidos = [...r.mexidos, ...trocarReferencias(raiz, de, para)];
-          moverLimites(raiz, de, para);
+          // O registro já mudou: se a troca estourar no meio, o que já foi gravado vai mesmo assim para o commit e o erro diz o que faltou.
+          const mexidos = [...r.mexidos];
+          let falhou = null;
+          try { trocarReferencias(raiz, de, para, mexidos); moverLimites(raiz, de, para); } catch (e) { falhou = e; }
           try { await conversas.trocarContaClaude?.(de, para); } catch (e) { console.error(`Painel: as conversas da conta ${de} não foram trocadas: ${e?.message ?? e}`); }
           const commit = await gravarNoGit(mexidos);
+          if (falhou) {
+            console.error(`Painel: a troca das referências da conta ${de} parou no meio: ${falhou?.message ?? falhou}`);
+            throw erro(500,`A conta ${de} foi ${acao === 'renomear' ? `renomeada para ${para}` : 'removida'}, mas a troca nas skills e projetos parou no meio (${falhou?.message ?? falhou}). Confira os que ainda citam ${de}.`);
+          }
           return json(200,{contas:await claudeCode.contas(),commit});
         }
         if (caminho === '/api/claude-code/mensagem') {

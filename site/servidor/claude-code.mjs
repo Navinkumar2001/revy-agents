@@ -39,7 +39,11 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 const DEPOIS_DO_COMMIT = (brain) => brain
   ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou."
   : " O servidor envia para a main do repo (ou abre um PR rascunho se não der). Não diga que está pronto ou no ar: o painel acrescenta à resposta o que aconteceu.";
-const NOTA_PARADO = '[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
+// --resume de uma sessão que o Claude Code não acha (histórico apagado, pasta de conta sem o link `projects`): a mensagem
+// roda de novo como conversa nova, com a nota da primeira mensagem, e o Gustavo é avisado.
+const SEM_CONVERSA = /No conversation found with session ID/i;
+const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no Claude Code; esta é uma conversa nova, sem o histórico dela. Se precisar de algo de antes, pergunte.]';
+const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 const NOTA = (cwd, branch, leitura, livre, brain) => leitura
   ? "[Painel: conversa do Claude Code SÓ LEITURA (o dono não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em \"Liberar escrita\".]"
   : livre
@@ -95,6 +99,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     const login = await estado({ forcar: true, conta });
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
+    // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
+    // pasta. Daqui até o ocupados.set não há await, então remover depois disso já cai no 409 do emUso.
+    if (!contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     prepararConta(conta);
     const envConta = ambienteDaConta(conta);
     const fraseDaConta = (limite) => fraseDoLimite(ligado() ? { ...limite, conta } : limite);
@@ -103,7 +110,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
 
     const parar = new AbortController();
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
-    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta };
+    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null };
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
@@ -174,14 +181,20 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const prospeccao = ehDono(raiz, pessoa);
       if (prospeccao) mcpConfig = { mcpServers: { ...configMcpProspeccao({ raiz, pessoa, env }), ...mcpConfig?.mcpServers } };
       const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, node: process.execPath, script: HOOK, reposDir });
-      const avisos = [...((p.nota ?? p.primeira) ? [NOTA(p.cwd, p.branch, leitura, livre, !repo)] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
+      const nota = NOTA(p.cwd, p.branch, leitura, livre, !repo);
+      const avisos = [...((p.nota ?? p.primeira) ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
-      let r;
+      let r, recomecou = false;
+      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
+        // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
+        aoSessao: () => ciclo.iniciou(id) });
       try {
-        r = await rodar({ bin, binArgs, cwd: p.cwd, texto: pedidoAoClaude, sessao: id, primeira: p.primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
-          // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
-          aoSessao: () => ciclo.iniciou(id) });
+        r = await rodarCom(p.primeira, pedidoAoClaude);
+        if (!p.primeira && SEM_CONVERSA.test(r?.erro ?? '')) {
+          recomecou = true;
+          r = await rodarCom(true, `${[NOTA_RECOMECO, ...(avisos.includes(nota) ? [] : [nota]), ...avisos].join('\n')}\n\n${texto}`);
+        }
       } catch (e) {
         // Parado pelo botão: não é erro. O que já estava mexido vira commit na branch da conversa e a resposta diz isso;
         // a pergunta e os passos ficam na conversa (antes sumiam, e o texto voltava ao campo).
@@ -216,6 +229,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
       let mensagem = resposta || '(sem texto)';
+      if (recomecou) mensagem = `_O Claude Code não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
       if (semNavegador) mensagem += `
 
 _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`;
@@ -247,7 +261,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     t.parar.abort();
     return true;
   }
-  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde }) => ({ conversa, texto, desde }));
+  // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
+  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta }) => ({ conversa, texto, desde, modelo: CLAUDE_CODE.ref, ...(esforco && { esforco }), conta }));
 
   // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
   async function liberar({ conversa, ligar }) {

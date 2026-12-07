@@ -188,6 +188,24 @@ test('renomear leva junto a skill, o projeto, o uso e as conversas; remover tira
   assert.deepEqual(trocas.at(-1), ['firma', null]);
 });
 
+test('renomear que falha no meio da troca de referências commita o que já mudou e diz o que faltou', async (t) => {
+  const s = await subir(t);
+  await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' });
+  await mkdir(join(s.raiz, 'Skills', 'vagas'), { recursive: true });
+  await writeFile(join(s.raiz, 'Skills', 'vagas', 'SKILL.md'), '---\nname: vagas\nconta-claude: trabalho\n---\n\n# Vagas\n');
+  // Uma SKILL.md que é pasta: a leitura estoura no meio da troca.
+  await mkdir(join(s.raiz, 'Skills', 'quebrada', 'SKILL.md'), { recursive: true });
+  const r = await s.post('/api/claude-contas/renomear', { de: 'trabalho', para: 'firma' });
+  assert.equal(r.status, 500);
+  assert.match(r.corpo.erro, /renomeada/);
+  assert.match(r.corpo.erro, /trabalho/);
+  assert.deepEqual(registro(s.raiz).contas.map((c) => c.nome), ['pessoal', 'firma']);
+  const ultimo = s.commits.at(-1);
+  assert.ok(ultimo.includes('config/contas-claude.json'));
+  // O que a troca já tinha gravado antes de estourar vai no mesmo commit.
+  if (/conta-claude: firma/.test(readFileSync(join(s.raiz, 'Skills', 'vagas', 'SKILL.md'), 'utf8'))) assert.ok(ultimo.includes('Skills/vagas/SKILL.md'));
+});
+
 test('conta em uso não é renomeada nem removida (409)', async (t) => {
   const s = await subir(t, { ocupadas: new Set(['trabalho']) });
   await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' });

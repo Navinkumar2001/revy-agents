@@ -192,6 +192,16 @@ test('fluxo.resultado expõe textos: cada bloco text do turno, em ordem', () => 
   assert.deepEqual(criarFluxo().resultado().textos, []);
 });
 
+test('erro sem result: a mensagem de errors[] vira o erro, não só o subtype', () => {
+  // Saída real do CLI 2.1.332 com --resume de uma sessão que não existe.
+  const f = criarFluxo();
+  f.linha(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 's', errors: ['No conversation found with session ID: s'] }));
+  assert.equal(f.resultado().erro, 'No conversation found with session ID: s');
+  const g = criarFluxo();
+  g.linha(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 's' }));
+  assert.equal(g.resultado().erro, 'error_during_execution');
+});
+
 test('limite da assinatura: o fluxo guarda o tipo e quando volta, e a frase sai em português', () => {
   const f = criarFluxo();
   f.linha(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1796421600, rateLimitType: 'seven_day' } }));

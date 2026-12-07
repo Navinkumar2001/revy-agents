@@ -23,7 +23,10 @@ const TEMPO = 8000;
 export function executarSimples(bin, args, { tempo = TEMPO, env, ambiente, cwd } = {}) {
   return new Promise((ok, falha) => {
     let filho, saida = "", venceu = false;
-    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false, ...(cwd && { cwd }), ...(ambiente ? { env: ambiente } : env && { env: { ...process.env, ...env } }) }); } catch (e) { return falha(e); }
+    // Com a pasta de uma conta, um CLAUDE_CODE_OAUTH_TOKEN do painel ganharia da pasta: `auth status` diria logada sem estar.
+    const comPainel = env && { ...process.env, ...env };
+    if (comPainel?.CLAUDE_CONFIG_DIR && !Object.hasOwn(env, "CLAUDE_CODE_OAUTH_TOKEN")) delete comPainel.CLAUDE_CODE_OAUTH_TOKEN;
+    try { filho = spawn(bin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, shell: false, ...(cwd && { cwd }), ...(ambiente ? { env: ambiente } : comPainel && { env: comPainel }) }); } catch (e) { return falha(e); }
     const relogio = setTimeout(() => { venceu = true; filho.kill(); }, tempo);
     filho.stdout.on("data", (p) => { if (saida.length < 65536) saida += p; });
     filho.on("error", (e) => { clearTimeout(relogio); falha(e); });

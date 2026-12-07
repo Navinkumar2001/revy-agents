@@ -126,7 +126,9 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
   // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude.
   function resultado() {
     if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false, limite, janelas };
-    const erro = final.is_error === true ? String(final.result || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
+    // Sem `result` (ex.: --resume de sessão que não existe), o motivo vem em `errors[]`; o subtype sozinho não diz nada.
+    const primeiroErro = Array.isArray(final.errors) ? final.errors.find((e) => typeof e === "string" && e.trim()) : null;
+    const erro = final.is_error === true ? String(final.result || primeiroErro || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
     const u = final.usage ?? {};
     const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
     const contexto = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens].reduce((s, v) => s + (n(v) ?? 0), 0) || null;

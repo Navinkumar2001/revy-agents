@@ -106,6 +106,16 @@ test('falha ao clonar vira 400 sem rodar; erro do Claude vira 502; erro de login
   await assert.rejects(mk({ rodar: async (o) => ({ ...(await ok(o)), erro: 'Invalid API key · Please run /login' }) }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && /\/login/.test(e.message));
 });
 
+test('andamento leva modelo, esforço e conta do turno, para a página recarregada reabrir como estava', async (t) => {
+  const raiz = contaRaiz(t); let soltar;
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: (o) => new Promise((res) => { soltar = () => res(ok(o)); }) });
+  const turno = cc.enviar({ texto: 'longa', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho', esforco: 'max' });
+  for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
+  const [a] = cc.andamento('ana');
+  assert.deepEqual({ conversa: a.conversa, modelo: a.modelo, esforco: a.esforco, conta: a.conta }, { conversa: CONVERSA, modelo: 'claude-code', esforco: 'max', conta: 'trabalho' });
+  soltar(); await turno;
+});
+
 test('uma mensagem por vez por conversa; parar corta o Claude, salva o que estava feito e responde normal', async (t) => {
   const raiz = pasta(t); let soltar;
   const ciclo = cicloFalso();
@@ -619,6 +629,50 @@ test('enviar numa conta: cria a pasta com o link projects antes de rodar (conta 
   assert.equal(existsSync(join(casa, '.claude-contas', 'trabalho')), false);
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' });
   assert.ok(existsSync(join(casa, '.claude-contas', 'trabalho', 'projects')));
+});
+
+test('conta removida enquanto o login era conferido: 400 e nenhuma pasta recriada', async (t) => {
+  const raiz = contaRaiz(t), casa = join(raiz, 'casa');
+  // O login demora (o `claude auth status` real leva segundos); a conta sai do registro nesse meio tempo.
+  const lento = async () => { writeFileSync(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }] })); return { estado: 'logado', dica: '' }; };
+  let rodou = 0;
+  const cc = criarClaudeCode({ raiz, home: casa, estadoPassos: () => raiz, login: lento, ciclo: cicloFalso(), rodar: async (o) => { rodou++; return ok(o); } });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' }), (e) => e.status === 400 && /desconhecida/.test(e.message));
+  assert.equal(existsSync(join(casa, '.claude-contas', 'trabalho')), false);
+  assert.equal(rodou, 0);
+  assert.equal(cc.emUso('trabalho'), false);
+});
+
+test('--resume que não acha a conversa: roda de novo como conversa nova e avisa', async (t) => {
+  const raiz = pasta(t);
+  const chamadas = [];
+  const ciclo = cicloFalso();
+  const rodar = async (o) => {
+    chamadas.push({ primeira: o.primeira, texto: o.texto });
+    if (!o.primeira) return { texto: '', erro: `No conversation found with session ID: ${o.sessao}`, sessao: o.sessao, custo: 0, uso: null };
+    return ok(o);
+  };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar });
+  await cc.enviar({ texto: 'primeira', conversa: CONVERSA, pessoa: 'ana' });
+  ciclo.iniciou(CONVERSA);
+  const r = await cc.enviar({ texto: 'segunda', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(chamadas.map((c) => c.primeira), [true, false, true]);
+  assert.match(chamadas[2].texto, /conversa nova/i);
+  assert.match(chamadas[2].texto, /segunda$/);
+  assert.match(r.mensagem, /conversa anterior/i);
+  assert.match(r.mensagem, /feito/);
+});
+
+test('--resume que falha por outro motivo não vira conversa nova', async (t) => {
+  const raiz = pasta(t);
+  const ciclo = cicloFalso();
+  let vezes = 0;
+  const rodar = async (o) => { vezes++; return o.primeira ? ok(o) : { texto: '', erro: 'outra coisa quebrou', sessao: o.sessao, custo: 0, uso: null }; };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar });
+  await cc.enviar({ texto: 'primeira', conversa: CONVERSA, pessoa: 'ana' });
+  ciclo.iniciou(CONVERSA);
+  await assert.rejects(cc.enviar({ texto: 'segunda', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 502);
+  assert.equal(vezes, 2);
 });
 
 test('login expirado de outra conta manda entrar de novo pelo Meu perfil, não rodar /login na VPS', async (t) => {

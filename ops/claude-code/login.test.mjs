@@ -63,6 +63,16 @@ test('executarSimples: env vai ao filho junto com o ambiente do painel', async (
   assert.equal(r.stdout, '/h/.claude-contas/trabalho');
 });
 
+test('executarSimples: com a pasta de uma conta, o CLAUDE_CODE_OAUTH_TOKEN do painel não vai ao filho', async (t) => {
+  const antes = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = 'token-do-painel';
+  t.after(() => { if (antes === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN; else process.env.CLAUDE_CODE_OAUTH_TOKEN = antes; });
+  const script = 'process.stdout.write(process.env.CLAUDE_CODE_OAUTH_TOKEN ?? "nada")';
+  assert.equal((await executarSimples(process.execPath, ['-e', script], { env: { CLAUDE_CONFIG_DIR: '/h/.claude-contas/trabalho' } })).stdout, 'nada');
+  // A pessoal (sem pasta própria) segue com o ambiente do painel como antes.
+  assert.equal((await executarSimples(process.execPath, ['-e', script])).stdout, 'token-do-painel');
+});
+
 test('estadoDoClaude repassa env ao executor', async () => {
   let visto;
   const executar = async (bin, args, opcoes) => { visto = { bin, args, opcoes }; return { status: 0, stdout: '{"loggedIn":true}' }; };
