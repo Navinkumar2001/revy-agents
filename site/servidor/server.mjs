@@ -55,7 +55,7 @@ import { homedir } from 'node:os';
 import { criarTela } from './tela-vps.mjs';
 import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
-import { PADRAO_CONVERSA, ehClaude, escolhaDaConversa, opcoesDaConversa } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PADRAO_CONVERSA, ehClaude, ehClaudeCode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
@@ -906,6 +906,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const quem = dono();
+          // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
+          const modeloCC = dados.modelo === undefined || dados.modelo === null ? CLAUDE_CODE.ref : dados.modelo;
+          if (!ehClaudeCode(modeloCC) || (modeloCC === CLAUDE_CODE_DEEPSEEK.ref && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude Code.');
+          const comConta = contasClaudeLigado() && modeloCC === CLAUDE_CODE.ref;
           // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador. Ligado, a mesma regra
           // do navegador: a escolhida e, sem ela (aba aberta antes de ligar), a padrão do registro; conta que sumiu cai com aviso.
           const { conta, aviso: avisoConta } = contasClaudeLigado()
@@ -914,15 +918,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
           const r = await durante(async () => {
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
-            const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos});
+            const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC});
             const pergunta = {role:'user',texto:dados.texto,...(anexos && {anexos:anexos.map(nome => ({nome}))})};
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
-            try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:'claude-code',esforco:dados.esforco ?? null,...(contasClaudeLigado() && {contaClaude:conta}),mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {contaClaude:conta}),mensagens:[pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
             return r;
           });
           resposta.setHeader('Cache-Control','no-store');
-          return json(200,{...r,escolha:{modelo:'claude-code',esforco:dados.esforco ?? null,...(contasClaudeLigado() && {conta,...(avisoConta && {avisoConta})})}});
+          return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
         }
         if (caminho === '/api/agente/mensagem') {
           // O agente segue mesmo com a aba fechada: a troca vai para o banco e o push avisa. Quem para é /api/agente/cancelar.

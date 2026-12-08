@@ -91,10 +91,22 @@ export function gravarContas(raiz, registro) {
 // O login de cada conta fica junto da pasta dela; o `projects` é o mesmo da pessoal para o Claude ver o histórico.
 export function prepararPasta(nome, home = homedir()) {
   conferirNome(nome);
+  const pasta = pastaDaConta(nome, home);
+  if (nome === PESSOAL) {
+    mkdirSync(join(home, '.claude', 'projects'), { recursive: true });
+    return pasta;
+  }
+  return pastaComHistorico(pasta, home);
+}
+
+// Claude Code (DeepSeek): pasta própria, sem login nenhum (a chave do OpenCode vai pelo ambiente), fora do registro de
+// contas para não virar opção do seletor. O `projects` é o da pessoal: a conversa troca de modelo e segue o histórico.
+export const pastaDoOpencode = (home = homedir()) => join(home, '.claude-opencode');
+export const prepararPastaDoOpencode = (home = homedir()) => pastaComHistorico(pastaDoOpencode(home), home);
+
+function pastaComHistorico(pasta, home) {
   const projects = join(home, '.claude', 'projects');
   mkdirSync(projects, { recursive: true });
-  const pasta = pastaDaConta(nome, home);
-  if (nome === PESSOAL) return pasta;
   mkdirSync(pasta, { recursive: true, mode: 0o700 });
   const link = join(pasta, 'projects');
   if (!existsSync(link)) symlinkSync(projects, link, 'junction');

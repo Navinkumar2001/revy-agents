@@ -75,3 +75,12 @@ test('corpoDoClaudeCode leva a conta só quando vem; rotuloDaConta mostra o uso 
   assert.equal(rotuloDaConta({ nome: 'trabalho', limites: { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1 }, seteDias: { uso: 0.651, renovaEm: 2 } } } }), 'trabalho · 5h 34% · 7d 65%');
   assert.equal(rotuloDaConta({ nome: 'casa', limites: null }), 'casa');
 });
+
+test('Claude Code (DeepSeek): é Claude Code (mesma rota), mas sem conta; o corpo leva o modelo só quando não é o de sempre', async () => {
+  const { ehClaudeCode, usaConta, rotaDaMensagem, corpoDoClaudeCode } = await import('./claude-code.mjs');
+  assert.ok(ehClaudeCode('claude-code-deepseek'));
+  assert.equal(rotaDaMensagem('claude-code-deepseek'), '/api/claude-code/mensagem');
+  assert.ok(usaConta('claude-code') && !usaConta('claude-code-deepseek'));
+  assert.equal(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', modelo: 'claude-code-deepseek' }).modelo, 'claude-code-deepseek');
+  assert.equal(Object.hasOwn(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', modelo: 'claude-code' }), 'modelo'), false);
+});

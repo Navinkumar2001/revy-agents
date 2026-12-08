@@ -105,7 +105,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } },
     },
     hooks: { internal: { enabled: true, entries: { "session-memory": { enabled: true, messages: 15 } } } },
-    skills: { workshop: { autonomous: { mode: "off" } } },
+    skills: { workshop: { autonomous: { mode: "off" } }, load: { extraDirs: ["${BRAIN_MOTOR}/vendor/superpowers/skills"] } },
     plugins: {
       load: { paths: ["${BRAIN_MOTOR}/ops/agente/plugin"] },
       entries: {
@@ -679,4 +679,14 @@ test("voz: as instruções mandam seguir o bloco JEITO DA CONVERSA, respondem pe
   assert.ok(INSTRUCOES_VOZ.includes("Quando for mesmo consultar o agente, diga antes, numa frase curta, o que vai buscar, nomeando a coisa"));
   assert.ok(INSTRUCOES_VOZ.includes("nunca só \"um momento\""));
   assert.equal(/jarvis/i.test(INSTRUCOES_VOZ), false);
+});
+
+test("superpowers: as skills ficam no allowlist só do dono; os outros perfis herdam o skills vazio", () => {
+  const config = montarConfig({ ana: { ...ana, dono: true }, bia });
+  const doDono = config.agents.entries.ana.skills;
+  assert.ok(doDono.includes("brainstorming") && doDono.includes("test-driven-development") && doDono.includes("using-superpowers"));
+  assert.ok(!doDono.includes("using-git-worktrees") && !doDono.includes("finishing-a-development-branch"));
+  assert.equal(Object.hasOwn(config.agents.entries.bia, "skills"), false);
+  assert.deepEqual(config.agents.defaults.skills, []);
+  assert.deepEqual(config.skills.load.extraDirs, ["${BRAIN_MOTOR}/vendor/superpowers/skills"]);
 });

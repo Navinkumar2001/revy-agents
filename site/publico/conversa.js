@@ -7,7 +7,7 @@ import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fila-envio.mjs';
-import { bolinha, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta } from './claude-code.mjs';
+import { bolinha, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 
 const $ = id => document.getElementById(id);
@@ -356,7 +356,7 @@ function recalcularConta() {
 // O login que vale é o da conta escolhida; sem as contas, o estado único de sempre.
 function estadoDaConta() { return (contasLigadas() && estadoClaudeCode.contas.find(c => c.nome === contaAtual)) || estadoClaudeCode; }
 function pintarConta() {
-  const caixa = $('cc-conta'), aviso = $('cc-conta-aviso'), visivel = ehClaudeCode(modeloAtual) && contasLigadas();
+  const caixa = $('cc-conta'), aviso = $('cc-conta-aviso'), visivel = usaConta(modeloAtual) && contasLigadas();
   caixa.hidden = !visivel; aviso.hidden = !visivel || !avisoConta;
   if (!visivel) return;
   const sel = $('escolher-conta');
@@ -371,10 +371,11 @@ let contasPedidas = false;
 function pintarEstadoClaudeCode() {
   const el = $('cc-estado'), ligado = ehClaudeCode(modeloAtual);
   if (ligado && !contasPedidas && estadoClaudeCode && !Array.isArray(estadoClaudeCode.contas)) { contasPedidas = true; atualizarEstadoClaudeCode(); }
-  el.hidden = !ligado;
+  // O DeepSeek não tem login: a bolinha (e a lista de contas) é só do Claude Code da assinatura.
+  el.hidden = !usaConta(modeloAtual);
   recalcularConta(); pintarConta();
   pintarEscrita(); pintarNavegador();
-  if (!ligado) return;
+  if (!usaConta(modeloAtual)) return;
   const b = bolinha(estadoDaConta());
   el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude Code: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
 }
@@ -1193,13 +1194,13 @@ async function enviar(evento, daFila) {
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
   // Sem login (ou sem binário) o servidor nem executa: a tela já diz o que fazer, sem perder o texto.
-  if (ehClaudeCode(modeloAtual) && !podeEnviar(estadoDaConta())) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoDaConta())) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(bolinha(estadoDaConta()).dica); } }
+  if (usaConta(modeloAtual) && !podeEnviar(estadoDaConta())) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoDaConta())) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(bolinha(estadoDaConta()).dica); } }
   // A resposta volta para esta conversa mesmo que a pessoa abra outra no meio.
   const id = conversa, abortar = new AbortController();
   $('chat-erro').hidden = true; falhas.delete(id);
   const skill = daFila ? (daFila.skill ?? null) : skillEscolhida;
   // A conta sai antes de o chip da skill sumir, e a conversa fica nela dali em diante (o Claude retoma a sessão dela).
-  const contaDoEnvio = ehClaudeCode(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined;
+  const contaDoEnvio = usaConta(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined;
   if (contaDoEnvio) contaFixa = contaDoEnvio;
   const anexos = daFila ? [] : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = daFila ? [] : pend;
   if (!daFila) { pend = []; pintarAnexos(); }
@@ -1212,7 +1213,7 @@ async function enviar(evento, daFila) {
   const viaClaudeCode = ehClaudeCode(modeloAtual);
   emCurso.set(id, { abortar, pendente, passos, claudeCode: viaClaudeCode }); controles(); persistir();
   try {
-    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome) }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     limparFechando();
     // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
     if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }

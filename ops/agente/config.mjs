@@ -20,6 +20,7 @@ import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
 import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
+import { skillsDoSuperpowers } from "../claude-code/superpowers.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
@@ -195,8 +196,11 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       deny.push(`brain_${outra}__*`);
     }
     // Code Mode (executor Node) roda no host do gateway e não é fronteira de segurança: só o dono o tem.
+    // Skills do superpowers (programação: plano, TDD, debugging...) só para o dono, o único com shell. Os outros
+    // perfis herdam o `skills: []` dos defaults.
     entries[p] = {
       workspace: `\${BRAIN_WORKSPACE}/privado/${p}`,
+      ...(eDono ? { skills: skillsDoSuperpowers() } : {}),
       tools: eDono
         ? { allow, deny, fs: { workspaceOnly: false }, exec: { host: "gateway", mode: "full" } }
         : { allow, deny, fs: { workspaceOnly: true }, codeMode: false },
@@ -396,7 +400,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // (skill-collection-review) e uma revisão escondida depois de cada turno grande, que grava
     // em workshop-skills/ sem passar pelo dono. A revisão semanal rodava sem shell numa pasta
     // vazia e gastava as 20 chamadas do teto procurando um "ls" (visto em 19, 25 e 26 out 2026).
-    skills: { workshop: { autonomous: { mode: "off" } } },
+    //
+    // extraDirs: as skills do superpowers copiadas no motor (vendor/superpowers, ops/claude-code/superpowers.mjs), as
+    // mesmas que o Claude Code do painel carrega. Só aparecem para quem as tem no allowlist do perfil (o dono).
+    skills: { workshop: { autonomous: { mode: "off" } }, load: { extraDirs: ["${BRAIN_MOTOR}/vendor/superpowers/skills"] } },
 
     // Dreaming desligado: no gustavo-brain rodou duas semanas com modelo barato e
     // quase não produziu fato aproveitável.

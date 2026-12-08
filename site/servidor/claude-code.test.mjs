@@ -237,7 +237,8 @@ test('a nota da conversa liberada diz que o shell é livre, sem sandbox; no brai
   }
   const comum = `[Painel: conversa do Claude Code. Você trabalha numa worktree própria (branch claude/7d4c1f0e) e tem shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.`;
   assert.ok(textos.brain.startsWith(comum), textos.brain);
-  assert.ok(textos.brain.includes(' No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou.]'));
+  assert.ok(textos.brain.includes(' No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou. As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel.]'));
+  assert.match(textos.outro, /As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel\.\]$/m);
   assert.ok(textos.outro.startsWith(comum), textos.outro);
   assert.doesNotMatch(textos.outro, /No brain|deploy automático/);
   assert.match(textos.outro, /push na padrão|PR rascunho/);
@@ -721,4 +722,41 @@ test('anexos: caminho absoluto vai na nota ao Claude; nome fora do padrão ou ar
   for (const anexos of [['../segredo.png'], ['recebido-2026-12-07-nao-existe.png'], 'x'])
     await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', anexos }), (e) => e.status === 400);
   assert.equal(chamadas.length, 1);
+});
+
+test('enviar: toda conversa carrega o plugin do superpowers (vendor/superpowers)', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(chamadas[0].pluginDirs.length, 1);
+  assert.ok(existsSync(join(chamadas[0].pluginDirs[0], '.claude-plugin', 'plugin.json')));
+  assert.equal(chamadas[0].provedor, null, 'o Claude Code de sempre não leva provedor');
+});
+
+test('enviar com claude-code-deepseek: chave do OpenCode no provedor, pasta própria, sem login nem conta', async (t) => {
+  const raiz = contaRaiz(t), chamadas = [];
+  let logins = 0;
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: ' oc-x ' }, estadoPassos: () => raiz, login: async () => { logins++; return { estado: 'expirou', dica: 'relogue' }; }, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho', modelo: 'claude-code-deepseek' });
+  assert.equal(logins, 0, 'o login da assinatura não conta');
+  assert.equal(r.modelo, 'claude-code-deepseek');
+  assert.equal(Object.hasOwn(r, 'conta'), false);
+  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x' });
+  const dir = chamadas[0].env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/');
+  assert.ok(dir.endsWith('/casa/.claude-opencode'), dir);
+  assert.ok(existsSync(join(chamadas[0].env.CLAUDE_CONFIG_DIR, 'projects')), 'o histórico é o da pessoal');
+  assert.equal(chamadas[0].pluginDirs.length, 1);
+});
+
+test('enviar com claude-code-deepseek sem OPENCODE_API_KEY é 503; modelo estranho é 400', async (t) => {
+  const raiz = pasta(t);
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-deepseek' }), (e) => e.status === 503 && /OPENCODE_API_KEY/.test(e.message));
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'anthropic/claude-opus-5-5' }), (e) => e.status === 400);
+});
+
+test('enviar com claude-code-deepseek: chave recusada vira a frase do OpenCode, sem falar de login', async (t) => {
+  const raiz = pasta(t);
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async () => ({ erro: 'Invalid API key · Fix external API key' }) });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-deepseek' }), (e) => e.status === 503 && /OpenCode recusou a chave/.test(e.message));
 });

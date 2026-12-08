@@ -9,7 +9,8 @@ import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { estadoDoClaude, executarSimples, BINARIO } from '../../ops/claude-code/login.mjs';
-import { lerContas, pastaDaConta, prepararPasta } from '../../ops/claude-code/contas.mjs';
+import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/contas.mjs';
+import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
@@ -25,7 +26,7 @@ import { ambienteDoFilho } from '../../ops/claude-code/ambiente.mjs';
 import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
-import { CLAUDE_CODE } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehClaudeCode } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
@@ -35,6 +36,7 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
+const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // `livre`: conversa liberada (repo-travado incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
 // `leitura`: a conversa não foi liberada . `brain`: a conversa é do próprio
 // brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda.
@@ -47,12 +49,15 @@ const SEM_CONVERSA = /No conversation found with session ID/i;
 const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no Claude Code; esta é uma conversa nova, sem o histórico dela. Se precisar de algo de antes, pergunte.]';
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
+// As skills do superpowers mandam criar worktree, fazer merge e abrir PR (using-git-worktrees e
+// finishing-a-development-branch, que ficaram fora da cópia): aqui quem faz isso é o painel.
+const NOTA_SUPERPOWERS = " As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel.";
 export const notaDeAnexosDoClaude = (caminhos) => `[Painel: o dono anexou ${caminhos.length === 1 ? 'um arquivo' : `${caminhos.length} arquivos`} a esta mensagem. Abra com Read antes de responder:\n${caminhos.map((c) => `- ${c}`).join('\n')}]`;
 const NOTA = (cwd, branch, leitura, livre, brain) => leitura
   ? "[Painel: conversa do Claude Code SÓ LEITURA (o dono não liberou a escrita): você só lê (Read, Glob, Grep). Não edite, não rode comandos. Se precisar mudar algo, diga o que mudaria e peça para ele clicar em \"Liberar escrita\".]"
   : livre
-    ? `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e tem shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${DEPOIS_DO_COMMIT(brain)}]`
-    : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o dono não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). O que não estiver nas permissões é negado: diga o que precisaria.]`;
+    ? `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e tem shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${DEPOIS_DO_COMMIT(brain)}${NOTA_SUPERPOWERS}]`
+    : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o dono não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). O que não estiver nas permissões é negado: diga o que precisaria.${NOTA_SUPERPOWERS}]`;
 
 export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples }) {
   const bin = binario ?? BINARIO(env);
@@ -93,7 +98,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
-  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos }) {
+  // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
+  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref }) {
     // Anexos: os mesmos do chat do agente (salvos por /api/arquivos/enviar). O Claude Code recebe o caminho absoluto e abre com Read.
     let arquivos = [];
     if (anexos !== undefined && anexos !== null) {
@@ -106,23 +112,30 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude Code.');
-    if (!contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
+    if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
+    // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
+    const deepseek = modelo === CLAUDE_CODE_DEEPSEEK.ref;
+    const chaveOpencode = deepseek ? env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim() : null;
+    if (deepseek && !chaveOpencode) throw erro(503, `O Claude Code (DeepSeek) precisa da ${PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave} no .env da VPS.`);
+    if (deepseek) conta = null;
+    if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
-    const login = await estado({ forcar: true, conta });
+    const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
     // pasta. Daqui até o ocupados.set não há await, então remover depois disso já cai no 409 do emUso.
-    if (!contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
-    prepararConta(conta);
-    const envConta = ambienteDaConta(conta);
-    const fraseDaConta = (limite) => fraseDoLimite(ligado() ? { ...limite, conta } : limite);
+    if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
+    if (!deepseek) prepararConta(conta);
+    const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
+    const provedor = deepseek ? { baseUrl: PROVEDOR_CLAUDE_CODE_DEEPSEEK.baseUrl, modelo: PROVEDOR_CLAUDE_CODE_DEEPSEEK.modelo, chave: chaveOpencode } : null;
+    const fraseDaConta = (limite) => fraseDoLimite(ligado() && conta ? { ...limite, conta } : limite);
     // O uso das janelas só fica guardado com as contas ligadas: desligado, nada de arquivo novo.
-    const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };
+    const guardarUso = (janelas) => { if (janelas && ligado() && conta) limites.gravar(raiz, conta, janelas, agora()); };
 
     const parar = new AbortController();
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
-    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null };
+    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null, modelo };
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
@@ -199,7 +212,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
-      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, pluginDirs: [PASTA_SUPERPOWERS], provedor, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
         aoSessao: () => ciclo.iniciou(id) });
       try {
@@ -218,13 +231,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
             ? `_Parado a pedido. O que já estava feito ficou salvo num commit na branch \`${g.branch}\`; a próxima mensagem continua dali e junta tudo._`
             : g.erro ? `_Parado a pedido. Não consegui salvar o que já estava feito (${g.erro}); os arquivos seguem na worktree ${p.cwd}._`
             : '_Parado a pedido._';
-          return { mensagem: nota, parado: true, custo: null, modelo: CLAUDE_CODE.ref, conta, ...(p.branch && { branch: p.branch }) };
+          return { mensagem: nota, parado: true, custo: null, modelo, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) };
         }
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
         if (e?.limite) {
           guardarUso(e.janelas);
           throw erro(429, fraseDaConta(e.limite));
         }
+        if (deepseek) throw erro(502, /api key|auth|401|403/i.test(e?.message ?? '') ? CHAVE_RECUSADA : 'O Claude Code (DeepSeek) não conseguiu responder. Tente novamente.');
         throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
       }
       entrada.fase = 'fechando';
@@ -234,6 +248,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           guardarUso(r.janelas);
           throw erro(429, fraseDaConta(r.limite));
         }
+        if (deepseek && /api key|auth|401|403/i.test(r.erro)) throw erro(503, CHAVE_RECUSADA);
         if (/login|api key|auth/i.test(r.erro)) { const e2 = await estado({ forcar: true, conta }); throw erro(503, ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${e2.dica}` : 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
@@ -259,7 +274,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       }
       // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.
       mensagem = mascarar(mensagem, segredos());
-      return { mensagem, custo: null, modelo: CLAUDE_CODE.ref, uso: r.uso, conta, ...(p.branch && { branch: p.branch }) };
+      return { mensagem, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) };
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;
@@ -275,7 +290,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return true;
   }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
-  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta }) => ({ conversa, texto, desde, modelo: CLAUDE_CODE.ref, ...(esforco && { esforco }), conta }));
+  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo }) => ({ conversa, texto, desde, modelo, ...(esforco && { esforco }), ...(conta && { conta }) }));
 
   // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
   async function liberar({ conversa, ligar }) {

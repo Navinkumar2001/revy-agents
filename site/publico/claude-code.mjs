@@ -1,12 +1,16 @@
 // Claude Code no seletor do Chat: rota por modelo e a bolinha de estado (logado / login expirou / binário ausente).
 export const CLAUDE_CODE = 'claude-code';
-export const ehClaudeCode = ref => ref === CLAUDE_CODE;
+// O mesmo Claude Code com o DeepSeek do OpenCode Go: sem conta nem login (a chave fica na VPS), então sem bolinha e sem seletor de conta.
+export const CLAUDE_CODE_DEEPSEEK = 'claude-code-deepseek';
+export const ehClaudeCode = ref => ref === CLAUDE_CODE || ref === CLAUDE_CODE_DEEPSEEK;
+export const usaConta = ref => ref === CLAUDE_CODE;
 export const rotaDaMensagem = ref => ehClaudeCode(ref) ? '/api/claude-code/mensagem' : '/api/agente/mensagem';
 export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cancelar' : '/api/agente/cancelar';
 
 // O Claude Code só leva texto, conversa e esforço: anexos, skill, projeto e criação são do agente.
 // A conta só vai quando as contas estão ligadas (o seletor existe); sem ela o servidor usa a pessoal.
-export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos }) => ({ texto, conversa, ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }) });
+// O modelo só vai quando não é o Claude Code de sempre (o servidor assume 'claude-code').
+export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo }) => ({ texto, conversa, ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
 
 const ROTULOS = {
   logado: ['logado', 'Claude Code logado na VPS.'],

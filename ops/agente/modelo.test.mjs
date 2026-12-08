@@ -97,9 +97,23 @@ test("Claude Code: opção só com claudeCode, fora de MODELOS e recusada pelo c
   const env = { OPENCODE_API_KEY: "x" };
   assert.ok(!opcoesDaConversa(env, {}).some(m => m.ref === "claude-code"));
   const com = opcoesDaConversa(env, {}, { claudeCode: true });
-  assert.equal(com.at(-1).ref, "claude-code");
-  assert.ok(com.at(-1).esforcos.includes("medium"));
+  const cc = com.find(m => m.ref === "claude-code");
+  assert.ok(cc.esforcos.includes("medium"));
   assert.ok(ehClaudeCode("claude-code") && !ehClaudeCode("anthropic/claude-opus-5-5"));
   assert.ok(!MODELOS.some(m => m.ref === CLAUDE_CODE.ref));
   assert.throws(() => escolhaDaConversa({ modelo: "claude-code" }, { ...env, CLAUDE_API_KEY: "k" }), /indispon/i);
+});
+
+test("Claude Code (DeepSeek): só com claudeCode e a chave do OpenCode, depois do Claude Code, sem expor base nem chave", async () => {
+  const { opcoesDaConversa, escolhaDaConversa, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehClaudeCode, MODELOS } = await import("./modelo.mjs");
+  const com = opcoesDaConversa({ OPENCODE_API_KEY: "x" }, { "opencode-go/deepseek-v4.1-flash": { entrada: 0.2 } }, { claudeCode: true });
+  assert.deepEqual(com.slice(-2).map(m => m.ref), ["claude-code", "claude-code-deepseek"]);
+  assert.equal(com.at(-1).nome, "Claude Code (DeepSeek)");
+  assert.equal(com.at(-1).entrada, 0.2);
+  assert.ok(!JSON.stringify(com).includes(PROVEDOR_CLAUDE_CODE_DEEPSEEK.baseUrl));
+  assert.ok(!opcoesDaConversa({ OPENCODE_API_KEY: "  " }, {}, { claudeCode: true }).some(m => m.ref === CLAUDE_CODE_DEEPSEEK.ref));
+  assert.ok(!opcoesDaConversa({ OPENCODE_API_KEY: "x" }, {}).some(m => m.ref === CLAUDE_CODE_DEEPSEEK.ref));
+  assert.ok(ehClaudeCode("claude-code-deepseek"));
+  assert.ok(!MODELOS.some(m => m.ref === CLAUDE_CODE_DEEPSEEK.ref));
+  assert.throws(() => escolhaDaConversa({ modelo: "claude-code-deepseek" }, { OPENCODE_API_KEY: "x" }), /indispon/i);
 });

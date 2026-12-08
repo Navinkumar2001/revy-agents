@@ -32,7 +32,13 @@ export const PADRAO_CONVERSA = { modelo: MODELOS[0].ref, esforco: 'max' };
 // Claude Code (binário oficial na VPS, assinatura do dono): fora de MODELOS de propósito. Não passa pelo gateway,
 // não entra na config nem no catálogo, e tem rota própria (/api/claude-code/*).
 export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude Code', esforcos: claude, padrao: 'high', contexto: 1000000 };
-export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref;
+// O mesmo `claude` (worktree, portão, skills do superpowers), com o DeepSeek do OpenCode Go no lugar do Claude. O OpenCode
+// Go fala a API Messages da Anthropic e valida o Claude Code como cliente; a chave vai em x-api-key (ANTHROPIC_API_KEY),
+// porque o Bearer (ANTHROPIC_AUTH_TOKEN) é recusado (medido em 7 dez 2026). Só aparece com OPENCODE_API_KEY no ambiente.
+export const CLAUDE_CODE_DEEPSEEK = { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: claude, padrao: 'high', contexto: 400000 };
+export const PROVEDOR_CLAUDE_CODE_DEEPSEEK = { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'OPENCODE_API_KEY' };
+export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref || ref === CLAUDE_CODE_DEEPSEEK.ref;
+export const temClaudeCodeDeepseek = (env = process.env) => Boolean(env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim());
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
 // O modelo só é oferecido com a chave do provedor no ambiente do painel (veio da página Modelos, que saiu).
 export const temChave = (ref, env = process.env) => Boolean(env[CHAVES_MODELO[String(ref).split('/')[0]]]?.trim() || ehClaude(ref) && env.CLAUDE_API_KEY?.trim());
@@ -41,6 +47,7 @@ export const temChave = (ref, env = process.env) => Boolean(env[CHAVES_MODELO[St
 export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = false } = {}) => [
   ...MODELOS.filter((m) => temChave(m.ref, env)).map(({ ref, nome, esforcos, padrao, contexto }) => ({ ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null })),
   ...(claudeCode ? [{ ...CLAUDE_CODE, entrada: null }] : []),
+  ...(claudeCode && temClaudeCodeDeepseek(env) ? [{ ...CLAUDE_CODE_DEEPSEEK, entrada: precos['opencode-go/deepseek-v4.1-flash']?.entrada ?? null }] : []),
 ];
 // Escolha que veio do navegador: modelo da lista, com chave, e esforço que ele aceita. Sem escolha, o padrão.
 export function escolhaDaConversa({ modelo, esforco } = {}, env = process.env) {

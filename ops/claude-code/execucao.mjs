@@ -1,5 +1,6 @@
 // Roda o `claude` oficial sem terminal (`-p`), com saída em fluxo (stream-json), e entrega cada evento a quem chamou.
-// Só o binário oficial, logado com a assinatura do dono. Nada de Agent SDK nem de chave de API (termos da Anthropic).
+// Só o binário oficial, logado com a assinatura do dono. Nada de Agent SDK nem de chave de API da Anthropic (termos dela).
+// A exceção é o `provedor` (Claude Code com DeepSeek do OpenCode Go): a chave é a do OpenCode e só vai para a base dele.
 import { spawn } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
 import { homedir } from "node:os";
@@ -11,13 +12,17 @@ export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_A
 // --restricted: ignora settings de user/project/local, confina as tools de arquivo às pastas de trabalho e só deixa
 // uma pessoa aprovar escrita em settings/git/config de tools (sem terminal, ninguém: negado). --strict-mcp-config: nenhum MCP.
 // As nossas regras entram só por --settings. Conversa só leitura (sem a liberação do dono): sem Bash nem escrita.
-export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep";
-export const TOOLS_LEITURA = "Read,Glob,Grep";
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null }) {
+// Skill: as skills dos plugins de `pluginDirs` (superpowers, vendor/superpowers). Ela só carrega texto; o que a skill
+// mandar fazer continua preso às outras tools e às permissões da sessão.
+export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill";
+export const TOOLS_LEITURA = "Read,Glob,Grep,Skill";
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null }) {
   return [
     "-p", "--output-format", "stream-json", "--verbose",
     "--restricted", "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", JSON.stringify(mcpConfig)] : []),
     "--tools", leitura ? TOOLS_LEITURA : TOOLS,
+    ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
+    ...(modelo ? ["--model", modelo] : []),
     "--permission-mode", "dontAsk", "--permission-prompts", "none",
     "--settings", JSON.stringify(settings ?? {}),
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
@@ -30,7 +35,9 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
+// `provedor` ({ baseUrl, chave, modelo }): o Claude Code fala com outra API no formato da Anthropic (OpenCode Go). A chave
+// entra depois da limpeza do SEM_CHAVE e o token OAuth do painel sai, para nada cair na assinatura por engano.
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
@@ -39,8 +46,13 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     for (const k of SEM_CHAVE) delete ambiente[k];
     // Com a pasta de uma conta, o login é o dela: um token OAuth do painel ganharia da pasta e rodaria tudo numa conta só.
     if (env?.CLAUDE_CONFIG_DIR) delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
+    if (provedor) {
+      delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
+      ambiente.ANTHROPIC_BASE_URL = provedor.baseUrl;
+      ambiente.ANTHROPIC_API_KEY = provedor.chave;
+    }
     let filho;
-    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? null })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo({ cwd });
     let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };

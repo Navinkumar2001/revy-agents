@@ -32,10 +32,10 @@ test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a se
 test('argumentos: toda sessão é --restricted, sem MCP, com tools nomeadas; repo-travado só lê (sem Bash, Edit nem Write)', () => {
   const normal = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
   assert.ok(normal.includes('--restricted') && normal.includes('--strict-mcp-config'));
-  assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep');
+  assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill');
   const ub = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
   assert.ok(ub.includes('--restricted') && ub.includes('--strict-mcp-config'));
-  assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep');
+  assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill');
   assert.ok(!/Bash|Edit|Write/.test(ub[ub.indexOf('--tools') + 1]));
   for (const a of ub) assert.ok(!/^(Bash|Edit|Write)(,|$)/.test(a), a);
 });
@@ -174,11 +174,11 @@ test('saída com código 1 e sem result: erro com o fim do stderr', async (t) =>
   await assert.rejects(rodar(base({ cwd: dir, env: { FALSO_CLAUDE: JSON.stringify({ linhas: [], codigo: 1, stderr: 'Not logged in' }) } })), /Not logged in/);
 });
 
-test('argumentos: leitura usa só Read,Glob,Grep; escrita usa as tools de trabalho', () => {
+test('argumentos: leitura usa só Read,Glob,Grep e Skill; escrita usa as tools de trabalho', () => {
   const ler = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
-  assert.equal(ler[ler.indexOf('--tools') + 1], 'Read,Glob,Grep');
+  assert.equal(ler[ler.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill');
   const escrever = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: false });
-  assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep');
+  assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill');
 });
 
 test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config com o JSON logo depois de --strict-mcp-config', () => {
@@ -270,4 +270,28 @@ test('com a pasta de uma conta, o token OAuth do painel não chega ao filho (o l
   const [comConta, pessoal] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(comConta.temOauth, false);
   assert.equal(pessoal.temOauth, true, 'a pessoal segue como antes');
+});
+
+test('argumentos: plugin e modelo só quando pedidos', () => {
+  const sem = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
+  assert.ok(!sem.includes('--plugin-dir') && !sem.includes('--model'));
+  const com = argumentos({ sessao: SESSAO, primeira: true, settings: {}, pluginDirs: ['/p/a', '/p/b'], modelo: 'deepseek-v4.1-flash' });
+  assert.deepEqual(com.filter((a, i) => com[i - 1] === '--plugin-dir'), ['/p/a', '/p/b']);
+  assert.equal(com[com.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+});
+
+test('provedor: a chave do OpenCode vai ao filho com a base e o --model; o token OAuth do painel não', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = 'tok-x'; process.env.ANTHROPIC_API_KEY = 'sk-do-painel';
+  t.after(() => { delete process.env.CLAUDE_CODE_OAUTH_TOKEN; delete process.env.ANTHROPIC_API_KEY; });
+  await rodar(base({ cwd: dir, livre: true, provedor: { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x' }, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  await rodar(base({ cwd: dir, livre: true, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const [comProvedor, normal] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(comProvedor.temChaveApi, true);
+  assert.equal(comProvedor.temOauth, false);
+  assert.equal(comProvedor.chave, 'oc-x');
+  assert.equal(comProvedor.base, 'https://opencode.ai/zen/go');
+  assert.equal(comProvedor.args[comProvedor.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+  assert.equal(normal.temChaveApi, false, 'sem provedor a chave do painel segue fora');
+  assert.equal(normal.base, null);
 });
