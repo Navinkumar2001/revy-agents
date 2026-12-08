@@ -681,11 +681,12 @@ test("voz: as instruções mandam seguir o bloco JEITO DA CONVERSA, respondem pe
   assert.equal(/jarvis/i.test(INSTRUCOES_VOZ), false);
 });
 
-test("superpowers: as skills ficam no allowlist só do dono; os outros perfis herdam o skills vazio", () => {
+test("superpowers: as skills de código ficam no allowlist só do dono, sem using-superpowers nem brainstorming; os outros perfis herdam o skills vazio", () => {
   const config = montarConfig({ ana: { ...ana, dono: true }, bia });
   const doDono = config.agents.entries.ana.skills;
-  assert.ok(doDono.includes("brainstorming") && doDono.includes("test-driven-development") && doDono.includes("using-superpowers"));
-  assert.ok(!doDono.includes("using-git-worktrees") && !doDono.includes("finishing-a-development-branch"));
+  assert.equal(doDono.length, 11);
+  assert.ok(doDono.includes("test-driven-development") && doDono.includes("systematic-debugging") && doDono.includes("writing-plans"));
+  for (const fora of ["using-superpowers", "brainstorming", "using-git-worktrees", "finishing-a-development-branch"]) assert.ok(!doDono.includes(fora), fora);
   assert.equal(Object.hasOwn(config.agents.entries.bia, "skills"), false);
   assert.deepEqual(config.agents.defaults.skills, []);
   assert.deepEqual(config.skills.load.extraDirs, ["${BRAIN_MOTOR}/vendor/superpowers/skills"]);

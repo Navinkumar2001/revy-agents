@@ -17,3 +17,8 @@ export function skillsDoSuperpowers(pasta = PASTA_SUPERPOWERS) {
     .map((d) => d.name)
     .sort();
 }
+
+// No OpenClaw o agente do dono é o assistente geral (Telegram): estas duas pedem skill antes de QUALQUER resposta e
+// brainstorming antes de qualquer plano, "em software ou fora dele". Lá ficam de fora; as outras só disparam com código.
+export const FORA_DO_OPENCLAW = Object.freeze(["using-superpowers", "brainstorming"]);
+export const skillsDoOpenClaw = (pasta = PASTA_SUPERPOWERS) => skillsDoSuperpowers(pasta).filter((n) => !FORA_DO_OPENCLAW.includes(n));

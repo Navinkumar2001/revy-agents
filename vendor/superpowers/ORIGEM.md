@@ -21,7 +21,8 @@ ficaram: o Claude Code do painel ainda não tem a tool `Task`, então elas avisa
 ## Onde é usado
 
 - Claude Code do painel: `--plugin-dir` em toda conversa (`ops/claude-code/execucao.mjs`).
-- OpenClaw: `skills.load.extraDirs`, só no allowlist do dono (`ops/agente/config.mjs`).
+- OpenClaw: `skills.load.extraDirs`, só no allowlist do dono (`ops/agente/config.mjs`), sem `using-superpowers` e
+  `brainstorming` (FORA_DO_OPENCLAW em `ops/claude-code/superpowers.mjs`): lá o agente é o assistente geral.
 
 ## Atualizar
 

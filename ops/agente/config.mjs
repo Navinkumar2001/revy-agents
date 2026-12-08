@@ -20,7 +20,7 @@ import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
 import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
-import { skillsDoSuperpowers } from "../claude-code/superpowers.mjs";
+import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
@@ -196,11 +196,11 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       deny.push(`brain_${outra}__*`);
     }
     // Code Mode (executor Node) roda no host do gateway e não é fronteira de segurança: só o dono o tem.
-    // Skills do superpowers (programação: plano, TDD, debugging...) só para o dono, o único com shell. Os outros
-    // perfis herdam o `skills: []` dos defaults.
+    // Skills do superpowers (programação: plano, TDD, debugging...) só para o dono, o único com shell, menos as que
+    // mudariam o assistente inteiro (FORA_DO_OPENCLAW). Os outros perfis herdam o `skills: []` dos defaults.
     entries[p] = {
       workspace: `\${BRAIN_WORKSPACE}/privado/${p}`,
-      ...(eDono ? { skills: skillsDoSuperpowers() } : {}),
+      ...(eDono ? { skills: skillsDoOpenClaw() } : {}),
       tools: eDono
         ? { allow, deny, fs: { workspaceOnly: false }, exec: { host: "gateway", mode: "full" } }
         : { allow, deny, fs: { workspaceOnly: true }, codeMode: false },
