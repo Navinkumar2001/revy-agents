@@ -42,13 +42,13 @@ Os arquivos originais (manual de marca, logos em alta, vídeos-fonte, fotos e pr
 
 ## Publicar
 
-O site roda num Worker do Cloudflare com arquivos estáticos (`wrangler.jsonc`), servindo só a pasta `public/`:
+Cloudflare Pages, projeto `revy-ai` (`wrangler.jsonc`). Só a pasta `public/` vai para o ar:
 
 ```sh
-npx wrangler deploy
+npx wrangler pages deploy --branch main
 ```
 
-Endereço atual: https://revy-site.elio-ferrari-sd.workers.dev
+Endereço: https://revy-ai.pages.dev
 
 ## Trocar o vídeo
 
