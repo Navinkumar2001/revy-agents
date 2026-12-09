@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
-import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, lerCrons, removerCron, rodarDevidos, rotinaLigada, ultimasExecucoes, validarDestino, validarHorario } from "./crons.mjs";
+import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, lerCrons, removerCron, rodarDevidos, rotinaLigada, ultimasExecucoes, validarCron, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { lerAvisos } from "../operacao/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
@@ -622,4 +622,67 @@ test("CLI listar: rotina desligada ganha a coluna desligada; a ligada sai como a
   const [a, b] = l.stdout.trimEnd().split("\n");
   assert.equal(a, ["a", "0 8 * * *", "ana", "ana", "resumir as horas"].join("\t"));
   assert.equal(b, ["b", "0 8 * * *", "ana", "ana", "resumir as horas", "desligada"].join("\t"));
+});
+
+// ---- rotina por agente ----
+function comAgentes(r, agentes = { financas: {} }, pessoas = { gustavo: { dono: true }, ana: {} }) {
+  mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
+  writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));
+  const completo = (a) => ({ nome: "Financas", personagem: "financas", faz: "", instrucoes: "", modelo: "openclaw", contas: [], ...a });
+  writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: Object.fromEntries(Object.entries(agentes).map(([k, v]) => [k, completo(v)])) }));
+}
+
+test("validarCron: agente do registro (ou revy, ou nenhum) passa; inexistente lança 400 na criação", () => {
+  const r = repo();
+  comAgentes(r);
+  const base = cron({ pessoa: "gustavo" });
+  assert.equal(validarCron(r, { ...base, agente: "financas" }).agente, "financas");
+  assert.equal(validarCron(r, base).agente, undefined);
+  assert.equal(validarCron(r, { ...base, agente: "revy" }).agente, undefined);
+  assert.throws(() => validarCron(r, { ...base, agente: "sumiu" }), (e) => e.status === 400 && /sumiu/.test(e.message));
+  assert.throws(() => validarCron(r, { ...base, agente: 7 }), (e) => e.status === 400);
+  assert.throws(() => validarCron(r, { ...cron({ pessoa: "ana" }), agente: "financas" }), (e) => e.status === 400, "só o dono tem agentes");
+});
+
+test("validarCron: registro de agentes quebrado recusa o agente (falha fechada)", () => {
+  const r = repo();
+  comAgentes(r);
+  writeFileSync(join(r, "config", "agentes.json"), "{ quebrado");
+  assert.throws(() => validarCron(r, { ...cron({ pessoa: "gustavo" }), agente: "financas" }), (e) => e.status === 400);
+});
+
+test("rodarDevidos: rotina com agente pergunta como esse agente; sem agente, como a Revy", async () => {
+  const r = repo();
+  comAgentes(r);
+  gravar(r, [cron({ id: "a", pessoa: "gustavo", agente: "financas" }), cron({ id: "b", pessoa: "gustavo" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const chamadas = [];
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async (pessoa, _p, _s, agente) => { chamadas.push([pessoa, agente]); return "NADA A ENVIAR"; } });
+  assert.deepEqual(chamadas, [["gustavo", "financas"], ["gustavo", "revy"]]);
+});
+
+test("rodarDevidos: agente que não existe mais roda na Revy e grava aviso", async () => {
+  const r = repo();
+  comAgentes(r);
+  gravar(r, [cron({ id: "a", pessoa: "gustavo", nome: "Fechar o mês", agente: "apagado" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const chamadas = [];
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async (pessoa, _p, _s, agente) => { chamadas.push([pessoa, agente]); return "NADA A ENVIAR"; } });
+  assert.deepEqual(chamadas, [["gustavo", "revy"]]);
+  assert.equal(res.rodados.length, 1);
+  const { avisos } = lerAvisos(r);
+  assert.equal(avisos.length, 1);
+  assert.equal(avisos[0].texto, 'A rotina "Fechar o mês" era do agente apagado, que não existe mais. Ela rodou com a Revy.');
+});
+
+test("rodarDevidos: registro de agentes quebrado roda na Revy e avisa; agente de quem não é dono também", async () => {
+  const r = repo();
+  comAgentes(r);
+  gravar(r, [cron({ id: "a", pessoa: "gustavo", agente: "financas" }), cron({ id: "b", pessoa: "ana", agente: "financas" })]);
+  writeFileSync(join(r, "config", "agentes.json"), "{ quebrado");
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const chamadas = [];
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async (pessoa, _p, _s, agente) => { chamadas.push([pessoa, agente]); return "NADA A ENVIAR"; } });
+  assert.deepEqual(chamadas, [["gustavo", "revy"], ["ana", "revy"]]);
+  assert.equal(lerAvisos(r).avisos.length, 2);
 });

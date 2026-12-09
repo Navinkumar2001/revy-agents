@@ -163,6 +163,21 @@ test("quem estourou o gasto do dia recebe a frase fixa, sem chamar o modelo, e v
   assert.deepEqual(eventos.map((e) => [e.origem, e.tipo, e.frase]), [["agente", "teto-dia", "limite de gasto do dia atingido"]]);
 });
 
+test("entrada de agente (ana--financas) vale como a pessoa: teto do dia e de tools são os de ana", async () => {
+  const estado = estadoNovo();
+  const r = raiz(undefined, { padrao: { usdPorDia: 0.01, toolsPorTurno: 2 } });
+  banco(estado, "ana", [["s1", HOJE_CEDO, resposta({ custo: 0.02 })]]);
+  const guarda = criarGuarda({ raiz: r, estado, agora: () => AGORA, maxIdadeMs: 0, diario: diarioEmMemoria() });
+  assert.deepEqual(await guarda.antesDaResposta({ agentId: "ana--financas", corpo: "oi" }), { handled: true, reply: { text: FRASE_TETO_DIA } });
+  assert.equal(await guarda.antesDaResposta({ agentId: "gustavo--financas", corpo: "oi" }), undefined, "o dono nunca é bloqueado");
+  assert.equal(await guarda.antesDaResposta({ agentId: "zoe--financas", corpo: "oi" }), undefined, "pessoa fora do registro passa");
+  const chamar = (agentId, runId) => guarda.antesDaTool({ agentId, runId });
+  assert.equal(chamar("ana--financas", "t1"), undefined);
+  assert.equal(chamar("ana", "t1"), undefined);
+  assert.deepEqual(chamar("ana--financas", "t1"), { block: true, blockReason: FRASE_TETO_TOOLS });
+  assert.deepEqual(lerErros(r, { mes: "2026-10" }).map((e) => [e.pessoa, e.tipo]).sort(), [["ana", "teto-dia"], ["ana", "teto-tools"]]);
+});
+
 test("o dono é contado e nunca bloqueado; perfil fora do registro passa", async () => {
   const estado = estadoNovo();
   const r = raiz(undefined, { padrao: { usdPorDia: 0.01 } });

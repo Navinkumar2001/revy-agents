@@ -18,6 +18,7 @@ import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, registrarErro } from "../comum/erros.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { pessoaDaEntrada } from "../agente/agentes.mjs";
 import { arquivoTetos } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
@@ -310,8 +311,10 @@ export function criarGuarda({ raiz, estado = estadoDoOpenClaw(), agora = () => D
     try { return lerTetos(raiz); } catch { return validarTetos({}); }
   };
   return {
-    async antesDaResposta({ agentId, corpo }) {
+    async antesDaResposta({ agentId: entrada, corpo }) {
       try {
+        // A entrada do gateway é a pessoa ou pessoa--agente; o teto e o gasto são da pessoa.
+        const agentId = typeof entrada === "string" ? pessoaDaEntrada(entrada) : entrada;
         const pessoas = lerPessoas(raiz);
         if (typeof agentId !== "string" || !Object.hasOwn(pessoas, agentId)) return undefined;
         // O dono é contado, nunca bloqueado.
@@ -327,8 +330,9 @@ export function criarGuarda({ raiz, estado = estadoDoOpenClaw(), agora = () => D
         return undefined;
       }
     },
-    antesDaTool({ agentId, runId, toolName }) {
+    antesDaTool({ agentId: entrada, runId, toolName }) {
       try {
+        const agentId = typeof entrada === "string" ? pessoaDaEntrada(entrada) : entrada;
         if (typeof agentId !== "string" || !SLUG.test(agentId) || typeof runId !== "string" || !runId) return undefined;
         // No modo directory a tool de MCP vem embrulhada: o tool_call passa por aqui e a tool que
         // ele chama passa de novo. Contar os dois cortava o turno na metade das chamadas reais.
