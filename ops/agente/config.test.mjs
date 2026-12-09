@@ -703,3 +703,7 @@ test("terminal desligado: o dono fica sem shell, sem Code Mode e com arquivos s�
   assert.equal(tools.exec, undefined);
   assert.equal(skills, undefined);
 });
+
+test("nome de pessoa com -- não entra na config", () => {
+  assert.throws(() => montarConfig({ "ana--x": ana }), /nome inválido/);
+});

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agenteDaEntrada, apagarAgente, criarAgente, idDaEntrada, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, criarAgente, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", modelo: "openclaw", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -44,3 +44,5 @@ test("salvar e apagar um agente comum", () => {
 test("ida e volta", () => {
   assert.equal(idDaEntrada("ana", "revy"), "ana"); assert.equal(idDaEntrada("joao-pedro", "financas"), "joao-pedro--financas");
   assert.equal(pessoaDaEntrada("joao-pedro--financas"), "joao-pedro"); assert.equal(agenteDaEntrada("joao-pedro"), "revy"); });
+test("idValido recusa hífen no fim e hífen duplo", () => {
+  assert.equal(idValido("x-"), false); assert.equal(idValido("x--y"), false); assert.equal(idValido("x-y"), true); });

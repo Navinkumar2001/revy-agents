@@ -9,11 +9,11 @@ export const MODELOS_DO_AGENTE = Object.freeze(["openclaw", "claude-code", "clau
 export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador"]);
 
 const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
-const ID_AGENTE = /^[a-z][a-z0-9-]*$/;
+const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
 const ID_CONTA = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", modelo: "openclaw", contas: "todas" };
 
-export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id) && !id.includes("--"); }
+export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id); }
 
 // Id da entrada no gateway: a Revy é só a pessoa; os outros agentes são pessoa--agente.
 export function idDaEntrada(pessoa, agente) { return agente === REVY ? pessoa : `${pessoa}--${agente}`; }
