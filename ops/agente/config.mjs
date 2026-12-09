@@ -48,7 +48,7 @@ export const INSTRUCOES_VOZ = [
   "Não use opções numeradas, listas longas, links ou código.",
 ].join(" ");
 
-const SLUG = /^[a-z][a-z0-9-]*$/;
+const SLUG = /^[a-z](?:[a-z0-9]|-(?!-))*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
 const ehInteiro = (n) => Number.isSafeInteger(n);
 

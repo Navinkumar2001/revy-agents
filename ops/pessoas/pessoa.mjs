@@ -174,7 +174,7 @@ export function tirarSemeado(pasta) {
 }
 
 export function adicionar(raiz, pessoa) {
-  if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa)) throw new Error("nome inválido: use minúsculas, números e hífen");
+  if (typeof pessoa !== "string" || !/^[a-z](?:[a-z0-9]|-(?!-))*$/.test(pessoa)) throw new Error("nome inválido: use minúsculas, números e hífen");
   const pasta = join(raiz, "privado", pessoa);
   mkdirSync(join(pasta, "memory"), { recursive: true });
   if (!existsSync(join(pasta, "MEMORY.md"))) writeFileSync(join(pasta, "MEMORY.md"), MEMORIA_INICIAL);
@@ -210,7 +210,7 @@ export function sincronizar(raiz) {
 
 // ---- cadastro de ponta a ponta ----
 
-const SLUG = /^[a-z][a-z0-9-]*$/;
+const SLUG = /^[a-z](?:[a-z0-9]|-(?!-))*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
 
 // Confere nome, número e repetição contra o registro; devolve o registro lido.

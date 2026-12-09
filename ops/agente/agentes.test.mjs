@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { apagarAgente, criarAgente, lerAgentes, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, criarAgente, idDaEntrada, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", modelo: "openclaw", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -41,3 +41,6 @@ test("salvar e apagar um agente comum", () => {
   assert.equal(apagarAgente(r, id).arquivo, "config/agentes.json"); assert.deepEqual(Object.keys(lerAgentes(r)), ["revy"]);
   assert.throws(() => apagarAgente(r, id), (e) => e.status === 404);
   assert.throws(() => salvarAgente(r, "nao-existe", ok), (e) => e.status === 404); });
+test("ida e volta", () => {
+  assert.equal(idDaEntrada("ana", "revy"), "ana"); assert.equal(idDaEntrada("joao-pedro", "financas"), "joao-pedro--financas");
+  assert.equal(pessoaDaEntrada("joao-pedro--financas"), "joao-pedro"); assert.equal(agenteDaEntrada("joao-pedro"), "revy"); });

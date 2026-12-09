@@ -63,7 +63,7 @@ test("adicionar duas vezes não apaga o que a pessoa já tem", () => {
 
 test("nome de pessoa não serve de caminho", () => {
   const r = raiz();
-  for (const nome of ["../fora", "Ana", "a/b", "_modelo", "", "ana.md"]) {
+  for (const nome of ["../fora", "Ana", "a/b", "_modelo", "", "ana.md", "ana--x"]) {
     assert.throws(() => adicionar(r, nome), /nome inválido/, nome);
   }
   assert.equal(existsSync(join(r, "privado")), false);

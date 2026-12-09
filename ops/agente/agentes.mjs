@@ -15,6 +15,11 @@ const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "",
 
 export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id) && !id.includes("--"); }
 
+// Id da entrada no gateway: a Revy é só a pessoa; os outros agentes são pessoa--agente.
+export function idDaEntrada(pessoa, agente) { return agente === REVY ? pessoa : `${pessoa}--${agente}`; }
+export function pessoaDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? entrada : entrada.slice(0, i); }
+export function agenteDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? REVY : entrada.slice(i + 2); }
+
 export function slugDoNome(nome, existentes = []) {
   let base = String(nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "");
