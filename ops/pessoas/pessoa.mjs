@@ -23,6 +23,7 @@ import { lerCrons } from "../aprovacao/crons.mjs";
 import { donoDoTelegram } from "../canal/telegram.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { REVY, lerAgentes } from "../agente/agentes.mjs";
 import { indiceDeSkills } from "../skills/skills-do-motor.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
@@ -153,11 +154,12 @@ export function definirTelegram(raiz, pessoa, id) {
   return { pessoa, id };
 }
 
-function copiar(raiz, pasta, pessoa) {
+function copiar(raiz, pasta, pessoa, topoDoAgentsMd = "") {
   for (const nome of COPIAS) {
     if (!existsSync(join(raiz, nome))) continue;
     const texto = readFileSync(join(raiz, nome), "utf8");
-    writeFileSync(join(pasta, nome), paraPerfil(nome === "SKILLS.md" ? indiceDeSkills(raiz, texto) : texto, pessoa));
+    const adaptado = paraPerfil(nome === "SKILLS.md" ? indiceDeSkills(raiz, texto) : texto, pessoa);
+    writeFileSync(join(pasta, nome), nome === "AGENTS.md" ? topoDoAgentsMd + adaptado : adaptado);
   }
   tirarSemeado(pasta);
 }
@@ -200,12 +202,35 @@ export function sincronizar(raiz) {
   const base = join(raiz, "privado");
   if (!existsSync(base)) return [];
   const pessoas = readdirSync(base).filter((n) => /^[a-z][a-z0-9-]*$/.test(n) && statSync(join(base, n)).isDirectory());
-  lerPessoas(raiz); // registro quebrado falha aqui, antes de copiar
+  const registro = lerPessoas(raiz); // registro quebrado falha aqui, antes de copiar
+  const agentes = lerAgentes(raiz); // agentes.json quebrado também, antes de apagar qualquer pasta
   for (const pessoa of pessoas) {
     copiar(raiz, join(base, pessoa), pessoa);
+    if (registro[pessoa]?.dono === true) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes);
     juntarDiario(join(base, pessoa));
   }
   return pessoas;
+}
+
+// Cada agente do dono tem a pasta privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md.
+// A pasta de agente apagado sai; o que está fora de agentes/ não se mexe. O .gitignore da pasta
+// deixa tudo fora do git do workspace.
+function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
+  const base = join(pasta, "agentes");
+  const ids = Object.keys(agentes).filter((id) => id !== REVY);
+  if (ids.length === 0 && !existsSync(base)) return;
+  mkdirSync(base, { recursive: true });
+  writeFileSync(join(base, ".gitignore"), "*\n");
+  for (const entrada of readdirSync(base, { withFileTypes: true })) {
+    if (entrada.isDirectory() && !ids.includes(entrada.name)) rmSync(join(base, entrada.name), { recursive: true, force: true });
+  }
+  for (const id of ids) {
+    const { nome, faz, instrucoes } = agentes[id];
+    const dir = join(base, id);
+    mkdirSync(dir, { recursive: true });
+    copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n`);
+    writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}\n`);
+  }
 }
 
 // ---- cadastro de ponta a ponta ----
