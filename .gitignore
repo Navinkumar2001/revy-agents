@@ -13,6 +13,7 @@ node_modules
 *.p12
 credentials*.json
 *token*.json
+!ops/arquivos/teste/design/tokens.json
 # o design system da empresa é versionado: é a fonte dos arquivos gerados
 !Resources/design/tokens.json
 
