@@ -1,12 +1,28 @@
 # revy-motor
 
 Motor da Revy. Começou como cópia do `gacherubini/revy` (commit `32dfbb0`), que fica como remoto `base`
-(só leitura: `git fetch base` para trazer correções; push para ele está bloqueado). Diferenças: painel com a marca
-Revy (tokens de `site/publico/revy-tokens.css`, temas escuro e claro), `ocultar` e `terminal` em `config/cliente.json`.
+(só leitura: `git fetch base` traz correções; o push para ele está bloqueado). Primeiro workspace de teste:
+`elio/elio-revy`, rodando no Windows, sem VPS.
 
-`"terminal": false` (padrão `true`) tira o shell do dono: sem `exec`/`process`/Code Mode no agente, `read`/`write`/`edit`
-só na área privada e sem Claude Code no Chat. Use quando o motor roda na máquina pessoal do cliente, onde o shell lê
-o disco inteiro.
+## O que mudou em relação ao brain-motor
+
+- **Painel com a marca Revy.** Cores e fontes vêm de `site/publico/revy-tokens.css` (cópia da marca); o `casca.css`
+  só aponta os nomes antigos (`--ink`, `--acao`...) para os papéis da Revy. Monocromático, cor só para estado.
+  Tema claro é o principal; escuro pelo botão no menu do perfil (`tema.js`, guardado no `localStorage`). Sora,
+  Manrope e JetBrains Mono servidas localmente (a CSP barra o Google Fonts). Logo e símbolo oficiais, ícones do app
+  novos, e "Revy" no lugar de "Brain" em tudo que aparece na tela. Detalhes em `site/DESIGN.md`.
+- **`config/cliente.json` ganhou dois campos** (`ops/comum/cliente.mjs`), ambos com padrão que não muda nada:
+  - `"ocultar": ["tela", "whatsapp", "telegram"]`: tira essas telas do menu (rota dá 404) e o Telegram do mapa e da Saúde.
+  - `"terminal": false` (padrão `true`): o dono fica sem `exec`/`process`/Code Mode, `read`/`write`/`edit` só
+    na área privada, e sem Claude Code no Chat. Para quando o motor roda na máquina pessoal do cliente, onde o
+    shell lê o disco inteiro. O timer e o diagnóstico respeitam o campo ao regenerar a config.
+- **Nomes por cliente onde ainda havia `brain-` fixo:** tarefas agendadas do Windows (`servico.mjs`) e o
+  reinício do deploy (`deploy.mjs`) usam o `prefixoUnits` do workspace.
+- **Testes sem depender do workspace do primeiro cliente:** os de geração de arquivo usam um design fixo em
+  `ops/arquivos/teste/design/`; os que checam skills, rotinas e identidades de um cliente específico são pulados
+  quando o workspace não as tem; os de caminho POSIX e symlink são pulados no Windows. Resultado no Windows com o
+  `elio-revy`: zero falha.
+- **Gateway:** `@openclaw/parallel-plugin` documentado como pré-requisito (`ops/agente/gateway.sh`).
 
 O código do brain: gateway do agente (OpenClaw), MCPs, painel, timer, deploy e operação. É o mesmo para todo
 cliente. O que é de cada cliente (pessoas, skills, projetos, memória, `.env`, `config/`) mora no repo do
@@ -43,4 +59,4 @@ a main. O deploy (`ops/operacao/deploy.mjs`) guarda em `~/motor-patches/` o que 
 VPS e volta ao oficial. No canal `main`, commit novo espera 10 min antes de entrar no motor da VPS, com aviso no
 tópico Alertas; um revert nesse meio recomeça a contagem.
 
-A VPS do primeiro cliente roda este repo em `~/motor` desde 03/12/2026.
+A VPS do primeiro cliente roda o `brain-motor` original em `~/motor` desde 03/12/2026; este repo ainda não roda em VPS.

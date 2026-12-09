@@ -252,7 +252,7 @@ test("com o banco, o dump entra no mesmo arquivo e a pasta temporária some; dum
 });
 
 const tarReal = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
-const listaDo = (arquivo) => execFileSync(tarReal, ["-tzf", arquivo], { encoding: "utf8" }).split("\n").filter(Boolean);
+const listaDo = (arquivo) => execFileSync(tarReal, ["-tzf", arquivo], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
 const chaveNova = () => randomBytes(32).toString("base64");
 
 // Tudo o que a VPS precisa para renascer: .env, estado/, logins do Claude e do gh, perfil do navegador. Casa de mentira.

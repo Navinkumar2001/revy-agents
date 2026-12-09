@@ -44,7 +44,6 @@ import { gerarUnits } from "./servico.mjs";
 import { ambienteComRaizes, mesmaPasta, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 
-const UNIT = (nome) => `${lerCliente().prefixoUnits}${nome}.service`;
 // Ordem do restart: o painel por último, que é por onde o Gustavo acompanha.
 const ORDEM = ["gateway", "navegador", "novnc", "painel"];
 const EM_NODE = ["gateway", "navegador", "painel"];
@@ -449,9 +448,9 @@ export async function rodarDeploy({
   }
 
   const reiniciar = ORDEM.filter((n) => plano.reiniciar.includes(n) || units.reiniciar.includes(n));
-  const naoReiniciou = reiniciar.filter((n) => executar("systemctl", ["--user", "restart", UNIT(n)], {}).status !== 0);
+  const naoReiniciou = reiniciar.filter((n) => executar("systemctl", ["--user", "restart", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
   if (reiniciar.length) await dormir(esperarMs);
-  const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", UNIT(n)], {}).status !== 0);
+  const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
 
   // Aplicado mesmo com serviço caído: tentar de novo o mesmo HEAD não ajuda, o conserto vem num commit novo.
   gravar(anotar());

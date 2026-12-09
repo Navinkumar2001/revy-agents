@@ -1,7 +1,7 @@
 // Nomes por VPS: o motor é o mesmo para todo cliente, e o que muda de máquina para máquina (prefixo dos serviços,
 // projeto do banco, pasta de dados, prefixo das branches) vem de config/cliente.json no workspace. Sem o arquivo,
 // valem os padrões genéricos. Campo inválido vale o padrão e vira erro no log do mês; ler nunca lança.
-// `ocultar` tira do painel o que o cliente não usa: "tela" e "whatsapp" somem do menu e a rota dá 404; "telegram"
+// `ocultar` tira do painel o que o cliente não usa: as telas listadas em OCULTAVEIS somem do menu e a rota dá 404; "telegram"
 // sai do mapa e da Saúde (cliente que não fala pelo Telegram).
 // `terminal: false` tira o shell do dono: sem exec/process/Code Mode no agente, arquivos só na área privada e sem
 // Claude Code no Chat. Para rodar fora de uma VPS dedicada (o PC do cliente), onde o shell lê o disco todo.

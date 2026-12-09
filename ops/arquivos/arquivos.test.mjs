@@ -8,15 +8,16 @@ import { fileURLToPath } from "node:url";
 import ExcelJS from "exceljs";
 import { strFromU8, unzipSync } from "fflate";
 import { encontrarChrome, gerarArquivo, htmlDoModelo, lerTokens } from "./arquivos.mjs";
-import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { raizDoMotor } from "../comum/raizes.mjs";
 
-const REPO = raizDoWorkspace();
+// Design fixo de teste (ops/arquivos/teste/design): o motor não depende do design de um cliente.
+const DESIGN = join(raizDoMotor(), "ops", "arquivos", "teste", "design");
 const MOTOR = raizDoMotor();
 const CHROME = encontrarChrome();
 
 function raiz() {
   const r = mkdtempSync(join(tmpdir(), "arquivos-"));
-  cpSync(join(REPO, "Resources", "design"), join(r, "Resources", "design"), { recursive: true });
+  cpSync(DESIGN, join(r, "Resources", "design"), { recursive: true });
   return r;
 }
 

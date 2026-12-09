@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { lerCliente } from "../comum/cliente.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { montarResumo, rodadaDoVigia, verificar } from "./vigia.mjs";
 import { reiniciar } from "./servico.mjs";
@@ -212,7 +213,7 @@ test("vigia reinicia o gateway com banco de agente travado pelo systemctl, via r
   const chamadas = [];
   const executar = (comando, args) => (chamadas.push([comando, args]), { status: 0 });
   const res = await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: pronto, ambiente: {}, reiniciarGateway: async () => reiniciar(["gateway"], { plataforma: "linux", executar }) });
-  assert.deepEqual(chamadas, [["systemctl", ["--user", "restart", "brain-gateway.service"]]]);
+  assert.deepEqual(chamadas, [["systemctl", ["--user", "restart", `${lerCliente().prefixoUnits}gateway.service`]]]);
   assert.deepEqual(res.reinicio, { agentes: ["gustavo"], subiu: true });
 });
 

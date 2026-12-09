@@ -356,7 +356,7 @@ test('Liberar antes da primeira mensagem, com o ciclo de verdade: a conversa rod
   writeFileSync(join(raiz, '.gitignore'), '.claude/worktrees/\nestado/\n'); git('add', '-A'); git('commit', '-q', '-m', 'base');
   const ciclo = criarCiclo({ raiz, reposDir, executar });
   const cwds = [];
-  const cc = criarClaudeCode({ raiz, reposDir, estadoPassos: () => raiz, login: logado, ciclo, rodar: async (o) => { cwds.push(o.cwd); return ok(o); }, clonar: async () => {} });
+  const cc = criarClaudeCode({ raiz, reposDir, estadoPassos: () => raiz, login: logado, ciclo, rodar: async (o) => { cwds.push(o.cwd); return ok(o); }, clonar: async () => {}, disponiveis: sondaDe(true, true) });
   await cc.liberar({ conversa: CONVERSA, ligar: true });
   const r1 = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   const r2 = await cc.enviar({ texto: 'de novo', conversa: CONVERSA, pessoa: 'ana' });

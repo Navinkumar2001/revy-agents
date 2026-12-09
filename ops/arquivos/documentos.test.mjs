@@ -8,9 +8,10 @@ import { gerarArquivo } from "./arquivos.mjs";
 import { lerDocumento } from "./documentos.mjs";
 import { linkOuPular } from "../testes/teste-fs.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
-import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { raizDoMotor } from "../comum/raizes.mjs";
 
-const REPO = raizDoWorkspace();
+// Design fixo de teste (ops/arquivos/teste/design): o motor não depende do design de um cliente.
+const DESIGN = join(raizDoMotor(), "ops", "arquivos", "teste", "design");
 const MOTOR = raizDoMotor();
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const conteudo = {
@@ -20,7 +21,7 @@ const conteudo = {
 
 function raiz() {
   const r = mkdtempSync(join(tmpdir(), "docs-"));
-  cpSync(join(REPO, "Resources", "design"), join(r, "Resources", "design"), { recursive: true });
+  cpSync(DESIGN, join(r, "Resources", "design"), { recursive: true });
   mkdirSync(join(r, "privado", "outra", "arquivos"), { recursive: true });
   writeFileSync(join(r, "privado", "outra", "arquivos", "x.txt"), "segredo");
   return r;

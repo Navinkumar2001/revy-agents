@@ -113,7 +113,7 @@ test("as skills do fixture passam no estático", (t) => {
   assert.equal(r.falharam, 0, JSON.stringify(r.skills.filter((s) => !s.ok), null, 2));
 });
 
-test("skill symlink (externa) fica fora do estático", (t) => {
+test("skill symlink (externa) fica fora do estático", { skip: process.platform === "win32" && "symlink no Windows exige modo de desenvolvedor" }, (t) => {
   const raiz = fixture();
   limpar(t, raiz);
   const alvo = mkdtempSync(join(tmpdir(), "skills-ext-"));

@@ -45,7 +45,6 @@ import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 
-const PREFIXO = "brain-";
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -256,17 +255,17 @@ export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, 
     for (const tarefa of montarTarefas({ ...horarios, tunel })) {
       const arquivo = join(pasta, `${tarefa.nome}.xml`);
       xmls[tarefa.nome] = xmlDaTarefa(tarefa, { raiz, motor, node, conhost, usuario });
-      const args = ["/Create", "/TN", PREFIXO + tarefa.nome, "/XML", arquivo, "/F"];
+      const args = ["/Create", "/TN", UNIT_PREFIXO(raiz) + tarefa.nome, "/XML", arquivo, "/F"];
       passos.push({ tarefa, acao: acaoDaTarefa(tarefa.nome, { raiz, motor, node, conhost }), linha: linhaDe(args) });
       if (seco) continue;
       // O schtasks lê UTF-16 com BOM; em UTF-8 ele recusa acento.
       writeFileSync(arquivo, "\ufeff" + xmls[tarefa.nome], "utf16le");
       const r = executar("schtasks", args);
-      if (r.status !== 0) throw new Error(`schtasks recusou ${PREFIXO + tarefa.nome} (código ${r.status}): ${r.stderr.trim()}`);
+      if (r.status !== 0) throw new Error(`schtasks recusou ${UNIT_PREFIXO(raiz) + tarefa.nome} (código ${r.status}): ${r.stderr.trim()}`);
     }
     // As outras esperam o próprio horário; o gateway e o painel só subiriam no próximo logon ou minuto.
     for (const nome of ["gateway", "painel", ...(tunel ? ["tunel"] : [])]) {
-      const subir = ["/Run", "/TN", PREFIXO + nome];
+      const subir = ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome];
       passos.push({ linha: linhaDe(subir) });
       if (!seco && executar("schtasks", subir).status !== 0) avisos.push(`o ${nome} não subiu agora; o agendador tenta de novo em um minuto`);
     }
@@ -277,11 +276,11 @@ export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, 
 }
 
 // Para e apaga as tarefas. Tarefa que não existe não é erro.
-export function remover({ seco = false, plataforma = process.platform, executar = executarDeVerdade } = {}) {
+export function remover({ raiz, seco = false, plataforma = process.platform, executar = executarDeVerdade } = {}) {
   exigirWindows(plataforma);
   const passos = [];
   for (const { nome } of montarTarefas({ tunel: true })) {
-    for (const args of [["/End", "/TN", PREFIXO + nome], ["/Delete", "/TN", PREFIXO + nome, "/F"]]) {
+    for (const args of [["/End", "/TN", UNIT_PREFIXO(raiz) + nome], ["/Delete", "/TN", UNIT_PREFIXO(raiz) + nome, "/F"]]) {
       const passo = { nome, linha: linhaDe(args) };
       if (!seco) passo.status = executar("schtasks", args).status;
       passos.push(passo);
@@ -291,11 +290,11 @@ export function remover({ seco = false, plataforma = process.platform, executar 
 }
 
 // Uma linha por tarefa, como o schtasks devolve (o texto do estado vem no idioma do Windows).
-export function estado({ plataforma = process.platform, executar = executarDeVerdade } = {}) {
-  if (plataforma === "linux") return estadoLinux(executar);
+export function estado({ raiz, plataforma = process.platform, executar = executarDeVerdade } = {}) {
+  if (plataforma === "linux") return estadoLinux(executar, raiz);
   exigirWindows(plataforma);
   return montarTarefas({ tunel: true }).map(({ nome }) => {
-    const r = executar("schtasks", ["/Query", "/TN", PREFIXO + nome, "/FO", "CSV", "/NH"]);
+    const r = executar("schtasks", ["/Query", "/TN", UNIT_PREFIXO(raiz) + nome, "/FO", "CSV", "/NH"]);
     if (r.status !== 0) return { nome, instalada: false };
     const [, proxima = "", situacao = ""] = r.stdout.trim().split("\n")[0].split('","').map((c) => c.replace(/^"|"\s*$/g, ""));
     return { nome, instalada: true, proxima, situacao };
@@ -528,18 +527,18 @@ export function comandosSystemd(feitos) {
 }
 
 // Uma entrada por serviço: o .timer quando há (é ele que diz se a agenda está viva), senão o .service.
-function estadoLinux(executar) {
-  const r = executar("systemctl", ["--user", "list-units", `${UNIT_PREFIXO()}*`, "--all", "--no-legend", "--plain"]);
+function estadoLinux(executar, raiz) {
+  const r = executar("systemctl", ["--user", "list-units", `${UNIT_PREFIXO(raiz)}*`, "--all", "--no-legend", "--plain"]);
   if (r.status !== 0) throw new Error(`systemctl --user falhou (código ${r.status}): ${(r.stderr ?? "").trim()}`);
   const vistas = {};
   for (const linha of (r.stdout ?? "").split("\n")) {
     const [unit, load, ativo, sub] = linha.trim().split(/\s+/);
-    const m = unit?.startsWith(UNIT_PREFIXO()) && unit.slice(UNIT_PREFIXO().length).match(/^(.+)\.(service|timer)$/);
+    const m = unit?.startsWith(UNIT_PREFIXO(raiz)) && unit.slice(UNIT_PREFIXO(raiz).length).match(/^(.+)\.(service|timer)$/);
     if (m && (m[2] === "timer" || !vistas[m[1]])) vistas[m[1]] = { load, situacao: `${ativo}/${sub}`, timer: m[2] === "timer" };
   }
   return Object.keys(UNITS).map((nome) => {
     const v = vistas[nome];
-    const rotulo = UNIT_PREFIXO() + nome;
+    const rotulo = UNIT_PREFIXO(raiz) + nome;
     return v && v.load !== "not-found" ? { nome, rotulo, instalada: true, proxima: "", situacao: v.situacao } : { nome, rotulo, instalada: false };
   });
 }
@@ -569,13 +568,13 @@ export const ehGatewayOrfao = (perfil, linha) => {
 
 // Mata a árvore de cada serviço e roda a tarefa de novo: o /End do agendador não mata os filhos, e com
 // "ignorar a nova" o /Run seguinte não faria nada. Devolve uma linha por serviço.
-export function reiniciar(nomes = [], { plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
+export function reiniciar(nomes = [], { raiz, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
   if (plataforma !== "linux") exigirWindows(plataforma);
   const alvos = nomes.length ? nomes : LONGA_DURACAO;
   const invalidos = alvos.filter((n) => !SERVICOS[n]);
   if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
   // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
-  if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO()}${nome}.service`]).status === 0 }));
+  if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO(raiz)}${nome}.service`]).status === 0 }));
   const perfil = ambiente.BRAIN_PERFIL || "";
   const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
   return alvos.map((nome) => {
@@ -585,7 +584,7 @@ export function reiniciar(nomes = [], { plataforma = process.platform, ambiente 
       executar("taskkill", ["/PID", String(p.pid), "/T", "/F"]);
       mortos.push(p.pid);
     }
-    const subiu = executar("schtasks", ["/Run", "/TN", PREFIXO + nome]).status === 0;
+    const subiu = executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0;
     return { nome, mortos, subiu };
   });
 }
@@ -617,7 +616,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         if (p.tarefa) {
           const t = p.tarefa;
           const quando = [t.noLogon && "no logon", t.aCadaMin && `a cada ${t.aCadaMin} min`, t.diarioAs && `todo dia às ${t.diarioAs}`].filter(Boolean).join(" e ");
-          console.log(`\n${PREFIXO}${t.nome}: ${quando}${t.limiteMin ? `, limite de ${t.limiteMin} min` : ""}\n  roda: ${p.acao.comando} ${p.acao.argumentos}`);
+          console.log(`\n${UNIT_PREFIXO(raiz)}${t.nome}: ${quando}${t.limiteMin ? `, limite de ${t.limiteMin} min` : ""}\n  roda: ${p.acao.comando} ${p.acao.argumentos}`);
           if (args.includes("--xml")) console.log(r.xmls[t.nome]);
         } else console.log("");
         console.log(`  ${p.linha}`);
@@ -625,17 +624,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       for (const a of r.avisos) console.error(`aviso: ${a}`);
       if (!seco) console.log("\nConfira com: node ops/operacao/servico.mjs estado");
     } else if (args[0] === "remover") {
-      for (const p of remover({ seco }).passos) console.log(seco ? p.linha : `${p.linha}  ->  ${p.status === 0 ? "ok" : "não existia ou já parada"}`);
+      for (const p of remover({ raiz, seco }).passos) console.log(seco ? p.linha : `${p.linha}  ->  ${p.status === 0 ? "ok" : "não existia ou já parada"}`);
     } else if (args[0] === "reiniciar") {
       const nomes = args.slice(1).filter((a, i, todos) => !a.startsWith("--") && todos[i - 1] !== "--raiz");
-      for (const r of reiniciar(nomes)) {
+      for (const r of reiniciar(nomes, { raiz })) {
         if (!r.subiu) process.exitCode = 3;
         if (process.platform !== "win32") console.log(`${r.nome}: ${r.subiu ? "reiniciado" : "não reiniciou (o serviço está instalado e ligado?)"}`);
-        else console.log(`${PREFIXO}${r.nome}: ${r.mortos.length ? `parou ${r.mortos.length} processo(s) (${r.mortos.join(", ")})` : "nada rodando"}; ${r.subiu ? "tarefa disparada" : "a tarefa não subiu agora (o agendador tenta em um minuto)"}`);
+        else console.log(`${UNIT_PREFIXO(raiz)}${r.nome}: ${r.mortos.length ? `parou ${r.mortos.length} processo(s) (${r.mortos.join(", ")})` : "nada rodando"}; ${r.subiu ? "tarefa disparada" : "a tarefa não subiu agora (o agendador tenta em um minuto)"}`);
       }
     } else if (args[0] === "estado") {
-      for (const t of estado()) {
-        const rotulo = t.rotulo ?? PREFIXO + t.nome;
+      for (const t of estado({ raiz })) {
+        const rotulo = t.rotulo ?? UNIT_PREFIXO(raiz) + t.nome;
         console.log(t.instalada ? `${rotulo}: ${t.situacao}${t.proxima ? ` (próxima: ${t.proxima})` : ""}` : `${rotulo}: não instalada`);
       }
     } else {

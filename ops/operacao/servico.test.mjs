@@ -137,7 +137,7 @@ test("acha o cloudflared do instalador ou do PATH", () => {
   assert.equal(acharCloudflared({ ambiente, existe: () => false, plataforma: "win32" }), null);
 });
 
-test("acharCloudflared no linux divide o PATH por ':'", () => {
+test("acharCloudflared no linux divide o PATH por ':'", { skip: process.platform === "win32" && "caminhos e permissões POSIX: roda na VPS e no Mac" }, () => {
   const achado = acharCloudflared({ plataforma: "linux", ambiente: { PATH: "/usr/bin:/opt/cf" }, existe: (c) => c === "/opt/cf/cloudflared" });
   assert.equal(achado, "/opt/cf/cloudflared");
 });
@@ -156,25 +156,25 @@ test("avisa quando falta o .env ou o Git Bash, e recusa fora do Windows", () => 
   assert.match(r.avisos[1], /Git Bash não encontrado/);
   const s = sistema();
   assert.throws(() => instalar({ raiz: "/brain", seco: true, plataforma: "linux", executar: s.executar }), /só o Windows tem instalador/);
-  assert.throws(() => remover({ plataforma: "darwin", executar: s.executar }), /só o Windows tem instalador/);
+  assert.throws(() => remover({ raiz: RAIZ, plataforma: "darwin", executar: s.executar }), /só o Windows tem instalador/);
   assert.deepEqual(s.chamadas, []);
 });
 
 test("remover para e apaga cada tarefa; com --dry-run só lista", () => {
   const s = sistema((comando, args) => (args.includes("brain-resumo") ? { status: 1 } : {}));
-  const r = remover({ plataforma: "win32", executar: s.executar });
+  const r = remover({ raiz: RAIZ, plataforma: "win32", executar: s.executar });
   assert.equal(s.chamadas.length, 16);
   assert.deepEqual(s.chamadas[0], ["schtasks", "/End", "/TN", "brain-gateway"]);
   assert.deepEqual(s.chamadas[1], ["schtasks", "/Delete", "/TN", "brain-gateway", "/F"]);
   assert.equal(r.passos.find((p) => p.nome === "resumo").status, 1);
   const seco = sistema();
-  assert.equal(remover({ seco: true, plataforma: "win32", executar: seco.executar }).passos.length, 16);
+  assert.equal(remover({ raiz: RAIZ, seco: true, plataforma: "win32", executar: seco.executar }).passos.length, 16);
   assert.deepEqual(seco.chamadas, []);
 });
 
 test("estado lê a linha do schtasks e marca a tarefa que não existe", () => {
   const s = sistema((comando, args) => (args.includes("brain-backup") ? { status: 1 } : { stdout: `"\\${args[2]}","11/10/2026 02:30:00","Pronto"\r\n` }));
-  const e = estado({ plataforma: "win32", executar: s.executar });
+  const e = estado({ raiz: RAIZ, plataforma: "win32", executar: s.executar });
   assert.deepEqual(e[0], { nome: "gateway", instalada: true, proxima: "11/10/2026 02:30:00", situacao: "Pronto" });
   assert.deepEqual(e[7], { nome: "backup", instalada: false });
   assert.deepEqual(s.chamadas[0], ["schtasks", "/Query", "/TN", "brain-gateway", "/FO", "CSV", "/NH"]);
@@ -271,7 +271,7 @@ const pidsMortos = (s) => s.chamadas.filter((c) => c[0] === "taskkill").map((c) 
 
 test("reiniciar sem nome: gateway, painel e túnel, nessa ordem, e nunca o timer", () => {
   const s = comProcessos();
-  const r = reiniciar([], { plataforma: "win32", ambiente: {}, executar: s.executar, pidProprio: 1 });
+  const r = reiniciar([], { raiz: RAIZ, plataforma: "win32", ambiente: {}, executar: s.executar, pidProprio: 1 });
   assert.deepEqual(r.map((x) => x.nome), ["gateway", "painel", "tunel"]);
   assert.ok(!pidsMortos(s).includes("40"));
   assert.deepEqual(s.chamadas.filter((c) => c[0] === "schtasks").map((c) => c[3]), ["brain-gateway", "brain-painel", "brain-tunel"]);
@@ -279,20 +279,20 @@ test("reiniciar sem nome: gateway, painel e túnel, nessa ordem, e nunca o timer
 
 test("reiniciar com nomes: só esses; nome desconhecido dá erro antes de matar qualquer coisa", () => {
   const s = comProcessos();
-  const r = reiniciar(["painel"], { plataforma: "win32", ambiente: {}, executar: s.executar, pidProprio: 1 });
+  const r = reiniciar(["painel"], { raiz: RAIZ, plataforma: "win32", ambiente: {}, executar: s.executar, pidProprio: 1 });
   assert.deepEqual(r, [{ nome: "painel", mortos: [10, 11], subiu: true }]);
   assert.deepEqual(s.chamadas.find((c) => c[0] === "taskkill"), ["taskkill", "/PID", "10", "/T", "/F"]);
   const n = comProcessos();
-  assert.throws(() => reiniciar(["painel", "nada"], { plataforma: "win32", executar: n.executar }), /serviço desconhecido: nada/);
+  assert.throws(() => reiniciar(["painel", "nada"], { raiz: RAIZ, plataforma: "win32", executar: n.executar }), /serviço desconhecido: nada/);
   assert.equal(n.chamadas.length, 0);
 });
 
 test("reiniciar o gateway mata também o órfão do perfil, e só o dele", () => {
   const s = comProcessos();
-  const r = reiniciar(["gateway"], { plataforma: "win32", ambiente: { BRAIN_PERFIL: "vanusa" }, executar: s.executar, pidProprio: 1 });
+  const r = reiniciar(["gateway"], { raiz: RAIZ, plataforma: "win32", ambiente: { BRAIN_PERFIL: "vanusa" }, executar: s.executar, pidProprio: 1 });
   assert.deepEqual(r[0].mortos, [20, 21]);
   const outro = comProcessos();
-  const r2 = reiniciar(["gateway"], { plataforma: "win32", ambiente: { BRAIN_PERFIL: "vanusa-teste-x" }, executar: outro.executar, pidProprio: 1 });
+  const r2 = reiniciar(["gateway"], { raiz: RAIZ, plataforma: "win32", ambiente: { BRAIN_PERFIL: "vanusa-teste-x" }, executar: outro.executar, pidProprio: 1 });
   assert.deepEqual(r2[0].mortos, [20, 22]);
 });
 
@@ -311,7 +311,7 @@ test("o casamento do perfil e do serviço não vaza para nomes parecidos", () =>
 test("reiniciar: mata antes de rodar a tarefa, e conta quando ela não sobe", () => {
   const s = comProcessos();
   const falha = (comando, args) => (comando === "schtasks" ? { ...s.executar(comando, args), status: 1 } : s.executar(comando, args));
-  const r = reiniciar(["painel"], { plataforma: "win32", ambiente: {}, executar: falha, pidProprio: 1 });
+  const r = reiniciar(["painel"], { raiz: RAIZ, plataforma: "win32", ambiente: {}, executar: falha, pidProprio: 1 });
   assert.equal(r[0].subiu, false);
   const ordem = s.chamadas.map((c) => c[0]);
   assert.deepEqual(ordem, ["powershell", "taskkill", "taskkill", "schtasks"]);
@@ -319,12 +319,12 @@ test("reiniciar: mata antes de rodar a tarefa, e conta quando ela não sobe", ()
 
 test("reiniciar aceita um processo só (o PowerShell não faz array) e recusa fora do Windows", () => {
   const s = comProcessos(PROCESSOS[1]);
-  assert.deepEqual(reiniciar(["painel"], { plataforma: "win32", executar: s.executar, pidProprio: 1 })[0].mortos, [11]);
-  assert.throws(() => reiniciar([], { plataforma: "freebsd", executar: s.executar }), /só o Windows tem instalador/);
-  assert.throws(() => reiniciar([], { plataforma: "darwin", executar: s.executar }), /só o Windows tem instalador/);
+  assert.deepEqual(reiniciar(["painel"], { raiz: RAIZ, plataforma: "win32", executar: s.executar, pidProprio: 1 })[0].mortos, [11]);
+  assert.throws(() => reiniciar([], { raiz: RAIZ, plataforma: "freebsd", executar: s.executar }), /só o Windows tem instalador/);
+  assert.throws(() => reiniciar([], { raiz: RAIZ, plataforma: "darwin", executar: s.executar }), /só o Windows tem instalador/);
 });
 
-test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de cada serviço", () => {
+test("plists do macOS: rótulo, comando rodar, PATH com o node, logs e agenda de cada serviço", { skip: process.platform === "win32" && "caminhos e permissões POSIX: roda na VPS e no Mac" }, () => {
   const raiz = "/Users/g/brain";
   const node = "/Users/g/.nvm/v24/bin/node";
   const p = (n, o) => plistDoServico(n, { raiz, motor: raiz, node, ...o });
@@ -429,7 +429,7 @@ test("units do systemd: timers com o ritmo de cada rodada, todos Persistent, as 
   assert.match(unitDoServico("timer-lento", UNIT).service, /TimeoutStartSec=60min/);
 });
 
-test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .env", () => {
+test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .env", { skip: process.platform === "win32" && "caminhos e permissões POSIX: roda na VPS e no Mac" }, () => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
   const nomes = (feitos) => feitos.map((f) => f.nome);
   const sem = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
@@ -513,16 +513,16 @@ test("comandosSystemd: copia, recarrega, liga o timer quando há e mantém de p�
 
 test("reiniciar no linux chama systemctl --user restart, sem caçar processo", () => {
   const s = sistema();
-  const r = reiniciar(["gateway", "painel"], { plataforma: "linux", executar: s.executar });
+  const r = reiniciar(["gateway", "painel"], { raiz: RAIZ, plataforma: "linux", executar: s.executar });
   assert.deepEqual(s.chamadas, [
     ["systemctl", "--user", "restart", "brain-gateway.service"],
     ["systemctl", "--user", "restart", "brain-painel.service"],
   ]);
   assert.deepEqual(r, [{ nome: "gateway", mortos: [], subiu: true }, { nome: "painel", mortos: [], subiu: true }]);
   const falha = sistema(() => ({ status: 5 }));
-  assert.equal(reiniciar(["gateway"], { plataforma: "linux", executar: falha.executar })[0].subiu, false);
+  assert.equal(reiniciar(["gateway"], { raiz: RAIZ, plataforma: "linux", executar: falha.executar })[0].subiu, false);
   const nunca = () => assert.fail("não devia rodar");
-  assert.throws(() => reiniciar(["outro"], { plataforma: "linux", executar: nunca }), /serviço desconhecido: outro/);
+  assert.throws(() => reiniciar(["outro"], { raiz: RAIZ, plataforma: "linux", executar: nunca }), /serviço desconhecido: outro/);
 });
 
 test("estado no linux lê o systemctl --user list-units e marca o que não está instalado", () => {
@@ -533,7 +533,7 @@ test("estado no linux lê o systemctl --user list-units e marca o que não está
     "brain-painel.service not-found inactive dead brain-painel.service",
   ].join("\n");
   const s = sistema(() => ({ stdout: saida }));
-  const e = estado({ plataforma: "linux", executar: s.executar });
+  const e = estado({ raiz: RAIZ, plataforma: "linux", executar: s.executar });
   assert.deepEqual(s.chamadas[0].slice(0, 4), ["systemctl", "--user", "list-units", "brain-*"]);
   assert.deepEqual(e.find((x) => x.nome === "gateway"), { nome: "gateway", rotulo: "brain-gateway", instalada: true, proxima: "", situacao: "active/running" });
   assert.equal(e.find((x) => x.nome === "vigia").situacao, "active/waiting");
@@ -541,7 +541,7 @@ test("estado no linux lê o systemctl --user list-units e marca o que não está
   assert.equal(e.find((x) => x.nome === "backup").instalada, false);
 });
 
-test("novnc.sh é executável e liga o x11vnc na tela :99 ao noVNC em 127.0.0.1:6080", () => {
+test("novnc.sh é executável e liga o x11vnc na tela :99 ao noVNC em 127.0.0.1:6080", { skip: process.platform === "win32" && "caminhos e permissões POSIX: roda na VPS e no Mac" }, () => {
   const arquivo = resolve(import.meta.dirname, "novnc.sh");
   assert.ok(statSync(arquivo).mode & 0o100);
   const texto = readFileSync(arquivo, "utf8");
@@ -568,4 +568,15 @@ test("rodar: o TUNNEL_TOKEN do .env chega ao cloudflared pelo ambiente", () => {
   const executar = (comando, args, opcoes) => ((env = opcoes.env), { status: 0 });
   rodar("tunel", { raiz: r, node: "/n", bash: "bash", cloudflared: "/cf", ambiente: { TUNNEL_TOKEN: "t" }, executar });
   assert.equal(env.TUNNEL_TOKEN, "t");
+});
+
+test("Windows: as tarefas levam o prefixo do cliente (config/cliente.json > prefixoUnits), como as units", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "servico-cliente-"));
+  mkdirSync(join(raiz, "config"));
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ prefixoUnits: "elio-" }));
+  const s = sistema();
+  const r = instalar({ raiz, seco: true, node: NODE, ambiente: AMBIENTE, plataforma: "win32", existe: () => true, executar: s.executar });
+  assert.match(r.passos[0].linha, /^schtasks \/Create \/TN elio-gateway /);
+  assert.ok(r.passos.every((p) => !/\/TN brain-/.test(p.linha)));
+  assert.deepEqual(remover({ raiz, seco: true, plataforma: "win32", executar: s.executar }).passos[0].linha, "schtasks /End /TN elio-gateway");
 });

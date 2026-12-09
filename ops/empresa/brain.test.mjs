@@ -982,7 +982,7 @@ test("MCP: lista as tools, lê, lista e propõe com a pessoa do ambiente", { ski
   try {
     await s.pedir("initialize", { protocolVersion: "2025-06-18" });
     const { result } = await s.pedir("tools/list");
-    assert.deepEqual(result.tools.map((t) => t.name).sort(), ["anotar_log", "buscar", "crons", "gerar_arquivo", "ler", "ler_documento", "listar", "propor", "propor_arquivo", "propor_cron", "propor_edicao", "propor_script", "propor_skill", "registrar_falha", "rodar"]);
+    assert.deepEqual(result.tools.map((t) => t.name).sort(), ["anotar_log", "buscar", "crons", "gerar_arquivo", "ler", "ler_documento", "listar", "propor", "propor_arquivo", "propor_cron", "propor_edicao", "propor_script", "propor_skill", "prospeccao_estado", "prospeccao_parar", "prospeccao_pedir", "prospeccao_respostas", "registrar_falha", "rodar"]);
     for (const t of result.tools) {
       assert.deepEqual(Object.keys(t.inputSchema.properties).filter((k) => /pessoa|user|autor|quem/i.test(k)), [], t.name);
     }

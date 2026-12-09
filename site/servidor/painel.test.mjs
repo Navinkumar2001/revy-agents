@@ -273,6 +273,8 @@ test('consumo soma o dia por pessoa contra o teto dela, marca quem estourou e n�
  const texto=JSON.stringify(e); for(const segredo of ['SEGREDO','SECRETO','+5511']) assert.ok(!texto.includes(segredo),segredo); assert.ok(!e.avisos.some(a=>/consumo|tetos/.test(a)));
 });
 test('consumo: tetos inválidos caem no padrão e banco ilegível deixa a pessoa sem número, os dois com aviso', async t => {
+ // Sem banco de verdade: com BRAIN_DB_URL o uso do dia viria do diário de outro teste, e o "banco ilegível" não aconteceria.
+ const urlAntes=process.env.BRAIN_DB_URL; delete process.env.BRAIN_DB_URL; t.after(()=>{ if(urlAntes!==undefined) process.env.BRAIN_DB_URL=urlAntes; });
  const {snapshot}=await import('./estado.mjs'); const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{},bia:{}}); await gravar(relativo.tetos,{padrao:{usdPorDia:-1}});
  const estadoOpenClaw=await estadoDoOpenClaw(t,{ana:null,bia:[respostaDoModelo(0.25,'r1')]}); const e=await snapshot({raiz,agora,buscar,estadoOpenClaw}); const c=e.consumo;
  assert.ok(e.avisos.includes('tetos: arquivo inválido')); assert.ok(e.avisos.includes('consumo: uso indisponível'));

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { lerCliente } from '../comum/cliente.mjs';
 import http from 'node:http';
 import net from 'node:net';
 import { NAVEGADORES, configMcp, disponiveis, portaCdpVps, portaDoPc, sondarHttp } from './navegadores.mjs';
@@ -53,7 +54,7 @@ test('disponiveis: vps segue a sonda do CDP (/json/version, 2xx); pc segue a son
 
   const sem = await disponiveis({ env: {}, sondar: async () => false });
   assert.deepEqual(sem.map(n => n.ok), [true, false, false]);
-  assert.equal(sem[1].motivo, 'Navegador da VPS desligado: ligue o serviço brain-navegador.');
+  assert.equal(sem[1].motivo, `Navegador da VPS desligado: ligue o serviço ${lerCliente().prefixoUnits}navegador.`);
   assert.equal(sem[2].motivo, 'PC desconectado: rode o navegador-pc no Windows.');
 
   const soVps = await disponiveis({ env: { NAVEGADOR_VPS_CDP_PORTA: '9333' }, sondar: sonda([9333]) });

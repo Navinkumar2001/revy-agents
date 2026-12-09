@@ -535,7 +535,8 @@ test("rodarDevidos: rotina de quem não é dono entrega, mas não vai para o sin
   assert.equal(lerAvisos(r).avisos.length, 0);
 });
 
-test("config/crons.json: rotina-trabalho às 9h só de segunda a sexta, no tópico Rotinas", () => {
+// Rotina do primeiro cliente: nos outros workspaces o teste é pulado.
+test("config/crons.json: rotina-trabalho às 9h só de segunda a sexta, no tópico Rotinas", { skip: !lerCrons(raizDoWorkspace()).some((x) => x.id === "rotina-trabalho") && "rotina de outro cliente" }, () => {
   const raiz = raizDoWorkspace();
   const c = lerCrons(raiz).find((x) => x.id === "rotina-trabalho");
   assert.ok(c, "rotina-trabalho não está em config/crons.json");
