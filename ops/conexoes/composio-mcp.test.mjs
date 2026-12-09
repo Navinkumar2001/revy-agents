@@ -133,7 +133,7 @@ function raizComAgentes(agentes) {
 const semRede = async () => { throw new Error('sem rede'); };
 
 test('contasDoDono: agente que não é a Revy só enxerga as contas da sua lista', async () => {
-  const r = raizComAgentes(JSON.stringify({ financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', modelo: 'openclaw', contas: ['gmail_a', 'gmail_sumida'] } }));
+  const r = raizComAgentes(JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', modelo: 'openclaw', contas: ['gmail_a', 'gmail_sumida'] } } }));
   const de = agente => contasDoDono({ raiz: r, pessoa: 'gustavo', agente, apps: ['gmail'], chamar: semRede });
   assert.deepEqual(await de('financas')('gmail'), [{ id: 'gmail_a', apelido: 'A' }]);
   assert.deepEqual(await de('apagado')('gmail'), []);

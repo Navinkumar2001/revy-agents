@@ -17,8 +17,8 @@ test("criar deriva o id do nome, sem acento, e não repete", () => {
   assert.equal(criarAgente(r, d).id, "financas"); assert.equal(criarAgente(r, d).id, "financas-2"); assert.equal(criarAgente(r, d).id, "financas-3"); });
 test("criar devolve o arquivo relativo e grava", () => {
   const r = tmp(); const res = criarAgente(r, ok, 123);
-  assert.equal(res.arquivo, "config/agentes.json"); assert.equal(res.agente.criadoEm, 123);
-  assert.equal(JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).carreira.nome, "Carreira"); });
+  assert.equal(res.arquivo, "config/agentes.json"); assert.equal(res.agente.criadoEm, new Date(123).toISOString());
+  assert.equal(JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes.carreira.nome, "Carreira"); });
 test("recusa personagem, modelo ou conta desconhecidos", () => {
   for (const ruim of [{ personagem: "pikachu" }, { modelo: "gpt" }, { contas: ["../x"] }, { contas: "todas" }, { nome: "" }, { nome: "x".repeat(41) }, { faz: "x".repeat(161) }, { instrucoes: "x".repeat(4001) }])
     assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400); });
@@ -37,7 +37,7 @@ test("editar a Revy grava nome e instruções, e contas continua 'todas'", () =>
 test("salvar e apagar um agente comum", () => {
   const r = tmp(); const { id } = criarAgente(r, ok, 5);
   const s = salvarAgente(r, id, { ...ok, nome: "Outro" });
-  assert.equal(s.agente.nome, "Outro"); assert.equal(s.agente.criadoEm, 5); assert.equal(s.arquivo, "config/agentes.json");
+  assert.equal(s.agente.nome, "Outro"); assert.equal(s.agente.criadoEm, new Date(5).toISOString()); assert.equal(s.arquivo, "config/agentes.json");
   assert.equal(apagarAgente(r, id).arquivo, "config/agentes.json"); assert.deepEqual(Object.keys(lerAgentes(r)), ["revy"]);
   assert.throws(() => apagarAgente(r, id), (e) => e.status === 404);
   assert.throws(() => salvarAgente(r, "nao-existe", ok), (e) => e.status === 404); });
@@ -46,3 +46,25 @@ test("ida e volta", () => {
   assert.equal(pessoaDaEntrada("joao-pedro--financas"), "joao-pedro"); assert.equal(agenteDaEntrada("joao-pedro"), "revy"); });
 test("idValido recusa hífen no fim e hífen duplo", () => {
   assert.equal(idValido("x-"), false); assert.equal(idValido("x--y"), false); assert.equal(idValido("x-y"), true); });
+
+test("lê o arquivo no formato do spec: revy mais financas, sem chave 'agentes'", () => {
+  const r = tmp();
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "financas", faz: "x", instrucoes: "y", modelo: "openclaw", contas: ["github"], criadoEm: "2026-12-09T10:00:00.000Z" } } }));
+  assert.deepEqual(Object.keys(lerAgentes(r)), ["revy", "financas"]); });
+test("criar grava sob 'agentes' com criadoEm ISO e preserva outras chaves da raiz", () => {
+  const r = tmp(); escrever(r, "config/agentes.json", JSON.stringify({ versao: 1 }));
+  criarAgente(r, { ...ok, nome: "Finanças", personagem: "financas" }, Date.UTC(2026, 11, 9, 10));
+  const cru = JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8"));
+  assert.equal(cru.versao, 1); assert.equal(cru.agentes.financas.criadoEm, "2026-12-09T10:00:00.000Z"); assert.equal(cru.financas, undefined); });
+test("raiz não objeto ou 'agentes' que não é objeto lançam com o caminho", () => {
+  for (const ruim of ["null", "[]", '{"agentes":[]}', '{"agentes":"x"}']) {
+    const r = tmp(); escrever(r, "config/agentes.json", ruim);
+    assert.throws(() => lerAgentes(r), /config\/agentes\.json/, ruim); }
+  const r = tmp(); escrever(r, "config/agentes.json", "{}"); assert.deepEqual(Object.keys(lerAgentes(r)), ["revy"]); });
+
+test("lerAgentes ignora entradas com id inválido ou valor que não é objeto", () => {
+  const r = tmp(); const v = { ...ok, criadoEm: "2026-12-09T10:00:00.000Z" };
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { ok: v, "a*b": v, x: "texto", x__y: v, "a--b": v } }));
+  assert.deepEqual(Object.keys(lerAgentes(r)), ["revy", "ok"]);
+  criarAgente(r, ok); // a escrita preserva as entradas cruas
+  assert.ok("a*b" in JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes); });

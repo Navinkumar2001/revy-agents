@@ -51,7 +51,10 @@ export function validarAgente(dados) {
   return { nome, personagem: dados.personagem, faz, instrucoes, modelo: dados.modelo, contas: [...new Set(dados.contas)] };
 }
 
-function lerArquivo(raiz) {
+const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Raiz do arquivo: { agentes: { id: agente } }. Ausente = vazio; quebrado ou de forma errada lança.
+function lerRaiz(raiz) {
   const arquivo = arquivoAgentes(raiz);
   let texto;
   try { texto = readFileSync(arquivo, "utf8"); } catch (e) {
@@ -60,24 +63,27 @@ function lerArquivo(raiz) {
   }
   let dados;
   try { dados = JSON.parse(texto); } catch (e) { throw new Error(`${relativo.agentes} está quebrado: ${e.message}`); }
-  if (!dados || typeof dados !== "object" || Array.isArray(dados)) throw new Error(`${relativo.agentes} deve ser um objeto id -> agente.`);
+  if (!objeto(dados)) throw new Error(`${relativo.agentes} deve ser um objeto com a chave "agentes".`);
+  if (dados.agentes !== undefined && !objeto(dados.agentes)) throw new Error(`"agentes" em ${relativo.agentes} deve ser um objeto id -> agente.`);
   return dados;
 }
+const lerArquivo = (raiz) => lerRaiz(raiz).agentes ?? {};
 
 export function lerAgentes(raiz) {
   const gravado = lerArquivo(raiz);
-  const { revy, ...outros } = gravado;
-  const revyFinal = { ...REVY_PADRAO, ...(revy && typeof revy === "object" ? revy : {}), contas: "todas" };
+  const { revy, ...brutos } = gravado;
+  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)));
+  const revyFinal = { ...REVY_PADRAO, ...(objeto(revy) ? revy : {}), contas: "todas" };
   return { [REVY]: revyFinal, ...outros };
 }
 
 function gravar(raiz, agentes) {
-  gravarAtomico(arquivoAgentes(raiz), JSON.stringify(agentes, null, 2) + "\n");
+  gravarAtomico(arquivoAgentes(raiz), JSON.stringify({ ...lerRaiz(raiz), agentes }, null, 2) + "\n");
   return relativo.agentes;
 }
 
 export function criarAgente(raiz, dados, agora = Date.now()) {
-  const agente = { ...validarAgente(dados), criadoEm: agora };
+  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString() };
   const todos = lerAgentes(raiz);
   const id = slugDoNome(agente.nome, Object.keys(todos));
   const arquivo = gravar(raiz, { ...lerArquivo(raiz), [id]: agente });
