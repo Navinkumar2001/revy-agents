@@ -85,8 +85,8 @@ Monocromático: preto e branco, com cinzas entre eles; cor só para estado, semp
 importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`, `--line-forte`) e os nomes antigos
 (`--ink`, `--muted`, `--acao`, `--claro`, `--gelo`, `--green`, `--amber`, `--red`) apontando para os papéis da Revy.
 
-- **Tema escuro é o padrão.** Claro com `<html data-theme="light">`. `tema.js` (no `<head>` de toda página) aplica o
-  tema salvo em `localStorage` ou, sem escolha, o do sistema; o botão "Tema claro/escuro" fica no menu do perfil.
+- **Tema claro é o principal.** Escuro só por escolha. `tema.js` (no `<head>` de toda página) põe `data-theme="light"` no `<html>` e
+  só tira se o `localStorage` guardar a escolha "dark"; o botão "Tema claro/escuro" fica no menu do perfil.
 - **Ação principal invertida**: no escuro, fundo branco e texto preto (`--accent` / `--on-accent`).
 - **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor.
 - **Canvas** (`mapa.mjs`) lê os papéis do CSS e repinta no evento `revy-tema`. O tipo do nó é dito pela forma.
