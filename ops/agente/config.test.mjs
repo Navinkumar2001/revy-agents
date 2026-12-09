@@ -691,3 +691,15 @@ test("superpowers: as skills de código ficam no allowlist só do dono, sem usin
   assert.deepEqual(config.agents.defaults.skills, []);
   assert.deepEqual(config.skills.load.extraDirs, ["${BRAIN_MOTOR}/vendor/superpowers/skills"]);
 });
+
+test("terminal desligado: o dono fica sem shell, sem Code Mode e com arquivos só na área privada", () => {
+  const ligado = montarConfig({ ana, gustavo }).agents.entries.gustavo.tools;
+  assert.ok(ligado.allow.includes("exec") && ligado.fs.workspaceOnly === false);
+  const { tools, skills } = montarConfig({ ana, gustavo }, {}, undefined, {}, Date.now(), false, false, {}, [], {}, false, false).agents.entries.gustavo;
+  assert.ok(!tools.allow.includes("exec") && !tools.allow.includes("process"));
+  assert.ok(tools.deny.includes("exec") && tools.deny.includes("process"));
+  assert.equal(tools.fs.workspaceOnly, true);
+  assert.equal(tools.codeMode, false);
+  assert.equal(tools.exec, undefined);
+  assert.equal(skills, undefined);
+});

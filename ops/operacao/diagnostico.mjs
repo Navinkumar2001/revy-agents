@@ -42,7 +42,7 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {})
   let config;
   try {
     pessoas = lerPessoas(raiz);
-    config = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, Date.now(), false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos);
+    config = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, Date.now(), false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal);
     anotar("config", "ok", "registro e permissões válidos");
   } catch {
     anotar("config", "erro", "corrija o registro de pessoas ou integrações");

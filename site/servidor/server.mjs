@@ -260,6 +260,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const pessoasLigado = () => moduloLigado('pessoas', raiz);
   // Voz: lido a cada pedido, como o de pessoas. Desligado, as rotas e os arquivos voz* não existem (404 de sempre).
   const vozLigada = () => moduloLigado('voz', raiz);
+  // terminal: false no config/cliente.json: sem Claude Code no Chat (shell no host do painel).
+  const terminalLigado = () => lerCliente(raiz).terminal;
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
   const contasClaudeLigado = () => moduloLigado('contasClaude', raiz);
   const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });
@@ -563,6 +565,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
           if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:[...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])],falhas:[...(agente.falhas?.(sessaoAtual.pessoa ?? undefined) ?? []),...(ehDono() ? claudeCode.falhas?.(dono()) ?? [] : [])]}); }
           if (caminho === '/api/claude-code/estado') {
+            if (!terminalLigado()) return json(404,{erro:'Página não encontrada.'});
             if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
             resposta.setHeader('Cache-Control','no-store');
             // ?conversa=<id>: junta se a escrita está liberada nessa conversa (o Chat pinta o botão e o selo).
@@ -578,7 +581,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/avisos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); resposta.setHeader('Cache-Control','no-store'); return json(200,lerAvisos(raiz)); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:true}) : [],claudeCode:ehDono() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
@@ -621,7 +624,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
-        if (!rotas.includes(caminho)) return json(404,{erro:'Página não encontrada.'});
+        if (!rotas.includes(caminho) || (caminho.startsWith('/api/claude-code/') && !terminalLigado())) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
         if (!permitida(pedido)) return json(403,{erro:'Origem não permitida.'});

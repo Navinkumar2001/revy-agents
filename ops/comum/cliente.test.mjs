@@ -103,3 +103,9 @@ test("ocultar aceita só telas conhecidas; sem ele, nada some", () => {
   assert.deepEqual(lerCliente(pastaCom({ ocultar: ["tela", "mapa"] }), { registrar: (_, e) => erros.push(e) }).ocultar, []);
   assert.equal(erros.length, 1);
 });
+
+test("terminal: padrão ligado; só aceita booleano", () => {
+  assert.equal(lerCliente(pastaVazia()).terminal, true);
+  assert.equal(lerCliente(pastaCom({ terminal: false })).terminal, false);
+  assert.equal(lerCliente(pastaCom({ terminal: "não" }), { registrar: () => {} }).terminal, true);
+});

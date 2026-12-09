@@ -3,6 +3,8 @@
 // valem os padrões genéricos. Campo inválido vale o padrão e vira erro no log do mês; ler nunca lança.
 // `ocultar` tira do painel o que o cliente não usa: "tela" e "whatsapp" somem do menu e a rota dá 404; "telegram"
 // sai do mapa e da Saúde (cliente que não fala pelo Telegram).
+// `terminal: false` tira o shell do dono: sem exec/process/Code Mode no agente, arquivos só na área privada e sem
+// Claude Code no Chat. Para rodar fora de uma VPS dedicada (o PC do cliente), onde o shell lê o disco todo.
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -26,6 +28,7 @@ export const PADRAO_CLIENTE = Object.freeze({
   canalMotor: "estavel",
   usuarioSsh: null,
   ocultar: Object.freeze([]),
+  terminal: true,
   modulos: Object.freeze({}),
 });
 
@@ -38,6 +41,7 @@ const REGRAS = {
   pastaDados: (v) => texto(v) && !posix.isAbsolute(v) && !/^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes(".."),
   prefixoBranch: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]*$/.test(v),
   canalMotor: (v) => v === "estavel" || v === "main",
+  terminal: (v) => typeof v === "boolean",
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
   usuarioSsh: (v) => v === null || (typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v)),
 };

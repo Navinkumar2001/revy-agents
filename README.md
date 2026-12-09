@@ -2,7 +2,11 @@
 
 Motor da Revy. Começou como cópia do `gacherubini/revy` (commit `32dfbb0`), que fica como remoto `base`
 (só leitura: `git fetch base` para trazer correções; push para ele está bloqueado). Diferenças: painel com a marca
-Revy (tokens de `site/publico/revy-tokens.css`, temas escuro e claro) e `ocultar` em `config/cliente.json`.
+Revy (tokens de `site/publico/revy-tokens.css`, temas escuro e claro), `ocultar` e `terminal` em `config/cliente.json`.
+
+`"terminal": false` (padrão `true`) tira o shell do dono: sem `exec`/`process`/Code Mode no agente, `read`/`write`/`edit`
+só na área privada e sem Claude Code no Chat. Use quando o motor roda na máquina pessoal do cliente, onde o shell lê
+o disco inteiro.
 
 O código do brain: gateway do agente (OpenClaw), MCPs, painel, timer, deploy e operação. É o mesmo para todo
 cliente. O que é de cada cliente (pessoas, skills, projetos, memória, `.env`, `config/`) mora no repo do

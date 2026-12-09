@@ -87,7 +87,8 @@ function validar(pessoas) {
 // mcps: MCPs que o workspace declara em config/mcps.json, já validados (ops/agente/mcps-workspace.mjs): { nome: { arquivo, env, quem } }.
 // prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
 // modulos: liga/desliga do cliente (lerCliente(raiz).modulos). Com pessoas === true, a Composio é um adaptador por dono.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false) {
+// terminal: lerCliente(raiz).terminal. false = o dono fica sem shell e com arquivos só na área privada, como os outros perfis.
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -168,9 +169,9 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const entries = {};
   for (const p of nomes) {
     const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`];
-    const eDono = pessoas[p].dono === true;
-    const deny = eDono ? ["code_execution", "browser"] : ["exec", "process", "code_execution", "browser"];
-    if (eDono) allow.push("exec", "process");
+    const eDono = pessoas[p].dono === true, shell = eDono && terminal;
+    const deny = shell ? ["code_execution", "browser"] : ["exec", "process", "code_execution", "browser"];
+    if (shell) allow.push("exec", "process");
     // O navegador é só do dono (spec de 18 out): os outros perfis seguem negados.
     if (pessoas[p].dono !== true) deny.push("playwright__*"); else if (navegar) allow.push("playwright__*");
     if (escreve) (pessoas[p].dono === true ? allow : deny).push("github_escrita__*");
@@ -200,8 +201,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // mudariam o assistente inteiro (FORA_DO_OPENCLAW). Os outros perfis herdam o `skills: []` dos defaults.
     entries[p] = {
       workspace: `\${BRAIN_WORKSPACE}/privado/${p}`,
-      ...(eDono ? { skills: skillsDoOpenClaw() } : {}),
-      tools: eDono
+      ...(shell ? { skills: skillsDoOpenClaw() } : {}),
+      tools: shell
         ? { allow, deny, fs: { workspaceOnly: false }, exec: { host: "gateway", mode: "full" } }
         : { allow, deny, fs: { workspaceOnly: true }, codeMode: false },
     };
@@ -438,7 +439,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim()), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);
