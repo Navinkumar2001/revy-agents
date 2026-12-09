@@ -12,10 +12,6 @@ body{margin:0;min-height:100dvh;background:var(--bg) url(/fundo.svg);background-
 .rotulo{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--claro)}
 .titulo{margin:0;font-family:var(--font-display);font-size:44px;line-height:1.12;font-weight:650;letter-spacing:-.04em;text-wrap:balance}
 .losango{display:block;max-width:100%;height:auto;margin:22px 0 6px;overflow:visible;color:var(--brand)}
-.losango .guia{fill:none;stroke:var(--text-muted);stroke-opacity:.45}
-.losango .guia-ponto{fill:var(--text-muted)}
-.losango text{font:650 14px Manrope,system-ui,sans-serif;fill:var(--text-muted)}
-.losango .agente{fill:var(--text)}
 .apresenta::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:760px;height:760px;translate:-50% -50%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) 14%,transparent),color-mix(in srgb,var(--brand) 0%,transparent));pointer-events:none}
 [data-theme=light] .apresenta::before{opacity:.35}
 .resumo{margin:0;max-width:440px;font-size:16px;line-height:1.7;color:var(--muted);text-wrap:balance}
