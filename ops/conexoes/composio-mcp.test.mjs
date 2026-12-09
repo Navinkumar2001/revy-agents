@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { criarLeituras, cacheEmDisco, contasDaConfig, contasDoDono, ErroDeUso } from './composio-mcp.mjs';
+import { criarLeituras, cacheEmDisco, contasDaConfig, contasDoDono, escolherContas, ErroDeUso } from './composio-mcp.mjs';
 
 test('o adaptador nunca deixa o agente escolher um executor nem tool fora da lista', async () => {
   const chamadas = [];
@@ -144,4 +144,11 @@ test('contasDoDono: registro de agentes ilegível não libera conta ao agente', 
   const r = raizComAgentes('{ quebrado');
   const contas = contasDoDono({ raiz: r, pessoa: 'gustavo', agente: 'financas', apps: ['gmail'], chamar: semRede });
   assert.deepEqual(await contas('gmail'), []);
+});
+
+test('escolherContas: agente sem dono não cai nas contas do config; a Revy cai', async () => {
+  const i = { contas: [{ app: 'gmail', conta: 'g1', rotulo: 'G' }] };
+  const base = { raiz: '/nada', pessoa: '', i, appDe: {}, chamar: semRede };
+  assert.deepEqual(await escolherContas({ ...base, agente: 'financas' })('gmail'), []);
+  assert.deepEqual(escolherContas({ ...base })('gmail'), [{ id: 'g1', apelido: 'G' }]);
 });
