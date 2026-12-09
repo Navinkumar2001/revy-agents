@@ -1,43 +1,51 @@
+@import url(/revy-tokens.css);
 @font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
-:root{color-scheme:dark;--bg:#090d17;--line:#263047;--ink:#edf1fc;--muted:#a0acc6;--acao:#2563eb;--claro:#7aa9ff;--gelo:#dce8ff;--red:#ff98a8;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);background:var(--bg)}
+@font-face{font-family:Sora;src:url(/fonts/sora.ttf);font-weight:100 800;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(/fonts/jetbrains-mono.ttf);font-weight:100 800;font-display:swap}
+:root{color-scheme:dark;--ink:var(--text);--muted:var(--text-muted);--acao:var(--accent);--claro:var(--text);--gelo:var(--focus);--red:var(--error);--mono:var(--font-mono);font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);background:var(--bg)}
+[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;min-height:100dvh;background:var(--bg) url(/fundo.svg);background-attachment:fixed}
 .entrar{min-height:100dvh;max-width:1440px;margin:0 auto;display:grid;grid-template-columns:1fr 420px;gap:72px;align-items:center;padding:48px 96px}
 /* Esquerda: tudo num eixo só, o do losango. */
 .apresenta{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
 .rotulo{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--claro)}
-.titulo{margin:0;font-size:44px;line-height:1.12;font-weight:650;letter-spacing:-.04em;text-wrap:balance}
-.losango{display:block;max-width:100%;height:auto;margin:22px 0 6px;overflow:visible}
-.apresenta::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:760px;height:760px;translate:-50% -50%;border-radius:50%;background:radial-gradient(closest-side,rgba(59,130,255,.14),rgba(59,130,255,0));pointer-events:none}
+.titulo{margin:0;font-family:var(--font-display);font-size:44px;line-height:1.12;font-weight:650;letter-spacing:-.04em;text-wrap:balance}
+.losango{display:block;max-width:100%;height:auto;margin:22px 0 6px;overflow:visible;color:var(--brand)}
+.losango .guia{fill:none;stroke:var(--text-muted);stroke-opacity:.45}
+.losango .guia-ponto{fill:var(--text-muted)}
+.losango text{font:650 14px Manrope,system-ui,sans-serif;fill:var(--text-muted)}
+.losango .agente{fill:var(--text)}
+.apresenta::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:760px;height:760px;translate:-50% -50%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) 14%,transparent),color-mix(in srgb,var(--brand) 0%,transparent));pointer-events:none}
 .resumo{margin:0;max-width:440px;font-size:16px;line-height:1.7;color:var(--muted);text-wrap:balance}
 /* Direita: o cartão do form. */
-.cartao{display:flex;flex-direction:column;gap:26px;padding:36px 34px 30px;border-radius:18px;background:rgba(16,22,36,.86);border:1px solid var(--line)}
-.assinatura{display:flex;align-items:center;gap:12px;font-size:26px;font-weight:600;letter-spacing:-.035em}
-.assinatura svg{flex:none;width:36px;height:36px}
+.cartao{display:flex;flex-direction:column;gap:26px;padding:36px 34px 30px;border-radius:18px;background:color-mix(in srgb,var(--surface) 86%,transparent);border:1px solid var(--line)}
+.assinatura{display:flex;align-items:center;gap:12px;font:700 26px var(--font-display);letter-spacing:-.03em}
+.assinatura svg{flex:none;width:36px;height:36px;color:var(--brand)}
 .assinatura.topo{display:none}
 .cabeca{display:flex;flex-direction:column;gap:6px}
 h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.03em}
 .cabeca p{margin:0;font-size:14px;color:var(--muted)}
 form{display:flex;flex-direction:column}
-label{margin:16px 0 8px;font-size:13px;font-weight:650;color:#d6ddee}
+label{margin:16px 0 8px;font-size:13px;font-weight:650;color:var(--text)}
 label:first-child{margin-top:0}
 input{font:500 16px Manrope,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:10px 14px;width:100%}
-input:hover{border-color:#51607c}
+input:hover{border-color:var(--revy-cinza)}
 /* O autopreencher do Chrome pinta o campo de outra cor; a sombra interna devolve o fundo da noite. */
 input:-webkit-autofill{-webkit-box-shadow:0 0 0 100px var(--bg) inset;-webkit-text-fill-color:var(--ink);caret-color:var(--ink)}
-button{margin-top:22px;min-height:50px;border:0;border-radius:10px;background:var(--acao);color:#fff;font:700 15px Manrope,system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer}
-button:hover{background:#3172f0}
+button{margin-top:22px;min-height:50px;border:0;border-radius:10px;background:var(--acao);color:var(--on-accent);font:700 15px Manrope,system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer}
+button:hover{background:var(--accent)}
 :focus-visible{outline:2px solid var(--gelo);outline-offset:3px}
 /* No campo o foco é a borda clara com um anel junto dela: o contorno afastado fazia moldura dupla. */
-input:focus-visible{outline:none;border-color:var(--claro);box-shadow:0 0 0 3px rgba(122,169,255,.22)}
-.login-error{margin:0;padding:10px 12px;font-size:13px;color:var(--red);border:1px solid #6b3340;border-radius:10px;background:#2a1820}
+input:focus-visible{outline:none;border-color:var(--claro);box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 22%,transparent)}
+.login-error{margin:0;padding:10px 12px;font-size:13px;color:var(--red);border:1px solid color-mix(in srgb,var(--error) 45%,var(--bg));border-radius:10px;background:color-mix(in srgb,var(--error) 12%,var(--bg))}
 /* Celular: a marca no topo, o título com o brilho logo acima do form, e o form no pé, onde o polegar
    alcança. Sem o cartão: no celular ele só era uma moldura dentro da tela. */
 @media(max-width:900px){
   .entrar{display:flex;flex-direction:column;align-items:stretch;gap:0;max-width:480px;overflow:clip;padding:max(20px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom))}
   .apresenta{flex:1;align-items:flex-start;text-align:left;gap:14px}
   .rotulo,.losango{display:none}
-  .apresenta::before{left:18%;top:auto;bottom:-140px;width:520px;height:520px;translate:-50% 0;background:radial-gradient(closest-side,rgba(59,130,255,.16),rgba(59,130,255,0))}
+  .apresenta::before{left:18%;top:auto;bottom:-140px;width:520px;height:520px;translate:-50% 0;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) 16%,transparent),color-mix(in srgb,var(--brand) 0%,transparent))}
   .assinatura.topo{display:flex;font-size:21px;gap:10px}
   .assinatura.topo svg{width:30px;height:30px}
   .cartao .assinatura{display:none}

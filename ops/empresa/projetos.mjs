@@ -298,7 +298,7 @@ export function removerArquivo(raiz, slug, nome) {
 // com os brutos, e o _indice.md lista uma linha por Project: `- \`<nome>\` — <descrição>`.
 // Daqui só se lê: quem escreve na colheita é o Claude Code com o Chrome do dono.
 const COLHEITA = 'Resources/claude-projects';
-const COR_PADRAO = '#7C5CFF';
+const COR_PADRAO = '#A3A3A3';
 
 function nomeDaColheita(nome) {
   if (typeof nome !== 'string') throw erro(400, 'Nome inválido.');

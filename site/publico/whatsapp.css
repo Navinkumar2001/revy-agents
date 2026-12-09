@@ -16,7 +16,7 @@
 .zap-bloco h2{margin-bottom:14px}
 
 .zap-parear{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 28px;align-items:center}
-.zap-qr-moldura{grid-row:span 2;width:252px;height:252px;border-radius:14px;background:#fff;display:grid;place-items:center}
+.zap-qr-moldura{grid-row:span 2;width:252px;height:252px;border-radius:14px;background:white;display:grid;place-items:center}
 .zap-qr{display:block;width:232px;height:232px}
 .zap-qr.falhou{visibility:hidden}
 .zap-passos{margin:0;padding-left:22px;display:grid;gap:10px;font-size:15px;line-height:1.5}

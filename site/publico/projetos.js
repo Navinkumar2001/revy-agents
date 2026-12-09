@@ -31,8 +31,8 @@ async function agir(fn, ok) {
   finally { travar(false); }
 }
 function mostrar(tela) { if (tela === 'lista') { mem = null; criando = null; sincronizarPop(); } $('lista-tela').hidden = tela !== 'lista'; $('form-tela').hidden = tela !== 'form'; $('cabeca-lista').hidden = tela !== 'lista'; if (tela === 'form' && !atual) $('p-nome').focus(); }
-// Cores da paleta do painel (casca.css) para o crachá; "Outra cor" abre o seletor do navegador.
-const AMOSTRAS = [['#7AA9FF', 'Azul'], ['#69D5E5', 'Ciano'], ['#87D8B5', 'Verde'], ['#EFC17B', 'Âmbar'], ['#FF98A8', 'Rosa'], ['#7C5CFF', 'Índigo'], ['#A0ACC6', 'Cinza']];
+// Tons da paleta da Revy (revy-tokens.css) para o crachá; "Outra cor" abre o seletor do navegador.
+const AMOSTRAS = [['#FAFAFA', 'Branco'], ['#D4D4D4', 'Prata'], ['#A3A3A3', 'Névoa'], ['#737373', 'Cinza'], ['#525252', 'Chumbo'], ['#262626', 'Linha'], ['#0A0A0A', 'Preto']];
 function amostras() {
   $('amostras').replaceChildren(...AMOSTRAS.map(([hex, nome]) => {
     const b = el('button', 'amostra'); b.type = 'button'; b.style.setProperty('--c', hex); b.dataset.cor = hex;
@@ -46,7 +46,7 @@ function foto(src) { const i = el('img'); i.src = src; i.alt = ''; i.decoding = 
 // O crachá mostra o projeto como vai aparecer na lista enquanto a pessoa preenche.
 // A imagem, quando há, toma o lugar da letra; a cor continua sendo a do projeto.
 function cracha() {
-  const hex = /^#[0-9A-Fa-f]{6}$/.test($('p-cor-hex').value) ? $('p-cor-hex').value.toUpperCase() : '#7C5CFF';
+  const hex = /^#[0-9A-Fa-f]{6}$/.test($('p-cor-hex').value) ? $('p-cor-hex').value.toUpperCase() : '#A3A3A3';
   const ico = $('cracha-ico'), nome = $('p-nome').value.trim();
   const src = previa ?? (atual ? urlImagem(atual.slug, atual.imagem) : null);
   if (src) $('cracha-letra').replaceChildren(foto(src));
@@ -62,7 +62,7 @@ function limparPrevia() { if (previa) URL.revokeObjectURL(previa); previa = null
 
 function contraste(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#000' : '#fff';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#0A0A0A' : '#FAFAFA';
 }
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 function contas(c) {
@@ -79,7 +79,7 @@ function cartoes(projetos) {
   for (const p of projetos) {
     const fixo = p.slug === '_casa';
     const li = el('li'), b = el('button', 'cartao' + (fixo ? ' fixo' : '')); b.type = 'button';
-    const cor = p.cor ?? '#DCE8FF';
+    const cor = p.cor ?? '#D4D4D4';
     const ico = el('span', 'ico', p.imagem ? null : fixo ? '⌂' : [...p.nome][0].toUpperCase()); ico.style.background = cor; ico.style.color = contraste(cor); ico.setAttribute('aria-hidden', 'true');
     if (p.imagem) { ico.classList.add('com-imagem'); ico.append(foto(urlImagem(p.slug, p.imagem))); }
     const n = (p.colaboradores || []).length;
@@ -156,7 +156,7 @@ function skillsDoProjeto(marcados) {
 }
 function preencher(p) {
   $('p-nome').value = p?.nome ?? ''; $('p-desc').value = p?.descricao ?? '';
-  const cor = p?.cor ?? '#7C5CFF'; $('p-cor').value = cor.toLowerCase(); $('p-cor-hex').value = cor.toUpperCase();
+  const cor = p?.cor ?? '#A3A3A3'; $('p-cor').value = cor.toLowerCase(); $('p-cor-hex').value = cor.toUpperCase();
   $('p-instr').value = p?.instrucoes ?? '';
   colabs(p?.colaboradores ?? []);
   skillsDoProjeto(p?.skills ?? []);

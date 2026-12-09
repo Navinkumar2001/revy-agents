@@ -643,14 +643,13 @@ function botaoCopiar(texto) {
   });
   return b;
 }
-const COR_FORMATO = { pdf: '#ff98a8', docx: '#69d5e5', xlsx: '#87d8b5', csv: '#87d8b5', pptx: '#efc17b', html: '#7aa9ff', png: '#7aa9ff', jpg: '#7aa9ff', jpeg: '#7aa9ff', webp: '#7aa9ff' };
 const tamanho = b => b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1).replace('.', ',')} MB`;
 const rotaArquivo = nome => `/api/arquivos/${encodeURIComponent(nome)}`;
 // Cartão do arquivo gerado pelo agente: selo do formato, nome, tamanho, Baixar e, para PDF e imagem, prévia recolhida.
 function cartao(caminho, rotulo) {
   const nome = nomeNoPainel(caminho), c = elemento('div', undefined, 'cv-arquivo');
   const formato = (nome || caminho).split('.').pop().toLowerCase().slice(0, 4);
-  const selo = elemento('span', formato.toUpperCase(), 'cv-selo'); selo.style.setProperty('--formato', COR_FORMATO[formato] || 'var(--muted)');
+  const selo = elemento('span', formato.toUpperCase(), 'cv-selo'); selo.style.setProperty('--formato', 'var(--muted)');
   const dados = elemento('div', undefined, 'cv-arquivo-dados'), nm = elemento('span', rotulo || nome || caminho.split('/').pop(), 'cv-arquivo-nome'), meta = elemento('span', nome ? '' : 'arquivo indisponível no painel', 'cv-arquivo-meta');
   dados.append(nm, meta);
   const topo = elemento('div', undefined, 'cv-arquivo-topo'); topo.append(selo, dados); c.append(topo);
@@ -693,7 +692,7 @@ function ampliar(src, alt) {
   if (!$('lightbox').open) $('lightbox').showModal();
 }
 function seloDe(formato) {
-  const selo = elemento('span', formato.toUpperCase().slice(0, 4), 'cv-selo'); selo.style.setProperty('--formato', COR_FORMATO[formato] || 'var(--muted)');
+  const selo = elemento('span', formato.toUpperCase().slice(0, 4), 'cv-selo'); selo.style.setProperty('--formato', 'var(--muted)');
   return selo;
 }
 function pintarAnexos() {
@@ -754,7 +753,7 @@ function marca() {
   const m = elemento('span', undefined, 'cv-marca');
   m.setAttribute('aria-hidden', 'true');
   // O losango do revyagent, igual ao de entrar.html e de conversa.html.
-  m.innerHTML = '<svg viewBox="2 2 44 44" stroke-width="1.2" stroke-linejoin="round"><polygon points="21.8,7.05 21.8,21.8 7.05,21.8" fill="#edf1fc" stroke="#edf1fc"/><polygon points="26.2,7.05 40.95,21.8 26.2,21.8" fill="#3b82ff" stroke="#3b82ff"/><polygon points="26.2,26.2 40.95,26.2 26.2,40.95" fill="#edf1fc" stroke="#edf1fc"/><polygon points="21.8,26.2 21.8,40.95 7.05,26.2" fill="#edf1fc" stroke="#edf1fc"/></svg>';
+  m.innerHTML = '<svg viewBox="90 90 520 520"><path d="M160 540V350a190 190 0 0 1 190-190" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="510" cy="160" r="70" fill="currentColor"/></svg>';
   return m;
 }
 function desenhar(role, texto, pendente = false, skill = null, anexos = [], custo = null) {

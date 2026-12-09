@@ -339,7 +339,7 @@ test('importarDoClaude vira projeto com instruções, arquivos e linha no índic
   assert.ok(r.mexidos.includes('Projects/obra-sao-joao/_indice.md') && r.mexidos.includes('Projects/obra-sao-joao/arquivos/_indice.md'));
   const p = lerProjeto(raiz, r.slug);
   assert.equal(p.nome, 'Obra São João'); assert.equal(p.descricao, 'Casa na praia');
-  assert.equal(p.icone, ''); assert.equal(p.cor, '#7C5CFF');
+  assert.equal(p.icone, ''); assert.equal(p.cor, '#A3A3A3');
   assert.deepEqual(p.colaboradores, []); assert.equal(p.instrucoes, 'Seja breve.');
   assert.deepEqual(p.arquivos.map(a => a.nome), ['Planta-Baixa.pdf', 'nota.txt']);
   assert.match(readFileSync(join(raiz, 'Projects', '_indice.md'), 'utf8'), /- \[Obra São João\]\(obra-sao-joao\/INSTRUCOES\.md\): Casa na praia/);

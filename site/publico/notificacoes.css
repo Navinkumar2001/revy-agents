@@ -2,10 +2,10 @@
 .notif-sino{position:fixed;z-index:9;top:12px;right:12px;width:44px;height:44px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;color:var(--muted);cursor:pointer;transition:color .2s,border-color .2s,background .2s}
 .notif-sino:hover,.notif-sino[aria-expanded=true]{color:var(--ink);border-color:var(--claro)}
 .notif-sino svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.notif-sino .sinal{--c:var(--acao);color:#fff;top:-5px;right:-5px}
+.notif-sino .sinal{--c:var(--acao);color:var(--on-accent);top:-5px;right:-5px}
 .notif-sino.tem svg{animation:notif-balanca .6s var(--mola)}
 @keyframes notif-balanca{30%{transform:rotate(14deg)}60%{transform:rotate(-10deg)}}
-.notif-fundo{position:fixed;inset:0;z-index:7;background:rgba(5,8,15,.25);opacity:0;pointer-events:none;transition:opacity .25s var(--mola)}
+.notif-fundo{position:fixed;inset:0;z-index:7;background:rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .25s var(--mola)}
 .notif-fundo.aberta{opacity:1;pointer-events:auto}
 .notif{position:fixed;z-index:8;right:16px;top:64px;bottom:16px;width:min(500px,calc(100vw - 32px));transform-origin:top right;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;
   transform:translateY(-8px) scale(.98);opacity:0;visibility:hidden;transition:transform .3s var(--mola),opacity .25s,visibility 0s .3s}
@@ -24,10 +24,10 @@
 .notif .fila-card button{font:inherit;font-size:13px;font-weight:650;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px;min-width:0;cursor:pointer}
 .notif .fila-card button:hover:not(:disabled){background:var(--hover)}
 .notif .fila-card button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
-.notif .fila-card button[data-acao=aprovar]{background:var(--acao);color:#fff;border-color:var(--acao)}
+.notif .fila-card button[data-acao=aprovar]{background:var(--acao);color:var(--on-accent);border-color:var(--acao)}
 .notif .fila-card button:disabled{opacity:.5;cursor:default}
 .notif-avisos{position:fixed;z-index:9;right:16px;top:64px;display:flex;flex-direction:column;gap:8px}
-.notif-toast{font:600 13px Manrope,system-ui,sans-serif;color:var(--ink);background:rgba(16,22,36,.92);backdrop-filter:blur(14px);border:1px solid var(--claro);border-radius:10px;padding:11px 16px;cursor:pointer;animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s}
+.notif-toast{font:600 13px Manrope,system-ui,sans-serif;color:var(--ink);background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(14px);border:1px solid var(--claro);border-radius:10px;padding:11px 16px;cursor:pointer;animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s}
 .notif-toast.saindo{opacity:0;transform:translateY(-6px)}
 @keyframes notif-entra{from{opacity:0;transform:translateY(-8px)}}
 @media(max-width:700px){.notif{left:8px;right:8px;top:56px;bottom:12px;width:auto}.notif-sino{right:8px;top:8px}}
@@ -93,8 +93,8 @@
 .notif-push-texto p{margin:0;font-size:12px;line-height:1.55;color:var(--muted)}
 .notif-push-acoes{grid-column:2;display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .notif-push-acoes button{min-height:40px;padding:0 16px;border-radius:8px;font:650 13px Manrope,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
-.notif-push-ativar{border:1px solid var(--acao);background:var(--acao);color:#fff}
-.notif-push-ativar:hover:not(:disabled){background:#1d4fd8}
+.notif-push-ativar{border:1px solid var(--acao);background:var(--acao);color:var(--on-accent)}
+.notif-push-ativar:hover:not(:disabled){background:var(--accent)}
 .notif-push-ativar:disabled{opacity:.7;cursor:progress}
 .notif-push-depois{border:1px solid transparent;background:none;color:var(--muted)}
 .notif-push-depois:hover{color:var(--ink);background:var(--raised)}
@@ -140,7 +140,7 @@
   .notif-aviso>p{padding-left:30px}
 }
 /* Aviso de proposta da fila compartilhada (.rico); o aviso em texto simples segue como estava. */
-.notif-toast.rico{position:relative;display:grid;gap:6px;justify-items:start;padding:12px 44px 10px 16px;background:rgba(16,22,36,.97);cursor:pointer;box-shadow:0 12px 34px rgba(0,0,0,.45)}
+.notif-toast.rico{position:relative;display:grid;gap:6px;justify-items:start;padding:12px 44px 10px 16px;background:color-mix(in srgb,var(--surface) 97%,transparent);cursor:pointer;box-shadow:0 12px 34px rgba(0,0,0,.45)}
 .notif-toast.rico strong{font-size:14px;font-weight:650;line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .notif-toast.rico ul{margin:0;padding:0 0 0 14px;display:grid;gap:2px;font-size:12px;font-weight:500;line-height:1.5;color:var(--muted)}
 .notif-toast.rico li{overflow-wrap:anywhere}.notif-toast.rico li::marker{color:var(--claro)}.notif-toast.rico b{font-weight:650;color:var(--ink)}

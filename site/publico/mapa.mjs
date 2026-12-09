@@ -3,7 +3,14 @@
 import { iconeFonte, marcaFonte } from './galaxia.mjs';
 
 const T = { MORPH: 950, ESCADA: 300, CAM: 5.5, FADE: 9, GIRO: .11, DERIVA: 2.4, PULSOS: 12, APAGADO: .09, ZOOM_VOO: 1.6, ONDA: 1600 };
-const COR = { agente: '#3b82ff', pessoa: '#7aa9ff', cron: '#efc17b', skill: '#87d8b5', fonte: '#69d5e5' }, VERMELHO = '#ff98a8';
+// Cores do canvas: os papéis da Revy lidos do CSS (revy-tokens.css), relidos quando o tema troca (evento revy-tema).
+// Monocromático: o tipo do nó é dito pela forma; cor de verdade só para falha.
+const COR = {}, P = {};
+function lerCores() {
+  const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
+  Object.assign(P, { bg: v('--bg'), surface: v('--surface'), text: v('--text'), muted: v('--text-muted'), foco: v('--focus'), erro: v('--error'), cinza: v('--revy-cinza') });
+  Object.assign(COR, { agente: v('--brand'), pessoa: P.text, cron: P.muted, skill: P.muted, fonte: P.cinza });
+}
 const RAIO = { agente: 26, pessoa: 15, cron: 7, skill: 6, fonte: 18 };
 const PESO = { pessoa: 3, cron: 1.3, skill: 1.6, fonte: 3.4 };   // na roda, nó grande ganha mais arco
 const CURVA = { orbitas: 1, constelacoes: 1, roda: .22, esfera: 1 };
@@ -57,6 +64,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   let nos = [], elos = [], pessoas = [], crons = [], skills = [], fontes = [], ordem = [], porChave = new Map();
   let W = 1, H = 1, base = 1, dens = 1, hex = null, vista = 'orbitas', giro = 0, vGiro = 0, curva = 1, agora = 0, luz = RM ? 1 : 0;
   let mov = !RM, nomes = null, filtro = null, sel = null, hov = null, foc = null, seguir = false, aberto = false, ox = 0, oy = 0, arr = null, primeira = true;
+  lerCores(); addEventListener('revy-tema', () => { lerCores(); hex = null; });
   const cam = { x: 0, y: 0, z: RM ? 1 : 2.6 }, alvo = { x: 0, y: 0, z: 1 }, guia = { orbitas: 0, constelacoes: 0, roda: 0, esfera: 0 }, pulsos = [];
   const aprox = (v, al, k, dt) => v + (al - v) * (RM ? 1 : 1 - Math.exp(-k * dt));
   const tela = (x, y) => [W / 2 + ox + (x - cam.x) * cam.z * base, H / 2 + oy + (y - cam.y) * cam.z * base];
@@ -132,10 +140,10 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     gr.addColorStop(0, cor + forca); gr.addColorStop(1, cor + '00'); g.globalAlpha = a * luz; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   function fundo() {
-    if (!hex) { const o = document.createElement('canvas'), s = 26; o.width = s * 3; o.height = Math.round(s * 1.732); const c = o.getContext('2d'); c.strokeStyle = 'rgba(160,172,198,.055)'; c.lineWidth = 1;
+    if (!hex) { const o = document.createElement('canvas'), s = 26; o.width = s * 3; o.height = Math.round(s * 1.732); const c = o.getContext('2d'); c.strokeStyle = P.cinza + '17'; c.lineWidth = 1;
       for (const [hx, hy] of [[0, 0], [s * 1.5, s * .866], [s * 1.5, -s * .866], [-s * 1.5, s * .866], [s * 3, 0], [0, s * 1.732]]) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = i * TAU / 6; c[i ? 'lineTo' : 'moveTo'](hx + s / 2 + Math.cos(a) * s, hy + Math.sin(a) * s + o.height / 2); } c.closePath(); c.stroke(); }
       hex = g.createPattern(o, 'repeat'); }
-    g.fillStyle = '#090d17'; g.fillRect(0, 0, W, H);
+    g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
     g.save(); g.translate(ox * .25 - cam.x * cam.z * base * .25, oy * .25 - cam.y * cam.z * base * .25); g.fillStyle = hex; g.fillRect(-2000, -2000, W + 4000, H + 4000); g.restore();
     g.globalCompositeOperation = 'lighter';
     brilho(0, 0, 300, COR.agente, '16', 1);
@@ -148,13 +156,13 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     g.lineWidth = 1; g.font = `600 ${Math.max(9, 10 * Math.sqrt(cam.z))}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
     if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, 'PESSOAS', COR.pessoa, pessoas.length], [205, 'ROTINAS', COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, 'FONTES', COR.fonte, fontes.length]]) {
       // órbita sem nenhum nó fica tracejada e apagada: o lugar existe, só está vazio
-      g.globalAlpha = guia.orbitas * (tem ? .16 : .08); g.strokeStyle = '#a0acc6'; if (!tem) g.setLineDash([3, 7]); g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); g.setLineDash([]);
+      g.globalAlpha = guia.orbitas * (tem ? .16 : .08); g.strokeStyle = P.muted; if (!tem) g.setLineDash([3, 7]); g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); g.setLineDash([]);
       const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14;
-      g.globalAlpha = guia.orbitas; g.fillStyle = '#090d17'; g.fillRect(cx - w / 2, cy - r * k - 8, w, 16);
+      g.globalAlpha = guia.orbitas; g.fillStyle = P.bg; g.fillRect(cx - w / 2, cy - r * k - 8, w, 16);
       g.globalAlpha = guia.orbitas * (foco ? .25 : tem ? .85 : .4); g.fillStyle = cor; g.fillText(texto, cx, cy - r * k + 4);
     }
-    if (guia.roda > .01) { g.globalAlpha = guia.roda * .14; g.strokeStyle = '#a0acc6'; g.beginPath(); g.arc(cx, cy, 400 * k, 0, TAU); g.stroke(); }
-    if (guia.esfera > .01) { g.strokeStyle = '#a0acc6'; for (const [rx, ry, a] of [[440, 150, .12], [400, 400, .07], [150, 430, .06]]) { g.globalAlpha = guia.esfera * a * 1.6; g.beginPath(); g.ellipse(cx, cy, rx * k, ry * k, -.12, 0, TAU); g.stroke(); } }
+    if (guia.roda > .01) { g.globalAlpha = guia.roda * .14; g.strokeStyle = P.muted; g.beginPath(); g.arc(cx, cy, 400 * k, 0, TAU); g.stroke(); }
+    if (guia.esfera > .01) { g.strokeStyle = P.muted; for (const [rx, ry, a] of [[440, 150, .12], [400, 400, .07], [150, 430, .06]]) { g.globalAlpha = guia.esfera * a * 1.6; g.beginPath(); g.ellipse(cx, cy, rx * k, ry * k, -.12, 0, TAU); g.stroke(); } }
     g.globalAlpha = 1;
   }
   function caminho(e, p0 = 0, p1 = 1) { // quadrática com controle puxado para o centro quando curva < 1
@@ -186,7 +194,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     g.lineCap = 'round';
     for (const e of elos) {
       const forte = foco && (e.a === foco || e.b === foco), fraco = ausente(e.a) || ausente(e.b), a = Math.min(e.a.a, e.b.a) * Math.min(e.a.d, e.b.d) * (fraco ? .45 : 1);
-      g.globalAlpha = forte ? .75 * a : a * (foco ? .04 : .14); g.strokeStyle = forte ? COR[foco.tipo] : '#8f9bb8'; g.lineWidth = forte ? 1.4 : .8;
+      g.globalAlpha = forte ? .75 * a : a * (foco ? .04 : .14); g.strokeStyle = forte ? COR[foco.tipo] : P.muted; g.lineWidth = forte ? 1.4 : .8;
       if (fraco) g.setLineDash([3, 6]); caminho(e); g.stroke(); g.setLineDash([]);
     }
     if (vivo) {   // tracinhos: só correm por ligação configurada
@@ -195,30 +203,30 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       for (let i = pulsos.length - 1; i >= 0; i--) {
         const p = pulsos[i]; p.p += p.v * dt; if (p.p > 1 || (foco && p.e.a !== foco && p.e.b !== foco)) { pulsos.splice(i, 1); continue; }
         const t = p.r ? 1 - p.p : p.p, rabo = p.r ? Math.min(1, t + .07) : Math.max(0, t - .07), a = Math.min(p.e.a.a, p.e.b.a) * Math.sin(p.p * Math.PI);
-        g.globalAlpha = a * .8; g.strokeStyle = '#fff'; g.lineWidth = 1.6; const [hx, hy] = caminho(p.e, rabo, t); g.stroke(); g.beginPath(); g.arc(hx, hy, 1.8, 0, TAU); g.fillStyle = '#fff'; g.fill();
+        g.globalAlpha = a * .8; g.strokeStyle = P.text; g.lineWidth = 1.6; const [hx, hy] = caminho(p.e, rabo, t); g.stroke(); g.beginPath(); g.arc(hx, hy, 1.8, 0, TAU); g.fillStyle = P.text; g.fill();
       }
     } else pulsos.length = 0;
 
     const k = Math.pow(cam.z, .55) * base * dens;
     for (const n of [...nos].sort((a, b) => a.d - b.d)) {
-      const [x, y] = tela(n.x, n.y), r = RAIO[n.tipo] * k * n.s * n.d, cor = falhou(n) ? VERMELHO : COR[n.tipo], al = n.a * clamp(n.d, .35, 1) * (ausente(n) ? .5 : 1);
+      const [x, y] = tela(n.x, n.y), r = RAIO[n.tipo] * k * n.s * n.d, cor = falhou(n) ? P.erro : COR[n.tipo], al = n.a * clamp(n.d, .35, 1) * (ausente(n) ? .5 : 1);
       const onda = (ms - n.onda) / T.ONDA;   // evento novo entre duas leituras: o nó pulsa uma vez
       if (onda >= 0 && onda < 1) for (const f of RM ? [.5] : [onda, (onda + .5) % 1]) { g.globalAlpha = (1 - f) * .7; g.strokeStyle = cor; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 6 + f * 34, 0, TAU); g.stroke(); }
       // foco de teclado: o botão correspondente mora dentro do <canvas>; o anel gelo é o que se vê
-      if (n === foc) { g.globalAlpha = 1; g.strokeStyle = '#dce8ff'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + 7, 0, TAU); g.stroke(); }
+      if (n === foc) { g.globalAlpha = 1; g.strokeStyle = P.foco; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r + 7, 0, TAU); g.stroke(); }
       g.globalAlpha = al;
-      if (n.tipo === 'agente') { g.shadowColor = cor; g.shadowBlur = 26 + (vivo ? Math.sin(ms / 900) * 8 : 0); forma(n, x, y, r); g.fillStyle = '#0c1220'; g.fill(); g.strokeStyle = cor; g.lineWidth = 2.2; g.stroke(); g.shadowBlur = 0; }
+      if (n.tipo === 'agente') { g.shadowColor = cor; g.shadowBlur = 26 + (vivo ? Math.sin(ms / 900) * 8 : 0); forma(n, x, y, r); g.fillStyle = P.surface; g.fill(); g.strokeStyle = cor; g.lineWidth = 2.2; g.stroke(); g.shadowBlur = 0; }
       else if (n.tipo === 'cron') { forma(n, x, y, r); g.strokeStyle = cor; g.lineWidth = 1.4; g.stroke(); g.beginPath(); g.arc(x, y, r * .42, 0, TAU); g.fillStyle = cor; g.fill(); }
       else if (n.tipo === 'fonte') {
         // hexágono com a marca dentro; marca preta pede fundo claro, não configurada perde saturação
         const m = n.desenho, lado = r * (m.clara ? .95 : 1.08), e = lado / Math.max(m.vw, m.vh);
-        forma(n, x, y, r); g.fillStyle = m.clara ? '#edf1fc' : '#101624'; g.fill(); g.strokeStyle = cor; g.lineWidth = 1.5; if (ausente(n)) g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
+        forma(n, x, y, r); g.fillStyle = m.clara ? '#FAFAFA' : P.surface; g.fill(); g.strokeStyle = cor; g.lineWidth = 1.5; if (ausente(n)) g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
         g.save(); if (ausente(n)) g.filter = 'saturate(.35)'; g.translate(x - m.vw * e / 2, y - m.vh * e / 2); g.scale(e, e); g.translate(-m.vx, -m.vy); g.lineCap = g.lineJoin = 'round';
         for (const f of m.formas) { if (f.img) { if (f.img.complete && f.img.naturalWidth) { g.globalCompositeOperation = m.clara ? 'multiply' : 'source-over'; g.drawImage(f.img, f.x, f.y, f.w, f.h); g.globalCompositeOperation = 'source-over'; } continue; } if (f.fill) { g.fillStyle = f.fill; g.fill(f.p); } if (f.stroke) { g.strokeStyle = f.stroke; g.lineWidth = f.lw; g.stroke(f.p); } }
         g.restore();
       }
       else { if (n === foco) { g.shadowColor = cor; g.shadowBlur = 18; } forma(n, x, y, r); g.fillStyle = cor; g.fill(); g.shadowBlur = 0; }
-      if (n.tipo === 'pessoa') { g.fillStyle = '#090d17'; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
+      if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
       const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
       if (rotulo && n.a > .5) {
         const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
@@ -226,7 +234,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
         // rótulo embaixo do nó; na roda ele escorrega para fora do círculo
         const w = g.measureText(n.nome).width, h = Math.hypot(n.x, n.y) || 1, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q;
         const tx = x + dx * (r + 10 + w / 2), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
-        g.globalAlpha = al * .72; g.fillStyle = '#090d17'; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? '#edf1fc' : '#a0acc6'; g.fillText(n.nome, tx, ty);
+        g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(n.nome, tx, ty);
       }
     }
     g.globalAlpha = 1;

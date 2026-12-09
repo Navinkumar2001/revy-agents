@@ -14,6 +14,8 @@
 #
 # Plugins oficiais de fora, instalados à parte na mesma versão do gateway (`gateway.sh plugins install <pacote>@<versão>`):
 #   @openclaw/groq-provider@<versão>   sempre
+#   @openclaw/parallel-plugin@<versão> sempre (busca na web sem chave). Na primeira instalação a config ainda pede
+#                                      o plugin; instale com BRAIN_CONFIG_GERAR=0 e sem tools.web.search.provider.
 #   @openclaw/whatsapp@<versão>        só onde o módulo whatsapp está ligado e alguém tem número
 set -euo pipefail
 

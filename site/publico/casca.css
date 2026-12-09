@@ -1,20 +1,28 @@
 /* Casca comum do painel: tokens, vidro e o trilho de seções. A home soma painel.css;
    Conversa e o editor de skill somam os próprios CSS e o bloco .editor-page daqui. */
+@import url(/revy-tokens.css);
 @font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
-:root{color-scheme:dark;--bg:#090d17;--surface:#101624;--raised:#171f31;--hover:#242d43;--poco:#0c1220;--line:#263047;--ink:#edf1fc;--muted:#a0acc6;
-  --azul:#3b82ff;--acao:#2563eb;--claro:#7aa9ff;--gelo:#dce8ff;--cyan:#69d5e5;--green:#87d8b5;--amber:#efc17b;--red:#ff98a8;
-  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;--mola:cubic-bezier(.2,.8,.2,1)}
-*{scrollbar-width:thin;scrollbar-color:#394762 transparent}
+@font-face{font-family:Sora;src:url(/fonts/sora.ttf);font-weight:100 800;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(/fonts/jetbrains-mono.ttf);font-weight:100 800;font-display:swap}
+/* Cores e fontes vêm de revy-tokens.css (cópia da marca: não edite, atualize a cópia). Aqui só os papéis que o
+   painel precisa além dos da marca, e os nomes antigos do painel apontando para eles. Tema claro: <html data-theme="light">. */
+:root{color-scheme:dark;--hover:var(--revy-linha);--poco:var(--bg);--line-forte:var(--revy-chumbo);
+  --ink:var(--text);--muted:var(--text-muted);--azul:var(--brand);--acao:var(--accent);--claro:var(--text);--gelo:var(--focus);
+  --cyan:var(--text-muted);--green:var(--ok);--amber:var(--warn);--red:var(--error);
+  --mono:var(--font-mono);--mola:var(--ease)}
+[data-theme=light]{color-scheme:light;--hover:var(--revy-fumaca);--line-forte:var(--revy-prata)}
+*{scrollbar-width:thin;scrollbar-color:var(--line-forte) transparent}
 ::selection{color:var(--bg);background:var(--gelo)}
 :focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .skip{position:fixed;top:-100px;left:16px;padding:14px;z-index:20;background:var(--surface);border:1px solid var(--gelo);border-radius:8px}.skip:focus{top:12px}
-.vidro{background:rgba(16,22,36,.82);backdrop-filter:blur(14px);border:1px solid var(--line)}
+.vidro{background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);border:1px solid var(--line)}
 .rotulo{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 
 /* trilho: os lugares do painel. O avatar e o botão Conversar ficam fora do <nav>: o vidro prende o que é fixo. */
 .trilho{position:fixed;z-index:6;left:12px;top:12px;bottom:12px;width:76px;border-radius:14px;display:flex;flex-direction:column;align-items:stretch;padding:10px 6px 96px;gap:4px;overflow:auto}
 .trilho .marca{display:grid;place-items:center;height:44px;margin-bottom:8px}
-.trilho .marca img{width:32px;height:32px}
+.trilho .marca svg{width:28px;height:28px;color:var(--brand)}
+[data-theme=light] .so-escuro,:root:not([data-theme=light]) .so-claro{display:none}
 .trilho a[hidden]{display:none}
 .trilho a{position:relative;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;color:var(--muted);cursor:pointer;text-decoration:none;transition:color .2s,background .2s}
 .trilho svg,.eu-menu svg,.fab-conversa svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -26,23 +34,23 @@
 .eu{position:fixed;z-index:7;left:18px;bottom:18px;width:64px;display:grid;justify-items:center;gap:4px;padding:8px 2px 6px;border-radius:12px;border:1px solid var(--line);background:var(--raised);color:var(--ink);font:650 12px/1.3 Manrope,system-ui,sans-serif;cursor:pointer;transition:border-color .2s}
 .eu:hover,.eu[aria-expanded=true],.eu:has(~.eu-menu [aria-current=page]){border-color:var(--claro)}
 .eu-nome{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.eu-av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#7aa9ff;color:var(--bg);font:750 15px Manrope,system-ui,sans-serif}
+.eu-av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:var(--text);color:var(--bg);font:750 15px Manrope,system-ui,sans-serif}
 .eu-av img{width:100%;height:100%;object-fit:cover;display:block}
-.eu-menu{position:fixed;z-index:9;left:96px;bottom:12px;width:240px;border-radius:14px;padding:8px;background:rgba(16,22,36,.96);font-family:Manrope,system-ui,sans-serif;animation:eu-abre .2s var(--mola)}
+.eu-menu{position:fixed;z-index:9;left:96px;bottom:12px;width:240px;border-radius:14px;padding:8px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;animation:eu-abre .2s var(--mola)}
 .eu-menu[hidden]{display:none}
 @keyframes eu-abre{from{opacity:0;transform:translateY(6px)}}
 .eu-quem{display:flex;gap:12px;align-items:center;padding:8px 8px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
 .eu-quem b{display:block;font-size:14px;font-weight:700;color:var(--ink)}
 .eu-quem small{display:block;font-size:12.5px;color:var(--muted)}
-.eu-menu a,.eu-menu button{display:flex;width:100%;align-items:center;gap:10px;min-height:44px;padding:10px;border:0;border-radius:9px;background:none;font:600 14px Manrope,system-ui,sans-serif;color:#d6ddee;text-decoration:none;cursor:pointer;text-align:left}
+.eu-menu a,.eu-menu button{display:flex;width:100%;align-items:center;gap:10px;min-height:44px;padding:10px;border:0;border-radius:9px;background:none;font:600 14px Manrope,system-ui,sans-serif;color:var(--text);text-decoration:none;cursor:pointer;text-align:left}
 .eu-menu a:hover,.eu-menu button:hover,.eu-menu :focus-visible{background:var(--raised);color:var(--ink)}
-.eu-menu [aria-current=page]{background:#182848;color:var(--ink)}
+.eu-menu [aria-current=page]{background:var(--hover);color:var(--ink)}
 .eu-menu .eu-sair{color:var(--red)}
 .eu-menu form{margin:0}
 
-.fab-conversa{position:fixed;z-index:6;right:20px;bottom:20px;display:flex;align-items:center;gap:10px;height:56px;padding:0 22px 0 18px;border-radius:18px;background:var(--acao);color:#fff;font:700 15px Manrope,system-ui,sans-serif;letter-spacing:-.01em;text-decoration:none;
-  box-shadow:0 0 0 6px rgba(59,130,255,.16),0 12px 32px rgba(37,99,235,.4);transition:transform .2s var(--mola),box-shadow .2s}
-.fab-conversa:hover{transform:translateY(-2px);box-shadow:0 0 0 8px rgba(59,130,255,.18),0 14px 36px rgba(37,99,235,.48)}
+.fab-conversa{position:fixed;z-index:6;right:20px;bottom:20px;display:flex;align-items:center;gap:10px;height:56px;padding:0 22px 0 18px;border-radius:18px;background:var(--acao);color:var(--on-accent);font:700 15px Manrope,system-ui,sans-serif;letter-spacing:-.01em;text-decoration:none;
+  box-shadow:0 0 0 6px color-mix(in srgb,var(--brand) 16%,transparent),0 12px 32px color-mix(in srgb,var(--accent) 40%,transparent);transition:transform .2s var(--mola),box-shadow .2s}
+.fab-conversa:hover{transform:translateY(-2px);box-shadow:0 0 0 8px color-mix(in srgb,var(--brand) 18%,transparent),0 14px 36px color-mix(in srgb,var(--accent) 48%,transparent)}
 .fab-conversa svg{width:22px;height:22px;stroke-width:2}
 .fab-conversa[aria-current]{display:none}
 
@@ -51,9 +59,9 @@
 .editor-page [hidden]{display:none!important}
 :where(.editor-page) a{color:inherit;text-decoration:none}
 :where(.editor-page) button{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--line);background:var(--raised);border-radius:8px;min-height:44px;padding:10px 14px;font-size:13px;font-weight:650;touch-action:manipulation}
-:where(.editor-page) button:hover{background:#242d43;border-color:#51607c}
+:where(.editor-page) button:hover{background:var(--hover);border-color:var(--revy-cinza)}
 :where(.editor-page) button:disabled{cursor:wait;opacity:.55}
-:where(.editor-page) button[aria-pressed=true]{border-color:#3f68c0;background:#1c2f52;color:#dce8ff}
+:where(.editor-page) button[aria-pressed=true]{border-color:var(--line-forte);background:var(--hover);color:var(--focus)}
 :where(.editor-page) button svg{width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 :where(.editor-page) button:focus-visible,:where(.editor-page) a:focus-visible{border-radius:6px}
 :where(.editor-page) h1,:where(.editor-page) h2,:where(.editor-page) h3,:where(.editor-page) p{margin:0}
@@ -62,25 +70,25 @@
 :where(.editor-page) h3{font-size:20px;letter-spacing:-.025em;line-height:1.35}
 :where(.editor-page) .text-button{border:0;background:transparent!important;color:var(--muted);padding:6px 10px;font-size:12px}
 :where(.editor-page) .text-button:hover{color:var(--ink)}
-:where(.editor-page) .text-button[aria-pressed=true]{color:#dce8ff}
+:where(.editor-page) .text-button[aria-pressed=true]{color:var(--focus)}
 :where(.editor-page) table{width:100%;border-collapse:collapse;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
 :where(.editor-page) th{font-weight:500;color:var(--muted);padding:12px 24px 12px 0;font-size:12px}
-:where(.editor-page) td{padding:16px 24px 16px 0;border-top:1px solid var(--line);color:#d2dcf1;line-height:1.7}
+:where(.editor-page) td{padding:16px 24px 16px 0;border-top:1px solid var(--line);color:var(--text);line-height:1.7}
 @media(max-width:700px){:where(.editor-page) td,:where(.editor-page) th{white-space:nowrap;padding-right:22px}}
 
 /* Conversa e editor de skill: o mesmo mundo da home, com painéis de vidro sobre a malha */
 html{background:var(--bg)}
 .editor-page{margin:0;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);height:100dvh;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 12px 12px 100px;background:var(--bg) url(/fundo.svg);background-attachment:fixed;font-size:13px}
-.editor-page::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,rgba(122,169,255,.09),transparent 70%)}
+.editor-page::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
 .editor-page .editor-header{min-height:40px;padding:0 6px;gap:14px;background:none;border:0;flex-shrink:0}
 .editor-page .editor-heading{align-items:baseline;gap:10px}
 .editor-page .editor-heading>span{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 .editor-page .editor-heading h1{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
 .editor-page .save-actions{gap:12px}
-.editor-page .primary-button,.editor-page .composer-bottom button[type=submit]{color:#fff}
+.editor-page .primary-button,.editor-page .composer-bottom button[type=submit]{color:var(--on-accent)}
 .editor-page .editor-status,.editor-page .conflict-bar{border:1px solid;border-radius:8px;padding:9px 12px;font-size:12px;flex-shrink:0}
 .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:1;width:auto;height:auto;min-height:0;max-width:none;margin:0;padding:0;gap:12px}
-.editor-page .document-pane,.editor-page .chat-pane,.editor-page .conversa-workspace>.chat-pane,.editor-page .trilha{background:rgba(16,22,36,.82);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.editor-page .document-pane,.editor-page .chat-pane,.editor-page .conversa-workspace>.chat-pane,.editor-page .trilha{background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .editor-page .trilha{overflow:auto}
 .editor-page .conversa-workspace.trilha-fechada{gap:0}
 .editor-page .conversa-workspace.trilha-fechada .trilha{border-width:0}
@@ -92,10 +100,10 @@ html{background:var(--bg)}
 .editor-page .view-switch button{border:0;border-radius:0;min-height:36px;padding:8px 13px;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);transition:color .2s,background .25s}
 .editor-page .view-switch button+button{border-left:1px solid var(--line)}
 .editor-page .view-switch button:hover{color:var(--ink);background:none}
-.editor-page .view-switch button[aria-pressed=true]{background:var(--acao);color:#fff}
+.editor-page .view-switch button[aria-pressed=true]{background:var(--acao);color:var(--on-accent)}
 .editor-page .chat-composer{border-color:var(--line);background:var(--poco);border-radius:10px}
 .editor-page .chat-composer:focus-within{border-color:var(--claro)}
-.editor-page .propostas-pop{background:rgba(16,22,36,.96);backdrop-filter:blur(14px);border-radius:14px}
+.editor-page .propostas-pop{background:color-mix(in srgb,var(--surface) 96%,transparent);backdrop-filter:blur(14px);border-radius:14px}
 
 /* Na Conversa o sino fica fixo no canto, como nas outras páginas: a área do chat deixa a calha à direita. */
 .editor-page:has(.fab-conversa[aria-current]){padding-right:68px}

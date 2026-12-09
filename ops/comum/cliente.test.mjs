@@ -95,3 +95,11 @@ test("MODULOS tem as 12 peças da fase 2 e as contas do Claude", () => {
   assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude"]);
   assert.ok(Object.isFrozen(MODULOS));
 });
+
+test("ocultar aceita só telas conhecidas; sem ele, nada some", () => {
+  assert.deepEqual(lerCliente(pastaVazia()).ocultar, []);
+  assert.deepEqual(lerCliente(pastaCom({ ocultar: ["tela", "whatsapp"] })).ocultar, ["tela", "whatsapp"]);
+  const erros = [];
+  assert.deepEqual(lerCliente(pastaCom({ ocultar: ["tela", "mapa"] }), { registrar: (_, e) => erros.push(e) }).ocultar, []);
+  assert.equal(erros.length, 1);
+});

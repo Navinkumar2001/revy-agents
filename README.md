@@ -1,4 +1,8 @@
-# brain-motor
+# revy-motor
+
+Motor da Revy. Começou como cópia do `gacherubini/revy` (commit `32dfbb0`), que fica como remoto `base`
+(só leitura: `git fetch base` para trazer correções; push para ele está bloqueado). Diferenças: painel com a marca
+Revy (tokens de `site/publico/revy-tokens.css`, temas escuro e claro) e `ocultar` em `config/cliente.json`.
 
 O código do brain: gateway do agente (OpenClaw), MCPs, painel, timer, deploy e operação. É o mesmo para todo
 cliente. O que é de cada cliente (pessoas, skills, projetos, memória, `.env`, `config/`) mora no repo do

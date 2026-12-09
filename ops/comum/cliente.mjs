@@ -1,6 +1,7 @@
 // Nomes por VPS: o motor é o mesmo para todo cliente, e o que muda de máquina para máquina (prefixo dos serviços,
 // projeto do banco, pasta de dados, prefixo das branches) vem de config/cliente.json no workspace. Sem o arquivo,
 // valem os padrões genéricos. Campo inválido vale o padrão e vira erro no log do mês; ler nunca lança.
+// `ocultar` tira do painel telas que o cliente não usa (["tela", "whatsapp"]): some o item do menu e a rota dá 404.
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -12,6 +13,8 @@ export const MODULOS = Object.freeze([
   "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude",
 ]);
 
+export const OCULTAVEIS = Object.freeze(["tela", "whatsapp"]);
+
 export const PADRAO_CLIENTE = Object.freeze({
   nome: "Brain",
   prefixoUnits: "brain-",
@@ -21,6 +24,7 @@ export const PADRAO_CLIENTE = Object.freeze({
   prefixoBranch: "claude",
   canalMotor: "estavel",
   usuarioSsh: null,
+  ocultar: Object.freeze([]),
   modulos: Object.freeze({}),
 });
 
@@ -33,6 +37,7 @@ const REGRAS = {
   pastaDados: (v) => texto(v) && !posix.isAbsolute(v) && !/^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes(".."),
   prefixoBranch: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]*$/.test(v),
   canalMotor: (v) => v === "estavel" || v === "main",
+  ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
   usuarioSsh: (v) => v === null || (typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v)),
 };
 

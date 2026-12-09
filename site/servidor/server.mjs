@@ -20,7 +20,7 @@ import { snapshot } from './estado.mjs';
 import { acaoRotina, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
 import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
-import { moduloLigado } from '../../ops/comum/cliente.mjs';
+import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { criarCanalWhatsapp } from './canal-whatsapp.mjs';
@@ -122,7 +122,7 @@ const ESPECULACAO = JSON.stringify({
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
 const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas' };
-async function pagina(arquivo, caminho, dono = false, fila = false, canal = false, rotinas = false) {
+async function pagina(arquivo, caminho, dono = false, fila = false, canal = false, rotinas = false, ocultar = []) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
   let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
@@ -133,6 +133,8 @@ async function pagina(arquivo, caminho, dono = false, fila = false, canal = fals
   trilho = canal ? trilho.replace(/(<a [^>]*) data-canal-whatsapp hidden>/g, '$1 data-canal-whatsapp>') : trilho.replace(/^<a [^>]*data-canal-whatsapp.*\r?\n/gm, '');
   // Com a tela de rotinas ligada, o item Rotinas é link de página; desligada, continua abrindo a seção do mapa.
   if (rotinas) trilho = trilho.replace('href="/#rotinas"', 'href="/rotinas"');
+  // Telas que o workspace tirou do painel (config/cliente.json > ocultar) saem do menu inteiras.
+  for (const s of ocultar) trilho = trilho.replace(new RegExp(`^<a [^>]*data-s="${s}".*\r?\n`, 'm'), '');
   const ativo = TRILHO_ATIVO[caminho];
   return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
 }
@@ -142,7 +144,11 @@ const PUBLICOS = {
   '/entrar': ['entrar.html', 'text/html; charset=utf-8'],
   '/entrar.css': ['entrar.css', 'text/css; charset=utf-8'],
   '/fundo.svg': ['fundo.svg', 'image/svg+xml'],
+  '/revy-tokens.css': ['revy-tokens.css', 'text/css; charset=utf-8'],
+  '/tema.js': ['tema.js', 'text/javascript; charset=utf-8'],
   '/fonts/manrope.ttf': ['fonts/manrope.ttf', 'font/ttf'],
+  '/fonts/sora.ttf': ['fonts/sora.ttf', 'font/ttf'],
+  '/fonts/jetbrains-mono.ttf': ['fonts/jetbrains-mono.ttf', 'font/ttf'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
@@ -1022,13 +1028,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');
       }
+      const ocultar = lerCliente(raiz).ocultar;
+      if (ocultar.includes(TRILHO_ATIVO[caminho])) return terminar(404, 'Página não encontrada.');
       if (PAGINAS[caminho]) {
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
-        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz))));
+        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && whatsappAtivo(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar)));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
       if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');
