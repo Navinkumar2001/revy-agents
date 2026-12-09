@@ -120,10 +120,10 @@ test('QR que ninguém leu: continua esperando enquanto vale, depois expira e ped
   const tarde = chamadas.length; assert.equal((await post('/api/canal-whatsapp/esperar')).dados.estado, 'expirou'); assert.equal(chamadas.length, tarde);
 });
 
-test('agente fora do ar: a tela diz para avisar quem instalou o brain e o registro guarda só a frase fixa', async t => {
+test('agente fora do ar: a tela diz para avisar quem instalou a Revy e o registro guarda só a frase fixa', async t => {
   const { raiz, corpos, entrar } = await subir(t, { 'channels.status': () => { throw fora(); }, 'web.login.start': () => { throw fora(); }, 'channels.logout': () => { throw fora(); } }); const { ler, post } = await entrar();
   const estado = (await ler('/api/canal-whatsapp')).json();
-  assert.equal(estado.estado, 'fora-do-ar'); assert.equal(estado.texto, 'O agente está fora do ar. Avise quem instalou o brain.');
+  assert.equal(estado.estado, 'fora-do-ar'); assert.equal(estado.texto, 'O agente está fora do ar. Avise quem instalou a Revy.');
   assert.deepEqual(lerErros(raiz), [], 'só olhar o estado não registra erro');
   assert.deepEqual((await post('/api/canal-whatsapp/conectar')).dados, { estado: 'fora-do-ar', ...TEXTOS['fora-do-ar'] });
   assert.equal((await post('/api/canal-whatsapp/desconectar')).dados.estado, 'fora-do-ar');
@@ -302,7 +302,7 @@ test('predicado verdadeiro: item Canal WhatsApp no menu do dono, depois do da pr
   const pagina = await g.get('/canal-whatsapp');
   assert.equal(pagina.status, 200);
   const corpo = await pagina.text();
-  assert.match(corpo, /<title>Canal WhatsApp · Brain<\/title>/); assert.match(corpo, /<h1>Canal WhatsApp<\/h1>/);
+  assert.match(corpo, /<title>Canal WhatsApp · Revy<\/title>/); assert.match(corpo, /<h1>Canal WhatsApp<\/h1>/);
   assert.match(corpo, /data-s="canal-whatsapp" aria-current="page"/);
 });
 

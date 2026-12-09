@@ -18,6 +18,7 @@ import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { provedoresDaConfig, situacaoDosProvedores } from '../../ops/agente/provedor.mjs';
 import { relativo, relErros } from "../../ops/comum/caminhos.mjs";
+import { lerCliente } from '../../ops/comum/cliente.mjs';
 import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
@@ -28,7 +29,7 @@ const JANELA_ERROS = 7 * 86400000;
 const MAX_GRUPOS_ERRO = 20;
 const HORIZONTE_MINUTOS = 7 * 24 * 60;
 const FONTES = [
-  ['brain', 'Pasta do brain'],
+  ['brain', 'Pasta da Revy'],
   ['telegram', 'Telegram'],
   ['modelo', 'Modelo'],
   ['email', 'Email'],
@@ -337,7 +338,8 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
   })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
-  return [...FONTES.map(([id, nome]) => {
+  const ocultar = lerCliente(raiz).ocultar;
+  return [...FONTES.filter(([id]) => !ocultar.includes(id)).map(([id, nome]) => {
     const falha = atividade.some(evento => evento.fonte === id
       && evento.status === 'falha' && agora - Date.parse(evento.quando) < 86400000);
     const viaComposio = configurado.composio && id === 'email';
@@ -508,7 +510,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
     ...(comZap ? [['canal-whatsapp', 'Canal WhatsApp', zap]] : []),
     ['rotinas', 'Rotinas automáticas', rotinas],
     ['avisos', 'Avisos', avisos],
-  ].map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));
+  ].filter(([id]) => !lerCliente(raiz).ocultar.includes(id)).map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));
   const pendentes = itens.filter(i => i.estado === 'problema' || i.estado === 'atencao').length;
   return {
     estado: itens.some(i => i.estado === 'problema') ? 'problema' : pendentes ? 'atencao' : 'ok',

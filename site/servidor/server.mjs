@@ -425,7 +425,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         return await telaVps.http(pedido, resposta, caminho);
       }
       if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|pessoas|perfil|consumo|canal-whatsapp)(\/|$)/.test(caminho)) {
-        // O dono edita a pasta do brain direto: não passa pela fila, mas o git acompanha como nas aprovações.
+        // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
         // Modelo e esforço são do dono: de colaborador a lista vai vazia e a escolha na mensagem é ignorada (vale o padrão).
@@ -440,7 +440,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
         const podeComposio = () => !sessaoAtual.pessoa || ehDono();
         if (['GET','HEAD'].includes(pedido.method)) {
-          // O link da linha "Fonte:" da conversa: arquivo .md da pasta do brain, nas regras do brain__ler (podeVer, sem travessia).
+          // O link da linha "Fonte:" da conversa: arquivo .md da pasta da Revy, nas regras do brain__ler (podeVer, sem travessia).
           if (caminho === '/api/empresa') {
             const alvo = new URL(pedido.url,'http://localhost').searchParams.get('caminho') ?? '';
             let texto;

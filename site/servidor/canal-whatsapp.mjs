@@ -9,17 +9,17 @@ import { registrarErro } from '../../ops/comum/erros.mjs';
 import { ambienteComRaizes, scriptDoMotor } from '../../ops/comum/raizes.mjs';
 import { erro } from './skills.mjs';
 
-// Quem lê é o dono do escritório: sem termo técnico. O pedido de ajuda é sempre "Avise quem instalou o brain."
+// Quem lê é o dono do escritório: sem termo técnico. O pedido de ajuda é sempre "Avise quem instalou a Revy."
 export const TEXTOS = {
   conectado: { titulo: 'WhatsApp conectado', texto: 'O agente está recebendo e enviando mensagens.' },
   desconectado: { titulo: 'WhatsApp desconectado', texto: 'O agente não recebe nem envia mensagens até você conectar.' },
-  reconectando: { titulo: 'WhatsApp sem conexão agora', texto: 'O agente já foi conectado, mas está sem conexão neste momento. Espere um minuto e verifique de novo. Se continuar, avise quem instalou o brain.' },
+  reconectando: { titulo: 'WhatsApp sem conexão agora', texto: 'O agente já foi conectado, mas está sem conexão neste momento. Espere um minuto e verifique de novo. Se continuar, avise quem instalou a Revy.' },
   qr: { titulo: 'Leia o código com o celular do agente', texto: 'O código muda sozinho de tempos em tempos. Esta página acompanha.' },
   expirou: { titulo: 'O código expirou', texto: 'Ninguém leu o código a tempo. Gere outro e leia em seguida.' },
   conectou: { titulo: 'Conectou', texto: 'O WhatsApp do agente está ligado. Pode fechar esta página.' },
-  'fora-do-ar': { titulo: 'Agente fora do ar', texto: 'O agente está fora do ar. Avise quem instalou o brain.' },
-  indisponivel: { titulo: 'WhatsApp ainda não instalado', texto: 'O WhatsApp ainda não foi instalado no agente. Avise quem instalou o brain.' },
-  erro: { titulo: 'Não deu certo', texto: 'Não foi possível concluir. Tente de novo em um minuto. Se continuar, avise quem instalou o brain.' },
+  'fora-do-ar': { titulo: 'Agente fora do ar', texto: 'O agente está fora do ar. Avise quem instalou a Revy.' },
+  indisponivel: { titulo: 'WhatsApp ainda não instalado', texto: 'O WhatsApp ainda não foi instalado no agente. Avise quem instalou a Revy.' },
+  erro: { titulo: 'Não deu certo', texto: 'Não foi possível concluir. Tente de novo em um minuto. Se continuar, avise quem instalou a Revy.' },
 };
 const tela = (estado, extra) => ({ estado, ...TEXTOS[estado], ...extra });
 

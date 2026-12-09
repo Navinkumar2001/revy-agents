@@ -21,7 +21,7 @@ body{margin:0;min-height:100dvh;background:var(--bg) url(/fundo.svg);background-
 /* Direita: o cartão do form. */
 .cartao{display:flex;flex-direction:column;gap:26px;padding:36px 34px 30px;border-radius:18px;background:color-mix(in srgb,var(--surface) 86%,transparent);border:1px solid var(--line)}
 .assinatura{display:flex;align-items:center;gap:12px;font:700 26px var(--font-display);letter-spacing:-.03em}
-.assinatura svg{flex:none;width:36px;height:36px;color:var(--brand)}
+.assinatura svg{flex:none;width:auto;height:40px;color:var(--brand)}
 .assinatura.topo{display:none}
 .cabeca{display:flex;flex-direction:column;gap:6px}
 h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.03em}
@@ -47,7 +47,7 @@ input:focus-visible{outline:none;border-color:var(--claro);box-shadow:0 0 0 3px 
   .rotulo,.losango{display:none}
   .apresenta::before{left:18%;top:auto;bottom:-140px;width:520px;height:520px;translate:-50% 0;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) 16%,transparent),color-mix(in srgb,var(--brand) 0%,transparent))}
   .assinatura.topo{display:flex;font-size:21px;gap:10px}
-  .assinatura.topo svg{width:30px;height:30px}
+  .assinatura.topo svg{height:32px}
   .cartao .assinatura{display:none}
   .titulo{margin-top:auto;padding-top:48px;font-size:clamp(30px,8.4vw,38px);line-height:1.08}
   .resumo{font-size:15px;line-height:1.6;text-wrap:pretty}

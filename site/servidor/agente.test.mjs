@@ -265,7 +265,7 @@ test('conversa de projeto com skills: a nota lista os nomes e manda abrir o SKIL
  await mkdir(join(raiz, 'Projects/casa-lima'), { recursive: true });
  await writeFile(join(raiz, 'Projects/casa-lima/projeto.json'), JSON.stringify({ nome: 'Casa Lima', descricao: '', icone: 'C', cor: '#112233', obra: null, colaboradores: [], skills: ['anotar', 'resumo-manha'], criado: '2026-10-18' }));
  assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, projeto: 'casa-lima' })).status, 200);
- assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles. Skills do projeto: \`anotar\`, \`resumo-manha\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain. Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
+ assert.equal(chamadas[0][1], `${NOTA}\n[Painel: esta conversa é do projeto "Casa Lima" (Projects/casa-lima/). Antes de responder, leia Projects/casa-lima/INSTRUCOES.md e use os arquivos em Projects/casa-lima/arquivos/ quando o pedido tocar neles. Skills do projeto: \`anotar\`, \`resumo-manha\`. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da Revy. Fatos novos do projeto vão por brain__propor para Projects/casa-lima/MEMORY.md.]\n\noi`);
  const [nota] = chamadas[0][1].split('\n').filter(l => l.startsWith('[Painel: esta conversa'));
  assert.ok(nota.endsWith(']'), 'nota do projeto em uma linha só');
 });

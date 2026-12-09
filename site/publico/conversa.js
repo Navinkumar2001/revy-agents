@@ -753,7 +753,7 @@ function marca() {
   const m = elemento('span', undefined, 'cv-marca');
   m.setAttribute('aria-hidden', 'true');
   // O losango do revyagent, igual ao de entrar.html e de conversa.html.
-  m.innerHTML = '<svg viewBox="90 90 520 520"><path d="M160 540V350a190 190 0 0 1 190-190" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="510" cy="160" r="70" fill="currentColor"/></svg>';
+  m.innerHTML = '<svg viewBox="-80 -630 670 670"><path d="M60 -60V-330A190 190 0 0 1 250 -520" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="440" cy="-520" r="70" fill="currentColor"/></svg>';
   return m;
 }
 function desenhar(role, texto, pendente = false, skill = null, anexos = [], custo = null) {

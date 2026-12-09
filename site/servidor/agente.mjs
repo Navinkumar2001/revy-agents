@@ -210,7 +210,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (projeto !== undefined && projeto !== null) {
       const p = lerProjeto(raiz, projeto);
       if (!p) throw erro(400, 'Projeto inválido.');
-      const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain.` : '';
+      const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da Revy.` : '';
       const fontes = trechoFontes(p.fontes);
       pedido = `[Painel: esta conversa é do projeto "${p.nome}" (Projects/${p.slug}/). Antes de responder, leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/ quando o pedido tocar neles.${skills}${fontes} Fatos novos do projeto vão por brain__propor para Projects/${p.slug}/MEMORY.md.]\n\n${pedido}`;
     }

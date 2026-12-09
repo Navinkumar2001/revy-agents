@@ -1,21 +1,19 @@
 ---
-name: gustavo-revy-agent
-description: Atlas noturno do agente e da organização do escritório.
+name: revy-painel
+description: Painel da Revy, monocromático, temas escuro e claro.
 colors:
-  bg: "#090d17"
-  surface: "#101624"
-  raised: "#171f31"
-  line: "#263047"
-  ink: "#edf1fc"
-  muted: "#a0acc6"
-  azul: "#3b82ff"
-  acao: "#2563eb"
-  claro: "#7aa9ff"
-  gelo: "#dce8ff"
-  cyan: "#69d5e5"
-  green: "#87d8b5"
-  amber: "#efc17b"
-  red: "#ff98a8"
+  # Fonte da verdade: site/publico/revy-tokens.css (cópia da marca). Valores do tema escuro; claro em [data-theme=light].
+  bg: "#0A0A0A"
+  surface: "#121212"
+  raised: "#1A1A1A"
+  line: "#262626"
+  text: "#FAFAFA"
+  text-muted: "#A3A3A3"
+  accent: "#FAFAFA"
+  on-accent: "#0A0A0A"
+  ok: "#4ADE80"
+  warn: "#FBBF24"
+  error: "#F87171"
 typography:
   headline:
     fontFamily: "Manrope, sans-serif"
@@ -64,7 +62,7 @@ components:
     rounded: "{rounded.universe}"
 ---
 
-# Design System: gustavo-revy-agent
+# Design System: painel da Revy
 
 ## Overview
 
@@ -82,32 +80,23 @@ A profundidade vem de painéis de vidro sobre uma malha de hexágonos, brilhos r
 
 ## Colors
 
-### Primary
-- **Azul revy**, em quatro papéis:
-  - **Azul** (`#3b82ff`): marca, agente no mapa e halo. Nunca leva texto branco por cima (3.6:1).
-  - **Ação** (`#2563eb`): fundo de botão e ação principal, sempre com texto branco (5.2:1).
-  - **Claro** (`#7aa9ff`): texto e links de destaque, pessoas, borda de selecionado, hover de linha.
-  - **Gelo** (`#dce8ff`): item aceso do trilho (texto na cor da noite), foco do teclado e seleção de texto.
+Monocromático: preto e branco, com cinzas entre eles; cor só para estado, sempre com texto. Os valores vêm de
+`site/publico/revy-tokens.css` (cópia de `revy-marca/revy-tokens.css`: não edite, atualize a cópia). O `casca.css`
+importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`, `--line-forte`) e os nomes antigos
+(`--ink`, `--muted`, `--acao`, `--claro`, `--gelo`, `--green`, `--amber`, `--red`) apontando para os papéis da Revy.
 
-### Secondary
-- **Ciano de fontes:** fontes e ícones de traço.
-- **Verde de repertório:** skills e resultado entregue.
-- **Âmbar de rotinas:** crons e atenção.
+- **Tema escuro é o padrão.** Claro com `<html data-theme="light">`. `tema.js` (no `<head>` de toda página) aplica o
+  tema salvo em `localStorage` ou, sem escolha, o do sistema; o botão "Tema claro/escuro" fica no menu do perfil.
+- **Ação principal invertida**: no escuro, fundo branco e texto preto (`--accent` / `--on-accent`).
+- **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor.
+- **Canvas** (`mapa.mjs`) lê os papéis do CSS e repinta no evento `revy-tema`. O tipo do nó é dito pela forma.
+- Projetos escolhem a cor do crachá entre os tons da paleta (Branco a Preto).
 
-### Tertiary
-- **Rosa de falha:** falha registrada, acompanhada de texto.
-
-### Neutral
-- **Noite:** fundo geral.
-- **Superfície e superfície elevada:** vidro dos painéis e controles.
-- **Linha:** limites entre áreas e separadores de lista.
-- **Tinta e texto secundário:** hierarquia de leitura.
-
-**The Evidence Rule.** Cor representa categoria ou registro disponível; configuração não comprova saúde do serviço, e último registro não comprova presença online.
+**The Evidence Rule.** Cor representa estado registrado; configuração não comprova saúde do serviço, e último registro não comprova presença online.
 
 ## Typography
 
-Manrope variável é servida localmente em `fonts/manrope.ttf`, com licença OFL em `fonts/OFL.txt`; fallback sans-serif. Não há dependência de CDN.
+Sora (títulos), Manrope (texto) e JetBrains Mono (dados, rótulos, status) são servidas localmente em `fonts/`, com as licenças OFL ao lado; a CSP do painel não deixa usar o Google Fonts.
 
 Três tamanhos: título de painel e de página (17px, peso 650), nomes e controles (13px), descrições e metadados (12px). A hierarquia dentro de um painel vem do peso e da troca de família, não de mais tamanhos. Rótulos de grupo, vistas do mapa, etiquetas de estado e a hora da leitura usam a monoespaçada do sistema em (12px), maiúsculas com espaçamento largo nos rótulos. No canvas, nomes de pessoas e fontes usam Manrope; skills e crons, a monoespaçada; o tamanho acompanha a câmera.
 
@@ -123,15 +112,15 @@ Até (760px) o trilho vira faixa horizontal no rodapé, com o item aceso primeir
 
 ## Elevation & Depth
 
-Não há box-shadow em painéis. Vidro (superfície a 82% com desfoque de fundo de 14px e linha fina) separa os painéis do mapa. No mapa, brilhos radiais aditivos ficam sob o agente, as pessoas e as fontes; o agente tem um halo azul que respira devagar. Ligações têm baixa opacidade para deixar nomes e entidades em primeiro plano.
+Não há box-shadow em painéis. Vidro (superfície a 82% com desfoque de fundo de 14px e linha fina) separa os painéis do mapa. No mapa, brilhos radiais aditivos ficam sob o agente, as pessoas e as fontes; o agente tem um halo claro que respira devagar. Ligações têm baixa opacidade para deixar nomes e entidades em primeiro plano.
 
 ## Shapes
 
 Raios: (8px) em controles, (10px) em campos de mensagem, (14px) em painéis, trilho e ficha. Pessoas são círculos com a inicial, skills losangos, crons um anel com ponto, fontes hexágonos com a marca dentro, o agente um hexágono maior em contorno. Fonte não configurada recebe contorno e ligação tracejados e perde saturação.
 
-Serviços externos usam a marca preenchida, na cor da marca, dentro de uma pastilha nas listas (32px, raio 8px) e dentro do hexágono no mapa. Marca preta recebe fundo claro na cor da tinta. A fonte Modelo usa a marca de quem fez o modelo principal (DeepSeek para `opencode-go/deepseek-…`); sem marca conhecida, cai na do provedor. Pasta do brain é interna e fica com o ícone de traço em ciano. Os desenhos ficam em `MARCAS`, em `galaxia.mjs` (que hoje guarda só ícones e marcas), separados de `ICONES`; no canvas eles são lidos elemento a elemento, porque a CSP barra imagem em `data:`.
+Serviços externos usam a marca preenchida, na cor da marca, dentro de uma pastilha nas listas (32px, raio 8px) e dentro do hexágono no mapa. Marca preta recebe fundo claro na cor da tinta. A fonte Modelo usa a marca de quem fez o modelo principal (DeepSeek para `opencode-go/deepseek-…`); sem marca conhecida, cai na do provedor. Pasta da Revy é interna e fica com o ícone de traço em ciano. Os desenhos ficam em `MARCAS`, em `galaxia.mjs` (que hoje guarda só ícones e marcas), separados de `ICONES`; no canvas eles são lidos elemento a elemento, porque a CSP barra imagem em `data:`.
 
-A marca é o logo "Facetas": um losango em quatro triângulos separados por um vão em cruz, com a faceta de cima à direita acesa em azul e as outras na cor da tinta. O favicon e os ícones põem o símbolo sobre fundo `#0c1220`; no trilho ele aparece sem fundo (`marca.svg`, 32px). Na página de entrar o losango grande nomeia as facetas: timesheet, documentos, e-mail e a resposta do agente. O agente no mapa continua só o hexágono com halo, sem logo.
+A marca é o símbolo da Revy: o "r" (haste e arco, traço 120, pontas redondas) com o ponto; o traço é o dono, o ponto é o agente. No menu e na conversa ele vai inline em `currentColor` (`--brand`); no login entra o logotipo oficial (símbolo + "evy"). O favicon e os ícones do app põem o símbolo branco sobre `#0A0A0A`.
 
 ## Components
 
@@ -167,11 +156,11 @@ Listas com separadores finos, descrição secundária e etiqueta de estado. Clic
 
 ### Conversation History, Typing and Proposals
 
-A página Conversa tem o histórico à esquerda em painel próprio (232px): título da primeira mensagem, hora e contagem, conversa ativa destacada, apagar por item e limpar o resto. Até (760px) o histórico vira faixa acima do chat. Enquanto o agente responde, uma bolha com três pontos azul-claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem em âmbar.
+A página Conversa tem o histórico à esquerda em painel próprio (232px): título da primeira mensagem, hora e contagem, conversa ativa destacada, apagar por item e limpar o resto. Até (760px) o histórico vira faixa acima do chat. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
 
 ### Project Form
 
-Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px, raio 22px) com o ícone na cor do projeto, que muda enquanto a pessoa digita. Ao lado, o nome escrito direto como título (28px, sem caixa, sublinhado azul-claro no foco) e a descrição em linha quieta. A cor sai de amostras da paleta do painel, mais o seletor do navegador. Abaixo ficam duas colunas: Instruções à esquerda, que é o que o agente lê, e uma coluna estreita (300px) com quem vê, skills e fontes. Pessoas e skills são pílulas de marcar, e a marcada fica com borda e ponto azul-claros. Os rótulos dos campos são frases em caixa normal (13px, peso 650), não a monoespaçada maiúscula dos grupos do mapa. O Salvar fica numa barra presa ao pé do painel e diz o que faz ("Criar projeto", "Salvar alterações"). No celular as colunas empilham e a barra fica no fim do formulário, porque o trilho ocupa o rodapé.
+Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px, raio 22px) com o ícone na cor do projeto, que muda enquanto a pessoa digita. Ao lado, o nome escrito direto como título (28px, sem caixa, sublinhado claro no foco) e a descrição em linha quieta. A cor sai de amostras da paleta do painel, mais o seletor do navegador. Abaixo ficam duas colunas: Instruções à esquerda, que é o que o agente lê, e uma coluna estreita (300px) com quem vê, skills e fontes. Pessoas e skills são pílulas de marcar, e a marcada fica com borda e ponto claros. Os rótulos dos campos são frases em caixa normal (13px, peso 650), não a monoespaçada maiúscula dos grupos do mapa. O Salvar fica numa barra presa ao pé do painel e diz o que faz ("Criar projeto", "Salvar alterações"). No celular as colunas empilham e a barra fica no fim do formulário, porque o trilho ocupa o rodapé.
 
 ## Do's and Don'ts
 

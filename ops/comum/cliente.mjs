@@ -1,7 +1,8 @@
 // Nomes por VPS: o motor é o mesmo para todo cliente, e o que muda de máquina para máquina (prefixo dos serviços,
 // projeto do banco, pasta de dados, prefixo das branches) vem de config/cliente.json no workspace. Sem o arquivo,
 // valem os padrões genéricos. Campo inválido vale o padrão e vira erro no log do mês; ler nunca lança.
-// `ocultar` tira do painel telas que o cliente não usa (["tela", "whatsapp"]): some o item do menu e a rota dá 404.
+// `ocultar` tira do painel o que o cliente não usa: "tela" e "whatsapp" somem do menu e a rota dá 404; "telegram"
+// sai do mapa e da Saúde (cliente que não fala pelo Telegram).
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -13,7 +14,7 @@ export const MODULOS = Object.freeze([
   "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude",
 ]);
 
-export const OCULTAVEIS = Object.freeze(["tela", "whatsapp"]);
+export const OCULTAVEIS = Object.freeze(["tela", "whatsapp", "telegram"]);
 
 export const PADRAO_CLIENTE = Object.freeze({
   nome: "Brain",

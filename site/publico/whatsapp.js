@@ -69,7 +69,7 @@ function desenhar(estado) {
   } else if (estado?.erro === 'sem-token') {
     estadoDaPilula('Sem token', 'fora');
     msg.textContent = 'O painel não tem o token para falar com o servidor da prospecção.';
-    dica(['Defina ', { codigo: 'PROSPECCAO_TOKEN' }, ' nos dois arquivos .env (o do brain e o do serviço) e reinicie o painel.']);
+    dica(['Defina ', { codigo: 'PROSPECCAO_TOKEN' }, ' nos dois arquivos .env (o da Revy e o do serviço) e reinicie o painel.']);
   } else if (estado?.erro === 'token-invalido') {
     estadoDaPilula('Token recusado', 'fora');
     msg.textContent = 'O servidor da prospecção recusou o token do painel.';
