@@ -1,10 +1,16 @@
-# revy-motor
+# brain-motor (motor da Revy)
 
-Motor da Revy. Começou como cópia do `gacherubini/revy` (commit `32dfbb0`), que fica como remoto `base`
-(só leitura: `git fetch base` traz correções; o push para ele está bloqueado). Primeiro workspace de teste:
-`elio/elio-revy`, rodando no Windows, sem VPS.
+O motor da Revy: o mesmo código para todo cliente, um workspace por cliente. Junta o que antes estava em três
+repos: este, o `elio/revy-motor` (painel com a marca Revy, dez/2026) e o `elio/revy-site` (landing).
 
-## O que mudou em relação ao brain-motor
+| Pasta | O que é |
+|---|---|
+| `ops/`, `site/` | o motor: gateway, MCPs, painel, timer, deploy, operação |
+| `landing/` | a landing da Revy, estática, no ar em https://revy-ai.pages.dev (ver `landing/README.md`) |
+| `docs/negocio/` | plano de negócio 2027 (PDF e resumo): para quem vendemos e o que o motor tem que sustentar |
+| `docs/produto/` | propostas de produto em discussão, como o painel por agentes |
+
+## Painel Revy e campos novos (dez/2026, Elio)
 
 - **Painel com a marca Revy.** Cores e fontes vêm de `site/publico/revy-tokens.css` (cópia da marca); o `casca.css`
   só aponta os nomes antigos (`--ink`, `--acao`...) para os papéis da Revy. Monocromático, cor só para estado.
@@ -21,7 +27,7 @@ Motor da Revy. Começou como cópia do `gacherubini/revy` (commit `32dfbb0`), qu
 - **Testes sem depender do workspace do primeiro cliente:** os de geração de arquivo usam um design fixo em
   `ops/arquivos/teste/design/`; os que checam skills, rotinas e identidades de um cliente específico são pulados
   quando o workspace não as tem; os de caminho POSIX e symlink são pulados no Windows. Resultado no Windows com o
-  `elio-revy`: zero falha.
+  `elio-revy` e com o `gustavo-brain`: zero falha.
 - **Gateway:** `@openclaw/parallel-plugin` documentado como pré-requisito (`ops/agente/gateway.sh`).
 
 O código do brain: gateway do agente (OpenClaw), MCPs, painel, timer, deploy e operação. É o mesmo para todo
@@ -59,4 +65,4 @@ a main. O deploy (`ops/operacao/deploy.mjs`) guarda em `~/motor-patches/` o que 
 VPS e volta ao oficial. No canal `main`, commit novo espera 10 min antes de entrar no motor da VPS, com aviso no
 tópico Alertas; um revert nesse meio recomeça a contagem.
 
-A VPS do primeiro cliente roda o `brain-motor` original em `~/motor` desde 03/12/2026; este repo ainda não roda em VPS.
+A VPS do primeiro cliente roda este repo em `~/motor` desde 03/12/2026.
