@@ -70,7 +70,7 @@ const SERVICOS = {
 
 // Quando cada um roda. Não depende do sistema: quem traduz para o agendador é xmlDaTarefa.
 // `limiteMin` mata a rodada travada, que com "ignorar a nova" seguraria todas as seguintes.
-export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = false } = {}) {
+export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = false, comResumo = process.env.BRAIN_RESUMO !== "off" } = {}) {
   for (const h of [backup, resumo]) if (!HORA.test(h)) throw new Error(`horário inválido: ${h} (use HH:MM)`);
   return [
     { nome: "gateway", descricao: "Gateway do OpenClaw no perfil do brain. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 },
@@ -79,7 +79,7 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
     { nome: "timer", descricao: "Rodada rápida do timer: rotinas no horário e retomada depois do sim.", aCadaMin: 1, limiteMin: 30 },
     { nome: "timer-lento", descricao: "Rodada lenta do timer: sincronizar, expirar, git-sync, busca e permissões.", aCadaMin: 15, limiteMin: 60 },
     { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta no Telegram (ou por email).", aCadaMin: 5, limiteMin: 10 },
-    { nome: "resumo", descricao: "Resumo do dia no Telegram (ou por email).", diarioAs: resumo, limiteMin: 10 },
+    ...(comResumo ? [{ nome: "resumo", descricao: "Resumo do dia no Telegram (ou por email).", diarioAs: resumo, limiteMin: 10 }] : []),
     { nome: "backup", descricao: "Backup noturno da pasta de estado do OpenClaw.", diarioAs: backup, limiteMin: 60 },
   ];
 }
@@ -498,11 +498,11 @@ function temTunelToken(workspace) {
 
 // Escreve as units em `saida` (padrão estado/systemd/). Não toca no systemd.
 // A da Lacerda só entra com o clone no lugar (senão ficaria em loop de falha) e leva o nome sem prefixo.
-export function gerarUnits({ motor = raizDoMotor(), workspace = raizDoWorkspace(), saida = join(workspace, "estado", "systemd"), node = process.execPath, lacerda, casa = homedir() }) {
+export function gerarUnits({ motor = raizDoMotor(), workspace = raizDoWorkspace(), saida = join(workspace, "estado", "systemd"), node = process.execPath, comResumo = process.env.BRAIN_RESUMO !== "off", lacerda, casa = homedir() }) {
   mkdirSync(saida, { recursive: true });
   const comTunel = temTunelToken(workspace);
   const comLacerda = existsSync(join(lacerdaDir(lacerda, casa), "prospeccao", "servidor.mjs"));
-  return [...Object.keys(UNITS), LACERDA_UNIT].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== LACERDA_UNIT || comLacerda)).map((nome) => {
+  return [...Object.keys(UNITS), LACERDA_UNIT].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== "resumo" || comResumo) && (nome !== LACERDA_UNIT || comLacerda)).map((nome) => {
     const u = unitDoServico(nome, { motor, workspace, node, lacerda, casa });
     const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
       const arquivo = join(saida, `${nome === LACERDA_UNIT ? "" : UNIT_PREFIXO(workspace)}${nome}.${tipo}`);

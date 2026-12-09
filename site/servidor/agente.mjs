@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { lerPessoas, textoDaResposta } from '../../ops/pessoas/pessoa.mjs';
+import { MODELOS } from '../../ops/agente/modelo.mjs';
 import { registrarErro } from '../../ops/comum/erros.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { acharBash } from '../../ops/operacao/servico.mjs';
@@ -108,7 +109,9 @@ function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
       try {
         const saida = Buffer.concat(partes).toString('utf8'), json = JSON.parse(saida.slice(saida.indexOf('{')));
         const meta = json?.result?.meta?.agentMeta ?? {};
-        ok({ texto: textoDaResposta(json), custo: Number.isFinite(meta.costUsd) ? meta.costUsd : null, modelo: meta.provider && meta.model ? `${meta.provider}/${meta.model}` : null, uso: usoDoTurno(json) });
+        // Sem orçamento no gateway, a janela declarada do modelo escolhido é o denominador da barra.
+        const janelaPadrao = MODELOS.find((m) => m.ref === escolha?.modelo)?.contexto ?? null;
+        ok({ texto: textoDaResposta(json), custo: Number.isFinite(meta.costUsd) ? meta.costUsd : null, modelo: meta.provider && meta.model ? `${meta.provider}/${meta.model}` : null, uso: usoDoTurno(json, janelaPadrao) });
       } catch (e) { falha(e); }
     });
   });
@@ -117,10 +120,11 @@ function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
 // Números do turno para a barra de contexto (spec do agente da empresa, seção 1). `promptTokens` é o
 // contexto da última chamada ao modelo; a janela é o orçamento que o OpenClaw usou, ou `contextTokens`
 // na falta dele; `cache` é a fração desse contexto lida do cache. O que não veio fica null.
-export function usoDoTurno(json) {
+export function usoDoTurno(json, janelaPadrao = null) {
   const meta = json?.result?.meta?.agentMeta ?? {};
   const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
-  const contexto = n(meta.promptTokens), janela = n(meta.contextBudgetStatus?.contextTokenBudget) ?? n(meta.contextTokens), lido = n(meta.lastCallUsage?.cacheRead);
+  const contexto = n(meta.promptTokens), lido = n(meta.lastCallUsage?.cacheRead);
+  const janela = n(meta.contextBudgetStatus?.contextTokenBudget) ?? n(meta.contextTokens) ?? n(janelaPadrao);
   return { contexto, janela, cache: contexto && lido !== null ? Math.min(1, lido / contexto) : null };
 }
 

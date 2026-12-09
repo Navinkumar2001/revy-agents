@@ -76,8 +76,18 @@ test('janela por modelo no catálogo (é o "quando compacta") e preço de entrad
   const de = ref => { const { contexto, entrada } = opcoes.find(m => m.ref === ref); return { contexto, entrada }; };
   assert.deepEqual(de('opencode-go/deepseek-v4.1-flash'), { contexto: 400000, entrada: 0.15 });
   assert.deepEqual(de('anthropic/claude-sonnet-5-5'), { contexto: 200000, entrada: 2 });
+  // Fora do seletor: continuam no catálogo, mas não são oferecidos para escolher.
+  const refs = opcoes.map((m) => m.ref);
+  assert.ok(!refs.includes('opencode-go/muse-spark-1.3-contributor'));
+  assert.ok(!refs.includes('opencode-go/mimo-v2.6-flash'));
   // Sem preço na tabela: o aviso de troca sai sem valor em dólar.
-  assert.equal(de('opencode-go/muse-spark-1.3-contributor').entrada, null);
+  assert.equal(opcoesDaConversa({ OPENCODE_API_KEY: 'x' }, {}).find((m) => m.ref === 'opencode-go/deepseek-v4.1-flash').entrada, null);
+});
+
+test('o seletor da conversa esconde MiMo e Muse Spark e mantém DeepSeek e Claude Code', async () => {
+  const { opcoesDaConversa } = await import('./modelo.mjs');
+  const opcoes = opcoesDaConversa({ OPENCODE_API_KEY: 'x' }, {}, { claudeCode: true });
+  assert.deepEqual(opcoes.map((m) => m.ref), ['opencode-go/deepseek-v4.1-flash', 'claude-code', 'claude-code-deepseek']);
 });
 
 test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deepseek-flash e recusa o nome antigo", t => {

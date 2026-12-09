@@ -34,6 +34,10 @@ test("sete tarefas: gateway, painel e timer rápido a cada minuto, timer lento a
   assert.throws(() => montarTarefas({ resumo: "8h" }), /horário inválido/);
 });
 
+test("comResumo: false tira o resumo da agenda", () => {
+  assert.deepEqual(montarTarefas({ comResumo: false }).map((x) => x.nome), ["gateway", "painel", "timer", "timer-lento", "vigia", "backup"]);
+});
+
 test("o túnel só entra quando pedido, logo depois do painel e com o mesmo ritmo", () => {
   const t = montarTarefas({ tunel: true });
   assert.deepEqual(t.map((x) => x.nome), ["gateway", "painel", "tunel", "timer", "timer-lento", "vigia", "resumo", "backup"]);
@@ -444,6 +448,7 @@ test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .en
   assert.match(readFileSync(com[0].arquivos[0], "utf8"), /ExecStart=\/n\/node /);
   const saida = join(raiz, "outra");
   assert.equal(gerarUnits({ workspace: raiz, motor: "/m", saida, node: "/n/node", lacerda: join(raiz, "sem-clone") })[0].arquivos[0], join(saida, "brain-gateway.service"));
+  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", comResumo: false, lacerda: join(raiz, "sem-clone") })).includes("resumo"));
 });
 
 // No Windows o join usa barra invertida (e a unit a escapa); a unit é de Linux, então comparo só com "/".

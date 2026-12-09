@@ -419,6 +419,10 @@ test('números do turno para a barra de contexto: lidos do JSON do gateway e dev
  assert.deepEqual(usoDoTurno(json), { contexto: 42000, janela: 400000, cache: 37000 / 42000 });
  // Sem orçamento, a janela vem de contextTokens; campo ausente ou estranho vira null.
  assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: 10, contextTokens: 200000 } } } }), { contexto: 10, janela: 200000, cache: null });
+ // Sem janela no gateway, a janela declarada do modelo escolhido vira o denominador da barra.
+ assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: 42000 } } } }, 400000), { contexto: 42000, janela: 400000, cache: null });
+ // A janela que veio do gateway vence a declarada.
+ assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: 10, contextTokens: 200000 } } } }, 400000), { contexto: 10, janela: 200000, cache: null });
  assert.deepEqual(usoDoTurno({}), { contexto: null, janela: null, cache: null });
  assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: -1, lastCallUsage: { cacheRead: 'x' } } } } }), { contexto: null, janela: null, cache: null });
  const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');

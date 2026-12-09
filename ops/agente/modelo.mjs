@@ -23,6 +23,9 @@ export const MODELOS = [
   { ref: 'opencode-go/muse-spark-1.3-contributor', nome: 'Muse Spark 1.3 Contributor', esforcos: ['minimal', 'low', 'medium', 'high', 'xhigh'], padrao: 'medium', contexto: 256000 },
   { ref: 'opencode-go/mimo-v2.6-flash', nome: 'MiMo V2.6 Flash', esforcos: ['off'], padrao: 'off', fixo: 'Raciocínio sempre ativo. Este modelo não permite ajustar o esforço.', contexto: 256000, imagem: true },
 ];
+// Fora do seletor da conversa: o dono não usa estes modelos. O catálogo e a config do gateway continuam com eles;
+// só a lista que o painel oferece esconde. Para voltar a oferecer, tire o ref daqui.
+export const FORA_DO_SELETOR = Object.freeze(['opencode-go/muse-spark-1.3-contributor', 'opencode-go/mimo-v2.6-flash']);
 export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: [MODELOS[1].ref] };
 export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY' };
 
@@ -45,7 +48,7 @@ export const temChave = (ref, env = process.env) => Boolean(env[CHAVES_MODELO[St
 // `entrada` (US$ por milhão de tokens) serve ao aviso antes de trocar de modelo; null quando não há preço.
 // A tabela vem de quem chama (PRECOS de consumo.mjs): importar daqui fecha um ciclo com crons.mjs.
 export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = false } = {}) => [
-  ...MODELOS.filter((m) => temChave(m.ref, env)).map(({ ref, nome, esforcos, padrao, contexto }) => ({ ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null })),
+  ...MODELOS.filter((m) => temChave(m.ref, env) && !FORA_DO_SELETOR.includes(m.ref)).map(({ ref, nome, esforcos, padrao, contexto }) => ({ ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null })),
   ...(claudeCode ? [{ ...CLAUDE_CODE, entrada: null }] : []),
   ...(claudeCode && temClaudeCodeDeepseek(env) ? [{ ...CLAUDE_CODE_DEEPSEEK, entrada: precos['opencode-go/deepseek-v4.1-flash']?.entrada ?? null }] : []),
 ];
