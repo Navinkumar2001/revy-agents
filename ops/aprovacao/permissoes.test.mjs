@@ -126,7 +126,7 @@ test("porteiro: registro fora do ar não muda a decisão; registro de pessoas il
 
 test("o plugin liga o porteiro antes do gancho de aprovação: barrado aqui não abre pedido de sim", () => {
   const plugin = readFileSync(new URL("../agente/plugin/index.js", import.meta.url), "utf8");
-  const porteiro = plugin.indexOf("p.antes({ agente: ctx.agentId");
+  const porteiro = plugin.indexOf("p.antes({ agente: p.pessoaDe(ctx)");
   const aprovacao = plugin.indexOf("a.precisaDeSim(ev.toolName, ev.params)");
   assert.ok(porteiro > 0 && aprovacao > porteiro);
   assert.ok(plugin.includes('api.on("after_tool_call", async'));
