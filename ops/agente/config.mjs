@@ -25,6 +25,8 @@ import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
+import { REVY, idDaEntrada, lerAgentes } from "./agentes.mjs";
+import { lerDonas } from "../conexoes/composio-donas.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 export const VOZ_PADRAO = "Charon";
@@ -55,6 +57,42 @@ const ehInteiro = (n) => Number.isSafeInteger(n);
 // ${VAR} citadas na URL e nos cabeçalhos de uma integração, como { VAR: "${VAR}" }.
 const variaveisDe = ({ url, headers }) => Object.fromEntries([url, ...Object.values(headers ?? {})]
   .flatMap((t) => [...String(t ?? "").matchAll(/\$\{([A-Z][A-Z0-9_]*)\}/g)].map((m) => [m[1], `\${${m[1]}}`])));
+
+// Agentes criados pelo dono (config/agentes.json). As contas do registro podem ter sido editadas à mão: item que não é
+// texto, ou conta que não está em `toolkits` (id -> toolkit), fica de fora.
+const contasDoAgente = (agente) => (Array.isArray(agente?.contas) ? agente.contas : []).filter((c) => typeof c === "string");
+
+// Servidor Composio do agente (composio_<pessoa>--<agente>), um por integração em modo leitura, e só se alguma conta
+// dele tem tools. Devolve { servidor: { nome, tools } }, com as tools dos toolkits das contas do agente.
+function composioDoAgente({ p, a, agente, externas, toolkits }) {
+  const apps = new Set(contasDoAgente(agente).filter((c) => Object.hasOwn(toolkits, c)).map((c) => String(toolkits[c]).toLowerCase()));
+  const achados = [];
+  for (const [nome, i] of Object.entries(externas)) {
+    if (i.modo !== "leitura") continue;
+    const tools = Object.entries(i.toolkits ?? {}).filter(([app]) => apps.has(app.toLowerCase())).flatMap(([, ts]) => ts);
+    if (tools.length) achados.push({ nome: `${nome}_${idDaEntrada(p, a)}`, tools, integracao: i });
+  }
+  return achados;
+}
+
+// Entrada do agente: workspace próprio, sem shell, só com o que o dono deu a ele. `composio` é o que composioDoAgente
+// devolveu; `servidoresDosAgentes` são os adaptadores de todos os agentes (os dos outros vão para o deny).
+function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes }) {
+  const contas = contasDoAgente(agente);
+  const proprios = composio.map((c) => c.nome);
+  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...composio.flatMap((c) => c.tools.map((t) => `${c.nome}__${t}`))];
+  const deny = ["exec", "process", "code_execution", "browser"];
+  for (const [nome, i] of Object.entries(externas)) {
+    deny.push(`${nome}__*`);
+    if (porDono && i.modo === "leitura") deny.push(...donos.map((o) => `${nome}_${o}__*`));
+  }
+  deny.push(...servidoresDosAgentes.filter((s) => !proprios.includes(s)).map((s) => `${s}__*`));
+  (escreve && contas.includes("github") ? allow : deny).push("github_escrita__*");
+  (navegar && contas.includes("navegador") ? allow : deny).push("playwright__*");
+  deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
+  deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
+  return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
+}
 
 function validar(pessoas) {
   const numeros = new Map();
@@ -88,7 +126,9 @@ function validar(pessoas) {
 // prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
 // modulos: liga/desliga do cliente (lerCliente(raiz).modulos). Com pessoas === true, a Composio é um adaptador por dono.
 // terminal: lerCliente(raiz).terminal. false = o dono fica sem shell e com arquivos só na área privada, como os outros perfis.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true) {
+// agentes: lerAgentes(raiz) mais `__toolkits` (conta -> toolkit, de lerDonas). Cada agente que não é a Revy, de cada dono,
+// ganha entrada própria (pessoa--agente). Sem agentes além da Revy, a config é a mesma de antes.
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -166,6 +206,18 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // própria pessoa; as das outras ficam negadas.
   // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
   // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
+  // Agentes do dono: só dono ganha entrada (nesta entrega). Os adaptadores Composio deles entram em `servers` aqui.
+  const { __toolkits: toolkitsDasContas, ...registroAgentes } = agentes ?? {};
+  const agentesDosDonos = [];
+  for (const p of donos) for (const [a, agente] of Object.entries(registroAgentes)) {
+    if (a === REVY || !agente || typeof agente !== "object") continue;
+    const composio = porDono ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
+    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: p, BRAIN_AGENTE: a, ...variaveisDe(c.integracao) } };
+    agentesDosDonos.push({ p, a, agente, composio });
+  }
+  // Quem não é agente (a Revy de cada um, os colaboradores, a reflexão) nunca vê esses adaptadores.
+  const servidoresDosAgentes = agentesDosDonos.flatMap((x) => x.composio.map((c) => c.nome));
+  const negaAgentes = servidoresDosAgentes.map((s) => `${s}__*`);
   const entries = {};
   for (const p of nomes) {
     const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`];
@@ -196,6 +248,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     for (const outra of nomes.filter((n) => n !== p)) {
       deny.push(`brain_${outra}__*`);
     }
+    deny.push(...negaAgentes);
     // Code Mode (executor Node) roda no host do gateway e não é fronteira de segurança: só o dono o tem.
     // Skills do superpowers (programação: plano, TDD, debugging...) só para o dono, o único com shell, menos as que
     // mudariam o assistente inteiro (FORA_DO_OPENCLAW). Os outros perfis herdam o `skills: []` dos defaults.
@@ -207,6 +260,9 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         : { allow, deny, fs: { workspaceOnly: true }, codeMode: false },
     };
   }
+
+  for (const { p, a, agente, composio } of agentesDosDonos)
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes });
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
   // pasta do brain e propõe pela fila, sem escrever na própria área, sem web, navegador,
@@ -225,6 +281,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
           ...Object.entries(externas).flatMap(([nome, i]) => [`${nome}__*`, ...(porDono && i.modo === "leitura" ? donos.map((o) => `${nome}_${o}__*`) : [])]),
           ...(escreve ? ["github_escrita__*"] : []),
           ...doWorkspace.map(([nome]) => `${nome}__*`),
+          ...negaAgentes,
           ...nomes.map((p) => `brain_${p}__*`)],
         fs: { workspaceOnly: true },
       },
@@ -433,13 +490,22 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 }
 
+// Registro de agentes mais `__toolkits` (conta -> toolkit, do registro de donas): o que montarConfig precisa para saber
+// que tools do Composio cada agente pode ter. Arquivo de agentes quebrado lança, para a config não sair sem agentes.
+export function agentesComToolkits(raiz) {
+  const agentes = lerAgentes(raiz);
+  if (Object.keys(agentes).length <= 1) return agentes;
+  const __toolkits = Object.fromEntries(Object.entries(lerDonas(raiz).contas).map(([id, c]) => [id, c.toolkit]));
+  return { ...agentes, __toolkits };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesComToolkits(raiz)), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);
