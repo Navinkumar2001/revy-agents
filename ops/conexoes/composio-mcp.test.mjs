@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { criarLeituras, cacheEmDisco, contasDaConfig, ErroDeUso } from './composio-mcp.mjs';
+import { criarLeituras, cacheEmDisco, contasDaConfig, contasDoDono, ErroDeUso } from './composio-mcp.mjs';
 
 test('o adaptador nunca deixa o agente escolher um executor nem tool fora da lista', async () => {
   const chamadas = [];
@@ -120,4 +120,28 @@ test('contasDaConfig: devolve as contas do app, null para app sem contas, e o no
   assert.equal(contas('github'), null);
   assert.equal(contasDaConfig(undefined), null);
   assert.equal(contasDaConfig([]), null);
+});
+
+function raizComAgentes(agentes) {
+  const r = mkdtempSync(join(tmpdir(), 'agente-contas-'));
+  mkdirSync(join(r, 'config'), { recursive: true });
+  writeFileSync(join(r, 'config', 'pessoas.json'), JSON.stringify({ gustavo: { dono: true } }));
+  writeFileSync(join(r, 'config', 'composio-contas.json'), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'empresa', apelido: 'A' }, gmail_b: { toolkit: 'gmail', dona: 'empresa', apelido: 'B' } }, pendentes: [] }));
+  if (agentes !== undefined) writeFileSync(join(r, 'config', 'agentes.json'), agentes);
+  return r;
+}
+const semRede = async () => { throw new Error('sem rede'); };
+
+test('contasDoDono: agente que não é a Revy só enxerga as contas da sua lista', async () => {
+  const r = raizComAgentes(JSON.stringify({ financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', modelo: 'openclaw', contas: ['gmail_a', 'gmail_sumida'] } }));
+  const de = agente => contasDoDono({ raiz: r, pessoa: 'gustavo', agente, apps: ['gmail'], chamar: semRede });
+  assert.deepEqual(await de('financas')('gmail'), [{ id: 'gmail_a', apelido: 'A' }]);
+  assert.deepEqual(await de('apagado')('gmail'), []);
+  assert.deepEqual((await de(undefined)('gmail')).map(c => c.id), ['gmail_a', 'gmail_b']);
+});
+
+test('contasDoDono: registro de agentes ilegível não libera conta ao agente', async () => {
+  const r = raizComAgentes('{ quebrado');
+  const contas = contasDoDono({ raiz: r, pessoa: 'gustavo', agente: 'financas', apps: ['gmail'], chamar: semRede });
+  assert.deepEqual(await contas('gmail'), []);
 });

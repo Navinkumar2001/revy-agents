@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { REVY, lerAgentes } from '../agente/agentes.mjs';
 import { contasDoRegistro, ehDono, listarAtivas, podeUsar, sincronizarContas } from './composio-donas.mjs';
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -155,7 +156,9 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
 // `contas(app)` do adaptador de um dono: lê o registro em disco, confere na Composio em segundo plano (uma conferência de
 // cada vez, no máximo uma por minuto) e devolve só as contas que a pessoa pode usar. Antes da migração não há registro: espera a
 // Composio. Registro ilegível: não escreve nada e não libera conta nenhuma (as tools do app somem).
-export function contasDoDono({ raiz, pessoa, apps, chamar, agora = Date.now }) {
+// Agente que não é a Revy: além de `podeUsar`, a conta tem de estar na lista `contas` dele no config/agentes.json (lido a
+// cada chamada). Agente fora do registro, ou registro de agentes ilegível, não vê conta nenhuma.
+export function contasDoDono({ raiz, pessoa, agente = REVY, apps, chamar, agora = Date.now }) {
   const dono = ehDono(raiz, pessoa);
   let conferida = 0, emCurso = null;
   const conferir = () => emCurso ??= listarAtivas(chamar, apps).then(ativas => sincronizarContas({ raiz, ativas })).finally(() => { emCurso = null; });
@@ -164,7 +167,12 @@ export function contasDoDono({ raiz, pessoa, apps, chamar, agora = Date.now }) {
       let lista = contasDoRegistro(raiz);
       if (!lista) lista = await conferir();
       else if (agora() - conferida > 60_000) { conferida = agora(); conferir().catch(() => {}); }
-      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono)).map(c => ({ id: c.id, apelido: c.apelido }));
+      let liberadas = null;
+      if (agente !== REVY) {
+        try { liberadas = lerAgentes(raiz)[agente]?.contas; } catch { return []; }
+        if (!Array.isArray(liberadas)) return [];
+      }
+      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono) && (!liberadas || liberadas.includes(c.id))).map(c => ({ id: c.id, apelido: c.apelido }));
     } catch (e) { if (e?.status === 500) return []; throw e; }
   };
 }
@@ -182,7 +190,7 @@ async function iniciar() {
   const pessoa = process.env.BRAIN_PESSOA ?? '';
   let contas = contasDaConfig(i.contas);
   if (pessoa) {
-    contas = contasDoDono({ raiz, pessoa, apps: [...new Set(Object.values(appDe))], chamar });
+    contas = contasDoDono({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, apps: [...new Set(Object.values(appDe))], chamar });
   }
   const leituras = criarLeituras({ tools: i.tools, cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });
   for await (const linha of createInterface({ input: process.stdin })) {
