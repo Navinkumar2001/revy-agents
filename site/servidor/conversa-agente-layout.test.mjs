@@ -1,0 +1,148 @@
+// A Conversa presa a um agente: cabeçalho, modelo fixo (sem seletor), rota e `agente` em todo envio, histórico só do
+// agente, agente apagado em leitura e a linha de troca de motor. Servidor real, agente e Claude Code falsos.
+// Foto: AGENTE_FOTOS=<pasta>.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+
+const CHROME = encontrarChrome();
+const FOTOS = process.env.AGENTE_FOTOS;
+const sem = { skip: !CHROME, timeout: 60_000 };
+const T = Date.parse('2026-12-10T15:00:00Z');
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const msg = (texto) => [{ role: 'user', texto }, { role: 'assistant', texto: `re: ${texto}` }];
+const BANCO = [
+  { id: ID(1), titulo: 'Conversa da Revy', agente: undefined, mensagens: msg('revy') },
+  { id: ID(2), titulo: 'Conversa antiga', agente: null, mensagens: msg('antiga') },
+  { id: ID(3), titulo: 'Fechar o mês', agente: 'financas', modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max', mensagens: msg('mês') },
+  { id: ID(4), titulo: 'Trocou de motor', agente: 'financas', modelo: 'claude-code', esforco: 'high', mensagens: msg('motor') },
+  { id: ID(5), titulo: 'Revisar o código', agente: 'codigo', modelo: 'claude-code', esforco: 'high', mensagens: msg('código') },
+  { id: ID(6), titulo: 'De um agente apagado', agente: 'sumiu', mensagens: msg('sumiu') },
+];
+
+async function subir(t) {
+  const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
+  const base = { personagem: 'financas', instrucoes: '', contas: [] };
+  await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
+    financas: { ...base, nome: 'Finanças', faz: 'Fecha o mês e cobra o que falta', modelo: 'openclaw', criadoEm: '2026-12-01T00:00:00Z' },
+    codigo: { ...base, nome: 'Código', personagem: 'trabalho', faz: 'Revisa e escreve código', modelo: 'claude', criadoEm: '2026-12-02T00:00:00Z' },
+  } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const envios = [], claude = [];
+  const claudeCode = {
+    estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [],
+    enviar: async (a) => { claude.push(a); return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
+    escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => null, cancelar: () => true, falhas: () => [],
+  };
+  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
+    enviar: async (a) => { envios.push(a); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
+  const conversas = { donaDe: async () => 'ana', registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+    listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
+  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude };
+}
+let navegador;
+test.after(async () => { await navegador?.close(); });
+async function abrir(t, caminho, { largura = 1440, altura = 900 } = {}) {
+  const srv = await subir(t);
+  const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', colorScheme: 'light' });
+  t.after(() => ctx.close());
+  await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
+  const p = await ctx.newPage();
+  const erros = [], posts = [], gets = [];
+  p.on('pageerror', (e) => erros.push(e.message));
+  p.on('request', (r) => { if (r.method() === 'POST') posts.push({ url: new URL(r.url()).pathname, corpo: JSON.parse(r.postData() || '{}') }); else gets.push(r.url().replace(srv.url, '')); });
+  await p.goto(srv.url + caminho);
+  await p.locator('#workspace:not(.carregando)').waitFor();
+  return { ...srv, p, erros, posts, gets };
+}
+const titulos = (p) => p.locator('.hist-titulo').allTextContents();
+const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome) }); };
+
+test('agente openclaw: cabeçalho, sem seletor de modelo, histórico só dele e envio pelo painel com agente', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas', { largura: 1920, altura: 1000 });
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.match(await r.p.locator('#cabeca-agente').innerText(), /Finanças/);
+  assert.match(await r.p.locator('#cabeca-agente').innerText(), /Fecha o mês e cobra o que falta/);
+  assert.equal(await r.p.locator('#cabeca-agente .ag-av').evaluate((e) => getComputedStyle(e).width), '56px');
+  assert.equal(await r.p.locator('#cabeca-agente a').getAttribute('href'), '/agente?id=financas');
+  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), false);
+  assert.equal(await r.p.locator('#escolher-esforco').isVisible(), false);
+  assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
+  assert.ok(r.gets.includes('/api/conversas?agente=financas'));
+  await foto(r.p, 'conversa-agente-financas-1920.png');
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
+  const envio = r.posts.find((x) => x.url === '/api/agente/mensagem');
+  assert.equal(envio.corpo.agente, 'financas');
+  const salvar = r.posts.find((x) => x.url === '/api/conversas/salvar');
+  assert.equal(salvar?.corpo.agente, 'financas');
+  assert.deepEqual(r.erros, []);
+});
+
+test('agente claude: o envio vai pelo Claude Code com agente', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=codigo');
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), false);
+  assert.deepEqual(await titulos(r.p), ['Revisar o código']);
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
+  const envio = r.posts.find((x) => x.url === '/api/claude-code/mensagem');
+  assert.equal(envio.corpo.agente, 'codigo');
+  assert.equal(r.claude[0].agente, 'codigo');
+  assert.equal(r.posts.some((x) => x.url === '/api/agente/mensagem'), false);
+  assert.equal(await r.p.locator('#resumir').isVisible(), false);
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o seletor', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
+  assert.equal(await r.p.locator('#cabeca-agente').isVisible(), false);
+  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  assert.ok(r.gets.includes('/api/conversas'));
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
+  assert.equal('agente' in r.posts.find((x) => x.url === '/api/agente/mensagem').corpo, false);
+});
+
+test('?abrir= de uma conversa de agente: o agente vem da conversa, e a troca de motor vira uma linha', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(4)}`);
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.match(await r.p.locator('#cabeca-agente').innerText(), /Finanças/);
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*DeepSeek.*\.$/);
+  assert.equal(await r.p.locator('#pedido').isDisabled(), false);
+  // A conversa que já está no motor do agente não leva a linha.
+  await r.p.locator('.hist-abrir', { hasText: 'Fechar o mês' }).click();
+  await r.p.waitForFunction(() => !document.querySelector('.cv-aviso-motor'));
+  assert.deepEqual(r.erros, []);
+});
+
+test('?abrir= de um agente apagado: leitura, com o aviso, e o envio desabilitado', sem, async (t) => {
+  const r = await abrir(t, `/conversa?agente=sumiu&abrir=${ID(6)}`);
+  await r.p.locator('#agente-motivo').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#agente-motivo').innerText(), 'Esse agente foi apagado. A conversa fica aqui para consulta.');
+  assert.equal(await r.p.locator('#pedido').isDisabled(), true);
+  assert.equal(await r.p.locator('#enviar').isDisabled(), true);
+  assert.match(await r.p.locator('#conversa').innerText(), /re: sumiu/);
+  assert.equal(await r.p.locator('#cabeca-agente a').count(), 0);
+  assert.deepEqual(r.erros, []);
+});

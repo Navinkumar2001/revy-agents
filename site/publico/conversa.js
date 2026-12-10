@@ -7,8 +7,9 @@ import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fila-envio.mjs';
-import { bolinha, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
+import { agenteSoClaudeCode, bolinha, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escolhaDoAgente, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
+import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -65,6 +66,13 @@ let telaAtual = null, exemplosGerais = null;
 const navegador = 'meu';
 // Modelo e esforço da conversa (/api/agente traz a lista com chave e o padrão: DeepSeek no esforço máximo).
 let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null;
+// Conversa presa a um agente (só o dono): `agenteId` vai em todo envio e no salvar; `agenteFixo` é o registro dele (null com o
+// agente apagado, que abre em leitura). Sem agente vale a Revy: nada disso entra no pedido.
+let agenteId = null, agenteFixo = null, agenteApagado = false;
+const soClaudeCode = () => Boolean(agenteFixo && agenteSoClaudeCode(agenteFixo.modelo));
+const daConversa = () => agenteId ? { agente: agenteId } : {};
+// O endereço limpo mantém o agente: recarregar a página não pode largar a conversa dele.
+const enderecoLimpo = () => location.pathname + (agenteId ? `?agente=${encodeURIComponent(agenteId)}` : '');
 let contaFixa = null, contaAtual = null, avisoConta = null; // conta do Claude da conversa (ver recalcularConta)
 const nomeCurtoModelo = ref => (modelos.find(m => m.ref === ref)?.nome ?? String(ref ?? '').split('/').pop()).replace(/^Claude /, '');
 const ESFORCOS = { off: 'sem raciocínio', minimal: 'mínimo', low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' };
@@ -85,13 +93,14 @@ function ajustar() {
   campo.style.height = `${Math.min(campo.scrollHeight, 208)}px`;
 }
 function controles() {
-  const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura);
+  const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura && !agenteApagado);
   // Falar não abre em cima de um turno de texto: as duas escritas disputariam a mesma conversa.
   voz?.bloquear(!podeEscrever || ocupada());
   const livre = !ocupada() && podeEscrever;
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
-  if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
+  if (agenteApagado) $('pedido').placeholder = MOTIVO_APAGADO;
+  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
   // Com o turno em curso, Enter põe na fila (como no Claude); a fila aparece na conversa. No celular não há Enter: com
@@ -182,12 +191,13 @@ function abrirCriacao(tipo) {
 function fecharCriacao() {
   if (!criando) return;
   criando = null;
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', enderecoLimpo());
   inicio();
 }
 function chaves() {
   const dono = agente?.dono || 'geral';
-  return { antiga: `vb:conversas:${dono}`, atual: `vb:conversa-atual:${dono}`, escolhas: `vb:escolhas:${dono}` };
+  const so = agenteId ? `${dono}:${agenteId}` : dono;
+  return { antiga: `vb:conversas:${dono}`, atual: `vb:conversa-atual:${so}`, escolhas: `vb:escolhas:${so}` };
 }
 // Modelo, esforço, conta e projeto escolhidos à mão na conversa aberta. O banco só a conhece depois da primeira
 // resposta: até lá (e no meio do primeiro turno) é daqui que o F5 repõe as escolhas.
@@ -202,12 +212,12 @@ function lerAtiva() {
   try { const { antiga, atual } = chaves(); localStorage.removeItem(antiga); return localStorage.getItem(atual) || null; } catch { return null; /* sem armazenamento: abre conversa nova */ }
 }
 // A lista vem do banco; banco fora deixa a lista vazia e o aviso na tela.
-async function lerHist() {
+async function lerHist(doAgente = agenteId, quieto = false) {
   try {
-    const { conversas } = await pedir('/api/conversas');
+    const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''));
     const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
     return { itens };
-  } catch (e) { avisar(e.message); return { itens: [] }; }
+  } catch (e) { if (!quieto) avisar(e.message); return { itens: [] }; }
 }
 function gravarHist() {
   try {
@@ -245,7 +255,7 @@ function persistir({ escolha = false } = {}) {
   hist.ativa = conversa;
   if (escolha) guardarEscolhas();
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
-    const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
+    const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, agente: agenteId ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
     if (i >= 0 && canalDeZap(hist.itens[i].canal)) { gravarHist(); renderHist(); return; }
     salvarEntrada(entrada, { forcar: escolha });
@@ -258,7 +268,7 @@ function salvarEntrada(entrada, { forcar = false } = {}) {
   // A pergunta ainda sem resposta fica fora do banco: o servidor a grava junto com a resposta (conversas.registrar
   // acrescenta no fim), e gravá-la antes a deixaria duplicada.
   const mensagens = emCurso.has(entrada.id) && entrada.mensagens.at(-1)?.role === 'user' ? entrada.mensagens.slice(0, -1) : entrada.mensagens;
-  if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, mensagens });
+  if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens });
 }
 // Resposta (ou resumo) de uma conversa que não está na tela: entra na cópia dela da lista e vai para o banco.
 function anexarFora(id, mensagem) {
@@ -334,7 +344,7 @@ function pintarModelo() {
   sm.replaceChildren(...modelos.map(m => new Option(m.nome, m.ref, false, m.ref === modeloAtual)));
   const m = modelos.find(x => x.ref === modeloAtual);
   se.replaceChildren(...(m?.esforcos ?? []).map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
-  sm.parentElement.hidden = se.parentElement.hidden = !modelos.length; se.disabled = (m?.esforcos.length ?? 0) < 2;
+  sm.parentElement.hidden = se.parentElement.hidden = !modelos.length || Boolean(agenteId); se.disabled = (m?.esforcos.length ?? 0) < 2;
   pintarEstadoClaudeCode();
 }
 // Conta do Claude da conversa (contas ligadas: o estado traz `contas` e `padrao`). `contaFixa` é a escolha à mão ou a
@@ -451,6 +461,8 @@ async function atualizarEstadoClaudeCode() {
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 function usarModelo(modelo, esforco) {
+  // Conversa de agente: o modelo é o do motor dele, e o seletor nem aparece.
+  if (agenteFixo) { ({ modelo: modeloAtual, esforco: esforcoAtual } = escolhaDoAgente(agenteFixo.modelo, padraoModelo)); pintarModelo(); return; }
   const m = modelos.find(x => x.ref === modelo) ?? modelos.find(x => x.ref === padraoModelo.modelo) ?? modelos[0];
   modeloAtual = m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
@@ -476,7 +488,7 @@ function fecharTroca(confirmar = false) {
 function pintarContexto() {
   const b = barraDeContexto(atuais), caixa = $('contexto');
   caixa.hidden = !b;
-  $('resumir').hidden = !b?.resumir || somenteLeitura;
+  $('resumir').hidden = !b?.resumir || somenteLeitura || soClaudeCode() || agenteApagado;
   if (!b) return;
   caixa.dataset.nivel = b.nivel ?? '';
   caixa.title = b.texto;
@@ -1112,6 +1124,41 @@ function pintarExemplos(exemplos) {
     const b = elemento('button', e.texto); b.type = 'button'; b.dataset.texto = e.texto; return b;
   }));
 }
+const MOTIVO_APAGADO = 'Esse agente foi apagado. A conversa fica aqui para consulta.';
+const ID_DE_AGENTE = /^[a-z0-9][a-z0-9-]{0,40}$/;
+// Quem é o agente desta página: o do endereço (?agente=) ou o da conversa de ?abrir=. A conversa vale mais que o endereço:
+// o histórico da Revy não traz conversa de agente, então ela é procurada na lista de cada agente. Sem ser o dono
+// (/api/agentes dá 403) tudo fica como hoje, Revy. Devolve {id, registro|null (apagado), lista} ou null.
+async function resolverAgente(pedido, abrirId, listaPadrao) {
+  let registro;
+  try { registro = (await pedir('/api/agentes')).agentes; } catch { return null; }
+  const tem = (lista, id) => lista.itens.some(e => e.id === id);
+  let id = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null, lista = id ? await lerHist(id, true) : null;
+  if (abrirId && !(lista && tem(lista, abrirId)) && !tem(await listaPadrao, abrirId)) {
+    const outros = registro.filter(a => !a.revy && a.id !== id);
+    const listas = await Promise.all(outros.map(a => lerHist(a.id, true)));
+    const i = listas.findIndex(l => tem(l, abrirId));
+    if (i >= 0) { id = outros[i].id; lista = listas[i]; }
+  }
+  return id ? { id, registro: registro.find(a => a.id === id && !a.revy) ?? null, lista } : null;
+}
+// Cabeçalho do agente: avatar, nome, o que faz e o caminho para o Configurar. Agente apagado fica só com o nome.
+function pintarAgente() {
+  const cab = $('cabeca-agente');
+  cab.hidden = !agenteId;
+  if (!agenteId) return;
+  const a = agenteFixo ?? { nome: agenteId, personagem: 'revy', faz: '' };
+  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
+  ajustarAvatares(cab);
+  document.title = `${a.nome} · Conversa`;
+}
+// O motor do agente mudou desde a última resposta desta conversa: a conversa no gateway e a do Claude Code são sessões
+// diferentes, então o histórico do outro motor não segue. A linha só avisa; ela não vai para o banco.
+function avisarTrocaDeMotor(entrada) {
+  if (!agenteFixo || typeof entrada.modelo !== 'string' || !modeloAtual || entrada.modelo === modeloAtual) return;
+  const nome = modelos.find(m => m.ref === modeloAtual)?.nome ?? modeloAtual.split('/').pop();
+  $('conversa').append(elemento('p', `Daqui em diante, ${agenteFixo.nome} responde com ${nome}.`, 'cv-aviso-motor'));
+}
 // A abertura pinta uma vez só: os pedidos saem juntos, e histórico, sugestões e conversa aparecem no mesmo quadro
 // (antes, cada resposta repintava a tela: sugestões fixas, as do servidor, as da tela de origem, e o histórico por último).
 async function abrir() {
@@ -1123,9 +1170,11 @@ async function abrir() {
     skillsP.catch(() => {}); histP.catch(() => {});
     const dados = await agenteP;
     csrf = dados.csrf; agente = dados.agente;
+    const q0 = new URLSearchParams(location.search), resolvido = q0.get('agente') || q0.get('abrir') ? await resolverAgente(q0.get('agente'), q0.get('abrir'), histP) : null;
+    if (resolvido) { agenteId = resolvido.id; agenteFixo = resolvido.registro; agenteApagado = !resolvido.registro; }
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
-    estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null);
+    estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null); pintarAgente();
     // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);
@@ -1134,9 +1183,10 @@ async function abrir() {
     $('nome-agente').textContent = agente.disponivel ? `Agente · perfil ${agente.dono}` : 'Agente · indisponível';
     $('agente-motivo').hidden = agente.disponivel;
     $('agente-motivo').textContent = agente.motivo || 'O agente não está disponível.';
+    if (agenteApagado) { $('agente-motivo').textContent = MOTIVO_APAGADO; $('agente-motivo').hidden = false; }
     // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
     skills = await skillsP; // sem skills: o `/` não abre a lista
-    hist = { ...(await histP), ativa: lerAtiva() };
+    hist = { ...(await (resolvido?.lista ?? histP)), ativa: lerAtiva() };
     await adotarAndamento();
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
@@ -1159,19 +1209,19 @@ async function abrir() {
     if (abrirId) {
       // O sino também manda ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão (uma vez só).
       const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
-      history.replaceState(null, '', location.pathname);
+      history.replaceState(null, '', enderecoLimpo());
       if (abrirId !== conversa && hist.itens.some(e => e.id === abrirId)) retomar(abrirId); inicio();
       if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && $('conversa').querySelector(`.cv-aprov.pendente[data-id="${CSS.escape(aprov)}"]`)) decidirAprovacao(aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
       // Veio de uma tela: conversa nova com o contexto dela e os pedidos de exemplo daquela tela.
-      nova(); const t = dados.tela; history.replaceState(null, '', location.pathname);
+      nova(); const t = dados.tela; history.replaceState(null, '', enderecoLimpo());
       if (t.de === 'projeto') { projetoAtual = t.projeto; pintarProjeto(); exemplosGerais = t.chips.map(texto => ({ texto })); pintarExemplos(exemplosGerais); }
       else { telaAtual = { de: t.de, skill: t.skill, pessoa: t.pessoa, selo: t.selo, chips: t.chips }; pintarTela(); }
       inicio(); renderHist();
     } else if (slug && projetos[slug]) {
       // Conversa nova já no projeto; a URL volta ao normal para recarregar não abrir outra.
-      nova(); projetoAtual = slug; history.replaceState(null, '', location.pathname); inicio(); renderHist(); pintarProjeto();
+      nova(); projetoAtual = slug; history.replaceState(null, '', enderecoLimpo()); inicio(); renderHist(); pintarProjeto();
     } else inicio();
     rolar(true);
     pintarGasto();
@@ -1212,7 +1262,7 @@ async function enviar(evento, daFila) {
   const viaClaudeCode = ehClaudeCode(modeloAtual);
   emCurso.set(id, { abortar, pendente, passos, claudeCode: viaClaudeCode }); controles(); persistir();
   try {
-    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual }) : { texto, conversa: id, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     limparFechando();
     // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
     if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }
@@ -1468,7 +1518,7 @@ async function terminarRemoto(id, t, falha) {
     const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
-    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, mensagens });
+    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens });
     if (conversa === id) { mostrar(entrada); inicio(); rolar(true); } else prontas.add(id);
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
     if (pedindo) chamarAtencao(pedindo);
@@ -1489,7 +1539,7 @@ function nova() {
   persistir();
   conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove()); limparAnexos();
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
   hist.ativa = conversa; gravarHist(); renderHist();
   controles(); focarSemTeclado();
@@ -1503,7 +1553,7 @@ function mostrar(entrada) {
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }) }));
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov').forEach(n => n.remove());
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-aviso-motor').forEach(n => n.remove());
   const divs = [];
   for (const m of atuais) { const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null); if (m.resumo) marcarResumo(d); if (m.role === 'assistant') { anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); } divs.push(d); }
   if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);
@@ -1511,7 +1561,8 @@ function mostrar(entrada) {
   const andamento = emCurso.get(entrada.id);
   if (andamento?.pendente) $('conversa').append(andamento.pendente);
   fecharTroca();
-  if (modelos.length) usarModelo(entrada.modelo, entrada.esforco);
+  if (modelos.length || agenteFixo) usarModelo(entrada.modelo, entrada.esforco);
+  avisarTrocaDeMotor(entrada);
   // Só depois de o modelo da conversa valer: antes, modeloAtual ainda era o da tela anterior e a lista de navegadores era zerada.
   atualizarEscrita();
   pintarContexto();
@@ -1527,7 +1578,7 @@ async function resumirEContinuar() {
   const id = conversa, abortar = new AbortController(), anterior = { projeto: projetoAtual, modelo: modeloAtual, esforco: esforcoAtual };
   emCurso.set(id, { abortar, resumindo: true }); controles(); renderHist(); $('chat-erro').hidden = true;
   let r;
-  try { r = await pedir('/api/agente/resumir', { conversa: id, ...(modeloAtual && !ehClaudeCode(modeloAtual) && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal); }
+  try { r = await pedir('/api/agente/resumir', { conversa: id, ...daConversa(), ...(modeloAtual && !ehClaudeCode(modeloAtual) && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal); }
   catch (e) { if (conversa === id) erroDoChat(e.name === 'AbortError' ? 'Pedido cancelado.' : e.message); return; }
   finally { emCurso.delete(id); controles(); renderHist(); }
   // O custo do resumo fica nele; o uso não, porque é o da sessão antiga.
