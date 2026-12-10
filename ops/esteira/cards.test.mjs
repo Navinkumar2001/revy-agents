@@ -41,6 +41,14 @@ test("mudar com despacho de outra rodada devolve null e nada muda", { skip: semB
   assert.equal((await lerCard(banco, c.numero)).semProgresso, 1);
 });
 
+test("mudar com `de`: só grava se o card está num dos estados", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  assert.equal(await mudar(banco, c.numero, { estado: "fazendo" }, { de: ["na-fila"] }), null);
+  assert.equal((await lerCard(banco, c.numero)).estado, "grill");
+  assert.equal((await mudar(banco, c.numero, { estado: "na-fila" }, { de: ["grill", "fazendo"] })).estado, "na-fila");
+});
+
 test("mudar para feito grava fim; tela e retomar gravam", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const c = await novo(banco);

@@ -130,6 +130,7 @@ function itensDaSecao(textoSpec, titulo) {
 }
 
 export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
+export const lerCriterios = (textoSpec) => itensDaSecao(textoSpec, "Critérios de aceite");
 
 export function pronta(etapa, pasta) {
   const { decisoes, spec } = ARQUIVOS(pasta);

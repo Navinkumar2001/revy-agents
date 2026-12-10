@@ -40,7 +40,8 @@ export async function listarCards(banco, { agente, estados } = {}) {
 }
 
 // Com `despacho`, só grava se a rodada ainda é a dona do card (decisão 29); senão devolve null e nada muda.
-export async function mudar(banco, numero, campos, { despacho } = {}) {
+// Com `de` (lista de estados), só grava se o card ainda está num deles: a guarda de quem pega o card sem despacho.
+export async function mudar(banco, numero, campos, { despacho, de } = {}) {
   const sets = [];
   const valores = [numero];
   for (const [k, v] of Object.entries(campos ?? {})) {
@@ -53,6 +54,7 @@ export async function mudar(banco, numero, campos, { despacho } = {}) {
   if ((campos?.estado === "feito" || campos?.estado === "cancelado") && campos.fim === undefined) sets.push("fim = now()");
   let onde = "numero = $1";
   if (despacho !== undefined) { valores.push(despacho); onde += ` and despacho = $${valores.length}`; }
+  if (de !== undefined) { valores.push(de); onde += ` and estado = any($${valores.length})`; }
   return um(banco, `update esteira_cards set ${sets.join(", ")} where ${onde} returning *`, valores);
 }
 
