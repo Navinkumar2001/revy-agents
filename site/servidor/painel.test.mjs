@@ -144,7 +144,7 @@ test('rotinas da mesma pessoa no anel ficam longe o bastante para o rótulo de u
 });
 test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item da página',async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
- for(const [caminho,ativo] of [['/','mapa'],['/conversa','conversa'],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
+ for(const [caminho,ativo] of [['/mapa','mapa'],['/conversa','conversa'],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
   const html=await (await fetch(url+caminho,{headers})).text();
   assert.ok(!html.includes('<!--trilho-->'),caminho);assert.ok(html.includes('id="notif-botao"')&&html.includes('/notificacoes.js'),caminho);assert.equal(html.split('class="trilho').length,2,caminho);
   assert.equal(html.split('aria-current="page"').length,2,caminho);assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
@@ -695,4 +695,20 @@ test('avisos do sino: colaboradora logada recebe 403 nas duas rotas; o dono rece
  assert.equal((await post(bia)).status,403);
  assert.equal((await fetch(url+'/api/avisos',{headers:ana.headers})).status,200);
  assert.equal((await post(ana)).status,200);
+});
+test('/ abre a Equipe e o mapa mora em /mapa', async t=>{
+ const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
+ const mapa=await fetch(url+'/mapa',{headers}); assert.equal(mapa.status,200); assert.ok((await mapa.text()).includes('id="mapa"'));
+ const equipe=await (await fetch(url+'/',{headers})).text(); assert.ok(equipe.includes('id="t-equipe"')); assert.ok(!equipe.includes('<!--trilho-->')); assert.ok(!equipe.includes('id="mapa"'));
+ assert.equal((await fetch(url+'/conexoes',{headers})).status,200);
+ assert.ok(equipe.indexOf('/ir-ao-mapa.js')>0&&equipe.indexOf('/ir-ao-mapa.js')<equipe.indexOf('stylesheet'),'redirecionamento de hash antes do CSS');
+ const regras=await (await fetch(url+'/especulacao.json',{headers})).json(); assert.ok(regras.prerender[0].where.and[1].not.href_matches.includes('/mapa\\?fila*'));
+});
+test('links antigos /#secao caem em /mapa#secao e /#conexoes em /conexoes', async t=>{
+ const {encontrarChrome}=await import('../../ops/arquivos/arquivos.mjs'); const CHROME=encontrarChrome(); if(!CHROME) return t.skip('sem Chrome');
+ const {chromium}=await import('playwright'); const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const {cookie}=await sessao();
+ const navegador=await chromium.launch({executablePath:CHROME,headless:true}); t.after(()=>navegador.close());
+ const contexto=await navegador.newContext(); await contexto.addCookies([{name:cookie.split('=')[0],value:cookie.split('=').slice(1).join('='),url}]); const p=await contexto.newPage();
+ await p.goto(url+'/#skills'); await p.waitForURL(url+'/mapa#skills'); await p.locator('#painel.on').waitFor(); assert.equal(await p.locator('#painel.on').count(),1);
+ await p.goto(url+'/#conexoes'); await p.waitForURL(url+'/conexoes'); await p.goto(url+'/'); assert.equal(await p.locator('#t-equipe').count(),1);
 });

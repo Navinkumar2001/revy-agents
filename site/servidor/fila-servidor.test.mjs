@@ -53,7 +53,7 @@ test('módulo ligado, duas pessoas: Propostas no menu, multipessoa e horário em
   const { g } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: true } });
   const html = await (await g.get('/projetos')).text();
   assert.deepEqual(nav(html), [...HOJE, 'fila']);
-  assert.ok(/<a href="\/\?fila" data-s="fila" data-fila>/.test(html), 'visível, sem hidden');
+  assert.ok(/<a href="\/mapa\?fila" data-s="fila" data-fila>/.test(html), 'visível, sem hidden');
   const corpo = await (await g.get('/api/fila')).json();
   assert.equal(corpo.multipessoa, true);
   assert.equal(corpo.pendentes.find((p) => p.tipo === 'cron').quandoTexto, descreverHorario('25 9 * * *'));
@@ -76,8 +76,8 @@ test('pessoas.json ilegível depois do login: página 200 sem Propostas', async 
   assert.equal(r.status, 200);
   assert.ok(!(await r.text()).includes('data-s="fila"'));
 });
-test('/?fila fica fora do pré-carregamento', async (t) => {
+test('/mapa?fila fica fora do pré-carregamento', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: {} });
   const regras = await (await g.get('/especulacao.json')).json();
-  assert.ok(regras.prerender[0].where.and[1].not.href_matches.includes('/\\?fila*'));
+  assert.ok(regras.prerender[0].where.and[1].not.href_matches.includes('/mapa\\?fila*'));
 });
