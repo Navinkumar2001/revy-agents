@@ -123,6 +123,7 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
     return {
       id: cron.id,
       pessoa: cron.pessoa,
+      agente: typeof cron.agente === 'string' ? cron.agente : null,
       nome: nome && nome.length <= MAX_NOME && !CONTROLE.test(nome) ? nome : cron.id,
       horario,
       quando: descreverHorario(cron.horario),

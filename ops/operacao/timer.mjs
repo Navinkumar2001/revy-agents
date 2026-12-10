@@ -17,7 +17,7 @@
 // não deste arquivo. O alerta sai no stderr, a rodada sai com 2 e, com ALERTA_* no
 // ambiente (node --env-file=.env ops/operacao/timer.mjs), vai por email ao Gustavo, uma vez
 // por dia por alerta (ops/operacao/alerta.mjs). Timer parado quem percebe é ops/operacao/vigia.mjs.
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -272,11 +272,26 @@ export async function lacosDeAprendizado({ raiz, agora = Date.now(), perguntar, 
 const semNavegador = (lista = []) => lista.filter((t) => !/^playwright/i.test(t));
 const toolsDosPerfis = (config) => JSON.stringify(Object.entries(config?.agents?.entries ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, e]) => [p, semNavegador(e.tools?.allow), semNavegador(e.tools?.deny)]));
 
-function gerarConfigPeloGateway(raiz) {
+// Argumentos, ambiente e prazo do `gateway.sh config validate`, iguais para a variante síncrona (timer) e a assíncrona (painel).
+function validarConfigDoGateway(raiz) {
+  return { args: [GATEWAY(), "config", "validate"], opcoes: { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 120_000 } };
+}
+const falhaDaConfig = (saida) => new Error("a config nova do gateway não passou: " + ((saida || "").trim().split("\n").pop() ?? ""));
+
+export function gerarConfigPeloGateway(raiz) {
   return async () => {
-    const r = spawnSync("bash", [GATEWAY(), "config", "validate"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 120_000 });
-    if (r.status !== 0) throw new Error("a config nova do gateway não passou: " + ((r.stderr || r.stdout || "").trim().split("\n").pop() ?? ""));
+    const { args, opcoes } = validarConfigDoGateway(raiz);
+    const r = spawnSync("bash", args, opcoes);
+    if (r.status !== 0) throw falhaDaConfig(r.stderr || r.stdout);
   };
+}
+
+// Mesma coisa sem travar o processo: o painel atende outros pedidos enquanto o gateway valida (até 120 s).
+export function gerarConfigPeloGatewayAssincrono(raiz) {
+  return () => new Promise((resolve, reject) => {
+    const { args, opcoes } = validarConfigDoGateway(raiz);
+    execFile("bash", args, opcoes, (erro, stdout, stderr) => erro ? reject(falhaDaConfig(stderr || stdout || erro.message)) : resolve());
+  });
 }
 
 export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenerar = gerarConfigPeloGateway(raiz) } = {}) {

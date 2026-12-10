@@ -4,7 +4,7 @@ const PERSONAGENS = ['revy', 'carreira', 'trabalho', 'financas', 'prospeccao', '
 // Texto do cartão da Revy quando o registro não tem um (o servidor e a tela Equipe usam este).
 export const FAZ_REVY = 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.';
 
-const escapar = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const escapar = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // Avatar do agente: abaixo de 80px usa o rosto recortado; a partir de 80px, o personagem inteiro.
 export function avatarHtml({ nome, personagem }, tamanho, classe = '') {

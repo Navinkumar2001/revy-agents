@@ -52,6 +52,8 @@ const equipe = document.getElementById('equipe'), espera = document.getElementBy
 const [lista, todas] = await Promise.all([agentes(), pendentes()]);
 let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
+// Só o dono cria agente: com a lista de verdade o cartão "Novo agente" aparece; colaborador (só a Revy) não o vê.
+equipe.querySelector('.novo').hidden = lista === SO_REVY;
 const dono = (p) => p.agente || 'revy';
 
 function desenhar() {
