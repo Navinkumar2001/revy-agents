@@ -82,6 +82,22 @@ function tirarDasPessoas(raiz, id) {
   return mudou;
 }
 
+// Rollback do apagar: relê as pessoas de agora e põe de volta só o id removido na lista de quem o tinha; o resto fica.
+function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
+  try {
+    if (depois === null || readFileSync(arquivo, 'utf8') === depois) return devolver(arquivo, antes);
+    const agora = JSON.parse(readFileSync(arquivo, 'utf8')), velho = JSON.parse(antes);
+    for (const p of Object.keys(velho)) {
+      const lista = velho[p].agentes;
+      if (!agora[p] || !Array.isArray(lista) || !lista.includes(id)) continue;
+      if (typeof agora[p].agentes === 'string') continue;
+      const atual = Array.isArray(agora[p].agentes) ? agora[p].agentes : [];
+      if (!atual.includes(id)) agora[p].agentes = [...lista.filter((x) => x === id || atual.includes(x)), ...atual.filter((x) => !lista.includes(x))];
+    }
+    gravarAtomico(arquivo, JSON.stringify(agora, null, 2) + '\n');
+  } catch { devolver(arquivo, antes); }
+}
+
 // Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
@@ -92,7 +108,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, ago
   const crons = arquivoCrons(raiz);
   const quemArq = arquivoPessoas(raiz), pessoasAntes = acao === 'apagar' ? lerTexto(quemArq) : null;
   const mexidos = [relativo.agentes];
-  let resposta, movidas = [];
+  let resposta, movidas = [], pessoasDepois = null;
   // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1). O id vem do nome; um agente renomeado pode ter ficado com ele.
   if (acao === 'criar' && typeof dados?.nome === 'string') { const novoId = slugDoNome(dados.nome, []); if (Object.hasOwn(lerAgentes(raiz), novoId)) throw erro(409, `Já existe um agente com esse endereço (${novoId}).`); }
   // Modelo que a máquina não tem (sem chave, sem terminal) só passa se já era o do agente.
@@ -101,13 +117,13 @@ async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, ago
     if (acao === 'apagar') {
       const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; movidas.push(c.id); const { agente, ...resto } = c; return resto; });
       apagarAgente(raiz, id); resposta = { id };
-      if (tirarDasPessoas(raiz, id)) mexidos.push(relativo.pessoas);
+      if (tirarDasPessoas(raiz, id)) { mexidos.push(relativo.pessoas); pessoasDepois = lerTexto(quemArq); }
       if (movidas.length) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
     } else {
       const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : salvarAgente(raiz, id, dados);
       resposta = { id: r.id, agente: r.agente };
     }
-  } catch (e) { devolver(arquivo, antes); if (pessoasAntes !== null) devolver(quemArq, pessoasAntes); throw e; }
+  } catch (e) { devolver(arquivo, antes); if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois); throw e; }
   try {
     if (acao === 'apagar') { await regenerar(); sincronizar(raiz); }
     else { sincronizar(raiz); await regenerar(); }
@@ -115,7 +131,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, ago
     devolver(arquivo, antes);
     // As rotinas voltam ao agente relendo o arquivo de agora: o que foi escrito nesse meio tempo fica.
     if (movidas.length) { try { gravarAtomico(crons, JSON.stringify(lerCrons(raiz).map((c) => movidas.includes(c.id) && c.agente === undefined ? { ...c, agente: id } : c), null, 2) + '\n'); } catch { /* o registro é o que importa */ } }
-    if (pessoasAntes !== null) devolver(quemArq, pessoasAntes);
+    if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois);
     try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
     // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
     await regenerar().catch(() => {});

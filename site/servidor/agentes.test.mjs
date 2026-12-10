@@ -235,3 +235,26 @@ test('modelo indisponível é 400, salvo se já era o do agente', async (t) => {
   const r = await aplicarAgente({ raiz, acao: 'salvar', id: 'financas', dados: { ...novo, faz: 'outra' }, regenerar: regenera(), modeloDisponivel: so([]) });
   assert.equal(r.id, 'financas');
 });
+
+test('apagar recusado: só o id removido volta na lista da pessoa; a mudança de outra tela fica', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['financas'] } }));
+  let primeira = true;
+  const regenerar = async () => { if (primeira) { primeira = false; await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: [], desenvolvedor: true } })); } throw new Error('não'); };
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar }), (e) => e.status === 500);
+  assert.deepEqual(JSON.parse(readFileSync(arquivoPessoas(raiz), 'utf8')).ana, { agentes: ['financas'], desenvolvedor: true });
+});
+
+test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
+  const raiz = await fixture(t);
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {} });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009', telegram: { id: 1000000009 } }, ana: { numero: '+5551900000001' } })); // rebaixada depois de entrar
+  const r = await fetch(url + '/api/pessoas/agentes', { method: 'POST', headers: { ...colab, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'ana', agentes: [] }) });
+  assert.equal(r.status, 403);
+});
