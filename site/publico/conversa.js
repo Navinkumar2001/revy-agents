@@ -1266,6 +1266,10 @@ async function abrir() {
 // Com card aberto: faixa de etapas no topo, pergunta com botões, spec para aprovar e ações no fim da conversa. O envio vai
 // para /api/esteira/mensagem. Sem conversa aberta, num agente com `esteira`, o campo vira "Novo pedido". Texto vindo do modelo
 // entra sempre por textContent (renderTexto, elemento) ou escapado (esteira-conversa.mjs); nunca innerHTML cru.
+// Pedido de confirmação do Parar: { numero, conversa, timer }; vale só para o card e a conversa em que foi armado.
+let confirmandoParar = null;
+const timersDeConfirmacao = new Set();
+let numeroPintado = null; // card da última pintura da faixa
 let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, arquivoAberto = null, pedindoMudanca = false;
 const cartoes = new Set(); // conversas que são de card: o servidor grava as mensagens delas, a página não salva
 const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-pronta', 'travou']);
@@ -1287,18 +1291,20 @@ function botaoDeAcao(texto, classe, aoClicar) {
 function botaoConfirmado(texto, confirmar, classe, aoConfirmar) {
   let timer = null;
   const b = botaoDeAcao(texto, classe, () => {
-    if (timer) { clearTimeout(timer); timer = null; aoConfirmar(); return; }
+    if (timer) { clearTimeout(timer); timersDeConfirmacao.delete(timer); timer = null; aoConfirmar(); return; }
     b.textContent = confirmar; b.classList.add('confirmando');
-    timer = setTimeout(() => { timer = null; b.textContent = texto; b.classList.remove('confirmando'); }, 5000);
+    timer = setTimeout(() => { timersDeConfirmacao.delete(timer); timer = null; b.textContent = texto; b.classList.remove('confirmando'); }, 5000);
+    timersDeConfirmacao.add(timer);
   });
   return b;
 }
 // Parar de uma etapa cancela o card: mesmo pedido de confirmação, no próprio botão.
-let confirmandoParar = null;
+const pararArmado = () => Boolean(confirmandoParar && cardAtual && confirmandoParar.numero === cardAtual.card.numero && confirmandoParar.conversa === conversa);
+function desarmarParar() { if (confirmandoParar) clearTimeout(confirmandoParar.timer); confirmandoParar = null; }
 function repintarParar() {
   const card = Boolean(cardAtual) && emCurso.get(conversa)?.card !== undefined, conf = $('parar-conf');
-  if (!card) { clearTimeout(confirmandoParar); confirmandoParar = null; }
-  const pedindo = card && Boolean(confirmandoParar);
+  if (!card || !pararArmado()) desarmarParar();
+  const pedindo = card && pararArmado();
   conf.hidden = !pedindo; conf.textContent = pedindo ? 'Confirmar: cancelar o card?' : '';
   $('cancelar').classList.toggle('confirmando', pedindo);
   const rotulo = card ? (pedindo ? 'Confirmar: cancelar o card?' : 'Cancelar card') : 'Parar';
@@ -1308,7 +1314,7 @@ function repintarParar() {
 function estadoDosCampos() {
   const campos = [...$('esteira-ponta').querySelectorAll('.es-pergunta input, .es-mudanca textarea')];
   const form = $('esteira-ponta').querySelector('.es-pergunta');
-  return { id: form?.dataset.id ?? null, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
+  return { numero: numeroPintado, id: form?.dataset.id ?? null, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
 }
 function restaurarCampos(antes, raiz) {
   for (const c of raiz.querySelectorAll('.es-pergunta input, .es-mudanca textarea')) {
@@ -1324,6 +1330,9 @@ function pintarEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
   pintarRepos();
   const antes = estadoDosCampos();
+  // Botões de confirmação armados num card não passam para outro; os campos só passam dentro do mesmo card.
+  if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; antes.valores = []; }
+  numeroPintado = c?.card.numero ?? null;
   faixa.hidden = !c; ponta.replaceChildren(); ponta.hidden = true;
   if (!c) { controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
@@ -1425,7 +1434,7 @@ async function recarregarMensagens() {
 }
 // Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
 function trocouConversa() {
-  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false;
+  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; desarmarParar();
   clearInterval(relogioCard); relogioCard = null;
   pintarEsteira();
   if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
@@ -1926,8 +1935,8 @@ $('cancelar').addEventListener('click', () => {
   if (t.cancelado) return;
   // Etapa da esteira: Parar cancela o card (o servidor encerra a etapa e o andamento some).
   if (t.card !== undefined) {
-    if (!confirmandoParar) { confirmandoParar = setTimeout(() => { confirmandoParar = null; repintarParar(); }, 5000); repintarParar(); return; }
-    clearTimeout(confirmandoParar); confirmandoParar = null;
+    if (!pararArmado()) { desarmarParar(); const a = { numero: cardAtual?.card.numero, conversa, timer: null }; a.timer = setTimeout(() => { if (confirmandoParar === a) confirmandoParar = null; repintarParar(); }, 5000); confirmandoParar = a; repintarParar(); return; }
+    desarmarParar();
     t.cancelado = true; controles();
     pedir('/api/esteira/cancelar', { numero: t.card }).catch(e => { t.cancelado = false; erroDoChat(e.message); controles(); }).then(() => atualizarCard(true));
     return;

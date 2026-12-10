@@ -28,6 +28,7 @@ const BANCO = [
   { id: ID(5), titulo: 'Revisar o código', agente: 'codigo', modelo: 'claude-code', esforco: 'high', mensagens: msg('código') },
   { id: ID(6), titulo: 'De um agente apagado', agente: 'sumiu', mensagens: msg('sumiu') },
   { id: ID(7), titulo: 'Fazer a tela X', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Fazer a tela X' }] },
+  { id: ID(8), titulo: 'Outro card', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Outro card' }] },
 ];
 
 async function subir(t, { comVoz = false, andamento = [] } = {}) {
@@ -417,4 +418,32 @@ test('esteira: o que a pessoa marcou ou escreveu na pergunta sobrevive à atuali
   await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ PR'));
   assert.equal(await r.p.locator('input[name=q0][value="Reusar"]').isChecked(), true);
   assert.equal(await r.p.locator('input[name=o1]').inputValue(), 'Só a home');
+});
+
+test('esteira: confirmação do Parar e texto da mudança não passam de um card para outro', sem, async (t) => {
+  const cards = { [ID(7)]: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }), [ID(8)]: CARD({}, { numero: 8, conversa: ID(8), estado: 'spec-para-aprovar', etapa: 'aprovacao' }) };
+  const preparar = async (p) => {
+    await p.route('**/api/esteira/**', (rota) => {
+      const r = rota.request(), u = new URL(r.url());
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(r.method() === 'GET' ? cards[u.searchParams.get('conversa')] : { ok: true }) });
+    });
+  };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
+  await r.p.locator('#cancelar').waitFor({ state: 'visible' });
+  await r.p.locator('#cancelar').click();
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('texto do card 7');
+  await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira') && !document.querySelector('#faixa-esteira').hidden && document.querySelector('#esteira-ponta .es-spec'));
+  assert.equal(await r.p.locator('#esteira-ponta .es-mudanca').count(), 0);
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  assert.equal(await r.p.locator('.es-mudanca textarea').inputValue(), '');
+  // A etapa do card 7 segue rodando na lista de andamento; voltando, o Parar não vem armado.
+  await r.p.locator('.hist-abrir', { hasText: 'Fazer a tela X' }).click();
+  await r.p.locator('#cancelar').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
+  await r.p.locator('#cancelar').click();
+  await r.p.waitForTimeout(300);
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
 });
