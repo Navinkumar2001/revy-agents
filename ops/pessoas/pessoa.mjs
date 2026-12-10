@@ -229,7 +229,7 @@ export function juntarDiario(pasta) {
   return pedacos.length;
 }
 
-const donoDe = (registro) => Object.keys(registro).sort().find((n) => registro[n]?.dono === true);
+export const donoDe = (registro) => Object.keys(registro).sort().find((n) => registro[n]?.dono === true);
 
 export function sincronizar(raiz) {
   const base = join(raiz, "privado");

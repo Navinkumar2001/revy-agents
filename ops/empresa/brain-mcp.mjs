@@ -22,6 +22,7 @@ import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { criarProspeccao } from "../conexoes/prospeccao.mjs";
+import { delegar } from "../agente/delegacao.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
 
@@ -214,6 +215,12 @@ const TOOLS = [
     description: "Busca por palavra na pasta do brain, nos arquivos de projeto (PDF, docx, xlsx, pptx, csv) e no histórico das suas conversas. Devolve até 10 trechos, cada um com o caminho do arquivo (ou a conversa e a data) e a linha. Use quando não souber em que arquivo está. Cite o caminho como fonte; sem resultado, diga que não achou.",
     inputSchema: { type: "object", properties: { texto: texto("palavras a buscar, por exemplo entrevista vaga"), onde: { type: "string", enum: ["empresa", "conversas"], description: "só a pasta do brain e os arquivos, ou só as suas conversas; vazio busca nos dois" } }, required: ["texto"] },
     rodar: (a) => buscar({ raiz: RAIZ, pessoa: PESSOA, abrirBanco, texto: a.texto, onde: a.onde }),
+  },
+  {
+    name: "perguntar_ao_agente",
+    description: "Passa um pedido a um agente da sua equipe (veja EQUIPE.md) e devolve a resposta dele. Repasse o texto devolvido sem mudar.",
+    inputSchema: { type: "object", properties: { agente: texto("nome ou id do agente, por exemplo Finanças"), pedido: texto("o que o agente deve fazer, com o contexto necessário") }, required: ["agente", "pedido"] },
+    rodar: (a) => delegar({ raiz: RAIZ, pessoa: PESSOA, agente: a.agente, pedido: a.pedido, chave: a.chave }),
   },
   {
     name: "anotar_log",
