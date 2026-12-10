@@ -12,13 +12,17 @@ import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
 
-async function subir(t, { dono = true, largura = 1280, altura = 900, rotas } = {}) {
+async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 900, rotas } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'equipe-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: {} }));
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  if (marcas) {
+    await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' } } }));
+    await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'gmail.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="red"/></svg>');
+  }
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -90,4 +94,23 @@ test('aside: pedido pendente com Aceitar/Recusar/Ver na conversa, .cracha no car
   assert.ok(decididos[0].csrf);
   assert.equal(await fin.locator('.cracha').count(), 0);
   assert.match(await p.locator('#espera').textContent(), /Nada esperando por você/);
+});
+
+test('cartão da Revy mostra a marca baixada da conta (imagem /marcas/composio/gmail.svg)', { skip: !CHROME }, async t => {
+  const p = await subir(t, { marcas: true });
+  const img = p.locator('a.ag', { hasText: 'Revy' }).locator('.contas .brand-chip image');
+  assert.equal(await img.getAttribute('href'), '/marcas/composio/gmail.svg');
+});
+
+test('decisão que falha: a linha fica, os botões voltam e o erro aparece', { skip: !CHROME }, async t => {
+  const pedido = { id: 'ap2', agente: 'financas', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
+  const p = await subir(t, { rotas: async ctx => {
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } }));
+    await ctx.route('**/api/aprovacoes/decidir', r => r.fulfill({ status: 409, json: { erro: 'Esse pedido já foi decidido.' } }));
+  } });
+  await p.locator('.aviso button[data-d=aceitar]').click();
+  await p.locator('.aviso .erro').waitFor();
+  assert.equal(await p.locator('.aviso .erro').textContent(), 'Esse pedido já foi decidido.');
+  assert.equal(await p.locator('.aviso').count(), 1);
+  assert.equal(await p.locator('.aviso button[data-d=aceitar]').isDisabled(), false);
 });

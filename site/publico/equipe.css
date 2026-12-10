@@ -26,11 +26,11 @@
 .aviso p{margin:4px 0 0;font-size:15px;line-height:1.55;color:var(--text)}
 .aviso .acoes{margin-top:12px;gap:6px}
 .aviso .acao{min-height:40px}
+.aviso .erro{display:block;margin-top:8px;font-size:13px;font-weight:650;color:var(--red)}
 .ag .tag{display:inline-flex;gap:6px;align-items:center;font-size:13px;padding:3px 9px}
 .ag .cracha{position:absolute;top:14px;right:14px;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--amber);color:var(--bg);font:700 13px/24px var(--mono);text-align:center}
 
 @media(max-width:700px){
-  .casa{padding:64px 12px 110px}
   .equipe{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .ag{padding:14px 10px 16px;gap:8px}
   .ag .ag-av,.novo .mais{width:96px!important;height:96px!important}

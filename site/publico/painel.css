@@ -286,3 +286,4 @@ html:has(body.casa),body.casa{height:auto;overflow:auto}
 .ag-av img{width:100%;height:100%;object-fit:cover;display:block}
 .ag-av.redondo{border-radius:50%}
 :root:not([data-theme=light]) .ag-av.redondo{background:color-mix(in srgb,var(--text) 18%,var(--surface))}
+@media(max-width:700px){.casa{padding:64px 12px 110px}}

@@ -9,7 +9,7 @@ const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, 
 function pastilhas(contas) {
   const vistos = new Set();
   return contas.filter((c) => !vistos.has(c.toolkit) && vistos.add(c.toolkit)).map((c) => {
-    const m = marcaFonte(c.toolkit), t = esc(c.toolkit);
+    const m = marcaFonte(c.toolkit, undefined, c.marca), t = esc(c.toolkit);
     const miolo = m ? `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>` : `<svg viewBox="0 0 24 24" aria-hidden="true" class="inline-icon">${iconeFonte(c.toolkit)}</svg>`;
     return `<span class="brand-chip${m?.clara ? ' light' : ''}" title="${t}">${miolo}</span>`;
   }).join('');
@@ -69,9 +69,11 @@ desenhar();
 espera.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button[data-id]'); if (!b) return;
   const irmaos = b.closest('.acoes').querySelectorAll('button'); irmaos.forEach((x) => { x.disabled = true; });
+  const q = b.closest('.q'); q.querySelector('.erro')?.remove();
+  const falhou = (texto) => { irmaos.forEach((x) => { x.disabled = false; }); const e = document.createElement('span'); e.className = 'erro'; e.setAttribute('role', 'alert'); e.textContent = texto; q.append(e); };
   try {
     const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: b.dataset.id, decisao: b.dataset.d }) });
-    if (!r.ok) throw new Error();
+    if (!r.ok) { const d = await r.json().catch(() => ({})); return falhou(d.erro || 'Não foi possível concluir.'); }
     abertas = abertas.filter((p) => p.id !== b.dataset.id); desenhar();
-  } catch { irmaos.forEach((x) => { x.disabled = false; }); }
+  } catch { falhou('O painel não respondeu.'); }
 });

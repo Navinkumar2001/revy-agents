@@ -58,3 +58,11 @@ test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
   const d = await r.json();
   assert.equal(d.agentes[0].id, 'revy'); assert.ok(d.csrf);
 });
+
+test('conta com a marca baixada leva o caminho da marca; sem o SVG, nada', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'gmail.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const revy = estadoAgentes(raiz, 'gustavo').agentes[0];
+  assert.equal(revy.contas.find((c) => c.id === 'gmail_a').marca, '/marcas/composio/gmail.svg');
+  assert.equal(Object.hasOwn(revy.contas.find((c) => c.id === 'notion_c'), 'marca'), false);
+});
