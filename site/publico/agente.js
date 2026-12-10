@@ -19,13 +19,14 @@ try {
     pegar(`/api/agentes?id=${encodeURIComponent(id)}`), pegar('/api/agentes/opcoes'),
     pegar('/api/rotinas').catch(() => null), // módulo de rotinas desligado: o bloco some
   ]);
+  if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error('O painel respondeu de um jeito inesperado.'), { status: 502 });
   dados = { agente: agentes.agentes[0], opcoes, csrf: agentes.csrf, rotinas };
 } catch (e) {
   naoExiste(e.status === 404 ? 'Esse agente não existe mais.' : e.status === 403 ? 'Só o dono configura agentes.' : e.message);
   throw e;
 }
 const { agente, opcoes, csrf } = dados;
-const minhas = dados.rotinas ? dados.rotinas.rotinas.filter((r) => r.agente === id) : null;
+const minhas = Array.isArray(dados.rotinas?.rotinas) ? dados.rotinas.rotinas.filter((r) => r.agente === id) : null;
 const ehRevy = agente.revy === true;
 const idsDasOpcoes = new Set(opcoes.contas.map((c) => c.id));
 // Conta que o agente guarda mas que sumiu das opções: aparece apagada e não vai no salvar.
@@ -44,7 +45,7 @@ raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encod
 <h1>Configurar ${escapar(agente.nome)}</h1>
 <div class="bloco vidro"><div class="retrato"><span data-re="retrato"></span><div><b>Personagem</b><button type="button" class="acao" id="trocar-p" aria-expanded="false">Trocar personagem</button></div></div></div>
 <div id="form"></div>
-${sumidas.length ? `<div class="bloco vidro" id="sumidas"><h2>Contas desconectadas</h2><ul class="linhas">${sumidas.map((c) => `<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul></div>` : ''}
+${sumidas.length ? `<ul class="linhas" id="sumidas">${sumidas.map((c) => `<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul>` : ''}
 ${minhas ? `<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="linhas" id="rotinas">${minhas.map(linhaRotina).join('') || '<li><p class="vazio">Nenhuma rotina ainda. Peça uma na conversa.</p></li>'}</ul><p class="erro" id="erro-rotina" role="alert" hidden></p></div>` : ''}
 <button type="button" class="acao pri" id="salvar" disabled>Salvar</button>
 <p class="erro" id="erro" role="alert" hidden></p>
@@ -56,6 +57,10 @@ const salvar = document.getElementById('salvar'), erro = document.getElementById
 const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
 // O aoMudar do primeiro desenho não conta como mudança.
 salvar.disabled = true;
+
+// As contas que sumiram ficam no fim do bloco de contas, junto das outras.
+const sumidasUl = document.getElementById('sumidas');
+if (sumidasUl) { const bloco = raiz.querySelector('[data-af=contas]')?.closest('.af-bloco'); if (bloco) bloco.append(sumidasUl); }
 
 // A grade de personagens é o primeiro bloco do formulário e começa fechada.
 const grade = raiz.querySelector('#form .af-bloco'), trocar = document.getElementById('trocar-p');

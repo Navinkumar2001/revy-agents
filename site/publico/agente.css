@@ -17,11 +17,19 @@
 .retrato .acao{margin-top:8px}
 .config .agente-form{gap:14px}
 .casa .config .acao.pri{justify-self:start;min-height:48px;padding:10px 22px;font-size:15px}
-.config .vazio,.carregando{color:var(--muted);font-size:14px;padding:12px 0}
+.config .vazio,.config .carregando{color:var(--muted);font-size:14px;padding:12px 0}
 .linhas .desconectada strong,.linhas .desconectada .brand-chip{opacity:.55}
 .linhas .desconectada small{white-space:normal}
 .config .apagar-bloco{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px}
 .nao-existe{display:grid;gap:12px;justify-items:start}
 .nao-existe p{font-size:17px;color:var(--ink)}
-.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:sobe .3s var(--mola) both}
+.agente-pagina .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:sobe .3s var(--mola) both}
+/* linhas, pastilhas e o respiro do mockup agentes-fiel */
+.agente-pagina .linha{padding:14px 0;gap:14px}
+.agente-pagina .linha strong{font-size:15px}
+.agente-pagina .linha small{font-size:13px}
+.agente-pagina .agente-form .brand-chip,.agente-pagina .linhas .brand-chip{width:40px;height:40px;border-radius:10px}
+.agente-pagina .agente-form .brand-chip img,.agente-pagina .agente-form .brand-chip svg,.agente-pagina .linhas .brand-chip img,.agente-pagina .linhas .brand-chip svg{width:22px;height:22px}
+.duas>section>#form{margin-top:36px}
 @media(max-width:700px){.previa .acoes{grid-template-columns:1fr}}
+#sumidas>li:first-child{border-top:1px solid var(--line)}
