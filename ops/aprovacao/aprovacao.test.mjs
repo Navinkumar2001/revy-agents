@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -92,7 +92,7 @@ test("o painel recebe só o necessário: sem hash nem destino do Telegram", asyn
   const e = estado(t);
   const a = (await conferir(e, { agente: "ana", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" }, canal: "telegram", destino: { chat: "123456" } }, 1)).aprovacao;
   const p = publica(a);
-  assert.deepEqual(Object.keys(p).sort(), ["agente", "caminho", "chave", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
+  assert.deepEqual(Object.keys(p).sort(), ["agente", "aprovador", "caminho", "chave", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "pessoa", "rotina", "sessao", "titulo"]);
   // A chave do Telegram não sai (carrega o destino); a da conversa explícita do painel sai, para o cartão da voz.
   assert.equal(p.agente, "revy"); // entrada da Revy vira o id "revy"; "ana--vendas" viraria "vendas"
   assert.equal(p.chave, null);
@@ -332,4 +332,90 @@ test("painel: pendentesDaPessoa e decidir por pessoa cobrem todas as entradas do
   assert.equal((await decidir(e, { id: fin.aprovacao.id, pessoa: "gustavo", decisao: "aceitar" }, 2000)).aprovacao.estado, "aceito");
   assert.equal(publica(rev.aprovacao).agente, "revy");
   assert.equal(publica(fin.aprovacao).agente, "financas");
+});
+
+// ---- Colaborador: o dono aprova (entrega 7, tarefa 4) ----
+
+const envio = { toolName: "composio__GMAIL_SEND_EMAIL", params: { recipient_email: "joao@x.com", subject: "Oi", body: "x" } };
+
+test("aprovador: a aprovação de ana--financas nasce com aprovador e casa por (agente, hash), em outra sessão e conversa", async () => {
+  const e = estado(), agora = 5_000_000;
+  const a = await conferir(e, { agente: "ana--financas", chave: "k1", sessao: "s1", ...envio, aprovador: "gustavo" }, agora);
+  assert.equal(a.passa, false);
+  assert.equal(a.nova, true);
+  assert.equal(a.aprovacao.aprovador, "gustavo");
+  // outra sessão e outra chave reaproveitam o pedido aberto
+  const b = await conferir(e, { agente: "ana--financas", chave: "k2", sessao: "s2", ...envio, aprovador: "gustavo" }, agora + 1000);
+  assert.equal(b.nova, false);
+  assert.equal(b.aprovacao.id, a.aprovacao.id);
+  assert.equal((await decidir(e, { id: a.aprovacao.id, pessoa: "gustavo", decisao: "aceitar" }, agora + 2000)).aprovacao.estado, "aceito");
+  // sessão nova passa uma vez, na segunda volta pede de novo
+  assert.deepEqual(await conferir(e, { agente: "ana--financas", chave: "k3", sessao: "s3", ...envio, aprovador: "gustavo" }, agora + 3000), { passa: true, id: a.aprovacao.id });
+  const de_novo = await conferir(e, { agente: "ana--financas", chave: "k3", sessao: "s3", ...envio, aprovador: "gustavo" }, agora + 4000);
+  assert.equal(de_novo.passa, false);
+  assert.notEqual(de_novo.aprovacao.id, a.aprovacao.id);
+});
+
+test("aprovador: a aprovada de ana--financas não libera bia--financas nem passa depois de USO_MS", async () => {
+  const e = estado(), agora = 6_000_000;
+  const a = await conferir(e, { agente: "ana--financas", chave: "k1", sessao: "s1", ...envio, aprovador: "gustavo" }, agora);
+  await decidir(e, { id: a.aprovacao.id, pessoa: "gustavo", decisao: "aceitar" }, agora + 10);
+  assert.equal((await conferir(e, { agente: "bia--financas", chave: "k1", sessao: "s1", ...envio, aprovador: "gustavo" }, agora + 20)).passa, false);
+  assert.equal((await conferir(e, { agente: "ana--financas", chave: "k9", sessao: "s9", ...envio, aprovador: "gustavo" }, agora + USO_MS + 1000)).passa, false);
+});
+
+test("aprovador: só o aprovador decide; ana e o canal (agente exato) são recusados", async () => {
+  const e = estado(), agora = 7_000_000;
+  const a = (await conferir(e, { agente: "ana--financas", chave: "k1", sessao: "s1", ...envio, aprovador: "gustavo" }, agora)).aprovacao;
+  assert.equal((await decidir(e, { id: a.id, pessoa: "ana", decisao: "aceitar" }, agora + 1)).erro, "Quem aprova é o gustavo.");
+  assert.equal((await decidir(e, { id: a.id, agente: "ana--financas", decisao: "aceitar" }, agora + 1)).erro, "Quem aprova é o gustavo.");
+  assert.equal((await decidir(e, { id: a.id, pessoa: "bia", decisao: "aceitar" }, agora + 1)).erro, "Pedido não encontrado.");
+  assert.equal((await lerAprovacao(e, a.id)).estado, "pendente");
+  assert.equal((await decidir(e, { id: a.id, pessoa: "gustavo", decisao: "recusar" }, agora + 2)).aprovacao.estado, "recusado");
+});
+
+test("aprovador: o 'sim' de ana não decide nada, e o pedido aparece para o aprovador", async () => {
+  const e = estado(), agora = 8_000_000;
+  const a = (await conferir(e, { agente: "ana", chave: "k1", sessao: "s1", ...envio, aprovador: "gustavo" }, agora)).aprovacao;
+  assert.equal(await alvoDoSim(e, "ana", "k1", agora + 1), null);
+  assert.deepEqual((await pendentesDaPessoa(e, "gustavo", agora + 1)).map((r) => r.id), [a.id]);
+  assert.deepEqual((await pendentesDaPessoa(e, "ana", agora + 1)).map((r) => r.id), [a.id]);
+  assert.equal((await pendentesDoAgente(e, "gustavo", agora + 1)).length, 1);
+  const p = publica(a);
+  assert.equal(p.aprovador, "gustavo");
+  assert.equal(p.pessoa, "ana");
+});
+
+test("aprovador: pedido de ana--x não aparece em pendentesDaPessoa de bia", async () => {
+  const e = estado(), agora = 8_500_000;
+  await conferir(e, { agente: "ana--financas", chave: "k1", sessao: "s1", ...envio, aprovador: "gustavo" }, agora);
+  assert.equal((await pendentesDaPessoa(e, "bia", agora + 1)).length, 0);
+});
+
+test("sem aprovador: o dono segue casando por chave, sem campo aprovador", async () => {
+  const e = estado(), agora = 9_000_000;
+  const a = await conferir(e, { agente: "gustavo", chave: "k1", sessao: "s1", ...envio }, agora);
+  assert.equal(a.aprovacao.aprovador, undefined);
+  assert.equal(publica(a.aprovacao).aprovador, null);
+  await decidir(e, { id: a.aprovacao.id, agente: "gustavo", decisao: "aceitar" }, agora + 1);
+  assert.equal((await conferir(e, { agente: "gustavo", chave: "outra", sessao: "s2", ...envio }, agora + 2)).passa, false);
+  assert.equal((await conferir(e, { agente: "gustavo", chave: "k1", sessao: "s1", ...envio }, agora + 3)).passa, true);
+});
+
+test("aprovadorDe: colaborador (Revy ou agente) tem o dono como aprovador; dono e desconhecido, ninguém", () => {
+  const pessoas = { gustavo: { dono: true }, ana: {}, bia: { dono: false } };
+  assert.equal(aprovadorDe(pessoas, "ana"), "gustavo");
+  assert.equal(aprovadorDe(pessoas, "ana--financas"), "gustavo");
+  assert.equal(aprovadorDe(pessoas, "bia--trabalho"), "gustavo");
+  assert.equal(aprovadorDe(pessoas, "gustavo"), null);
+  assert.equal(aprovadorDe(pessoas, "gustavo--financas"), null);
+  assert.equal(aprovadorDe(pessoas, "reflexao"), null);
+  assert.equal(aprovadorDe({ ana: {} }, "ana"), null);
+});
+
+test("timesheet: a ação pedida por ana gera aprovação com aprovador gustavo", async () => {
+  const e = estado(), pessoas = { gustavo: { dono: true }, ana: {} };
+  const r = await conferir(e, { agente: "ana--trabalho", chave: "k", sessao: "s", toolName: "timesheet_ana__acao_lancar_horas", params: { horas: 2 }, aprovador: aprovadorDe(pessoas, "ana--trabalho") }, 1000);
+  assert.equal(r.passa, false);
+  assert.equal(r.aprovacao.aprovador, "gustavo");
 });

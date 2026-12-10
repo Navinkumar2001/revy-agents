@@ -56,8 +56,15 @@ test('salvar o login da Ana manda usuario e token, e o token não volta', { skip
   assert.equal(await page.locator('#ts-token').getAttribute('placeholder'), 'Token salvo');
   assert.ok(!(await page.content()).includes('segredo-123'));
   assert.ok(!(await readFile(arquivoPessoas(raiz), 'utf8')).includes('segredo-123'));
-  // O interruptor de lançar horas fica escondido até a entrega 7.
-  assert.equal(await page.locator('#ts-acoes').count(), 0);
+  // Com login, o colaborador ganha o interruptor de lançar horas; ligar grava `timesheetAcoes` sem mandar nem tocar o token.
+  assert.equal(await page.locator('#ts-acoes').count(), 1);
+  assert.equal(await page.locator('#ts-acoes').isChecked(), false);
+  await page.locator('#ts-acoes').evaluate(el => el.click());
+  await page.waitForFunction(() => document.querySelector('#ts-nota')?.textContent.includes('Pode lançar'));
+  assert.deepEqual(posts.at(-1), { pessoa: 'ana', usuario: 'ana@exemplo.com', timesheetAcoes: true });
+  assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
+  assert.equal(lerPessoas(raiz).ana.timesheet.usuario, 'ana@exemplo.com');
+  assert.equal(await page.locator('#ts-token').getAttribute('placeholder'), 'Token salvo');
 });
 
 test('o dono não vê o interruptor de lançar horas', { skip: !CHROME }, async (t) => {

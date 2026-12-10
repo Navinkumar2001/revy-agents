@@ -137,8 +137,7 @@ function timesheet(p) {
   gravar.addEventListener('click', () => gravarTimesheet(p.id, { usuario: usuario.value.trim(), ...(token.value.trim() && { token: token.value.trim() }) }, 'Login do timesheet salvo.'));
   for (const c of [usuario, token]) c.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gravar.click(); } });
   bloco.append(rUsuario, usuario, rToken, linha);
-  // Escondido até a entrega 7 (aprovação pelo dono): hoje nada lê `timesheetAcoes`. A API segue aceitando o campo.
-  if (false && p.papel !== 'dono' && p.timesheet) {
+  if (p.papel !== 'dono' && p.timesheet) {
     const chave = el('label', 'chave'), caixa = el('input'); caixa.type = 'checkbox'; caixa.id = 'ts-acoes'; caixa.setAttribute('role', 'switch'); caixa.checked = p.timesheetAcoes;
     const texto = el('span'); texto.append(el('b', null, 'Pode lançar e alterar horas'));
     chave.append(caixa, el('span', 'chave-trilho'), texto); chave.children[1].setAttribute('aria-hidden', 'true');

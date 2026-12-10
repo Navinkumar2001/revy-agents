@@ -249,15 +249,24 @@ export function executarNoGateway(raiz, { iniciar = spawn } = {}) {
   });
 }
 
-// Manda a mensagem pelo canal da conversa, como retomarNoTelegram/retomarNoWhatsapp.
-export function entregarNoCanal(raiz, { iniciar = spawn, estado } = {}) {
-  return ({ pessoa, chave, canal, destino, aviso }) => new Promise((resolve, reject) => {
-    const para = canal === "whatsapp" ? numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) : destino;
-    const args = [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", pessoa, "--session-key", chave, "--message", aviso, "--deliver", "--reply-channel", canal, "--reply-to", para];
+// Argumentos do gateway.sh que mandam uma mensagem pela conversa de uma pessoa, no canal dela, como retomarNoTelegram/retomarNoWhatsapp.
+export function argvDeEntrega(raiz, { pessoa, chave, canal, destino, aviso, estado }) {
+  const para = canal === "whatsapp" ? numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) : destino;
+  return [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", pessoa, "--session-key", chave, "--message", aviso, "--deliver", "--reply-channel", canal, "--reply-to", para];
+}
+
+// Roda o gateway.sh com esses argumentos e espera sair. Custa dinheiro quando o agente responde: o teste injeta um falso.
+export function rodarNoGateway(raiz, { iniciar = spawn } = {}) {
+  return (args) => new Promise((resolve, reject) => {
     const filho = iniciar("bash", args, { cwd: raiz, env: ambienteDoProcesso(raiz), timeout: DEZ_MIN, killSignal: "SIGKILL", stdio: "ignore" });
     filho.on("error", reject);
     filho.on("close", (c) => (c === 0 ? resolve() : reject(new Error(`saiu com ${c}`))));
   });
+}
+
+export function entregarNoCanal(raiz, { iniciar = spawn, estado } = {}) {
+  const rodar = rodarNoGateway(raiz, { iniciar });
+  return (e) => rodar(argvDeEntrega(raiz, { ...e, estado }));
 }
 
 export async function rodarDelegacao(arquivo, { raiz, executar = executarNoGateway(raiz), entregar = entregarNoCanal(raiz), esperarVezMs = 60_000, intervaloMs = 250 } = {}) {

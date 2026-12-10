@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import { lerPessoas, agentesDaPessoa } from "../pessoas/pessoa.mjs";
 import { lerMcpsDoWorkspace } from "./mcps-workspace.mjs";
 import { PERFIL_REFLEXAO, variavelDoToken } from "../pessoas/pessoa-base.mjs";
-import { lerIntegracoes, validarIntegracoes, ehLeituraComposio } from "../conexoes/integracoes.mjs";
+import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
 import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
@@ -76,8 +76,8 @@ export function composioDoAgente({ p, a, agente, externas, toolkits }) {
 }
 
 // Timesheet por pessoa: quem tem login e a conta ganha `timesheet_<p>__*`; toda entrada nega o servidor de cada outra
-// pessoa (e o próprio, se não ganha). Quem não é dono nega as ações (`acao_*`); a entrega 7 as abre com `timesheetAcoes` mais
-// a aprovação do dono.
+// pessoa (e o próprio, se não ganha). Quem não é dono nega as ações (`acao_*`); a ficha da pessoa as abre com `timesheetAcoes`, e cada uso
+// pede o cartão do dono (ops/aprovacao/aprovacao.mjs, aprovadorDe).
 function regrasDoTimesheet(p, tem, dono, servidores) {
   const allow = tem ? [`timesheet_${p}__*`] : [];
   const deny = servidores.filter((o) => o !== p || !tem).map((o) => `timesheet_${o}__*`);
@@ -87,12 +87,13 @@ function regrasDoTimesheet(p, tem, dono, servidores) {
 
 // Entrada do agente: workspace próprio, sem shell, só com o que o dono deu a ele. `composio` é o que composioDoAgente
 // devolveu; `servidoresDosAgentes` são os adaptadores de todos os agentes (os dos outros vão para o deny).
-// `soLeitura` (quem não é dono): só as tools de leitura da Composio vão para o allow, as de escrita dos mesmos toolkits
-// ficam no deny, e github_escrita e playwright são sempre negados.
-function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, servidoresTs = [], soLeitura = false }) {
+// `soLeitura` (quem não é dono): github_escrita e playwright são sempre negados. As tools de escrita da Composio ficam no
+// allow: cada uma pede o cartão do dono (aprovadorDe), e o adaptador não filtra por BRAIN_SO_LEITURA. `timesheetAcoes`
+// (ficha da pessoa) abre as ações do timesheet, também com o cartão.
+function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, servidoresTs = [], soLeitura = false, timesheetAcoes = false }) {
   const contas = contasDoAgente(agente);
   const proprios = composio.map((c) => c.nome);
-  const toolsDe = (c) => c.tools.map((t) => [`${c.nome}__${t}`, !soLeitura || ehLeituraComposio(t)]);
+  const toolsDe = (c) => c.tools.map((t) => [`${c.nome}__${t}`, true]);
   const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...composio.flatMap((c) => toolsDe(c).filter(([, ok]) => ok).map(([t]) => t))];
   const deny = ["exec", "process", "code_execution", "browser", ...composio.flatMap((c) => toolsDe(c).filter(([, ok]) => !ok).map(([t]) => t))];
   for (const [nome, i] of Object.entries(externas)) {
@@ -103,7 +104,7 @@ function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, n
   (!soLeitura && escreve && contas.includes("github") ? allow : deny).push("github_escrita__*");
   (!soLeitura && navegar && contas.includes("navegador") ? allow : deny).push("playwright__*");
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
-  const ts = regrasDoTimesheet(p, contas.includes("timesheet") && servidoresTs.includes(p), !soLeitura, servidoresTs);
+  const ts = regrasDoTimesheet(p, contas.includes("timesheet") && servidoresTs.includes(p), !soLeitura || timesheetAcoes, servidoresTs);
   allow.push(...ts.allow);
   deny.push(...ts.deny);
   // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não delega a outro agente, não aciona a
@@ -243,7 +244,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     if (!agente || typeof agente !== "object") continue;
     const eDono = pessoas[p].dono === true, donoDasContas = eDono ? p : dono;
     const composio = porDono && donoDasContas ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
-    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, ...(eDono ? {} : { BRAIN_SO_LEITURA: "1" }), ...variaveisDe(c.integracao) } };
+    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, ...variaveisDe(c.integracao) } };
     agentesDasPessoas.push({ p, a, agente, composio, soLeitura: !eDono });
   }
   // Quem não é agente (a Revy de cada um, os colaboradores, a reflexão) nunca vê esses adaptadores.
@@ -281,7 +282,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     }
     // A Revy ganha o timesheet só se as contas dela incluem `timesheet`: `todas` vale para a do dono, não para a de quem não é.
     const contasRevy = registroAgentes[REVY]?.contas ?? "todas";
-    const ts = regrasDoTimesheet(p, servidoresTs.includes(p) && (contasRevy === "todas" ? eDono : Array.isArray(contasRevy) && contasRevy.includes("timesheet")), eDono, servidoresTs);
+    const ts = regrasDoTimesheet(p, servidoresTs.includes(p) && (contasRevy === "todas" ? eDono : Array.isArray(contasRevy) && contasRevy.includes("timesheet")), eDono || pessoas[p].timesheetAcoes === true, servidoresTs);
     allow.push(...ts.allow);
     deny.push(...ts.deny);
     deny.push(...negaAgentes);
@@ -298,7 +299,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   }
 
   for (const { p, a, agente, composio, soLeitura } of agentesDasPessoas)
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, agente, composio, soLeitura, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, servidoresTs });
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, agente, composio, soLeitura, timesheetAcoes: pessoas[p].timesheetAcoes === true, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, servidoresTs });
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
   // pasta do brain e propõe pela fila, sem escrever na própria área, sem web, navegador,

@@ -706,19 +706,19 @@ const comColab = (agentes, pessoas) => montarConfig(pessoas, integracoesLeitura,
 const trabalho = { ...financas, nome: "Trabalho" };
 const registroColab = { revy: REVY_DO_ARQUIVO, financas, trabalho, __toolkits: toolkitsAg };
 
-test("agentes: colaborador com Finanças lê e não escreve", () => {
+test("agentes: colaborador com Finanças lê e escreve (a escrita pede o cartão do dono)", () => {
   const c = comColab(registroColab, { gustavo: { dono: true }, ana: { agentes: ["financas"] } });
   const e = c.agents.entries["ana--financas"];
   assert.ok(e.tools.allow.includes("composio_ana--financas__GMAIL_FETCH_EMAILS"));
-  assert.ok(!e.tools.allow.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
-  assert.ok(e.tools.deny.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
+  assert.ok(e.tools.allow.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
+  assert.ok(!e.tools.deny.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
   assert.ok(["github_escrita__*", "playwright__*", "brain_gustavo__*", "brain_ana__propor_cron", "brain_ana__rodar", "composio_gustavo--financas__*", "composio__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
   assert.ok(e.tools.allow.includes("brain_ana__*"));
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_PESSOA, "gustavo");
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_AGENTE, "financas");
   assert.equal(c.agents.entries["ana--trabalho"], undefined);
-  // o adaptador do colaborador é só leitura; o do dono, não
-  assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_SO_LEITURA, "1");
+  // a escrita do colaborador não passa pelo adaptador de leitura: o cartão do dono é a guarda
+  assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_SO_LEITURA, undefined);
   assert.equal(c.mcp.servers["composio_gustavo--financas"].env.BRAIN_SO_LEITURA, undefined);
   // o dono continua com escrita
   assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("composio_gustavo--financas__GMAIL_SEND_EMAIL"));
@@ -973,4 +973,16 @@ test("timesheet: a Revy de colaborador com contas em lista com timesheet ganha a
   const ana = comTs(pessoasTs, { agentes }).agents.entries.ana.tools;
   assert.ok(ana.allow.includes("timesheet_ana__*"));
   assert.ok(ana.deny.includes("timesheet_ana__acao_*") && ana.deny.includes("timesheet_gustavo__*"));
+});
+
+test("timesheet: timesheetAcoes na ficha tira acao_* do deny da entrada do colaborador; sem o campo, fica negada", () => {
+  const com = comTs({ ...pessoasTs, ana: { ...pessoasTs.ana, timesheetAcoes: true } });
+  const e = com.agents.entries["ana--trabalho"].tools;
+  assert.ok(e.allow.includes("timesheet_ana__*") && !e.deny.includes("timesheet_ana__acao_*"));
+  assert.ok(e.deny.includes("timesheet_gustavo__*"));
+  assert.ok(comTs(pessoasTs).agents.entries["ana--trabalho"].tools.deny.includes("timesheet_ana__acao_*"));
+  const revy = comTs({ ...pessoasTs, ana: { ...pessoasTs.ana, timesheetAcoes: true } }, { agentes: { ...agentesTs, revy: { ...REVY_DO_ARQUIVO, contas: ["timesheet"] } } }).agents.entries.ana.tools;
+  assert.ok(revy.allow.includes("timesheet_ana__*") && !revy.deny.includes("timesheet_ana__acao_*"));
+  // bia não ganha nada por causa da ana
+  assert.ok(!com.agents.entries["bia--trabalho"].tools.allow.some((t) => t.startsWith("timesheet_")));
 });

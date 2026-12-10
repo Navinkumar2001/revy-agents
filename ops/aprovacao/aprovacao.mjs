@@ -14,6 +14,7 @@
 // registroEmMemoria (testes). Tudo é assíncrono; os ganchos do gateway já são.
 import { createHash, randomBytes } from "node:crypto";
 import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { donoDe } from "../pessoas/pessoa.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -281,24 +282,32 @@ export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado
 const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
 // O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
-export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
+export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
+
+// Quem aprova o que `entrada` pede: o dono, quando quem pede (a pessoa da entrada) está no registro e não é dono; senão ninguém
+// (o dono aprova o próprio pedido, como sempre). `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
+export function aprovadorDe(pessoas, entrada) {
+  const quem = pessoas?.[pessoaDaEntrada(entrada ?? "")];
+  return quem && quem.dono !== true ? donoDe(pessoas) ?? null : null;
+}
 
 // Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
 // `chave` é a conversa (sessionKey do gateway); `sessao`, o id que o painel conhece.
 // `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do Telegram da pessoa.
 // `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
 // (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
-export async function conferir(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null }, agora = Date.now()) {
+export async function conferir(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null }, agora = Date.now()) {
   const sim = simDado ?? precisaDeSim(toolName, params);
   if (!sim) return { passa: true };
   const hash = hashDaChamada(toolName, params);
-  const daConversa = (await todas(registro, agora)).filter((r) => r.agente === agente && r.chave === chave && r.hash === hash);
+  // Com `aprovador` (quem pede não é dono), o casamento ignora a conversa: o pedido segue a entrada e a chamada.
+  const daConversa = (await todas(registro, agora)).filter((r) => r.agente === agente && r.hash === hash && (aprovador ? r.aprovador === aprovador : r.chave === chave && !r.aprovador));
   for (const aceita of daConversa.filter((r) => r.estado === "aceito" && agora - r.decidido <= USO_MS)) {
     if (await registro.trocar({ ...aceita, estado: "usado", usado: agora }, "aceito")) return { passa: true, id: aceita.id };
   }
   const pendente = daConversa.find((r) => r.estado === "pendente");
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(aprovador ? { aprovador } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 
@@ -308,7 +317,11 @@ export async function conferir(registro, { agente, chave, sessao, toolName, para
 export async function decidir(registro, { id, agente, pessoa, decisao }, agora = Date.now()) {
   if (decisao !== "aceitar" && decisao !== "recusar") return { erro: "Decisão inválida." };
   let r = await lerAprovacao(registro, id);
-  if (!r || (pessoa !== undefined ? pessoaDaEntrada(r.agente ?? "") !== pessoa : r.agente !== agente)) return { erro: "Pedido não encontrado." };
+  if (!r) return { erro: "Pedido não encontrado." };
+  if (r.aprovador) {
+    // Pedido de colaborador: só o aprovador decide, pelo painel. Quem pediu e o canal ouvem de quem é a vez.
+    if (pessoa !== r.aprovador) return pessoa === pessoaDaEntrada(r.agente ?? "") || (pessoa === undefined && agente === r.agente) ? { erro: `Quem aprova é o ${r.aprovador}.` } : { erro: "Pedido não encontrado." };
+  } else if (pessoa !== undefined ? pessoaDaEntrada(r.agente ?? "") !== pessoa : r.agente !== agente) return { erro: "Pedido não encontrado." };
   r = await vencer(registro, r, agora);
   const respondido = (atual) => ({ erro: atual.estado === "expirado" ? "O pedido expirou." : "O pedido já foi respondido.", aprovacao: atual });
   if (r.estado !== "pendente") return respondido(r);
@@ -324,9 +337,13 @@ export const daConversaDoZap = (pedidos, agente, { criada, proxima = null, canal
   pedidos.filter((r) => r.agente === agente && r.canal === canal && r.criado >= criada - 60_000 && (proxima === null || r.criado < proxima));
 export const daSessao = async (registro, sessao, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.sessao === sessao);
 // O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
-export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
+export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (r.agente === agente || r.aprovador === agente) && r.estado === "pendente");
 // A tela Equipe: o que espera o "sim" de qualquer entrada da pessoa (Revy e agentes).
-export const pendentesDaPessoa = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora)).filter((r) => pessoaDaEntrada(r.agente ?? "") === pessoa && r.estado === "pendente");
+export const pendentesDaPessoa = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (pessoaDaEntrada(r.agente ?? "") === pessoa || r.aprovador === pessoa) && r.estado === "pendente");
+// Pedido de colaborador que venceu sem resposta e ainda não foi avisado (o timer avisa a pessoa; ops/aprovacao/retomar-pedido.mjs).
+export const vencidosSemAviso = async (registro, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.aprovador && r.estado === "expirado" && !r.avisado);
+// Marca o aviso; só quem ganha a troca manda a mensagem.
+export const marcarAvisado = (registro, r, agora) => registro.trocar({ ...r, avisado: agora }, "expirado");
 export const pendentesDaConversa = async (registro, agente, chave, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.chave === chave && r.estado === "pendente");
 // Conversa limpa: o pedido que esperava o "sim" nela não tem mais de onde ser respondido. Devolve quantos venceram.
 export async function vencerDaConversa(registro, agente, chave, agora = Date.now()) {
@@ -338,7 +355,7 @@ export async function vencerDaConversa(registro, agente, chave, agora = Date.now
 }
 // O "sim" do Telegram sem pedido na conversa: decide o pedido de rotina mais recente da pessoa.
 export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
-  const todosDela = (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
+  const todosDela = (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente" && !r.aprovador);
   return todosDela.filter((r) => r.chave === chave).at(-1) ?? todosDela.filter((r) => r.cron).at(-1) ?? null;
 }
 
