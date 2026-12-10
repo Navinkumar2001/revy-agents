@@ -12,7 +12,7 @@ import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
 
-async function subir(t, { dono = true, largura = 1280, altura = 900 } = {}) {
+async function subir(t, { dono = true, largura = 1280, altura = 900, rotas } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'equipe-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -28,6 +28,7 @@ async function subir(t, { dono = true, largura = 1280, altura = 900 } = {}) {
   const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(() => navegador.close());
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
+  if (rotas) await rotas(ctx);
   const p = await ctx.newPage(); await p.goto(url + '/'); await p.waitForSelector('.equipe .ag');
   return p;
 }
@@ -57,4 +58,36 @@ test('colaborador: só o cartão da Revy', { skip: !CHROME }, async t => {
   const p = await subir(t, { dono: false });
   assert.equal(await p.locator('.equipe a.ag:not(.novo)').count(), 1);
   assert.equal(await p.locator('.ag').first().getAttribute('href'), '/conversa?agente=revy');
+  assert.equal(await p.locator('.ag .faz').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
+});
+
+test('aside: pedido pendente com Aceitar/Recusar/Ver na conversa, .cracha no cartão; decidir tira a linha', { skip: !CHROME }, async t => {
+  const decididos = [];
+  const pedido = { id: 'ap1', agente: 'financas', titulo: 'Pagar a conta <b>de luz</b>?', criado: Date.now() - 120000, expira: Date.now() + 3600000 };
+  const p = await subir(t, { rotas: async ctx => {
+    let pendentes = [pedido];
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pendentes } }));
+    await ctx.route('**/api/aprovacoes/decidir', r => { decididos.push({ csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); pendentes = []; r.fulfill({ json: { ok: true } }); });
+  } });
+  const fin = p.locator('a.ag', { hasText: 'Finanças' });
+  assert.equal((await fin.locator('.cracha').textContent()).trim(), '1');
+  assert.match(await fin.locator('.tag').textContent(), /espera você/);
+  assert.equal(await p.locator('a.ag', { hasText: 'Revy' }).locator('.cracha').count(), 0);
+  assert.match(await p.locator('a.ag', { hasText: 'Revy' }).locator('.tag').textContent(), /tudo certo/);
+  assert.equal(await p.locator('a.ag', { hasText: 'Revy' }).locator('.faz').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
+  // O CSP bloqueia style="...": tamanho do avatar e cor do estado têm de vir por CSSOM e classes.
+  assert.equal(await fin.locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 160);
+  assert.notEqual(await fin.locator('.tag').evaluate(e => getComputedStyle(e).color), await p.locator('a.ag', { hasText: 'Revy' }).locator('.tag').evaluate(e => getComputedStyle(e).color));
+  const linha = p.locator('.aviso');
+  assert.equal(await linha.count(), 1);
+  assert.equal(await linha.locator('p').textContent(), 'Pagar a conta <b>de luz</b>?'); // texto escapado
+  assert.equal(await linha.locator('a.acao').getAttribute('href'), '/conversa?agente=financas');
+  assert.deepEqual(await linha.locator('.acao').allTextContents(), ['Aceitar', 'Recusar', 'Ver na conversa']);
+  await linha.locator('button[data-d=aceitar]').click();
+  await p.waitForFunction(() => !document.querySelector('.aviso'));
+  assert.equal(decididos.length, 1);
+  assert.deepEqual(decididos[0].corpo, { id: 'ap1', decisao: 'aceitar' });
+  assert.ok(decididos[0].csrf);
+  assert.equal(await fin.locator('.cracha').count(), 0);
+  assert.match(await p.locator('#espera').textContent(), /Nada esperando por você/);
 });

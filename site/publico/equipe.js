@@ -1,9 +1,9 @@
 // Tela Equipe: os cartões dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
-import { avatarHtml } from '/personagens.mjs';
+import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: 'Sua assistente.', contas: [] }];
+const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
 // Uma pastilha por marca: duas contas Gmail viram uma.
 function pastilhas(contas) {
@@ -15,9 +15,12 @@ function pastilhas(contas) {
   }).join('');
 }
 
-function cartao(a, i) {
+const ESTADO = { ok: { t: 'tudo certo', k: 'st-ok' }, espera: { t: 'espera você', k: 'st-espera' } };
+
+function cartao(a, i, n) {
+  const est = ESTADO[n ? 'espera' : 'ok'];
   const contas = Array.isArray(a.contas) && a.contas.length ? `<span class="contas" aria-label="Contas que usa">${pastilhas(a.contas)}</span>` : '';
-  return `<a class="ag vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" style="--i:${i}">${avatarHtml(a, 160)}<b>${esc(a.nome)}</b><span class="faz">${esc(a.faz || '')}</span>${contas}</a>`;
+  return `<a class="ag vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" data-i="${i}">${n ? `<span class="cracha" aria-label="${n} esperando você">${n}</span>` : ''}${avatarHtml(a, 160)}<b>${esc(a.nome)}</b><span class="faz">${esc(a.faz || '')}</span>${contas}<span class="tag ${est.k}"><i class="ponto"></i>${est.t}</span></a>`;
 }
 
 async function agentes() {
@@ -41,11 +44,34 @@ function quando(ms) {
   return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.round(m / 60)} h`;
 }
 
+let csrf = null;
+async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf); }
+
 const equipe = document.getElementById('equipe'), espera = document.getElementById('espera');
-const [lista, aprovacoes] = await Promise.all([agentes(), pendentes()]);
-equipe.insertAdjacentHTML('afterbegin', lista.map(cartao).join(''));
+const [lista, todas] = await Promise.all([agentes(), pendentes()]);
+let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
-espera.innerHTML = aprovacoes.length ? aprovacoes.map((p) => {
-  const a = porId[p.agente] ?? { id: p.agente || 'revy', nome: 'Revy', personagem: p.agente || 'revy' };
-  return `<a class="aviso vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(p.titulo || '')}</p></a>`;
-}).join('') : '<p class="nada">Nada esperando por você.</p>';
+const dono = (p) => p.agente || 'revy';
+
+function desenhar() {
+  const contagem = {};
+  for (const p of abertas) contagem[dono(p)] = (contagem[dono(p)] || 0) + 1;
+  equipe.querySelectorAll('a.ag:not(.novo)').forEach((e) => e.remove());
+  equipe.insertAdjacentHTML('afterbegin', lista.map((a, i) => cartao(a, i, contagem[a.id] || 0)).join(''));
+  espera.innerHTML = abertas.length ? abertas.map((p) => {
+    const a = porId[dono(p)] ?? { id: dono(p), nome: 'Revy', personagem: dono(p) };
+    return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(p.titulo || '')}</p><div class="acoes"><button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button><a class="acao fantasma" href="/conversa?agente=${encodeURIComponent(a.id)}">Ver na conversa</a></div></div></section>`;
+  }).join('') : '<p class="nada">Nada esperando por você.</p>';
+  ajustarAvatares(); for (const c of equipe.querySelectorAll("a.ag[data-i]")) c.style.setProperty("--i", c.dataset.i);
+}
+desenhar();
+
+espera.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-id]'); if (!b) return;
+  const irmaos = b.closest('.acoes').querySelectorAll('button'); irmaos.forEach((x) => { x.disabled = true; });
+  try {
+    const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: b.dataset.id, decisao: b.dataset.d }) });
+    if (!r.ok) throw new Error();
+    abertas = abertas.filter((p) => p.id !== b.dataset.id); desenhar();
+  } catch { irmaos.forEach((x) => { x.disabled = false; }); }
+});

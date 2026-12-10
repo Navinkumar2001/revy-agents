@@ -1,6 +1,6 @@
 // Tela Conexões: uma linha por conta conectada (GET /api/estado, só o dono), com o rosto de quem a usa (GET /api/agentes).
 // Clicar na linha abre o painel de contas do app (renomear, remover); à direita, "Conectar nova".
-import { avatarHtml } from '/personagens.mjs';
+import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
@@ -59,7 +59,7 @@ function linha(item, conta, i) {
   const b = elemento('button', undefined, 'linha'); b.type = 'button'; b.dataset.conta = conta.id;
   const txt = elemento('span', undefined, 'txt'); txt.append(elemento('strong', `${nomeDoApp(item.toolkit)} · ${conta.apelido}`));
   const rostos = elemento('span', undefined, 'usam'); rostos.title = `Usada por ${usam.map((a) => a.nome).join(', ')}`;
-  rostos.innerHTML = usam.map((a) => avatarHtml(a, 34, 'redondo')).join('');
+  rostos.innerHTML = usam.map((a) => avatarHtml(a, 34, 'redondo')).join(''); ajustarAvatares(rostos);
   const tag = elemento('span', 'conectado', 'tag'); tag.style.setProperty('--c', 'var(--green)');
   b.append(pastilha(item), txt, rostos, tag);
   const aberto = aberta === conta.id; b.setAttribute('aria-expanded', String(aberto));
