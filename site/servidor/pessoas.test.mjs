@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { adicionarPessoa, salvarPessoa } from './pessoas.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 
@@ -207,6 +208,41 @@ test('timesheet: usuario null tira o login e o token', async t => {
  assert.equal(r.status, 200);
  assert.equal(lerPessoas(raiz).ana.timesheet, undefined);
  assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+});
+
+test('timesheet: gerarConfig que falha devolve erro, não reinicia nem commita e deixa ficha e .env já gravados', async t => {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, '.env'), '# chaves\nOUTRA=1\n');
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { numero: '+5551900000001' } }));
+ const chamadas = [];
+ const { post, sync } = await subir(t, raiz, { reiniciar: () => { chamadas.push('reiniciar'); return []; }, gerarConfig: () => async () => { throw new Error('config não passou'); } });
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'segredo-9' });
+ assert.ok(r.status >= 400, 'erro, não 200');
+ assert.deepEqual(chamadas, [], 'não reinicia');
+ assert.deepEqual(sync, [], 'não commita');
+ // estado deixado: gravou antes de gerar a config; o dono repete o pedido para concluir
+ assert.deepEqual(lerPessoas(raiz).ana.timesheet, { usuario: 'ana@x.com' });
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=segredo-9\n');
+});
+
+test('timesheet: quem não é dono leva recusa, nada é gravado nem reiniciado', async t => {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, '.env'), '# chaves\nOUTRA=1\n');
+ const inicial = { gustavo: { dono: true }, ana: { dono: true, numero: '+5551900000001' }, bia: { numero: '+5551900000002' } };
+ await writeFile(arquivoPessoas(raiz), JSON.stringify(inicial));
+ const chamadas = [];
+ const { url, sync } = await subir(t, raiz, { reiniciar: () => { chamadas.push('reiniciar'); return []; }, gerarConfig: () => async () => { chamadas.push('config'); } });
+ definirSenha(raiz, 'ana', 'senha-da-ana-123'); // depois de subir: com senha por pessoa o login 'dono' deixa de valer
+ const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+ const cookie = entrada.headers.get('set-cookie').split(';')[0];
+ const csrf = (await (await fetch(url + '/api/pessoas', { headers: { cookie } })).json()).csrf;
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ ...inicial, ana: { numero: '+5551900000001' } })); // ana perde o papel com a sessão aberta
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const r = await fetch(url + '/api/pessoas/timesheet', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'bia', usuario: 'bia@x.com', token: 'segredo-1' }) });
+ assert.ok([403, 503].includes(r.status), `respondeu ${r.status}`);
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+ assert.deepEqual([chamadas, sync], [[], []]);
 });
 
 test('apps da Composio vêm do toolkit guardado, também os custom_*', async t => {
