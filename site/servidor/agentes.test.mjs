@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { estadoAgentes } from './agentes.mjs';
+import { estadoAgentes, opcoesDoAgente } from './agentes.mjs';
 import { arquivoAgentes, arquivoComposioContas, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
@@ -57,4 +57,39 @@ test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
   assert.equal(d.agentes[0].id, 'revy'); assert.ok(d.csrf);
+});
+
+test('opcoesDoAgente: modelos, contas do dono e personagens', async (t) => {
+  const raiz = await fixture(t);
+  const o = opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' });
+  assert.deepEqual(o.modelos, [{ id: 'openclaw', disponivel: true }, { id: 'claude-code', disponivel: false }, { id: 'claude', disponivel: true }]);
+  assert.deepEqual(o.contas.map((c) => c.id), ['gmail_a', 'notion_c']);
+  assert.deepEqual(Object.keys(o.contas[0]).sort(), ['apelido', 'id', 'marca', 'toolkit']);
+  assert.ok(o.personagens.includes('revy'));
+  const com = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k', GITHUB_TOKEN: 't' }, claudeLogado: false, pessoa: 'gustavo' });
+  assert.equal(com.modelos.find((m) => m.id === 'claude-code').disponivel, true);
+  assert.equal(com.modelos.find((m) => m.id === 'claude').disponivel, false);
+  assert.ok(com.contas.some((c) => c.id === 'github'));
+});
+
+test('opcoesDoAgente: claude fica indisponível com terminal:false', async (t) => {
+  const raiz = await fixture(t);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ terminal: false }));
+  const o = opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' });
+  assert.equal(o.modelos.find((m) => m.id === 'claude').disponivel, false);
+});
+
+test('GET /api/agentes/opcoes: só o dono', async (t) => {
+  const raiz = await fixture(t);
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await fetch(url + '/api/agentes/opcoes', { headers: colab })).status, 403);
+  const r = await fetch(url + '/api/agentes/opcoes', { headers: dono });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
+  const d = await r.json();
+  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.equal(d.modelos.length, 3); assert.ok(d.csrf);
 });
