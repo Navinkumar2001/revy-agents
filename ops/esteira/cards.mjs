@@ -64,6 +64,11 @@ export async function evento(banco, numero, tipo, dados = {}) {
   return r.rows.length === 1;
 }
 
+// A resposta gravada que não chegou a ninguém (a etapa não reabriu por falta de vaga) sai, para poder ser mandada de novo.
+export async function desfazerResposta(banco, numero, id) {
+  await banco.consultar("delete from esteira_eventos where card = $1 and tipo = 'resposta' and dados->>'id' = $2", [numero, id]);
+}
+
 export async function eventos(banco, numero, { desde = 0 } = {}) {
   const { rows } = await banco.consultar("select * from esteira_eventos where card = $1 and id > $2 order by id", [numero, desde]);
   return rows.map((r) => ({ id: Number(r.id), card: Number(r.card), quando: r.quando, tipo: r.tipo, dados: r.dados }));

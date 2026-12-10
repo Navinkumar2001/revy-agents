@@ -874,3 +874,49 @@ test('andamento do Claude Code traz o agente do turno', async (t) => {
   assert.equal(cc.andamento('ana')[0].agente, 'financas');
   soltar(); await turno;
 });
+
+// Etapa da esteira: um `result` fecha o stdin, que fica aberto até lá (o claude-falso espera a linha `user`).
+const RESULTADO_ETAPA = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'grill fechado', session_id: CONVERSA });
+const CARD = { numero: 7, conversa: CONVERSA, pessoa: 'gustavo', agente: 'dev', repo: 'gacherubini/x', conta: 'pessoal', titulo: 'Botão de exportar' };
+
+test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json e a pasta do card em --add-dir; andamento lista a etapa', async (t) => {
+  const raiz = pasta(t), registro = join(raiz, 'registro.jsonl'), trabalho = join(raiz, 'estado', 'esteira', '7');
+  mkdirSync(trabalho, { recursive: true });
+  const liberados = [], clones = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => { liberados.push(o); return { escrita: o.ligar }; } };
+  let durante = null;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, binario: process.execPath, binArgs: [FALSO], env: {}, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o); },
+    rodar: (o) => { durante = cc.andamento('gustavo'); return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: RESULTADO_ETAPA }] }) } }); } });
+  const r = await cc.rodarEtapa({ card: CARD, etapa: 'grill', texto: '/grilling\n\nPedido do card', sessao: CONVERSA, primeira: true, extraDirs: [trabalho], aoPergunta: async () => null, aoControle: () => {}, sinal: new AbortController().signal });
+  assert.equal(r.texto, 'grill fechado');
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+  assert.ok(!reg.args.includes('--restricted'), 'a esteira roda sem --restricted');
+  assert.equal(reg.args[reg.args.indexOf('--input-format') + 1], 'stream-json');
+  assert.ok(reg.args.some((a, i) => a === '--add-dir' && reg.args[i + 1] === trabalho), 'a pasta do card vai em --add-dir');
+  assert.equal(reg.args[reg.args.indexOf('--session-id') + 1], CONVERSA);
+  assert.equal(JSON.parse(reg.linhas[0]).message.content, '/grilling\n\nPedido do card');
+  assert.deepEqual(liberados, [{ conversa: CONVERSA, ligar: true }]);
+  assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', { nome: 'x', repoTravado: false, slug: 'gacherubini/x' }]]);
+  assert.equal(clones[0].nome, 'x'); assert.equal(clones[0].repo, 'gacherubini/x');
+  assert.equal(durante.length, 1);
+  const { card, etapa, conversa, texto, agente } = durante[0];
+  assert.deepEqual({ card, etapa, conversa, texto, agente }, { card: 7, etapa: 'grill', conversa: CONVERSA, texto: '/grilling\n\nPedido do card', agente: 'dev' });
+  assert.deepEqual(cc.andamento('gustavo'), []);
+  assert.deepEqual(cc.andamento('ana'), []);
+  const passos = lerPassos(raiz, CONVERSA, 0).eventos;
+  assert.deepEqual(passos.slice(0, 2).map((e) => e.tipo), ['inicio', 'etapa']);
+  assert.equal(passos[1].etapa, 'grill');
+  assert.equal(passos.at(-1).tipo, 'fim');
+});
+
+test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nada', async (t) => {
+  const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [], vistos = [];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async (o) => { clones.push(o); }, rodar: async (o) => { vistos.push(o); return ok(o); } });
+  await cc.rodarEtapa({ card: { ...CARD, repo: 'gacherubini/gustavo-brain' }, etapa: 'produto', texto: '/to-spec', sessao: CONVERSA, primeira: false, extraDirs: ['/w/estado/esteira/7'], sinal: new AbortController().signal });
+  assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', null]]);
+  assert.deepEqual(clones, []);
+  assert.equal(vistos[0].esteira, true);
+  assert.equal(vistos[0].livre, true);
+  assert.equal(vistos[0].primeira, false);
+  assert.deepEqual(vistos[0].extraDirs, ['/w/estado/esteira/7']);
+});
