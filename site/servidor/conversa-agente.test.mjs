@@ -38,11 +38,12 @@ test('motorDoAgente: openclaw vai pelo gateway na entrada pessoa--agente com o m
 
 async function subir(t) {
   const raiz = await preparar(t);
-  const enviados = [], registros = [], listagens = [];
+  const enviados = [], resumos = [], registros = [], listagens = [];
   const gravadas = {};
   const agente = {
     estado: () => ({ disponivel: true, dono: 'ana' }), andamento: () => [], falhas: () => [],
     enviar: async (a) => { enviados.push(a); return { mensagem: 'ok', custo: 0, modelo: 'm' }; },
+    resumir: async (a) => { resumos.push(a); return { resumo: 'r', custo: 0, modelo: 'm' }; },
   };
   const conversas = {
     donaDe: async (id) => (gravadas[id] ? 'ana' : null),
@@ -65,7 +66,7 @@ async function subir(t) {
     };
   };
   const tirarDono = () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
-  return { entrar, tirarDono, enviados, registros, listagens, gravadas };
+  return { entrar, tirarDono, resumos, enviados, registros, listagens, gravadas };
 }
 
 test('mensagem para um agente chega com a entrada dele, ignora modelo do navegador e grava o agente', async (t) => {
@@ -127,4 +128,25 @@ test('/api/conversas?agente= filtra; sem agente lista como hoje', async (t) => {
   await ana.get('/api/conversas');
   await ana.get('/api/conversas?agente=financas');
   assert.deepEqual(listagens, [['ana', undefined], ['ana', { agente: 'financas' }]]);
+});
+
+test('resumir com agente usa a entrada dele; conversa de outro agente: 404; sem agente, como hoje', async (t) => {
+  const { entrar, tirarDono, resumos, gravadas } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const bia = await entrar('bia', 'senha-da-bia-123'); await tirarDono();
+  const conversa = randomUUID();
+  assert.equal((await ana.post('/api/agente/resumir', { conversa, agente: 'financas' })).status, 200);
+  assert.equal(resumos[0].entrada, 'ana--financas');
+  assert.deepEqual(resumos[0].escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+  gravadas[conversa] = { id: conversa, agente: 'trabalho' };
+  const r = await ana.post('/api/agente/resumir', { conversa, agente: 'financas' });
+  assert.equal(r.status, 404);
+  assert.equal((await r.json()).erro, 'Conversa não encontrada.');
+  assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'sumiu' })).status, 404);
+  assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'codigo' })).status, 409);
+  const b = await bia.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'financas' });
+  assert.equal(b.status, 403); assert.equal((await b.json()).erro, 'Só o dono.');
+  assert.equal(resumos.length, 1);
+  assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID() })).status, 200);
+  assert.equal(resumos[1].entrada, undefined);
 });

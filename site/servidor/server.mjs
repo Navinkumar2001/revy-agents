@@ -435,6 +435,18 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
         // Modelo e esforço são do dono: de colaborador a lista vai vazia e a escolha na mensagem é ignorada (vale o padrão).
         const ehDono = () => lerPessoas(raiz)[sessaoAtual.pessoa ?? estadoDoAgente().dono]?.dono === true;
+        // Com `agente`: só o dono; a entrada, a rota e o modelo vêm do registro. Sem `agente`: null, tudo como antes.
+        const motorDaConversa = async (d, quem) => {
+          if (d.agente === undefined || d.agente === null) return null;
+          if (!ehDono()) throw erro(403,'Só o dono.');
+          const motor = motorDoAgente(raiz,quem,d.agente);
+          if (motor.rota === 'claude-code') throw erro(409,'Este agente responde pelo Claude Code.');
+          // Banco fora: a conferência de agente é pulada de propósito (o mesmo recuo da conferência de dono), a conversa não existe para conferir.
+          let gravada = null;
+          try { gravada = typeof d.conversa === 'string' ? await conversas.daPessoa?.(d.conversa.toLowerCase(),quem) : null; } catch { /* banco fora */ }
+          if (gravada && !mesmoAgente(gravada.agente,motor.agente)) throw erro(404,'Conversa não encontrada.');
+          return motor;
+        };
         const escolhaPermitida = d => ehDono() ? d : {...d,modelo:undefined,esforco:undefined};
         // O commit sai como o dono, com a mensagem que o git-sync monta pelo que mudou ("Add Projects/obra/").
         const gravarNoGit = async apenas => {
@@ -849,8 +861,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const desistiu = new AbortController();
           resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
-          const quem = dono(), { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
-          const r = await agente.resumir({conversa:dados.conversa,escolha,sinal:desistiu.signal,pessoa:sessaoAtual.pessoa ?? undefined});
+          const quem = dono(), motor = await motorDaConversa(dados,quem);
+          const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(motor ? {...dados,...motor.escolha} : dados), quem);
+          const r = await agente.resumir({conversa:dados.conversa,escolha,sinal:desistiu.signal,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada})});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa.toLowerCase(),modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{...r,escolha,...(aviso && {aviso})});
@@ -962,15 +975,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const navegador = dados.navegador === 'meu' && !naMaquina ? 'escritorio' : dados.navegador;
           const quem = dono();
           // Com `agente`: a entrada, a rota e o modelo vêm do registro do agente; modelo e esforço do navegador são ignorados.
-          let motor = null;
-          if (dados.agente !== undefined && dados.agente !== null) {
-            if (!ehDono()) throw erro(403,'Só o dono.');
-            motor = motorDoAgente(raiz,quem,dados.agente);
-            if (motor.rota === 'claude-code') throw erro(409,'Este agente responde pelo Claude Code.');
-            let gravada = null;
-            try { gravada = typeof dados.conversa === 'string' ? await conversas.daPessoa?.(dados.conversa.toLowerCase(),quem) : null; } catch { /* banco fora: sem conversa gravada para conferir */ }
-            if (gravada && !mesmoAgente(gravada.agente,motor.agente)) return json(404,{erro:'Conversa não encontrada.'});
-          }
+          const motor = await motorDaConversa(dados,quem);
           const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(motor ? {...dados,...motor.escolha} : dados), quem);
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' ? reformulou(quem, dados.texto, agora()) : null;

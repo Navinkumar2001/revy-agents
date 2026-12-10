@@ -252,7 +252,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
 
   // Resumo da conversa, pedido na sessão dela (o cache barateia a releitura). Divide a trava com o
   // envio da mesma conversa: é a mesma sessão. O texto volta para o painel abrir a conversa nova; nada é gravado aqui.
-  async function resumir({ conversa, escolha, sinal, pessoa } = {}) {
+  async function resumir({ conversa, escolha, sinal, pessoa, entrada } = {}) {
     const atual = estado(pessoa);
     if (!atual.disponivel) throw erro(503, atual.motivo);
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
@@ -261,7 +261,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), resumo: true, desde: Date.now(), parar: null });
     let resposta;
     try {
-      const bruta = await perguntar(atual.dono, PEDIDO_DE_RESUMO, conversa, sinal, escolha);
+      const bruta = await perguntar(atual.dono, PEDIDO_DE_RESUMO, conversa, sinal, escolha, entrada);
       resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
     } catch (e) {
