@@ -1,6 +1,9 @@
 // Binário falso do `claude` para os testes: nunca fala com a Anthropic. Imprime stream-json gravado.
 // Controle por FALSO_CLAUDE (JSON): { linhas?: string[], arquivo?: caminho do .jsonl, escrever?: { "rel": "texto" },
-//   dormir?: ms, codigo?: n, stderr?: texto, login?: objeto do `auth status`, registro?: caminho onde gravar argv/stdin/env }.
+//   dormir?: ms, codigo?: n, stderr?: texto, login?: objeto do `auth status`, registro?: caminho onde gravar argv/stdin/env,
+//   roteiro?: passos { escrever: linha } | { esperarStdin: "user"|"control_response"|"control_request" } | { dormir: ms } }.
+// Com `roteiro` o stdin é lido linha a linha; no fim dos passos espera o stdin fechar e sai. `esperarStdin` que
+// encontra o stdin já fechado sai com código 3 (é assim que um teste vê um fechamento cedo demais).
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +15,34 @@ if (args[0] === "auth") {
   process.stdout.write(JSON.stringify(cfg.login ?? { loggedIn: true }));
   process.exit(0);
 }
+if (cfg.roteiro) {
+  const recebidas = [];
+  const fila = [];
+  let fechado = false, acordar = null;
+  let resto = "";
+  const avisar = () => { const a = acordar; acordar = null; a?.(); };
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (p) => { resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { const l = resto.slice(0, i); resto = resto.slice(i + 1); if (l) { recebidas.push(l); fila.push(l); } } avisar(); });
+  process.stdin.on("end", () => { fechado = true; avisar(); });
+  const proxima = async (tipo) => {
+    for (;;) {
+      while (fila.length) { const l = fila.shift(); let o = {}; try { o = JSON.parse(l); } catch { /* linha solta */ } const t = o.type === "control_request" ? `control_request/${o.request?.subtype}` : o.type; if (t === tipo || t.startsWith(`${tipo}/`)) return l; }
+      if (fechado) return null;
+      await new Promise((r) => { acordar = r; });
+    }
+  };
+  const gravar = () => { if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada: recebidas.map((l) => l + "\n").join(""), linhas: recebidas, fechou: fechado, cwd: process.cwd() }) + "\n"); };
+  (async () => {
+    for (const passo of cfg.roteiro) {
+      if (passo.escrever !== undefined) process.stdout.write(passo.escrever + "\n");
+      else if (passo.dormir) await new Promise((r) => setTimeout(r, passo.dormir));
+      else if (passo.esperarStdin) { const l = await proxima(passo.esperarStdin); if (l === null) { gravar(); process.stderr.write(`stdin fechou esperando ${passo.esperarStdin}`); process.exit(3); } }
+    }
+    while (!fechado) await new Promise((r) => { acordar = r; });
+    gravar();
+    process.exit(cfg.codigo ?? 0);
+  })();
+} else {
 let entrada = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (p) => { entrada += p; });
@@ -23,3 +54,4 @@ process.stdin.on("end", async () => {
   if (cfg.stderr) process.stderr.write(cfg.stderr);
   process.exit(cfg.codigo ?? 0);
 });
+}
