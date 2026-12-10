@@ -7,9 +7,10 @@ const financas = { id: 'financas', nome: 'Finanças', contas: ['gmail'] };
 const base = { pessoas: [], skills: [{ id: 's' }], conexoes: [{ id: 'gmail' }, { id: 'drive' }] };
 
 test('conta do agente liga a ele; a que só a Revy usa liga só à Revy; rotina de agente apagado vai à Revy', () => {
-  const pares = ligacoes({ ...base, agentes: [revy, financas], crons: [{ id: 'c', agente: 'apagado' }, { id: 'd', agente: 'financas' }] });
+  const pares = ligacoes({ ...base, agentes: [revy, financas], crons: [{ id: 'c', agente: 'apagado' }, { id: 'sem' }, { id: 'd', agente: 'financas' }] });
   assert.ok(pares.some(([a, b]) => a === 'pessoa:financas' && b === 'fonte:gmail'));
   assert.ok(pares.some(([a, b]) => a === 'pessoa:revy' && b === 'cron:c'));
+  assert.ok(pares.some(([a, b]) => a === 'pessoa:revy' && b === 'cron:sem'));
   assert.ok(pares.some(([a, b]) => a === 'pessoa:financas' && b === 'cron:d'));
   assert.deepEqual(pares.filter(([a, b]) => b === 'fonte:drive'), [['pessoa:revy', 'fonte:drive']]);
   assert.deepEqual(pares.filter(([a]) => a === 'pessoa:financas').map(p => p[1]).sort(), ['cron:d', 'fonte:gmail']);

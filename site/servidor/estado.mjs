@@ -52,6 +52,7 @@ function fontesDoWorkspace(raiz, ambiente) {
 const IDS_FONTES = new Set(FONTES.map(([id]) => id));
 // Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
 const FONTE_DO_TOOLKIT = { gmail: 'email' };
+const idDoToolkit = nome => nome.replaceAll('_', '-');
 const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente', 'mcps']);
 const CATEGORIAS = new Set([
   'ler', 'listar', 'propor', 'propor_skill', 'propor_edicao', 'propor_cron', 'crons',
@@ -146,6 +147,7 @@ function projetarCron(cron, agora, atividade) {
   return {
     id: cron.id,
     pessoa: cron.pessoa,
+    ...(slug(cron.agente) ? { agente: cron.agente } : {}),
     ...(nome && nome.length <= 60 && !CONTROLE.test(nome) ? { nome } : {}),
     horario,
     quando: descreverHorario(cron.horario),
@@ -328,14 +330,14 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   const extras = [...new Set(ativas.filter(c => !FONTE_DO_TOOLKIT[c.toolkit]).map(c => c.toolkit))].map(toolkit => {
     const cs = ativas.filter(c => c.toolkit === toolkit);
     return {
-      id: toolkit.replaceAll('_', '-'), nome: nomeToolkit(toolkit), estado: 'configurado', medicao: 'sem medição', nota: nota(cs),
+      id: idDoToolkit(toolkit), nome: nomeToolkit(toolkit), estado: 'configurado', medicao: 'sem medição', nota: nota(cs),
       ...(porConta ? { toolkit, contas: cs.map(daConta), remocao: { tipo: 'composio', id: toolkit } } : { removivel: true, remocao: { tipo: 'composio', id: toolkit } }),
       ...(temMarca(raiz, toolkit) && { marca: `/marcas/composio/${toolkit}.svg` }),
     };
   }).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
   const proprias = !temDono ? [] : Object.entries(externas).filter(([, i]) => i.login === 'oauth').map(([n, i]) => ({
-    id: n.replaceAll('_', '-'), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n },
+    id: idDoToolkit(n), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n },
     ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
   })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
@@ -526,7 +528,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
 function agentesDoMapa({ raiz, pessoa, pessoas, conexoes }) {
   try {
     const todas = conexoes.map(f => f.id), existe = new Set(todas);
-    const daConta = c => conexoes.find(f => f.contas?.some(x => x.id === c.id))?.id ?? [c.id, FONTE_DO_TOOLKIT[c.toolkit] ?? String(c.toolkit).replaceAll('_', '-')].find(id => existe.has(id));
+    const daConta = c => conexoes.find(f => f.contas?.some(x => x.id === c.id))?.id ?? [c.id, FONTE_DO_TOOLKIT[c.toolkit] ?? idDoToolkit(String(c.toolkit))].find(id => existe.has(id));
     const agentes = estadoAgentes(raiz, pessoa).agentes.map(a => ({
       id: a.id, nome: a.nome, personagem: a.personagem, ...(a.revy && { revy: true }),
       contas: a.revy ? todas : [...new Set(a.contas.map(daConta).filter(Boolean))],

@@ -727,3 +727,8 @@ test('registro de agentes quebrado: snapshot sem agentes, o resto segue', async 
  await gravar('config/agentes.json','{'); const e=await snapshot({raiz,agora,buscar,pessoa:'ana'});
  assert.ok(!('agentes' in e)); assert.equal(e.pessoas[0].id,'ana');
 });
+test('snapshot leva o agente da rotina quando o cron tem um', async t => {
+ const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t);
+ await gravar(relativo.crons,[{id:'a',pessoa:'ana',horario:'0 8 * * *',agente:'financas'},{id:'b',pessoa:'ana',horario:'0 8 * * *'}]);
+ const e=await snapshot({raiz,agora,buscar}); assert.equal(e.crons[0].agente,'financas'); assert.ok(!('agente' in e.crons[1]));
+});
