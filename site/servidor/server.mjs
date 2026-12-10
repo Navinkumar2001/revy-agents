@@ -58,7 +58,7 @@ import QRCode from 'qrcode';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PADRAO_CONVERSA, ehClaude, ehClaudeCode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
-import { gerarConfigPeloGateway } from '../../ops/operacao/timer.mjs';
+import { gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
@@ -444,6 +444,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
         // Quem está no painel (a pessoa da sessão; o login antigo cai no único dono) e se pode mexer nas contas da Composio: só dono.
         const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
+        // Opções do formulário de agente. O login do Claude só é perguntado com o terminal ligado; falha ali vale como "não logado", não como 500.
+        const opcoesAgente = async () => {
+          let claudeLogado = false;
+          if (lerCliente(raiz).terminal === true) { try { claudeLogado = (await claudeCode.estado({rapido:true})).estado === 'logado'; } catch { /* sem resposta: Claude indisponível */ } }
+          return opcoesDoAgente({raiz,env:env ?? process.env,claudeLogado,pessoa:eu()});
+        };
         const podeComposio = () => !sessaoAtual.pessoa || ehDono();
         if (['GET','HEAD'].includes(pedido.method)) {
           // O link da linha "Fonte:" da conversa: arquivo .md da pasta da Revy, nas regras do brain__ler (podeVer, sem travessia).
@@ -487,7 +493,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,detalheDaRotina(cron));
           }
           // Tela Equipe: os agentes do dono e as contas de cada um. Só o dono.
-          if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...opcoesDoAgente({raiz,env:env ?? process.env,claudeLogado:(await claudeCode.estado({rapido:true})).estado === 'logado',pessoa:eu()}),csrf}); }
+          if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...await opcoesAgente(),csrf}); }
           if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoAgentes(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id')),csrf}); }
           // Tela Pessoas: papel, marca e exceções (config/pessoas.json) e o registro de uso do banco. Só o dono.
           if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora()),csrf}); }
@@ -778,7 +784,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/pessoas/salvar') { dono(); const r = salvarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit([relativo.pessoas])}); }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: gerarConfigPeloGateway(raiz), agora: agora() });
+          // Modelo sem chave ou sem terminal não vale: a mesma lista de disponibilidade que a tela recebe em /api/agentes/opcoes.
+          const modeloDisponivel = async (m) => (await opcoesAgente()).modelos.some((o) => o.id === m && o.disponivel === true);
+          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: gerarConfigPeloGatewayAssincrono(raiz), modeloDisponivel, agora: agora() });
           return json(200,{ ...r, commit: await gravarNoGit(mexidos) });
         }
         if (caminho === '/api/conversas/salvar') return json(200,await conversas.salvar(dono(),dados));

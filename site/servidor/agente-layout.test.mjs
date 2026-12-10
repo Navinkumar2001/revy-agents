@@ -26,11 +26,13 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas } = {}) {
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
-  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(() => navegador.close());
+  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
+  // O navegador fecha antes do servidor; as conexões abertas caem para o close não esperar.
+  t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const posts = [];
@@ -42,7 +44,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas } = {}) {
   return { p, posts, url };
 }
 
-test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar manda personagem vendas e vai à conversa', { skip: !CHROME }, async t => {
+test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar manda personagem vendas e vai à conversa', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
   await p.waitForSelector('.agente-form .ideias-rapidas');
   assert.equal(await p.locator('h1').textContent(), 'Novo agente');
@@ -62,7 +64,7 @@ test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar mand
   assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
 });
 
-test('Novo: erro do servidor aparece e o botão volta', { skip: !CHROME }, async t => {
+test('Novo: erro do servidor aparece e o botão volta', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agentes/novo', rotas: async ctx => { await ctx.unroute('**/api/agentes/criar'); await ctx.route('**/api/agentes/criar', r => r.fulfill({ status: 409, json: { erro: 'Já existe um agente com esse nome.' } })); } });
   await p.waitForSelector('.agente-form');
   await p.locator('[data-af=nome]').fill('Finanças');
@@ -73,7 +75,7 @@ test('Novo: erro do servidor aparece e o botão volta', { skip: !CHROME }, async
   assert.match(p.url(), /\/agentes\/novo$/);
 });
 
-test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai no salvar, toast Salvo', { skip: !CHROME }, async t => {
+test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai no salvar, toast Salvo', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
   await p.waitForSelector('.agente-form [data-af=nome]');
   assert.equal(await p.locator('h1').textContent(), 'Configurar Finanças');
@@ -81,6 +83,8 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
   assert.equal(await p.locator('a.voltar').textContent(), '← Voltar para a conversa');
   assert.equal(await p.locator('a[aria-current=page]').getAttribute('data-s'), 'equipe');
   assert.equal(await p.locator('.retrato .ag-av').evaluate(e => e.getBoundingClientRect().width), 120);
+  assert.equal(await p.locator('[data-af=nome]').getAttribute('maxlength'), '40');
+  assert.equal(await p.locator('[data-af=faz]').getAttribute('maxlength'), '160');
   assert.equal(await p.locator('[data-af=personagens]').isVisible(), false);
   assert.equal(await p.locator('[data-af=instrucoes]').inputValue(), 'Só leia.');
   await p.locator('#trocar-p').click();
@@ -91,10 +95,14 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
   assert.match(await sumiu.textContent(), /Gmail · da Bia/);
   assert.equal(await sumiu.locator('.troca').count(), 0);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
+  await p.locator('[data-af=nome]').fill('Caixa');
   await p.locator('[data-af=faz]').fill('Cuida do dinheiro e das faturas.');
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');
   assert.equal(await p.locator('.toast').textContent(), 'Salvo');
+  assert.equal(await p.locator('h1').textContent(), 'Configurar Caixa');
+  assert.equal(await p.title(), 'Configurar Caixa · Revy');
+  assert.equal(await p.locator('#apagar-abrir').textContent(), 'Apagar Caixa');
   const s = posts.find(x => x.rota === 'salvar');
   assert.equal(s.corpo.id, 'financas'); assert.ok(s.csrf);
   assert.deepEqual(s.corpo.dados.contas, ['gmail_a']);
@@ -104,7 +112,7 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
   assert.equal(await p.locator('[data-af=nome]').isDisabled(), false);
 });
 
-test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmação das rotinas', { skip: !CHROME }, async t => {
+test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmação das rotinas', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
   await p.waitForSelector('#rotinas .troca');
   assert.equal(await p.locator('#rotinas li').count(), 2);
@@ -120,7 +128,7 @@ test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmaçã
   assert.deepEqual(posts.find(x => x.rota === 'apagar').corpo, { id: 'financas' });
 });
 
-test('Configurar a Revy: sem botão Apagar e sem bloco de contas', { skip: !CHROME }, async t => {
+test('Configurar a Revy: sem botão Apagar e sem bloco de contas', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=revy' });
   await p.waitForSelector('.agente-form [data-af=nome]');
   assert.equal(await p.locator('h1').textContent(), 'Configurar Revy');
@@ -128,7 +136,7 @@ test('Configurar a Revy: sem botão Apagar e sem bloco de contas', { skip: !CHRO
   assert.equal(await p.locator('[data-af=contas]').count(), 0);
 });
 
-test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', { skip: !CHROME }, async t => {
+test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=fantasma' });
   await p.waitForSelector('.nao-existe');
   assert.match(await p.locator('.nao-existe').textContent(), /Esse agente não existe mais\./);

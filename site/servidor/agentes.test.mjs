@@ -158,3 +158,46 @@ test('estadoAgentes com id volta só esse agente, com as instruções; id que n�
   assert.equal(e.agentes[0].instrucoes, '');
   assert.throws(() => estadoAgentes(raiz, 'gustavo', 'fantasma'), (x) => x.status === 404 && x.message === 'Esse agente não existe mais.');
 });
+
+test('gateway recusou: o registro volta e a config é gerada de novo (duas chamadas)', async (t) => {
+  const raiz = await oficina(t); let n = 0;
+  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { n++; throw new Error('não'); } }), (e) => e.status === 500);
+  assert.equal(n, 2);
+});
+
+test('apagar: o gateway recusou, a pasta do agente continua e a mensagem é de apagar', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(join(raiz, 'privado/gustavo/agentes/financas/nota.txt'), 'meu trabalho');
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => { throw new Error('não'); } }),
+    (e) => e.status === 500 && /apagar/.test(e.message));
+  assert.equal(existsSync(join(raiz, 'privado/gustavo/agentes/financas/nota.txt')), true);
+  assert.ok(JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.financas);
+});
+
+test('apagar recusado: só as rotinas movidas voltam; o que foi escrito nesse meio tempo fica', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }]));
+  let primeira = true;
+  const regenerar = async () => {
+    if (primeira) { primeira = false; await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a' }, { id: 'b' }, { id: 'nova' }])); }
+    throw new Error('não');
+  };
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar }), (e) => e.status === 500);
+  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'nova' }]);
+});
+
+test('criar com nome que vira um id já usado diz o endereço', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() }), (e) => e.status === 409 && e.message === 'Já existe um agente com esse endereço (financas).');
+});
+
+test('modelo indisponível é 400, salvo se já era o do agente', async (t) => {
+  const raiz = await oficina(t), so = (ok) => async (m) => ok.includes(m);
+  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera(), modeloDisponivel: so(['openclaw']) }), (e) => e.status === 400);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  const r = await aplicarAgente({ raiz, acao: 'salvar', id: 'financas', dados: { ...novo, faz: 'outra' }, regenerar: regenera(), modeloDisponivel: so([]) });
+  assert.equal(r.id, 'financas');
+});
