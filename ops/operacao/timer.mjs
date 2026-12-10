@@ -272,7 +272,7 @@ export async function lacosDeAprendizado({ raiz, agora = Date.now(), perguntar, 
 const semNavegador = (lista = []) => lista.filter((t) => !/^playwright/i.test(t));
 const toolsDosPerfis = (config) => JSON.stringify(Object.entries(config?.agents?.entries ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, e]) => [p, semNavegador(e.tools?.allow), semNavegador(e.tools?.deny)]));
 
-function gerarConfigPeloGateway(raiz) {
+export function gerarConfigPeloGateway(raiz) {
   return async () => {
     const r = spawnSync("bash", [GATEWAY(), "config", "validate"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 120_000 });
     if (r.status !== 0) throw new Error("a config nova do gateway não passou: " + ((r.stderr || r.stdout || "").trim().split("\n").pop() ?? ""));

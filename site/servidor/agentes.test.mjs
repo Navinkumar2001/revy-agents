@@ -5,7 +5,9 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { estadoAgentes, opcoesDoAgente } from './agentes.mjs';
+import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
+import { readFileSync, existsSync } from 'node:fs';
+import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
 import { arquivoAgentes, arquivoComposioContas, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
@@ -92,4 +94,51 @@ test('GET /api/agentes/opcoes: só o dono', async (t) => {
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
   assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.equal(d.modelos.length, 3); assert.ok(d.csrf);
+});
+
+// Criar, salvar e apagar (aplicarAgente), com um regenerar falso.
+const novo = { nome: 'Finanças', personagem: 'financas', faz: 'cuida do caixa', instrucoes: 'x', modelo: 'claude', contas: [] };
+async function oficina(t) {
+  const raiz = await fixture(t);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true } }));
+  await mkdir(join(raiz, 'privado', 'gustavo'), { recursive: true });
+  return raiz;
+}
+const regenera = () => { const f = async () => { f.n++; }; f.n = 0; return f; };
+
+test('criar grava, sincroniza e regenera', async (t) => {
+  const raiz = await oficina(t), regenerar = regenera();
+  const r = await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar });
+  assert.equal(r.id, 'financas');
+  assert.equal(existsSync(join(raiz, 'privado/gustavo/agentes/financas/AGENTE.md')), true);
+  assert.equal(regenerar.n, 1);
+});
+
+test('gateway recusou: o arquivo volta', async (t) => {
+  const raiz = await oficina(t), antes = readFileSync(arquivoAgentes(raiz), 'utf8');
+  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { throw new Error('não'); } }),
+    (e) => e.status === 500 && e.message === 'O gateway recusou o agente novo; nada foi salvo.');
+  assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), antes);
+  assert.equal(existsSync(join(raiz, 'privado/gustavo/agentes/financas')), false);
+});
+
+test('apagar devolve as rotinas à Revy', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }]));
+  const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera() });
+  assert.equal(r.rotinasMovidas, 1);
+  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a' }, { id: 'b' }]);
+  assert.equal(r.mexidos.length, 2);
+});
+
+test('dois criar iguais em paralelo: um 200 e um 409', async (t) => {
+  const raiz = await oficina(t);
+  const r = await Promise.allSettled([1, 2].map(() => aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() })));
+  assert.deepEqual(r.map((x) => x.status === 'fulfilled' ? 200 : x.reason.status).sort(), [200, 409]);
+});
+
+test('instruções acima de 4000: 400', async (t) => {
+  const raiz = await oficina(t);
+  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, instrucoes: 'x'.repeat(4001) }, regenerar: regenera() }), (e) => e.status === 400);
 });
