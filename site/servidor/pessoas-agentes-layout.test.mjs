@@ -45,6 +45,7 @@ test('Pessoas: ligar Finanças na ficha da Ana manda a lista; "Todos" manda "tod
   assert.equal(await p.locator('#agentes-pessoa li .ag-av').first().evaluate(e => e.getBoundingClientRect().width), 34);
   await p.locator('#agentes-pessoa li', { hasText: 'Finanças' }).locator('.troca').click();
   await p.waitForFunction(() => document.querySelector('#agentes-pessoa li .troca[aria-checked=true]'));
+  assert.equal(await p.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Finanças', 'o foco volta à mesma troca');
   assert.deepEqual(posts, [{ pessoa: 'ana', agentes: ['financas'] }]);
   if (process.env.TELA_PESSOA) await p.screenshot({ path: process.env.TELA_PESSOA });
   await p.locator('#agentes-todos').click();
@@ -72,6 +73,7 @@ test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link le
   assert.equal(await p.locator('#quem-liberar').getAttribute('href'), '/pessoas');
   if (process.env.TELA_AGENTE) await p.screenshot({ path: process.env.TELA_AGENTE });
   await ana.locator('.troca').click();
+  assert.equal(await ana.locator('.troca').getAttribute('disabled'), null, 'sem disabled enquanto grava');
 
   await p.waitForFunction(() => document.querySelector('#quem-fala li:nth-child(2) .troca[aria-checked=false]'));
   assert.deepEqual(posts, [{ pessoa: 'ana', agentes: [] }]);

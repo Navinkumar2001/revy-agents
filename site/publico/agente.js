@@ -152,10 +152,10 @@ async function montarQuemFala() {
     const pessoa = pessoas.find((x) => x.id === b.dataset.p), liga = b.getAttribute('aria-checked') !== 'true';
     const atuais = pessoa.agentes === 'todos' ? todosIds : pessoa.agentes;
     const novos = liga ? [...atuais, id] : atuais.filter((x) => x !== id);
-    const aviso = document.getElementById('erro-quem'); aviso.hidden = true; ocupado = true; b.disabled = true;
+    const aviso = document.getElementById('erro-quem'); aviso.hidden = true; ocupado = true; b.setAttribute('aria-disabled', 'true');
     try { await enviar('/api/pessoas/agentes', csrf, { pessoa: pessoa.id, agentes: novos }); pessoa.agentes = novos; b.setAttribute('aria-checked', String(liga)); }
     catch (e) { aviso.textContent = e.message; aviso.hidden = false; }
-    b.disabled = false; ocupado = false;
+    b.removeAttribute('aria-disabled'); ocupado = false;
   });
 }
 await montarQuemFala();

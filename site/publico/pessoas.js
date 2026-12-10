@@ -117,9 +117,10 @@ async function gravarTelegram(id, valor, ok) {
 
 // Agentes que a pessoa usa (a Revy é de todos e não entra). Cada troca grava na hora, sem passar pela barra Salvar.
 let agentesOcupado = false;
-function troca(rotulo, ligada, desligada, id) {
+function troca(rotulo, ligada, desligada, id, chave) {
   const b = el('button', 'troca'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligada)); b.setAttribute('aria-label', rotulo); b.disabled = desligada;
   if (id) b.id = id;
+  b.dataset.chave = chave ?? id ?? '';
   return b;
 }
 function agentes(p) {
@@ -136,7 +137,7 @@ function agentes(p) {
   const ul = el('ul', 'agentes-lista');
   for (const a of lista) {
     const li = el('li', 'agente-linha'), av = el('span', 'agente-av'); av.innerHTML = avatarHtml(a, 34);
-    const on = ligados.includes(a.id), b = troca(a.nome, on, todos);
+    const on = ligados.includes(a.id), b = troca(a.nome, on, todos, null, a.id);
     b.addEventListener('click', () => salvar(on ? ligados.filter(x => x !== a.id) : [...ligados, a.id]));
     li.append(av, el('b', null, a.nome), b);
     ul.append(li);
@@ -148,12 +149,13 @@ async function gravarAgentes(id, valor) {
   if (agentesOcupado) return;
   const nota = $('agentes-msg'); nota.classList.remove('erro'); nota.textContent = '';
   agentesOcupado = true;
+  const foco = document.activeElement?.dataset?.chave;
   try {
     const d = await pedir('/api/pessoas/agentes', { pessoa: id, agentes: valor });
     dados.pessoas = dados.pessoas.map(x => (x.id === id ? { ...x, agentes: d.pessoa.agentes } : x));
   } catch (e) { nota.classList.add('erro'); nota.textContent = e.message; }
   agentesOcupado = false;
-  if (sel === id) agentes(pessoa(id));
+  if (sel === id) { agentes(pessoa(id)); if (foco) document.querySelector(`#agentes-pessoa [data-chave="${CSS.escape(foco)}"]`)?.focus(); }
 }
 
 // Cada aplicativo tem um acesso só: nenhum, só ler ou ler e fazer. Por baixo, cada tool do aplicativo vira uma liberação.

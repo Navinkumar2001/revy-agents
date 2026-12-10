@@ -42,3 +42,4 @@
 .quem-linha .canal{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .quem-linha .canal svg{width:16px;height:16px;flex:none}
 #quem-liberar{justify-self:start;margin:4px 0 8px}
+.quem-linha .troca[aria-disabled=true]{opacity:.5;cursor:progress}
