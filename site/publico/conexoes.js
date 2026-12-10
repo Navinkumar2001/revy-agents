@@ -5,7 +5,6 @@ import { iconeFonte, marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: 'Sua assistente.', contas: [] }];
 
 function elemento(tag, texto, classe) {
@@ -73,7 +72,7 @@ function linha(item, conta, i) {
 function desenhar() {
   const linhas = itens.flatMap((item) => item.contas.map((conta) => ({ item, conta })));
   if (aberta && !linhas.some((l) => l.conta.id === aberta)) aberta = null;
-  ul.replaceChildren(...(linhas.length ? linhas.map(({ item, conta }, i) => linha(item, conta, i)) : [Object.assign(elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio'))]));
+  ul.replaceChildren(...(linhas.length ? linhas.map(({ item, conta }, i) => linha(item, conta, i)) : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
 }
 
 async function atualizar() {

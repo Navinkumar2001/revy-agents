@@ -39,7 +39,11 @@ async function subir(t, { dono = true, largura = 1280, altura = 900 } = {}) {
   const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(() => navegador.close());
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
-  const p = await ctx.newPage(); await p.goto(url + '/conexoes');
+  const p = await ctx.newPage(); p.erros = [];
+  // As consultas /api/* do trilho e da página dão 403/503 para quem não é dono: esperado. Arquivo estático falho ou erro de script conta.
+  p.on('response', r => r.status() >= 400 && !new URL(r.url()).pathname.startsWith('/api/') && p.erros.push(r.status() + ' ' + r.url()));
+  p.on('pageerror', e => p.erros.push(e.message)); p.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && p.erros.push(m.text()));
+  await p.goto(url + '/conexoes');
   return p;
 }
 
@@ -72,8 +76,10 @@ test('celular 390x844: "Conectar nova" abaixo da lista', { skip: !CHROME }, asyn
   assert.ok(topo > fundo, `aside (${topo}) abaixo da lista (${fundo})`);
 });
 
-test('colaborador: sem erro de script e a página abre', { skip: !CHROME }, async t => {
+test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum erro de script', { skip: !CHROME }, async t => {
   const p = await subir(t, { dono: false });
   await p.locator('.conexoes-vazio').waitFor();
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
+  assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
+  assert.deepEqual(p.erros, []);
 });
