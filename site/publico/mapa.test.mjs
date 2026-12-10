@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ligacoes, rotuloDoAnel } from './mapa.mjs';
+import { rotinasDoAgente } from './vista.mjs';
 
 const revy = { id: 'revy', nome: 'Revy', revy: true, contas: ['gmail', 'drive'] };
 const financas = { id: 'financas', nome: 'Finanças', contas: ['gmail'] };
@@ -30,4 +31,10 @@ test('sem agentes o mapa liga as pessoas como antes', () => {
 test('o rótulo do anel é AGENTES com agentes e PESSOAS sem eles', () => {
   assert.equal(rotuloDoAnel({ agentes: [revy] }), 'AGENTES');
   assert.equal(rotuloDoAnel({ pessoas: [] }), 'PESSOAS');
+});
+
+test('selecionar um agente filtra as rotinas dele; a sem agente ou de agente apagado é da Revy', () => {
+  const estado = { agentes: [revy, financas], crons: [{ id: 'a', agente: 'financas' }, { id: 'b', agente: 'apagado' }, { id: 'c' }, { id: 'd', agente: 'revy' }] };
+  assert.deepEqual(rotinasDoAgente(estado, 'financas').map(c => c.id), ['a']);
+  assert.deepEqual(rotinasDoAgente(estado, 'revy').map(c => c.id), ['b', 'c', 'd']);
 });

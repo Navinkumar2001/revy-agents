@@ -1,4 +1,4 @@
-import { atividadePara, errosPara } from './vista.mjs';
+import { atividadePara, errosPara, rotinasDoAgente } from './vista.mjs';
 import { iconeFonte, marcaFonte } from './galaxia.mjs';
 import { criarMapa, VISTAS } from './mapa.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './modelos-ui.js';
@@ -36,9 +36,11 @@ function nomePessoa(id) {return estado.pessoas.find(p=>p.id===id)?.nome || id;}
 // O perfil em foco: a pessoa escolhida, ou a dona do cron escolhido. Filtra rotinas, erros e atividade.
 function pessoaSelecionada() {
   if(!selecionado)return null;
-  if(selecionado.tipo==='pessoa')return estado.agentes?null:selecionado.id;   // agente não é pessoa: não filtra rotinas nem erros
+  if(selecionado.tipo==='pessoa')return estado.agentes?null:selecionado.id;   // agente não é pessoa: erros e atividade não trazem o agente, ficam sem filtro
   return selecionado.tipo==='cron'?estado.crons.find(c=>c.id===selecionado.id)?.pessoa??null:null;
 }
+// O agente em foco: só com agentes no estado, o escolhido no anel. Filtra as rotinas (o agente de cada uma está no estado).
+function agenteSelecionado() {return estado.agentes&&selecionado?.tipo==='pessoa'?selecionado.id:null;}
 function itemSelecionado() {
   if(!selecionado)return null;
   return {fonte:estado.conexoes,cron:estado.crons,skill:estado.skills,pessoa:estado.agentes??estado.pessoas}[selecionado.tipo]?.find(i=>i.id===selecionado.id)||null;
@@ -98,7 +100,7 @@ function desenharDetalhe(item,tipo) {
     const conversar=elemento('a','Conversar','acao pri'),configurar=elemento('a','Configurar','acao');
     conversar.href=`/conversa?agente=${encodeURIComponent(item.id)}`;configurar.href=`/agente?id=${encodeURIComponent(item.id)}`;acoes.append(conversar,configurar);
   }
-  if(tipo==='pessoa')for(const cron of estado.crons.filter(c=>estado.agentes?c.agente===item.id:c.pessoa===item.id)) {
+  if(tipo==='pessoa')for(const cron of (estado.agentes?rotinasDoAgente(estado,item.id):estado.crons.filter(c=>c.pessoa===item.id))) {
     const b=elemento('button',cron.id,'acao');b.type='button';b.addEventListener('click',()=>selecionar(cron,'cron'));acoes.append(b);
   }
     if(tipo==='skill'||tipo==='cron'){const b=elemento('button',tipo==='skill'?'Apagar skill':'Apagar rotina','acao perigo');b.type='button';b.addEventListener('click',()=>pedirApagar(item,tipo));acoes.append(b);}
@@ -409,10 +411,10 @@ const SECOES={
     return {resumo:'Perfis cadastrados e atividade observada.'};
   }},
   rotinas:{titulo:'Tarefas agendadas',tipo:'cron',render(c) {
-    const pessoa=pessoaSelecionada(),crons=estado.crons.filter(x=>!pessoa||x.pessoa===pessoa);
+    const agente=agenteSelecionado(),pessoa=agente?null:pessoaSelecionada(),crons=agente?rotinasDoAgente(estado,agente):estado.crons.filter(x=>!pessoa||x.pessoa===pessoa);
     c.append(nova('Nova rotina','rotina'),crons.length?lista(crons.map(x=>linha(x,'cron',x.status==='desligada'?`${nomePessoa(x.pessoa)}. Desligada, não roda. Última: ${hora(x.ultima)}.`:`${nomePessoa(x.pessoa)}. Próxima: ${x.proxima?hora(x.proxima):'fora dos próximos 7 dias'}. Última: ${hora(x.ultima)}.`,x.status==='desligada'?'desligada':x.resultado==='sem registro'?x.status:x.resultado)))
-      :vazio(pessoa?'Nenhum cron aprovado para esta pessoa.':'Nenhuma tarefa agendada. Crie a primeira pelo botão acima.'));
-    return {resumo:(pessoa?nomePessoa(pessoa)+'. ':'')+'Próximas execuções no horário de São Paulo.'};
+      :vazio(agente?'Nenhuma rotina para este agente.':pessoa?'Nenhum cron aprovado para esta pessoa.':'Nenhuma tarefa agendada. Crie a primeira pelo botão acima.'));
+    return {resumo:(agente?estado.agentes.find(a=>a.id===agente)?.nome+'. ':pessoa?nomePessoa(pessoa)+'. ':'')+'Próximas execuções no horário de São Paulo.'};
   }},
   skills:{titulo:'Skills disponíveis',tipo:'skill',render(c) {
     c.append(nova('Nova skill','skill'),estado.skills.length?lista(estado.skills.map(s=>{

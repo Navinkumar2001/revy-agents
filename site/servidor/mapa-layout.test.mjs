@@ -39,7 +39,11 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
   return p;
 }
 
-const caixas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"]')].map(li => { const [x, y, r] = li.dataset.caixa.split(' ').map(Number); return { id: li.dataset.id, x, y, r }; }));
+const nums = v => v.split(' ').map(Number);
+const caixas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"]')].map(li => ({ id: li.dataset.id, rosto: li.dataset.caixa, rotulo: li.dataset.rotulo })))
+  .then(l => l.map(c => { const [x, y, r] = nums(c.rosto), [rx, ry, rw, rh] = nums(c.rotulo); return { id: c.id, x, y, r, rotulo: { x: rx, y: ry, w: rw, h: rh } }; }));
+const cruzaCaixas = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const cruzaCirculo = (b, c) => { const px = Math.max(b.x, Math.min(c.x, b.x + b.w)), py = Math.max(b.y, Math.min(c.y, b.y + b.h)); return Math.hypot(px - c.x, py - c.y) < c.r; };
 
 test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !CHROME }, async t => {
   const p = await subir(t);
@@ -49,6 +53,13 @@ test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !
     const d = Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y);
     assert.ok(d >= cs[i].r + cs[j].r, `${cs[i].id} e ${cs[j].id} se cruzam: distância ${d.toFixed(1)} < ${(cs[i].r + cs[j].r).toFixed(1)}`);
   }
+  // rótulos: nenhum par se cruza e nenhum cobre rosto (o próprio ou o de outro); o rótulo AGENTES também fica livre
+  for (let i = 0; i < cs.length; i++) {
+    for (let j = i + 1; j < cs.length; j++) assert.ok(!cruzaCaixas(cs[i].rotulo, cs[j].rotulo), `rótulos de ${cs[i].id} e ${cs[j].id} se cruzam`);
+    for (const c of cs) assert.ok(!cruzaCirculo(cs[i].rotulo, c), `rótulo de ${cs[i].id} cobre o rosto de ${c.id}`);
+  }
+  const [ax, ay, aw, ah] = nums(await p.locator('#mapa').getAttribute('data-anel')), anel = { x: ax, y: ay, w: aw, h: ah };
+  for (const c of cs) { assert.ok(!cruzaCirculo(anel, c), `rótulo AGENTES cobre o rosto de ${c.id}`); assert.ok(!cruzaCaixas(anel, c.rotulo), `rótulo AGENTES cobre o rótulo de ${c.id}`); }
 });
 
 test('buscar "finan" seleciona pessoa:financas e a ficha liga para a conversa e a configuração', { skip: !CHROME }, async t => {

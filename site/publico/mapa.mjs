@@ -191,9 +191,11 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, rotuloAnel, COR.pessoa, pessoas.length], [205, 'ROTINAS', COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, 'FONTES', COR.fonte, fontes.length]]) {
       // órbita sem nenhum nó fica tracejada e apagada: o lugar existe, só está vazio
       g.globalAlpha = guia.orbitas * (tem ? .16 : .08); g.strokeStyle = P.muted; if (!tem) g.setLineDash([3, 7]); g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); g.setLineDash([]);
-      const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14;
-      g.globalAlpha = guia.orbitas; g.fillStyle = P.bg; g.fillRect(cx - w / 2, cy - r * k - 8, w, 16);
-      g.globalAlpha = guia.orbitas * (foco ? .25 : tem ? .85 : .4); g.fillStyle = cor; g.fillText(texto, cx, cy - r * k + 4);
+      // com rostos o anel está coberto por eles: o rótulo desce para dentro dele, onde não há rosto
+      const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14, ly = cy - (rot === 'AGENTES' ? r - 48 : r) * k;
+      if (rot === 'AGENTES') cv.dataset.anel = [cx - w / 2, ly - 8, w, 16].map(v => Math.round(v)).join(' ');
+      g.globalAlpha = guia.orbitas; g.fillStyle = P.bg; g.fillRect(cx - w / 2, ly - 8, w, 16);
+      g.globalAlpha = guia.orbitas * (foco ? .25 : tem ? .85 : .4); g.fillStyle = cor; g.fillText(texto, cx, ly + 4);
     }
     if (guia.roda > .01) { g.globalAlpha = guia.roda * .14; g.strokeStyle = P.muted; g.beginPath(); g.arc(cx, cy, 400 * k, 0, TAU); g.stroke(); }
     if (guia.esfera > .01) { g.strokeStyle = P.muted; for (const [rx, ry, a] of [[440, 150, .12], [400, 400, .07], [150, 430, .06]]) { g.globalAlpha = guia.esfera * a * 1.6; g.beginPath(); g.ellipse(cx, cy, rx * k, ry * k, -.12, 0, TAU); g.stroke(); } }
@@ -264,7 +266,6 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
         g.save(); forma(n, x, y, r * .94); g.clip(); g.fillStyle = P.surface; g.fill();
         if (document.documentElement.dataset.theme !== 'light') { const h = g.createRadialGradient(x, y, 0, x, y, r); h.addColorStop(0, P.text + '29'); h.addColorStop(1, P.text + '00'); g.fillStyle = h; g.fillRect(x - r, y - r, r * 2, r * 2); }   // halo do tema escuro, como no cartão
         g.drawImage(n.rosto, x - r * 1.05, y - r * 1.05, r * 2.1, r * 2.1); g.restore();
-        if (!(ms - n.tli < 200)) { n.tli = ms; if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`); if (n.li) n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); }   // caixa do rosto na lista acessível
       }
       else if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
       const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
@@ -272,10 +273,20 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
         const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
         g.font = grande ? `650 ${12 * Math.sqrt(k)}px Manrope,sans-serif` : `500 ${10.5 * Math.sqrt(k)}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
         // rótulo embaixo do nó; na roda ele escorrega para fora do círculo
-        const w = g.measureText(n.nome).width, h = Math.hypot(n.x, n.y) || 1, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q;
-        const tx = x + dx * (r + 10 + w / 2), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
-        g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(n.nome, tx, ty);
+        let nome = n.nome;
+        // rosto no anel: o rótulo sai radialmente para fora, os vizinhos se alternam em duas filas e cada um cabe em duas cordas
+        const face = n.tipo === 'pessoa' && n.rosto && guia.orbitas > .99 && guia.roda < .01 && pessoas.length > 1;
+        if (face) { const max = 4 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8; while (nome.length > 1 && g.measureText(nome).width > max) nome = nome.slice(0, -2).trimEnd() + '…'; }
+        const w = g.measureText(nome).width, h = Math.hypot(n.x, n.y) || 1, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q;
+        let tx = x + dx * (r + 10 + w / 2), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
+        if (face) {   // caixa (w+8 x 15) encostada na tangente do rosto, na direção radial; a fila de fora sobe 16 px
+          const ux = n.x / h, uy = n.y / h, d = r + 6 + Math.abs(ux) * (w / 2 + 4) + Math.abs(uy) * 7.5 + (n.i % 2) * 16;
+          tx = x + ux * d; ty = y + uy * d + 3.5;
+          if (n.li) n.li.dataset.rotulo = [tx - w / 2 - 4, ty - 11, w + 8, 15].map(v => Math.round(v * 10) / 10).join(' ');
+        }
+        g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(nome, tx, ty);
       }
+      if (n.tipo === 'pessoa' && n.rosto && !(ms - n.tli < 200)) { n.tli = ms; if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`); if (n.li) n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); }   // caixa do rosto na lista acessível
     }
     g.globalAlpha = 1;
     requestAnimationFrame(quadro);
