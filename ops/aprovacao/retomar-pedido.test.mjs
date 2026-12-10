@@ -83,3 +83,9 @@ test("avisarVencidos: pedido vencido do colaborador avisa uma vez e some da list
   // decidir depois de vencido continua dizendo que expirou
   assert.equal((await decidir(registro, { id: a.id, pessoa: "gustavo", decisao: "aceitar" }, depois + 2000)).erro, "O pedido expirou.");
 });
+
+test("chave de outra pessoa na conversa: nada é retomado", async () => {
+  const raiz = montar(), rodou = [];
+  await retomarPedido({ raiz, aprovacao: aprovacaoDe({ chave: "agent:bia:telegram:direct:999", sessao: "x" }), decisao: "aceitar", rodar: async (a) => { rodou.push(a); } });
+  assert.equal(rodou.length, 0);
+});

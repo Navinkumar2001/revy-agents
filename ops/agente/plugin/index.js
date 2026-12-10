@@ -32,6 +32,8 @@ export default {
   register(api) {
     const ultimoRun = new Map();
     // O agentId do gateway é a entrada: a pessoa (a Revy dela) ou pessoa--agente. Regra de pessoa lê a pessoa; sessão fica com o id cru.
+    // A entrada do gateway (`ana` ou `ana--financas`): é com ela que os pedidos de aprovação são gravados e decididos.
+    const entradaDoCtx = (ctx) => ctx?.agentId;
     const pessoaDoCtx = (ag, ctx) => (typeof ctx?.agentId === "string" ? ag.pessoaDaEntrada(ctx.agentId) : ctx?.agentId);
     // OPENCLAW_STATE_DIR é a pasta do perfil que o próprio gateway está usando.
     const guarda = import(pathToFileURL(join(MOTOR, "ops", "operacao", "consumo.mjs")).href)
@@ -119,7 +121,7 @@ export default {
     const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs")])
       .then(([a, b, r, c, p, push, s, ap, br, se, ag]) => {
         const abrir = b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR });
-        return { ...a, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx) };
+        return { ...a, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
       });
     // Pedido novo também vai por push para quem está sem o painel aberto (ops/operacao/push.mjs). Falhar aqui não muda a decisão.
     const avisarPorPush = (a, pessoa, pedido) => a.push.avisar(pessoa, { titulo: "Precisa da sua aprovação", corpo: `${pedido.titulo}${pedido.onde ? ` · ${pedido.onde}` : ""}`, url: pedido.sessao ? `/conversa?abrir=${encodeURIComponent(pedido.sessao)}` : "/conversa", tag: `aprov-${pedido.id}` })
@@ -181,21 +183,18 @@ export default {
         const destino = canal === "telegram" ? { chat: ctx.chatId ?? daChave(ctx)?.[2] ?? ctx.senderId ?? ctx.requester?.senderId, conta: ctx.accountId ?? ctx.requester?.accountId }
           : canal === "whatsapp" ? { chat: ctx.chatId ?? ctx.senderId ?? ctx.requester?.senderId ?? daChave(ctx)?.[2], conta: ctx.accountId ?? ctx.requester?.accountId } : null;
         // Quem não é dono pede ao dono: o pedido segue a entrada e a chamada, e só o painel dele decide (ops/aprovacao/retomar-pedido.mjs retoma a conversa).
-        const aprovador = a.aprovadorDe(a.lerPessoas(WORKSPACE), a.pessoaDe(ctx));
-        const r = await a.conferir(a.registro, { agente: a.pessoaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar, aprovador });
+        const r = await a.avaliarChamada(a.registro, { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), agentes: a.lerAgentes(WORKSPACE), chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
+        const aprovador = r.aprovador;
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
         try { const p = await passos; gravar(p, ctx, { tipo: "aprovacao", ...a.publica(r.aprovacao) }); } catch { /* sem passos: o pedido segue no registro */ }
         if (aprovador) {
           if (r.nova) {
             avisarPorPush(a, aprovador, r.aprovacao);
-            const pessoa = r.aprovacao.pessoa ?? a.pessoaDe(ctx).split("--")[0];
-            const quem = a.pessoaDe(ctx).includes("--") ? (a.lerAgentes(WORKSPACE)[a.pessoaDe(ctx).split("--")[1]]?.nome ?? "agente") : "Revy";
-            enviarAoDono(`${pessoa[0].toUpperCase()}${pessoa.slice(1)} pediu pelo ${quem}: ${a.acaoDoTitulo(r.aprovacao.titulo)}. Decida no painel, em Esperando você.`)
-              .catch((e) => api.logger?.warn?.(`brain-tetos: aviso ao dono falhou: ${e?.message}`));
+            enviarAoDono(r.avisoAoDono).catch((e) => api.logger?.warn?.(`brain-tetos: aviso ao dono falhou: ${e?.message}`));
           }
           marcarBarrado(ctx, ev);
-          return { block: true, blockReason: `Pedi ao ${aprovador} para aprovar: ${a.acaoDoTitulo(r.aprovacao.titulo)}.` };
+          return { block: true, blockReason: r.motivo };
         }
         if (r.nova) avisarPorPush(a, a.pessoaDe(ctx), r.aprovacao);
         // Pedido novo ou ainda aberto: a mensagem do agente vira a pergunta nos dois casos.
@@ -248,7 +247,7 @@ export default {
           try { const z = await zap; if (z.whatsappAtivo(WORKSPACE)) { destino = { chat: z.numeroParaEnvio(ESTADO(), dona.numero) }; canal = "whatsapp"; } } catch { /* sem o canal, como hoje */ }
         }
       }
-      const r = await a.conferir(a.registro, { agente: a.pessoaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id });
+      const r = await a.conferir(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id });
       if (r.passa) { a.rotinas.contarArriscada(WORKSPACE, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);
       if (r.nova) avisarPorPush(a, cron.pessoa, r.aprovacao);
@@ -266,7 +265,7 @@ export default {
       try {
         const canal = canalDe(ctx);
         if (!doMensageiro(canal) || ctx.jobId || !ctx.agentId) return undefined;
-        const a = await aprovacao, nota = await a.notaDosPedidosDeRotina(a.registro, a.pessoaDe(ctx));
+        const a = await aprovacao, nota = await a.notaDosPedidosDeRotina(a.registro, a.entradaDe(ctx));
         return nota ? { appendSystemContext: nota } : undefined;
       } catch { return undefined; }
     });
@@ -279,9 +278,9 @@ export default {
         if (!doMensageiro(canal)) return undefined;
         const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
         if (!decisao) return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
-        const alvo = await a.alvoDoSim(a.registro, a.pessoaDe(ctx), chave(ctx));
+        const alvo = await a.alvoDoSim(a.registro, a.entradaDe(ctx), chave(ctx));
         if (!alvo) return undefined;
-        const d = await a.decidir(a.registro, { id: alvo.id, agente: a.pessoaDe(ctx), decisao });
+        const d = await a.decidir(a.registro, { id: alvo.id, agente: a.entradaDe(ctx), decisao });
         if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
         if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
       } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação não foi lida: ${erro?.message}`); }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -409,8 +409,10 @@ test("aprovadorDe: colaborador (Revy ou agente) tem o dono como aprovador; dono 
   assert.equal(aprovadorDe(pessoas, "bia--trabalho"), "gustavo");
   assert.equal(aprovadorDe(pessoas, "gustavo"), null);
   assert.equal(aprovadorDe(pessoas, "gustavo--financas"), null);
-  assert.equal(aprovadorDe(pessoas, "reflexao"), null);
+  assert.equal(aprovadorDe(pessoas, "ze"), "gustavo");
+  assert.equal(aprovadorDe(pessoas, "ze--financas"), "gustavo");
   assert.equal(aprovadorDe({ ana: {} }, "ana"), null);
+  assert.equal(aprovadorDe(undefined, "ana"), null);
 });
 
 test("timesheet: a ação pedida por ana gera aprovação com aprovador gustavo", async () => {
@@ -418,4 +420,23 @@ test("timesheet: a ação pedida por ana gera aprovação com aprovador gustavo"
   const r = await conferir(e, { agente: "ana--trabalho", chave: "k", sessao: "s", toolName: "timesheet_ana__acao_lancar_horas", params: { horas: 2 }, aprovador: aprovadorDe(pessoas, "ana--trabalho") }, 1000);
   assert.equal(r.passa, false);
   assert.equal(r.aprovacao.aprovador, "gustavo");
+});
+
+test("avaliarChamada: o pedido do agente fica na ENTRADA, o aviso diz o nome do agente e a Revy diz Revy", async () => {
+  const e = estado(), pessoas = { gustavo: { dono: true }, ana: {} }, agentes = { financas: { nome: "Finanças" } };
+  const chamada = { chave: "k", sessao: "s", ...envio };
+  const f = await avaliarChamada(e, { entrada: "ana--financas", pessoas, agentes, chamada }, 1000);
+  assert.equal(f.aprovacao.agente, "ana--financas");
+  assert.equal(f.aprovacao.aprovador, "gustavo");
+  assert.equal(f.avisoAoDono, "Ana pediu pelo Finanças: mandar um e-mail para joao@x.com. Decida no painel, em Esperando você.");
+  assert.equal(f.motivo, "Pedi ao gustavo para aprovar: mandar um e-mail para joao@x.com.");
+  const revy = await avaliarChamada(e, { entrada: "ana", pessoas, agentes, chamada }, 1000);
+  assert.equal(revy.aprovacao.agente, "ana");
+  assert.match(revy.avisoAoDono, /^Ana pediu pelo Revy:/);
+  // outra entrada da mesma pessoa não reaproveita o pedido
+  assert.notEqual(revy.aprovacao.id, f.aprovacao.id);
+  // o dono não muda: sem aviso, sem aprovador
+  const dono = await avaliarChamada(e, { entrada: "gustavo", pessoas, agentes, chamada }, 1000);
+  assert.equal(dono.aprovador, null);
+  assert.equal(dono.motivo, undefined);
 });

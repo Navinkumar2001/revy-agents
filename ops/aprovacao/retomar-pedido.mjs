@@ -26,7 +26,8 @@ export function enviosDoMotor(raiz, { ambiente = process.env } = {}) {
 function conversaDe(raiz, r) {
   const chave = destinoDaChave(r.chave) ? r.chave : chaveDaSessao(raiz, r.agente, r.sessao);
   const alvo = destinoDaChave(chave);
-  return alvo ? { chave, ...alvo } : null;
+  // Só a conversa da própria pessoa: chave de outra pessoa não é retomada nem recebe aviso.
+  return alvo && String(chave).startsWith(`agent:${pessoaDaEntrada(r.agente)}:`) ? { chave, ...alvo } : null;
 }
 
 async function avisarNoCanal(raiz, r, { canal, destino }, texto, enviar, estado) {

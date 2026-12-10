@@ -284,11 +284,24 @@ const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(c
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
 export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
 
-// Quem aprova o que `entrada` pede: o dono, quando quem pede (a pessoa da entrada) está no registro e não é dono; senão ninguém
-// (o dono aprova o próprio pedido, como sempre). `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
+// Quem aprova o que `entrada` pede: o dono, para todo mundo que não é dono (colaborador cadastrado ou pessoa que nem
+// está no registro: falha fechada). Sem nenhum dono no registro (instalação de uma pessoa só), ninguém: o fluxo de sempre.
+// `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
 export function aprovadorDe(pessoas, entrada) {
-  const quem = pessoas?.[pessoaDaEntrada(entrada ?? "")];
-  return quem && quem.dono !== true ? donoDe(pessoas) ?? null : null;
+  const dono = donoDe(pessoas ?? {});
+  if (!dono) return null;
+  return pessoas[pessoaDaEntrada(entrada ?? "")]?.dono === true ? null : dono;
+}
+
+// A chamada com efeito de uma entrada (Revy `ana` ou agente `ana--financas`), pronta para o plugin: o pedido fica gravado
+// na ENTRADA, e o que o dono lê, o que o agente lê e o aviso saem do mesmo lugar. `agentes` é lerAgentes(raiz).
+export async function avaliarChamada(registro, { entrada, pessoas, agentes = {}, chamada }, agora = Date.now()) {
+  const aprovador = aprovadorDe(pessoas, entrada);
+  const r = await conferir(registro, { ...chamada, agente: entrada, aprovador }, agora);
+  if (r.passa || !aprovador) return { ...r, aprovador };
+  const acao = acaoDoTitulo(r.aprovacao.titulo), pessoa = pessoaDaEntrada(entrada), agente = agenteDaEntrada(entrada);
+  const quem = agente === "revy" ? "Revy" : agentes[agente]?.nome ?? agente;
+  return { ...r, aprovador, avisoAoDono: `${pessoa[0].toUpperCase()}${pessoa.slice(1)} pediu pelo ${quem}: ${acao}. Decida no painel, em Esperando você.`, motivo: `Pedi ao ${aprovador} para aprovar: ${acao}.` };
 }
 
 // Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
