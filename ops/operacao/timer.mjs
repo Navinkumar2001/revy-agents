@@ -286,7 +286,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const arquivo = join(estado, "openclaw.json");
     if (!existsSync(arquivo)) return { regenerada: false, vencidas };
     const atual = JSON.parse(readFileSync(arquivo, "utf8"));
-    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true })));
+    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true })), !!process.env.TS_MCP_URL?.trim());
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };

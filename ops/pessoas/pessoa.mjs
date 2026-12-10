@@ -59,7 +59,7 @@ export function lerPessoas(raiz) {
 //                            opcional (AAAA-MM-DD, vale até o fim do dia). Quem aplica é ops/aprovacao/permissoes.mjs.
 // A pasta do brain e o navegador não entram por exceção: são da própria pessoa ou do dono.
 const TOOL_DE_INTEGRACAO = /^[a-z0-9][a-z0-9_-]*__[A-Za-z0-9_-]+$/;
-const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__/i;
+const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__|^timesheet(_[a-z0-9-]+)?__/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATA = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -228,6 +228,8 @@ export function juntarDiario(pasta) {
   return pedacos.length;
 }
 
+const donoDe = (registro) => Object.keys(registro).sort().find((n) => registro[n]?.dono === true);
+
 export function sincronizar(raiz) {
   const base = join(raiz, "privado");
   if (!existsSync(base)) return [];
@@ -239,7 +241,7 @@ export function sincronizar(raiz) {
   try { agentes = lerAgentes(raiz); } catch (err) { erroAgentes = err; }
   for (const pessoa of pessoas) {
     copiar(raiz, join(base, pessoa), pessoa);
-    if (agentes && registro[pessoa]) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes, agentesDaPessoa(registro[pessoa], agentes));
+    if (agentes && registro[pessoa]) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes, agentesDaPessoa(registro[pessoa], agentes), registro[pessoa], donoDe(registro));
     juntarDiario(join(base, pessoa));
   }
   if (erroAgentes) throw erroAgentes;
@@ -251,7 +253,7 @@ export function sincronizar(raiz) {
 // config/agentes.json sai, só se tem AGENTE.md (foi a sincronização que a criou); a de acesso tirado fica (histórico),
 // e o que está fora de agentes/ não se mexe. Pessoa fora do registro nem entra aqui. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
-function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids) {
+function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids, ficha, dono) {
   const base = join(pasta, "agentes");
   const existentes = Object.keys(agentes).filter((id) => id !== REVY);
   if (ids.length === 0 && !existsSync(base)) return;
@@ -261,11 +263,14 @@ function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids) {
     if (entrada.isDirectory() && !existentes.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
   }
   for (const id of ids) {
-    const { nome, faz, instrucoes } = agentes[id];
+    const { nome, faz, instrucoes, contas } = agentes[id];
+    // Agente com a conta timesheet e pessoa sem login: diz o que responder (o registro não tem nome de exibição, vale o slug).
+    const semLogin = Array.isArray(contas) && contas.includes("timesheet") && !ficha?.timesheet
+      ? `\n\nSe ${pessoa} não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao ${dono ?? "dono"}."` : "";
     const dir = join(base, id);
     mkdirSync(dir, { recursive: true });
     copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n`);
-    writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}\n`);
+    writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}${semLogin}\n`);
   }
 }
 

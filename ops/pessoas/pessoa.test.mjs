@@ -268,7 +268,7 @@ test("validarPermissoes recusa marca, modo, data e tool inválidos, com o nome d
   assert.throws(ruim({ liberado: [lib("GMAIL_SEND_EMAIL", "escrita")] }), /ana: tool inválida/);
   assert.throws(ruim({ liberado: [lib("composio__A", "leitura"), lib("composio__A", "escrita")] }), /ana: tool repetida/);
   // O que é de outra pessoa ou do dono não se libera por exceção: pasta da empresa e navegador.
-  for (const tool of ["brain_bia__ler", "brain__ler", "playwright__browser_click"]) assert.throws(ruim({ liberado: [lib(tool, "leitura")] }), /não se libera por exceção/, tool);
+  for (const tool of ["brain_bia__ler", "brain__ler", "playwright__browser_click", "timesheet_ana__acao_x"]) assert.throws(ruim({ liberado: [lib(tool, "leitura")] }), /não se libera por exceção/, tool);
   assert.doesNotThrow(() => validarPermissoes({ ana: {}, bia: { liberado: [] } }));
 });
 
@@ -526,4 +526,16 @@ test("validarPermissoes confere timesheet { usuario, id, tokenId } e timesheetAc
   assert.throws(() => validarPermissoes({ ana: { timesheet: { ...ok, tokenId: "x" } } }), /timesheet/);
   assert.throws(() => validarPermissoes({ ana: { timesheet: "ana@x.com" } }), /timesheet/);
   assert.throws(() => validarPermissoes({ ana: { timesheetAcoes: "sim" } }), /timesheetAcoes/);
+});
+
+test("sincronizar avisa no AGENTE.md quem não tem login no timesheet", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "bia" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, { ...AGENTE, contas: ["timesheet"] });
+  definirAgentesDaPessoa(r, "bia", [id]);
+  sincronizar(r);
+  const texto = readFileSync(join(r, "privado", "bia", "agentes", id, "AGENTE.md"), "utf8");
+  assert.ok(texto.includes('Se bia não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao gustavo."'));
 });

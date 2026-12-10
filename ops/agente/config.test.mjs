@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { agentesComToolkits, montarConfig, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
+import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
 const ana = { telegram: { id: 1000000001 } };
@@ -893,4 +894,53 @@ test("agentes: CLI com composio-contas.json quebrado mantém o agente, sem tools
   assert.ok(e, "o agente continua com entrada");
   assert.ok(!e.tools.allow.some((t) => t.startsWith("composio_")));
   assert.ok(!Object.keys(c.mcp.servers).some((s) => s.includes("--")));
+});
+
+// ---- Timesheet por pessoa ----
+
+const TS = { usuario: "u@x.com", id: "11111111-2222-4333-8444-555555555555", tokenId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" };
+const agentesTs = { revy: REVY_DO_ARQUIVO, trabalho: { ...financas, nome: "Trabalho", contas: ["timesheet"] }, __toolkits: toolkitsAg };
+const comTs = (pessoas, { timesheet = true, agentes = agentesTs } = {}) =>
+  montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, {}, [], modulosPessoas, false, true, agentes, timesheet);
+const pessoasTs = { gustavo: { dono: true, timesheet: { ...TS, usuario: "g@x.com" } }, ana: { timesheet: TS, agentes: ["trabalho"] }, bia: { agentes: ["trabalho"] } };
+
+test("timesheet: a entrada de agente com a conta e login ganha só as tools da própria pessoa", () => {
+  const e = comTs(pessoasTs).agents.entries["ana--trabalho"].tools;
+  assert.ok(e.allow.includes("timesheet_ana__*"));
+  assert.ok(e.deny.includes("timesheet_gustavo__*") && !e.deny.includes("timesheet_ana__*"));
+  assert.ok(e.deny.includes("timesheet_ana__acao_*"));
+});
+
+test("timesheet: quem não tem login não ganha tool, e tudo dos outros fica negado", () => {
+  const e = comTs(pessoasTs).agents.entries["bia--trabalho"].tools;
+  assert.ok(!e.allow.some((t) => t.startsWith("timesheet_")));
+  assert.ok(["timesheet_ana__*", "timesheet_gustavo__*"].every((t) => e.deny.includes(t)));
+});
+
+test("timesheet: sem TS_MCP_URL (flag desligada) não há servidor nem tool", () => {
+  const c = comTs(pessoasTs, { timesheet: false });
+  assert.deepEqual(Object.keys(c.mcp.servers).filter((k) => k.startsWith("timesheet_")), []);
+  assert.ok(!JSON.stringify(c.agents.entries).includes("timesheet_"));
+});
+
+test("timesheet: o servidor de cada pessoa usa a URL e o token dela, por referência", () => {
+  const s = comTs(pessoasTs).mcp.servers;
+  assert.deepEqual(s.timesheet_ana, { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: "Bearer ${TS_TOKEN_ANA}" } });
+  assert.equal(s.timesheet_bia, undefined);
+});
+
+test("timesheet: a Revy de quem não é dono não ganha a tool; a do dono ganha e mantém as ações", () => {
+  const c = comTs(pessoasTs);
+  const ana = c.agents.entries.ana.tools, gab = c.agents.entries.gustavo.tools;
+  assert.ok(!ana.allow.some((t) => t.startsWith("timesheet_")));
+  assert.ok(["timesheet_ana__*", "timesheet_gustavo__*"].every((t) => ana.deny.includes(t)));
+  assert.ok(gab.allow.includes("timesheet_gustavo__*") && !gab.deny.includes("timesheet_gustavo__acao_*"));
+  assert.ok(gab.deny.includes("timesheet_ana__*"));
+});
+
+test("timesheet: o dono com a conta no agente mantém as ações; a reflexão nega tudo", () => {
+  const c = comTs({ ...pessoasTs, gustavo: { ...pessoasTs.gustavo, agentes: "todos" } });
+  const e = c.agents.entries["gustavo--trabalho"].tools;
+  assert.ok(e.allow.includes("timesheet_gustavo__*") && !e.deny.includes("timesheet_gustavo__acao_*"));
+  assert.ok(["timesheet_ana__*", "timesheet_gustavo__*"].every((t) => c.agents.entries[PERFIL_REFLEXAO].tools.deny.includes(t)));
 });
