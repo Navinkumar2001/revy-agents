@@ -92,8 +92,6 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
   .barra{left:58px;right:58px;top:8px}.abas{flex:1;min-width:0;padding:3px}.abas a{padding:8px 11px}.busca,#atualizar,.vao,.lido,.so-desktop,.canto{display:none}
   .painel{top:auto;left:8px;right:8px;bottom:76px;width:auto;height:58vh;transform:translateY(18px)}
   .ficha{left:8px;bottom:76px;max-height:60vh}
-  /* No celular a folha da seção e a ficha ocupam o pé da tela: o Conversar sai da frente enquanto estão abertas. */
-  body:has(.painel.on) .fab-conversa,body:has(.ficha.on) .fab-conversa{display:none}
 }
 .nova{margin:12px 0 6px}
 .fonte-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
@@ -211,9 +209,7 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
 .chaves input:checked+.chave-tr{background:var(--claro)}.chaves input:checked+.chave-tr::after{transform:translateX(14px);background:var(--bg)}
 .chaves input:focus-visible+.chave-tr{outline:2px solid var(--gelo);outline-offset:2px}
 .ferramentas .rodape{display:flex;align-items:center;gap:10px}.ferr-msg{color:var(--muted);font-size:12px}
-/* Seção pedida pelo endereço (secao-inicial.js) enquanto o app.js carrega: item certo aceso e painel já no lugar. */
-html[data-secao=skills] .trilho a[data-s=mapa],html[data-secao=rotinas] .trilho a[data-s=mapa],html[data-secao=conexoes] .trilho a[data-s=mapa]{color:var(--muted);background:none}
-html[data-secao=skills] .trilho a[data-s=skills],html[data-secao=rotinas] .trilho a[data-s=rotinas],html[data-secao=conexoes] .trilho a[data-s=conexoes]{color:var(--bg);background:var(--gelo)}
+/* Seção pedida pelo endereço (secao-inicial.js) enquanto o app.js carrega: painel já no lugar. */
 html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:none}
 
 /* Contas de um app da Composio (site/publico/contas-app.mjs). Mesmo divisor e título da lista de ferramentas logo
