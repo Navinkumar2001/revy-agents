@@ -1,5 +1,6 @@
 // Tela Equipe: os cartões dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
 import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
+import { decidirPedido, urlDaConversa } from '/decidir-aprovacao.mjs';
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -61,8 +62,8 @@ function desenhar() {
   equipe.querySelectorAll('a.ag:not(.novo)').forEach((e) => e.remove());
   equipe.insertAdjacentHTML('afterbegin', lista.map((a, i) => cartao(a, i, contagem[a.id] || 0)).join(''));
   espera.innerHTML = abertas.length ? abertas.map((p) => {
-    const a = porId[dono(p)] ?? { id: dono(p), nome: 'Revy', personagem: dono(p) };
-    return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(p.titulo || '')}</p><div class="acoes"><button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button><a class="acao fantasma" href="/conversa?agente=${encodeURIComponent(a.id)}">Ver na conversa</a></div></div></section>`;
+    const a = porId[dono(p)] ?? { id: 'revy', nome: 'Agente apagado', personagem: 'revy' };
+    return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(p.titulo || '')}</p><div class="acoes"><button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button><a class="acao fantasma" href="${esc(urlDaConversa(p))}">Ver na conversa</a></div></div></section>`;
   }).join('') : '<p class="nada">Nada esperando por você.</p>';
   ajustarAvatares(); for (const c of equipe.querySelectorAll("a.ag[data-i]")) c.style.setProperty("--i", c.dataset.i);
 }
@@ -74,8 +75,10 @@ espera.addEventListener('click', async (ev) => {
   const q = b.closest('.q'); q.querySelector('.erro')?.remove();
   const falhou = (texto) => { irmaos.forEach((x) => { x.disabled = false; }); const e = document.createElement('span'); e.className = 'erro'; e.setAttribute('role', 'alert'); e.textContent = texto; q.append(e); };
   try {
-    const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: b.dataset.id, decisao: b.dataset.d }) });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); return falhou(d.erro || 'Não foi possível concluir.'); }
+    const pedido = abertas.find((p) => p.id === b.dataset.id);
+    const r = await decidirPedido(pedido ?? { id: b.dataset.id }, b.dataset.d, pegarCsrf);
+    if (r.navegou) return; // pedido do painel: a conversa decide e o agente retoma lá
+    if (!r.ok) return falhou(r.erro || 'Não foi possível concluir.');
     abertas = abertas.filter((p) => p.id !== b.dataset.id); desenhar();
   } catch { falhou('O painel não respondeu.'); }
 });

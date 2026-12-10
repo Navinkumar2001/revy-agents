@@ -13,7 +13,7 @@
 // O primeiro argumento das funções de estado é o registro: registroNoBanco (gateway e painel) ou
 // registroEmMemoria (testes). Tudo é assíncrono; os ganchos do gateway já são.
 import { createHash, randomBytes } from "node:crypto";
-import { agenteDaEntrada } from "../agente/agentes.mjs";
+import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -283,10 +283,12 @@ export async function conferir(registro, { agente, chave, sessao, toolName, para
 }
 
 // Decisão de uma pessoa. `agente` confere que quem decide é quem pediu. Devolve o registro ou o motivo.
-export async function decidir(registro, { id, agente, decisao }, agora = Date.now()) {
+// `pessoa` (só o painel): o dono decide o pedido de qualquer entrada dele (a Revy e os agentes `pessoa--agente`);
+// os canais continuam com `agente` exato.
+export async function decidir(registro, { id, agente, pessoa, decisao }, agora = Date.now()) {
   if (decisao !== "aceitar" && decisao !== "recusar") return { erro: "Decisão inválida." };
   let r = await lerAprovacao(registro, id);
-  if (!r || r.agente !== agente) return { erro: "Pedido não encontrado." };
+  if (!r || (pessoa !== undefined ? pessoaDaEntrada(r.agente ?? "") !== pessoa : r.agente !== agente)) return { erro: "Pedido não encontrado." };
   r = await vencer(registro, r, agora);
   const respondido = (atual) => ({ erro: atual.estado === "expirado" ? "O pedido expirou." : "O pedido já foi respondido.", aprovacao: atual });
   if (r.estado !== "pendente") return respondido(r);
@@ -303,6 +305,8 @@ export const daConversaDoZap = (pedidos, agente, { criada, proxima = null, canal
 export const daSessao = async (registro, sessao, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.sessao === sessao);
 // O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
 export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
+// A tela Equipe: o que espera o "sim" de qualquer entrada da pessoa (Revy e agentes).
+export const pendentesDaPessoa = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora)).filter((r) => pessoaDaEntrada(r.agente ?? "") === pessoa && r.estado === "pendente");
 export const pendentesDaConversa = async (registro, agente, chave, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.chave === chave && r.estado === "pendente");
 // Conversa limpa: o pedido que esperava o "sim" nela não tem mais de onde ser respondido. Devolve quantos venceram.
 export async function vencerDaConversa(registro, agente, chave, agora = Date.now()) {

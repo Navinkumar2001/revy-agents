@@ -1,11 +1,11 @@
 // Tela Conexões: uma linha por conta conectada (GET /api/estado, só o dono), com o rosto de quem a usa (GET /api/agentes).
 // Clicar na linha abre o painel de contas do app (renomear, remover); à direita, "Conectar nova".
-import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
+import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 
-const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: 'Sua assistente.', contas: [] }];
+const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
 function elemento(tag, texto, classe) {
   const n = document.createElement(tag);
@@ -47,7 +47,7 @@ function pastilha(item) {
   return chip;
 }
 
-let lista = SO_REVY, itens = [], aberta = null; // aberta: id da conta cujo painel está aberto
+let lista = SO_REVY, itens = [], soApps = [], aberta = null; // aberta: id da conta cujo painel está aberto
 const ul = document.getElementById('conectadas');
 const contasDoApp = criarContasDoApp({ elemento, api, aoMudar: () => atualizar() });
 
@@ -69,18 +69,33 @@ function linha(item, conta, i) {
   return li;
 }
 
+// App ligado sem lista de contas (Composio sem módulo de pessoas, ou MCP do "Conectar nova"): uma linha do app, sem painel de contas.
+function linhaDoApp(item, i) {
+  const li = elemento('li'), b = elemento('div', undefined, 'linha');
+  const txt = elemento('span', undefined, 'txt'); txt.append(elemento('strong', item.nome || nomeDoApp(item.id)));
+  const tag = elemento('span', 'conectado', 'tag'); tag.style.setProperty('--c', 'var(--green)');
+  b.append(pastilha(item), txt, tag); li.append(b); li.style.setProperty('--i', i);
+  return li;
+}
+
 function desenhar() {
   const linhas = itens.flatMap((item) => item.contas.map((conta) => ({ item, conta })));
   if (aberta && !linhas.some((l) => l.conta.id === aberta)) aberta = null;
-  ul.replaceChildren(...(linhas.length ? linhas.map(({ item, conta }, i) => linha(item, conta, i)) : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
+  const apps = soApps.map((item, i) => linhaDoApp(item, linhas.length + i));
+  ul.replaceChildren(...(linhas.length || apps.length ? [...linhas.map(({ item, conta }, i) => linha(item, conta, i)), ...apps] : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
 }
 
 async function atualizar() {
   const todas = await conexoes();
   itens = todas.filter((f) => f.toolkit && Array.isArray(f.contas) && f.contas.length);
+  const ligada = (f) => (f.estado === 'configurado' || f.estado === 'conectado') && f.remocao && f.remocao.tipo !== 'integracao';
+  soApps = todas.filter((f) => !itens.includes(f) && !(Array.isArray(f.contas) && f.contas.length) && ligada(f));
   desenhar();
 }
 
 lista = await agentes();
 await atualizar();
 document.getElementById('nova').append(criarLigarApp({ api, aoLigar: () => atualizar() }));
+// OAuth feito em outra aba: ao voltar para esta, lê de novo.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizar({ soSeMudou: true }); });
+window.addEventListener('focus', () => atualizar({ soSeMudou: true }));
