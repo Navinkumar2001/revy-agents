@@ -1,14 +1,18 @@
 // Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor e
 // exceções por tool. Só o dono chega aqui (o servidor confere antes). Número não sai:
 // a tela só diz se a pessoa tem Telegram ligado.
-import { definirPermissoes, definirTelegram, lerPessoas, registrar } from '../../ops/pessoas/pessoa.mjs';
+import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, lerPessoas, registrar, sincronizar } from '../../ops/pessoas/pessoa.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
 import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
 import { erro } from './skills.mjs';
+import { lerAgentes } from '../../ops/agente/agentes.mjs';
+import { naFila } from './agentes.mjs';
+import { readFileSync } from 'node:fs';
+import { gravarAtomico } from '../../ops/comum/util.mjs';
 import { nomeToolkit, temMarca } from '../../ops/conexoes/composio.mjs';
 import { marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
-import { relativo } from "../../ops/comum/caminhos.mjs";
+import { arquivoPessoas, relativo } from "../../ops/comum/caminhos.mjs";
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
@@ -32,6 +36,8 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   // Só com o canal ativo (lido a cada pedido); o número em si nunca sai.
   ...(whatsappAtivo(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
   ...(telegramMultipessoaLigado(raiz) && { telegramEditavel: id !== donoDoTelegram(registro)?.[0] }),
+  // Dono: "todos". Colaborador: "todos" ou os ids que ainda existem (sem campo, lista vazia: só a Revy).
+  agentes: perfil.dono === true || perfil.agentes === 'todos' ? 'todos' : agentesDaPessoa(perfil, lerAgentes(raiz)),
   liberado: (perfil.liberado ?? []).map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? null, vigente: vigente({ ate }, agora) })),
 });
 
@@ -109,4 +115,25 @@ export function definirTelegramPelaTela(raiz, { pessoa, id }, agora = Date.now()
   }
   const todos = lerPessoas(raiz);
   return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
+}
+
+// Quais agentes a pessoa usa (tela Pessoas): "todos" ou lista de ids. Grava, sincroniza as pastas e pede a config nova
+// ao gateway, na mesma fila do aplicarAgente; se ele recusar, config/pessoas.json volta como era.
+export function salvarAgentesDaPessoa({ raiz, pessoa, agentes, regenerar, agora = Date.now() }) {
+  return naFila(raiz, async () => {
+    pessoaValida(raiz, pessoa);
+    if (lerPessoas(raiz)[pessoa].dono === true) throw erro(400, 'O dono usa todos os agentes.');
+    if (agentes !== 'todos' && !(Array.isArray(agentes) && agentes.every((a) => typeof a === 'string'))) throw erro(400, 'Agentes inválidos: use "todos" ou uma lista de ids.');
+    const arquivo = arquivoPessoas(raiz), antes = readFileSync(arquivo, 'utf8');
+    try { definirAgentesDaPessoa(raiz, pessoa, agentes); }
+    catch (e) { gravarAtomico(arquivo, antes); throw erro(400, e.message); }
+    try { sincronizar(raiz); await regenerar(); }
+    catch {
+      gravarAtomico(arquivo, antes);
+      try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
+      throw erro(500, 'O gateway recusou a mudança; nada foi salvo.');
+    }
+    const todos = lerPessoas(raiz);
+    return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
+  });
 }

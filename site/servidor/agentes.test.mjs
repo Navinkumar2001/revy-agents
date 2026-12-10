@@ -35,7 +35,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'modelo', 'nome', 'personagem', 'revy']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'modelo', 'nome', 'personagem', 'quem', 'revy']);
 });
 
 test('agente não-Revy mantém github e navegador como especiais', async (t) => {
@@ -141,4 +141,38 @@ test('dois criar iguais em paralelo: um 200 e um 409', async (t) => {
 test('instruções acima de 4000: 400', async (t) => {
   const raiz = await oficina(t);
   await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, instrucoes: 'x'.repeat(4001) }, regenerar: regenera() }), (e) => e.status === 400);
+});
+
+test('apagar tira o id da lista das pessoas; lista que esvazia perde o campo; "todos" fica', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['financas'] }, bia: { agentes: ['financas', 'x'] }, caio: { agentes: 'todos' } }));
+  const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera() });
+  const p = JSON.parse(readFileSync(arquivoPessoas(raiz), 'utf8'));
+  assert.deepEqual(p.ana, {}); assert.deepEqual(p.bia, { agentes: ['x'] }); assert.equal(p.caio.agentes, 'todos');
+  assert.ok(r.mexidos.includes('config/pessoas.json'));
+});
+
+test('apagar sem ninguém com acesso não mexe em config/pessoas.json', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera() });
+  assert.equal(r.mexidos.includes('config/pessoas.json'), false);
+});
+
+test('apagar com o gateway recusando devolve config/pessoas.json', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['financas'] } }));
+  const antes = readFileSync(arquivoPessoas(raiz), 'utf8');
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => { throw new Error('não'); } }), (e) => e.status === 500);
+  assert.equal(readFileSync(arquivoPessoas(raiz), 'utf8'), antes);
+});
+
+test('estadoAgentes: quem usa cada agente, com nome e canais; a Revy, todos', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009', telegram: { id: 1000000009 } }, ana: { agentes: ['agenda'], telegram: { id: 5 } }, bia: {} }));
+  const e = estadoAgentes(raiz, 'gustavo'), por = (id) => e.agentes.find((a) => a.id === id).quem;
+  assert.deepEqual(por('agenda'), [{ pessoa: 'ana', nome: 'Ana', canais: ['telegram'] }, { pessoa: 'gustavo', nome: 'Gustavo', canais: ['whatsapp', 'telegram'] }]);
+  assert.deepEqual(por('revy').map((q) => q.pessoa), ['ana', 'bia', 'gustavo']);
 });
