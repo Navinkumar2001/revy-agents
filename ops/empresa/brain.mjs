@@ -833,7 +833,9 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   const lista = lerCrons(raiz);
   const { id, pessoa, nome, pedido, enviaPara, projeto } = proposta;
   // O agente pode ter sido apagado entre a proposta e o "sim": falha clara, segue pendente.
-  const agente = validarAgenteDaRotina(raiz, proposta.agente, pessoa);
+  // Proposta que muda uma rotina sem dizer o agente (propor_cron não manda): a rotina segue no agente em que estava.
+  const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
+  const agente = validarAgenteDaRotina(raiz, proposta.agente ?? (antiga >= 0 ? lista[antiga].agente : undefined), pessoa);
   // Escrita direta do dono não tem o clique que aprovava as ações com efeito junto: a rotina nasce sem nenhuma
   // liberada. Quando tentar uma, o executor pula e pergunta (ops/aprovacao/crons.mjs), e o "sim" libera (RULES.md 3).
   const acoes = direto ? [] : validarAcoes(proposta.acoes);
@@ -844,7 +846,6 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   // A versão amarra as ações aprovadas a horário, pedido, enviaPara e projeto: editar zera.
   const versao = versaoDaRotina({ horario, pedido, enviaPara, projeto: projeto ?? null, agente });
   // Proposta que muda uma rotina: a entrada antiga (da mesma pessoa) sai e a nova ocupa o lugar dela, com o mesmo id.
-  const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
   const entrada = { id: antiga >= 0 ? proposta.muda : id, pessoa, ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), ...(agente ? { agente } : {}), horario, pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString() };
   // Mudar pela conversa não religa a rotina que o dono desligou na tela.
   if (antiga >= 0 && lista[antiga].ligada === false) entrada.ligada = false;
