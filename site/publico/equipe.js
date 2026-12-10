@@ -1,6 +1,6 @@
 // Tela Equipe: os cartões dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
 import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
-import { decidirPedido, urlDaConversa } from '/decidir-aprovacao.mjs';
+import { decidirPedido, urlDaConversa, tituloDoPedido } from '/decidir-aprovacao.mjs';
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -54,7 +54,6 @@ let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
 // Só o dono cria agente: com a lista de verdade o cartão "Novo agente" aparece; colaborador (só a Revy) não o vê.
 equipe.querySelector('.novo').hidden = lista === SO_REVY;
-const maiuscula = (t) => { const x = String(t ?? ''); return x.charAt(0).toUpperCase() + x.slice(1); };
 const dono = (p) => p.agente || 'revy';
 
 function desenhar() {
@@ -66,7 +65,7 @@ function desenhar() {
     const a = porId[dono(p)] ?? { id: 'revy', nome: 'Agente apagado', personagem: 'revy' };
     const alheio = Boolean(p.aprovador); // pedido de um colaborador: quem decide é o dono, e ele não abre a conversa do outro
     const aguarda = alheio && lista === SO_REVY; // o colaborador vê o próprio pedido; decidir daria 403
-    const titulo = alheio ? `${maiuscula(p.pessoa)} pediu pelo ${a.nome}: ${p.titulo || ''}` : (p.titulo || '');
+    const titulo = tituloDoPedido(p, a.nome);
     const acoes = aguarda ? `<small>Esperando o ${esc(p.aprovador)}</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Ver na conversa</a>`}`;
     return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
   }).join('') : '<p class="nada">Nada esperando por você.</p>';

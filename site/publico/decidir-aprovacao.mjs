@@ -2,6 +2,10 @@
 // (o navegador manda "Aprovado: …" ao agente), então vai até ela; no Telegram e no WhatsApp o servidor decide e retoma o agente.
 export const urlDaConversa = (a) => a.sessao ? `/conversa?abrir=${encodeURIComponent(a.sessao)}` : '/conversa';
 
+export const maiuscula = (t) => { const x = String(t ?? ''); return x.charAt(0).toUpperCase() + x.slice(1); };
+// Texto puro (quem mostra escapa): pedido de colaborador diz quem pediu e por qual agente; o resto fica com o título.
+export const tituloDoPedido = (p, nomeAgente) => p.aprovador ? `${maiuscula(p.pessoa)} pediu pelo ${nomeAgente}: ${p.titulo || ''}` : (p.titulo || '');
+
 export function urlDaDecisao(a, decisao) {
   return `/conversa?abrir=${encodeURIComponent(a.sessao ?? '')}&aprov=${encodeURIComponent(a.id)}&decisao=${decisao}`;
 }
