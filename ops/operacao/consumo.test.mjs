@@ -97,6 +97,20 @@ test("soma do dia de São Paulo: tokens, custo gravado, chamadas de tool e turno
   assert.ok(!JSON.stringify(uso).includes("TEXTO_"));
 });
 
+test("o gasto das entradas pessoa--agente conta para a pessoa, e só para ela", async () => {
+  const estado = estadoNovo();
+  banco(estado, "ana", [["s1", HOJE_CEDO, resposta({ custo: 0.01, run: "r1" })]]);
+  banco(estado, "ana--financas", [["s1", HOJE_CEDO, resposta({ custo: 0.02, run: "r2" })]]);
+  banco(estado, "bia--financas", [["s1", HOJE_CEDO, resposta({ custo: 0.5, run: "r3" })]]);
+  banco(estado, "outra--x", [["s1", HOJE_CEDO, resposta({ custo: 0.7, run: "r4" })]]);
+  const uso = await usoDoDia({ raiz: raiz(), estado, pessoas: ["ana", "bia"], agora: AGORA, diario: diarioEmMemoria() });
+  assert.equal(Math.round(uso.pessoas.ana.custoUsd * 1000), 30);
+  assert.equal(uso.pessoas.ana.chamadasModelo, 2);
+  assert.equal(Math.round(uso.pessoas.bia.custoUsd * 1000), 500);
+  assert.deepEqual(Object.keys(uso.pessoas).sort(), ["ana", "bia"]);
+  assert.deepEqual(uso.falhas, []);
+});
+
 test("sem custo gravado vale a tabela de preço; modelo fora da tabela conta em semPreco", async () => {
   const estado = estadoNovo();
   banco(estado, "ana", [

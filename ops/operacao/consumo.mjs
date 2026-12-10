@@ -18,7 +18,7 @@ import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, registrarErro } from "../comum/erros.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
-import { pessoaDaEntrada } from "../agente/agentes.mjs";
+import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { arquivoTetos } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
@@ -251,8 +251,10 @@ export async function usoDoDia({ raiz, estado, pessoas, agora = Date.now(), maxI
   const lido = guarda ? await guarda.ler(hoje).catch(() => null) : null;
   const diario = lido && lido.pessoas && typeof lido.pessoas === "object" ? lido : { dia: hoje, quando: 0, pessoas: {} };
   const nomes = pessoas.filter((p) => typeof p === "string" && SLUG.test(p));
-  const falhas = [];
-  const fresco = agora - diario.quando < maxIdadeMs && agora >= diario.quando && nomes.every((p) => Object.hasOwn(diario.pessoas, p));
+  // O diário é por entrada do gateway (a Revy e cada pessoa--agente); a soma por pessoa vem no fim.
+  const entradas = entradasDasPessoas(nomes, estado ?? "");
+  const falhasDe = new Set();
+  const fresco = agora - diario.quando < maxIdadeMs && agora >= diario.quando && entradas.every((p) => Object.hasOwn(diario.pessoas, p));
   if (!fresco) {
     let sqlite, zlib;
     try {
@@ -262,7 +264,7 @@ export async function usoDoDia({ raiz, estado, pessoas, agora = Date.now(), maxI
       return { dia: hoje, quando: null, motivo: "este Node não lê o banco do OpenClaw", pessoas: {}, ultimo: null, falhas: nomes };
     }
     const opcoes = { agora, abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync };
-    for (const p of nomes) {
+    for (const p of entradas) {
       const arquivo = join(estado, "agents", p, "agent", "openclaw-agent.sqlite");
       const anterior = Object.hasOwn(diario.pessoas, p) ? diario.pessoas[p] : { sessoes: {}, ultimo: null };
       // Perfil que nunca conversou não tem banco: uso zero, não falha.
@@ -277,7 +279,7 @@ export async function usoDoDia({ raiz, estado, pessoas, agora = Date.now(), maxI
         const ultimo = [anterior.ultimo, lido.ultimo].filter(Boolean).sort((a, b) => b.quando - a.quando)[0] ?? null;
         diario.pessoas[p] = { sessoes, ultimo, ...(lido.ilegiveis ? { ilegiveis: lido.ilegiveis } : {}) };
       } catch {
-        falhas.push(p);
+        falhasDe.add(pessoaDaEntrada(p));
         diario.pessoas[p] = anterior;
       }
     }
@@ -288,18 +290,20 @@ export async function usoDoDia({ raiz, estado, pessoas, agora = Date.now(), maxI
   const porPessoa = {};
   let ultimo = null;
   for (const p of nomes) {
-    const d = Object.hasOwn(diario.pessoas, p) ? diario.pessoas[p] : { sessoes: {}, ultimo: null };
     const soma = ZERO();
     const porModelo = {};
-    for (const s of Object.values(d.sessoes ?? {})) {
-      for (const c of CAMPOS) soma[c] += numero(s?.[c]);
-      for (const [m, v] of modelosValidos(s?.modelos)) { const t = (porModelo[m] ??= { usd: 0, respostas: 0 }); t.usd += v.usd; t.respostas += v.respostas; }
+    for (const e of entradas.filter((x) => pessoaDaEntrada(x) === p)) {
+      const d = Object.hasOwn(diario.pessoas, e) ? diario.pessoas[e] : { sessoes: {}, ultimo: null };
+      for (const s of Object.values(d.sessoes ?? {})) {
+        for (const c of CAMPOS) soma[c] += numero(s?.[c]);
+        for (const [m, v] of modelosValidos(s?.modelos)) { const t = (porModelo[m] ??= { usd: 0, respostas: 0 }); t.usd += v.usd; t.respostas += v.respostas; }
+      }
+      const u = d.ultimo;
+      if (u && typeof u.modelo === "string" && Number.isFinite(u.quando) && (!ultimo || u.quando > ultimo.quando)) ultimo = { modelo: u.modelo, quando: u.quando };
     }
     porPessoa[p] = { ...soma, porModelo };
-    const u = d.ultimo;
-    if (u && typeof u.modelo === "string" && Number.isFinite(u.quando) && (!ultimo || u.quando > ultimo.quando)) ultimo = { modelo: u.modelo, quando: u.quando };
   }
-  return { dia: hoje, quando: diario.quando, motivo: null, pessoas: porPessoa, ultimo, falhas };
+  return { dia: hoje, quando: diario.quando, motivo: null, pessoas: porPessoa, ultimo, falhas: [...falhasDe] };
 }
 
 // A guarda que o plugin do gateway chama. `antesDaResposta` roda antes de o modelo ser chamado

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { arquivoSessoesGuarda } from "../comum/caminhos.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
-import { idValido, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
 
 export const PARADA_MS = 2 * 3_600_000;
 export const LIMITE_TOKENS = 150_000;
@@ -70,15 +70,6 @@ export function lerSessoes(arquivoSqlite, { abrir, descomprimir, guarda = {}, ag
   }
 }
 
-// As entradas do gateway de cada pessoa: a Revy (o slug da pessoa) e os agentes (pessoa--agente) que já têm pasta em
-// estado/agents. Olhar a pasta, e não o registro de agentes, cobre também a conversa de um agente apagado.
-function entradasDas(pessoas, estado) {
-  let pastas = [];
-  try { pastas = readdirSync(join(estado, "agents")); } catch { /* sem pasta: só as Revys */ }
-  const agentes = pastas.filter((n) => { const i = n.indexOf("--"); return i > 0 && pessoas.includes(n.slice(0, i)) && idValido(n.slice(i + 2)); }).sort();
-  return [...pessoas, ...agentes];
-}
-
 // Lê, decide e executa. Falha numa conversa vai para `falhas` e não para as outras.
 // `enviar` recebe `{ para: "dono", texto }` (forma de enviarTelegram, ops/canal/telegram.mjs) no Telegram e
 // `{ canal: "whatsapp", numero, texto }` no WhatsApp: o aviso vai à conversa que foi limpa. Com `telegramPorPessoa`
@@ -89,7 +80,7 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
   const guarda = lerJson(arquivo, {}) ?? {};
   const limpas = [], compactadas = [], falhas = [];
   const sessoes = [];
-  for (const pessoa of entradasDas(pessoas, estado)) {
+  for (const pessoa of entradasDasPessoas(pessoas, estado)) {
     const sqlite = join(estado, "agents", pessoa, "agent", "openclaw-agent.sqlite");
     if (!existsSync(sqlite)) continue;
     try { sessoes.push(...ler(sqlite, { abrir, descomprimir, guarda, agora, canais })); } catch (err) { falhas.push({ pessoa, causa: err.message }); }

@@ -1,7 +1,8 @@
 // Registro de agentes do dono: config/agentes.json, id -> agente. A Revy sempre existe.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { arquivoAgentes, relativo } from "../comum/caminhos.mjs";
-import { erro, gravarAtomico } from "../comum/util.mjs";
+import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
 export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
@@ -10,7 +11,6 @@ export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador"]);
 
 const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
 const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
-const ID_CONTA = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", modelo: "openclaw", contas: "todas" };
 
 export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id); }
@@ -19,6 +19,15 @@ export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(i
 export function idDaEntrada(pessoa, agente) { return agente === REVY ? pessoa : `${pessoa}--${agente}`; }
 export function pessoaDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? entrada : entrada.slice(0, i); }
 export function agenteDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? REVY : entrada.slice(i + 2); }
+
+// As entradas do gateway de cada pessoa: a Revy (o slug da pessoa) e os agentes (pessoa--agente) que já têm pasta em
+// estado/agents. Olhar a pasta, e não o registro de agentes, cobre também a conversa de um agente apagado.
+export function entradasDasPessoas(pessoas, estado) {
+  let pastas = [];
+  try { pastas = readdirSync(join(estado, "agents")); } catch { /* sem pasta: só as Revys */ }
+  const agentes = pastas.filter((n) => { const i = n.indexOf("--"); return i > 0 && pessoas.includes(n.slice(0, i)) && idValido(n.slice(i + 2)); }).sort();
+  return [...pessoas, ...agentes];
+}
 
 export function slugDoNome(nome, existentes = []) {
   let base = String(nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
