@@ -27,7 +27,7 @@ async function abrir(t, { modulos = { rotinas: true }, largura = 1440, agora = A
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   const navegador = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--lang=pt-BR'] });
-  t.after(async () => { await navegador.close(); await new Promise((ok) => s.close(ok)); });
+  t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise((ok) => s.close(ok)); });
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, timezoneId: 'Asia/Tokyo', locale: 'pt-BR', reducedMotion: 'reduce' });
   await contexto.addCookies([{ name: nome, value: valor, url }]);
   const p = await contexto.newPage();
@@ -43,7 +43,7 @@ const escondido = (p, sel) => p.locator(sel).evaluate((n) => getComputedStyle(n)
 const crons = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
 const lerRotina = (raiz, id) => crons(raiz).find((c) => c.id === id);
 
-test('desligado: /rotinas dá 404 e o item Rotinas do trilho segue abrindo a seção do mapa', { skip: !CHROME }, async (t) => {
+test('desligado: /rotinas dá 404 e o item Rotinas do trilho segue abrindo a seção do mapa', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p, url, cookie } = await abrir(t, { modulos: {}, caminho: '/mapa' });
   assert.equal((await fetch(url + '/rotinas', { headers: { cookie } })).status, 404);
   const item = p.locator('a[data-s="rotinas"]');
@@ -54,7 +54,7 @@ test('desligado: /rotinas dá 404 e o item Rotinas do trilho segue abrindo a se�
   assert.equal(await p.locator('#painel.on').count(), 1);
 });
 
-test('mapa com rotina desligada (módulo desligado): texto e etiqueta de desligada, ficha com "Desligada, não roda"', { skip: !CHROME }, async (t) => {
+test('mapa com rotina desligada (módulo desligado): texto e etiqueta de desligada, ficha com "Desligada, não roda"', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { modulos: {}, caminho: '/mapa#rotinas' });
   await p.locator('button.linha[data-k="cron:r5"]').waitFor();
   assert.match(await p.locator('button.linha[data-k="cron:r5"] small').textContent(), /^Ana\. Desligada, não roda\. Última: /);
@@ -67,7 +67,7 @@ test('mapa com rotina desligada (módulo desligado): texto e etiqueta de desliga
 
 const carta = (p, rotina, dia) => p.locator('.coluna' + (dia ? '[data-dia="' + dia + '"]' : '[data-quando="hoje"]') + ' .vez[data-rotina="' + rotina + '"]');
 
-test('1440: cinco colunas (Hoje, Amanhã e os três dias seguintes), o título do dia e nenhuma linha do tempo', { skip: !CHROME }, async (t) => {
+test('1440: cinco colunas (Hoje, Amanhã e os três dias seguintes), o título do dia e nenhuma linha do tempo', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
   assert.equal(await p.locator('#colunas .coluna').count(), 5);
@@ -80,7 +80,7 @@ test('1440: cinco colunas (Hoje, Amanhã e os três dias seguintes), o título d
   assert.equal(await semRolagem(p), true);
 });
 
-test('os cartões: hora de São Paulo, nome inteiro e frase só quando há o que dizer', { skip: !CHROME }, async (t) => {
+test('os cartões: hora de São Paulo, nome inteiro e frase só quando há o que dizer', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
   // A hora é a de São Paulo, não a do navegador (Tóquio).
@@ -99,7 +99,7 @@ test('os cartões: hora de São Paulo, nome inteiro e frase só quando há o que
   assert.deepEqual(await p.locator('.coluna[data-quando="hoje"] .parte').allTextContents(), ['Manhã', 'Tarde', 'Noite']);
 });
 
-test('a rotina que roda a cada 30 min vira uma faixa em cima, e o "Agora" só aparece na coluna de hoje', { skip: !CHROME }, async (t) => {
+test('a rotina que roda a cada 30 min vira uma faixa em cima, e o "Agora" só aparece na coluna de hoje', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await p.locator('#dia-todo .faixa').waitFor();
   assert.equal(await p.locator('#dia-todo .faixa[data-rotina="r3"] .faixa-hora').textContent(), 'A cada 30 min');
@@ -113,7 +113,7 @@ test('a rotina que roda a cada 30 min vira uma faixa em cima, e o "Agora" só ap
   assert.ok(await y('.agora') < await y('.coluna[data-quando="hoje"] .vez[data-rotina="r4"]'));
 });
 
-test('dia sem nada: "Nada programado"', { skip: !CHROME }, async (t) => {
+test('dia sem nada: "Nada programado"', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { crons: [{ id: 'so-sabado', pessoa: 'ana', nome: 'Só no sábado', horario: '0 8 * * 6', pedido: 'x', enviaPara: [] }] });
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
   assert.equal(await p.locator('#colunas .vazio').count(), 5);
@@ -121,7 +121,7 @@ test('dia sem nada: "Nada programado"', { skip: !CHROME }, async (t) => {
   assert.equal(await p.locator('.agora').count(), 0);
 });
 
-test('‹ › e as setas do teclado andam um dia; "Voltar para hoje" só longe de hoje; dia que passou mostra o resultado de ultimas', { skip: !CHROME }, async (t) => {
+test('‹ › e as setas do teclado andam um dia; "Voltar para hoje" só longe de hoje; dia que passou mostra o resultado de ultimas', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
   assert.equal(await escondido(p, '#dias-hoje'), true);
@@ -151,7 +151,7 @@ test('‹ › e as setas do teclado andam um dia; "Voltar para hoje" só longe d
   assert.equal(await semRolagem(p), true);
 });
 
-test('as setas do teclado não andam com a ficha aberta nem dentro de um campo', { skip: !CHROME }, async (t) => {
+test('as setas do teclado não andam com a ficha aberta nem dentro de um campo', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await p.locator('.vez[data-rotina="r1"]').first().click();
   await p.locator('dialog#ficha-rotina[open]').waitFor();
@@ -159,7 +159,7 @@ test('as setas do teclado não andam com a ficha aberta nem dentro de um campo',
   assert.equal(await p.locator('#dias-faixa').textContent(), '7 a 11 de dezembro');
 });
 
-test('teclado: Enter abre a ficha, Espaço liga/desliga sem perder o foco, Esc fecha e devolve o foco ao cartão', { skip: !CHROME }, async (t) => {
+test('teclado: Enter abre a ficha, Espaço liga/desliga sem perder o foco, Esc fecha e devolve o foco ao cartão', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p, raiz } = await abrir(t);
   await carta(p, 'r1').focus();
   await p.keyboard.press('Enter');
@@ -178,7 +178,7 @@ test('teclado: Enter abre a ficha, Espaço liga/desliga sem perder o foco, Esc f
   await p.waitForFunction(() => document.activeElement?.matches('.coluna[data-quando="hoje"] .vez[data-rotina="r1"]'));
 });
 
-test('clique no cartão abre a ficha; trocar o horário grava, manda HH:MM e move o cartão', { skip: !CHROME }, async (t) => {
+test('clique no cartão abre a ficha; trocar o horário grava, manda HH:MM e move o cartão', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p, raiz } = await abrir(t);
   await carta(p, 'r1').click();
   await p.locator('dialog#ficha-rotina[open]').waitFor();
@@ -193,7 +193,7 @@ test('clique no cartão abre a ficha; trocar o horário grava, manda HH:MM e mov
   assert.equal(await carta(p, 'r1', '2026-12-09').count(), 1);
 });
 
-test('a hora da ficha é de 24 horas, sem depender da língua do navegador', { skip: !CHROME }, async (t) => {
+test('a hora da ficha é de 24 horas, sem depender da língua do navegador', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { crons: [{ id: 'r6', pessoa: 'ana', nome: 'Às dezoito e dezessete', horario: '17 18 * * *', pedido: 'x', enviaPara: [] }] });
   await carta(p, 'r6').click();
   await p.locator('dialog#ficha-rotina[open]').waitFor();
@@ -211,7 +211,7 @@ test('a hora da ficha é de 24 horas, sem depender da língua do navegador', { s
   assert.equal(await p.locator('#ficha-salvar-horario').isDisabled(), false);
 });
 
-test('a ficha: os campos de hora e dias têm espaço entre si, a mesma altura e o botão não encosta neles', { skip: !CHROME }, async (t) => {
+test('a ficha: os campos de hora e dias têm espaço entre si, a mesma altura e o botão não encosta neles', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await carta(p, 'r1').click();
   await p.locator('dialog#ficha-rotina[open]').waitFor();
@@ -229,7 +229,7 @@ test('a ficha: os campos de hora e dias têm espaço entre si, a mesma altura e 
   assert.equal(await semRolagem(p), true);
 });
 
-test('lembrete de uma vez: sem interruptor e sem formulário de horário', { skip: !CHROME }, async (t) => {
+test('lembrete de uma vez: sem interruptor e sem formulário de horário', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await carta(p, 'r4').click();
   await p.locator('dialog#ficha-rotina[open]').waitFor();
@@ -238,7 +238,7 @@ test('lembrete de uma vez: sem interruptor e sem formulário de horário', { ski
   assert.equal(await p.locator('#ficha-so-conversa').isVisible(), true);
 });
 
-test('erro ao salvar: a mensagem do servidor aparece e o interruptor volta', { skip: !CHROME }, async (t) => {
+test('erro ao salvar: a mensagem do servidor aparece e o interruptor volta', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { rotas: { '**/api/rotinas/ligar': { status: 409, contentType: 'application/json', body: '{"erro":"falhou de propósito"}' } } });
   await carta(p, 'r1').click();
   await p.locator('dialog#ficha-rotina[open]').waitFor();
@@ -247,7 +247,7 @@ test('erro ao salvar: a mensagem do servidor aparece e o interruptor volta', { s
   assert.equal(await p.locator('#ficha-ligada').getAttribute('aria-checked'), 'true');
 });
 
-test('390 px: um dia por vez, uma tira com os 5 dias, sem rolagem lateral, e a ficha como folha de baixo', { skip: !CHROME }, async (t) => {
+test('390 px: um dia por vez, uma tira com os 5 dias, sem rolagem lateral, e a ficha como folha de baixo', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { largura: 390 });
   await p.locator('#colunas .coluna[data-escolhido]').waitFor({ state: 'visible' });
   assert.equal(await semRolagem(p), true);
@@ -270,7 +270,7 @@ test('390 px: um dia por vez, uma tira com os 5 dias, sem rolagem lateral, e a f
   assert.equal(await semRolagem(p), true);
 });
 
-test('o "Agora" fica na tela de madrugada e perto da meia-noite, a 1440 e a 390', { skip: !CHROME }, async (t) => {
+test('o "Agora" fica na tela de madrugada e perto da meia-noite, a 1440 e a 390', { skip: !CHROME, timeout: 60000 }, async (t) => {
   for (const [largura, agora, texto] of [[390, '2026-12-07T03:05:00.000Z', 'Agora, 00:05'], [390, '2026-12-08T02:50:00.000Z', 'Agora, 23:50'], [1440, '2026-12-08T02:50:00.000Z', 'Agora, 23:50']]) {
     const { p } = await abrir(t, { largura, agora: Date.parse(agora) });
     await p.locator('.agora').waitFor();
@@ -280,7 +280,7 @@ test('o "Agora" fica na tela de madrugada e perto da meia-noite, a 1440 e a 390'
   }
 });
 
-test('uma pessoa só: todo nome de cartão aparece inteiro, sem corte nem reticências', { skip: !CHROME }, async (t) => {
+test('uma pessoa só: todo nome de cartão aparece inteiro, sem corte nem reticências', { skip: !CHROME, timeout: 60000 }, async (t) => {
   for (const largura of [1440, 390]) {
     const { p } = await abrir(t, { largura, crons: CRONS_UMA_PESSOA });
     await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
@@ -296,7 +296,7 @@ test('uma pessoa só: todo nome de cartão aparece inteiro, sem corte nem retic�
   }
 });
 
-test('vazio e erro de leitura', { skip: !CHROME }, async (t) => {
+test('vazio e erro de leitura', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const a = await abrir(t, { crons: null });
   await a.p.locator('#rotinas-vazio').waitFor({ state: 'visible' });
   assert.equal(await a.p.locator('#rotinas-vazio a[href="/conversa?criar=rotina"]').count(), 1);
@@ -307,7 +307,7 @@ test('vazio e erro de leitura', { skip: !CHROME }, async (t) => {
   assert.equal(await escondido(b.p, '#semana'), true);
 });
 
-test('movimento reduzido: ficha, cartões e colunas sem animação nem transição', { skip: !CHROME }, async (t) => {
+test('movimento reduzido: ficha, cartões e colunas sem animação nem transição', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t);
   await carta(p, 'r1').click();
   await p.locator('dialog#ficha-rotina[open]').waitFor();
