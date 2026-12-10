@@ -1162,7 +1162,7 @@ function pintarAgente() {
   cab.hidden = !agenteId;
   if (!agenteId) return;
   const a = agenteFixo ?? { nome: agenteId, personagem: 'revy', faz: '' };
-  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
+  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
   ajustarAvatares(cab);
   // Tela de abertura: o rosto e o nome do agente no lugar da marca da Revy.
   const inicio = $('chat-inicio');

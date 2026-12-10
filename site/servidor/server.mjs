@@ -90,6 +90,8 @@ const PAGINAS = {
   '/canal-whatsapp': 'canal-whatsapp.html',
   // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
   '/rotinas': 'rotinas.html',
+  // Quadro do Desenvolvedor (entrega 1): só com o módulo desenvolvedor, lido a cada pedido, e só o dono.
+  '/quadro': 'quadro.html',
   // Criar e configurar agente: só o dono (a API recusa os outros); o trilho acende a Equipe.
   '/agentes/novo': 'agente-novo.html', '/agente': 'agente.html',
 };
@@ -133,7 +135,7 @@ const ESPECULACAO = JSON.stringify({
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas', '/agentes/novo': 'equipe', '/agente': 'equipe' };
+const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
 async function pagina(arquivo, caminho, dono = false, fila = false, canal = false, rotinas = false, ocultar = []) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
@@ -1136,6 +1138,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       if (caminho === '/rotinas') {
         if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');
+      }
+      if (caminho === '/quadro') {
+        if (!esteiraLigada()) return terminar(404, 'Página não encontrada.');
+        if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o quadro.');
       }
       const ocultar = lerCliente(raiz).ocultar;
       if (ocultar.includes(TRILHO_ATIVO[caminho])) return terminar(404, 'Página não encontrada.');

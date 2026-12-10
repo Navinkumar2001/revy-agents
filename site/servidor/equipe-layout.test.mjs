@@ -185,3 +185,23 @@ test('colaborador: o próprio pedido mostra "Esperando o gustavo" e nenhum botã
   assert.match(await linha.textContent(), /Esperando o gustavo/);
   assert.equal(await linha.locator('button').count(), 0);
 });
+
+test('Esperando você: card do Desenvolvedor vira "Aprovar spec: <título>" com link para a conversa, sem HTML do título', { skip: !CHROME, timeout: 60000 }, async t => {
+  const conversa = '00000000-0000-4000-8000-000000000007';
+  const p = await subir(t, { rotas: async ctx => {
+    await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela <b>X</b>', tipo: 'aprovar', conversa }] } }));
+  } });
+  const item = p.locator('#espera a.card-esperando');
+  assert.equal(await item.count(), 1);
+  assert.equal(await item.locator('p').textContent(), 'Aprovar spec: Tela <b>X</b>');
+  assert.equal(await item.getAttribute('href'), `/conversa?abrir=${conversa}`);
+  assert.equal(await p.locator('#espera .nada').count(), 0);
+});
+
+test('módulo desligado: /api/esteira/esperando dá 404 e a Equipe desenha sem erro no console', { skip: !CHROME, timeout: 60000 }, async t => {
+  const erros = [];
+  const p = await subir(t, { rotas: async ctx => { ctx.on('page', pg => pg.on('pageerror', e => erros.push(e.message))); } });
+  assert.equal(await p.locator('.equipe a.ag:not(.novo)').count(), 2);
+  assert.equal(await p.locator('#espera .nada').textContent(), 'Nada esperando por você.');
+  assert.deepEqual(erros, []);
+});

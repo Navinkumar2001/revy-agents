@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Quadro · Revy</title>
+<script src="/tema.js"></script>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/quadro.css">
+<script type="module" src="/quadro.js"></script>
+</head>
+<body class="editor-page quadro-page">
+<a class="skip" href="#colunas">Ir para o quadro</a>
+<!--trilho-->
+
+<main class="quadro vidro" id="quadro" aria-busy="true">
+<header class="cabeca">
+<div class="cabeca-titulo">
+<h1>Quadro</h1>
+<p id="quadro-agente" class="sub"></p>
+</div>
+<label class="terminados"><input type="checkbox" id="mostrar-terminados"> Mostrar terminados</label>
+</header>
+
+<div id="quadro-erro" class="falha-leitura" role="alert" hidden>
+<div><strong>Não deu para ler o quadro.</strong><p id="quadro-erro-texto"></p></div>
+<button type="button" id="quadro-tentar">Tentar de novo</button>
+</div>
+
+<section class="vps" aria-labelledby="vps-t">
+<h2 id="vps-t" class="rotulo">Rodando na VPS</h2>
+<ul id="vps-lista" class="vps-lista"></ul>
+<p id="vps-vazio" class="nada" hidden>Nada rodando agora.</p>
+</section>
+
+<p id="quadro-vazio" class="nada" hidden>Nenhum card ainda. Peça pela conversa do Desenvolvedor e ele aparece aqui.</p>
+<div id="colunas" class="colunas"></div>
+<p class="visually-hidden" role="status" id="quadro-status">Carregando o quadro…</p>
+</main>
+</body>
+</html>

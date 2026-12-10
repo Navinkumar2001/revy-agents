@@ -447,3 +447,10 @@ test('esteira: confirmação do Parar e texto da mudança não passam de um card
   await r.p.waitForTimeout(300);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
 });
+
+test('esteira: o cabeçalho ganha o link Quadro só no agente que tem esteira', sem, async (t) => {
+  const com = await abrir(t, '/conversa?agente=desenvolvedor-2');
+  assert.equal(await com.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).getAttribute('href'), '/quadro?agente=desenvolvedor-2');
+  const sem_ = await abrir(t, '/conversa?agente=desenvolvedor');
+  assert.equal(await sem_.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
+});

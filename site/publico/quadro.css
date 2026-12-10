@@ -1,0 +1,50 @@
+/* Quadro do Desenvolvedor: seis colunas de cards; até 760 px viram blocos empilhados (DESIGN.md, Layout).
+   Tokens e trilho vêm de casca.css; nada de cor ou fonte nova. */
+.quadro-page{height:auto;min-height:100dvh}
+.quadro{width:min(100%,1400px);margin:28px auto;padding:32px;border-radius:14px}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+
+.cabeca{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.cabeca h1{font-size:28px;letter-spacing:-.03em;line-height:1.2}
+.sub{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.terminados{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:13px;font-weight:650;color:var(--ink);cursor:pointer}
+.terminados input{width:18px;height:18px}
+
+.falha-leitura{margin-top:20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 18px;border:1px solid color-mix(in srgb,var(--error) 45%,transparent);border-radius:12px;background:color-mix(in srgb,var(--error) 6%,transparent)}
+.falha-leitura strong{font-size:14px;color:var(--ink)}
+.falha-leitura p{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--red);overflow-wrap:anywhere}
+.falha-leitura[hidden]{display:none}
+
+.vps{margin-top:20px}
+.vps-lista{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.vps-lista li{display:inline-flex;gap:8px;align-items:baseline;max-width:100%;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px}
+.vps-lista li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.vps-lista li small{color:var(--muted);font-size:12px;white-space:nowrap}
+.nada{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.nada[hidden]{display:none}
+
+.colunas{margin-top:24px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:start}
+.colunas.terminados-on{grid-template-columns:repeat(6,minmax(0,1fr))}
+.coluna{display:grid;gap:10px;align-content:start;min-width:0;padding:12px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);border-radius:14px}
+.coluna h2{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.coluna h2 .n{color:var(--ink)}
+.coluna .vazio{margin:0;font-size:12px;color:var(--muted)}
+.coluna.fim{grid-column:1/-1}
+
+.card{display:grid;gap:6px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:inherit;text-decoration:none;min-width:0;transition:border-color .2s}
+.card:hover{border-color:var(--line-forte)}
+.card .repo{font:600 12px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.card .titulo{font-size:13px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.card .meta{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;color:var(--muted)}
+.card .tag{font:600 12px var(--mono);letter-spacing:.04em;color:var(--c,var(--muted));border:1px solid var(--line);border-radius:8px;padding:2px 7px}
+.card .motivo{margin:0;font-size:12px;line-height:1.5;color:var(--red);overflow-wrap:anywhere;white-space:pre-wrap;max-height:9em;overflow:auto}
+.card[data-estado=travou]{border-color:color-mix(in srgb,var(--error) 45%,transparent)}
+.card[data-estado=pr-pronta] .tag{--c:var(--green)}
+.card[data-estado=spec-para-aprovar] .tag,.card[data-estado=grill] .tag{--c:var(--amber)}
+.card[data-estado=cancelado]{opacity:.7}
+
+@media(max-width:760px){
+  .quadro{padding:18px;margin:12px auto}
+  .colunas,.colunas.terminados-on{grid-template-columns:minmax(0,1fr)}
+  .coluna.fim{grid-column:auto}
+}
