@@ -5,6 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { numeroParaEnvio } from "../canal/whatsapp.mjs";
+import { enviosDoMotor } from "../aprovacao/envios-do-motor.mjs";
+import { destinoEhDaPessoa, enviarForaDaConversa } from "../aprovacao/fora-da-conversa.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
 import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 import { idDaEntrada, lerAgentes } from "./agentes.mjs";
@@ -144,8 +146,8 @@ export async function entregarUmaVez(p, base, resposta, entregar) {
   if (!destino) return; // conversa do painel: a resposta fica na sessão do agente
   const nome = p.nome ?? p.agente;
   const mensagem = resposta.ok ? `${nome}: ${resposta.texto}` : FRASE_FALHA(nome);
-  const aviso = `${nome} terminou. Mande à pessoa exatamente esta mensagem, sem comentar:\n\n${mensagem}`;
-  await entregar({ pessoa: p.pessoa, chave: p.chave, ...destino, aviso });
+  // A saída do agente pode trazer texto de fora (um e-mail, uma página): vai direto ao canal, nunca como mensagem de usuário da Revy.
+  await entregar({ pessoa: p.pessoa, chave: p.chave, ...destino, texto: mensagem });
 }
 
 // Pedido parado: mais de 11 min, sem resposta, e a tool desistiu (atrasado) ou morreu (sem .vez). O processo à parte morreu.
@@ -264,9 +266,15 @@ export function rodarNoGateway(raiz, { iniciar = spawn } = {}) {
   });
 }
 
-export function entregarNoCanal(raiz, { iniciar = spawn, estado } = {}) {
-  const rodar = rodarNoGateway(raiz, { iniciar });
-  return (e) => rodar(argvDeEntrega(raiz, { ...e, estado }));
+// Entrega tardia: o texto final sai direto pelo canal (enviarForaDaConversa), sem turno de modelo, e só para o destino
+// cadastrado da própria pessoa. A chave da conversa vem de um arquivo: sem esta conferência, uma chave forjada levaria a
+// resposta do agente a outro chat ou número.
+export function entregarNoCanal(raiz, { enviar = enviosDoMotor(raiz), estado } = {}) {
+  return async ({ pessoa, canal, destino, texto }) => {
+    if (!destinoEhDaPessoa(raiz, pessoa, { canal, destino })) throw new Error(`entrega tardia recusada: o destino não é o cadastrado de ${pessoa}`);
+    const chat = canal === "whatsapp" ? numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) : destino;
+    await enviarForaDaConversa(raiz, { canal, pessoa, destino: { chat } }, texto, enviar);
+  };
 }
 
 export async function rodarDelegacao(arquivo, { raiz, executar = executarNoGateway(raiz), entregar = entregarNoCanal(raiz), esperarVezMs = 60_000, intervaloMs = 250 } = {}) {
