@@ -4,6 +4,8 @@
 import { spawn } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
 import { homedir } from "node:os";
+import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { ambienteDoFilho, ambienteLivre } from "./ambiente.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
@@ -32,13 +34,33 @@ export function argumentos({ sessao, primeira, settings, esforco, extraDirs = []
   ];
 }
 
+const TEM_SYSTEMD_RUN = existsSync("/usr/bin/systemd-run") || existsSync("/bin/systemd-run");
+
+// Na VPS cada `claude` roda num scope do systemd do usuário: passou de MemoryMax, morre ele e não o gateway; com
+// oom_score_adj 1000 ele é a primeira vítima se a máquina toda apertar (mesmo padrão de skills-qualidade.mjs).
+// O `systemd-run --user` só acha o systemd com XDG_RUNTIME_DIR, então o env do systemd-run leva as duas variáveis do painel.
+// O scope herda esse ambiente: se o do filho não tinha XDG_RUNTIME_DIR, o `env -u` tira de novo antes do claude.
+// `teto` "0" desliga. Fora do linux ou sem systemd-run roda direto.
+export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, unidade, plataforma = process.platform, temSystemdRun = TEM_SYSTEMD_RUN, envPainel = process.env }) {
+  if (plataforma !== "linux" || !temSystemdRun || !teto || teto === "0") return { comando: bin, args: [...binArgs, ...args], env: ambiente };
+  const tinhaSystemd = "XDG_RUNTIME_DIR" in ambiente;
+  const env = { ...ambiente };
+  for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (envPainel[k] !== undefined) env[k] = envPainel[k];
+  return {
+    comando: "systemd-run",
+    args: ["--user", "--scope", "--quiet", "--collect", `--unit=${unidade}`, "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "choom", "-n", "1000", "--",
+      ...(tinhaSystemd ? [] : ["env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS"]), bin, ...binArgs, ...args],
+    env,
+  };
+}
+
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
 // `provedor` ({ baseUrl, chave, modelo }): o Claude Code fala com outra API no formato da Anthropic (OpenCode Go). A chave
 // entra depois da limpeza do SEM_CHAVE e o token OAuth do painel sai, para nada cair na assinatura por engano.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
@@ -53,7 +75,11 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       ambiente.ANTHROPIC_API_KEY = provedor.chave;
     }
     let filho;
-    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? null, sistema })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    const comando = comandoDoClaude({
+      bin, binArgs, teto, unidade: `brain-claude-${randomUUID()}`, temSystemdRun, ambiente,
+      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? null, sistema }),
+    });
+    try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo({ cwd });
     let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };
