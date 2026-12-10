@@ -97,6 +97,20 @@ test("soma do dia de São Paulo: tokens, custo gravado, chamadas de tool e turno
   assert.ok(!JSON.stringify(uso).includes("TEXTO_"));
 });
 
+test("o gasto das entradas pessoa--agente conta para a pessoa, e só para ela", async () => {
+  const estado = estadoNovo();
+  banco(estado, "ana", [["s1", HOJE_CEDO, resposta({ custo: 0.01, run: "r1" })]]);
+  banco(estado, "ana--financas", [["s1", HOJE_CEDO, resposta({ custo: 0.02, run: "r2" })]]);
+  banco(estado, "bia--financas", [["s1", HOJE_CEDO, resposta({ custo: 0.5, run: "r3" })]]);
+  banco(estado, "outra--x", [["s1", HOJE_CEDO, resposta({ custo: 0.7, run: "r4" })]]);
+  const uso = await usoDoDia({ raiz: raiz(), estado, pessoas: ["ana", "bia"], agora: AGORA, diario: diarioEmMemoria() });
+  assert.equal(Math.round(uso.pessoas.ana.custoUsd * 1000), 30);
+  assert.equal(uso.pessoas.ana.chamadasModelo, 2);
+  assert.equal(Math.round(uso.pessoas.bia.custoUsd * 1000), 500);
+  assert.deepEqual(Object.keys(uso.pessoas).sort(), ["ana", "bia"]);
+  assert.deepEqual(uso.falhas, []);
+});
+
 test("sem custo gravado vale a tabela de preço; modelo fora da tabela conta em semPreco", async () => {
   const estado = estadoNovo();
   banco(estado, "ana", [
@@ -161,6 +175,21 @@ test("quem estourou o gasto do dia recebe a frase fixa, sem chamar o modelo, e v
   await guarda.antesDaResposta({ agentId: "ana", corpo: "oi de novo" });
   const eventos = lerErros(r, { mes: "2026-10", pessoa: "ana" });
   assert.deepEqual(eventos.map((e) => [e.origem, e.tipo, e.frase]), [["agente", "teto-dia", "limite de gasto do dia atingido"]]);
+});
+
+test("entrada de agente (ana--financas) vale como a pessoa: teto do dia e de tools são os de ana", async () => {
+  const estado = estadoNovo();
+  const r = raiz(undefined, { padrao: { usdPorDia: 0.01, toolsPorTurno: 2 } });
+  banco(estado, "ana", [["s1", HOJE_CEDO, resposta({ custo: 0.02 })]]);
+  const guarda = criarGuarda({ raiz: r, estado, agora: () => AGORA, maxIdadeMs: 0, diario: diarioEmMemoria() });
+  assert.deepEqual(await guarda.antesDaResposta({ agentId: "ana--financas", corpo: "oi" }), { handled: true, reply: { text: FRASE_TETO_DIA } });
+  assert.equal(await guarda.antesDaResposta({ agentId: "gustavo--financas", corpo: "oi" }), undefined, "o dono nunca é bloqueado");
+  assert.equal(await guarda.antesDaResposta({ agentId: "zoe--financas", corpo: "oi" }), undefined, "pessoa fora do registro passa");
+  const chamar = (agentId, runId) => guarda.antesDaTool({ agentId, runId });
+  assert.equal(chamar("ana--financas", "t1"), undefined);
+  assert.equal(chamar("ana", "t1"), undefined);
+  assert.deepEqual(chamar("ana--financas", "t1"), { block: true, blockReason: FRASE_TETO_TOOLS });
+  assert.deepEqual(lerErros(r, { mes: "2026-10" }).map((e) => [e.pessoa, e.tipo]).sort(), [["ana", "teto-dia"], ["ana", "teto-tools"]]);
 });
 
 test("o dono é contado e nunca bloqueado; perfil fora do registro passa", async () => {

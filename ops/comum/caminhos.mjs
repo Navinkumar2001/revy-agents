@@ -9,6 +9,7 @@ export const relativo = {
   crons: "config/crons.json",
   integracoes: "config/integracoes.json",
   composioContas: "config/composio-contas.json",
+  agentes: "config/agentes.json",
   coletaFontes: "config/coleta-fontes.json",
   modelo: "config/modelo.json",
   tetos: "config/tetos.json",
@@ -34,6 +35,7 @@ export const arquivoPessoas = em("pessoas");
 export const arquivoCrons = em("crons");
 export const arquivoIntegracoes = em("integracoes");
 export const arquivoComposioContas = em("composioContas");
+export const arquivoAgentes = em("agentes");
 export const arquivoModelo = em("modelo");
 export const arquivoTetos = em("tetos");
 export const pastaPerfis = em("perfis");

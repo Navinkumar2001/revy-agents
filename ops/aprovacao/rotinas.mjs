@@ -70,8 +70,9 @@ export function riscosDaRotina({ acoes = [], enviaPara = [] } = {}) {
 }
 
 // O que define a rotina para o dono: mudou isto, a aprovação das ações não vale mais.
-export function versaoDaRotina({ horario, pedido, enviaPara = [], projeto = null }) {
-  return createHash("sha256").update(JSON.stringify([horario, pedido, enviaPara, projeto ?? null])).digest("hex").slice(0, 16);
+export function versaoDaRotina({ horario, pedido, enviaPara = [], projeto = null, agente = null }) {
+  // O agente só entra na conta quando existe: a versão das rotinas de antes não muda.
+  return createHash("sha256").update(JSON.stringify(agente ? [horario, pedido, enviaPara, projeto ?? null, agente] : [horario, pedido, enviaPara, projeto ?? null])).digest("hex").slice(0, 16);
 }
 
 // Lista, contagem e liberação só valem para a versão aprovada.

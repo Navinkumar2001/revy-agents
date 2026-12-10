@@ -3,7 +3,7 @@
 // O arquivo (config/composio-contas.json) guarda só id, app, apelido e dona: nenhum segredo.
 // Este módulo não importa composio.mjs nem composio-mcp.mjs: os dois dependem dele.
 import { existsSync, readFileSync } from 'node:fs';
-import { erro, gravarAtomico } from '../comum/util.mjs';
+import { erro, gravarAtomico, ID_CONTA } from '../comum/util.mjs';
 import { arquivoComposioContas } from '../comum/caminhos.mjs';
 import { lerPessoas } from '../pessoas/pessoa.mjs';
 import { lerIntegracoes } from './integracoes.mjs';
@@ -13,7 +13,7 @@ const PENDENTE_VALE_MS = 24 * 3600_000;
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const norm = s => String(s ?? '').trim().toLowerCase();
 export const idDaConta = a => a?.id ?? a?.account_id ?? a?.connected_account_id;
-export const ID_CONTA = /^[A-Za-z0-9_-]{1,120}$/;
+export { ID_CONTA };
 
 const resultados = r => {
   const texto = r?.structuredContent ?? r?.content?.find(c => c.type === 'text')?.text;

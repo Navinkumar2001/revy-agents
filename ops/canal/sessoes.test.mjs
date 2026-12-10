@@ -183,3 +183,32 @@ test("com WhatsApp: o aviso vai para o número da conversa", async () => {
   await cuidarDasSessoes({ ...c.base, lerSessoes: () => [zap("gustavo", NUM)] });
   assert.deepEqual(c.enviados, [{ canal: "whatsapp", numero: NUM, texto: AVISO }]);
 });
+
+// ---- entradas de agente (pessoa--agente) ----
+test("decidir: a chave de um agente traz a entrada inteira em pessoa", () => {
+  const agora = hora(15);
+  const k = "agent:gustavo--financas:telegram:direct:123456";
+  const [d] = decidir({ sessoes: [sessao({ chave: k, lastInteractionAt: agora - 3 * H })], guarda: {}, agora });
+  assert.equal(d.pessoa, "gustavo--financas");
+});
+
+test("cuidarDasSessoes: acha as sessões das entradas de agente, reseta pela entrada e trata a pessoa", async () => {
+  const c = cenario({ telegramPorPessoa: true });
+  mkdirSync(join(c.base.estado, "agents", "gustavo--financas", "agent"), { recursive: true });
+  writeFileSync(join(c.base.estado, "agents", "gustavo--financas", "agent", "openclaw-agent.sqlite"), "");
+  // Entrada de quem não está na lista de pessoas: fica de fora.
+  mkdirSync(join(c.base.estado, "agents", "zoe--financas", "agent"), { recursive: true });
+  writeFileSync(join(c.base.estado, "agents", "zoe--financas", "agent", "openclaw-agent.sqlite"), "");
+  const k = "agent:gustavo--financas:telegram:direct:990000000001";
+  const lidos = [];
+  const lerSessoes = (sqlite) => { lidos.push(sqlite); return sqlite.includes("gustavo--financas") ? [sessao({ chave: k, lastInteractionAt: c.parada })] : []; };
+  const reg = c.base.registro;
+  await conferir(reg, { agente: "gustavo", chave: k, sessao: "x", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "a@x.com" } }, c.agora - 60_000);
+  const r = await cuidarDasSessoes({ ...c.base, lerSessoes });
+  assert.equal(lidos.length, 2);
+  assert.deepEqual(r.limpas, [k]);
+  assert.deepEqual(c.chamadas, [["sessions.reset", { key: k, agentId: "gustavo--financas", reason: "reset", expectedSessionId: "s1" }]]);
+  // O pedido de aprovação é da pessoa (gustavo), e o aviso vai à pessoa, não à entrada.
+  assert.equal([...reg.linhas.values()][0].estado, "expirado");
+  assert.deepEqual(c.enviados, [{ canal: "telegram", pessoa: "gustavo", chat: "990000000001", texto: `${AVISO}\n${AVISO_APROVACAO}` }]);
+});

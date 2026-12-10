@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
-import { exigirSemTelefone, lerCrons, validarHorario } from "../aprovacao/crons.mjs";
+import { exigirSemTelefone, lerCrons, validarAgenteDaRotina, validarHorario } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
@@ -501,8 +501,9 @@ export async function proporLimpeza(raiz, { agora = Date.now(), achar = { repeti
 // `projeto` é opcional: amarra a rotina a um projeto que o proponente pode ver.
 // `acoes` são as tools com efeito que a rotina fará; aprovar o cron aprova essas (ops/aprovacao/rotinas.mjs).
 // `id` é opcional: o id de uma rotina da própria pessoa que esta proposta troca (a proposta guarda em `muda`).
-export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = [], nome, projeto, acoes, id, agora = Date.now() }) {
+export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = [], nome, projeto, acoes, id, agente, agora = Date.now() }) {
   exigirPessoa(pessoa);
+  const doAgente = validarAgenteDaRotina(raiz, agente, pessoa);
   const normalizado = validarHorario(horario);
   // "Muda minha rotina para 9:33" criava outra e a antiga seguia rodando. Com `id`, o "sim" troca a entrada
   // daquela rotina, que mantém o id (e o histórico no crons.log), em vez de acrescentar uma ao lado.
@@ -540,6 +541,7 @@ export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = []
     pessoa,
     ...(rotulo ? { nome: rotulo } : {}),
     ...(doProjeto ? { projeto: doProjeto } : {}),
+    ...(doAgente ? { agente: doAgente } : {}),
     horario: normalizado,
     pedido: p,
     enviaPara: destinos,
@@ -830,6 +832,10 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   const arquivo = arquivoCrons(raiz);
   const lista = lerCrons(raiz);
   const { id, pessoa, nome, pedido, enviaPara, projeto } = proposta;
+  // O agente pode ter sido apagado entre a proposta e o "sim": falha clara, segue pendente.
+  // Proposta que muda uma rotina sem dizer o agente (propor_cron não manda): a rotina segue no agente em que estava.
+  const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
+  const agente = validarAgenteDaRotina(raiz, proposta.agente ?? (antiga >= 0 ? lista[antiga].agente : undefined), pessoa);
   // Escrita direta do dono não tem o clique que aprovava as ações com efeito junto: a rotina nasce sem nenhuma
   // liberada. Quando tentar uma, o executor pula e pergunta (ops/aprovacao/crons.mjs), e o "sim" libera (RULES.md 3).
   const acoes = direto ? [] : validarAcoes(proposta.acoes);
@@ -838,10 +844,9 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   // O projeto pode ter sido arquivado entre a proposta e o "sim": falha clara, segue pendente.
   if (projeto && (typeof projeto !== "string" || !lerProjeto(raiz, projeto))) throw new Error("projeto não encontrado");
   // A versão amarra as ações aprovadas a horário, pedido, enviaPara e projeto: editar zera.
-  const versao = versaoDaRotina({ horario, pedido, enviaPara, projeto: projeto ?? null });
+  const versao = versaoDaRotina({ horario, pedido, enviaPara, projeto: projeto ?? null, agente });
   // Proposta que muda uma rotina: a entrada antiga (da mesma pessoa) sai e a nova ocupa o lugar dela, com o mesmo id.
-  const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
-  const entrada = { id: antiga >= 0 ? proposta.muda : id, pessoa, ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), horario, pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString() };
+  const entrada = { id: antiga >= 0 ? proposta.muda : id, pessoa, ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), ...(agente ? { agente } : {}), horario, pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString() };
   // Mudar pela conversa não religa a rotina que o dono desligou na tela.
   if (antiga >= 0 && lista[antiga].ligada === false) entrada.ligada = false;
   if (antiga >= 0) lista[antiga] = entrada; else lista.push(entrada);

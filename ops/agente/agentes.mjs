@@ -1,0 +1,117 @@
+// Registro de agentes do dono: config/agentes.json, id -> agente. A Revy sempre existe.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { arquivoAgentes, relativo } from "../comum/caminhos.mjs";
+import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
+
+export const REVY = "revy";
+export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
+export const MODELOS_DO_AGENTE = Object.freeze(["openclaw", "claude-code", "claude"]);
+export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador"]);
+
+const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
+const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
+const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", modelo: "openclaw", contas: "todas" };
+
+export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id); }
+
+// Id da entrada no gateway: a Revy é só a pessoa; os outros agentes são pessoa--agente.
+export function idDaEntrada(pessoa, agente) { return agente === REVY ? pessoa : `${pessoa}--${agente}`; }
+export function pessoaDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? entrada : entrada.slice(0, i); }
+export function agenteDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? REVY : entrada.slice(i + 2); }
+
+// As entradas do gateway de cada pessoa: a Revy (o slug da pessoa) e os agentes (pessoa--agente) que já têm pasta em
+// estado/agents. Olhar a pasta, e não o registro de agentes, cobre também a conversa de um agente apagado.
+export function entradasDasPessoas(pessoas, estado) {
+  let pastas = [];
+  try { pastas = readdirSync(join(estado, "agents")); } catch { /* sem pasta: só as Revys */ }
+  const agentes = pastas.filter((n) => { const i = n.indexOf("--"); return i > 0 && pessoas.includes(n.slice(0, i)) && idValido(n.slice(i + 2)); }).sort();
+  return [...pessoas, ...agentes];
+}
+
+export function slugDoNome(nome, existentes = []) {
+  let base = String(nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "");
+  if (!base) base = "agente";
+  else if (!/^[a-z]/.test(base)) base = `agente-${base}`;
+  let slug = base;
+  for (let n = 2; existentes.includes(slug); n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+export function validarAgente(dados) {
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) throw erro(400, "Dados do agente inválidos.");
+  const texto = (campo, rotulo, obrigatorio) => {
+    const v = dados[campo];
+    if (typeof v !== "string") throw erro(400, `${rotulo} deve ser um texto.`);
+    const t = v.trim();
+    if (obrigatorio && !t) throw erro(400, `${rotulo} não pode ficar vazio.`);
+    if (t.length > LIMITES[campo]) throw erro(400, `${rotulo} passa de ${LIMITES[campo]} caracteres.`);
+    return t;
+  };
+  const nome = texto("nome", "O nome", true);
+  const faz = texto("faz", "O campo 'faz'", false);
+  const instrucoes = texto("instrucoes", "As instruções", false);
+  if (!PERSONAGENS.includes(dados.personagem)) throw erro(400, `Personagem desconhecido: ${String(dados.personagem)}.`);
+  if (!MODELOS_DO_AGENTE.includes(dados.modelo)) throw erro(400, `Modelo desconhecido: ${String(dados.modelo)}.`);
+  if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
+  for (const c of dados.contas)
+    if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
+  return { nome, personagem: dados.personagem, faz, instrucoes, modelo: dados.modelo, contas: [...new Set(dados.contas)] };
+}
+
+const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Raiz do arquivo: { agentes: { id: agente } }. Ausente = vazio; quebrado ou de forma errada lança.
+function lerRaiz(raiz) {
+  const arquivo = arquivoAgentes(raiz);
+  let texto;
+  try { texto = readFileSync(arquivo, "utf8"); } catch (e) {
+    if (e.code === "ENOENT") return {};
+    throw new Error(`Não consegui ler ${relativo.agentes}: ${e.message}`);
+  }
+  let dados;
+  try { dados = JSON.parse(texto); } catch (e) { throw new Error(`${relativo.agentes} está quebrado: ${e.message}`); }
+  if (!objeto(dados)) throw new Error(`${relativo.agentes} deve ser um objeto com a chave "agentes".`);
+  if (dados.agentes !== undefined && !objeto(dados.agentes)) throw new Error(`"agentes" em ${relativo.agentes} deve ser um objeto id -> agente.`);
+  return dados;
+}
+const lerArquivo = (raiz) => lerRaiz(raiz).agentes ?? {};
+
+export function lerAgentes(raiz) {
+  const gravado = lerArquivo(raiz);
+  const { revy, ...brutos } = gravado;
+  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)));
+  const revyFinal = { ...REVY_PADRAO, ...(objeto(revy) ? revy : {}), contas: "todas" };
+  return { [REVY]: revyFinal, ...outros };
+}
+
+function gravar(raiz, agentes) {
+  gravarAtomico(arquivoAgentes(raiz), JSON.stringify({ ...lerRaiz(raiz), agentes }, null, 2) + "\n");
+  return relativo.agentes;
+}
+
+export function criarAgente(raiz, dados, agora = Date.now()) {
+  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString() };
+  const todos = lerAgentes(raiz);
+  const id = slugDoNome(agente.nome, Object.keys(todos));
+  const arquivo = gravar(raiz, { ...lerArquivo(raiz), [id]: agente });
+  return { id, agente, arquivo };
+}
+
+export function salvarAgente(raiz, id, dados) {
+  const gravado = lerArquivo(raiz);
+  if (id !== REVY && !Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
+  const novo = validarAgente(dados);
+  const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
+  const arquivo = gravar(raiz, { ...gravado, [id]: agente });
+  return { id, agente, arquivo };
+}
+
+export function apagarAgente(raiz, id) {
+  if (id === REVY) throw erro(400, "A Revy não se apaga.");
+  const gravado = lerArquivo(raiz);
+  if (!Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
+  const { [id]: _fora, ...resto } = gravado;
+  return { arquivo: gravar(raiz, resto) };
+}

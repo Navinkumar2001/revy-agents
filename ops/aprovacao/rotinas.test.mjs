@@ -106,7 +106,7 @@ test("no banco: o timer marca, o que foi pulado vira pedido de liberar, e o sim 
   assert.deepEqual(await rotinas.retomar(perguntar), []);
   await registro.trocar({ id: "a".repeat(16), agente: "gustavo", estado: "aceito", criado: Date.now(), titulo: "Gmail send email" }, "pendente");
   assert.deepEqual(await rotinas.retomar(perguntar), ["c1"]);
-  assert.deepEqual(perguntas, [["gustavo", "Aprovado: Gmail send email. Pode fazer e terminar a rotina.", "s2"]]);
+  assert.deepEqual(perguntas, [["gustavo", "Aprovado: Gmail send email. Pode fazer e terminar a rotina.", "s2", "revy"]]);
   assert.deepEqual(await vinculos.esperando(), []);
 });
 

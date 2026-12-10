@@ -10,7 +10,8 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { gravarAtomico } from "../comum/util.mjs";
+import { erro, gravarAtomico } from "../comum/util.mjs";
+import { REVY, lerAgentes } from "../agente/agentes.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
@@ -189,6 +190,31 @@ export function devidos(crons, desde, ate) {
   return crons.filter((c) => minutos.some((m) => casa(c.horario, m)));
 }
 
+// O agente da rotina (campo opcional): sem ele, ou com "revy", a rotina é da Revy da pessoa. Só o dono tem agentes,
+// e o agente precisa estar em config/agentes.json. Devolve o id (ou undefined, para a Revy) ou lança 400.
+export function validarAgenteDaRotina(raiz, agente, pessoa) {
+  if (agente === undefined || agente === null || agente === REVY) return undefined;
+  if (typeof agente !== "string") throw erro(400, "agente da rotina inválido: use o id de um agente");
+  let existe = false;
+  try { existe = Object.hasOwn(lerAgentes(raiz), agente); } catch { /* registro quebrado: falha fechada */ }
+  if (!existe) throw erro(400, `agente da rotina desconhecido: ${agente}`);
+  if (!eDono(raiz, pessoa)) throw erro(400, "só o dono tem agentes: a rotina de outra pessoa roda na Revy dela");
+  return agente;
+}
+
+// O agente em que a rotina roda de fato: o dela, se ainda existir, senão a Revy. `perdido` diz que o agente dela sumiu.
+export function agenteDaRotina(raiz, cron) {
+  if (cron?.agente === undefined || cron.agente === null || cron.agente === REVY) return { agente: REVY, perdido: false };
+  try { return { agente: validarAgenteDaRotina(raiz, cron.agente, cron.pessoa) ?? REVY, perdido: false }; } catch { return { agente: REVY, perdido: true }; }
+}
+
+// Valida os campos de agente de uma rotina na criação e devolve a rotina sem `agente` quando ele é a Revy.
+export function validarCron(raiz, cron) {
+  const { agente, ...resto } = cron;
+  const valido = validarAgenteDaRotina(raiz, agente, cron.pessoa);
+  return valido === undefined ? resto : { ...resto, agente: valido };
+}
+
 export function lerCrons(raiz) {
   const arquivo = arquivoCrons(raiz);
   if (!existsSync(arquivo)) return [];
@@ -334,10 +360,15 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       }
       nota = `${notaDoProjeto(projeto)}\n`;
     }
+    // Rotina de agente que foi apagado (ou registro ilegível): roda na Revy da pessoa e o dono fica sabendo.
+    const { agente, perdido } = agenteDaRotina(raiz, c);
+    if (perdido) {
+      registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: `A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
+    }
     const sessao = randomUUID();
     try {
       await rotinas?.marcar(sessao, c);
-      let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao));
+      let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao, agente));
       if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
       const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
       const entregas = [];

@@ -1,11 +1,12 @@
 // Cuida das conversas do Telegram (e do WhatsApp, com o canal ligado) sem esperar a próxima mensagem (passo do timer rápido):
 // limpa a parada há mais de 2 h (e avisa a pessoa) e compacta a que passou de 150 mil tokens.
 // Lê o SQLite do OpenClaw só leitura; quem limpa e compacta é o gateway.
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { arquivoSessoesGuarda } from "../comum/caminhos.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
+import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
 
 export const PARADA_MS = 2 * 3_600_000;
 export const LIMITE_TOKENS = 150_000;
@@ -79,12 +80,13 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
   const guarda = lerJson(arquivo, {}) ?? {};
   const limpas = [], compactadas = [], falhas = [];
   const sessoes = [];
-  for (const pessoa of pessoas) {
+  for (const pessoa of entradasDasPessoas(pessoas, estado)) {
     const sqlite = join(estado, "agents", pessoa, "agent", "openclaw-agent.sqlite");
     if (!existsSync(sqlite)) continue;
     try { sessoes.push(...ler(sqlite, { abrir, descomprimir, guarda, agora, canais })); } catch (err) { falhas.push({ pessoa, causa: err.message }); }
   }
-  for (const d of decidir({ sessoes: sessoes.filter((s) => pessoas.includes(s.chave.split(":")[1])), guarda, agora }).filter((x) => canais.includes(x.canal))) {
+  // d.pessoa é a entrada do gateway (agentId das chamadas); aprovação e aviso são da pessoa.
+  for (const d of decidir({ sessoes: sessoes.filter((s) => pessoas.includes(pessoaDaEntrada(s.chave.split(":")[1]))), guarda, agora }).filter((x) => canais.includes(x.canal))) {
     try {
       if (d.acao === "compactar") {
         await chamar("sessions.compact", { key: d.chave, agentId: d.pessoa });
@@ -96,9 +98,9 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
         limpas.push(d.chave);
         // Reset feito: daqui em diante qualquer falha ainda grava a guarda, para não limpar duas vezes.
         guarda[d.chave] = { ...guarda[d.chave], limpaEm: d.lastInteractionAt };
-        const vencidos = registro ? await vencerDaConversa(registro, d.pessoa, d.chave, agora).catch(() => 0) : 0;
+        const vencidos = registro ? await vencerDaConversa(registro, pessoaDaEntrada(d.pessoa), d.chave, agora).catch(() => 0) : 0;
         if (d.avisar) {
-          await enviar({ ...(d.canal === "whatsapp" ? { canal: "whatsapp", numero: d.numero } : (telegramPorPessoa ? { canal: "telegram", pessoa: d.pessoa, chat: d.chat } : { para: "dono" })), texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
+          await enviar({ ...(d.canal === "whatsapp" ? { canal: "whatsapp", numero: d.numero } : (telegramPorPessoa ? { canal: "telegram", pessoa: pessoaDaEntrada(d.pessoa), chat: d.chat } : { para: "dono" })), texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
         }
       }
     } catch (err) {

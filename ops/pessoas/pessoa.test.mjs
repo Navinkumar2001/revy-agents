@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPIAS, juntarDiario, adicionar, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
+import { apagarAgente, criarAgente } from "../agente/agentes.mjs";
 import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
 
 // Testes antigos: sem skill do motor. Os da peça 8 trocam pela pasta deles.
@@ -63,7 +64,7 @@ test("adicionar duas vezes não apaga o que a pessoa já tem", () => {
 
 test("nome de pessoa não serve de caminho", () => {
   const r = raiz();
-  for (const nome of ["../fora", "Ana", "a/b", "_modelo", "", "ana.md"]) {
+  for (const nome of ["../fora", "Ana", "a/b", "_modelo", "", "ana.md", "ana--x", "ana-"]) {
     assert.throws(() => adicionar(r, nome), /nome inválido/, nome);
   }
   assert.equal(existsSync(join(r, "privado")), false);
@@ -376,4 +377,69 @@ test("peça 8: entrevista ligada entra na cópia do SKILLS.md, sem mudar o do wo
   const esperado = paraPerfil(TABELA.replace("fato |\n", 'fato |\n| `entrevista` | "quero ensinar uma tarefa" |\n'), "ana");
   assert.equal(readFileSync(join(r, "privado", "ana", "SKILLS.md"), "utf8"), esperado);
   assert.equal(readFileSync(join(r, "SKILLS.md"), "utf8"), antes);
+});
+
+const AGENTE = { nome: "Finanças", personagem: "financas", faz: "Cuida das contas.", instrucoes: "Nunca pague nada sem pedir.", modelo: "openclaw", contas: [] };
+
+test("sincronizar cria a pasta de cada agente do dono, com as cópias e o AGENTE.md", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  criarAgente(r, AGENTE);
+  sincronizar(r);
+  const pasta = join(r, "privado", "gustavo", "agentes", "financas");
+  assert.equal(readFileSync(join(pasta, "AGENTE.md"), "utf8"), "# Finanças\n\nCuida das contas.\n\n## Instruções\n\nNunca pague nada sem pedir.\n");
+  assert.equal(readFileSync(join(pasta, "AGENTS.md"), "utf8"), "Você é Finanças, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n# AGENTS.md v1\n");
+  assert.equal(readFileSync(join(pasta, "RULES.md"), "utf8"), "# RULES.md v1\n");
+  assert.equal(readFileSync(join(r, "privado", "gustavo", "agentes", ".gitignore"), "utf8"), "*\n");
+  assert.equal(existsSync(join(r, "privado", "ana", "agentes")), false);
+  assert.equal(existsSync(join(r, "privado", "gustavo", "agentes", "revy")), false);
+});
+
+test("sincronizar remove a pasta do agente apagado, e só ela", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  sincronizar(r);
+  mkdirSync(join(r, "privado", "gustavo", "agentes", "velho"), { recursive: true });
+  writeFileSync(join(r, "privado", "gustavo", "agentes", "velho", "AGENTE.md"), "# Velho\n");
+  mkdirSync(join(r, "privado", "gustavo", "agentes", "meu"), { recursive: true });
+  writeFileSync(join(r, "privado", "gustavo", "agentes", "meu", "nota.md"), "do dono\n");
+  apagarAgente(r, id);
+  sincronizar(r);
+  const base = join(r, "privado", "gustavo", "agentes");
+  assert.equal(existsSync(join(base, id)), false);
+  assert.equal(existsSync(join(base, "velho")), false);
+  // pasta sem AGENTE.md não foi criada pela sincronização: fica
+  assert.equal(readFileSync(join(base, "meu", "nota.md"), "utf8"), "do dono\n");
+  assert.equal(existsSync(join(base, ".gitignore")), true);
+  assert.equal(existsSync(join(r, "privado", "gustavo", "MEMORY.md")), true);
+});
+
+test("sincronizar com agentes.json quebrado ainda copia as pessoas, não mexe nas pastas dos agentes e lança no fim", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id, arquivo } = criarAgente(r, AGENTE);
+  sincronizar(r);
+  writeFileSync(join(r, arquivo), "{quebrado");
+  writeFileSync(join(r, "AGENTS.md"), "# AGENTS.md v2\n");
+  assert.throws(() => sincronizar(r), /agentes.json/);
+  assert.equal(readFileSync(join(r, "privado", "ana", "AGENTS.md"), "utf8"), "# AGENTS.md v2\n");
+  assert.equal(readFileSync(join(r, "privado", "gustavo", "AGENTS.md"), "utf8"), "# AGENTS.md v2\n");
+  assert.equal(readFileSync(join(r, "privado", "gustavo", "agentes", id, "AGENTS.md"), "utf8").includes("v1"), true);
+});
+
+test("sincronizar com agentes.json quebrado lança sem apagar pasta de agente", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  definirPapel(r, "gustavo", "dono");
+  const { id, arquivo } = criarAgente(r, AGENTE);
+  sincronizar(r);
+  writeFileSync(join(r, arquivo), "{quebrado");
+  assert.throws(() => sincronizar(r));
+  assert.equal(existsSync(join(r, "privado", "gustavo", "agentes", id, "AGENTE.md")), true);
 });

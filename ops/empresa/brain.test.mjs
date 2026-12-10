@@ -716,6 +716,21 @@ test("proporCron com id de rotina existente troca a entrada na aprovação, com 
   assert.ok(lista.some((c) => c.id === outra.id), "a rotina de outra pessoa fica");
 });
 
+test("mudar pela conversa a rotina de um agente (sem dizer o agente) mantém o agente e a versão o inclui", async () => {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true } }));
+  writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Financas", personagem: "financas", faz: "", instrucoes: "", modelo: "openclaw", contas: [] } } }));
+  const base = { ...CRON, pessoa: "gustavo", enviaPara: [] };
+  const velha = await proporCron(r, { ...base, agente: "financas" });
+  await aprovar(r, velha.id, { por: "dono", agora: T0 + 5 });
+  const nova = await proporCron(r, { ...base, id: velha.id, horario: "33 9 * * *", agora: T0 + 10 });
+  await aprovar(r, nova.id, { por: "dono", agora: T0 + 20 });
+  const [c] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal(c.horario, "33 9 * * *");
+  assert.equal(c.agente, "financas");
+  assert.equal(c.versao, versaoDaRotina({ horario: "33 9 * * *", pedido: c.pedido, enviaPara: [], projeto: null, agente: "financas" }));
+});
+
 test("aprovar a mudança de uma rotina desligada mantém ela desligada", async () => {
   const r = raiz();
   const velha = await proporCron(r, CRON);

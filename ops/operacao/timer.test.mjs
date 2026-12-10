@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 import { filaDe, propor, usarFila } from "../empresa/brain.mjs";
 import { filaEmMemoria } from "../empresa/fila.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
+import { lerAvisos } from "./avisos.mjs";
 import { lerErros } from "../comum/erros.mjs";
-import { alertasDasTarefas, avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, rodada } from "./timer.mjs";
+import { alertasDasTarefas, avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, perguntarAoGateway, rodada } from "./timer.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -808,4 +809,42 @@ test("coletaDeFontesDoTimer: conta recusada deixa uma linha no log por dia e nã
   await coletaDeFontesDoTimer(pc, deps)(T_COLETA + 86400000);
   assert.equal(linhas.filter((l) => l.startsWith("coleta-fontes:")).length, 2);
   assert.equal(n.coletar, 0);
+});
+
+// ---- rotina por agente: o gateway recebe a entrada pessoa--agente ----
+function agentesNoRegistro(pc, ids) {
+  const agente = { nome: "Financas", personagem: "financas", faz: "", instrucoes: "", modelo: "openclaw", contas: [] };
+  escrever(pc, relativo.agentes, JSON.stringify({ agentes: Object.fromEntries(ids.map((id) => [id, agente])) }));
+}
+const gatewayFalso = (chamadas) => (cmd, args) => { chamadas.push(args[args.indexOf("--agent") + 1]); return { status: 0, stdout: JSON.stringify({ result: { payloads: [{ text: "NADA A ENVIAR" }] } }), stderr: "" }; };
+
+test("rotina com agente chama o gateway com --agent pessoa--agente; a de agente apagado chama a pessoa e avisa", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ gustavo: { dono: true } }));
+  agentesNoRegistro(pc, ["financas"]);
+  escrever(pc, relativo.crons, JSON.stringify([
+    { id: "c1", pessoa: "gustavo", agente: "financas", horario: "0 8 * * *", pedido: "fechar o mês", enviaPara: [] },
+    { id: "c2", pessoa: "gustavo", agente: "apagado", nome: "Conferir", horario: "0 8 * * *", pedido: "conferir", enviaPara: [] },
+    { id: "c3", pessoa: "gustavo", horario: "0 8 * * *", pedido: "sem agente", enviaPara: [] },
+  ]));
+  const chamadas = [];
+  const perguntar = perguntarAoGateway(pc, { executar: gatewayFalso(chamadas) });
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T10:30:00Z"), perguntar });
+  await rodada({ raiz: pc, agora: Date.parse("2026-10-12T11:00:00Z"), perguntar });
+  assert.deepEqual(chamadas, ["gustavo--financas", "gustavo", "gustavo"]);
+  const { avisos } = lerAvisos(pc);
+  assert.deepEqual(avisos.map((a) => a.texto), ['A rotina "Conferir" era do agente apagado, que não existe mais. Ela rodou com a Revy.']);
+});
+
+test("permissões: agentes.json quebrado não derruba o passo; a config sai sem agentes e o erro vai para o registro", async () => {
+  const { raiz, estado } = registroComExcecao("2026-12-31");
+  const agora = Date.parse("2026-10-19T15:00:00Z");
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, agora)));
+  escrever(raiz, "config/agentes.json", "{ quebrado");
+  let geradas = 0;
+  const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { geradas++; } })(agora);
+  assert.equal(geradas, 0);
+  assert.deepEqual(r, { regenerada: false, vencidas: [] });
+  const erros = lerErros(raiz, { mes: "2026-10" }).filter((e) => e.origem === "timer" && e.tipo === "config-agentes");
+  assert.equal(erros.length, 1);
 });

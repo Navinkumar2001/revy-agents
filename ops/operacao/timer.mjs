@@ -21,7 +21,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { montarConfig } from "../agente/config.mjs";
+import { agentesParaConfig, montarConfig } from "../agente/config.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
@@ -35,6 +35,7 @@ import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
 import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
+import { REVY, idDaEntrada } from "../agente/agentes.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
@@ -47,7 +48,7 @@ import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../empresa/brain.mjs";
 import { sinaisNoBanco } from "../empresa/sinais.mjs";
 import { expirar, temFila } from "../empresa/brain.mjs";
-import { DESTINOS_DE_TOPICO, exigirSemTelefone, marcarLenta, rodarDevidos, validarDestino } from "../aprovacao/crons.mjs";
+import { DESTINOS_DE_TOPICO, agenteDaRotina, exigirSemTelefone, lerCrons, marcarLenta, rodarDevidos, validarDestino } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
@@ -65,9 +66,10 @@ const INTERVALO_MINIMO_S = 30;
 const GATEWAY = () => scriptDoMotor("ops/agente/gateway.sh", { barra: true });
 
 // Roda o pedido no perfil da pessoa, pelo gateway. Custa dinheiro: os testes injetam um falso.
-function perguntarAoGateway(raiz) {
-  return async (pessoa, pedido, sessao = randomUUID()) => {
-    const r = spawnSync("bash", [GATEWAY(), "agent", "--agent", pessoa, "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 660_000, maxBuffer: 16 * 1024 * 1024 });
+// Com `agente` (rotina de um agente do dono) a entrada é pessoa--agente; sem ele, a Revy da pessoa.
+export function perguntarAoGateway(raiz, { executar = spawnSync } = {}) {
+  return async (pessoa, pedido, sessao = randomUUID(), agente = REVY) => {
+    const r = executar("bash", [GATEWAY(), "agent", "--agent", idDaEntrada(pessoa, agente), "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 660_000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) {
       // A última linha do stderr é só "Help: ..."; a causa vem na linha "Reason:".
       const linhas = (r.stderr || "").trim().split("\n");
@@ -215,7 +217,10 @@ export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ ra
         await vinculos.apagar(v.sessao);
         if (a?.estado !== "aceito") continue;
         await vinculos.marcar(v.sessao, { id: v.cron, pessoa: v.pessoa });
-        try { await perguntar(v.pessoa, `Aprovado: ${acaoDoTitulo(a.titulo)}. Pode fazer e terminar a rotina.`, v.sessao); }
+        // A sessão mora na entrada do agente da rotina: a retomada precisa voltar a ela.
+        let cron; try { cron = lerCrons(raiz).find((c) => c.id === v.cron); } catch { /* sem a lista, volta à Revy */ }
+        const { agente } = agenteDaRotina(raiz, cron ?? { pessoa: v.pessoa });
+        try { await perguntar(v.pessoa, `Aprovado: ${acaoDoTitulo(a.titulo)}. Pode fazer e terminar a rotina.`, v.sessao, agente); }
         finally { await vinculos.encerrar(v.sessao).catch(() => {}); }
         retomadas.push(v.cron);
       }
@@ -281,7 +286,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const arquivo = join(estado, "openclaw.json");
     if (!existsSync(arquivo)) return { regenerada: false, vencidas };
     const atual = JSON.parse(readFileSync(arquivo, "utf8"));
-    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal);
+    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true })));
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };
