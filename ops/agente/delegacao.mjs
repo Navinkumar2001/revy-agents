@@ -87,7 +87,7 @@ function emAndamento(raiz, pessoa) {
       const arq = join(pasta, n);
       try {
         if (Date.now() - statSync(arq).mtimeMs >= DEZ_MIN || existsSync(arq.replace(/\.pedido\.json$/, ".resposta.json"))) continue;
-        lista.push(lerJson(arq));
+        lista.push({ ...lerJson(arq), base: arq.replace(/\.pedido\.json$/, "") });
       } catch { /* arquivo sumiu ou quebrado: não conta */ }
     }
   }
@@ -204,8 +204,14 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar
   if (!existsSync(ignorar)) writeFileSync(ignorar, "*\n");
   limparVelhos(pasta);
   varrerParados(raiz, pessoa, entregar);
+  // Só promete avisar onde a entrega tardia vai ser aceita: o destino tem de ser o cadastrado da pessoa (a mesma conferência de entregarNoCanal).
+  const entregavel = (c) => { const d = destinoDaChave(c); return Boolean(d) && destinoEhDaPessoa(raiz, pessoa, d); };
   const andamento = emAndamento(raiz, pessoa);
-  if (chave && andamento.some((p) => p.chave === chave && p.agente === alvo.id)) return `${alvo.nome} ainda está cuidando do pedido anterior. ${destinoDaChave(chave) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
+  const repetido = chave ? andamento.find((p) => p.chave === chave && p.agente === alvo.id) : undefined;
+  if (repetido) {
+    registrarLog(repetido.base, `nova delegação recusada: o pedido anterior ainda está em andamento (${String(pedido).replace(/\s+/g, " ").slice(0, 80)})`);
+    return `${alvo.nome} ainda está cuidando do pedido anterior. ${entregavel(chave) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
+  }
   if (andamento.length >= LIMITE_EM_ANDAMENTO) return `Já tem ${LIMITE_EM_ANDAMENTO} pedidos com a equipe em andamento. Espere um terminar.`;
 
   const id = randomUUID();
@@ -226,7 +232,7 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar
 
   const turno = (r) => (r.ok ? `${alvo.nome}: ${r.texto}` : FRASE_FALHA(alvo.nome));
   // Só promete avisar onde há para onde entregar: conversa do painel ou sem chave não tem destino, e a resposta ficaria na sessão do agente.
-  const avisaAqui = Boolean(destinoDaChave(chave));
+  const avisaAqui = entregavel(chave);
   const atrasado = avisaAqui ? `${alvo.nome} está cuidando disso, te aviso aqui.` : `${alvo.nome} ainda está trabalhando nisso. Pergunte de novo em alguns minutos.`;
   const fim = Date.now() + esperarMs;
   while (true) {

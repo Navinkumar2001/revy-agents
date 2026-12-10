@@ -4,12 +4,15 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventEmitter } from "node:events";
+import { enviosDoMotor } from "../aprovacao/envios-do-motor.mjs";
 import { entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, chaveDaSessao, delegar, destinoDaChave, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao } from "./delegacao.mjs";
 
 function montar() {
   const raiz = mkdtempSync(join(tmpdir(), "deleg-"));
   mkdirSync(join(raiz, "config"), { recursive: true });
-  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ["financas"] } }));
+  // ana tem o Telegram e o número cadastrados: só destino cadastrado recebe a entrega tardia, e só ele ganha o "te aviso aqui".
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 555 } }, ana: { agentes: ["financas"], telegram: { id: 123 }, numero: "+5511999999999" } }));
   const ag = (nome) => ({ nome, personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" });
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: ag("Finanças"), trabalho: ag("Trabalho"), outro: ag("Outro"), mais: ag("Mais") } }));
   return raiz;
@@ -97,7 +100,7 @@ test("delegar: limite de 3 em andamento, e pedido velho não conta", async () =>
   for (const [c, a] of [["c1", "financas"], ["c2", "financas"], ["c3", "financas"]]) await delegar({ ...entrada, raiz, chave: c, agente: a }, op);
   assert.equal(await delegar({ ...entrada, raiz, chave: "c4" }, op), "Já tem 3 pedidos com a equipe em andamento. Espere um terminar.");
   antigo(pedidoDe(raiz)[0], 11);
-  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:5" }, op), "Finanças está cuidando disso, te aviso aqui.");
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:123" }, op), "Finanças está cuidando disso, te aviso aqui.");
   rmSync(raiz, { recursive: true });
 });
 
@@ -330,11 +333,11 @@ test("I4: WhatsApp só para o número cadastrado da pessoa, nas duas formas; out
 
 test("I4: a entrega recusada de um pedido parado fica no log do pedido", async () => {
   const raiz = montar();
-  await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar: async () => {} });
+  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:999" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar: async () => {} });
   const [f] = pedidoDe(raiz);
   antigo(f, 12);
   const entregar = entregarNoCanal(raiz, { enviar: envios() });
-  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:9" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar });
+  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:8" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar });
   await new Promise((r) => setTimeout(r, 30));
   assert.match(readFileSync(f.replace(".pedido.json", ".log"), "utf8"), /destino não é o cadastrado/);
   rmSync(raiz, { recursive: true });
@@ -414,5 +417,51 @@ test("m4: chave de uma entrada de agente recusa a delegação antes de gravar qu
   assert.equal(existsSync(join(raiz, "privado")), false);
   // a Revy da pessoa segue delegando
   assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:123" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 }), "Finanças está cuidando disso, te aviso aqui.");
+  rmSync(raiz, { recursive: true });
+});
+
+// ---- Round 2 ----
+
+test("C1: a entrega tardia no Telegram acha o token no .env do workspace quando o processo não o tem (dono e colaboradora)", async (t) => {
+  const raiz = montarCanais();
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN=tok-do-env\nOUTRA_COISA=nao-entra\n");
+  const antes = process.env.TELEGRAM_BOT_TOKEN, fetchAntes = globalThis.fetch, chamadas = [];
+  delete process.env.TELEGRAM_BOT_TOKEN;
+  globalThis.fetch = async (url, op) => { chamadas.push([String(url), JSON.parse(op.body)]); return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 1 } }) }; };
+  t.after(() => { globalThis.fetch = fetchAntes; if (antes !== undefined) process.env.TELEGRAM_BOT_TOKEN = antes; rmSync(raiz, { recursive: true }); });
+  const entregar = entregarNoCanal(raiz);
+  await entregar({ pessoa: "gustavo", chave: "agent:gustavo:telegram:direct:555", canal: "telegram", destino: "555", texto: "Finanças: ok" });
+  await entregar({ pessoa: "ana", chave: CHAVE, canal: "telegram", destino: "123", texto: "Finanças: 42" });
+  assert.equal(chamadas.length, 2);
+  assert.ok(chamadas.every(([url]) => url.includes("bottok-do-env/sendMessage")));
+  assert.deepEqual(chamadas.map(([, c]) => [c.chat_id, c.text]), [[555, "Finanças: ok"], [123, "Finanças: 42"]]);
+});
+
+test("C1: o ambiente do processo vence o .env", async (t) => {
+  const raiz = montarCanais();
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN=tok-do-env\n");
+  const fetchAntes = globalThis.fetch, chamadas = [];
+  globalThis.fetch = async (url) => { chamadas.push(String(url)); return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 1 } }) }; };
+  t.after(() => { globalThis.fetch = fetchAntes; rmSync(raiz, { recursive: true }); });
+  const enviar = enviosDoMotor(raiz, { ambiente: { TELEGRAM_BOT_TOKEN: "tok-do-processo" } });
+  await enviar.enviarAoDono("oi");
+  assert.ok(chamadas[0].includes("bottok-do-processo/"));
+});
+
+test("M-a: chave cujo destino não é o cadastrado não promete aviso", async () => {
+  const raiz = montar();
+  const op = { iniciar: filhoFalso, esperarMs: 20, intervaloMs: 5 };
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:999" }, op), "Finanças ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:whatsapp:direct:+5511888888888" }, op), "Finanças ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  assert.equal(await delegar({ ...entrada, raiz, chave: CHAVE }, op), "Finanças está cuidando disso, te aviso aqui.");
+  rmSync(raiz, { recursive: true });
+});
+
+test("M-c: a delegação repetida deixa uma linha no log do pedido em andamento", async () => {
+  const raiz = montar();
+  await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
+  const [f] = pedidoDe(raiz);
+  await delegar({ ...entrada, raiz, pedido: "outra   coisa" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
+  assert.match(readFileSync(f.replace(".pedido.json", ".log"), "utf8"), /nova delegação recusada: o pedido anterior ainda está em andamento \(outra coisa\)/);
   rmSync(raiz, { recursive: true });
 });
