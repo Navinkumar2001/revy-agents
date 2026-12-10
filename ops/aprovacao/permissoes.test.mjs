@@ -135,3 +135,21 @@ test("o plugin liga o porteiro antes do gancho de aprovação: barrado aqui não
 test("liberacoesVencidas lista pessoa, tool e data", () => {
   assert.deepEqual(liberacoesVencidas(pessoas, AGORA), [{ pessoa: "ana", tool: "composio__GMAIL_CREATE_EMAIL_DRAFT", ate: "2026-10-18" }]);
 });
+
+test("I5: o adaptador do agente da própria pessoa e o timesheet dela passam sem liberação; o de outra pessoa não", () => {
+  for (const tool of ["composio_ana--financas__GMAIL_SEND_EMAIL", "composio_ana--financas__GMAIL_FETCH_EMAILS", "timesheet_ana__listar", "timesheet_ana__acao_lancar"])
+    assert.equal(decidir("ana", tool).passa, true, tool);
+  // a escrita segue sendo escrita: o "sim" do dono vem do gancho de aprovação
+  assert.equal(decidir("ana", "composio_ana--financas__GMAIL_SEND_EMAIL").modo, "escrita");
+  assert.equal(decidir("ana", "composio_ana--financas__GMAIL_FETCH_EMAILS").modo, "leitura");
+  assert.equal(decidir("ana", "timesheet_ana__acao_lancar").modo, "escrita");
+  for (const tool of ["composio_bia--financas__X", "composio_bia__GMAIL_FETCH_EMAILS", "timesheet_bia__listar", "composio_ana__GMAIL_FETCH_EMAILS", "composio_anabela--x__GMAIL_FETCH_EMAILS", "timesheet_gustavo__listar", "composio_ana--__X"])
+    assert.equal(decidir("ana", tool).passa, false, tool);
+});
+
+test("I5: pelo porteiro, a tool do agente de ana passa e a de bia segue barrada", async () => {
+  const porteiro = criarPorteiro({ pessoas: () => pessoas, uso: { registrar: async () => {} }, agora: () => AGORA });
+  assert.equal(await porteiro.antes({ agente: "ana", toolName: "composio_ana--financas__GMAIL_SEND_EMAIL", params: {} }), undefined);
+  assert.equal(await porteiro.antes({ agente: "ana", toolName: "timesheet_ana__listar", params: {} }), undefined);
+  assert.equal((await porteiro.antes({ agente: "ana", toolName: "composio_bia--financas__X", params: {} })).block, true);
+});

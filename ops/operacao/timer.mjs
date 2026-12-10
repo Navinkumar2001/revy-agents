@@ -41,6 +41,8 @@ import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
+import { avisarVencidos } from "../aprovacao/retomar-pedido.mjs";
+import { varrerTodos } from "../agente/delegacao.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../aprovacao/rotinas.mjs";
 import { avisoDaPropostaPara, criarPush } from "./push.mjs";
 import { coletaDevida, devidos, diaDe, guardarColheita, lerFeitos, marcarFeito, primeiroDono, promocaoLigada, promoverMemorias, refletir } from "../empresa/aprendizado.mjs";
@@ -387,7 +389,7 @@ export const PARTES = ["tudo", "rapida", "lenta"];
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }) }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }) }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -421,6 +423,10 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta) await passo("busca", busca);
   if (lenta && limpeza) await passo("limpeza", limpeza);
   if (rapida && rotinas) await passo("retomar", () => rotinas.retomar(perguntar));
+  // Pedido de colaborador que o dono deixou vencer: a pessoa recebe o aviso uma vez (ops/aprovacao/retomar-pedido.mjs).
+  if (rapida && vencidos) await passo("vencidos", () => vencidos(agora));
+  // Delegação a agente que ficou parada (o gateway reiniciou, o processo morreu): dá o pedido como falho e avisa a pessoa, sem esperar ela delegar de novo.
+  if (rapida && delegacoes) await passo("delegacoes", () => delegacoes(agora));
   // Antes do aprendizado, para a colheita da noite já ver as propostas.
   if (lenta && coletaFontes && coletaFontesLigada(raiz)) await passo("coleta-fontes", () => coletaFontes(agora));
   if (lenta && rotinas) await passo("aprendizado", () => lacosDeAprendizado({ raiz, agora, perguntar, enviar }));

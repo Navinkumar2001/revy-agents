@@ -864,3 +864,22 @@ test("permissões: agentes.json quebrado não derruba o passo; a config sai sem 
   const erros = lerErros(raiz, { mes: "2026-10" }).filter((e) => e.origem === "timer" && e.tipo === "config-agentes");
   assert.equal(erros.length, 1);
 });
+
+test("rodada rápida avisa os pedidos de colaborador vencidos; a lenta não", async () => {
+  const { pc } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z"), chamadas = [];
+  const vencidos = async (quando) => { chamadas.push(quando); return []; };
+  await rodada({ raiz: pc, agora, parte: "rapida", vencidos });
+  await rodada({ raiz: pc, agora, parte: "lenta", vencidos });
+  assert.deepEqual(chamadas, [agora]);
+});
+
+test("I7: a rodada rápida varre as delegações paradas de todas as pessoas, a lenta não; a falha vira erro do passo e não derruba a rodada", async () => {
+  const { pc } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z"), chamadas = [];
+  await rodada({ raiz: pc, agora, parte: "rapida", delegacoes: () => { chamadas.push("rapida"); return 0; } });
+  await rodada({ raiz: pc, agora, parte: "lenta", delegacoes: () => { chamadas.push("lenta"); return 0; } });
+  assert.deepEqual(chamadas, ["rapida"]);
+  const r = await rodada({ raiz: pc, agora, parte: "rapida", delegacoes: () => { throw new Error("pasta ilegível"); } });
+  assert.ok(r.alertas.some((e) => /delegacoes: pasta ilegível/.test(e.detalhe)));
+});

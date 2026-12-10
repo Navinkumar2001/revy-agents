@@ -13,7 +13,7 @@ const COMUM = new Set(['diff.mjs', 'fila-modelo.mjs']);
 const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml' };
 
 // `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
-async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false } = {}) {
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [] } = {}) {
   const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
@@ -31,7 +31,12 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
     }
     if (caminho === '/api/fila') return json(res, { pendentes, ...(multi() ? { multipessoa: true } : {}) });
     if (caminho === '/api/avisos') return json(res, { avisos: [{ id: 'a1', tipo: 'rotina', titulo: 'Resumo das horas', texto: '42 horas', quando: Date.now() }], novos: 1 });
-    if (caminho === '/api/aprovacoes/pendentes') return json(res, { aprovacoes: [] });
+    if (caminho === '/api/aprovacoes/decidir') {
+      let dados = ''; for await (const pedaco of req) dados += pedaco;
+      const corpo = JSON.parse(dados); decididos.push(corpo); const i = aprovacoes.findIndex(x => x.id === corpo.id); if (i >= 0) aprovacoes.splice(i, 1);
+      return json(res, { ok: true });
+    }
+    if (caminho === '/api/aprovacoes/pendentes') return json(res, { aprovacoes });
     if (caminho === '/api/fila/colheita') return json(res, { texto: Array.from({ length: 35 }, (_, i) => `${i + 1}. Item longo da colheita semanal`).join('\n') });
     if (caminho.startsWith('/api/push/')) return json(res, {});
     const relativo = normalize(caminho.slice(1));
@@ -264,4 +269,18 @@ test('o item Propostas do menu abre a gaveta sem sair da página', { skip: !CHRO
   await p.click('#trilho [data-s="fila"]');
   await p.locator('.notif.aberta').waitFor();
   assert.equal(p.url(), antes);
+});
+
+test('pedido de colaborador no sino: "Ana pediu pelo Financas", sem Abrir conversa, Aceitar decide por POST e a lista atualiza', { skip: !CHROME, timeout: 60000 }, async t => {
+  const aprovacoes = [{ id: 'ap1', agente: 'financas', pessoa: 'ana', aprovador: 'gustavo', caminho: 'painel', sessao: 's1', titulo: 'Enviar <i>e-mail</i>?', criado: Date.now(), expira: Date.now() + 3600000 }];
+  const decididos = [];
+  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
+  await p.click('#notif-botao');
+  const caixa = p.locator('.notif-aprov');
+  await caixa.waitFor();
+  assert.equal(await caixa.locator('strong').textContent(), 'Ana pediu pelo Financas: Enviar <i>e-mail</i>?');
+  assert.equal(await caixa.locator('a').count(), 0);
+  await caixa.locator('.notif-aceitar').click();
+  await p.waitForFunction(() => !document.querySelector('.notif-aprov'), null, { timeout: 5000 });
+  assert.deepEqual(decididos, [{ id: 'ap1', decisao: 'aceitar' }]);
 });

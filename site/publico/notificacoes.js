@@ -1,5 +1,5 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
-import { decidirPedido, urlDaConversa } from '/decidir-aprovacao.mjs';
+import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
@@ -66,7 +66,7 @@ if (botao) {
     const sim = el('button', 'Aceitar', 'notif-aceitar'), nao = el('button', 'Recusar', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
     sim.type = nao.type = 'button';
     const decidir = async (decisao) => {
-      if (a.caminho === 'painel') { await decidirPedido(a, decisao, pegarCsrf); return; }
+      if (a.caminho === 'painel' && !a.aprovador) { await decidirPedido(a, decisao, pegarCsrf); return; }
       sim.disabled = nao.disabled = true;
       try {
         const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf);
@@ -77,9 +77,9 @@ if (botao) {
     };
     sim.addEventListener('click', () => decidir('aceitar')); nao.addEventListener('click', () => decidir('recusar'));
     const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, nao);
-    if (a.caminho === 'painel') { const ver = el('a', 'Abrir conversa'); ver.href = urlDaConversa(a); botoes.append(ver); }
+    if (a.caminho === 'painel' && !a.aprovador) { const ver = el('a', 'Abrir conversa'); ver.href = urlDaConversa(a); botoes.append(ver); }
     botoes.append(retorno);
-    caixaPedido.append(el('strong', a.titulo), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
+    caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
     return caixaPedido;
   }
   const ROTULO_AVISO = { rotina: 'Rotina', lembrete: 'Lembrete', alerta: 'Alerta' };

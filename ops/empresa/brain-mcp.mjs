@@ -15,13 +15,15 @@ import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
 import { cronsDe, ehDono, gravarDireto, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
-import { paraPerfil } from "../pessoas/pessoa.mjs";
+import { agentesDaPessoa, lerPessoas, paraPerfil } from "../pessoas/pessoa.mjs";
+import { lerAgentes } from "../agente/agentes.mjs";
 import { TIPOS } from "./fatos.mjs";
 import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
 import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { criarProspeccao } from "../conexoes/prospeccao.mjs";
+import { delegar } from "../agente/delegacao.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
 
@@ -216,6 +218,12 @@ const TOOLS = [
     rodar: (a) => buscar({ raiz: RAIZ, pessoa: PESSOA, abrirBanco, texto: a.texto, onde: a.onde }),
   },
   {
+    name: "perguntar_ao_agente",
+    description: "Passa um pedido a um agente da sua equipe (veja EQUIPE.md) e devolve a resposta dele. Repasse o texto devolvido sem mudar.",
+    inputSchema: { type: "object", properties: { agente: texto("nome ou id do agente, por exemplo Finanças"), pedido: texto("o que o agente deve fazer, com o contexto necessário") }, required: ["agente", "pedido"] },
+    rodar: (a) => delegar({ raiz: RAIZ, pessoa: PESSOA, agente: a.agente, pedido: a.pedido, chave: a.chave }),
+  },
+  {
     name: "anotar_log",
     description: "Anota no LOGS.md da skill o que aconteceu ao usá-la: pedido atendido, erro, exceção, dado que faltou. Grava direto, sem aprovação, uma linha. Não é para regra nem fato da empresa: descoberta reutilizável vai por propor em Skills/<nome>/LEARNINGS.md, e mudança de método por propor no SKILL.md. Sem segredo e sem dado pessoal sensível; até 30 por dia em cada skill.",
     inputSchema: { type: "object", properties: { skill: texto("nome da skill, por exemplo fechamento-mes"), texto: texto("o que aconteceu, em uma linha de até 300 caracteres") }, required: ["skill", "texto"] },
@@ -402,7 +410,10 @@ const TOOLS = [
 
 // BRAIN_MCP_SO=prospeccao: o Claude Code do painel só enxerga as tools da prospecção. Outro valor, ignora.
 const SO_PROSPECCAO = process.env.BRAIN_MCP_SO === "prospeccao";
-const visivel = (t) => !SO_PROSPECCAO || t.name.startsWith("prospeccao_");
+// perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
+// Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
+const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
+const visivel = (t) => (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (t.name !== "perguntar_ao_agente" || temEquipe());
 
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");

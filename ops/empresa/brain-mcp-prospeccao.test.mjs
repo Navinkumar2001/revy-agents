@@ -399,3 +399,35 @@ test("schema do modelo cita o padrão efetivo: BRAIN_MCP_MODELO_PROSPECCAO váli
     }
   }
 });
+
+// ---- perguntar_ao_agente só aparece para quem tem agente ----
+
+function listaDeTools(t, pessoa, { agentes, pessoas }) {
+  const r = mkdtempSync(join(tmpdir(), "brain-equipe-"));
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));
+  if (agentes !== undefined) writeFileSync(join(r, "config", "agentes.json"), agentes);
+  const p = spawn(process.execPath, [SERVIDOR], { env: { ...process.env, BRAIN_RAIZ: r, BRAIN_PESSOA: pessoa }, stdio: ["pipe", "pipe", "inherit"] });
+  t.after(() => p.kill());
+  return new Promise((ok) => {
+    let buffer = "";
+    p.stdout.on("data", (d) => {
+      buffer += d;
+      const i = buffer.indexOf("\n");
+      if (i >= 0) ok(JSON.parse(buffer.slice(0, i)).result.tools.map((x) => x.name));
+    });
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n");
+  });
+}
+const AGENTES = JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" } } });
+const PESSOAS = { gustavo: { dono: true }, ana: { agentes: ["financas"] }, bia: {} };
+
+test("m1: perguntar_ao_agente aparece para quem tem agente e some para quem não tem, para a reflexão e com o registro ilegível", async (t) => {
+  assert.ok((await listaDeTools(t, "ana", { agentes: AGENTES, pessoas: PESSOAS })).includes("perguntar_ao_agente"));
+  assert.ok((await listaDeTools(t, "gustavo", { agentes: AGENTES, pessoas: PESSOAS })).includes("perguntar_ao_agente"));
+  for (const [pessoa, agentes] of [["bia", AGENTES], ["reflexao", AGENTES], ["ana", undefined], ["ana", "{ quebrado"]]) {
+    const nomes = await listaDeTools(t, pessoa, { agentes, pessoas: PESSOAS });
+    assert.ok(!nomes.includes("perguntar_ao_agente"), `${pessoa} ${agentes}`);
+    assert.ok(nomes.includes("ler"), "as outras tools seguem");
+  }
+});

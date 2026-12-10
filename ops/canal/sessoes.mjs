@@ -98,7 +98,7 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
         limpas.push(d.chave);
         // Reset feito: daqui em diante qualquer falha ainda grava a guarda, para não limpar duas vezes.
         guarda[d.chave] = { ...guarda[d.chave], limpaEm: d.lastInteractionAt };
-        const vencidos = registro ? await vencerDaConversa(registro, pessoaDaEntrada(d.pessoa), d.chave, agora).catch(() => 0) : 0;
+        const vencidos = registro ? await vencerDaConversa(registro, d.pessoa, d.chave, agora).catch(() => 0) : 0;
         if (d.avisar) {
           await enviar({ ...(d.canal === "whatsapp" ? { canal: "whatsapp", numero: d.numero } : (telegramPorPessoa ? { canal: "telegram", pessoa: pessoaDaEntrada(d.pessoa), chat: d.chat } : { para: "dono" })), texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
         }

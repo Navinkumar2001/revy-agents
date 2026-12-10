@@ -154,3 +154,34 @@ test('aside: pedido de agente apagado mostra "Agente apagado" com o rosto da Rev
   assert.equal(await p.locator('.aviso strong').textContent(), 'Agente apagado');
   assert.equal(await p.locator('.aviso .ag-av').getAttribute('data-p') ?? 'revy', await p.locator('a.ag', { hasText: 'Revy' }).locator('.ag-av').getAttribute('data-p') ?? 'revy');
 });
+
+test('aside: pedido de colaborador mostra "Ana pediu pelo Finanças: título" e Aceitar decide por POST mesmo com caminho painel', { skip: !CHROME, timeout: 60000 }, async t => {
+  const decididos = [];
+  const pedido = { id: 'ap9', agente: 'financas', pessoa: 'ana', aprovador: 'gustavo', caminho: 'painel', sessao: 'sess-ana', titulo: 'Enviar <i>e-mail</i>?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
+  const p = await subir(t, { rotas: async ctx => {
+    let pendentes = [pedido];
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pendentes } }));
+    await ctx.route('**/api/aprovacoes/decidir', r => { decididos.push(r.request().postDataJSON()); pendentes = []; r.fulfill({ json: { ok: true } }); });
+  } });
+  const linha = p.locator('.aviso');
+  assert.equal(await linha.locator('p').textContent(), 'Ana pediu pelo Finanças: Enviar <i>e-mail</i>?');
+  assert.equal(await linha.locator('.ag-av').count(), 1);
+  await linha.locator('button[data-d=aceitar]').click();
+  await p.waitForFunction(() => !document.querySelector('.aviso'));
+  assert.deepEqual(decididos, [{ id: 'ap9', decisao: 'aceitar' }]);
+  assert.match(p.url(), /\/$/); // não navegou
+});
+
+test('aside: pedido de colaborador para agente apagado diz "Agente apagado"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedido = { id: 'ap8', agente: 'sumiu', pessoa: 'ana', aprovador: 'gustavo', caminho: 'telegram', titulo: 'X?', criado: Date.now(), expira: Date.now() + 3600000 };
+  const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
+  assert.equal(await p.locator('.aviso p').textContent(), 'Ana pediu pelo Agente apagado: X?');
+});
+
+test('colaborador: o próprio pedido mostra "Esperando o gustavo" e nenhum botão', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedido = { id: 'ap7', agente: 'revy', pessoa: 'ana', aprovador: 'gustavo', caminho: 'telegram', titulo: 'Enviar?', criado: Date.now(), expira: Date.now() + 3600000 };
+  const p = await subir(t, { dono: false, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
+  const linha = p.locator('.aviso');
+  assert.match(await linha.textContent(), /Esperando o gustavo/);
+  assert.equal(await linha.locator('button').count(), 0);
+});
