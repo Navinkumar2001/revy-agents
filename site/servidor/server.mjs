@@ -48,6 +48,7 @@ import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
 import { criarClaudeCode } from './claude-code.mjs';
+import { pararEscoposOrfaos } from '../../ops/claude-code/escopos.mjs';
 import { adicionarConta, contaEfetiva, lerContas, prepararPasta, removerConta, renomearConta } from '../../ops/claude-code/contas.mjs';
 import { moverLimites } from '../../ops/claude-code/limites.mjs';
 import { trocarReferencias } from './contas-referencias.mjs';
@@ -1170,6 +1171,9 @@ function iniciar() {
     const porta = Number(process.env.PAINEL_PORT || 8787);
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
     const raizDoPainel = raizDoWorkspace();
+    // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
+    const { parados } = pararEscoposOrfaos();
+    if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw() });
     let ocupacao = null;
     try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
