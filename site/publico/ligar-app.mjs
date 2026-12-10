@@ -148,7 +148,7 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
   // Outra parte da tela pode mandar um nome para buscar (o filtro da lista, quando não acha nada).
   raiz.procurar = (nome) => { campo.value = nome; raiz.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); procurar(); };
   raiz.focar = () => campo.focus();
-  // Volta do login de MCP com OAuth (/?fonte=<id> ou /?fonte_erro=1): confere as permissões ou avisa.
+  // Volta do login de MCP com OAuth (/mapa?fonte=<id> ou /mapa?fonte_erro=1): confere as permissões ou avisa.
   raiz.retornar = (id) => { if (id) confirmar({ id, nome: id }).catch((e) => dizer(e.message, true)); else dizer('O login não foi concluído. Tente de novo.', true); };
   return raiz;
 }

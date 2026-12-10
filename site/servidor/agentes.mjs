@@ -5,6 +5,8 @@ import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idVali
 import { arquivoAgentes, arquivoCrons, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
+import { FAZ_REVY } from '../publico/personagens.mjs';
+import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
 import { temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { lerCliente } from '../../ops/comum/cliente.mjs';
@@ -19,13 +21,13 @@ const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsa
 // A Revy usa todas as contas que `pessoa` (o dono) pode usar; os outros agentes, as que guardam e que ainda existem no registro.
 export function estadoAgentes(raiz, pessoa) {
   const donas = lerDonas(raiz).contas;
-  const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido });
+  const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
   const especial = (id) => ({ id, toolkit: id, apelido: '' });
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz, modelo: a.modelo, revy: id === REVY,
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), modelo: a.modelo, revy: id === REVY,
     // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
-    contas: id === REVY ? contasDoDono(donas, pessoa)
+    contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
       : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
   }));
   const criado = (a) => registro[a.id].criadoEm ?? '';

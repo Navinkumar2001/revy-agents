@@ -13,6 +13,7 @@
 // O primeiro argumento das funções de estado é o registro: registroNoBanco (gateway e painel) ou
 // registroEmMemoria (testes). Tudo é assíncrono; os ganchos do gateway já são.
 import { createHash, randomBytes } from "node:crypto";
+import { agenteDaEntrada } from "../agente/agentes.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -260,7 +261,7 @@ export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado
 const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
 // O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
-export const publica = (r) => ({ id: r.id, sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
+export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
 
 // Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
 // `chave` é a conversa (sessionKey do gateway); `sessao`, o id que o painel conhece.

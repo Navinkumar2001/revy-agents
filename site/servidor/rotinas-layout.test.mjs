@@ -44,18 +44,18 @@ const crons = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
 const lerRotina = (raiz, id) => crons(raiz).find((c) => c.id === id);
 
 test('desligado: /rotinas dá 404 e o item Rotinas do trilho segue abrindo a seção do mapa', { skip: !CHROME }, async (t) => {
-  const { p, url, cookie } = await abrir(t, { modulos: {}, caminho: '/' });
+  const { p, url, cookie } = await abrir(t, { modulos: {}, caminho: '/mapa' });
   assert.equal((await fetch(url + '/rotinas', { headers: { cookie } })).status, 404);
   const item = p.locator('a[data-s="rotinas"]');
-  assert.equal(await item.getAttribute('href'), '/#rotinas');
+  assert.equal(await item.getAttribute('href'), '/mapa#rotinas');
   // Antes do primeiro /api/estado o clique não faz nada: tenta até a seção abrir.
   for (let i = 0; i < 30 && !(await p.locator('#painel.on').count()); i++) { await item.click(); await p.waitForTimeout(150); }
-  assert.equal(await p.evaluate(() => location.pathname), '/');
+  assert.equal(await p.evaluate(() => location.pathname), '/mapa');
   assert.equal(await p.locator('#painel.on').count(), 1);
 });
 
 test('mapa com rotina desligada (módulo desligado): texto e etiqueta de desligada, ficha com "Desligada, não roda"', { skip: !CHROME }, async (t) => {
-  const { p } = await abrir(t, { modulos: {}, caminho: '/#rotinas' });
+  const { p } = await abrir(t, { modulos: {}, caminho: '/mapa#rotinas' });
   await p.locator('button.linha[data-k="cron:r5"]').waitFor();
   assert.match(await p.locator('button.linha[data-k="cron:r5"] small').textContent(), /^Ana\. Desligada, não roda\. Última: /);
   assert.equal(await p.locator('button.linha[data-k="cron:r5"] .tag').textContent(), 'desligada');

@@ -142,3 +142,11 @@ test('instruções acima de 4000: 400', async (t) => {
   const raiz = await oficina(t);
   await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, instrucoes: 'x'.repeat(4001) }, regenerar: regenera() }), (e) => e.status === 400);
 });
+
+test('conta com a marca baixada leva o caminho da marca; sem o SVG, nada', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'gmail.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const revy = estadoAgentes(raiz, 'gustavo').agentes[0];
+  assert.equal(revy.contas.find((c) => c.id === 'gmail_a').marca, '/marcas/composio/gmail.svg');
+  assert.equal(Object.hasOwn(revy.contas.find((c) => c.id === 'notion_c'), 'marca'), false);
+});

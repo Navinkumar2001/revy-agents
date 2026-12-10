@@ -92,8 +92,6 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
   .barra{left:58px;right:58px;top:8px}.abas{flex:1;min-width:0;padding:3px}.abas a{padding:8px 11px}.busca,#atualizar,.vao,.lido,.so-desktop,.canto{display:none}
   .painel{top:auto;left:8px;right:8px;bottom:76px;width:auto;height:58vh;transform:translateY(18px)}
   .ficha{left:8px;bottom:76px;max-height:60vh}
-  /* No celular a folha da seção e a ficha ocupam o pé da tela: o Conversar sai da frente enquanto estão abertas. */
-  body:has(.painel.on) .fab-conversa,body:has(.ficha.on) .fab-conversa{display:none}
 }
 .nova{margin:12px 0 6px}
 .fonte-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
@@ -211,9 +209,7 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
 .chaves input:checked+.chave-tr{background:var(--claro)}.chaves input:checked+.chave-tr::after{transform:translateX(14px);background:var(--bg)}
 .chaves input:focus-visible+.chave-tr{outline:2px solid var(--gelo);outline-offset:2px}
 .ferramentas .rodape{display:flex;align-items:center;gap:10px}.ferr-msg{color:var(--muted);font-size:12px}
-/* Seção pedida pelo endereço (secao-inicial.js) enquanto o app.js carrega: item certo aceso e painel já no lugar. */
-html[data-secao=skills] .trilho a[data-s=mapa],html[data-secao=rotinas] .trilho a[data-s=mapa],html[data-secao=conexoes] .trilho a[data-s=mapa]{color:var(--muted);background:none}
-html[data-secao=skills] .trilho a[data-s=skills],html[data-secao=rotinas] .trilho a[data-s=rotinas],html[data-secao=conexoes] .trilho a[data-s=conexoes]{color:var(--bg);background:var(--gelo)}
+/* Seção pedida pelo endereço (secao-inicial.js) enquanto o app.js carrega: painel já no lugar. */
 html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:none}
 
 /* Contas de um app da Composio (site/publico/contas-app.mjs). Mesmo divisor e título da lista de ferramentas logo
@@ -267,3 +263,27 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 .conta-dica{margin-top:-2px;color:var(--muted);font-size:11.5px}
 .contas-msg{display:block;margin-top:8px}.contas-msg:empty{display:none}
 @media (prefers-reduced-motion:reduce){.conta-icone,.conta-nova,.conta-opcao span{transition:none}}
+
+/* Telas largas em página (Equipe, Conexões): fundo, título, duas colunas e avatar do agente. Valores do mockup agentes-fiel. */
+html:has(body.casa),body.casa{height:auto;overflow:auto}
+.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px 124px;font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) url(/fundo.svg);background-attachment:fixed}
+.casa::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
+.casa *{box-sizing:border-box}
+.casa [hidden]{display:none!important}
+.casa a{color:inherit;text-decoration:none}
+.casa h1,.casa h2,.casa p{margin:0}
+.casa h1{font-size:clamp(30px,2.6vw,42px);font-weight:650;letter-spacing:-.035em;line-height:1.2;text-wrap:balance}
+.casa h2{font-size:20px;font-weight:650;letter-spacing:-.025em}
+.casa .acao{font-size:14px;padding:9px 14px}
+[data-theme=light] .brand-chip.light{background:var(--surface);border-color:var(--line)}
+.duas{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,24vw,460px);gap:40px;align-items:start}
+.duas>aside{position:sticky;top:16px}
+.duas>section>h1:first-child{margin:0 0 22px}
+.duas>aside>h2:first-child{margin:25px 0 22px;line-height:25px}
+@media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside{position:static}}
+/* avatar do agente */
+.ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);color:var(--ink);overflow:hidden}
+.ag-av img{width:100%;height:100%;object-fit:cover;display:block}
+.ag-av.redondo{border-radius:50%}
+:root:not([data-theme=light]) .ag-av.redondo{background:color-mix(in srgb,var(--text) 18%,var(--surface))}
+@media(max-width:700px){.casa{padding:64px 12px 110px}}
