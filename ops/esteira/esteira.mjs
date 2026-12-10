@@ -90,6 +90,7 @@ const textoDoResultado = (r) => turno(r).resposta;
 // --resume de uma sessão que o Claude Code não acha: a etapa recomeça do zero, uma vez (probe na VPS e no PC).
 const SEM_CONVERSA = /No conversation found/i;
 const VIGIA_MS = 5 * 60_000;
+const LIMITE_SEM_HORA = 30 * 60_000;
 const QA_DEPOIS = "QA comes in a later delivery";
 
 // Primeiro parágrafo do spec que não é título.
@@ -138,6 +139,8 @@ export function criarEsteira({
   // numero -> última vez que o vigiarFechadas perguntou ao GitHub.
   const vigiados = new Map();
   const mandando = new Set();
+  // Cards com o Gustavo que o recuperar não reabriu por falta de vaga: o tique os reabre quando a vaga dele fica livre.
+  const presos = new Set();
   let tiqueVivo = null;
   // numero -> Map(id -> { resolver, timer, entrada }): as perguntas abertas de cada card.
   const perguntas = new Map();
@@ -202,8 +205,18 @@ export function criarEsteira({
   }
 
   // Limite da assinatura: o card volta à fila para quando a janela renova, com a mesma sessão. Não conta como volta.
+  // Sem `voltaEm` (o CLI nem sempre manda): a janela cheia que renova por último no limites.json da conta; sem nenhuma,
+  // daqui a 30 min. Nunca null: com retomarEm null o tique tentaria de novo a cada volta do relógio.
+  function quandoVolta(card, limite) {
+    if (Number.isFinite(limite?.voltaEm)) return new Date(limite.voltaEm);
+    const ms = agora();
+    let registro = null;
+    try { registro = limites?.ler(raiz)?.[card.conta ?? "pessoal"] ?? null; } catch { /* sem registro */ }
+    return new Date(limiteDaConta(registro, ms) ?? ms + LIMITE_SEM_HORA);
+  }
+
   async function porLimite(card, limite, despacho) {
-    const voltaEm = Number.isFinite(limite?.voltaEm) ? new Date(limite.voltaEm) : null;
+    const voltaEm = quandoVolta(card, limite);
     const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo: `limite da conta ${card.conta ?? "pessoal"}`, retomar: true }, { despacho });
     if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm?.toISOString() ?? null });
     return c;
@@ -343,7 +356,7 @@ export function criarEsteira({
     if (resultado?.erro) return travar(numero, `O Claude Code terminou com erro: ${resultado.erro}`, despacho);
     const resposta = textoDoResultado(resultado);
     if (resposta) await naConversa(dono, "assistant", resposta);
-    if (etapa === "dev") return concluirDev(dono, resultado, despacho);
+    if (etapa === "dev") return concluirDev(dono, resultado, despacho, entrada?.parar.signal);
     const pasta = pastaDeTrabalho(raiz, numero);
     const p = pronta(etapa, pasta);
     if (!p.ok) {
@@ -380,23 +393,24 @@ export function criarEsteira({
 
   // Checagem do card na worktree dele: o portão do brain no gustavo-brain, o comando do INSTRUCOES.md nos outros.
   // null: o repo não tem comando de checagem.
-  async function checar(card) {
+  // `sinal`: o da rodada (ou da reserva); cancelar o card mata a árvore do comando.
+  async function checar(card, sinal) {
     const cmds = ehOBrain(card.repo) ? null : lerComandos(raiz, card.projeto);
     if (cmds && !cmds.checagem.trim()) return null;
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
     if (!cmds) return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz })) };
-    return { comando: cmds.checagem, ...(await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem })) };
+    return { comando: cmds.checagem, ...(await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal })) };
   }
   const semComando = (card) => `Sem comando de checagem para ${card.projeto}. Confirme no Configurar.`;
   const aindaDono = (numero, despacho) => mudar(banco, numero, {}, { despacho });
 
   // Fim de uma volta do Dev: commit, checagem, freios e, passando, o próximo ticket ou a PR. Toda escrita leva o despacho.
-  async function concluirDev(card, resultado, despacho) {
+  async function concluirDev(card, resultado, despacho, sinal) {
     const numero = card.numero;
     const commit = await ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo });
     if (commit?.erro) await anotar(numero, "aviso", { texto: `O commit da volta falhou: ${commit.erro}` });
-    const r = await checar(card);
+    const r = await checar(card, sinal);
     if (!r) return travar(numero, semComando(card), despacho);
     // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.
     if (!(await aindaDono(numero, despacho))) return null;
@@ -440,11 +454,20 @@ export function criarEsteira({
     return { comecou, pergunta, dev };
   }
 
-  // O card que o tique pegou: a checagem da base (refactor, antes da 1ª volta do Dev) e a etapa. A reserva segura a vaga.
-  async function partir(card, etapa, reserva, dono, base) {
+  // O card que o tique pegou: a checagem da base (refactor, antes da 1ª volta do Dev) e a etapa. A reserva segura a vaga
+  // até aqui, e o finally sempre a solta.
+  async function partir(card, etapa, reserva, dono, refactor) {
     try {
+      let base = false;
+      try { base = refactor && !(await situacao(card.numero, dono)).dev; }
+      catch (e) {
+        // Banco fora no meio: o card volta à fila (se ainda é deste despacho) e o próximo tique tenta de novo.
+        console.error(`esteira: não li os eventos do card ${card.numero}: ${e?.message ?? e}`);
+        await mudar(banco, card.numero, { estado: "na-fila" }, { despacho: dono }).catch(() => {});
+        return;
+      }
       if (base) {
-        const r = await checar(card);
+        const r = await checar(card, reserva.parar.signal);
         if (!r) { await travar(card.numero, semComando(card), dono); return; }
         if (!(await aindaDono(card.numero, dono))) return;
         await anotar(card.numero, "checagem-base", { ok: r.ok, saida: r.saida, comando: r.comando });
@@ -493,8 +516,7 @@ export function criarEsteira({
       } finally { if (!tomado || reserva.encerrada) soltar(reserva); }
       if (!tomado || reserva.encerrada) continue;
       reserva.despacho = dono;
-      const base = !comGustavo && etapa === "dev" && tomado.tipo === "refactor" && tomado.volta === 0 && !(await situacao(card.numero, dono)).dev;
-      acompanhar(partir(tomado, etapa, reserva, dono, base));
+      acompanhar(partir(tomado, etapa, reserva, dono, !comGustavo && etapa === "dev" && tomado.tipo === "refactor" && tomado.volta === 0));
       if (!comGustavo) return;
     }
   }
@@ -521,6 +543,27 @@ export function criarEsteira({
     }
   }
 
+  // Só com a vaga do Gustavo livre (nunca preempta), e só se o card segue em grill, com o mesmo dono e sem pergunta aberta
+  // (com pergunta, quem reabre é a resposta).
+  async function reabrirPresos() {
+    const gustavoOcupado = () => [...vivas.values()].some((v) => v.comGustavo);
+    for (const numero of [...presos]) {
+      if (gustavoOcupado()) return;
+      if (vivas.has(numero) || fechando(numero)) continue;
+      const card = await lerCard(banco, numero);
+      if (!card || card.estado !== "grill" || !card.despacho || !COM_O_GUSTAVO.includes(card.etapa)
+        || (await situacao(numero, card.despacho)).pergunta) { presos.delete(numero); continue; }
+      // Sem await daqui até a vaga do iniciar: a conferência vale.
+      if (gustavoOcupado() || vivas.has(numero) || fechando(numero)) continue;
+      try { await iniciar(card, card.etapa, { retomar: card.retomar, dono: card.despacho }); presos.delete(numero); }
+      catch (e) {
+        if (e?.status === 409) continue;
+        presos.delete(numero);
+        console.error(`esteira: não reabri o card ${numero}: ${e?.message ?? e}`);
+      }
+    }
+  }
+
   // O despachante: um tique por vez. Nunca rejeita (roda num relógio); o erro vai para o log.
   function tique(quando = agora()) {
     if (tiqueVivo) return tiqueVivo;
@@ -528,6 +571,7 @@ export function criarEsteira({
     tiqueVivo = acompanhar((async () => {
       try {
         await vigiarFechadas(t);
+        await reabrirPresos();
         await despachar(t);
       } catch (e) { console.error(`esteira: tique falhou: ${e?.message ?? e}`); }
       finally { tiqueVivo = null; }
@@ -560,7 +604,8 @@ export function criarEsteira({
         else feito.parados.push(card.numero);
       } catch (e) {
         feito.parados.push(card.numero);
-        if (e?.status !== 409) console.error(`esteira: não reabri o card ${card.numero}: ${e?.message ?? e}`);
+        if (e?.status === 409) presos.add(card.numero);
+        else console.error(`esteira: não reabri o card ${card.numero}: ${e?.message ?? e}`);
       }
     }
     return feito;
@@ -576,7 +621,7 @@ export function criarEsteira({
       const r = await ciclo.mandarNaPadrao({ conversa: card.conversa, cliente });
       if (!r || r.erro) throw erro(409, r?.erro ?? "Não consegui mandar na main.");
       const c = await mudar(banco, card.numero, { estado: "feito", motivo: `enviado na ${r.main ?? "main"}` }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
-      await anotar(card.numero, "main", { main: r.main ?? null, commit: r.commit ?? null, ...(r.aviso && { aviso: r.aviso }) });
+      if (c) await anotar(card.numero, "main", { main: r.main ?? null, commit: r.commit ?? null, ...(r.aviso && { aviso: r.aviso }) });
       return c ?? (await lerCard(banco, card.numero));
     } finally { mandando.delete(card.numero); }
   }

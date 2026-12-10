@@ -579,7 +579,8 @@ test("tique com uma etapa em segundo plano viva não inicia outra", { skip: semB
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(m.chamadas.length, 1);
   assert.equal((await lerCard(banco, a.numero)).estado, "fazendo");
-  assert.equal((await lerCard(banco, b.numero)).estado, "na-fila");
+  // O despachante nem toma o B (nunca passa por `fazendo` e volta): a linha dele, despacho e `atualizado` inclusos, não muda.
+  assert.deepEqual(await lerCard(banco, b.numero), b);
   await m.esteira.cancelar(a.numero);
   await m.esteira.cancelar(b.numero);
   await m.esteira.ocioso();
@@ -741,8 +742,21 @@ test("recuperar com o Gustavo: sem pergunta reabre com a mesma sessão; com perg
   assert.deepEqual(r2.parados, [ocupada.card.numero]);
   assert.equal(m.chamadas.length, 1);
   assert.equal((await lerCard(banco, ocupada.card.numero)).estado, "grill");
+  // Com a vaga ocupada, o tique não reabre; liberada, reabre o preso com --resume da mesma sessão.
+  await m.esteira.tique();
+  assert.equal(m.chamadas.length, 1);
   await m.esteira.cancelar(semPergunta.card.numero);
   await m.esteira.ocioso();
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 2);
+  assert.equal(m.chamadas[1].card.numero, ocupada.card.numero);
+  assert.equal(m.chamadas[1].primeira, false);
+  assert.equal(m.chamadas[1].sessao, ocupada.sessao);
+  await m.esteira.cancelar(ocupada.card.numero);
+  await m.esteira.ocioso();
+  await m.esteira.tique();
+  await m.esteira.ocioso();
+  assert.equal(m.chamadas.length, 2, "com a vaga livre, o card com pergunta aberta segue esperando a resposta");
 });
 
 test("refactor: checagem vermelha na base trava sem chamar o Dev; verde, o Dev roda", { skip: semBanco }, async (t) => {
@@ -856,4 +870,77 @@ test("processo encerrado que ainda não fechou: nem a resposta nem o tique abrem
   assert.equal(m.chamadas[1].primeira, false);
   assert.equal(m.chamadas[1].sessao, m.chamadas[0].sessao);
   await m.esteira.ocioso();
+});
+
+// --- Task 13, rodada de correção 1 ---
+test("limite sem voltaEm: retomarEm vira a janela cheia do limites.json ou daqui a 30 min; o tique seguinte não roda o card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const semHora = () => { throw Object.assign(new Error("limite"), { limite: { tipo: "five_hour", voltaEm: null } }); };
+  // Sem registro da conta: 30 min.
+  const m = montar(t, banco, { rodar: { dev: semHora } });
+  const card = await cardEm(m, banco);
+  const antes = Date.now();
+  await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "na-fila");
+  assert.ok(c.retomarEm.getTime() >= antes + 30 * 60_000 && c.retomarEm.getTime() <= Date.now() + 30 * 60_000);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 1, "o tique seguinte não roda o card");
+  await m.esteira.tique(c.retomarEm.getTime() + 1000);
+  await m.esteira.ocioso();
+  assert.equal(m.chamadas.length, 2, "depois do retomarEm, roda");
+
+  // Com a janela cheia gravada pelo CLI no limites.json: o renovaEm dela.
+  const uso = {};
+  const renova = Date.now() + 2 * 3_600_000;
+  const comJanela = montar(t, banco, { uso, rodar: { dev: () => { uso.pessoal = { janelas: { cincoHoras: { uso: 1, renovaEm: renova }, seteDias: { uso: 0.3, renovaEm: Date.now() + 5 * 86_400_000 } } }; semHora(); } } });
+  const outro = await cardEm(comJanela, banco);
+  await rodada(comJanela);
+  assert.equal((await lerCard(banco, outro.numero)).retomarEm.getTime(), renova);
+});
+
+test("banco falha ao ler os eventos do card tomado: a vaga é solta, o card volta à fila e o tique seguinte o despacha", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let falhar = true;
+  const instavel = Object.create(banco, { consultar: { value: async (sql, valores) => {
+    if (falhar && /from esteira_eventos where card/.test(sql)) { falhar = false; throw new Error("conexão caiu"); }
+    return banco.consultar(sql, valores);
+  } } });
+  const m = montar(t, instavel);
+  const card = await cardEm(m, banco, { tipo: "refactor" });
+  await rodada(m);
+  assert.equal(falhar, false, "a falha aconteceu");
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  assert.equal(m.esteira.vivo(card.numero), false);
+  assert.equal(m.chamadas.length, 0);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 1);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("cancelar durante a checagem da base do refactor aborta a checagem", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let sinal;
+  const m = montar(t, banco, { checagem: {
+    rodarChecagem: (o) => new Promise((ok) => { sinal = o.sinal; o.sinal.addEventListener("abort", () => ok({ ok: false, saida: "checagem interrompida", assinatura: "x" }), { once: true }); }),
+    checagemDoBrain: async () => ({ ok: true, saida: "", assinatura: "" }),
+  } });
+  const card = await cardEm(m, banco, { tipo: "refactor" });
+  await m.esteira.tique();
+  await ate(() => sinal);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+  assert.equal(sinal.aborted, true);
+  assert.equal((await lerCard(banco, card.numero)).estado, "cancelado");
+  assert.equal(m.chamadas.length, 0);
+});
+
+test("mandarNaMain: se o card saiu de pr-pronta no meio, não grava o evento main", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let numero;
+  const m = montar(t, banco, { ciclo: { mandarNaPadrao: async () => { await mudar(banco, numero, { estado: "cancelado" }); return { main: "main", commit: "abc" }; } } });
+  const card = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  numero = card.numero;
+  assert.equal((await m.esteira.mandarNaMain(card.numero)).estado, "cancelado");
+  assert.equal((await tipos(banco, card.numero, "main")).length, 0);
 });
