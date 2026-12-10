@@ -221,7 +221,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     if (!agente || typeof agente !== "object") continue;
     const eDono = pessoas[p].dono === true, donoDasContas = eDono ? p : dono;
     const composio = porDono && donoDasContas ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
-    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, ...variaveisDe(c.integracao) } };
+    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, ...(eDono ? {} : { BRAIN_SO_LEITURA: "1" }), ...variaveisDe(c.integracao) } };
     agentesDasPessoas.push({ p, a, agente, composio, soLeitura: !eDono });
   }
   // Quem não é agente (a Revy de cada um, os colaboradores, a reflexão) nunca vê esses adaptadores.
