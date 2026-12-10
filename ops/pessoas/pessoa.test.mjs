@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COPIAS, juntarDiario, adicionar, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
+import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPessoa, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 import { apagarAgente, criarAgente } from "../agente/agentes.mjs";
 import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
@@ -418,6 +418,43 @@ test("sincronizar remove a pasta do agente apagado, e só ela", () => {
   assert.equal(existsSync(join(r, "privado", "gustavo", "MEMORY.md")), true);
 });
 
+test("sincronizar cria as pastas dos agentes do colaborador, e acesso tirado ou pessoa fora do registro mantém a pasta", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  definirAgentesDaPessoa(r, "ana", [id]);
+  sincronizar(r);
+  const pasta = join(r, "privado", "ana", "agentes", id);
+  assert.equal(readFileSync(join(pasta, "AGENTE.md"), "utf8").startsWith("# Finanças"), true);
+  assert.equal(existsSync(join(pasta, "AGENTS.md")), true);
+  assert.equal(readFileSync(join(r, "privado", "ana", "agentes", ".gitignore"), "utf8"), "*\n");
+  // acesso tirado: a pasta (histórico) fica
+  definirAgentesDaPessoa(r, "ana", []);
+  sincronizar(r);
+  assert.equal(existsSync(join(pasta, "AGENTE.md")), true);
+  // pessoa fora do registro: não é tocada
+  mkdirSync(join(r, "privado", "zeca", "agentes", id), { recursive: true });
+  writeFileSync(join(r, "privado", "zeca", "agentes", id, "AGENTE.md"), "# Velho\n");
+  sincronizar(r);
+  assert.equal(existsSync(join(r, "privado", "zeca", "agentes", id, "AGENTE.md")), true);
+});
+
+test("sincronizar remove a pasta do agente apagado também na área do colaborador", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  definirAgentesDaPessoa(r, "ana", [id]);
+  sincronizar(r);
+  definirAgentesDaPessoa(r, "ana", []);
+  apagarAgente(r, id);
+  sincronizar(r);
+  assert.equal(existsSync(join(r, "privado", "ana", "agentes", id)), false);
+});
+
 test("sincronizar com agentes.json quebrado ainda copia as pessoas, não mexe nas pastas dos agentes e lança no fim", () => {
   const r = raiz();
   registrar(r, { pessoa: "gustavo" });
@@ -442,4 +479,34 @@ test("sincronizar com agentes.json quebrado lança sem apagar pasta de agente", 
   writeFileSync(join(r, arquivo), "{quebrado");
   assert.throws(() => sincronizar(r));
   assert.equal(existsSync(join(r, "privado", "gustavo", "agentes", id, "AGENTE.md")), true);
+});
+
+test("validarPermissoes: agentes é 'todos' ou lista de ids", () => {
+  assert.throws(() => validarPermissoes({ ana: { agentes: "alguns" } }), /agentes/);
+  assert.throws(() => validarPermissoes({ ana: { agentes: [1] } }), /agentes/);
+  assert.throws(() => validarPermissoes({ ana: { agentes: ["Mau Id"] } }), /agentes/);
+  assert.doesNotThrow(() => validarPermissoes({ ana: { agentes: "todos" }, bia: { agentes: ["financas"] }, cai: {} }));
+});
+
+test("agentesDaPessoa: ids sem a Revy, dono vê todos, sumido sai", () => {
+  const agentes = { revy: {}, financas: {}, trabalho: {} };
+  assert.deepEqual(agentesDaPessoa({ agentes: ["financas", "sumido", "revy"] }, agentes), ["financas"]);
+  assert.deepEqual(agentesDaPessoa({ dono: true, agentes: ["financas"] }, agentes), ["financas", "trabalho"]);
+  assert.deepEqual(agentesDaPessoa({ agentes: "todos" }, agentes), ["financas", "trabalho"]);
+  assert.deepEqual(agentesDaPessoa({}, agentes), []);
+});
+
+test("definirAgentesDaPessoa grava só agentes que existem e sobrevive a outras mudanças", () => {
+  const r = raiz();
+  gravarPessoas(r, { gustavo: { dono: true }, ana: {} });
+  const { id } = criarAgente(r, AGENTE);
+  assert.deepEqual(definirAgentesDaPessoa(r, "ana", [id, "sumido", "revy"]), { agentes: [id] });
+  assert.deepEqual(lerPessoas(r).ana, { agentes: [id] });
+  definirPermissoes(r, "ana", { papel: "colaborador", desenvolvedor: true });
+  definirPapel(r, "ana", "colaborador");
+  assert.deepEqual(lerPessoas(r).ana, { desenvolvedor: true, agentes: [id] });
+  assert.deepEqual(definirAgentesDaPessoa(r, "ana", "todos"), { desenvolvedor: true, agentes: "todos" });
+  assert.deepEqual(definirAgentesDaPessoa(r, "ana", []), { desenvolvedor: true });
+  assert.throws(() => definirAgentesDaPessoa(r, "gustavo", [id]), /O dono usa todos os agentes\./);
+  assert.throws(() => definirAgentesDaPessoa(r, "zed", [id]), /pessoa não cadastrada/);
 });

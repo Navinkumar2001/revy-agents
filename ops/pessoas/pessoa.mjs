@@ -23,7 +23,7 @@ import { lerCrons } from "../aprovacao/crons.mjs";
 import { donoDoTelegram } from "../canal/telegram.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
-import { REVY, lerAgentes } from "../agente/agentes.mjs";
+import { REVY, idValido, lerAgentes } from "../agente/agentes.mjs";
 import { indiceDeSkills } from "../skills/skills-do-motor.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
@@ -74,6 +74,7 @@ export function validarPermissoes(pessoas) {
     if (pessoa === PESSOA_COLETA) throw new Error(`nome reservado: ${pessoa} (é a coleta de fatos das fontes)`);
     if (!perfil || typeof perfil !== "object") continue; // o resto do perfil é conferido em ops/agente/config.mjs
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
+    if (perfil.agentes !== undefined && perfil.agentes !== "todos" && !(Array.isArray(perfil.agentes) && perfil.agentes.every(idValido))) throw new Error(`${pessoa}: agentes deve ser "todos" ou uma lista de ids de agente`);
     if (perfil.liberado === undefined) continue;
     if (!Array.isArray(perfil.liberado)) throw new Error(`${pessoa}: liberado deve ser uma lista`);
     const vistas = new Set();
@@ -104,6 +105,28 @@ export function definirPermissoes(raiz, pessoa, { papel, desenvolvedor = false, 
   if (desenvolvedor !== true && desenvolvedor !== false) throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
   validarPermissoes({ [pessoa]: { ...novo, liberado } });
   gravarPessoas(raiz, { ...pessoas, [pessoa]: novo });
+}
+
+// Agentes (além da Revy, que toda pessoa tem) que a pessoa pode usar: "todos" ou uma lista de ids.
+// O dono sempre usa todos. Sem o campo, só a Revy. Id que não existe mais é ignorado.
+export function agentesDaPessoa(perfil, agentes) {
+  const ids = Object.keys(agentes).filter((id) => id !== REVY);
+  const lista = perfil?.dono === true || perfil?.agentes === "todos" ? ids : Array.isArray(perfil?.agentes) ? ids.filter((id) => perfil.agentes.includes(id)) : [];
+  return lista.sort();
+}
+
+// Quais agentes a pessoa pode usar (tela Pessoas do painel). Lista vazia tira o campo; id que não existe sai.
+export function definirAgentesDaPessoa(raiz, pessoa, lista) {
+  const pessoas = lerPessoas(raiz);
+  if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
+  if (pessoas[pessoa].dono === true) throw new Error("O dono usa todos os agentes.");
+  if (lista !== "todos" && !Array.isArray(lista)) throw new Error('agentes deve ser "todos" ou uma lista de ids de agente');
+  const { agentes: _a, ...resto } = pessoas[pessoa];
+  const existentes = Object.keys(lerAgentes(raiz)).filter((id) => id !== REVY);
+  const escolhidos = lista === "todos" ? "todos" : existentes.filter((id) => lista.includes(id));
+  const novo = escolhidos === "todos" || escolhidos.length ? { ...resto, agentes: escolhidos } : resto;
+  gravarPessoas(raiz, { ...pessoas, [pessoa]: novo });
+  return novo;
 }
 
 export function gravarPessoas(raiz, pessoas) {
@@ -209,24 +232,26 @@ export function sincronizar(raiz) {
   try { agentes = lerAgentes(raiz); } catch (err) { erroAgentes = err; }
   for (const pessoa of pessoas) {
     copiar(raiz, join(base, pessoa), pessoa);
-    if (agentes && registro[pessoa]?.dono === true) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes);
+    if (agentes && registro[pessoa]) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes, agentesDaPessoa(registro[pessoa], agentes));
     juntarDiario(join(base, pessoa));
   }
   if (erroAgentes) throw erroAgentes;
   return pessoas;
 }
 
-// Cada agente do dono tem a pasta privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md.
-// A pasta de agente apagado sai, só se tem AGENTE.md (foi a sincronização que a criou); o que está fora de agentes/ não se mexe. O .gitignore da pasta
+// Cada agente que a pessoa usa (agentesDaPessoa: o dono, todos; o colaborador, os liberados) tem a pasta
+// privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md. A pasta de agente que não existe mais em
+// config/agentes.json sai, só se tem AGENTE.md (foi a sincronização que a criou); a de acesso tirado fica (histórico),
+// e o que está fora de agentes/ não se mexe. Pessoa fora do registro nem entra aqui. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
-function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
+function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids) {
   const base = join(pasta, "agentes");
-  const ids = Object.keys(agentes).filter((id) => id !== REVY);
+  const existentes = Object.keys(agentes).filter((id) => id !== REVY);
   if (ids.length === 0 && !existsSync(base)) return;
   mkdirSync(base, { recursive: true });
   writeFileSync(join(base, ".gitignore"), "*\n");
   for (const entrada of readdirSync(base, { withFileTypes: true })) {
-    if (entrada.isDirectory() && !ids.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
+    if (entrada.isDirectory() && !existentes.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
   }
   for (const id of ids) {
     const { nome, faz, instrucoes } = agentes[id];

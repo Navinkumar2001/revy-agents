@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { criarLeituras, cacheEmDisco, contasDaConfig, contasDoDono, escolherContas, ErroDeUso } from './composio-mcp.mjs';
+import { ferramentasDoAdaptador, criarLeituras, cacheEmDisco, contasDaConfig, contasDoDono, escolherContas, ErroDeUso } from './composio-mcp.mjs';
 
 test('o adaptador nunca deixa o agente escolher um executor nem tool fora da lista', async () => {
   const chamadas = [];
@@ -151,4 +151,10 @@ test('escolherContas: agente sem dono não cai nas contas do config; a Revy cai'
   const base = { raiz: '/nada', pessoa: '', i, appDe: {}, chamar: semRede };
   assert.deepEqual(await escolherContas({ ...base, agente: 'financas' })('gmail'), []);
   assert.deepEqual(escolherContas({ ...base })('gmail'), [{ id: 'g1', apelido: 'G' }]);
+});
+
+test('BRAIN_SO_LEITURA: o adaptador do colaborador descarta a tool de escrita', () => {
+  const tools = ['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL'];
+  assert.deepEqual(ferramentasDoAdaptador(tools, true), ['GMAIL_FETCH_EMAILS']);
+  assert.deepEqual(ferramentasDoAdaptador(tools, false), tools);
 });
