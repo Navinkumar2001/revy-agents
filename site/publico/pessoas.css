@@ -114,7 +114,6 @@
 .barra-salvar{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:24px 0 0;padding:12px 12px 12px 18px;border:1px solid var(--line-forte);border-radius:12px;background:color-mix(in srgb,var(--hover) 96%,transparent);backdrop-filter:blur(14px);font-size:14px;color:var(--focus)}
 .barra-salvar[hidden]{display:none}
 @media(min-width:701px){.barra-salvar{bottom:-24px}}
-body:has(#barra:not([hidden])) .fab-conversa{display:none}
 .barra-botoes{display:flex;gap:8px}
 .salvo{margin:14px 0 0;font-size:14px;color:var(--green)}.salvo:empty{display:none}
 

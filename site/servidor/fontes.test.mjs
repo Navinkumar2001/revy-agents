@@ -55,9 +55,9 @@ test('fontes: dono, CSRF, busca oficial, login OAuth, resumo e confirmação', a
 
   const e = await (await post('/api/fontes/entrar', { id: 'linear' })).json();
   const a = new URL(e.url); assert.equal(a.origin, 'https://auth.linear.app'); assert.equal(a.searchParams.get('redirect_uri'), url + '/api/fontes/retorno');
-  assert.equal((await fetch(`${url}/api/fontes/retorno?code=C&state=errado`, { headers: h, redirect: 'manual' })).headers.get('location'), '/?fonte_erro=1');
+  assert.equal((await fetch(`${url}/api/fontes/retorno?code=C&state=errado`, { headers: h, redirect: 'manual' })).headers.get('location'), '/mapa?fonte_erro=1');
   const volta = await fetch(`${url}/api/fontes/retorno?code=C&state=${a.searchParams.get('state')}`, { headers: h, redirect: 'manual' });
-  assert.equal(volta.headers.get('location'), '/?fonte=linear');
+  assert.equal(volta.headers.get('location'), '/mapa?fonte=linear');
   const infoConexao = await stat(arquivoConexao(raiz, 'linear'));
   assert.ok(infoConexao.isFile());
   if (process.platform !== 'win32') assert.equal(infoConexao.mode & 0o777, 0o600);

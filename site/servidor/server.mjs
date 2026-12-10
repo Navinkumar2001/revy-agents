@@ -27,7 +27,7 @@ import { criarCanalWhatsapp } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { retomarNoCanal } from './retomar.mjs';
-import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDoAgente, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
+import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
@@ -57,6 +57,7 @@ import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PADRAO_CONVERSA, ehClaude, ehClaudeCode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
+import { estadoAgentes } from './agentes.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
@@ -74,7 +75,7 @@ const PUBLICA = resolve(PASTA, '../publico');
 const COMUM = resolve(PASTA, '../../ops/comum');
 // Páginas html: rota -> arquivo em site/publico/. Passam por pagina(), que encaixa o trilho.
 const PAGINAS = {
-  '/': 'index.html', '/perfil': 'perfil.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
+  '/': 'equipe.html', '/mapa': 'index.html', '/conexoes': 'conexoes.html', '/perfil': 'perfil.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
   '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
   // Canal WhatsApp das pessoas (peça 3): só com whatsappAtivo, lido a cada pedido. /whatsapp é a prospecção.
   '/canal-whatsapp': 'canal-whatsapp.html',
@@ -110,18 +111,18 @@ function arquivoPublico(caminho) {
   return { arquivo, tipo };
 }
 // Pré-carregamento (Speculation Rules): passar o mouse num link do painel já monta a página ao fundo, e o clique troca
-// na hora. A Tela fica fora (abriria a conexão do noVNC à toa), assim como o login, as APIs e o noVNC. O `/?fila` também: abre a gaveta e marca os avisos como lidos. Página
+// na hora. A Tela fica fora (abriria a conexão do noVNC à toa), assim como o login, as APIs e o noVNC. O `/mapa?fila` também: abre a gaveta e marca os avisos como lidos. Página
 // pré-carregada fica oculta, então o ping de presença do push não roda; os POSTs do painel só saem com clique.
 const ESPECULACAO = JSON.stringify({
   prerender: [{
-    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/canal-whatsapp', '/canal-whatsapp\\?*', '/vps', '/vps\\?*', '/\\?fila*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
+    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/canal-whatsapp', '/canal-whatsapp\\?*', '/vps', '/vps\\?*', '/mapa\\?fila*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
     eagerness: 'moderate',
   }],
 });
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'mapa', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas' };
+const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas' };
 async function pagina(arquivo, caminho, dono = false, fila = false, canal = false, rotinas = false, ocultar = []) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
@@ -132,7 +133,7 @@ async function pagina(arquivo, caminho, dono = false, fila = false, canal = fals
   // O item do Canal WhatsApp (data-canal-whatsapp) só aparece com o canal ligado (whatsappAtivo); desligado, sai inteiro.
   trilho = canal ? trilho.replace(/(<a [^>]*) data-canal-whatsapp hidden>/g, '$1 data-canal-whatsapp>') : trilho.replace(/^<a [^>]*data-canal-whatsapp.*\r?\n/gm, '');
   // Com a tela de rotinas ligada, o item Rotinas é link de página; desligada, continua abrindo a seção do mapa.
-  if (rotinas) trilho = trilho.replace('href="/#rotinas"', 'href="/rotinas"');
+  if (rotinas) trilho = trilho.replace('href="/mapa#rotinas"', 'href="/rotinas"');
   // Telas que o workspace tirou do painel (config/cliente.json > ocultar) saem do menu inteiras.
   for (const s of ocultar) trilho = trilho.replace(new RegExp(`^<a [^>]*data-s="${s}".*\r?\n`, 'm'), '');
   const ativo = TRILHO_ATIVO[caminho];
@@ -426,7 +427,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|pessoas|perfil|consumo|canal-whatsapp)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|agentes|pessoas|perfil|consumo|canal-whatsapp)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -459,7 +460,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/fontes/retorno') {
             dono();
             const q = new URL(pedido.url,'http://localhost').searchParams;
-            try { return ir(302,'/?fonte=' + await fontes.retorno({code:q.get('code'),state:q.get('state')})); } catch { return ir(302,'/?fonte_erro=1'); }
+            try { return ir(302,'/mapa?fonte=' + await fontes.retorno({code:q.get('code'),state:q.get('state')})); } catch { return ir(302,'/mapa?fonte_erro=1'); }
           }
           if (caminho.startsWith('/api/arquivos/')) {
             let nome; try { nome = decodeURIComponent(caminho.slice(14)); } catch { nome = ''; }
@@ -482,6 +483,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Cache-Control','no-store');
             return json(200,detalheDaRotina(cron));
           }
+          // Tela Equipe: os agentes do dono e as contas de cada um. Só o dono.
+          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoAgentes(raiz,eu()),csrf}); }
           // Tela Pessoas: papel, marca e exceções (config/pessoas.json) e o registro de uso do banco. Só o dono.
           if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora()),csrf}); }
           if (caminho === '/api/pessoas/uso') {
@@ -559,7 +562,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === quem).map(publica)});
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
-          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDoAgente(aprovacoes,dono())).map(publica)});
+          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica)});
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') return json(200,{conversas:await conversas.listar(dono())});
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
@@ -817,9 +820,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/arquivos/enviar') { resposta.setHeader('Cache-Control','no-store'); return json(200,salvarAnexo(raiz,dono(),dados)); }
         // Aceitar ou Recusar no cartão: só o dono do painel, e só pedido feito no perfil dele.
         if (caminho === '/api/aprovacoes/decidir') {
-          const r = await decidir(aprovacoes,{id:dados.id,agente:dono(),decisao:dados.decisao});
+          const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao});
           if (r.erro) return json(409,{erro:r.erro,...(r.aprovacao && {aprovacao:publica(r.aprovacao)})});
-          if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:r.aprovacao.agente,tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
+          if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:dono(),tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.
           if (r.aprovacao.estado === 'aceito' && r.aprovacao.tipo === 'liberar') { liberarAcao(raiz,r.aprovacao.cron,r.aprovacao.tool); await gravarNoGit([relativo.crons]); }
           // Pedido do Telegram ou do WhatsApp: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.

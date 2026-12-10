@@ -16,7 +16,9 @@ const AGORA = Date.parse('2026-11-11T15:00:00Z');
 // Só o trilho: a página inicial tem outra navegação com data-s no corpo.
 const trilho = (html) => html.match(/<nav class="trilho[\s\S]*?<\/nav>/)?.[0] ?? '';
 const nav = (html) => [...trilho(html).matchAll(/<a [^>]*data-s="([a-z]+)"/g)].map((m) => m[1]).filter((s) => !['perfil', 'pessoas', 'conversa'].includes(s));
-const HOJE = ['mapa', 'skills', 'rotinas', 'conexoes', 'tela', 'whatsapp', 'projetos'];
+// Casca da entrega 2: o trilho tem Equipe, Conexões e Mapa; Propostas mora no menu do perfil.
+const HOJE = ['equipe', 'conexoes', 'mapa'];
+const comPropostas = (html) => /<a href="\/mapa\?fila" data-s="fila" data-fila>/.test(html);
 
 async function subir(t, { pessoas, modulos }) {
   const raiz = await mkdtemp(join(tmpdir(), 'fila-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
@@ -39,30 +41,34 @@ async function subir(t, { pessoas, modulos }) {
 
 test('módulo desligado, duas pessoas: menu e /api/fila como hoje', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: {} });
-  assert.deepEqual(nav(await (await g.get('/')).text()), HOJE);
+  const html = await (await g.get('/')).text();
+  assert.deepEqual(nav(html), HOJE);
+  assert.ok(!html.includes('data-s="fila"'));
   const corpo = await (await g.get('/api/fila')).json();
   assert.deepEqual(Object.keys(corpo), ['pendentes']);
   assert.ok(corpo.pendentes.every((p) => !('quandoTexto' in p)));
 });
 test('módulo ligado, uma pessoa: igual a desligado', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: { fila: true } });
-  assert.deepEqual(nav(await (await g.get('/')).text()), HOJE);
+  const html = await (await g.get('/')).text();
+  assert.deepEqual(nav(html), HOJE);
+  assert.ok(!html.includes('data-s="fila"'));
   assert.deepEqual(Object.keys(await (await g.get('/api/fila')).json()), ['pendentes']);
 });
 test('módulo ligado, duas pessoas: Propostas no menu, multipessoa e horário em palavras', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: true } });
   const html = await (await g.get('/projetos')).text();
-  assert.deepEqual(nav(html), [...HOJE, 'fila']);
-  assert.ok(/<a href="\/\?fila" data-s="fila" data-fila>/.test(html), 'visível, sem hidden');
+  assert.deepEqual(nav(html), HOJE);
+  assert.ok(comPropostas(html), 'Propostas no menu do perfil, visível, sem hidden');
   const corpo = await (await g.get('/api/fila')).json();
   assert.equal(corpo.multipessoa, true);
   assert.equal(corpo.pendentes.find((p) => p.tipo === 'cron').quandoTexto, descreverHorario('25 9 * * *'));
 });
 test('liga e desliga sem reiniciar: o pedido seguinte já segue o cliente.json', async (t) => {
   const { g, raiz } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: true } });
-  assert.ok(nav(await (await g.get('/')).text()).includes('fila'));
+  assert.ok(comPropostas(await (await g.get('/')).text()));
   writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
-  assert.deepEqual(nav(await (await g.get('/')).text()), HOJE);
+  assert.ok(!(await (await g.get('/')).text()).includes('data-s="fila"'));
   assert.deepEqual(Object.keys(await (await g.get('/api/fila')).json()), ['pendentes']);
   writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { fila: true } }));
   assert.equal((await (await g.get('/api/fila')).json()).multipessoa, true);
@@ -76,8 +82,8 @@ test('pessoas.json ilegível depois do login: página 200 sem Propostas', async 
   assert.equal(r.status, 200);
   assert.ok(!(await r.text()).includes('data-s="fila"'));
 });
-test('/?fila fica fora do pré-carregamento', async (t) => {
+test('/mapa?fila fica fora do pré-carregamento', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: {} });
   const regras = await (await g.get('/especulacao.json')).json();
-  assert.ok(regras.prerender[0].where.and[1].not.href_matches.includes('/\\?fila*'));
+  assert.ok(regras.prerender[0].where.and[1].not.href_matches.includes('/mapa\\?fila*'));
 });

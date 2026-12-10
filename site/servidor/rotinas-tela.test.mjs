@@ -307,11 +307,11 @@ test('ligado: quem deixou de ser dono com a sessão aberta leva 403 e nada muda'
   assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), CRU);
 });
 
-test('página: desligado, /rotinas 404 e o trilho em /#rotinas; ligado, 200 e o trilho em /rotinas', async (t) => {
+test('página: desligado, /rotinas 404 e o trilho em /mapa#rotinas; ligado, 200 e o trilho em /rotinas', async (t) => {
   const off = await servidor(t, ws(t, { modulos: {} }));
   assert.equal((await fetch(off.url + '/rotinas', { headers: { cookie: off.cookie } })).status, 404);
   const homeOff = await (await fetch(off.url + '/', { headers: { cookie: off.cookie } })).text();
-  assert.match(homeOff, /href="\/#rotinas" data-s="rotinas"/);
+  assert.match(homeOff, /href="\/mapa#rotinas" data-s="rotinas"/);
   const on = await servidor(t, ws(t));
   const pag = await fetch(on.url + '/rotinas', { headers: { cookie: on.cookie } });
   assert.equal(pag.status, 200);

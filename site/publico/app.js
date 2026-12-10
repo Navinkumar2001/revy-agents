@@ -457,8 +457,8 @@ function abrirSecao(id,manter) {
   if(id==='mapa'||(id===secao&&!manter))id=null;
   const mudou=id!==secao;secao=id;
   // O Painel do menu fica aceso com o mapa e com qualquer aba dele; a aba Mapa, com o mapa e com as seções do menu.
-  const naAba=ABAS.includes(secao),acesos={trilho:naAba?'mapa':secao||'mapa',abas:naAba?secao:'mapa'};
-  for(const a of document.querySelectorAll('#trilho [data-s],#abas [data-s]')){if(a.dataset.s===acesos[a.parentElement.id])a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
+  const naAba=ABAS.includes(secao),acesos={trilho:'mapa',abas:naAba?secao:'mapa'};
+  for(const a of document.querySelectorAll('#trilho [data-s],#eu-menu [data-s],#abas [data-s]')){if(a.dataset.s===acesos[a.parentElement.id])a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
   $('painel').classList.toggle('on',!!secao);mapa.abrirPainel(!!secao);mapa.destacar(secao?SECOES[secao].tipo:null);
   renderSecao(mudou);
 }
@@ -510,7 +510,7 @@ $('atualizar').addEventListener('click',atualizar);
 $('limpar').addEventListener('click',()=>limparSelecao());
 $('fechar-painel').addEventListener('click',()=>abrirSecao(null));
 // No trilho as seções são links (/#skills): aqui abrem sem sair da página; Conversa navega.
-for(const a of document.querySelectorAll('#trilho [data-s],#abas [data-s]'))if(a.dataset.s==='mapa'||(Object.hasOwn(SECOES,a.dataset.s)&&a.getAttribute('href').startsWith('/#')))a.addEventListener('click',e=>{e.preventDefault();if(estado)abrirSecao(a.dataset.s);});
+for(const a of document.querySelectorAll('#trilho [data-s],#eu-menu [data-s],#abas [data-s]'))if(a.dataset.s==='mapa'||(Object.hasOwn(SECOES,a.dataset.s)&&a.getAttribute('href').startsWith('/mapa#')))a.addEventListener('click',e=>{e.preventDefault();if(estado)abrirSecao(a.dataset.s);});
 // Organização do mapa: um botão que mostra a vista atual e abre as quatro num menu pequeno.
 const abrirVistas=(aberto,foco)=>{$('vistas').hidden=!aberto;$('vista-botao').setAttribute('aria-expanded',String(aberto));if(aberto&&foco)$('vistas').querySelector('[aria-checked=true]').focus();if(!aberto&&foco)$('vista-botao').focus();};
 $('vista-botao').addEventListener('click',()=>abrirVistas($('vistas').hidden,true));
@@ -531,14 +531,14 @@ addEventListener('keydown',e=>{
 });
 // As outras páginas apontam para uma seção daqui pelo endereço: /#skills abre Skills. Abre já na carga,
 // sem esperar /api/estado, para o menu não acender Painel e só depois trocar para a seção pedida.
-function abrirDoEndereco() {const id=location.hash.slice(1);if(Object.hasOwn(SECOES,id)&&!document.querySelector(`#trilho [data-s="${id}"],#abas [data-s="${id}"]`)?.hidden)abrirSecao(id,true);}
+function abrirDoEndereco() {const id=location.hash.slice(1);if(Object.hasOwn(SECOES,id)&&!document.querySelector(`#trilho [data-s="${id}"],#eu-menu [data-s="${id}"],#abas [data-s="${id}"]`)?.hidden)abrirSecao(id,true);}
 addEventListener('hashchange',abrirDoEndereco);
-// A volta do login de um app (/?fonte=<id>) abre Conexões e segue para o resumo das ferramentas.
+// A volta do login de um app (/mapa?fonte=<id>) abre Conexões e segue para o resumo das ferramentas.
 function voltaDoLogin() {
   const q=new URLSearchParams(location.search);
   // Vindo de Pessoas ("Ligar outro aplicativo"): abre Conexões já no Adicionar fonte.
-  if(q.get('nova')==='fonte'){history.replaceState(null,'','/#conexoes');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).focar();return;}
+  if(q.get('nova')==='fonte'){history.replaceState(null,'','/mapa#conexoes');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).focar();return;}
   if(!q.has('fonte')&&!q.has('fonte_erro'))return;
-  history.replaceState(null,'','/');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte'));
+  history.replaceState(null,'','/mapa');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte'));
 }
 abrirDoEndereco();delete document.documentElement.dataset.secao;atualizar().then(voltaDoLogin);setInterval(()=>{if(!document.hidden)atualizar();},5000);

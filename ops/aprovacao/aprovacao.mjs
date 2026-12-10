@@ -13,6 +13,7 @@
 // O primeiro argumento das funções de estado é o registro: registroNoBanco (gateway e painel) ou
 // registroEmMemoria (testes). Tudo é assíncrono; os ganchos do gateway já são.
 import { createHash, randomBytes } from "node:crypto";
+import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -260,7 +261,7 @@ export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado
 const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
 // O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
-export const publica = (r) => ({ id: r.id, sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
+export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r) });
 
 // Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
 // `chave` é a conversa (sessionKey do gateway); `sessao`, o id que o painel conhece.
@@ -282,10 +283,12 @@ export async function conferir(registro, { agente, chave, sessao, toolName, para
 }
 
 // Decisão de uma pessoa. `agente` confere que quem decide é quem pediu. Devolve o registro ou o motivo.
-export async function decidir(registro, { id, agente, decisao }, agora = Date.now()) {
+// `pessoa` (só o painel): o dono decide o pedido de qualquer entrada dele (a Revy e os agentes `pessoa--agente`);
+// os canais continuam com `agente` exato.
+export async function decidir(registro, { id, agente, pessoa, decisao }, agora = Date.now()) {
   if (decisao !== "aceitar" && decisao !== "recusar") return { erro: "Decisão inválida." };
   let r = await lerAprovacao(registro, id);
-  if (!r || r.agente !== agente) return { erro: "Pedido não encontrado." };
+  if (!r || (pessoa !== undefined ? pessoaDaEntrada(r.agente ?? "") !== pessoa : r.agente !== agente)) return { erro: "Pedido não encontrado." };
   r = await vencer(registro, r, agora);
   const respondido = (atual) => ({ erro: atual.estado === "expirado" ? "O pedido expirou." : "O pedido já foi respondido.", aprovacao: atual });
   if (r.estado !== "pendente") return respondido(r);
@@ -302,6 +305,8 @@ export const daConversaDoZap = (pedidos, agente, { criada, proxima = null, canal
 export const daSessao = async (registro, sessao, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.sessao === sessao);
 // O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
 export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.estado === "pendente");
+// A tela Equipe: o que espera o "sim" de qualquer entrada da pessoa (Revy e agentes).
+export const pendentesDaPessoa = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora)).filter((r) => pessoaDaEntrada(r.agente ?? "") === pessoa && r.estado === "pendente");
 export const pendentesDaConversa = async (registro, agente, chave, agora = Date.now()) => (await todas(registro, agora)).filter((r) => r.agente === agente && r.chave === chave && r.estado === "pendente");
 // Conversa limpa: o pedido que esperava o "sim" nela não tem mais de onde ser respondido. Devolve quantos venceram.
 export async function vencerDaConversa(registro, agente, chave, agora = Date.now()) {
