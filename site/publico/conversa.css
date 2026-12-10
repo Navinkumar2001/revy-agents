@@ -458,3 +458,15 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-passo-saida>summary::-webkit-details-marker{display:none}
 .cv-passo-saida>pre{margin:4px 0 4px 22px;padding:8px 10px;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:var(--text);background:color-mix(in srgb,var(--text) 4%,transparent);border-radius:6px}
 .cv-passo-texto{display:block;margin:4px 0;color:var(--ink)}
+
+/* Conversa de um agente: cabeçalho com o retrato, o que ele faz e o Configurar; a linha de troca de motor. */
+.cv-agente{display:flex;align-items:center;gap:14px;margin:4px 16px 8px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.cv-agente[hidden]{display:none}
+.cv-agente .ag-av,#chat-inicio .ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);overflow:hidden}
+.cv-agente .ag-av img,#chat-inicio .ag-av img{width:100%;height:100%;object-fit:cover;display:block}
+.cv-ag-texto{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.cv-ag-texto strong{font-size:15px;font-weight:650;letter-spacing:-.02em}
+.cv-ag-texto span{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.cv-agente a.cv-proj-botao{flex:none;text-decoration:none}
+.cv-aviso-motor{margin:10px auto;max-width:760px;width:calc(100% - 32px);text-align:center;color:var(--muted);font-size:12px}
+#chat-inicio .ag-av{margin-bottom:14px}

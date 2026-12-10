@@ -1,0 +1,152 @@
+// Conversa por agente: o motor de cada agente e a mensagem pela entrada dele no gateway.
+// Servidor real em porta livre, workspace temporário, agente.enviar falso: nada aqui toca a rede.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { criarServidor } from './server.mjs';
+import { motorDoAgente } from './conversa-agente.mjs';
+import { arquivoPessoas, arquivoAgentes } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+
+const AGENTES = {
+  financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', modelo: 'openclaw', contas: [] },
+  trabalho: { nome: 'Trabalho', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'openclaw', contas: [] },
+  codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude-code', contas: [] },
+  clone: { nome: 'Clone', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] },
+};
+
+async function preparar(t) {
+  const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: AGENTES }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
+  return raiz;
+}
+
+test('motorDoAgente: openclaw vai pelo gateway na entrada pessoa--agente com o modelo padrão', async (t) => {
+  const raiz = await preparar(t);
+  assert.deepEqual(motorDoAgente(raiz, 'ana', 'financas'), { agente: 'financas', entrada: 'ana--financas', rota: 'gateway', escolha: { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' } });
+  assert.equal(motorDoAgente(raiz, 'ana', 'revy').entrada, 'ana');
+  assert.deepEqual(motorDoAgente(raiz, 'ana', 'codigo'), { agente: 'codigo', entrada: 'ana--codigo', rota: 'claude-code', escolha: { modelo: 'claude-code-deepseek', esforco: 'high' } });
+  assert.deepEqual(motorDoAgente(raiz, 'ana', 'clone').escolha, { modelo: 'claude-code', esforco: 'high' });
+  assert.throws(() => motorDoAgente(raiz, 'ana', 'sumiu'), (e) => e.status === 404 && e.message === 'Esse agente não existe mais.');
+});
+
+async function subir(t) {
+  const raiz = await preparar(t);
+  const enviados = [], resumos = [], registros = [], listagens = [];
+  const gravadas = {};
+  const agente = {
+    estado: () => ({ disponivel: true, dono: 'ana' }), andamento: () => [], falhas: () => [],
+    enviar: async (a) => { enviados.push(a); return { mensagem: 'ok', custo: 0, modelo: 'm' }; },
+    resumir: async (a) => { resumos.push(a); return { resumo: 'r', custo: 0, modelo: 'm' }; },
+  };
+  const conversas = {
+    donaDe: async (id) => (gravadas[id] ? 'ana' : null),
+    daPessoa: async (id, p) => (gravadas[id] && p === 'ana' ? gravadas[id] : null),
+    registrar: async (p, e) => { registros.push([p, e]); return {}; },
+    listar: async (p, o) => { listagens.push([p, o]); return []; },
+    salvar: async () => ({}),
+  };
+  const push = { avisar: async () => ({}), chavePublica: () => 'k' };
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, agente, env: { OPENCODE_API_KEY: 'chave-falsa-teste' } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => {
+    const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) });
+    const cookie = r.headers.get('set-cookie').split(';')[0];
+    const { csrf } = await (await fetch(url + '/api/agente', { headers: { cookie } })).json();
+    return {
+      get: (rota) => fetch(url + rota, { headers: { cookie } }),
+      post: (rota, corpo = {}) => fetch(url + rota, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }),
+    };
+  };
+  const tirarDono = () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
+  return { entrar, tirarDono, resumos, enviados, registros, listagens, gravadas };
+}
+
+test('mensagem para um agente chega com a entrada dele, ignora modelo do navegador e grava o agente', async (t) => {
+  const { entrar, enviados, registros } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const conversa = randomUUID();
+  const r = await ana.post('/api/agente/mensagem', { texto: 'oi', conversa, agente: 'financas', modelo: 'anthropic/claude-opus', esforco: 'low' });
+  assert.equal(r.status, 200);
+  assert.equal(enviados[0].entrada, 'ana--financas');
+  assert.deepEqual(enviados[0].escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+  assert.equal(registros[0][0], 'ana');
+  assert.equal(registros[0][1].agente, 'financas');
+});
+
+test('sem agente a mensagem segue como hoje, sem entrada', async (t) => {
+  const { entrar, enviados, registros } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  assert.equal((await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID() })).status, 200);
+  assert.equal(enviados[0].entrada, undefined);
+  assert.equal('agente' in registros[0][1], false);
+});
+
+test('agente de Claude Code pelo gateway: 409; agente ausente: 404; não dono: 403', async (t) => {
+  const { entrar, tirarDono, enviados } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const bia = await entrar('bia', 'senha-da-bia-123'); await tirarDono();
+  const um = await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'codigo' });
+  assert.equal(um.status, 409);
+  assert.equal((await um.json()).erro, 'Este agente responde pelo Claude Code.');
+  const dois = await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'sumiu' });
+  assert.equal(dois.status, 404);
+  assert.equal((await dois.json()).erro, 'Esse agente não existe mais.');
+  const tres = await bia.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'financas' });
+  assert.equal(tres.status, 403);
+  assert.equal((await tres.json()).erro, 'Só o dono.');
+  assert.deepEqual(enviados, []);
+});
+
+test('conversa de um agente lida por outro: 404 e nada é enviado', async (t) => {
+  const { entrar, enviados, gravadas } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const conversa = randomUUID();
+  gravadas[conversa] = { id: conversa, agente: 'trabalho' };
+  const r = await ana.post('/api/agente/mensagem', { texto: 'oi', conversa, agente: 'financas' });
+  assert.equal(r.status, 404);
+  assert.equal((await r.json()).erro, 'Conversa não encontrada.');
+  assert.deepEqual(enviados, []);
+  assert.equal((await ana.post('/api/agente/mensagem', { texto: 'oi', conversa, agente: 'trabalho' })).status, 200);
+  const antiga = randomUUID(); gravadas[antiga] = { id: antiga, agente: null };
+  assert.equal((await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: antiga, agente: 'revy' })).status, 200);
+  assert.equal(enviados.at(-1).entrada, 'ana');
+  const outra = randomUUID(); gravadas[outra] = { id: outra, agente: null };
+  assert.equal((await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: outra, agente: 'financas' })).status, 404);
+});
+
+test('/api/conversas?agente= filtra; sem agente lista como hoje', async (t) => {
+  const { entrar, listagens } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  await ana.get('/api/conversas');
+  await ana.get('/api/conversas?agente=financas');
+  assert.deepEqual(listagens, [['ana', undefined], ['ana', { agente: 'financas' }]]);
+});
+
+test('resumir com agente usa a entrada dele; conversa de outro agente: 404; sem agente, como hoje', async (t) => {
+  const { entrar, tirarDono, resumos, gravadas } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const bia = await entrar('bia', 'senha-da-bia-123'); await tirarDono();
+  const conversa = randomUUID();
+  assert.equal((await ana.post('/api/agente/resumir', { conversa, agente: 'financas' })).status, 200);
+  assert.equal(resumos[0].entrada, 'ana--financas');
+  assert.deepEqual(resumos[0].escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+  gravadas[conversa] = { id: conversa, agente: 'trabalho' };
+  const r = await ana.post('/api/agente/resumir', { conversa, agente: 'financas' });
+  assert.equal(r.status, 404);
+  assert.equal((await r.json()).erro, 'Conversa não encontrada.');
+  assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'sumiu' })).status, 404);
+  assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'codigo' })).status, 409);
+  const b = await bia.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'financas' });
+  assert.equal(b.status, 403); assert.equal((await b.json()).erro, 'Só o dono.');
+  assert.equal(resumos.length, 1);
+  assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID() })).status, 200);
+  assert.equal(resumos[1].entrada, undefined);
+});

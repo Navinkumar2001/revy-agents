@@ -498,3 +498,18 @@ test('a resposta do agente sai mascarada: valor do .env vira •••', async t
  const corpo = await r.json();
  assert.equal(corpo.mensagem, 'a senha é ••• ok');
 });
+
+test('andamento traz o agente do turno; sem agente (ou a Revy) o campo não aparece', async t => {
+ const raiz = await fixture(t);
+ const { criarAgente } = await import('./agente.mjs');
+ let soltar;
+ const ag = criarAgente({ raiz, perguntar: () => new Promise(ok => { soltar = () => ok('Feito.'); }), env: {} });
+ const turno = ag.enviar({ texto: 'demora', conversa: CONVERSA, agente: 'financas', entrada: 'ana--financas' });
+ for (let i = 0; i < 100 && !soltar; i++) await new Promise(r => setTimeout(r, 10));
+ assert.equal(ag.andamento()[0].agente, 'financas');
+ soltar(); await turno;
+ soltar = null; const revy = ag.enviar({ texto: 'demora', conversa: CONVERSA, agente: 'revy' });
+ for (let i = 0; i < 100 && !soltar; i++) await new Promise(r => setTimeout(r, 10));
+ assert.equal('agente' in ag.andamento()[0], false);
+ soltar(); await revy;
+});

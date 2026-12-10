@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { janelaDoZap, listar, MAX_MSGS, ocultar, registrar, salvar, validar } from "./conversas.mjs";
+import { daPessoa, janelaDoZap, listar, MAX_MSGS, ocultar, registrar, salvar, validar } from "./conversas.mjs";
 
 const msgs = [{ role: "user", texto: "oi", skill: "anotar" }, { role: "assistant", texto: "olá", passos: [{ rotulo: "Lendo", ms: 3, ok: true }] }];
 
@@ -141,4 +141,35 @@ test("janelaDoZap devolve o canal da conversa junto com a janela, sem precisar d
   assert.deepEqual(await janelaDoZap(banco, "ana", randomUUID()), { criada: 1_000_000, proxima: null, canal: "whatsapp" });
   assert.match(consultas[0], /c.canal as canal|c.canals*,/);
   assert.equal(await janelaDoZap({ consultar: async () => ({ rows: [] }) }, "ana", randomUUID()), null);
+});
+
+test("conversa por agente: o histórico de cada agente é separado e as antigas continuam da Revy", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const [revy, fin, antiga, explicita] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await salvar(banco, "gustavo", { id: revy, titulo: "revy", mensagens: msgs });
+  await salvar(banco, "gustavo", { id: fin, titulo: "fin", agente: "financas", mensagens: msgs });
+  await registrar(banco, "gustavo", { id: explicita, agente: "revy", mensagens: msgs });
+  // Conversa de antes da coluna: sem agente no banco.
+  await banco.consultar("insert into conversas (id, pessoa, titulo, modelo) values ($1, 'gustavo', 'antiga', 'gpt-x')", [antiga]);
+  const dela = (await listar(banco, "gustavo", { agente: "financas" })).map((c) => c.id);
+  assert.deepEqual(dela, [fin]);
+  const daRevy = (await listar(banco, "gustavo")).map((c) => c.id).sort();
+  assert.deepEqual(daRevy, [revy, antiga, explicita].sort());
+  assert.equal((await listar(banco, "gustavo", { agente: "financas" }))[0].agente, "financas");
+  // 'revy' é gravado como null.
+  assert.equal((await banco.consultar("select agente from conversas where id = $1", [explicita])).rows[0].agente, null);
+  // Salvar de novo com outro agente não muda o dono; registrar também não.
+  await salvar(banco, "gustavo", { id: fin, titulo: "fin", agente: "revy", mensagens: msgs });
+  await registrar(banco, "gustavo", { id: fin, agente: "outro", mensagens: msgs });
+  assert.equal((await daPessoa(banco, fin, "gustavo")).agente, "financas");
+  assert.equal((await daPessoa(banco, antiga, "gustavo")).agente, null);
+  assert.equal((await daPessoa(banco, antiga, "ana")), null);
+  assert.equal((await listar(banco, "gustavo", { agente: "financas" })).length, 1);
+});
+
+test("validar: o agente segue a regra do slug", () => {
+  assert.equal(validar({ id: randomUUID(), agente: "financas", mensagens: [] }).agente, "financas");
+  assert.equal(validar({ id: randomUUID(), agente: "revy", mensagens: [] }).agente, null);
+  assert.equal(validar({ id: randomUUID(), mensagens: [] }).agente, null);
+  assert.throws(() => validar({ id: randomUUID(), agente: "A b", mensagens: [] }), { status: 400 });
 });
