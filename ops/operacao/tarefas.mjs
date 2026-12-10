@@ -1,5 +1,5 @@
 // Tarefas que o workspace declara em config/tarefas.json: scripts do cliente (ex.: tarefas/exemplo.mjs), fora do motor, rodados pela rodada lenta do timer no horário. `{ "<nome>": { "arquivo": "tarefas/x.mjs", "diarioAs": "06:00" | "cada": "1h", "env": ["VAR", ...] } }`. Mesmas regras de config/mcps.json (ops/agente/mcps-workspace.mjs). O script recebe só as variáveis declaradas, mais BRAIN_MOTOR e BRAIN_WORKSPACE, roda com cwd no workspace e importa do motor o que precisar; o que ele mexer vai no commit do git-sync da mesma rodada. Resultado no log das rotinas (estado/crons.log, linha com `tarefa` e sem `id`). Sem config/tarefas.json nada roda e nada é escrito.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";

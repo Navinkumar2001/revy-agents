@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { argumentos, comandoDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
+import { argumentos, comandoDoClaude, matarArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
@@ -506,4 +506,16 @@ test('enviar depois do stdin fechado devolve false e não conta', async (t) => {
   let c = null;
   await rodar(base({ cwd: dir, esteira: true, aoControle: (x) => { c = x; }, env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES() }] }) }));
   assert.equal(c.enviar('tarde'), false);
+});
+
+test('matarArvoreDoClaude: no scope para a unidade com o sufixo .scope; fora dele não chama o systemctl', () => {
+  const chamadas = [];
+  const filho = { pid: 2147483000, kill: () => {} };
+  matarArvoreDoClaude({ filho, unidade: 'brain-claude-abc', escopo: true, env: { X: '1' }, executar: (cmd, args, op) => chamadas.push({ cmd, args, op }) });
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].cmd, 'systemctl');
+  assert.deepEqual(chamadas[0].args, ['--user', 'stop', 'brain-claude-abc.scope']);
+  assert.equal(chamadas[0].op.timeout, 5000);
+  matarArvoreDoClaude({ filho, unidade: 'brain-claude-abc', escopo: false, executar: () => chamadas.push('x') });
+  assert.equal(chamadas.length, 1);
 });

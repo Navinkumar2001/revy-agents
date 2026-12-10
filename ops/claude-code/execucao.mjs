@@ -84,9 +84,10 @@ export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, 
 }
 
 // Scope do systemd: `systemctl --user stop` derruba tudo o que está no cgroup. Fora dele, a árvore de processos.
-export function matarArvoreDoClaude({ filho, unidade, escopo, env }) {
-  if (escopo) { try { spawnSync("systemctl", ["--user", "stop", unidade], { env, timeout: 10_000, stdio: "ignore" }); } catch { /* o filho cai abaixo */ } }
-  matarArvore(filho, { sinal: "SIGTERM" });
+// O nome leva `.scope`: sem sufixo o systemctl procura um `.service` que não existe.
+export function matarArvoreDoClaude({ filho, unidade, escopo, env, executar = spawnSync }) {
+  if (escopo) { try { executar("systemctl", ["--user", "stop", `${unidade}.scope`], { env, timeout: 5_000, stdio: "ignore" }); } catch { /* o filho cai abaixo */ } }
+  matarArvore(filho);
 }
 
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
