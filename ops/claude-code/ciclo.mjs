@@ -384,6 +384,11 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       return u.status === 0 ? { pr: url } : { erro: `A branch foi empurrada, mas não consegui atualizar a PR ${url}: ${fim(u.stderr || u.stdout, 300)}` };
     };
     if (e.pr?.url) return atualizar(e.pr.url); // PR existente do Gustavo, fixada na conversa
+    if (e.prAberta && entrega) {
+      // Cartão: a PR guardada pode ter sido mergeada ou fechada desde a última entrega; nesse caso abre-se outra.
+      const estado = await estadoDaPR(e.prAberta);
+      if (estado === "mergeada" || estado === "fechada") { delete e.prAberta; gravar(e); }
+    }
     if (e.prAberta) return atualizar(e.prAberta);
     if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${remota}.` };
     const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
@@ -449,6 +454,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   async function entregarCard({ conversa, titulo, corpo }) {
     const e = ler(conversa);
     if (!e?.worktree) return { erro: "Não achei a worktree deste card." };
+    if (e.escrita !== true) return { erro: "Card sem escrita liberada." };
     try {
       await commitar(e, titulo);
       const r = await abrirOuAtualizarPR(e.worktree, e, titulo, { titulo: String(titulo), corpo: String(corpo ?? "") });
@@ -464,6 +470,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const RECUSA = { erro: "Este repo não aceita envio direto na main." };
     const e = ler(conversa);
     if (!e?.worktree) return { erro: "Não achei a worktree deste card." };
+    if (e.escrita !== true) return { erro: "Card sem escrita liberada." };
     if (e.repoTravado || ehRepoTravado(e.principal) || ehRepoTravado(e.worktree)) return RECUSA;
     try {
       const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);

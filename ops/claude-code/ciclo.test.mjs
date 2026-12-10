@@ -744,3 +744,36 @@ test('entregarCard no brain: usa o origin do brain, sem portão nem junção', a
   assert.ok(git(origem, 'ls-tree', '--name-only', p.branch).split('\n').includes('m.txt'));
   const [criar] = comando(gh, 'pr', 'create'); assert.ok(!criar.includes('--draft'));
 });
+
+test('entregarCard e mandarNaPadrao: sem escrita liberada recusam sem chamar git nem gh', async (t) => {
+  const { origem, cl, gh } = entrega(t);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'x', corpo: 'y' }), { erro: 'Card sem escrita liberada.' });
+  assert.deepEqual(await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: [] } } }), { erro: 'Card sem escrita liberada.' });
+  assert.equal(gh.length, 0);
+  assert.equal(git(origem, 'branch', '--list', p.branch), ''); assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '?? m.txt');
+});
+
+test('entregarCard: prAberta mergeada é descartada e uma PR nova é aberta; aberta é reaproveitada', async (t) => {
+  const saida = {};
+  const { cl, gh } = entrega(t, { saida });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'a', corpo: 'b' }), { pr: URL_PR });
+  // PR ainda aberta: reaproveitada com edit, sem create novo.
+  saida['pr view'] = { status: 0, stdout: '{"state":"OPEN"}', stderr: '' };
+  writeFileSync(join(p.cwd, 'n.txt'), '2\n');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'a', corpo: 'c' }), { pr: URL_PR });
+  assert.equal(comando(gh, 'pr', 'create').length, 1); assert.equal(comando(gh, 'pr', 'edit').length, 1);
+  // PR mergeada: descartada, nova PR criada.
+  saida['pr view'] = { status: 0, stdout: '{"state":"MERGED"}', stderr: '' };
+  const nova = 'https://github.com/gacherubini/crm/pull/12';
+  saida['pr create'] = { status: 0, stdout: `${nova}\n`, stderr: '' };
+  writeFileSync(join(p.cwd, 'o.txt'), '3\n');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'a', corpo: 'd' }), { pr: nova });
+  assert.equal(comando(gh, 'pr', 'create').length, 2);
+  assert.equal(cl.estadoDe(CONVERSA).prAberta, nova);
+});
