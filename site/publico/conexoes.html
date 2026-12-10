@@ -10,11 +10,20 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icone-apple.png">
 <link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/painel.css">
+<link rel="stylesheet" href="/ligar-app.css">
+<link rel="stylesheet" href="/conexoes.css">
 </head>
-<body class="editor-page">
+<body class="casa">
 <!--trilho-->
-<main class="vidro">
-<h1 id="t-conexoes">Conexões</h1>
+<main>
+<div class="duas">
+<section aria-labelledby="t-conexoes"><h1 id="t-conexoes">Conexões</h1>
+<div class="bloco vidro"><ul class="linhas conexoes-lista" id="conectadas"></ul></div></section>
+<aside aria-labelledby="t-nova"><h2 id="t-nova">Conectar nova</h2>
+<div class="bloco vidro" id="nova"></div></aside>
+</div>
 </main>
+<script type="module" src="/conexoes.js"></script>
 </body>
 </html>

@@ -44,7 +44,7 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
   });
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
   const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  t.after(async () => { await navegador.close(); await new Promise(ok => servidor.close(ok)); });
+  t.after(async () => { await navegador.close(); servidor.closeAllConnections(); await new Promise(ok => servidor.close(ok)); });
   const p = await navegador.newPage();
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto(`http://127.0.0.1:${servidor.address().port}/${contexto === 'painel' ? '?painel' : ''}`);
@@ -60,7 +60,7 @@ const proposta = {
   id: 'p1', pessoa: 'gustavo', caminho: 'MEMORY.md', linha: '- 2026-10-20: exemplo', criadaEm: '2026-10-20T22:07:00Z', estado: 'pendente',
 };
 
-test('cartão pendente mantém leitura vertical e largura útil no painel estreito', { skip: !CHROME }, async t => {
+test('cartão pendente mantém leitura vertical e largura útil no painel estreito', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, {
     contexto: 'painel',
     pendentes: [{ ...proposta, linha: '- 2026-10-20: demonstração com uma linha longa para revisar antes de aprovar' }],
@@ -88,7 +88,7 @@ test('cartão pendente mantém leitura vertical e largura útil no painel estrei
   conferir(await medir());
 });
 
-test('gaveta usa um único scroller e ocupa a área útil em desktop e celular', { skip: !CHROME }, async t => {
+test('gaveta usa um único scroller e ocupa a área útil em desktop e celular', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, { pendentes: [proposta] });
   await p.setViewportSize({ width: 1024, height: 768 });
   await p.click('#notif-botao');
@@ -111,7 +111,7 @@ test('gaveta usa um único scroller e ocupa a área útil em desktop e celular',
   assert.ok(celular.topo <= 57 && celular.fundo <= 13, JSON.stringify(celular));
 });
 
-test('Tab sai do botão fechar e alcança a colheita quando não há propostas', { skip: !CHROME }, async t => {
+test('Tab sai do botão fechar e alcança a colheita quando não há propostas', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t);
   await p.click('#notif-botao');
   await p.waitForFunction(() => document.activeElement?.classList.contains('notif-x'));
@@ -122,13 +122,13 @@ test('Tab sai do botão fechar e alcança a colheita quando não há propostas',
   assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'SUMMARY');
 });
 
-test('a gaveta se chama Notificações: a fila deixou de ser o assunto do sino', { skip: !CHROME }, async t => {
+test('a gaveta se chama Notificações: a fila deixou de ser o assunto do sino', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, { pendentes: [] });
   await p.click('#notif-botao');
   assert.equal(await p.locator('#notif-titulo').textContent(), 'Notificações');
 });
 
-test('o sino conta e mostra o aviso de rotina; abrir a gaveta zera o contador', { skip: !CHROME }, async t => {
+test('o sino conta e mostra o aviso de rotina; abrir a gaveta zera o contador', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, { pendentes: [] });
   await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
   await p.click('#notif-botao');
@@ -140,7 +140,7 @@ test('o sino conta e mostra o aviso de rotina; abrir a gaveta zera o contador', 
 const FOTOS = process.env.FOTOS_NOTIF;
 const fatoColeta = (id, texto, tags) => ({ id, pessoa: 'coleta', caminho: 'Projects/assuntos-dos-donos/MEMORY.md', linha: '- 2026-11-01 [' + tags + ']: ' + texto + ' (via coleta)', criadaEm: '2026-11-01T23:45:00Z', estado: 'pendente' });
 
-test('fato da coleta: cartão sem linha crua, Ver mais abre o pop-up, Esc fecha só ele e decidir segue para a próxima', { skip: !CHROME }, async t => {
+test('fato da coleta: cartão sem linha crua, Ver mais abre o pop-up, Esc fecha só ele e decidir segue para a próxima', { skip: !CHROME, timeout: 60000 }, async t => {
   const pendentes = [
     fatoColeta('f1', 'Falta regra para quem usa a Transferência de Potencial Construtivo e depois quer construir com potencial adicional no mesmo imóvel.', 'regra · Gmail "Re: 25.0.000170050-5 — dúvidas sobre a complementação" · link https://mail.google.com/mail/u/0/#inbox/1a18'),
     fatoColeta('f2', 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.', 'pendência · até 2026-11-20 · Gmail "Solicitação de compartilhamento" · link https://mail.google.com/mail/u/0/#inbox/1a19 · não conferido'),
@@ -181,7 +181,7 @@ test('fato da coleta: cartão sem linha crua, Ver mais abre o pop-up, Esc fecha 
   await dlg.waitFor({ state: 'hidden' });
 });
 
-test('aviso novo traz negrito, bullets e Ver mais; o link ?fila=<id> abre o pop-up da proposta', { skip: !CHROME }, async t => {
+test('aviso novo traz negrito, bullets e Ver mais; o link ?fila=<id> abre o pop-up da proposta', { skip: !CHROME, timeout: 60000 }, async t => {
   const novo = fatoColeta('f9', 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.', 'pendência · até 2026-11-20 · Gmail "Solicitação de compartilhamento" · link https://mail.google.com/a');
   const pendentes = [];
   const p = await pagina(t, { contexto: 'painel', pendentes, multipessoa: true });
@@ -205,7 +205,7 @@ test('aviso novo traz negrito, bullets e Ver mais; o link ?fila=<id> abre o pop-
   assert.equal(new URL(p.url()).search, '');
 });
 
-test('fila de uma pessoa (sem multipessoa): cartão como hoje e nada de pop-up', { skip: !CHROME }, async t => {
+test('fila de uma pessoa (sem multipessoa): cartão como hoje e nada de pop-up', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }] });
   await p.click('#notif-botao'); await p.waitForSelector('.fila-card');
   assert.equal(await p.locator('.fila-card .fila-linha').count(), 1);
@@ -213,7 +213,7 @@ test('fila de uma pessoa (sem multipessoa): cartão como hoje e nada de pop-up',
   assert.equal(await p.locator('dialog.fila-det').count(), 0);
 });
 
-test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje', { skip: !CHROME }, async t => {
+test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje', { skip: !CHROME, timeout: 60000 }, async t => {
   const pendentes = [];
   const p = await pagina(t, { contexto: 'painel', pendentes });
   await p.waitForLoadState('networkidle');
@@ -227,7 +227,7 @@ test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje
   assert.equal(await p.locator('dialog.fila-det').count(), 0);
 });
 
-test('o formato troca na leitura seguinte quando o módulo liga ou desliga', { skip: !CHROME }, async t => {
+test('o formato troca na leitura seguinte quando o módulo liga ou desliga', { skip: !CHROME, timeout: 60000 }, async t => {
   let multi = false;
   const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }], multipessoa: () => multi });
   await p.click('#notif-botao'); await p.waitForSelector('.fila-card .fila-linha');
@@ -237,7 +237,7 @@ test('o formato troca na leitura seguinte quando o módulo liga ou desliga', { s
   await p.waitForSelector('.fila-card .fila-linha');
 });
 
-test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue', { skip: !CHROME }, async t => {
+test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue', { skip: !CHROME, timeout: 60000 }, async t => {
   const pendentes = [];
   const p = await pagina(t, { contexto: 'painel', pendentes, multipessoa: true });
   await p.waitForLoadState('networkidle');
@@ -258,7 +258,7 @@ test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue'
   assert.equal(await p.locator('.notif.aberta').count(), 0);
 });
 
-test('o item Propostas do menu abre a gaveta sem sair da página', { skip: !CHROME }, async t => {
+test('o item Propostas do menu abre a gaveta sem sair da página', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }], multipessoa: true });
   const antes = p.url();
   await p.click('#trilho [data-s="fila"]');

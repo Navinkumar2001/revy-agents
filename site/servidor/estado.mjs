@@ -11,7 +11,7 @@ import { lerModelo } from '../../ops/agente/modelo.mjs';
 import { lerMcpsDoWorkspace } from '../../ops/agente/mcps-workspace.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { lerTetos, tetoDe, usoDoDia, validarTetos } from '../../ops/operacao/consumo.mjs';
-import { temMarca, nomeToolkit } from '../../ops/conexoes/composio.mjs';
+import { caminhoDaMarca, nomeToolkit } from '../../ops/conexoes/composio.mjs';
 import { marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
 import { temConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
@@ -332,7 +332,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     return {
       id: idDoToolkit(toolkit), nome: nomeToolkit(toolkit), estado: 'configurado', medicao: 'sem medição', nota: nota(cs),
       ...(porConta ? { toolkit, contas: cs.map(daConta), remocao: { tipo: 'composio', id: toolkit } } : { removivel: true, remocao: { tipo: 'composio', id: toolkit } }),
-      ...(temMarca(raiz, toolkit) && { marca: `/marcas/composio/${toolkit}.svg` }),
+      ...(caminhoDaMarca(raiz, toolkit) && { marca: caminhoDaMarca(raiz, toolkit) }),
     };
   }).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
