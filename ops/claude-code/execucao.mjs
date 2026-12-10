@@ -16,13 +16,14 @@ export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_A
 // mandar fazer continua preso às outras tools e às permissões da sessão.
 export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill";
 export const TOOLS_LEITURA = "Read,Glob,Grep,Skill";
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null }) {
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null }) {
   return [
     "-p", "--output-format", "stream-json", "--verbose",
     "--restricted", "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", JSON.stringify(mcpConfig)] : []),
     "--tools", leitura ? TOOLS_LEITURA : TOOLS,
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...(modelo ? ["--model", modelo] : []),
+    ...(sistema ? ["--append-system-prompt", sistema] : []),
     "--permission-mode", "dontAsk", "--permission-prompts", "none",
     "--settings", JSON.stringify(settings ?? {}),
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
@@ -37,7 +38,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
 // `provedor` ({ baseUrl, chave, modelo }): o Claude Code fala com outra API no formato da Anthropic (OpenCode Go). A chave
 // entra depois da limpeza do SEM_CHAVE e o token OAuth do painel sai, para nada cair na assinatura por engano.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000 }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
@@ -52,7 +53,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       ambiente.ANTHROPIC_API_KEY = provedor.chave;
     }
     let filho;
-    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? null })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    try { filho = spawn(bin, [...binArgs, ...argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? null, sistema })], { cwd, env: ambiente, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo({ cwd });
     let resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };

@@ -219,6 +219,7 @@ export function sincronizar(raiz) {
 // Cada agente do dono tem a pasta privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md.
 // A pasta de agente apagado sai, só se tem AGENTE.md (foi a sincronização que a criou); o que está fora de agentes/ não se mexe. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
+export const pastaDoAgente = (raiz, pessoa, id) => join(raiz, "privado", pessoa, "agentes", id);
 function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
   const base = join(pasta, "agentes");
   const ids = Object.keys(agentes).filter((id) => id !== REVY);
@@ -230,7 +231,7 @@ function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
   }
   for (const id of ids) {
     const { nome, faz, instrucoes } = agentes[id];
-    const dir = join(base, id);
+    const dir = pastaDoAgente(raiz, pessoa, id);
     mkdirSync(dir, { recursive: true });
     copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n`);
     writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}\n`);

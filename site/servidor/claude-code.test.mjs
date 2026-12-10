@@ -6,6 +6,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
+import { mcpDaComposioDoAgente } from '../../ops/claude-code/composio-agente.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { criarServidor } from './server.mjs';
@@ -759,4 +760,86 @@ test('enviar com claude-code-deepseek: chave recusada vira a frase do OpenCode, 
   const raiz = pasta(t);
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async () => ({ erro: 'Invalid API key · Fix external API key' }) });
   await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-deepseek' }), (e) => e.status === 503 && /OpenCode recusou a chave/.test(e.message));
+});
+
+// ---------- agente: instruções e contas da Composio ----------
+function raizComAgentes(t) {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'pessoas.json'), JSON.stringify({ ana: { dono: true } }));
+  writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
+    financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do caixa.', instrucoes: 'Seja direto.', modelo: 'claude', contas: ['gmail_a'] },
+    codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude-code', contas: ['github'] },
+  } }));
+  writeFileSync(join(raiz, 'config', 'integracoes.json'), JSON.stringify({ composio: { url: '${COMPOSIO_MCP_URL_TESTE}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN_TESTE}' }, modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } } }));
+  writeFileSync(join(raiz, 'config', 'composio-contas.json'), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'a' } }, pendentes: [] }));
+  mkdirSync(join(raiz, 'privado', 'ana', 'agentes', 'financas'), { recursive: true });
+  writeFileSync(join(raiz, 'privado', 'ana', 'agentes', 'financas', 'AGENTE.md'), '# Finanças\n\nCuida do caixa.\n');
+  return raiz;
+}
+
+test('mcpDaComposioDoAgente: agente com gmail_a traz o adaptador com BRAIN_AGENTE e as variáveis; só github, Revy e desconhecido: vazio', (t) => {
+  const raiz = raizComAgentes(t), env = { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't', OUTRA: 'nao' };
+  const m = mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'financas', env });
+  assert.equal(m.composio.env.BRAIN_AGENTE, 'financas');
+  assert.equal(m.composio.env.BRAIN_PESSOA, 'ana');
+  assert.equal(m.composio.env.BRAIN_RAIZ, raiz);
+  assert.equal(m.composio.env.COMPOSIO_MCP_URL_TESTE, 'u');
+  assert.equal(m.composio.env.COMPOSIO_MCP_TOKEN_TESTE, 't');
+  assert.equal(m.composio.env.OUTRA, undefined);
+  assert.match(m.composio.args[0].replace(/\\/g, '/'), /ops\/conexoes\/composio-mcp\.mjs$/);
+  assert.deepEqual(mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'codigo', env }), {});
+  assert.deepEqual(mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'revy', env }), {});
+  assert.deepEqual(mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'sumiu', env }), {});
+});
+
+test('enviar com agente: sistema é o AGENTE.md e o mcpConfig leva a Composio; a Revy segue como hoje', async (t) => {
+  const raiz = raizComAgentes(t), chamadas = [];
+  const env = { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't' };
+  const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
+  assert.match(chamadas[0].sistema, /Cuida do caixa/);
+  assert.equal(chamadas[0].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'financas');
+  assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__composio__*'));
+  await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'revy' });
+  assert.equal(chamadas[1].sistema ?? null, null);
+  assert.equal(chamadas[1].mcpConfig?.mcpServers?.composio, undefined);
+  await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
+  assert.equal(chamadas[2].sistema ?? null, null);
+});
+
+test('enviar com agente sem AGENTE.md em disco monta o texto do registro', async (t) => {
+  const raiz = raizComAgentes(t), chamadas = [];
+  rmSync(join(raiz, 'privado'), { recursive: true, force: true });
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
+  assert.match(chamadas[0].sistema, /Seja direto/);
+});
+
+test('rota com agente: claude deslogado dá o mesmo 503 de hoje; openclaw 409; revy e agente de outro motor seguem as regras', async (t) => {
+  const raiz0 = raizComAgentes(t); void raiz0;
+  const a = await subir(t, { ana: { dono: true } }, falsoCC());
+  writeFileSync(join(a.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
+    clone: { nome: 'Clone', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] },
+    codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude-code', contas: [] },
+    fin: { nome: 'Fin', personagem: 'financas', faz: '', instrucoes: '', modelo: 'openclaw', contas: [] },
+  } }));
+  const bloqueado = await subir(t, { ana: { dono: true } }, criarClaudeCode({ raiz: a.raiz, estadoPassos: () => a.raiz, login: async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }), rodar: async () => { throw new Error('não deveria rodar'); }, ciclo: cicloFalso() }));
+  writeFileSync(join(bloqueado.raiz, 'config', 'agentes.json'), readFileSync(join(a.raiz, 'config', 'agentes.json')));
+  const e = await bloqueado.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'clone', modelo: 'claude-code-deepseek', esforco: 'low' });
+  assert.equal(e.status, 503); assert.match((await e.json()).erro, /logado|login/i);
+  const g = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'fin' });
+  assert.equal(g.status, 409); assert.equal((await g.json()).erro, 'Este agente responde pelo painel.');
+  assert.equal((await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'sumiu' })).status, 404);
+});
+
+test('rota com agente: o modelo e o esforço do registro valem, o do navegador é ignorado', async (t) => {
+  const recebidos = [];
+  const a = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: async (x) => { recebidos.push(x); return { mensagem: 'ok', custo: null, modelo: 'claude-code', uso: null }; } }));
+  writeFileSync(join(a.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
+    codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] },
+  } }));
+  const r = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'codigo', modelo: 'claude-code-deepseek', esforco: 'low' });
+  assert.equal(r.status, 200);
+  assert.equal(recebidos[0].agente, 'codigo'); assert.equal(recebidos[0].modelo, 'claude-code'); assert.equal(recebidos[0].esforco, 'high');
 });
