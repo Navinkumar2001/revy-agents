@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { arquivoAgentes, relativo } from "../comum/caminhos.mjs";
+import { validarEsteira } from "../esteira/config.mjs";
 import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
@@ -57,7 +58,8 @@ export function validarAgente(dados) {
   if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
   for (const c of dados.contas)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
-  return { nome, personagem: dados.personagem, faz, instrucoes, modelo: dados.modelo, contas: [...new Set(dados.contas)] };
+  const esteira = dados.modelo === "claude" && dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
+  return { nome, personagem: dados.personagem, faz, instrucoes, modelo: dados.modelo, contas: [...new Set(dados.contas)], ...esteira };
 }
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -103,6 +105,8 @@ export function salvarAgente(raiz, id, dados) {
   const gravado = lerArquivo(raiz);
   if (id !== REVY && !Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
   const novo = validarAgente(dados);
+  // Quem não manda `esteira` (a tela Configurar antiga) não apaga o bloco gravado.
+  if (dados?.esteira === undefined && novo.modelo === "claude" && objeto(gravado[id]?.esteira)) novo.esteira = gravado[id].esteira;
   const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };

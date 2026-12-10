@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
 import { agenteDaEntrada, apagarAgente, criarAgente, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", modelo: "openclaw", contas: [] };
@@ -75,3 +76,21 @@ test("aceita id de conta Composio de 100 caracteres (o mesmo limite do registro 
   assert.deepEqual(validarAgente({ ...ok, contas: [id] }).contas, [id]);
 });
 test("aceita a conta especial timesheet", () => { assert.deepEqual(validarAgente({ ...ok, contas: ["timesheet"] }).contas, ["timesheet"]); });
+
+test("esteira: modelo claude guarda o bloco validado; {} guarda o padrão", () => {
+  const r = tmp(); const claude = { ...ok, nome: "Dev", modelo: "claude" };
+  const { id } = criarAgente(r, { ...claude, esteira: { repos: [{ repo: "a/b", projeto: "p" }] } });
+  assert.deepEqual(lerAgentes(r)[id].esteira.repos, [{ repo: "a/b", projeto: "p" }]);
+  const outro = criarAgente(r, { ...claude, esteira: {} });
+  assert.deepEqual(lerAgentes(r)[outro.id].esteira, ESTEIRA_PADRAO);
+  assert.throws(() => validarAgente({ ...claude, esteira: { freios: { voltas: 0 } } }), (e) => e.status === 400);
+});
+test("esteira: salvar sem o bloco mantém o gravado; trocar de modelo ou mandar com openclaw descarta", () => {
+  const r = tmp(); const claude = { ...ok, nome: "Dev", modelo: "claude" };
+  const { id } = criarAgente(r, { ...claude, esteira: { freios: { voltas: 7 } } });
+  salvarAgente(r, id, { ...claude, nome: "Dev2" });
+  assert.equal(lerAgentes(r)[id].esteira.freios.voltas, 7);
+  assert.equal(validarAgente({ ...ok, modelo: "openclaw", esteira: {} }).esteira, undefined);
+  salvarAgente(r, id, { ...ok, nome: "Dev3" });
+  assert.equal(lerAgentes(r)[id].esteira, undefined);
+});

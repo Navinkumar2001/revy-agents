@@ -266,3 +266,17 @@ test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
   const r = await fetch(url + '/api/pessoas/agentes', { method: 'POST', headers: { ...colab, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'ana', agentes: [] }) });
   assert.equal(r.status, 403);
 });
+
+test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async (t) => {
+  const raiz = await fixture(t);
+  const bloco = { etapas: { grill: true }, repos: [], freios: { voltas: 5 } };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    'desenvolvedor-2': { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
+    agenda: { nome: 'Agenda', personagem: 'agenda', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-02T00:00:00.000Z' },
+  } }));
+  const lista = estadoAgentes(raiz, 'gustavo').agentes;
+  assert.deepEqual(lista.find((a) => a.id === 'desenvolvedor-2').esteira, bloco);
+  assert.equal('esteira' in lista.find((a) => a.id === 'agenda'), false);
+  assert.equal('esteira' in lista.find((a) => a.id === 'revy'), false);
+  assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'desenvolvedor-2').agentes[0].esteira, bloco);
+});
