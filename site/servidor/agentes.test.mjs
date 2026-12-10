@@ -269,7 +269,7 @@ test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
 
 test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async (t) => {
   const raiz = await fixture(t);
-  const bloco = { etapas: { grill: true }, repos: [], freios: { voltas: 5 } };
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, repos: [], freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     'desenvolvedor-2': { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
     agenda: { nome: 'Agenda', personagem: 'agenda', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-02T00:00:00.000Z' },
