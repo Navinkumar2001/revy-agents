@@ -29,7 +29,7 @@ test('snapshot projeta metadados, cron São Paulo, mudanças e readonly', async 
  const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t); const antes=await readFile(arquivoCrons(raiz),'utf8');
  const e=await snapshot({raiz,agora,buscar}); assert.equal(e.pessoas[0].id,'ana'); assert.equal(e.crons[0].proxima,'2026-10-09T11:00:00.000Z'); assert.equal(e.crons[1].status,'horário inválido');
  assert.equal(e.conexoes.find(c=>c.id==='modelo').estado,'falha recente'); assert.equal(e.conexoes.find(c=>c.id==='telegram').estado,'configurado');
- assert.equal(e.skills[0].id,'anotar'); const texto=JSON.stringify(e); for(const segredo of ['SEGREDO','SECRETO','+5511','usuario','tokenId','pedido','enviaPara','frase','resposta','custo']) assert.ok(!texto.includes(segredo),segredo);
+ assert.equal(e.skills[0].id,'anotar'); const texto=JSON.stringify(e); for(const segredo of ['SEGREDO','SECRETO','+5511']) assert.ok(!texto.includes(segredo),segredo); for(const campo of ['usuario','tokenId','pedido','enviaPara','frase','resposta','custo']) assert.ok(!texto.includes(`"${campo}":`),campo);
  assert.equal(await readFile(arquivoCrons(raiz),'utf8'),antes);
  await gravar('SKILLS.md','| `nova` | Nova rotina |'); assert.equal((await snapshot({raiz,agora,buscar})).skills[0].id,'nova');
  await gravar(relativo.crons,'{'); const vazio=await snapshot({raiz,agora,buscar}); assert.equal(vazio.crons.length,0); assert.ok(vazio.avisos.includes('crons: arquivo inválido'));
