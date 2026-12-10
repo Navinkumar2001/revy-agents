@@ -1,6 +1,9 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
+// Id de conta Composio (config/composio-contas.json, config/agentes.json): uma definição só.
+export const ID_CONTA = /^[A-Za-z0-9_-]{1,120}$/;
+
 // Grava num temporário ao lado e renomeia: quem lê nunca vê meio arquivo.
 export function gravarAtomico(arquivo, conteudo) {
   const temporario = arquivo + ".tmp";

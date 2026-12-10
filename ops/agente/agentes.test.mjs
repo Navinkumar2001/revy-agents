@@ -68,3 +68,9 @@ test("lerAgentes ignora entradas com id inválido ou valor que não é objeto", 
   assert.deepEqual(Object.keys(lerAgentes(r)), ["revy", "ok"]);
   criarAgente(r, ok); // a escrita preserva as entradas cruas
   assert.ok("a*b" in JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes); });
+
+test("aceita id de conta Composio de 100 caracteres (o mesmo limite do registro de donas)", () => {
+  const id = "ca_" + "a".repeat(97);
+  assert.equal(id.length, 100);
+  assert.deepEqual(validarAgente({ ...ok, contas: [id] }).contas, [id]);
+});
