@@ -1,7 +1,7 @@
 // Roda o `claude` oficial sem terminal (`-p`), com saída em fluxo (stream-json), e entrega cada evento a quem chamou.
 // Só o binário oficial, logado com a assinatura do dono. Nada de Agent SDK nem de chave de API da Anthropic (termos dela).
 // A exceção é o `provedor` (Claude Code com DeepSeek do OpenCode Go): a chave é a do OpenCode e só vai para a base dele.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
@@ -42,8 +42,28 @@ const TEM_SYSTEMD_RUN = existsSync("/usr/bin/systemd-run") || existsSync("/bin/s
 // O scope herda esse ambiente: se o do filho não tinha XDG_RUNTIME_DIR, o `env -u` tira de novo antes do claude.
 // `teto` "0" ou vazio desliga. Fora do linux, sem systemd-run ou sem XDG_RUNTIME_DIR no ambiente do painel roda direto:
 // sem essa variável o `systemd-run --user` falha, e uma conversa sem teto vale mais que todas falhando.
-export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, unidade, plataforma = process.platform, temSystemdRun = TEM_SYSTEMD_RUN, envPainel = process.env }) {
-  if (plataforma !== "linux" || !temSystemdRun || !teto || teto === "0" || !envPainel.XDG_RUNTIME_DIR) return { comando: bin, args: [...binArgs, ...args], env: ambiente };
+// Sonda única por processo do painel: se o systemd-run recusa o teto (delegação do controller de memória, MemorySwapMax, bus),
+// todo turno falharia antes do exec. Falhou: avisa uma vez e passa a rodar direto, sem teto.
+let sondaSystemd = null;
+export function reiniciarSondaSystemd() { sondaSystemd = null; }
+export function sondarSystemdReal({ teto, envPainel }) {
+  try {
+    const r = spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "--", "true"], { env: envPainel, encoding: "utf8", timeout: 10_000 });
+    if (r && r.status === 0 && !r.error) return { ok: true };
+    const motivo = (r?.error?.message || String(r?.stderr ?? "").trim().split("\n")[0] || `status ${r?.status}`);
+    return { ok: false, motivo };
+  } catch (e) { return { ok: false, motivo: e.message }; }
+}
+export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, unidade, plataforma = process.platform, temSystemdRun = TEM_SYSTEMD_RUN, envPainel = process.env, sondar = sondarSystemdReal }) {
+  const direto = { comando: bin, args: [...binArgs, ...args], env: ambiente };
+  if (plataforma !== "linux" || !temSystemdRun || !teto || teto === "0" || !envPainel.XDG_RUNTIME_DIR) return direto;
+  if (sondaSystemd === null) {
+    const s = sondar({ teto, envPainel });
+    const ok = s === true || s?.ok === true;
+    sondaSystemd = ok;
+    if (!ok) console.warn(`Claude Code: o systemd-run recusou o teto de memória (${s?.motivo ?? "sem detalhe"}); os claude rodam sem teto até reiniciar o painel.`);
+  }
+  if (!sondaSystemd) return direto;
   const tinhaSystemd = "XDG_RUNTIME_DIR" in ambiente;
   const env = { ...ambiente };
   for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (envPainel[k] !== undefined) env[k] = envPainel[k];

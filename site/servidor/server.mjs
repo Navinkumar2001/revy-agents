@@ -1172,7 +1172,7 @@ function iniciar() {
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
     const raizDoPainel = raizDoWorkspace();
     // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
-    const { parados } = pararEscoposOrfaos();
+    const { parados } = pararEscoposOrfaos({ prefixoUnits: lerCliente(raizDoPainel).prefixoUnits });
     if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw() });
     let ocupacao = null;
