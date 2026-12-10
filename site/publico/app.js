@@ -4,6 +4,7 @@ import { criarMapa, VISTAS } from './mapa.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './modelos-ui.js';
 import { criarLigarApp } from './ligar-app.mjs';
 import { criarContasDoApp } from './contas-app.mjs';
+import { avatarHtml } from './personagens.mjs';
 
 const $ = id => document.getElementById(id);
 let estado, selecionado = null, secao = null, anterior = new Set(), ocupado = false, assinatura = '';
@@ -35,12 +36,12 @@ function nomePessoa(id) {return estado.pessoas.find(p=>p.id===id)?.nome || id;}
 // O perfil em foco: a pessoa escolhida, ou a dona do cron escolhido. Filtra rotinas, erros e atividade.
 function pessoaSelecionada() {
   if(!selecionado)return null;
-  if(selecionado.tipo==='pessoa')return selecionado.id;
+  if(selecionado.tipo==='pessoa')return estado.agentes?null:selecionado.id;   // agente não é pessoa: não filtra rotinas nem erros
   return selecionado.tipo==='cron'?estado.crons.find(c=>c.id===selecionado.id)?.pessoa??null:null;
 }
 function itemSelecionado() {
   if(!selecionado)return null;
-  return {fonte:estado.conexoes,cron:estado.crons,skill:estado.skills,pessoa:estado.pessoas}[selecionado.tipo]?.find(i=>i.id===selecionado.id)||null;
+  return {fonte:estado.conexoes,cron:estado.crons,skill:estado.skills,pessoa:estado.agentes??estado.pessoas}[selecionado.tipo]?.find(i=>i.id===selecionado.id)||null;
 }
 const falhou=(item)=>item.estado==='falha recente'||item.resultado==='falha';
 const relogio=v=>new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v));
@@ -58,13 +59,15 @@ const PAPEIS={principal:'Principal',reserva:'Reserva',outro:'Fora da configuraç
 // Ficha do nó escolhido, no canto do mapa.
 function desenharDetalhe(item,tipo) {
   const d=$('detalhe');d.replaceChildren();
-  $('tipo-selecao').textContent={fonte:'Fonte do escritório',cron:'Tarefa agendada',skill:'Repertório do agente',pessoa:'Perfil da pessoa'}[tipo];
+  $('tipo-selecao').textContent={fonte:'Fonte do escritório',cron:'Tarefa agendada',skill:'Repertório do agente',pessoa:item.personagem?'Agente':'Perfil da pessoa'}[tipo];
   const titulo=elemento('h3');
-  if(tipo==='pessoa')titulo.append(elemento('span',item.nome[0],'avatar'));
+  if(tipo==='pessoa'&&item.personagem){const av=elemento('span');av.innerHTML=avatarHtml(item,96);titulo.append(av.firstElementChild);}   // avatarHtml escapa o nome
+  else if(tipo==='pessoa')titulo.append(elemento('span',item.nome[0],'avatar'));
   else if(tipo==='fonte')titulo.append(pastilha(item.id,item.modelo,item.estado==='não configurado'?'off':'',item.marca));
   else {const p=elemento('i',undefined,'ponto');p.style.setProperty('--c',falhou(item)?'var(--red)':COR_TIPO[tipo]);titulo.append(p);}
   titulo.append(elemento('span',item.nome||item.id));d.append(titulo);
-  if(tipo==='pessoa') {
+  if(tipo==='pessoa'&&item.personagem)d.append(elemento('p',item.faz||'Sem descrição.'));
+  else if(tipo==='pessoa') {
     d.append(elemento('p',item.papel==='dono'?'Perfil do dono do escritório.':'Perfil de colaborador do escritório.'),campos([
       ['Última atividade',hora(item.ultimaAtividade)],['Eventos recentes',item.eventosRecentes],
       ['Falhas em 24h',item.falhasRecentes],['Crons',item.crons],
@@ -91,7 +94,11 @@ function desenharDetalhe(item,tipo) {
   if(tipo==='fonte'&&item.id==='modelo') {
     const abrir=elemento('a','Escolher modelo na conversa','acao pri');abrir.href='/conversa';acoes.append(abrir);
   }
-  if(tipo==='pessoa')for(const cron of estado.crons.filter(c=>c.pessoa===item.id)) {
+  if(tipo==='pessoa'&&item.personagem){
+    const conversar=elemento('a','Conversar','acao pri'),configurar=elemento('a','Configurar','acao');
+    conversar.href=`/conversa?agente=${encodeURIComponent(item.id)}`;configurar.href=`/agente?id=${encodeURIComponent(item.id)}`;acoes.append(conversar,configurar);
+  }
+  if(tipo==='pessoa')for(const cron of estado.crons.filter(c=>estado.agentes?c.agente===item.id:c.pessoa===item.id)) {
     const b=elemento('button',cron.id,'acao');b.type='button';b.addEventListener('click',()=>selecionar(cron,'cron'));acoes.append(b);
   }
     if(tipo==='skill'||tipo==='cron'){const b=elemento('button',tipo==='skill'?'Apagar skill':'Apagar rotina','acao perigo');b.type='button';b.addEventListener('click',()=>pedirApagar(item,tipo));acoes.append(b);}
@@ -465,13 +472,13 @@ function abrirSecao(id,manter) {
 
 // Cada nó do mapa tem um botão dentro do <canvas>: é por ele que teclado e leitor de tela chegam ao nó.
 let nosNaTela='';
-const NOME_TIPO={pessoa:'pessoa',cron:'rotina',skill:'skill',fonte:'fonte'};
+const NOME_TIPO={pessoa:'pessoa',agente:'agente',cron:'rotina',skill:'skill',fonte:'fonte'};
 function renderNosDoMapa() {
-  const grupos=[['pessoa',estado.pessoas],['cron',estado.crons],['skill',estado.skills],['fonte',estado.conexoes]];
-  const marca=JSON.stringify(grupos.map(([tipo,itens])=>itens.map(i=>[tipo,i.id,i.nome,i.estado,i.resultado])));if(marca===nosNaTela)return;nosNaTela=marca;
+  const grupos=[['pessoa',estado.agentes??estado.pessoas],['cron',estado.crons],['skill',estado.skills],['fonte',estado.conexoes]];
+  const marca=JSON.stringify(grupos.map(([tipo,itens])=>itens.map(i=>[tipo,i.id,i.nome,i.estado,i.resultado,i.personagem])));if(marca===nosNaTela)return;nosNaTela=marca;
   const foco=document.activeElement?.closest?.('#nos-do-mapa')?document.activeElement.dataset.k:null;
   $('nos-do-mapa').replaceChildren(...grupos.flatMap(([tipo,itens])=>itens.map(item=>{
-    const li=elemento('li'),b=elemento('button',`${item.nome||item.id}, ${NOME_TIPO[tipo]}${item.estado?', '+item.estado:falhou(item)?', falha':''}`);b.type='button';b.dataset.k=tipo+':'+item.id;
+    const li=elemento('li'),b=elemento('button',`${item.nome||item.id}, ${NOME_TIPO[item.personagem?'agente':tipo]}${item.estado?', '+item.estado:falhou(item)?', falha':''}`);b.type='button';b.dataset.k=tipo+':'+item.id;li.dataset.id=tipo+':'+item.id;
     b.addEventListener('focus',()=>mapa.focar(tipo,item.id));b.addEventListener('blur',()=>mapa.focar(null));b.addEventListener('click',()=>selecionar(item,tipo));
     li.append(b);return li;
   })));

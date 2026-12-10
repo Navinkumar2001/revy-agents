@@ -24,6 +24,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t < .5 ? 4 *
 export const passoDasRotinas = irmaos => Math.min(1.15, Math.PI / Math.max(1, irmaos - 1));
 
 // Só o que o estado sustenta: não existe vínculo registrado entre skill e pessoa ou cron.
+// O anel de dentro: AGENTES quando o estado traz agentes, PESSOAS no estado antigo. O ângulo do nó i de n é o mesmo
+// para o desenho, para a rotina que gira em volta dele e para o teste.
+export const rotuloDoAnel = estado => Array.isArray(estado.agentes) ? 'AGENTES' : 'PESSOAS';
+export const anguloDoAnel = (i, n) => -Math.PI / 2 + ((i + .5) / Math.max(1, n)) * TAU;
+const RAIO_ROSTO = 19 / 15;   // o rosto pede mais chão que a letra
+const rostoDe = personagem => /^[a-z0-9_-]+$/.test(personagem ?? '') ? '/personagens/' + personagem + '-rosto.png' : null;
+
 export function ligacoes(estado) {
   const fontes = new Set(estado.conexoes.map(f => f.id));
   if (Array.isArray(estado.agentes)) return ligacoesDosAgentes(estado, fontes);
@@ -78,7 +85,7 @@ function desenhoDaFonte(id, modelo, imagem) {
 
 export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   const g = cv.getContext('2d'), RM = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  let nos = [], elos = [], pessoas = [], crons = [], skills = [], fontes = [], ordem = [], porChave = new Map();
+  let nos = [], elos = [], rotuloAnel = 'PESSOAS', pessoas = [], crons = [], skills = [], fontes = [], ordem = [], porChave = new Map();
   let W = 1, H = 1, base = 1, dens = 1, hex = null, vista = 'orbitas', giro = 0, vGiro = 0, curva = 1, agora = 0, luz = RM ? 1 : 0;
   let mov = !RM, nomes = null, filtro = null, sel = null, hov = null, foc = null, seguir = false, aberto = false, ox = 0, oy = 0, arr = null, primeira = true;
   lerCores(); addEventListener('revy-tema', () => { lerCores(); hex = null; });
@@ -90,7 +97,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   const ausente = n => n.item.estado === 'não configurado';
 
   // ── vistas: cada uma só diz onde cada nó mora ─────────────────────────────
-  const angP = i => -Math.PI / 2 + ((i + .5) / Math.max(1, pessoas.length)) * TAU;
+  const angP = i => anguloDoAnel(i, pessoas.length);
   const LUGAR = {
     orbitas(n) {
       if (n.tipo === 'pessoa') return pol(125, angP(n.i));
@@ -113,6 +120,13 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       return { x: x * 370 * p, y: y * 370 * p, d: .55 + (zz + 1) * .45 };
     }
   };
+  // Raio na tela. Com rosto o nó é maior, mas limitado a 46% da corda entre vizinhos do anel: com 15 agentes os
+  // rostos ficam colados e não se cruzam, em qualquer densidade.
+  const raioDe = (n, k) => {
+    let r = RAIO[n.tipo] * k * n.d;
+    if (n.tipo === 'pessoa' && n.rosto) r = Math.min(r * RAIO_ROSTO, .46 * 2 * 125 * Math.sin(Math.PI / Math.max(2, pessoas.length)) * cam.z * base);
+    return r * n.s;
+  };
   const lugar = n => n.tipo === 'agente' ? { x: 0, y: 0, d: 1 } : LUGAR[vista](n);
 
   // ── dados: reaproveita os nós entre leituras para o movimento não recomeçar ─
@@ -123,14 +137,17 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       const chave = tipo + ':' + item.id, n = antes.get(chave) || { tipo, chave, a: primeira ? 1 : 0, s: 1, x: 0, y: 0, d: 1, fx: 0, fy: 0, fd: 1, t0: performance.now(), fase: novo.size * 1.7, onda: -1e9 };
       n.item = item; n.id = item.id; n.nome = item.nome || item.id; n.viz = new Set(); novo.set(chave, n);
       if (tipo === 'fonte') n.desenho = desenhoDaFonte(item.id, item.modelo, item.marca);
+      if (tipo === 'pessoa' && item.personagem && !n.rosto) { const src = rostoDe(item.personagem); if (src) { n.rosto = new Image(); n.rosto.src = src; } }
       return n;
     };
-    const agente = pegar('agente', { id: 'agente', nome: 'Agente' });
-    pessoas = estado.pessoas.map(p => pegar('pessoa', p)); fontes = estado.conexoes.map(f => pegar('fonte', f)); skills = estado.skills.map(s => pegar('skill', s)); crons = estado.crons.map(c => pegar('cron', c));
+    const agente = pegar('agente', { id: 'agente', nome: estado.centro || 'Agente' });
+    rotuloAnel = rotuloDoAnel(estado); pessoas = (estado.agentes ?? estado.pessoas).map(p => pegar('pessoa', p)); fontes = estado.conexoes.map(f => pegar('fonte', f)); skills = estado.skills.map(s => pegar('skill', s)); crons = estado.crons.map(c => pegar('cron', c));
     const mudou = novo.size !== antes.size || [...novo.keys()].some(k => !antes.has(k));
     nos = [...novo.values()]; porChave = novo; ordem = [...pessoas, ...crons, ...skills, ...fontes];
     for (const lista of [pessoas, fontes, skills]) lista.forEach((n, i) => n.i = i);
-    for (const c of crons) { c.dono = novo.get('pessoa:' + c.item.pessoa) || null; const ir = crons.filter(x => x.item.pessoa === c.item.pessoa); c.irmaos = ir.length; c.k = ir.indexOf(c); }
+    // com agentes a rotina gira em volta do seu agente (o apagado cai na Revy); sem eles, em volta da pessoa
+    const revy = estado.agentes?.find(a => a.revy || a.id === 'revy')?.id, chaveDono = c => estado.agentes ? 'pessoa:' + (novo.has('pessoa:' + c.item.agente) ? c.item.agente : revy) : 'pessoa:' + c.item.pessoa;
+    for (const c of crons) { c.dono = novo.get(chaveDono(c)) || null; const ir = crons.filter(x => x.dono === c.dono); c.irmaos = ir.length; c.k = ir.indexOf(c); }
     let ac = 0, ant = null; for (const n of ordem) { if (ant && ant !== n.tipo) ac += 3; ac += PESO[n.tipo] / 2; n.fatia = ac; ac += PESO[n.tipo] / 2; ant = n.tipo; }
     ordem.forEach((n, i) => { n.o = i; n.fatia = n.fatia / (ac + 3) * TAU - Math.PI / 2; });
     elos = ligacoes(estado).map(([a, b]) => ({ a: novo.get(a), b: novo.get(b) })).filter(e => e.a && e.b);
@@ -171,7 +188,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   function guias() {
     const [cx, cy] = tela(0, 0), k = cam.z * base, foco = sel || hov;
     g.lineWidth = 1; g.font = `600 ${Math.max(9, 10 * Math.sqrt(cam.z))}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
-    if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, 'PESSOAS', COR.pessoa, pessoas.length], [205, 'ROTINAS', COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, 'FONTES', COR.fonte, fontes.length]]) {
+    if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, rotuloAnel, COR.pessoa, pessoas.length], [205, 'ROTINAS', COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, 'FONTES', COR.fonte, fontes.length]]) {
       // órbita sem nenhum nó fica tracejada e apagada: o lugar existe, só está vazio
       g.globalAlpha = guia.orbitas * (tem ? .16 : .08); g.strokeStyle = P.muted; if (!tem) g.setLineDash([3, 7]); g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); g.setLineDash([]);
       const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14;
@@ -226,7 +243,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
 
     const k = Math.pow(cam.z, .55) * base * dens;
     for (const n of [...nos].sort((a, b) => a.d - b.d)) {
-      const [x, y] = tela(n.x, n.y), r = RAIO[n.tipo] * k * n.s * n.d, cor = falhou(n) ? P.erro : COR[n.tipo], al = n.a * clamp(n.d, .35, 1) * (ausente(n) ? .5 : 1);
+      const [x, y] = tela(n.x, n.y), r = raioDe(n, k), cor = falhou(n) ? P.erro : COR[n.tipo], al = n.a * clamp(n.d, .35, 1) * (ausente(n) ? .5 : 1);
       const onda = (ms - n.onda) / T.ONDA;   // evento novo entre duas leituras: o nó pulsa uma vez
       if (onda >= 0 && onda < 1) for (const f of RM ? [.5] : [onda, (onda + .5) % 1]) { g.globalAlpha = (1 - f) * .7; g.strokeStyle = cor; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 6 + f * 34, 0, TAU); g.stroke(); }
       // foco de teclado: o botão correspondente mora dentro do <canvas>; o anel gelo é o que se vê
@@ -243,7 +260,13 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
         g.restore();
       }
       else { if (n === foco) { g.shadowColor = cor; g.shadowBlur = 18; } forma(n, x, y, r); g.fillStyle = cor; g.fill(); g.shadowBlur = 0; }
-      if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
+      if (n.tipo === 'pessoa' && n.rosto?.complete && n.rosto.naturalWidth) {
+        g.save(); forma(n, x, y, r * .94); g.clip(); g.fillStyle = P.surface; g.fill();
+        if (document.documentElement.dataset.theme !== 'light') { const h = g.createRadialGradient(x, y, 0, x, y, r); h.addColorStop(0, P.text + '29'); h.addColorStop(1, P.text + '00'); g.fillStyle = h; g.fillRect(x - r, y - r, r * 2, r * 2); }   // halo do tema escuro, como no cartão
+        g.drawImage(n.rosto, x - r * 1.05, y - r * 1.05, r * 2.1, r * 2.1); g.restore();
+        if (!(ms - n.tli < 200)) { n.tli = ms; if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`); if (n.li) n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); }   // caixa do rosto na lista acessível
+      }
+      else if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
       const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
       if (rotulo && n.a > .5) {
         const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
@@ -266,7 +289,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (avisar) aoSelecionar(n ? n.item : null, n ? n.tipo : null);
   }
   function medir() { const DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; g.setTransform(DPR, 0, 0, DPR, 0, 0); base = Math.min(estreito() ? W : W - 120, H - (estreito() ? 200 : 110)) / 960; hex = null; }
-  function sob(mx, my) { let m = null, md = 22; for (const n of nos) { if (n.a < .3) continue; const [x, y] = tela(n.x, n.y), d = Math.hypot(x - mx, y - my) - RAIO[n.tipo] * base * dens * .6; if (d < md) { md = d; m = n; } } return m; }
+  function sob(mx, my) { let m = null, md = 22; for (const n of nos) { if (n.a < .3) continue; const [x, y] = tela(n.x, n.y), d = Math.hypot(x - mx, y - my) - RAIO[n.tipo] * (n.rosto ? RAIO_ROSTO : 1) * base * dens * .6; if (d < md) { md = d; m = n; } } return m; }
   cv.addEventListener('pointerdown', e => { arr = { x: e.clientX, y: e.clientY, cx: alvo.x, cy: alvo.y, andou: false }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', e => {
     if (arr) { const dx = e.clientX - arr.x, dy = e.clientY - arr.y; if (Math.hypot(dx, dy) > 4) { arr.andou = true; seguir = false; cv.classList.add('pan'); alvo.x = arr.cx - dx / (cam.z * base); alvo.y = arr.cy - dy / (cam.z * base); cam.x = alvo.x; cam.y = alvo.y; } return; }

@@ -1,0 +1,63 @@
+// Mapa no servidor de verdade com 15 agentes: os rostos do anel não se cruzam e a busca acha o agente pelo nome.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { criarServidor } from './server.mjs';
+
+const CHROME = encontrarChrome();
+const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
+
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
+  await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: {} }));
+  const lista = {};
+  for (let i = 0; i < agentes; i++) {
+    const id = i === 0 ? 'financas' : 'agente' + i;
+    lista[id] = { nome: i === 0 ? 'Finanças' : 'Agente ' + i, personagem: i === 0 ? 'financas' : PERSONAGENS[i % PERSONAGENS.length], faz: i === 0 ? 'Cuida do <dinheiro>.' : 'Faz coisas.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' };
+  }
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: lista }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
+  const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(() => navegador.close());
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' });
+  await ctx.addCookies([{ name: nome, value: valor, url }]);
+  const p = await ctx.newPage(); await p.goto(url + '/mapa'); await p.waitForSelector('#nos-do-mapa li[data-id^="pessoa:"]', { state: 'attached' });
+  await p.waitForFunction(() => document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"][data-caixa]').length >= 1);
+  await p.waitForTimeout(1500);
+  return p;
+}
+
+const caixas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"]')].map(li => { const [x, y, r] = li.dataset.caixa.split(' ').map(Number); return { id: li.dataset.id, x, y, r }; }));
+
+test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !CHROME }, async t => {
+  const p = await subir(t);
+  const cs = await caixas(p);
+  assert.equal(cs.length, 15);
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+    const d = Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y);
+    assert.ok(d >= cs[i].r + cs[j].r, `${cs[i].id} e ${cs[j].id} se cruzam: distância ${d.toFixed(1)} < ${(cs[i].r + cs[j].r).toFixed(1)}`);
+  }
+});
+
+test('buscar "finan" seleciona pessoa:financas e a ficha liga para a conversa e a configuração', { skip: !CHROME }, async t => {
+  const p = await subir(t);
+  await p.fill('#busca', 'finan');
+  await p.waitForSelector('#ficha.on');
+  assert.equal(await p.locator('#detalhe a[href="/conversa?agente=financas"]').count(), 1);
+  assert.equal(await p.locator('#detalhe a[href="/agente?id=financas"]').count(), 1);
+  assert.equal(await p.locator('#detalhe .ag-av img').getAttribute('src'), '/personagens/financas.png');
+  assert.match(await p.locator('#detalhe').textContent(), /Cuida do <dinheiro>\./);
+  assert.equal(await p.locator('#detalhe script, #detalhe dinheiro').count(), 0);
+});

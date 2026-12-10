@@ -530,7 +530,7 @@ function agentesDoMapa({ raiz, pessoa, pessoas, conexoes }) {
     const todas = conexoes.map(f => f.id), existe = new Set(todas);
     const daConta = c => conexoes.find(f => f.contas?.some(x => x.id === c.id))?.id ?? [c.id, FONTE_DO_TOOLKIT[c.toolkit] ?? idDoToolkit(String(c.toolkit))].find(id => existe.has(id));
     const agentes = estadoAgentes(raiz, pessoa).agentes.map(a => ({
-      id: a.id, nome: a.nome, personagem: a.personagem, ...(a.revy && { revy: true }),
+      id: a.id, nome: a.nome, personagem: a.personagem, faz: a.faz, ...(a.revy && { revy: true }),
       contas: a.revy ? todas : [...new Set(a.contas.map(daConta).filter(Boolean))],
     }));
     const dono = pessoas.find(p => p.id === pessoa);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ligacoes } from './mapa.mjs';
+import { ligacoes, rotuloDoAnel } from './mapa.mjs';
 
 const revy = { id: 'revy', nome: 'Revy', revy: true, contas: ['gmail', 'drive'] };
 const financas = { id: 'financas', nome: 'Finanças', contas: ['gmail'] };
@@ -25,4 +25,9 @@ test('sem agentes o mapa liga as pessoas como antes', () => {
     ['pessoa:ana', 'cron:c'], ['agente:agente', 'cron:x'], ['agente:agente', 'skill:s'],
     ['agente:agente', 'fonte:telegram'], ['agente:agente', 'fonte:gmail'],
   ]);
+});
+
+test('o rótulo do anel é AGENTES com agentes e PESSOAS sem eles', () => {
+  assert.equal(rotuloDoAnel({ agentes: [revy] }), 'AGENTES');
+  assert.equal(rotuloDoAnel({ pessoas: [] }), 'PESSOAS');
 });
