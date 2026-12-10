@@ -41,6 +41,12 @@ test("pedidoDaEtapa grill: com comandos guardados não repete a proposta de chec
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", comandos: { checagem: "npm test" }, mensagens: [] });
   assert.ok(!t.includes("Primeiro card deste repo"));
 });
+test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [] });
+  assert.equal(t.split("\n")[0], "/frontend-design");
+  assert.ok(t.includes(join("/p/2", "design.html")));
+  assert.ok(t.includes("design.html"));
+});
 test("pedidoDaEtapa produto e dev abrem com o comando certo", () => {
   assert.equal(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "produto", pasta: "/p", mensagens: [] }).split("\n")[0], "/to-spec");
   assert.equal(pedidoDaEtapa({ card: { pedido: "x", subcard: 1 }, etapa: "dev", pasta: "/p", mensagens: [] }).split("\n")[0], "/implement");

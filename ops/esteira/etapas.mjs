@@ -19,7 +19,7 @@ export const EM_SEGUNDO_PLANO = Object.freeze(["dev", "qa", "review"]);
 // Respostas 4 e 5 da sonda (docs/superpowers/ledgers/2026-12-10-desenvolvedor-1-sonda.md): `/skill` como mensagem abre a
 // skill (sem "Unknown command"), e só o comando da primeira linha é expandido. Se a VPS discordar, muda aqui.
 const SONDA = Object.freeze({ comandoAbre: true, doisComandosAbrem: false });
-const ABERTURA = Object.freeze({ grill: "grilling", produto: "to-spec", dev: "implement" });
+const ABERTURA = Object.freeze({ grill: "grilling", produto: "to-spec", dev: "implement", design: "frontend-design" });
 
 export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
   const on = (e) => ligadas?.[e] !== false && (ligadas?.[e] === true || ESTEIRA_PADRAO.etapas[e]);
@@ -39,7 +39,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
   if (etapa === "grill") {
     return [
       "Você está na etapa Grill do painel. Pergunte ao Gustavo só com a ferramenta AskUserQuestion, nunca em texto solto.",
-      "Antes de começar, abra também a skill research-skills-matt e a domain-modeling, e use as duas.",
+      "Antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
       '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"checagem":"<comando>","preparo":"<comando ou vazio>"} -->',
       "Primeiro card deste repo (nenhum comando de checagem guardado ainda): proponha checagem e preparo lendo package.json, Makefile, pyproject.toml e AGENTS.md, e confirme os dois por AskUserQuestion antes de gravar o bloco.",
@@ -56,15 +56,17 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
   }
   if (etapa === "design") {
     return [
-      "Você está na etapa Design do painel. Use as skills frontend-design, prototype e codebase-design conforme couber.",
-      `Leia ${decisoes} e ${spec} antes. Registre o que decidir em ${decisoes}, sem mexer no repo do card.`,
+      "Você está na etapa Design do painel. Use também as skills prototype e codebase-design conforme couber.",
+      `Leia ${decisoes} e ${spec} antes.`,
+      `Salve o mockup em ${join(pasta, "design.html")}: um HTML autocontido (CSS e JS inline, sem arquivo externo), que o painel abre num iframe isolado. Não mexa no repo do card.`,
+      `Se decidir algo que mude o pedido, registre também em ${decisoes}.`,
     ].join("\n");
   }
   if (etapa === "dev") {
     const n = Number.isInteger(card.subcard) ? card.subcard + 1 : null;
     return [
       "Você está na etapa Dev do painel, num worktree do repo do card.",
-      `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1} (ticket ${n ?? 1} da lista); os outros ficam para as próximas voltas.`,
+      `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       "Não faça commit nem push: o servidor commita.",
       "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
@@ -79,7 +81,7 @@ const texto = (m) => (typeof m === "string" ? m : m?.texto ?? m?.text ?? "");
 export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, falha }) {
   const partes = [];
   const skill = ABERTURA[etapa];
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, { ...card, comandosVazios: vazio(comandos) });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card);
   let notaFinal = nota;
   if (etapa === "grill" && vazio(comandos) === false) {
     notaFinal = nota.split("\n").filter((l) => !l.startsWith("Primeiro card deste repo")).join("\n");
