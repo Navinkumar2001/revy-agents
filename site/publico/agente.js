@@ -3,6 +3,7 @@ import { montarFormulario } from '/agente-form.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from '/personagens.mjs';
 import { marcaFonte } from '/galaxia.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
+import { montarEsteira } from '/esteira-config.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -59,6 +60,14 @@ const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inic
 // O aoMudar do primeiro desenho não conta como mudança.
 salvar.disabled = true;
 
+// Só o agente Claude com esteira (o Desenvolvedor) ganha as seções de como trabalha, repos e freios.
+let es = null;
+if (inicial.modelo === 'claude' && inicial.esteira) {
+  const caixa = document.createElement('div'); caixa.id = 'esteira';
+  salvar.before(caixa);
+  es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
+}
+
 // As contas que sumiram ficam no fim do bloco de contas, junto das outras.
 const sumidasUl = document.getElementById('sumidas');
 if (sumidasUl) { const bloco = raiz.querySelector('[data-af=contas]')?.closest('.af-bloco'); if (bloco) bloco.append(sumidasUl); }
@@ -75,9 +84,12 @@ function aviso(texto) {
 }
 
 salvar.addEventListener('click', async () => {
-  f.travar(true); salvar.disabled = true; erro.hidden = true;
+  f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true;
   try {
-    await enviar('/api/agentes/salvar', csrf, { id, dados: f.estado() });
+    const mais = es?.estado();
+    await enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado() });
+    // A rota de comandos só aceita repo que já está salvo na esteira: vem depois do salvar do agente.
+    if (mais) { for (const c of mais.comandos) await enviar('/api/esteira/comandos', csrf, c); es.salvo(); }
     // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
     const salvo = f.estado();
     agente = { ...agente, nome: salvo.nome.trim() };
@@ -86,9 +98,9 @@ salvar.addEventListener('click', async () => {
     const abrir = document.getElementById('apagar-abrir'); if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
     document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
     pintarRetrato(salvo.personagem);
-    f.travar(false); aviso('Salvo');
+    f.travar(false); es?.travar(false); aviso('Salvo');
   } catch (e) {
-    f.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
+    f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
   }
 });
 

@@ -1,6 +1,7 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
-import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, MODELOS_DO_AGENTE, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
@@ -14,6 +15,10 @@ import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../o
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
+import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
+import { SKILLS_DA_ETAPA } from '../../ops/esteira/etapas.mjs';
+import { lerComandos } from '../../ops/esteira/pasta.mjs';
+import { lerContas } from '../../ops/claude-code/contas.mjs';
 
 // As contas Composio que `pessoa` (o dono) pode usar.
 const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
@@ -55,7 +60,22 @@ export function opcoesDoAgente({ raiz, env, claudeLogado, pessoa }) {
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   const disponivel = { openclaw: true, 'claude-code': temClaudeCodeDeepseek(env), claude: lerCliente(raiz).terminal === true && claudeLogado === true };
-  return { contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS] };
+  return {
+    contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS],
+    ...opcoesDaEsteira(raiz),
+  };
+}
+
+// O que a tela Configurar do Desenvolvedor precisa: skills por etapa, projetos do brain, contas do Claude e a checagem/preparo de cada projeto já na esteira.
+function opcoesDaEsteira(raiz) {
+  let projetos = [];
+  try { projetos = readdirSync(join(raiz, 'Projects'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch { /* sem Projects/ */ }
+  const comandos = {};
+  for (const a of Object.values(lerAgentes(raiz))) for (const r of a?.esteira?.repos ?? []) {
+    if (comandos[r.projeto]) continue;
+    try { comandos[r.projeto] = lerComandos(raiz, r.projeto); } catch { /* slug que o brain recusa */ }
+  }
+  return { skills: SKILLS_DA_ETAPA, projetos, comandos, contasClaude: lerContas(raiz).contas.map((c) => c.nome), esteiraPadrao: ESTEIRA_PADRAO };
 }
 
 const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };

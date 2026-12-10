@@ -18,15 +18,17 @@ export const IDEIAS = [
   { rotulo: 'Organizar minha agenda', personagem: 'agenda', nome: 'Agenda', faz: 'Cuida dos meus compromissos e me avisa antes de cada um.', instrucoes: 'Leia os convites que chegam por email e me pergunte antes de aceitar. Me avise 30 minutos antes de cada compromisso pelo Telegram.', contas: ['gmail', 'telegram'] },
   { rotulo: 'Acompanhar as vendas', personagem: 'vendas', nome: 'Vendas', faz: 'Junta os pedidos da semana e me mostra como estamos indo.', instrucoes: 'Toda segunda de manhã, me mande o total da semana anterior e compare com a semana de antes. Só leia, nunca altere nada.', contas: ['gmail', 'telegram'] },
   { rotulo: 'Divulgar nas redes', personagem: 'divulgacao', nome: 'Divulgação', faz: 'Prepara posts e campanhas para eu aprovar.', instrucoes: 'Escreva posts curtos e animados sobre as novidades da loja. Nunca publique sem eu aprovar.', contas: ['telegram'] },
+  { rotulo: 'Desenvolver código', personagem: 'trabalho', nome: 'Desenvolvedor', faz: 'Leva um pedido de código até a PR: grill, spec, código e checagem.', instrucoes: 'Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.', contas: ['github', 'navegador'], modelo: 'claude', esteira: {} },
 ];
 
 export function aplicarIdeia(estado, ideia, opcoes) {
   const contas = ideia.contas.map((t) => opcoes.contas.find((c) => c.toolkit === t || c.id === t)?.id).filter(Boolean);
-  return { ...estado, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)] };
+  return { ...estado, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
+    ...(ideia.modelo && { modelo: ideia.modelo }), ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }) };
 }
 
 export function estadoInicial(inicial, opcoes) {
-  if (inicial) return { nome: inicial.nome, faz: inicial.faz, instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, modelo: inicial.modelo, contas: [...(inicial.contas ?? [])] };
+  if (inicial) return { nome: inicial.nome, faz: inicial.faz, instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, modelo: inicial.modelo, contas: [...(inicial.contas ?? [])], ...(inicial.esteira && { esteira: inicial.esteira }) };
   return { nome: '', faz: '', instrucoes: '', personagem: 'ideias', modelo: (opcoes.modelos.find((m) => m.disponivel) ?? opcoes.modelos[0])?.id ?? 'openclaw', contas: [] };
 }
 

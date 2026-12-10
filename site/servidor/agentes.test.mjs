@@ -280,3 +280,18 @@ test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async 
   assert.equal('esteira' in lista.find((a) => a.id === 'revy'), false);
   assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'desenvolvedor-2').agentes[0].esteira, bloco);
 });
+
+test('opcoesDoAgente: traz skills, projetos, comandos dos repos da esteira e o padrão', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'Projects', 'x'), { recursive: true }); await mkdir(join(raiz, 'Projects', 'y'), { recursive: true });
+  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: `npm ci`\n');
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } },
+  } }));
+  const o = opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' });
+  assert.deepEqual(o.comandos, { x: { checagem: 'npm test', preparo: 'npm ci' } });
+  assert.deepEqual(o.projetos, ['x', 'y']);
+  assert.deepEqual(o.skills.dev, ['implement', 'tdd', 'ponytail', 'diagnosing-bugs', 'receiving-code-review']);
+  assert.equal(o.esteiraPadrao.freios.voltas, 5);
+  assert.equal(o.esteiraPadrao.etapas.dev, true);
+});

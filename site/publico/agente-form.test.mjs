@@ -32,7 +32,14 @@ test('aplicarIdeia: sem Gmail nas opções, as contas ficam vazias', () => {
   assert.deepEqual(aplicarIdeia(vazio, IDEIAS.find((i) => i.rotulo === 'Organizar minha agenda'), semGmail).contas, []);
 });
 
-test('as quatro ideias e o limite das instruções', () => {
-  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['atendimento', 'agenda', 'vendas', 'divulgacao']);
+test('as ideias e o limite das instruções', () => {
+  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['atendimento', 'agenda', 'vendas', 'divulgacao', 'trabalho']);
   assert.equal(limiteInstrucoes, 4000);
+});
+
+test('aplicarIdeia: o Desenvolvedor leva modelo claude e esteira vazia', () => {
+  const ideia = IDEIAS.find((i) => i.rotulo === 'Desenvolver código');
+  const e = aplicarIdeia(vazio, ideia, opcoes);
+  assert.equal(e.modelo, 'claude'); assert.deepEqual(e.esteira, {});
+  assert.equal(ideia.instrucoes.split('\n').length, 4);
 });
