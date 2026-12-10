@@ -1,7 +1,9 @@
 // Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor e
 // exceções por tool. Só o dono chega aqui (o servidor confere antes). Número não sai:
 // a tela só diz se a pessoa tem Telegram ligado.
-import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, lerPessoas, registrar, sincronizar } from '../../ops/pessoas/pessoa.mjs';
+import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, registrar, sincronizar } from '../../ops/pessoas/pessoa.mjs';
+import { variavelDoToken } from '../../ops/pessoas/pessoa-base.mjs';
+import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
 import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
@@ -32,6 +34,9 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   foto: Boolean(fotoDe(raiz, id)),
   papel: perfil.dono === true ? 'dono' : 'colaborador',
   desenvolvedor: perfil.desenvolvedor === true,
+  timesheet: perfil.timesheet?.usuario ? { usuario: perfil.timesheet.usuario } : null,
+  tokenSalvo: Boolean(lerVariaveis(raiz)[variavelDoToken(id)]?.trim()),
+  timesheetAcoes: perfil.timesheetAcoes === true,
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   // Só com o canal ativo (lido a cada pedido); o número em si nunca sai.
   ...(whatsappAtivo(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
@@ -58,9 +63,9 @@ function aplicativos(raiz) {
   return apps.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-export function estadoPessoas(raiz, agora = Date.now()) {
+export function estadoPessoas(raiz, agora = Date.now(), env = process.env) {
   const pessoas = registro(raiz);
-  return { ...(telegramMultipessoaLigado(raiz) && { telegramMultipessoa: true }), pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora, pessoas)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
+  return { timesheetDisponivel: Boolean(env.TS_MCP_URL?.trim()), ...(telegramMultipessoaLigado(raiz) && { telegramMultipessoa: true }), pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora, pessoas)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
 }
 
 export function pessoaValida(raiz, pessoa) {
@@ -115,6 +120,81 @@ export function definirTelegramPelaTela(raiz, { pessoa, id }, agora = Date.now()
   }
   const todos = lerPessoas(raiz);
   return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
+}
+
+// Login e token do timesheet da pessoa (peça 8). O token vai só para o .env (TS_TOKEN_<PESSOA>, gitignorado); a ficha
+// guarda usuario e, se vierem, id e tokenId. usuario null tira o login, o token e `timesheetAcoes`. Sem token, o do
+// .env fica (se não existe, 400: servidor sem a variável invalidaria a config do gateway inteiro).
+// `timesheetAcoes` (opcional, booleano) liga as ações de lançar/alterar horas; só vai para o registro.
+// Roda na fila das telas de agentes. Config nova só quando o servidor da pessoa aparece ou some; o gateway só reinicia
+// quando o token mudou (ele lê a variável na partida). Se o gateway recusa a config, ficha e .env voltam como estavam.
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TOKEN = /^[A-Za-z0-9._~+/=-]{1,2000}$/; // o .env é lido pelo bash com set -u: nada de $, aspas, espaço
+export function definirTimesheet({ raiz, pessoa, usuario, id, tokenId, token, timesheetAcoes, reiniciar, regenerar, env = process.env }) {
+  return naFila(raiz, async () => {
+    pessoaValida(raiz, pessoa);
+    if (!env.TS_MCP_URL?.trim()) throw erro(409, 'O timesheet não está configurado neste servidor.');
+    if (timesheetAcoes !== undefined && typeof timesheetAcoes !== 'boolean') throw erro(400, 'Confira a opção de lançar horas: é ligada ou desligada.');
+    const pessoas = registro(raiz);
+    const { timesheet: antes, timesheetAcoes: acoesAntes, ...resto } = pessoas[pessoa];
+    const variavel = variavelDoToken(pessoa), variaveis = lerVariaveis(raiz), antigo = variaveis[variavel];
+    const tinhaToken = Boolean(antigo?.trim());
+    let timesheet = null;
+    if (usuario !== null) {
+      const login = typeof usuario === 'string' ? usuario.trim() : '';
+      if (!EMAIL.test(login)) throw erro(400, 'Confira o login do timesheet: é o e-mail da conta.');
+      for (const [outra, perfil] of Object.entries(pessoas)) {
+        if (outra !== pessoa && typeof perfil?.timesheet?.usuario === 'string' && perfil.timesheet.usuario.toLowerCase() === login.toLowerCase()) throw erro(409, `Esse login do timesheet já é de ${nomeDe(raiz, outra) || outra}.`);
+      }
+      for (const [campo, valor] of [['id', id], ['tokenId', tokenId]]) if (valor !== undefined && !(typeof valor === 'string' && UUID.test(valor))) throw erro(400, `Confira o ${campo} do timesheet: deve ser um uuid.`);
+      const mesmo = antes?.usuario?.toLowerCase() === login.toLowerCase();
+      timesheet = { usuario: login, ...((id ?? (mesmo ? antes.id : undefined)) !== undefined && { id: id ?? antes.id }), ...((tokenId ?? (mesmo ? antes.tokenId : undefined)) !== undefined && { tokenId: tokenId ?? antes.tokenId }) };
+      if (token === undefined || token === null) {
+        if (antes?.usuario && !mesmo) throw erro(400, 'Para trocar o login do timesheet, informe o token novo.');
+        if (!tinhaToken) throw erro(400, 'Informe o token do timesheet.');
+      }
+    }
+    let valor;
+    if (usuario === null) valor = null;
+    else if (token !== undefined && token !== null) {
+      if (typeof token !== 'string' || !TOKEN.test(token.trim())) throw erro(400, 'Token inválido.');
+      valor = token.trim();
+      for (const [nome, v] of Object.entries(variaveis)) if (nome !== variavel && /^TS_TOKEN_/.test(nome) && v.trim() === valor) throw erro(409, 'Esse token do timesheet já é de outra pessoa.');
+    }
+    const temToken = valor === null ? false : valor !== undefined ? true : tinhaToken;
+    const tokenMudou = valor === null ? antigo !== undefined : valor !== undefined && valor !== antigo;
+    const servidorMudou = Boolean(antes?.usuario && tinhaToken) !== Boolean(timesheet && temToken);
+    const acoes = timesheet ? (timesheetAcoes ?? acoesAntes) : undefined;
+
+    gravarPessoas(raiz, { ...pessoas, [pessoa]: { ...resto, ...(timesheet && { timesheet }), ...(acoes !== undefined && { timesheetAcoes: acoes }) } });
+    if (valor !== undefined) definirVariavel(raiz, variavel, valor);
+    try {
+      sincronizar(raiz);
+      if (servidorMudou) await regenerar();
+    } catch {
+      // Devolve só o que esta tela gravou, relendo o arquivo de agora: o que outras telas gravaram nesse meio tempo fica.
+      try {
+        const agora = lerPessoas(raiz);
+        if (agora[pessoa]) {
+          const { timesheet: _t, timesheetAcoes: _a, ...base } = agora[pessoa];
+          gravarPessoas(raiz, { ...agora, [pessoa]: { ...base, ...(antes && { timesheet: antes }), ...(acoesAntes !== undefined && { timesheetAcoes: acoesAntes }) } });
+        }
+      } catch { /* o .env abaixo é o que mais importa devolver */ }
+      if (valor !== undefined) { try { definirVariavel(raiz, variavel, antigo ?? null); } catch { /* idem */ } }
+      try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
+      // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
+      await regenerar().catch(() => {});
+      throw erro(500, 'O gateway recusou a mudança; nada foi salvo.');
+    }
+    let aviso;
+    if (tokenMudou && reiniciar) {
+      const r = await reiniciar();
+      if (Array.isArray(r) && r.some((x) => x?.subiu === false)) aviso = 'Salvo, mas o gateway não subiu de novo. Confira o painel de serviços.';
+    }
+    const todos = lerPessoas(raiz);
+    return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], Date.now(), todos), mexidos: [relativo.pessoas], ...(aviso && { aviso }) };
+  });
 }
 
 // Quais agentes a pessoa usa (tela Pessoas): "todos" ou lista de ids. Grava, sincroniza as pastas e pede a config nova

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { adicionarPessoa, salvarPessoa, salvarAgentesDaPessoa } from './pessoas.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 
@@ -144,12 +145,184 @@ test('tela Pessoas: salvar e adicionar não apagam timesheet de ninguém', async
  const raiz = await fixture(t);
  await writeFile(arquivoPessoas(raiz), JSON.stringify({
   gustavo: { dono: true },
-  ana: { numero: '+5551900000001', timesheet: { usuario: 'u@x.com', id: 7, tokenId: 't-1' }, timesheetAcoes: true, extra: { a: 1 } },
+  ana: { numero: '+5551900000001', timesheet: { usuario: 'u@x.com', id: '11111111-2222-4333-8444-555555555555', tokenId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }, timesheetAcoes: true, extra: { a: 1 } },
  }));
  salvarPessoa(raiz, { pessoa: 'ana', papel: 'colaborador', desenvolvedor: false, liberado: [] }, AGORA);
  adicionarPessoa(raiz, { nome: 'Bia', celular: '(51) 90000-0002' }, AGORA);
- assert.deepEqual(lerPessoas(raiz).ana.timesheet, { usuario: 'u@x.com', id: 7, tokenId: 't-1' });
+ assert.deepEqual(lerPessoas(raiz).ana.timesheet, { usuario: 'u@x.com', id: '11111111-2222-4333-8444-555555555555', tokenId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' });
  assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
+});
+
+// Timesheet por pessoa: login na ficha, token só no .env; reiniciar e regenerar são mocks (nada real reinicia).
+const UID = '11111111-2222-4333-8444-555555555555';
+const ENV_TS = { TS_MCP_URL: 'https://ts.exemplo/mcp' };
+async function comTimesheet(t, { env = ENV_TS, regenerar, reiniciar, envArquivo = '# chaves\nOUTRA=1\n' } = {}) {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, '.env'), envArquivo);
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, timesheet: { usuario: 'gustavo@x.com' } }, ana: { numero: '+5551900000001' } }));
+ const chamadas = [];
+ const s = await subir(t, raiz, { env, reiniciar: reiniciar ?? ((nomes, o) => { chamadas.push(['reiniciar', nomes, o.raiz]); return []; }), regenerarConfig: regenerar ?? (async () => { chamadas.push(['config']); }) });
+ return { raiz, chamadas, ...s };
+}
+
+test('timesheet: login repetido em outra pessoa recusa com 409, sem gravar nem reiniciar', async t => {
+ const { raiz, post, chamadas, sync } = await comTimesheet(t);
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'Gustavo@X.com', token: 'abc' });
+ assert.equal(r.status, 409);
+ assert.equal((await r.json()).erro, 'Esse login do timesheet já é de Gustavo.');
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+ assert.deepEqual([chamadas, sync], [[], []]);
+});
+
+test('timesheet: grava login na ficha e token no .env, regenera e reinicia só quando precisa, e só pessoas.json vai ao commit', async t => {
+ const { raiz, post, chamadas, sync } = await comTimesheet(t);
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'segredo-123' });
+ assert.equal(r.status, 200);
+ const d = await r.json();
+ assert.equal(d.commit, 'ok');
+ assert.deepEqual(d.pessoa.timesheet, { usuario: 'ana@x.com' });
+ assert.equal(d.pessoa.tokenSalvo, true);
+ assert.ok(!JSON.stringify(d).includes('segredo-123'));
+ assert.deepEqual(chamadas, [['config'], ['reiniciar', ['gateway'], raiz]]);
+ assert.deepEqual(sync.map(s => s.apenas), [[relativo.pessoas]]);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=segredo-123\n');
+ const ficha = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')).ana;
+ assert.deepEqual(ficha.timesheet, { usuario: 'ana@x.com' });
+ assert.ok(!JSON.stringify(ficha).includes('segredo-123'));
+ // token novo: regrava a linha e reinicia, sem regenerar (o servidor já existia)
+ chamadas.length = 0;
+ await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'novo' });
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=novo\n');
+ assert.deepEqual(chamadas.map(c => c[0]), ['reiniciar']);
+ // sem token o do .env fica, e nada chega à config: nem regenera nem reinicia
+ chamadas.length = 0;
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com' })).status, 200);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', timesheetAcoes: true })).status, 200);
+ assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=novo\n');
+ assert.deepEqual(chamadas, []);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'nao-e-email' })).status, 400);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', id: 'x' })).status, 400);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', id: UID })).status, 200);
+ assert.equal(lerPessoas(raiz).ana.timesheet.id, UID);
+ assert.deepEqual(chamadas, []);
+});
+
+test('timesheet: sem token no .env e sem token no pedido dá 400, e nada é gravado', async t => {
+ const { raiz, post, chamadas } = await comTimesheet(t);
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com' });
+ assert.equal(r.status, 400);
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.deepEqual(chamadas, []);
+});
+
+test('timesheet: token só com caracteres seguros para o .env; o resto dá 400 "Token inválido."', async t => {
+ const { raiz, post, chamadas } = await comTimesheet(t);
+ for (const ruim of ['a b', 'a$(x)', 'a"b', "a'b", 'a;b', 'a`b`', 'a\\b', 'a#b', 'x'.repeat(2001)]) {
+  const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: ruim });
+  assert.equal(r.status, 400, ruim);
+  assert.equal((await r.json()).erro, 'Token inválido.');
+ }
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+ assert.deepEqual(chamadas, []);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'aB3._~+/=-' })).status, 200);
+});
+
+test('timesheet: trocar o login exige token novo; token igual ao de outra pessoa dá 409', async t => {
+ const { raiz, post } = await comTimesheet(t, { envArquivo: 'TS_TOKEN_GUSTAVO=igual-1\n' });
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'igual-1' })).status, 409);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 't-ana' })).status, 200);
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'outra@x.com' });
+ assert.equal(r.status, 400);
+ assert.equal(lerPessoas(raiz).ana.timesheet.usuario, 'ana@x.com');
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'outra@x.com', token: 't-ana-2' })).status, 200);
+ assert.equal(lerPessoas(raiz).ana.timesheet.usuario, 'outra@x.com');
+});
+
+test('timesheet: sem TS_MCP_URL a rota dá 409 e nada muda', async t => {
+ const { raiz, post, chamadas } = await comTimesheet(t, { env: {} });
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'x1' })).status, 409);
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.deepEqual(chamadas, []);
+});
+
+test('timesheet: usuario null tira o login, o token e timesheetAcoes', async t => {
+ const { raiz, post, chamadas } = await comTimesheet(t);
+ await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'x1', timesheetAcoes: true });
+ assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
+ chamadas.length = 0;
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: null });
+ assert.equal(r.status, 200);
+ assert.equal(lerPessoas(raiz).ana.timesheet, undefined);
+ assert.equal(lerPessoas(raiz).ana.timesheetAcoes, undefined);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+ assert.deepEqual(chamadas.map(c => c[0]), ['config', 'reiniciar']);
+});
+
+test('timesheet: o gateway recusa a config, então ficha e .env voltam, regenera de novo, 500 e não reinicia nem commita', async t => {
+ const chamadas = [];
+ let falhar = true;
+ const { raiz, post, sync } = await comTimesheet(t, {
+  envArquivo: '# chaves\nOUTRA=1\nTS_TOKEN_ANA=antigo-1\n',
+  regenerar: async () => { chamadas.push('config'); if (falhar) { falhar = false; throw new Error('config não passou'); } },
+  reiniciar: () => { chamadas.push('reiniciar'); return []; },
+ });
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { numero: '+5551900000001' } }));
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'segredo-9' });
+ assert.equal(r.status, 500);
+ assert.equal((await r.json()).erro, 'O gateway recusou a mudança; nada foi salvo.');
+ assert.deepEqual(chamadas, ['config', 'config'], 'regenera de novo, sem reiniciar');
+ assert.deepEqual(sync, [], 'não commita');
+ assert.deepEqual(lerPessoas(raiz), JSON.parse(antes));
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=antigo-1\n');
+});
+
+test('timesheet: a falha sem token antigo tira a linha do .env que foi gravada', async t => {
+ const { raiz, post } = await comTimesheet(t, { regenerar: async () => { throw new Error('não passou'); } });
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'segredo-9' });
+ assert.equal(r.status, 500);
+ assert.equal(lerPessoas(raiz).ana.timesheet, undefined);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+});
+
+test('timesheet: reiniciar que não sobe vira aviso, não "salvo"', async t => {
+ const { post } = await comTimesheet(t, { reiniciar: () => [{ nome: 'gateway', mortos: [], subiu: false }] });
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'segredo-1' });
+ assert.equal(r.status, 200);
+ assert.match((await r.json()).aviso, /gateway não subiu/);
+});
+
+test('timesheet: tokenSalvo vem da variável do .env, nunca o valor', async t => {
+ const { auth, url } = await comTimesheet(t, { envArquivo: 'TS_TOKEN_ANA=segredo-x\n' });
+ const j = await (await fetch(url + '/api/pessoas', { headers: auth })).json();
+ assert.equal(j.pessoas.find(x => x.id === 'ana').tokenSalvo, true);
+ assert.equal(j.pessoas.find(x => x.id === 'gustavo').tokenSalvo, false);
+ assert.ok(!JSON.stringify(j).includes('segredo-x'));
+});
+
+test('timesheet: quem não é dono leva recusa, nada é gravado nem reiniciado', async t => {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, '.env'), '# chaves\nOUTRA=1\n');
+ const inicial = { gustavo: { dono: true }, ana: { dono: true, numero: '+5551900000001' }, bia: { numero: '+5551900000002' } };
+ await writeFile(arquivoPessoas(raiz), JSON.stringify(inicial));
+ const chamadas = [];
+ const { url, sync } = await subir(t, raiz, { env: ENV_TS, reiniciar: () => { chamadas.push('reiniciar'); return []; }, regenerarConfig: async () => { chamadas.push('config'); } });
+ definirSenha(raiz, 'ana', 'senha-da-ana-123'); // depois de subir: com senha por pessoa o login 'dono' deixa de valer
+ const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+ const cookie = entrada.headers.get('set-cookie').split(';')[0];
+ const csrf = (await (await fetch(url + '/api/pessoas', { headers: { cookie } })).json()).csrf;
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ ...inicial, ana: { numero: '+5551900000001' } })); // ana perde o papel com a sessão aberta
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const r = await fetch(url + '/api/pessoas/timesheet', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'bia', usuario: 'bia@x.com', token: 'segredo-1' }) });
+ assert.ok([403, 503].includes(r.status), `respondeu ${r.status}`);
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+ assert.deepEqual([chamadas, sync], [[], []]);
 });
 
 test('apps da Composio vêm do toolkit guardado, também os custom_*', async t => {

@@ -177,6 +177,14 @@ test('estadoAgentes: quem usa cada agente, com nome e canais; a Revy, todos', as
   assert.deepEqual(por('revy').map((q) => q.pessoa), ['ana', 'bia', 'gustavo']);
 });
 
+test('opcoesDoAgente: timesheet só aparece em contas com TS_MCP_URL', async (t) => {
+  const raiz = await fixture(t);
+  assert.ok(!opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
+  assert.ok(!opcoesDoAgente({ raiz, env: { TS_MCP_URL: '  ' }, claudeLogado: true, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
+  const c = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts.exemplo/mcp' }, claudeLogado: true, pessoa: 'gustavo' }).contas.find((x) => x.id === 'timesheet');
+  assert.deepEqual(c, { id: 'timesheet', toolkit: 'timesheet', apelido: 'login de quem fala', marca: null });
+});
+
 test('conta com a marca baixada leva o caminho da marca; sem o SVG, nada', async (t) => {
   const raiz = await fixture(t);
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'gmail.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');

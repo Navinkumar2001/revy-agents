@@ -7,7 +7,7 @@ import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 export const REVY = "revy";
 export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
 export const MODELOS_DO_AGENTE = Object.freeze(["openclaw", "claude-code", "claude"]);
-export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador"]);
+export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador", "timesheet"]);
 
 const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
 const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;

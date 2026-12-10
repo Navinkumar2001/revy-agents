@@ -74,3 +74,4 @@ test("aceita id de conta Composio de 100 caracteres (o mesmo limite do registro 
   assert.equal(id.length, 100);
   assert.deepEqual(validarAgente({ ...ok, contas: [id] }).contas, [id]);
 });
+test("aceita a conta especial timesheet", () => { assert.deepEqual(validarAgente({ ...ok, contas: ["timesheet"] }).contas, ["timesheet"]); });
