@@ -1,7 +1,7 @@
 // Ambiente do filho `claude` e do portão do brain: allowlist. O painel sobe com --env-file=.env, então herdar o
 // process.env entregaria ao modelo (e a qualquer código que ele escreva e rode) todo segredo do .env e o GH_TOKEN.
 // O servidor, que empurra e abre o PR, segue com o ambiente dele. O `claude` acha o login pelo HOME.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,14 @@ const PREFIXOS = ["LC_"];
 
 let vazia = null;
 // Pasta vazia, só para o `gh` do filho não achar o login do Gustavo (GH_TOKEN e GITHUB_TOKEN também ficam de fora).
-export const pastaGhVazia = () => (vazia ??= mkdtempSync(join(tmpdir(), "cc-gh-vazio-")));
+// Uma por processo node; sai junto quando o processo termina (melhor esforço: SIGKILL deixa a pasta vazia para trás).
+export function pastaGhVazia() {
+  if (vazia) return vazia;
+  vazia = mkdtempSync(join(tmpdir(), "cc-gh-vazio-"));
+  const pasta = vazia;
+  process.once("exit", () => { try { rmSync(pasta, { recursive: true, force: true }); } catch { /* melhor esforço */ } });
+  return vazia;
+}
 
 // Sessão liberada fora do repo-travado (sem sandbox, pedido do Gustavo, 01 dez 2026): o ambiente inteiro do painel, menos
 // chave de API (o Claude Code cobraria da API em vez da assinatura). Mantém XDG_RUNTIME_DIR, DBUS e GH_TOKEN.
