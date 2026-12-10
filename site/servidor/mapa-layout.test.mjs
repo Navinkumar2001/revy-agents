@@ -26,11 +26,11 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: lista }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
-  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); let navegador; t.after(async () => { await navegador?.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(() => navegador.close());
+  navegador = await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage(); await p.goto(url + '/mapa'); await p.waitForSelector('#nos-do-mapa li[data-id^="pessoa:"]', { state: 'attached' });
@@ -41,11 +41,11 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
 
 const nums = v => v.split(' ').map(Number);
 const caixas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"]')].map(li => ({ id: li.dataset.id, rosto: li.dataset.caixa, rotulo: li.dataset.rotulo })))
-  .then(l => l.map(c => { const [x, y, r] = nums(c.rosto), [rx, ry, rw, rh] = nums(c.rotulo); return { id: c.id, x, y, r, rotulo: { x: rx, y: ry, w: rw, h: rh } }; }));
+  .then(l => l.map(c => { const [x, y, r] = nums(c.rosto), [rx, ry, rw, rh] = c.rotulo ? nums(c.rotulo) : []; return { id: c.id, x, y, r, rotulo: c.rotulo ? { x: rx, y: ry, w: rw, h: rh } : null }; }));
 const cruzaCaixas = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const cruzaCirculo = (b, c) => { const px = Math.max(b.x, Math.min(c.x, b.x + b.w)), py = Math.max(b.y, Math.min(c.y, b.y + b.h)); return Math.hypot(px - c.x, py - c.y) < c.r; };
 
-test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !CHROME }, async t => {
+test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   const cs = await caixas(p);
   assert.equal(cs.length, 15);
@@ -62,13 +62,25 @@ test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !
   for (const c of cs) { assert.ok(!cruzaCirculo(anel, c), `rótulo AGENTES cobre o rosto de ${c.id}`); assert.ok(!cruzaCaixas(anel, c.rotulo), `rótulo AGENTES cobre o rótulo de ${c.id}`); }
 });
 
-test('buscar "finan" seleciona pessoa:financas e a ficha liga para a conversa e a configuração', { skip: !CHROME }, async t => {
+test('buscar "finan" seleciona pessoa:financas e a ficha liga para a conversa e a configuração', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   await p.fill('#busca', 'finan');
   await p.waitForSelector('#ficha.on');
   assert.equal(await p.locator('#detalhe a[href="/conversa?agente=financas"]').count(), 1);
   assert.equal(await p.locator('#detalhe a[href="/agente?id=financas"]').count(), 1);
   assert.equal(await p.locator('#detalhe .ag-av img').getAttribute('src'), '/personagens/financas.png');
+  assert.equal(Math.round((await p.locator('#detalhe .ag-av').boundingBox()).width), 96);
   assert.match(await p.locator('#detalhe').textContent(), /Cuida do <dinheiro>\./);
   assert.equal(await p.locator('#detalhe script, #detalhe dinheiro').count(), 0);
+});
+
+test('celular 390x844 com 15 agentes: rostos e rótulos ficam dentro do canvas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 390, altura: 844 });
+  const cs = await caixas(p);
+  assert.equal(cs.length, 15);
+  assert.ok(cs.every(c => !c.rotulo), 'com cordas de 30 px os nomes não cabem: só aparecem no foco');
+  for (const c of cs) {
+    assert.ok(c.x - c.r >= 0 && c.x + c.r <= 390, `rosto de ${c.id} fora do canvas: x ${c.x}`);
+    if (c.rotulo) assert.ok(c.rotulo.x >= 0 && c.rotulo.x + c.rotulo.w <= 390, `rótulo de ${c.id} fora do canvas: x ${c.rotulo.x} largura ${c.rotulo.w}`);
+  }
 });

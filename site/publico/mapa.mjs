@@ -181,7 +181,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     g.save(); g.translate(ox * .25 - cam.x * cam.z * base * .25, oy * .25 - cam.y * cam.z * base * .25); g.fillStyle = hex; g.fillRect(-2000, -2000, W + 4000, H + 4000); g.restore();
     g.globalCompositeOperation = 'lighter';
     brilho(0, 0, 300, COR.agente, '16', 1);
-    for (const n of nos) if (n.tipo === 'pessoa' || n.tipo === 'fonte') brilho(n.x, n.y, n.tipo === 'pessoa' ? 190 : 120, COR[n.tipo], n.tipo === 'pessoa' ? '16' : '10', (.35 + n.a * .65) * (ausente(n) ? .3 : 1));
+    for (const n of nos) if (n.tipo === 'pessoa' || n.tipo === 'fonte') brilho(n.x, n.y, n.tipo === 'pessoa' ? 190 : 120, COR[n.tipo], n.tipo === 'pessoa' ? '16' : '10', (.35 + n.a * .65) * (ausente(n) ? .3 : 1) * (n.rosto ? Math.min(1, 5 / pessoas.length) : 1));
     if (skills.length) { let sx = 0, sy = 0; for (const s of skills) { sx += s.x; sy += s.y; } brilho(sx / skills.length, sy / skills.length, 230, COR.skill, '12', guia.constelacoes * (.35 + skills[0].a * .65)); }
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   }
@@ -192,7 +192,8 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       // órbita sem nenhum nó fica tracejada e apagada: o lugar existe, só está vazio
       g.globalAlpha = guia.orbitas * (tem ? .16 : .08); g.strokeStyle = P.muted; if (!tem) g.setLineDash([3, 7]); g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); g.setLineDash([]);
       // com rostos o anel está coberto por eles: o rótulo desce para dentro dele, onde não há rosto
-      const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14, ly = cy - (rot === 'AGENTES' ? r - 48 : r) * k;
+      const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14, ly = cy - (rot === 'AGENTES' ? r - 58 : r) * k;
+      if (rot === 'AGENTES' && w > r * k * 1.3) { cv.removeAttribute('data-anel'); continue; }   // celular: o rótulo é mais largo que o miolo do anel e cobriria os rostos
       if (rot === 'AGENTES') cv.dataset.anel = [cx - w / 2, ly - 8, w, 16].map(v => Math.round(v)).join(' ');
       g.globalAlpha = guia.orbitas; g.fillStyle = P.bg; g.fillRect(cx - w / 2, ly - 8, w, 16);
       g.globalAlpha = guia.orbitas * (foco ? .25 : tem ? .85 : .4); g.fillStyle = cor; g.fillText(texto, cx, ly + 4);
@@ -268,7 +269,8 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
         g.drawImage(n.rosto, x - r * 1.05, y - r * 1.05, r * 2.1, r * 2.1); g.restore();
       }
       else if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
-      const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
+      const apertado = n.tipo === 'pessoa' && n.rosto && pessoas.length > 1 && 4 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8 < 56;   // cordas curtas: o nome não cabe no anel
+      const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && !apertado && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
       if (rotulo && n.a > .5) {
         const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
         g.font = grande ? `650 ${12 * Math.sqrt(k)}px Manrope,sans-serif` : `500 ${10.5 * Math.sqrt(k)}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
@@ -286,7 +288,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
         }
         g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(nome, tx, ty);
       }
-      if (n.tipo === 'pessoa' && n.rosto && !(ms - n.tli < 200)) { n.tli = ms; if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`); if (n.li) n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); }   // caixa do rosto na lista acessível
+      if (n.tipo === 'pessoa' && n.rosto && !(ms - n.tli < 200)) { n.tli = ms; if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`); if (n.li) { n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); if (apertado && n !== foco) n.li.removeAttribute('data-rotulo'); } }   // caixa do rosto na lista acessível
     }
     g.globalAlpha = 1;
     requestAnimationFrame(quadro);

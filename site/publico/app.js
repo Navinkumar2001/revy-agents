@@ -4,7 +4,7 @@ import { criarMapa, VISTAS } from './mapa.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './modelos-ui.js';
 import { criarLigarApp } from './ligar-app.mjs';
 import { criarContasDoApp } from './contas-app.mjs';
-import { avatarHtml } from './personagens.mjs';
+import { avatarHtml, ajustarAvatares } from './personagens.mjs';
 
 const $ = id => document.getElementById(id);
 let estado, selecionado = null, secao = null, anterior = new Set(), ocupado = false, assinatura = '';
@@ -63,7 +63,7 @@ function desenharDetalhe(item,tipo) {
   const d=$('detalhe');d.replaceChildren();
   $('tipo-selecao').textContent={fonte:'Fonte do escritório',cron:'Tarefa agendada',skill:'Repertório do agente',pessoa:item.personagem?'Agente':'Perfil da pessoa'}[tipo];
   const titulo=elemento('h3');
-  if(tipo==='pessoa'&&item.personagem){const av=elemento('span');av.innerHTML=avatarHtml(item,96);titulo.append(av.firstElementChild);}   // avatarHtml escapa o nome
+  if(tipo==='pessoa'&&item.personagem){const av=elemento('span');av.innerHTML=avatarHtml(item,96);ajustarAvatares(av);titulo.append(av.firstElementChild);}   // avatarHtml escapa o nome
   else if(tipo==='pessoa')titulo.append(elemento('span',item.nome[0],'avatar'));
   else if(tipo==='fonte')titulo.append(pastilha(item.id,item.modelo,item.estado==='não configurado'?'off':'',item.marca));
   else {const p=elemento('i',undefined,'ponto');p.style.setProperty('--c',falhou(item)?'var(--red)':COR_TIPO[tipo]);titulo.append(p);}
@@ -414,7 +414,7 @@ const SECOES={
     const agente=agenteSelecionado(),pessoa=agente?null:pessoaSelecionada(),crons=agente?rotinasDoAgente(estado,agente):estado.crons.filter(x=>!pessoa||x.pessoa===pessoa);
     c.append(nova('Nova rotina','rotina'),crons.length?lista(crons.map(x=>linha(x,'cron',x.status==='desligada'?`${nomePessoa(x.pessoa)}. Desligada, não roda. Última: ${hora(x.ultima)}.`:`${nomePessoa(x.pessoa)}. Próxima: ${x.proxima?hora(x.proxima):'fora dos próximos 7 dias'}. Última: ${hora(x.ultima)}.`,x.status==='desligada'?'desligada':x.resultado==='sem registro'?x.status:x.resultado)))
       :vazio(agente?'Nenhuma rotina para este agente.':pessoa?'Nenhum cron aprovado para esta pessoa.':'Nenhuma tarefa agendada. Crie a primeira pelo botão acima.'));
-    return {resumo:(agente?estado.agentes.find(a=>a.id===agente)?.nome+'. ':pessoa?nomePessoa(pessoa)+'. ':'')+'Próximas execuções no horário de São Paulo.'};
+    return {resumo:(agente?(estado.agentes.find(a=>a.id===agente)?.nome??agente)+'. ':pessoa?nomePessoa(pessoa)+'. ':'')+'Próximas execuções no horário de São Paulo.'};
   }},
   skills:{titulo:'Skills disponíveis',tipo:'skill',render(c) {
     c.append(nova('Nova skill','skill'),estado.skills.length?lista(estado.skills.map(s=>{
