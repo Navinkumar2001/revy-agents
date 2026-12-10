@@ -25,6 +25,9 @@ export const TOOLS_LEITURA = "Read,Glob,Grep,Skill";
 export const MODO_DA_ESTEIRA = "manual";
 // O `interrupt` termina o turno com um `result` (error_during_execution, is_error): conta como o da mensagem interrompida.
 export const INTERRUPT_GERA_RESULT = true;
+// Sonda Q3 (PC e VPS): uma `user` enviada com o turno rodando entra nesse mesmo turno (um `result` só, num_turns maior).
+// Só ganha `result` próprio o pedido inicial e a primeira mensagem depois de um `interrupt`. O `result` traz
+// `queued_turn_count`: num `result` comum ele manda (é o que o claude ainda tem na fila); sem o campo, vale a contagem.
 export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
 export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false }) {
   return [
@@ -96,7 +99,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
 // `provedor` ({ baseUrl, chave, modelo }): o Claude Code fala com outra API no formato da Anthropic (OpenCode Go). A chave
 // entra depois da limpeza do SEM_CHAVE e o token OAuth do painel sai, para nada cair na assinatura por engano.
-// `esteira`: o prompt vai como linha `user` e o stdin fica aberto até o último `result`. `aoControle({ enviar, interromper })`
+// `esteira`: o prompt vai como linha `user` e o stdin fica aberto até o último `result` (contagem acima de rodar). `aoControle({ enviar, interromper })`
 // recebe os dois comandos logo depois do spawn. `silencioMax`: sem linha no stdout por esse tempo, o filho morre; o relógio
 // fica parado enquanto uma pergunta espera resposta (`aoPergunta({ id, perguntas })` devolve `{ answers }` ou null).
 export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
@@ -134,7 +137,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       matarTudo();
       setTimeout(() => fim(() => falha(new Error(msg))), esperaDoFechamento).unref();
     };
-    let relogio = null, perguntasAbertas = 0, pendentes = esteira ? 1 : 0;
+    // `pendentes`: quantos `result` ainda vêm. `interrompendo`: mandou `interrupt` e o result dele ainda não chegou.
+    let relogio = null, perguntasAbertas = 0, pendentes = esteira ? 1 : 0, interrompendo = false, contouDepois = false;
     // Esteira: só o silêncio (sem teto de relógio). Demais usos: teto de relógio como sempre, sem silêncio.
     const armar = () => {
       if (!esteira || cortado) return;
@@ -164,7 +168,16 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       if (!esteira || !l) return;
       let o; try { o = JSON.parse(l); } catch { return; }
       if (o?.type === "control_request" && o.request?.subtype === "can_use_tool") aoPedido(o);
-      else if (o?.type === "result" && --pendentes <= 0) { entradaFechada = true; filho.stdin.end(); }
+      else if (o?.type === "result") {
+        const fila = typeof o.queued_turn_count === "number" ? o.queued_turn_count : null;
+        const doInterrupt = interrompendo && INTERRUPT_GERA_RESULT;
+        interrompendo = false; contouDepois = false;
+        pendentes--;
+        // Result comum com o campo: o claude diz o que falta. Result do interrupt: a mensagem mandada junto talvez ainda
+        // não tenha sido lida, então o campo só pode segurar o stdin aberto, nunca fechar antes da contagem.
+        if (fila !== null) pendentes = doInterrupt ? Math.max(pendentes, fila) : fila;
+        if (pendentes <= 0 && !entradaFechada) { entradaFechada = true; filho.stdin.end(); }
+      }
     };
     const emitir = (l) => { controle(l); const eventos = fluxo.linha(l); if (!avisouSessao && fluxo.sessao()) { avisouSessao = true; try { aoSessao(fluxo.sessao()); } catch { /* idem */ } } for (const e of eventos) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
     filho.stdout.setEncoding("utf8");
@@ -188,8 +201,18 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       usuario(texto);
       try {
         aoControle({
-          enviar: (t) => { if (entradaFechada || terminou) return false; pendentes++; usuario(t); return true; },
-          interromper: () => { if (!INTERRUPT_GERA_RESULT) pendentes--; escrever({ type: "control_request", request_id: `interromper-${randomUUID()}`, request: { subtype: "interrupt" } }); },
+          // Com o turno rodando a mensagem entra nele e não conta; depois do `interrupt` a primeira abre turno próprio.
+          enviar: (t) => {
+            if (entradaFechada || terminou) return false;
+            if (interrompendo && !contouDepois) { pendentes++; contouDepois = true; }
+            usuario(t); return true;
+          },
+          interromper: () => {
+            if (entradaFechada || terminou) return;
+            if (!INTERRUPT_GERA_RESULT) pendentes--;
+            interrompendo = true; contouDepois = false;
+            escrever({ type: "control_request", request_id: `interromper-${randomUUID()}`, request: { subtype: "interrupt" } });
+          },
         });
       } catch { /* quem chamou não derruba o filho */ }
     }

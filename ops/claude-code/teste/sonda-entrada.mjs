@@ -1,6 +1,8 @@
 // Sonda do protocolo stream-json do `claude` instalado. Roda o binário real com a assinatura
 // (nunca define chave de API) e `--model haiku`. Uso: node ops/claude-code/teste/sonda-entrada.mjs [--saida arquivo.jsonl]
 // Decide cinco perguntas (ver docs/superpowers/ledgers/2026-12-10-desenvolvedor-1-sonda.md).
+// `--so interrupt-e-mensagem`: roda só esse caso (interrupt + `user` no mesmo tick, no modo da esteira) e grava em
+// teste/fluxo-interrupt-e-mensagem.jsonl (ou no --saida), sem mexer no fluxo-entrada.jsonl dos testes.
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { existsSync, writeFileSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
@@ -10,7 +12,13 @@ import { fileURLToPath } from "node:url";
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const ia = process.argv.indexOf("--saida");
 if (ia > 0 && (!process.argv[ia + 1] || process.argv[ia + 1].startsWith("--"))) { console.error("--saida precisa de um caminho de arquivo: --saida <arquivo.jsonl>"); process.exit(2); }
-const SAIDA = resolve(ia > 0 ? process.argv[ia + 1] : join(AQUI, "fluxo-entrada.jsonl"));
+const is = process.argv.indexOf("--so");
+const SO = is > 0 ? process.argv[is + 1] : null;
+const CASOS_AVULSOS = ["interrupt-e-mensagem"];
+if (is > 0 && !CASOS_AVULSOS.includes(SO)) { console.error(`--so precisa de um destes: ${CASOS_AVULSOS.join(", ")}`); process.exit(2); }
+const SAIDA = resolve(ia > 0 ? process.argv[ia + 1] : join(AQUI, SO ? `fluxo-${SO}.jsonl` : "fluxo-entrada.jsonl"));
+// Depois de fechar o stdin, quanto a sonda espera o claude sair sozinho antes de matar.
+const ESPERA_SAIDA_MS = 20_000;
 const TEMPO_MAX_MS = 90_000;
 const GRACA_SEGUNDO_RESULT_MS = 30_000;
 const SESSAO_ANONIMA = "00000000-0000-4000-8000-000000000000";
@@ -23,6 +31,7 @@ const MSG_LS_LONGO = `Run \`${CMD_LONGO}\` with the Bash tool, then answer in on
 const MSG_DUAS_SKILLS = "/research-skills-matt\n/grilling";
 const MSG_DUAS_TROCADAS = "/grilling\n/research-skills-matt";
 const MSG_DEPOIS = "now say the word apple";
+const MSG_KIWI = "now just say the word kiwi";
 
 const SETTINGS = '{"permissions":{"allow":["Read","Glob","Grep","Edit","Write","Bash"]}}';
 
@@ -81,7 +90,9 @@ function rodar(nome, args, cwd, mensagemInicial, aoReceber, opcoes = {}) {
       fim({ nome, args, linhas, objs, motivo, stderr: stderr.slice(-2000), ms: Date.now() - t0 });
     };
     const rel = setTimeout(() => concluir("timeout"), opcoes.tempoMaxMs ?? TEMPO_MAX_MS);
-    const ctx = { enviar, concluir, objs, estado: {} };
+    // `fechar`: fecha o stdin (o que a esteira faz no último result) e marca no registro.
+    const fechar = () => { linhas.push({ dir: "in", texto: JSON.stringify({ fechou_stdin: Date.now() - t0 }) }); try { filho.stdin.end(); } catch { /* já fechou */ } };
+    const ctx = { enviar, fechar, concluir, objs, estado: {} };
     filho.stdout.on("data", (d) => {
       buf += d.toString("utf8");
       let i;
@@ -160,6 +171,42 @@ function testeInterrupt(modo, cwd) {
   }, { tempoMaxMs: 60_000 }).then((r) => ({ ...r, pedidos }));
 }
 
+// Caso avulso para o contador de result da esteira: no meio de um Bash longo manda `interrupt` e uma `user` no mesmo tick
+// (como o "Mandar agora" do card). Conta quantos result chegam; fecha o stdin no 2º result, ou GRACA ms depois do 1º
+// se o 2º não vier, e anota se o claude sai sozinho depois disso (ESPERA_SAIDA_MS).
+function testeInterruptEMensagem(modo, cwd) {
+  const pedidos = [];
+  return rodar("interrupt-e-mensagem", baseArgs(modo), cwd, MSG_LS_LONGO, (o, ctx) => {
+    responderPermissao(o, ctx, pedidos);
+    const bash = o.type === "assistant" && blocos(o).some((b) => b.type === "tool_use" && b.name === "Bash" && /setTimeout/.test(b.input?.command ?? ""));
+    if (bash && !ctx.estado.int) {
+      ctx.estado.int = true;
+      setTimeout(() => {
+        ctx.enviar(JSON.stringify({ type: "control_request", request_id: "x1", request: { subtype: "interrupt" } }));
+        ctx.enviar(user(MSG_KIWI));
+      }, 3000);
+    }
+    if (o.type !== "result") return;
+    const fecharEEsperar = (motivo) => {
+      if (ctx.estado.fechou) return;
+      ctx.estado.fechou = true;
+      ctx.fechar();
+      setTimeout(() => ctx.concluir(`${motivo}; NÃO saiu ${ESPERA_SAIDA_MS / 1000} s depois do stdin fechado`), ESPERA_SAIDA_MS);
+    };
+    const n = results({ objs: ctx.objs }).length;
+    if (n >= 2) fecharEEsperar(`${n} results`);
+    else if (!ctx.estado.graca) { ctx.estado.graca = true; setTimeout(() => fecharEEsperar("1 result (esperou o 2º)"), GRACA_SEGUNDO_RESULT_MS); }
+  }, { tempoMaxMs: 120_000 }).then((r) => ({ ...r, pedidos }));
+}
+
+function resumoInterruptEMensagem(r) {
+  const res = results(r);
+  const fechou = r.linhas.find((l) => l.dir === "in" && l.texto.includes("fechou_stdin"));
+  const ctl = r.objs.filter((o) => o.type === "control_response").map((o) => trecho(o, 200));
+  return `${r.nome}: results=${res.length} (${res.map((x) => `${x.subtype}${x.is_error ? "!err" : ""} num_turns=${x.num_turns} queued_turn_count=${x.queued_turn_count} result_index=${x.result_index}`).join(" | ")}); `
+    + `control_response=[${ctl.join(" || ")}]; stdin fechado=${fechou ? `${JSON.parse(fechou.texto).fechou_stdin} ms` : "não"}; fim=${r.motivo}; texto=${textos(r).slice(0, 200)}`;
+}
+
 function testeMensagem(nome, modo, cwd, texto) {
   const pedidos = [];
   return rodar(nome, baseArgs(modo), cwd, texto, (o, ctx) => {
@@ -186,6 +233,13 @@ async function main() {
   console.log(`claude: ${versao}; spawn: ${CLAUDE.cmd} (shell=${CLAUDE.shell}); plataforma ${process.platform}; cwd ${cwd}`);
 
   const rs = [];
+  if (SO === "interrupt-e-mensagem") {
+    // Mesmo modo da esteira (MODO_DA_ESTEIRA em execucao.mjs).
+    rs.push(await testeInterruptEMensagem("manual", cwd));
+    gravar(rs, versao, cwd);
+    console.log(`\nstdout gravado em ${SAIDA}\n\n${resumoInterruptEMensagem(rs[0])}`);
+    return;
+  }
   for (const modo of ["dontAsk", "manual", "default"]) { rs.push(await testePergunta(modo, cwd)); console.log(resumoPergunta(rs.at(-1))); }
   // Q1: modo em que a pergunta chegou como control_request sem outros prompts.
   const bom = rs.find((r) => r.pedidos.some((p) => p.ferramenta === "AskUserQuestion") && r.pedidos.every((p) => p.ferramenta === "AskUserQuestion"));
@@ -197,7 +251,13 @@ async function main() {
   rs.push(await testeMensagem("skill-duas-linhas", modoEscolhido, cwd, MSG_DUAS_SKILLS));
   rs.push(await testeMensagem("skill-duas-linhas-trocadas", modoEscolhido, cwd, MSG_DUAS_TROCADAS));
 
-  // Grava o stdout cru, sem session_id real nem o caminho do usuário.
+  gravar(rs, versao, cwd);
+  console.log(`\nstdout gravado em ${SAIDA}\n\n=== Resumo por pergunta (${versao}) ===`);
+  resumoGeral(rs, bom, modoEscolhido);
+}
+
+// Grava o stdout cru, sem session_id real nem o caminho do usuário.
+function gravar(rs, versao, cwd) {
   const reais = new Set();
   for (const r of rs) for (const o of r.objs) if (typeof o.session_id === "string") reais.add(o.session_id);
   const limpar = (s) => {
@@ -216,8 +276,9 @@ async function main() {
     if (r.stderr?.trim()) saida.push(JSON.stringify({ sonda_stderr: r.stderr.trim() }));
   }
   writeFileSync(SAIDA, limpar(saida.join("\n") + "\n"));
-  console.log(`\nstdout gravado em ${SAIDA}\n\n=== Resumo por pergunta (${versao}) ===`);
+}
 
+function resumoGeral(rs, bom, modoEscolhido) {
   // rs = dontAsk, manual, default, depois, interrupt, to-spec, duas, trocadas (o `default` fica de fora do resumo).
   const [a, b, , dep, i, ts, dois, troc] = rs;
   console.log(`Q1 modo da esteira: ${bom ? modoEscolhido : "NENHUM atendeu limpo"} | ${resumoPergunta(a)} | ${resumoPergunta(b)}`);

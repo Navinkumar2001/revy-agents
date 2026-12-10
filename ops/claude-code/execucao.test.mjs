@@ -414,17 +414,58 @@ test('rodar esteira: pergunta sem resposta vira deny, e outra ferramenta recebe 
   assert.deepEqual(porId.b1.updatedInput, { skill: 'x' });
 });
 
-test('rodar esteira: enviar com o turno rodando manda a segunda user e só resolve depois do segundo result', async (t) => {
+// Sonda Q3: a `user` no meio do turno entra nele; o claude dá um `result` só. Antes a contagem esperava dois e o stdin
+// ficava aberto até o silêncio matar a etapa. `silencioMax` curto faz o código antigo falhar aqui em vez de travar.
+test('rodar esteira: enviar no meio do turno entra no mesmo turno; o único result fecha o stdin (sem result próprio)', async (t) => {
   const dir = pasta(t), registro = join(dir, 'reg.jsonl');
   const r = await rodar(base({
-    cwd: dir, esteira: true,
+    cwd: dir, esteira: true, silencioMax: 3000,
     aoControle: (c) => setTimeout(() => c.enviar('mais'), 50),
-    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { dormir: 300 }, { escrever: RES('um') }, { esperarStdin: 'user' }, { escrever: RES('dois') }] }),
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { esperarStdin: 'user' }, { dormir: 100 }, { escrever: RES('um') }] }),
   }));
-  assert.equal(r.texto, 'dois');
+  assert.equal(r.texto, 'um');
   const reg = lerRegistro(registro);
   assert.equal(JSON.parse(reg.linhas[1]).message.content, 'mais');
   assert.equal(reg.fechou, true);
+});
+
+test('rodar esteira: trecho gravado da sonda (pergunta no modo manual + mensagem no meio do turno) termina no único result', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  let c = null, mandou = false;
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 3000,
+    aoControle: (x) => { c = x; },
+    aoEvento: () => { if (!mandou && c) { mandou = true; c.enviar('also say the word banana'); } },
+    aoPergunta: async ({ perguntas }) => ({ answers: { [perguntas[0].question]: perguntas[0].options[0].label } }),
+    env: falso({ registro, sonda: 'pergunta-manual' }),
+  }));
+  assert.equal(r.completo, true);
+  const reg = lerRegistro(registro);
+  assert.equal(reg.linhas.filter((l) => JSON.parse(l).type === 'user').length, 2);
+  assert.equal(reg.fechou, true);
+});
+
+test('rodar esteira: trecho gravado do interrupt sem mensagem fecha o stdin no result do interrupt', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 3000,
+    aoControle: (c) => setTimeout(() => c.interromper(), 50),
+    env: falso({ registro, sonda: 'interrupt' }),
+  }));
+  assert.equal(r.completo, true);
+  assert.equal(lerRegistro(registro).fechou, true);
+});
+
+test('rodar esteira: result com queued_turn_count > 0 segura o stdin até o result seguinte', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const comFila = (txt, n) => JSON.stringify({ ...JSON.parse(RES(txt)), queued_turn_count: n });
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 3000,
+    aoControle: (c) => setTimeout(() => c.enviar('mais'), 50),
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { esperarStdin: 'user' }, { escrever: comFila('um', 1) }, { dormir: 100 }, { escrever: comFila('dois', 0) }] }),
+  }));
+  assert.equal(r.texto, 'dois');
+  assert.equal(lerRegistro(registro).fechou, true);
 });
 
 test('rodar esteira: interromper seguido de enviar no mesmo tick não fecha o stdin no result do interrupt', async (t) => {

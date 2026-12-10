@@ -4,12 +4,32 @@
 //   roteiro?: passos { escrever: linha } | { esperarStdin: "user"|"control_response"|"control_request" } | { dormir: ms } | { neto: arquivo } (sobe um neto que dorme e grava o pid no arquivo) }.
 // Com `roteiro` o stdin é lido linha a linha; no fim dos passos espera o stdin fechar e sai. `esperarStdin` que
 // encontra o stdin já fechado sai com código 3 (é assim que um teste vê um fechamento cedo demais).
+// `sonda: "nome"` monta o roteiro a partir do trecho gravado pela sonda real (teste/fluxo-entrada.jsonl, ou `arquivo`):
+// cada linha do stdout vira `escrever` e cada `sonda_stdin` vira `esperarStdin` do mesmo tipo. Assim o falso dá
+// os mesmos `result` que o claude de verdade deu (ex.: uma `user` no meio do turno não ganha result próprio).
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const cfg = JSON.parse(process.env.FALSO_CLAUDE || "{}");
+if (cfg.sonda) cfg.roteiro = roteiroDaSonda(cfg.sonda, cfg.arquivo ?? fileURLToPath(new URL("./fluxo-entrada.jsonl", import.meta.url)));
+function roteiroDaSonda(nome, arquivo) {
+  const passos = [];
+  let dentro = false;
+  for (const l of readFileSync(arquivo, "utf8").split("\n")) {
+    if (!l.trim()) continue;
+    let o = null; try { o = JSON.parse(l); } catch { /* linha solta vai como está */ }
+    if (o?.sonda) { if (dentro) break; dentro = o.sonda === nome; continue; }
+    // `fechou_stdin` (marca da sonda) não é linha do stdin: o roteiro já espera o stdin fechar no fim.
+    if (!dentro || o?.sonda_stderr || (o?.sonda_stdin && !o.sonda_stdin.type)) continue;
+    if (o?.sonda_stdin) passos.push({ esperarStdin: o.sonda_stdin.type === "control_request" ? `control_request/${o.sonda_stdin.request?.subtype}` : o.sonda_stdin.type });
+    else passos.push({ escrever: l });
+  }
+  if (!dentro && !passos.length) throw new Error(`sonda sem trecho gravado: ${nome}`);
+  // A primeira `user` é o pedido inicial: o roteiro começa esperando por ela, como os roteiros escritos à mão.
+  return passos;
+}
 const args = process.argv.slice(2);
 if (args[0] === "auth") {
   if (cfg.semBinario) process.exit(127);
