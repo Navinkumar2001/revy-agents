@@ -404,13 +404,33 @@ test("sincronizar remove a pasta do agente apagado, e só ela", () => {
   const { id } = criarAgente(r, AGENTE);
   sincronizar(r);
   mkdirSync(join(r, "privado", "gustavo", "agentes", "velho"), { recursive: true });
+  writeFileSync(join(r, "privado", "gustavo", "agentes", "velho", "AGENTE.md"), "# Velho\n");
+  mkdirSync(join(r, "privado", "gustavo", "agentes", "meu"), { recursive: true });
+  writeFileSync(join(r, "privado", "gustavo", "agentes", "meu", "nota.md"), "do dono\n");
   apagarAgente(r, id);
   sincronizar(r);
   const base = join(r, "privado", "gustavo", "agentes");
   assert.equal(existsSync(join(base, id)), false);
   assert.equal(existsSync(join(base, "velho")), false);
+  // pasta sem AGENTE.md não foi criada pela sincronização: fica
+  assert.equal(readFileSync(join(base, "meu", "nota.md"), "utf8"), "do dono\n");
   assert.equal(existsSync(join(base, ".gitignore")), true);
   assert.equal(existsSync(join(r, "privado", "gustavo", "MEMORY.md")), true);
+});
+
+test("sincronizar com agentes.json quebrado ainda copia as pessoas, não mexe nas pastas dos agentes e lança no fim", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id, arquivo } = criarAgente(r, AGENTE);
+  sincronizar(r);
+  writeFileSync(join(r, arquivo), "{quebrado");
+  writeFileSync(join(r, "AGENTS.md"), "# AGENTS.md v2\n");
+  assert.throws(() => sincronizar(r), /agentes.json/);
+  assert.equal(readFileSync(join(r, "privado", "ana", "AGENTS.md"), "utf8"), "# AGENTS.md v2\n");
+  assert.equal(readFileSync(join(r, "privado", "gustavo", "AGENTS.md"), "utf8"), "# AGENTS.md v2\n");
+  assert.equal(readFileSync(join(r, "privado", "gustavo", "agentes", id, "AGENTS.md"), "utf8").includes("v1"), true);
 });
 
 test("sincronizar com agentes.json quebrado lança sem apagar pasta de agente", () => {

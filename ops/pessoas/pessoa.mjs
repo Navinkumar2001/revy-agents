@@ -203,17 +203,21 @@ export function sincronizar(raiz) {
   if (!existsSync(base)) return [];
   const pessoas = readdirSync(base).filter((n) => /^[a-z][a-z0-9-]*$/.test(n) && statSync(join(base, n)).isDirectory());
   const registro = lerPessoas(raiz); // registro quebrado falha aqui, antes de copiar
-  const agentes = lerAgentes(raiz); // agentes.json quebrado também, antes de apagar qualquer pasta
+  // agentes.json quebrado não impede as cópias das pessoas: só a parte dos agentes é pulada (nada é apagado) e o erro
+  // sobe no fim, para o passo do timer virar alerta e a CLI sair com erro.
+  let agentes = null, erroAgentes = null;
+  try { agentes = lerAgentes(raiz); } catch (err) { erroAgentes = err; }
   for (const pessoa of pessoas) {
     copiar(raiz, join(base, pessoa), pessoa);
-    if (registro[pessoa]?.dono === true) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes);
+    if (agentes && registro[pessoa]?.dono === true) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes);
     juntarDiario(join(base, pessoa));
   }
+  if (erroAgentes) throw erroAgentes;
   return pessoas;
 }
 
 // Cada agente do dono tem a pasta privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md.
-// A pasta de agente apagado sai; o que está fora de agentes/ não se mexe. O .gitignore da pasta
+// A pasta de agente apagado sai, só se tem AGENTE.md (foi a sincronização que a criou); o que está fora de agentes/ não se mexe. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
 function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
   const base = join(pasta, "agentes");
@@ -222,7 +226,7 @@ function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
   mkdirSync(base, { recursive: true });
   writeFileSync(join(base, ".gitignore"), "*\n");
   for (const entrada of readdirSync(base, { withFileTypes: true })) {
-    if (entrada.isDirectory() && !ids.includes(entrada.name)) rmSync(join(base, entrada.name), { recursive: true, force: true });
+    if (entrada.isDirectory() && !ids.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
   }
   for (const id of ids) {
     const { nome, faz, instrucoes } = agentes[id];
