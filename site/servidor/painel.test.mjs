@@ -144,10 +144,11 @@ test('rotinas da mesma pessoa no anel ficam longe o bastante para o rótulo de u
 });
 test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item da página',async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
- for(const [caminho,ativo] of [['/mapa','mapa'],['/conversa','conversa'],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
+ for(const [caminho,ativo] of [['/mapa','mapa'],['/conversa',null],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
   const html=await (await fetch(url+caminho,{headers})).text();
   assert.ok(!html.includes('<!--trilho-->'),caminho);assert.ok(html.includes('id="notif-botao"')&&html.includes('/notificacoes.js'),caminho);assert.equal(html.split('class="trilho').length,2,caminho);
-  assert.equal(html.split('aria-current="page"').length,2,caminho);assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
+  // A Conversa abre pelo cartão do agente e não tem item no menu: nenhum item aceso.
+  assert.equal(html.split('aria-current="page"').length,ativo?2:1,caminho);if(ativo)assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
  }
 });
 test('/vps serve o contêiner do noVNC com o carregamento à mostra; sem dono, o trilho não traz o item Tela',async t=>{
