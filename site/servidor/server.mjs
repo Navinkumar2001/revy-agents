@@ -1020,7 +1020,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (sessaoAtual.pessoa && lerPessoas(raiz)[sessaoAtual.pessoa]?.dono !== true) return json(403,{erro:'Só o dono.'});
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         renovarCanal(); renovarZap();
-        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono) });
+        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono });
         return terminar(200, JSON.stringify(estado));
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);

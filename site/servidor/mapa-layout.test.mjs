@@ -1,0 +1,142 @@
+// Mapa no servidor de verdade com 15 agentes: os rostos do anel não se cruzam e a busca acha o agente pelo nome.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { criarServidor } from './server.mjs';
+
+const CHROME = encontrarChrome();
+const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
+
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
+  await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: {} }));
+  const lista = {};
+  for (let i = 0; i < agentes; i++) {
+    const id = i === 0 ? 'financas' : 'agente' + i;
+    lista[id] = { nome: i === 0 ? 'Finanças' : 'Agente ' + i, personagem: i === 0 ? 'financas' : PERSONAGENS[i % PERSONAGENS.length], faz: i === 0 ? 'Cuida do <dinheiro>.' : 'Faz coisas.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' };
+  }
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: lista }));
+  // cinco rotinas sem agente (giram em volta da Revy, espalhadas) e uma por agente
+  const crons = [1, 2, 3, 4, 5].map(i => ({ id: 'solta-' + i, pessoa: 'ana', horario: '0 8 * * *' }));
+  for (const id of Object.keys(lista)) crons.push({ id: 'de-' + id, pessoa: 'ana', agente: id, horario: '0 9 * * *' });
+  await writeFile(join(raiz, relativo.crons), JSON.stringify(crons));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); let navegador; t.after(async () => { await navegador?.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
+  navegador = await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' });
+  await ctx.addCookies([{ name: nome, value: valor, url }]);
+  const p = await ctx.newPage(); await p.goto(url + '/mapa'); await p.waitForSelector('#nos-do-mapa li[data-id^="pessoa:"]', { state: 'attached' });
+  await p.waitForFunction(() => document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"][data-caixa]').length >= 1);
+  await p.waitForTimeout(1500);
+  return p;
+}
+
+const nums = v => v.split(' ').map(Number);
+const caixas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"]')].map(li => ({ id: li.dataset.id, rosto: li.dataset.caixa, rotulo: li.dataset.rotulo })))
+  .then(l => l.map(c => { const [x, y, r] = nums(c.rosto), [rx, ry, rw, rh] = c.rotulo ? nums(c.rotulo) : []; return { id: c.id, x, y, r, rotulo: c.rotulo ? { x: rx, y: ry, w: rw, h: rh } : null }; }));
+const cruzaCaixas = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const cruzaCirculo = (b, c) => { const px = Math.max(b.x, Math.min(c.x, b.x + b.w)), py = Math.max(b.y, Math.min(c.y, b.y + b.h)); return Math.hypot(px - c.x, py - c.y) < c.r; };
+
+test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  const cs = await caixas(p);
+  assert.equal(cs.length, 15);
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+    const d = Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y);
+    assert.ok(d >= cs[i].r + cs[j].r, `${cs[i].id} e ${cs[j].id} se cruzam: distância ${d.toFixed(1)} < ${(cs[i].r + cs[j].r).toFixed(1)}`);
+  }
+  // rótulos: nenhum par se cruza e nenhum cobre rosto (o próprio ou o de outro); o rótulo AGENTES também fica livre
+  for (let i = 0; i < cs.length; i++) {
+    if (cs[i].rotulo) for (let j = i + 1; j < cs.length; j++) if (cs[j].rotulo) assert.ok(!cruzaCaixas(cs[i].rotulo, cs[j].rotulo), `rótulos de ${cs[i].id} e ${cs[j].id} se cruzam`);
+    if (cs[i].rotulo) for (const c of cs) assert.ok(!cruzaCirculo(cs[i].rotulo, c), `rótulo de ${cs[i].id} cobre o rosto de ${c.id}`);
+  }
+  const atributo = await p.locator('#mapa').getAttribute('data-anel');
+  const [ax, ay, aw, ah] = atributo ? nums(atributo) : [-1e5, -1e5, 0, 0], anel = { x: ax, y: ay, w: aw, h: ah };
+  for (const c of cs) { assert.ok(!cruzaCirculo(anel, c), `rótulo AGENTES cobre o rosto de ${c.id}`); assert.ok(!c.rotulo || !cruzaCaixas(anel, c.rotulo), `rótulo AGENTES cobre o rótulo de ${c.id}`); }
+});
+
+test('buscar "finan" seleciona pessoa:financas e a ficha liga para a conversa e a configuração', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.fill('#busca', 'finan');
+  await p.waitForSelector('#ficha.on');
+  assert.equal(await p.locator('#detalhe a[href="/conversa?agente=financas"]').count(), 1);
+  assert.equal(await p.locator('#detalhe a[href="/agente?id=financas"]').count(), 1);
+  assert.equal(await p.locator('#detalhe .ag-av img').getAttribute('src'), '/personagens/financas.png');
+  assert.equal(Math.round((await p.locator('#detalhe .ag-av').boundingBox()).width), 96);
+  assert.match(await p.locator('#detalhe').textContent(), /Cuida do <dinheiro>\./);
+  assert.equal(await p.locator('#detalhe script, #detalhe dinheiro').count(), 0);
+});
+
+test('celular 390x844 com 15 agentes: rostos e rótulos ficam dentro do canvas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 390, altura: 844 });
+  const cs = await caixas(p);
+  assert.equal(cs.length, 15);
+  assert.ok(cs.every(c => !c.rotulo), 'com cordas de 30 px os nomes não cabem: só aparecem no foco');
+  for (const c of cs) {
+    assert.ok(c.x - c.r >= 0 && c.x + c.r <= 390, `rosto de ${c.id} fora do canvas: x ${c.x}`);
+    if (c.rotulo) assert.ok(c.rotulo.x >= 0 && c.rotulo.x + c.rotulo.w <= 390, `rótulo de ${c.id} fora do canvas: x ${c.rotulo.x} largura ${c.rotulo.w}`);
+  }
+});
+
+const rotinas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="cron:"][data-caixa]')].map(li => li.dataset.caixa))
+  .then(l => l.map(c => { const [x, y, r] = nums(c); return { x, y, r }; }));
+// O nome fica embaixo do rosto: nenhuma caixa de nome cruza rotina, rosto (o próprio ou de outro) nem outro nome.
+const nomesLimpos = async (p, rotinasEsperadas) => {
+  const cs = await caixas(p), rs = await rotinas(p);
+  assert.equal(rs.length, rotinasEsperadas, 'rotinas expostas na lista');
+  const com = cs.filter(c => c.rotulo);
+  for (const c of com) {
+    for (const r of rs) assert.ok(!cruzaCirculo(c.rotulo, r), `nome de ${c.id} cai sobre a rotina em (${r.x}, ${r.y})`);
+    for (const o of cs) assert.ok(!cruzaCirculo(c.rotulo, o), `nome de ${c.id} cobre o rosto de ${o.id}`);
+    for (const o of com) if (o !== c) assert.ok(!cruzaCaixas(c.rotulo, o.rotulo), `nomes de ${c.id} e ${o.id} se cruzam`);
+  }
+  return com.length;
+};
+
+test('rotinas: com 15 agentes o anel aperta, nenhum nome cobre rotina ou rosto, a 1920 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+  await nomesLimpos(await subir(t), 19);
+  await nomesLimpos(await subir(t, { largura: 390, altura: 844 }), 19);
+});
+
+test('com 6 e 8 agentes a 1920 os nomes aparecem embaixo dos rostos e não cobrem nada', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const agentes of [5, 7]) {
+    const p = await subir(t, { agentes });
+    const visiveis = await nomesLimpos(p, agentes + 5);
+    assert.ok(visiveis >= agentes - 1, `com ${agentes + 1} agentes quase todos os nomes aparecem (${visiveis})`);
+    const cs = await caixas(p);
+    for (const c of cs) if (c.rotulo) assert.ok(c.rotulo.y > c.y, `nome de ${c.id} fica abaixo do rosto`);
+    const anel = await p.locator('#mapa').getAttribute('data-anel');
+    assert.ok(anel, 'rótulo AGENTES aparece quando há vaga');
+    const [ax, ay, aw, ah] = nums(anel);
+    for (const c of cs) { assert.ok(!cruzaCirculo({ x: ax, y: ay, w: aw, h: ah }, c), `AGENTES cobre o rosto de ${c.id}`); if (c.rotulo) assert.ok(!cruzaCaixas({ x: ax, y: ay, w: aw, h: ah }, c.rotulo), `AGENTES cobre o nome de ${c.id}`); }
+  }
+});
+
+test('a busca ignora acento: "financas" acha Finanças', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.fill('#busca', 'financas');
+  await p.waitForSelector('#ficha.on');
+  assert.equal(await p.locator('#detalhe a[href="/conversa?agente=financas"]').count(), 1);
+});
+
+test('/mapa#pessoas: escolher uma pessoa mantém a ficha aberta depois da leitura seguinte', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.goto(p.url().replace(/#.*$/, '') + '#pessoas'); await p.reload();
+  await p.locator('button.linha[data-k="pessoa:ana"]').click();
+  await p.waitForSelector('#ficha.on');
+  assert.match(await p.locator('#detalhe').textContent(), /ana/i);
+  await p.waitForTimeout(6000);   // a leitura roda a cada 5 s
+  assert.equal(await p.locator('#ficha.on').count(), 1);
+});
