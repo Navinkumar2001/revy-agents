@@ -23,6 +23,7 @@ import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs'
 import { TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { lerChaves, contaDaColeta, coletaDisponivel } from '../../ops/conexoes/fontes-coleta.mjs';
+import { estadoAgentes } from './agentes.mjs';
 
 const FUSO = 'America/Sao_Paulo';
 const JANELA_ERROS = 7 * 86400000;
@@ -51,6 +52,7 @@ function fontesDoWorkspace(raiz, ambiente) {
 const IDS_FONTES = new Set(FONTES.map(([id]) => id));
 // Apps da Composio que acendem uma fonte que já existe, em vez de virar fonte nova.
 const FONTE_DO_TOOLKIT = { gmail: 'email' };
+const idDoToolkit = nome => nome.replaceAll('_', '-');
 const ORIGENS = new Set(['tool', 'cron', 'timer', 'agente', 'mcps']);
 const CATEGORIAS = new Set([
   'ler', 'listar', 'propor', 'propor_skill', 'propor_edicao', 'propor_cron', 'crons',
@@ -145,6 +147,7 @@ function projetarCron(cron, agora, atividade) {
   return {
     id: cron.id,
     pessoa: cron.pessoa,
+    ...(slug(cron.agente) ? { agente: cron.agente } : {}),
     ...(nome && nome.length <= 60 && !CONTROLE.test(nome) ? { nome } : {}),
     horario,
     quando: descreverHorario(cron.horario),
@@ -327,14 +330,14 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   const extras = [...new Set(ativas.filter(c => !FONTE_DO_TOOLKIT[c.toolkit]).map(c => c.toolkit))].map(toolkit => {
     const cs = ativas.filter(c => c.toolkit === toolkit);
     return {
-      id: toolkit.replaceAll('_', '-'), nome: nomeToolkit(toolkit), estado: 'configurado', medicao: 'sem medição', nota: nota(cs),
+      id: idDoToolkit(toolkit), nome: nomeToolkit(toolkit), estado: 'configurado', medicao: 'sem medição', nota: nota(cs),
       ...(porConta ? { toolkit, contas: cs.map(daConta), remocao: { tipo: 'composio', id: toolkit } } : { removivel: true, remocao: { tipo: 'composio', id: toolkit } }),
       ...(caminhoDaMarca(raiz, toolkit) && { marca: caminhoDaMarca(raiz, toolkit) }),
     };
   }).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
   const proprias = !temDono ? [] : Object.entries(externas).filter(([, i]) => i.login === 'oauth').map(([n, i]) => ({
-    id: n.replaceAll('_', '-'), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n },
+    id: idDoToolkit(n), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n },
     ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
   })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
@@ -519,7 +522,23 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   };
 }
 
-export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio }) {
+// O anel do mapa: os agentes do dono, cada um com os ids de `conexoes` que usa (a Revy usa todos). Uma conta do
+// agente vira o id da conexão que a lista: o da conta em `contas` da entrada, ou o do app (gmail -> email, o resto
+// com _ trocado por -); github e navegador já são o id. Registro quebrado: sem `agentes`, o mapa volta às pessoas.
+function agentesDoMapa({ raiz, pessoa, pessoas, conexoes }) {
+  try {
+    const todas = conexoes.map(f => f.id), existe = new Set(todas);
+    const daConta = c => conexoes.find(f => f.contas?.some(x => x.id === c.id))?.id ?? [c.id, FONTE_DO_TOOLKIT[c.toolkit] ?? idDoToolkit(String(c.toolkit))].find(id => existe.has(id));
+    const agentes = estadoAgentes(raiz, pessoa).agentes.map(a => ({
+      id: a.id, nome: a.nome, personagem: a.personagem, faz: a.faz, ...(a.revy && { revy: true }),
+      contas: a.revy ? todas : [...new Set(a.contas.map(daConta).filter(Boolean))],
+    }));
+    const dono = pessoas.find(p => p.id === pessoa);
+    return { agentes, centro: dono?.nome ?? pessoa ?? 'Agente' };
+  } catch { return {}; }
+}
+
+export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio, pessoa }) {
   const avisos = [];
   // A consulta ao agente pode levar até 5 s: corre junto com a leitura dos arquivos.
   const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram, canalWhatsapp });
@@ -556,6 +575,7 @@ export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = pr
     crons,
     skills,
     conexoes,
+    ...agentesDoMapa({ raiz, pessoa, pessoas, conexoes }),
     consumo,
     atividade: atividade.slice(0, 30),
     errosRepetidos: agruparErros(raiz, agora, avisos),

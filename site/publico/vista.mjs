@@ -16,3 +16,9 @@ export function errosPara(estado, pessoa = null) {
     ...grupo, total: grupo.porPessoa[pessoa], pessoas: [pessoa],
   }));
 }
+
+// Com agentes, a rotina é do agente que ela nomeia; sem agente, ou com um agente apagado, é da Revy (a mesma regra dos elos do mapa).
+export function rotinasDoAgente(estado, id) {
+  const ids = new Set((estado.agentes ?? []).map(a => a.id)), revy = estado.agentes?.find(a => a.revy || a.id === 'revy')?.id;
+  return estado.crons.filter(c => (ids.has(c.agente) ? c.agente : revy) === id);
+}

@@ -5,10 +5,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COPIAS, juntarDiario, adicionar, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
+import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPessoa, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 import { apagarAgente, criarAgente } from "../agente/agentes.mjs";
 import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
+import { variavelDoToken } from "./pessoa-base.mjs";
 
 // Testes antigos: sem skill do motor. Os da peça 8 trocam pela pasta deles.
 const SEM_SKILLS_DO_MOTOR = mkdtempSync(join(tmpdir(), "sem-skills-motor-"));
@@ -267,7 +268,7 @@ test("validarPermissoes recusa marca, modo, data e tool inválidos, com o nome d
   assert.throws(ruim({ liberado: [lib("GMAIL_SEND_EMAIL", "escrita")] }), /ana: tool inválida/);
   assert.throws(ruim({ liberado: [lib("composio__A", "leitura"), lib("composio__A", "escrita")] }), /ana: tool repetida/);
   // O que é de outra pessoa ou do dono não se libera por exceção: pasta da empresa e navegador.
-  for (const tool of ["brain_bia__ler", "brain__ler", "playwright__browser_click"]) assert.throws(ruim({ liberado: [lib(tool, "leitura")] }), /não se libera por exceção/, tool);
+  for (const tool of ["brain_bia__ler", "brain__ler", "playwright__browser_click", "timesheet_ana__acao_x"]) assert.throws(ruim({ liberado: [lib(tool, "leitura")] }), /não se libera por exceção/, tool);
   assert.doesNotThrow(() => validarPermissoes({ ana: {}, bia: { liberado: [] } }));
 });
 
@@ -293,7 +294,7 @@ test("campos que o motor não conhece sobrevivem a toda escrita do registro", ()
   const r = raiz();
   gravarPessoas(r, {
     gustavo: { dono: true },
-    ana: { numero: "+5551900000001", timesheet: { usuario: "u@x.com", id: 7, tokenId: "t-1" }, timesheetAcoes: true, extra: { a: 1 } },
+    ana: { numero: "+5551900000001", timesheet: { usuario: "u@x.com", id: "11111111-2222-4333-8444-555555555555", tokenId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" }, timesheetAcoes: true, extra: { a: 1 } },
   });
   const antes = lerPessoas(r).ana;
   definirPermissoes(r, "ana", { papel: "colaborador", liberado: [{ tool: "linear__list_issues", modo: "leitura" }] });
@@ -418,6 +419,43 @@ test("sincronizar remove a pasta do agente apagado, e só ela", () => {
   assert.equal(existsSync(join(r, "privado", "gustavo", "MEMORY.md")), true);
 });
 
+test("sincronizar cria as pastas dos agentes do colaborador, e acesso tirado ou pessoa fora do registro mantém a pasta", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  definirAgentesDaPessoa(r, "ana", [id]);
+  sincronizar(r);
+  const pasta = join(r, "privado", "ana", "agentes", id);
+  assert.equal(readFileSync(join(pasta, "AGENTE.md"), "utf8").startsWith("# Finanças"), true);
+  assert.equal(existsSync(join(pasta, "AGENTS.md")), true);
+  assert.equal(readFileSync(join(r, "privado", "ana", "agentes", ".gitignore"), "utf8"), "*\n");
+  // acesso tirado: a pasta (histórico) fica
+  definirAgentesDaPessoa(r, "ana", []);
+  sincronizar(r);
+  assert.equal(existsSync(join(pasta, "AGENTE.md")), true);
+  // pessoa fora do registro: não é tocada
+  mkdirSync(join(r, "privado", "zeca", "agentes", id), { recursive: true });
+  writeFileSync(join(r, "privado", "zeca", "agentes", id, "AGENTE.md"), "# Velho\n");
+  sincronizar(r);
+  assert.equal(existsSync(join(r, "privado", "zeca", "agentes", id, "AGENTE.md")), true);
+});
+
+test("sincronizar remove a pasta do agente apagado também na área do colaborador", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  definirAgentesDaPessoa(r, "ana", [id]);
+  sincronizar(r);
+  definirAgentesDaPessoa(r, "ana", []);
+  apagarAgente(r, id);
+  sincronizar(r);
+  assert.equal(existsSync(join(r, "privado", "ana", "agentes", id)), false);
+});
+
 test("sincronizar com agentes.json quebrado ainda copia as pessoas, não mexe nas pastas dos agentes e lança no fim", () => {
   const r = raiz();
   registrar(r, { pessoa: "gustavo" });
@@ -442,4 +480,75 @@ test("sincronizar com agentes.json quebrado lança sem apagar pasta de agente", 
   writeFileSync(join(r, arquivo), "{quebrado");
   assert.throws(() => sincronizar(r));
   assert.equal(existsSync(join(r, "privado", "gustavo", "agentes", id, "AGENTE.md")), true);
+});
+
+test("validarPermissoes: agentes é 'todos' ou lista de ids", () => {
+  assert.throws(() => validarPermissoes({ ana: { agentes: "alguns" } }), /agentes/);
+  assert.throws(() => validarPermissoes({ ana: { agentes: [1] } }), /agentes/);
+  assert.throws(() => validarPermissoes({ ana: { agentes: ["Mau Id"] } }), /agentes/);
+  assert.doesNotThrow(() => validarPermissoes({ ana: { agentes: "todos" }, bia: { agentes: ["financas"] }, cai: {} }));
+});
+
+test("agentesDaPessoa: ids sem a Revy, dono vê todos, sumido sai", () => {
+  const agentes = { revy: {}, financas: {}, trabalho: {} };
+  assert.deepEqual(agentesDaPessoa({ agentes: ["financas", "sumido", "revy"] }, agentes), ["financas"]);
+  assert.deepEqual(agentesDaPessoa({ dono: true, agentes: ["financas"] }, agentes), ["financas", "trabalho"]);
+  assert.deepEqual(agentesDaPessoa({ agentes: "todos" }, agentes), ["financas", "trabalho"]);
+  assert.deepEqual(agentesDaPessoa({}, agentes), []);
+});
+
+test("definirAgentesDaPessoa grava só agentes que existem e sobrevive a outras mudanças", () => {
+  const r = raiz();
+  gravarPessoas(r, { gustavo: { dono: true }, ana: {} });
+  const { id } = criarAgente(r, AGENTE);
+  assert.deepEqual(definirAgentesDaPessoa(r, "ana", [id, "sumido", "revy"]), { agentes: [id] });
+  assert.deepEqual(lerPessoas(r).ana, { agentes: [id] });
+  definirPermissoes(r, "ana", { papel: "colaborador", desenvolvedor: true });
+  definirPapel(r, "ana", "colaborador");
+  assert.deepEqual(lerPessoas(r).ana, { desenvolvedor: true, agentes: [id] });
+  assert.deepEqual(definirAgentesDaPessoa(r, "ana", "todos"), { desenvolvedor: true, agentes: "todos" });
+  assert.deepEqual(definirAgentesDaPessoa(r, "ana", []), { desenvolvedor: true });
+  assert.throws(() => definirAgentesDaPessoa(r, "gustavo", [id]), /O dono usa todos os agentes\./);
+  assert.throws(() => definirAgentesDaPessoa(r, "zed", [id]), /pessoa não cadastrada/);
+});
+
+test("variavelDoToken: TS_TOKEN_ com a pessoa em maiúsculas e - virando _", () => {
+  assert.equal(variavelDoToken("joao-pedro"), "TS_TOKEN_JOAO_PEDRO");
+  assert.equal(variavelDoToken("ana"), "TS_TOKEN_ANA");
+});
+
+test("validarPermissoes confere timesheet { usuario, id, tokenId } e timesheetAcoes booleano", () => {
+  const id = "11111111-2222-4333-8444-555555555555", tokenId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const ok = { usuario: "ana@x.com", id, tokenId };
+  assert.doesNotThrow(() => validarPermissoes({ ana: { timesheet: ok, timesheetAcoes: true } }));
+  assert.throws(() => validarPermissoes({ ana: { timesheet: { id, tokenId } } }), /timesheet/);
+  assert.throws(() => validarPermissoes({ ana: { timesheet: { ...ok, id: "nao-e-uuid" } } }), /timesheet/);
+  assert.throws(() => validarPermissoes({ ana: { timesheet: { ...ok, tokenId: "x" } } }), /timesheet/);
+  assert.doesNotThrow(() => validarPermissoes({ ana: { timesheet: { usuario: "ana@x.com" } } }));
+  assert.doesNotThrow(() => validarPermissoes({ ana: { timesheet: { usuario: "ana@x.com", id } } }));
+  assert.throws(() => validarPermissoes({ ana: { timesheet: "ana@x.com" } }), /timesheet/);
+  assert.throws(() => validarPermissoes({ ana: { timesheetAcoes: "sim" } }), /timesheetAcoes/);
+});
+
+test("sincronizar avisa no AGENTE.md quem não tem login no timesheet", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "bia" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, { ...AGENTE, contas: ["timesheet"] });
+  definirAgentesDaPessoa(r, "bia", [id]);
+  sincronizar(r);
+  const texto = readFileSync(join(r, "privado", "bia", "agentes", id, "AGENTE.md"), "utf8");
+  assert.ok(texto.includes('Se bia não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao gustavo."'));
+});
+
+test("remover tira a linha TS_TOKEN_<P> do .env e deixa as outras", () => {
+  const r = mkdtempSync(join(tmpdir(), "rem-ts-"));
+  try {
+    mkdirSync(join(r, "config"), { recursive: true });
+    writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true }, "ana-lu": { numero: "+5551900000001" } }));
+    writeFileSync(join(r, ".env"), "# c\nA=1\nTS_TOKEN_ANA_LU=segredo\nTS_TOKEN_GUSTAVO=g\n");
+    remover(r, { pessoa: "ana-lu" });
+    assert.equal(readFileSync(join(r, ".env"), "utf8"), "# c\nA=1\nTS_TOKEN_GUSTAVO=g\n");
+  } finally { rmSync(r, { recursive: true, force: true }); }
 });

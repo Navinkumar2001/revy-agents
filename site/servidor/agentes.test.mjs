@@ -35,7 +35,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'modelo', 'nome', 'personagem', 'revy']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'modelo', 'nome', 'personagem', 'quem', 'revy']);
 });
 
 test('agente não-Revy mantém github e navegador como especiais', async (t) => {
@@ -143,6 +143,48 @@ test('instruções acima de 4000: 400', async (t) => {
   await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, instrucoes: 'x'.repeat(4001) }, regenerar: regenera() }), (e) => e.status === 400);
 });
 
+test('apagar tira o id da lista das pessoas; lista que esvazia perde o campo; "todos" fica', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['financas'] }, bia: { agentes: ['financas', 'x'] }, caio: { agentes: 'todos' } }));
+  const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera() });
+  const p = JSON.parse(readFileSync(arquivoPessoas(raiz), 'utf8'));
+  assert.deepEqual(p.ana, {}); assert.deepEqual(p.bia, { agentes: ['x'] }); assert.equal(p.caio.agentes, 'todos');
+  assert.ok(r.mexidos.includes('config/pessoas.json'));
+});
+
+test('apagar sem ninguém com acesso não mexe em config/pessoas.json', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera() });
+  assert.equal(r.mexidos.includes('config/pessoas.json'), false);
+});
+
+test('apagar com o gateway recusando devolve config/pessoas.json', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['financas'] } }));
+  const antes = readFileSync(arquivoPessoas(raiz), 'utf8');
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => { throw new Error('não'); } }), (e) => e.status === 500);
+  assert.equal(readFileSync(arquivoPessoas(raiz), 'utf8'), antes);
+});
+
+test('estadoAgentes: quem usa cada agente, com nome e canais; a Revy, todos', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009', telegram: { id: 1000000009 } }, ana: { agentes: ['agenda'], telegram: { id: 5 } }, bia: {} }));
+  const e = estadoAgentes(raiz, 'gustavo'), por = (id) => e.agentes.find((a) => a.id === id).quem;
+  assert.deepEqual(por('agenda'), [{ pessoa: 'ana', nome: 'Ana', canais: ['telegram'] }, { pessoa: 'gustavo', nome: 'Gustavo', canais: ['whatsapp', 'telegram'] }]);
+  assert.deepEqual(por('revy').map((q) => q.pessoa), ['ana', 'bia', 'gustavo']);
+});
+
+test('opcoesDoAgente: timesheet só aparece em contas com TS_MCP_URL', async (t) => {
+  const raiz = await fixture(t);
+  assert.ok(!opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
+  assert.ok(!opcoesDoAgente({ raiz, env: { TS_MCP_URL: '  ' }, claudeLogado: true, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
+  const c = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts.exemplo/mcp' }, claudeLogado: true, pessoa: 'gustavo' }).contas.find((x) => x.id === 'timesheet');
+  assert.deepEqual(c, { id: 'timesheet', toolkit: 'timesheet', apelido: 'login de quem fala', marca: null });
+});
+
 test('conta com a marca baixada leva o caminho da marca; sem o SVG, nada', async (t) => {
   const raiz = await fixture(t);
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'gmail.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -200,4 +242,27 @@ test('modelo indisponível é 400, salvo se já era o do agente', async (t) => {
   await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
   const r = await aplicarAgente({ raiz, acao: 'salvar', id: 'financas', dados: { ...novo, faz: 'outra' }, regenerar: regenera(), modeloDisponivel: so([]) });
   assert.equal(r.id, 'financas');
+});
+
+test('apagar recusado: só o id removido volta na lista da pessoa; a mudança de outra tela fica', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['financas'] } }));
+  let primeira = true;
+  const regenerar = async () => { if (primeira) { primeira = false; await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: [], desenvolvedor: true } })); } throw new Error('não'); };
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar }), (e) => e.status === 500);
+  assert.deepEqual(JSON.parse(readFileSync(arquivoPessoas(raiz), 'utf8')).ana, { agentes: ['financas'], desenvolvedor: true });
+});
+
+test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
+  const raiz = await fixture(t);
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {} });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009', telegram: { id: 1000000009 } }, ana: { numero: '+5551900000001' } })); // rebaixada depois de entrar
+  const r = await fetch(url + '/api/pessoas/agentes', { method: 'POST', headers: { ...colab, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'ana', agentes: [] }) });
+  assert.equal(r.status, 403);
 });

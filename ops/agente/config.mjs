@@ -14,10 +14,10 @@
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { lerPessoas, agentesDaPessoa } from "../pessoas/pessoa.mjs";
 import { lerMcpsDoWorkspace } from "./mcps-workspace.mjs";
-import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
-import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
+import { PERFIL_REFLEXAO, variavelDoToken } from "../pessoas/pessoa-base.mjs";
+import { lerIntegracoes, validarIntegracoes, ehLeituraComposio } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
 import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
@@ -75,21 +75,37 @@ export function composioDoAgente({ p, a, agente, externas, toolkits }) {
   return achados;
 }
 
+// Timesheet por pessoa: quem tem login e a conta ganha `timesheet_<p>__*`; toda entrada nega o servidor de cada outra
+// pessoa (e o próprio, se não ganha). Quem não é dono nega as ações (`acao_*`); a entrega 7 as abre com `timesheetAcoes` mais
+// a aprovação do dono.
+function regrasDoTimesheet(p, tem, dono, servidores) {
+  const allow = tem ? [`timesheet_${p}__*`] : [];
+  const deny = servidores.filter((o) => o !== p || !tem).map((o) => `timesheet_${o}__*`);
+  if (tem && !dono) deny.push(`timesheet_${p}__acao_*`);
+  return { allow, deny };
+}
+
 // Entrada do agente: workspace próprio, sem shell, só com o que o dono deu a ele. `composio` é o que composioDoAgente
 // devolveu; `servidoresDosAgentes` são os adaptadores de todos os agentes (os dos outros vão para o deny).
-function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes }) {
+// `soLeitura` (quem não é dono): só as tools de leitura da Composio vão para o allow, as de escrita dos mesmos toolkits
+// ficam no deny, e github_escrita e playwright são sempre negados.
+function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, servidoresTs = [], soLeitura = false }) {
   const contas = contasDoAgente(agente);
   const proprios = composio.map((c) => c.nome);
-  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...composio.flatMap((c) => c.tools.map((t) => `${c.nome}__${t}`))];
-  const deny = ["exec", "process", "code_execution", "browser"];
+  const toolsDe = (c) => c.tools.map((t) => [`${c.nome}__${t}`, !soLeitura || ehLeituraComposio(t)]);
+  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...composio.flatMap((c) => toolsDe(c).filter(([, ok]) => ok).map(([t]) => t))];
+  const deny = ["exec", "process", "code_execution", "browser", ...composio.flatMap((c) => toolsDe(c).filter(([, ok]) => !ok).map(([t]) => t))];
   for (const [nome, i] of Object.entries(externas)) {
     deny.push(`${nome}__*`);
     if (porDono && i.modo === "leitura") deny.push(...donos.map((o) => `${nome}_${o}__*`));
   }
   deny.push(...servidoresDosAgentes.filter((s) => !proprios.includes(s)).map((s) => `${s}__*`));
-  (escreve && contas.includes("github") ? allow : deny).push("github_escrita__*");
-  (navegar && contas.includes("navegador") ? allow : deny).push("playwright__*");
+  (!soLeitura && escreve && contas.includes("github") ? allow : deny).push("github_escrita__*");
+  (!soLeitura && navegar && contas.includes("navegador") ? allow : deny).push("playwright__*");
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
+  const ts = regrasDoTimesheet(p, contas.includes("timesheet") && servidoresTs.includes(p), !soLeitura, servidoresTs);
+  allow.push(...ts.allow);
+  deny.push(...ts.deny);
   // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não aciona a
   // prospecção nem roda script, que têm efeito fora sem "sim".
   deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`);
@@ -131,7 +147,13 @@ function validar(pessoas) {
 // terminal: lerCliente(raiz).terminal. false = o dono fica sem shell e com arquivos só na área privada, como os outros perfis.
 // agentes: lerAgentes(raiz) mais `__toolkits` (conta -> toolkit, de lerDonas). Cada agente que não é a Revy, de cada dono,
 // ganha entrada própria (pessoa--agente). Sem agentes além da Revy, a config é a mesma de antes.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}) {
+// Quem ganha o servidor do timesheet: tem login e token não vazio em `env`, e há TS_MCP_URL. Sem isso a variável faltaria.
+export function pessoasComTokenDoTimesheet(pessoas, env = process.env, url = env.TS_MCP_URL) {
+  if (!url?.trim()) return [];
+  return Object.keys(pessoas).filter((p) => pessoas[p]?.timesheet && env[variavelDoToken(p)]?.trim());
+}
+
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = []) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -152,7 +174,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
       env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor, ...(p === dono ? comProspeccao : {}) },
     };
+    // Timesheet: um servidor por pessoa com login E token no .env (variável faltando invalida a config); o token vai por referência.
+    if (comToken.includes(p) && pessoas[p].timesheet) servers[`timesheet_${p}`] = { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: `Bearer \${${variavelDoToken(p)}}` } };
   }
+  const servidoresTs = nomes.filter((p) => comToken.includes(p) && pessoas[p].timesheet);
   const voz = modulos?.voz === true && vozComChave === true;
   const porDono = modulos?.pessoas === true;
   const donos = nomes.filter((p) => pessoas[p].dono === true);
@@ -209,17 +234,20 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // própria pessoa; as das outras ficam negadas.
   // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
   // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
-  // Agentes do dono: só dono ganha entrada (nesta entrega). Os adaptadores Composio deles entram em `servers` aqui.
+  // Agentes por pessoa (agentesDaPessoa): o dono usa todos; o colaborador, os que o dono liberou, só em leitura. O adaptador
+  // Composio do colaborador é o das contas do dono (BRAIN_PESSOA = dono). Sem dono, ele fica sem Composio.
   const { __toolkits: toolkitsDasContas, ...registroAgentes } = agentes ?? {};
-  const agentesDosDonos = [];
-  for (const p of donos) for (const [a, agente] of Object.entries(registroAgentes)) {
-    if (a === REVY || !agente || typeof agente !== "object") continue;
-    const composio = porDono ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
-    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: p, BRAIN_AGENTE: a, ...variaveisDe(c.integracao) } };
-    agentesDosDonos.push({ p, a, agente, composio });
+  const agentesDasPessoas = [];
+  for (const p of nomes) for (const a of agentesDaPessoa(pessoas[p], registroAgentes)) {
+    const agente = registroAgentes[a];
+    if (!agente || typeof agente !== "object") continue;
+    const eDono = pessoas[p].dono === true, donoDasContas = eDono ? p : dono;
+    const composio = porDono && donoDasContas ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
+    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, ...(eDono ? {} : { BRAIN_SO_LEITURA: "1" }), ...variaveisDe(c.integracao) } };
+    agentesDasPessoas.push({ p, a, agente, composio, soLeitura: !eDono });
   }
   // Quem não é agente (a Revy de cada um, os colaboradores, a reflexão) nunca vê esses adaptadores.
-  const servidoresDosAgentes = agentesDosDonos.flatMap((x) => x.composio.map((c) => c.nome));
+  const servidoresDosAgentes = agentesDasPessoas.flatMap((x) => x.composio.map((c) => c.nome));
   const negaAgentes = servidoresDosAgentes.map((s) => `${s}__*`);
   const entries = {};
   for (const p of nomes) {
@@ -251,6 +279,11 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     for (const outra of nomes.filter((n) => n !== p)) {
       deny.push(`brain_${outra}__*`);
     }
+    // A Revy ganha o timesheet só se as contas dela incluem `timesheet`: `todas` vale para a do dono, não para a de quem não é.
+    const contasRevy = registroAgentes[REVY]?.contas ?? "todas";
+    const ts = regrasDoTimesheet(p, servidoresTs.includes(p) && (contasRevy === "todas" ? eDono : Array.isArray(contasRevy) && contasRevy.includes("timesheet")), eDono, servidoresTs);
+    allow.push(...ts.allow);
+    deny.push(...ts.deny);
     deny.push(...negaAgentes);
     // Code Mode (executor Node) roda no host do gateway e não é fronteira de segurança: só o dono o tem.
     // Skills do superpowers (programação: plano, TDD, debugging...) só para o dono, o único com shell, menos as que
@@ -264,8 +297,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     };
   }
 
-  for (const { p, a, agente, composio } of agentesDosDonos)
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes });
+  for (const { p, a, agente, composio, soLeitura } of agentesDasPessoas)
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, agente, composio, soLeitura, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, servidoresTs });
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
   // pasta do brain e propõe pela fila, sem escrever na própria área, sem web, navegador,
@@ -285,6 +318,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
           ...(escreve ? ["github_escrita__*"] : []),
           ...doWorkspace.map(([nome]) => `${nome}__*`),
           ...negaAgentes,
+          ...servidoresTs.map((p) => `timesheet_${p}__*`),
           ...nomes.map((p) => `brain_${p}__*`)],
         fs: { workspaceOnly: true },
       },
@@ -519,7 +553,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`))), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`)), pessoasComTokenDoTimesheet(pessoas)), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

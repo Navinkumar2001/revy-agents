@@ -2,7 +2,7 @@
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { readFileSync, rmSync } from 'node:fs';
 import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, MODELOS_DO_AGENTE, PERSONAGENS } from '../../ops/agente/agentes.mjs';
-import { arquivoAgentes, arquivoCrons, relativo } from '../../ops/comum/caminhos.mjs';
+import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
@@ -10,9 +10,10 @@ import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
 import { temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { lerCliente } from '../../ops/comum/cliente.mjs';
-import { lerPessoas, sincronizar } from '../../ops/pessoas/pessoa.mjs';
+import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
+import { nomeDe } from './perfil.mjs';
 
 // As contas Composio que `pessoa` (o dono) pode usar.
 const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
@@ -24,8 +25,13 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
   const especial = (id) => ({ id, toolkit: id, apelido: '' });
+  const pessoas = lerPessoas(raiz);
+  // Quem usa o agente: o dono em todos, o colaborador nos liberados; a Revy é de todos. Canais vêm do registro.
+  const canais = (p) => [...(typeof p.numero === 'string' ? ['whatsapp'] : []), ...(Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0 ? ['telegram'] : [])];
+  const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
+    .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), modelo: a.modelo, revy: id === REVY,
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), modelo: a.modelo, revy: id === REVY, quem: quem(id),
     // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
     contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
       : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
@@ -47,6 +53,7 @@ export function opcoesDoAgente({ raiz, env, claudeLogado, pessoa }) {
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
   if (env.GITHUB_TOKEN?.trim()) contas.push(especial('github'));
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
+  if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   const disponivel = { openclaw: true, 'claude-code': temClaudeCodeDeepseek(env), claude: lerCliente(raiz).terminal === true && claudeLogado === true };
   return { contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS] };
 }
@@ -56,10 +63,40 @@ const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: t
 
 // Uma fila por raiz: criar, salvar e apagar rodam um de cada vez, então dois "Criar" iguais não viram `x` e `x-2`.
 const filas = new Map();
-export function aplicarAgente(args) {
-  const fim = (filas.get(args.raiz) ?? Promise.resolve()).then(() => aplicar(args));
-  filas.set(args.raiz, fim.catch(() => {}));
+export function naFila(raiz, tarefa) {
+  const fim = (filas.get(raiz) ?? Promise.resolve()).then(tarefa);
+  filas.set(raiz, fim.catch(() => {}));
   return fim;
+}
+export const aplicarAgente = (args) => naFila(args.raiz, () => aplicar(args));
+
+// Tira o id de agente apagado da lista de cada pessoa (lista que esvazia perde o campo; "todos" fica). Devolve se mudou algo.
+function tirarDasPessoas(raiz, id) {
+  const pessoas = lerPessoas(raiz); let mudou = false;
+  for (const p of Object.keys(pessoas)) {
+    const lista = pessoas[p].agentes;
+    if (!Array.isArray(lista) || !lista.includes(id)) continue;
+    const { agentes, ...resto } = pessoas[p], sobra = lista.filter((x) => x !== id);
+    pessoas[p] = sobra.length ? { ...resto, agentes: sobra } : resto; mudou = true;
+  }
+  if (mudou) gravarPessoas(raiz, pessoas);
+  return mudou;
+}
+
+// Rollback do apagar: relê as pessoas de agora e põe de volta só o id removido na lista de quem o tinha; o resto fica.
+function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
+  try {
+    if (depois === null || readFileSync(arquivo, 'utf8') === depois) return devolver(arquivo, antes);
+    const agora = JSON.parse(readFileSync(arquivo, 'utf8')), velho = JSON.parse(antes);
+    for (const p of Object.keys(velho)) {
+      const lista = velho[p].agentes;
+      if (!agora[p] || !Array.isArray(lista) || !lista.includes(id)) continue;
+      if (typeof agora[p].agentes === 'string') continue;
+      const atual = Array.isArray(agora[p].agentes) ? agora[p].agentes : [];
+      if (!atual.includes(id)) agora[p].agentes = [...lista.filter((x) => x === id || atual.includes(x)), ...atual.filter((x) => !lista.includes(x))];
+    }
+    gravarAtomico(arquivo, JSON.stringify(agora, null, 2) + '\n');
+  } catch { devolver(arquivo, antes); }
 }
 
 // Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
@@ -70,8 +107,9 @@ async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, ago
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
   const crons = arquivoCrons(raiz);
+  const quemArq = arquivoPessoas(raiz), pessoasAntes = acao === 'apagar' ? lerTexto(quemArq) : null;
   const mexidos = [relativo.agentes];
-  let resposta, movidas = [];
+  let resposta, movidas = [], pessoasDepois = null;
   // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1). O id vem do nome; um agente renomeado pode ter ficado com ele.
   if (acao === 'criar' && typeof dados?.nome === 'string') { const novoId = slugDoNome(dados.nome, []); if (Object.hasOwn(lerAgentes(raiz), novoId)) throw erro(409, `Já existe um agente com esse endereço (${novoId}).`); }
   // Modelo que a máquina não tem (sem chave, sem terminal) só passa se já era o do agente.
@@ -80,12 +118,13 @@ async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, ago
     if (acao === 'apagar') {
       const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; movidas.push(c.id); const { agente, ...resto } = c; return resto; });
       apagarAgente(raiz, id); resposta = { id };
+      if (tirarDasPessoas(raiz, id)) { mexidos.push(relativo.pessoas); pessoasDepois = lerTexto(quemArq); }
       if (movidas.length) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
     } else {
       const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : salvarAgente(raiz, id, dados);
       resposta = { id: r.id, agente: r.agente };
     }
-  } catch (e) { devolver(arquivo, antes); throw e; }
+  } catch (e) { devolver(arquivo, antes); if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois); throw e; }
   try {
     if (acao === 'apagar') { await regenerar(); sincronizar(raiz); }
     else { sincronizar(raiz); await regenerar(); }
@@ -93,6 +132,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, ago
     devolver(arquivo, antes);
     // As rotinas voltam ao agente relendo o arquivo de agora: o que foi escrito nesse meio tempo fica.
     if (movidas.length) { try { gravarAtomico(crons, JSON.stringify(lerCrons(raiz).map((c) => movidas.includes(c.id) && c.agente === undefined ? { ...c, agente: id } : c), null, 2) + '\n'); } catch { /* o registro é o que importa */ } }
+    if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois);
     try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
     // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
     await regenerar().catch(() => {});

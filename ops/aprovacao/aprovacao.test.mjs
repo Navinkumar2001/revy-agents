@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -309,6 +309,16 @@ test("o sim de lu no Telegram não decide pedido do dono (fixa)", async () => {
   assert.equal(await alvoDoSim(reg, "lu", "agent:lu:telegram:direct:990000000002", 2000), null);
   assert.deepEqual(await decidir(reg, { id: r.aprovacao.id, agente: "lu", decisao: "aceitar" }, 2000), { erro: "Pedido não encontrado." });
   assert.equal((await lerAprovacao(reg, r.aprovacao.id)).estado, "pendente");
+});
+
+test("ação do timesheet sempre pede cartão, mesmo sem verbo de ESCRITA no nome", () => {
+  const r = precisaDeSim("timesheet_ana__acao_lancar_horas", { projeto: "Obra X", valor: 2 });
+  assert.equal(r.onde, "Timesheet");
+  assert.match(r.titulo, /no timesheet\?$/);
+  assert.deepEqual(r.detalhes, [["Projeto", "Obra X"], ["Valor", "2"]]);
+  assert.equal(precisaDeSim("timesheet_ana__acao_iniciar_relogio", {}).titulo, "Você quer iniciar o relógio no timesheet?");
+  assert.equal(precisaDeSim("timesheet_ana__listar_projetos", {}), null);
+  assert.ok(ACAO_TIMESHEET.test("timesheet__acao_x"));
 });
 
 test("painel: pendentesDaPessoa e decidir por pessoa cobrem todas as entradas do dono; os canais seguem exatos", async () => {

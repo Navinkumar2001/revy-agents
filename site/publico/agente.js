@@ -116,3 +116,46 @@ document.getElementById('apagar-abrir')?.addEventListener('click', () => {
   dlg.showModal(); document.getElementById('apagar-nao').focus();
 });
 document.getElementById('apagar-nao').addEventListener('click', () => dlg.close());
+
+// ---- Quem fala com ele (acesso por pessoa) ----
+// Bloco à parte: o dono vê todas as pessoas e liga ou desliga o agente para cada uma (grava na hora).
+// O dono e a Revy não têm troca: o dono usa todos os agentes e todos falam com a Revy.
+const CANAIS = {
+  telegram: { nome: 'Telegram', marca: () => marcaFonte('telegram') },
+  whatsapp: { nome: 'WhatsApp', marca: () => ({ vb: '0 0 24 24', miolo: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 20l1.3-4.2A8 8 0 1 1 8.4 18.8Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 9.5c.4 2.4 2.1 4.1 5 5l1.2-1.3-1.8-1-.8.6c-.9-.4-1.5-1-1.9-1.9l.6-.8-1-1.8Z"/>' }) },
+};
+const canalHtml = (c) => {
+  const m = CANAIS[c]?.marca(); if (!m) return '';
+  return `<span class="canal"><svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>${CANAIS[c].nome}</span>`;
+};
+function quemFalaHtml(pessoas, todosIds) {
+  const linhas = [...pessoas].sort((a, b) => (b.papel === 'dono') - (a.papel === 'dono')).map((p) => {
+    const fixa = p.papel === 'dono' || ehRevy, liga = fixa || p.agentes === 'todos' || (Array.isArray(p.agentes) && p.agentes.includes(id));
+    const canais = (agente.quem.find((q) => q.pessoa === p.id)?.canais ?? [...(p.whatsapp ? ['whatsapp'] : []), ...(p.telegram ? ['telegram'] : [])]).map(canalHtml).join('');
+    return `<li><div class="quem-linha"><strong>${escapar(p.nome)}</strong><span class="canais">${canais}</span><button type="button" class="troca" role="switch" data-p="${escapar(p.id)}" aria-checked="${liga}" aria-label="${escapar(p.nome)}"${fixa ? ' disabled' : ''}></button></div></li>`;
+  }).join('');
+  return `<h2>Quem fala com ele</h2><ul class="quem-lista" id="quem-lista">${linhas}</ul>${ehRevy ? '' : '<a class="acao fantasma" id="quem-liberar" href="/pessoas">+ Liberar para outra pessoa</a>'}<p class="erro" id="erro-quem" role="alert" hidden></p>`;
+}
+async function montarQuemFala() {
+  let pessoas, todosIds;
+  try {
+    const [p, a] = await Promise.all([pegar('/api/pessoas'), pegar('/api/agentes')]);
+    pessoas = p.pessoas; todosIds = a.agentes.filter((x) => !x.revy).map((x) => x.id);
+  } catch { return; } // sem a lista de pessoas o bloco não aparece
+  const bloco = document.createElement('div'); bloco.className = 'bloco vidro'; bloco.id = 'quem-fala';
+  raiz.insertBefore(bloco, document.getElementById('salvar'));
+  const desenhar = () => { bloco.innerHTML = quemFalaHtml(pessoas, todosIds); };
+  desenhar();
+  let ocupado = false;
+  bloco.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-p]'); if (!b || ocupado) return;
+    const pessoa = pessoas.find((x) => x.id === b.dataset.p), liga = b.getAttribute('aria-checked') !== 'true';
+    const atuais = pessoa.agentes === 'todos' ? todosIds : pessoa.agentes;
+    const novos = liga ? [...atuais, id] : atuais.filter((x) => x !== id);
+    const aviso = document.getElementById('erro-quem'); aviso.hidden = true; ocupado = true; b.setAttribute('aria-disabled', 'true');
+    try { await enviar('/api/pessoas/agentes', csrf, { pessoa: pessoa.id, agentes: novos }); pessoa.agentes = novos; b.setAttribute('aria-checked', String(liga)); }
+    catch (e) { aviso.textContent = e.message; aviso.hidden = false; }
+    b.removeAttribute('aria-disabled'); ocupado = false;
+  });
+}
+await montarQuemFala();

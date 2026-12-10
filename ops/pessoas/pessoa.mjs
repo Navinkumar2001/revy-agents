@@ -18,12 +18,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PERFIL_REFLEXAO, PESSOA_COLETA } from "./pessoa-base.mjs";
+import { PERFIL_REFLEXAO, PESSOA_COLETA, variavelDoToken } from "./pessoa-base.mjs";
+import { definirVariavel } from "../comum/env-arquivo.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { donoDoTelegram } from "../canal/telegram.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
-import { REVY, lerAgentes } from "../agente/agentes.mjs";
+import { REVY, idValido, lerAgentes } from "../agente/agentes.mjs";
 import { indiceDeSkills } from "../skills/skills-do-motor.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
@@ -59,7 +60,9 @@ export function lerPessoas(raiz) {
 //                            opcional (AAAA-MM-DD, vale até o fim do dia). Quem aplica é ops/aprovacao/permissoes.mjs.
 // A pasta do brain e o navegador não entram por exceção: são da própria pessoa ou do dono.
 const TOOL_DE_INTEGRACAO = /^[a-z0-9][a-z0-9_-]*__[A-Za-z0-9_-]+$/;
-const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__/i;
+const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__|^timesheet(_[a-z0-9-]+)?__/i;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATA = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function dataValida(texto) {
@@ -74,6 +77,12 @@ export function validarPermissoes(pessoas) {
     if (pessoa === PESSOA_COLETA) throw new Error(`nome reservado: ${pessoa} (é a coleta de fatos das fontes)`);
     if (!perfil || typeof perfil !== "object") continue; // o resto do perfil é conferido em ops/agente/config.mjs
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
+    if (perfil.agentes !== undefined && perfil.agentes !== "todos" && !(Array.isArray(perfil.agentes) && perfil.agentes.every(idValido))) throw new Error(`${pessoa}: agentes deve ser "todos" ou uma lista de ids de agente`);
+    if (perfil.timesheetAcoes !== undefined && typeof perfil.timesheetAcoes !== "boolean") throw new Error(`${pessoa}: timesheetAcoes deve ser booleano`);
+    if (perfil.timesheet !== undefined) {
+      const t = perfil.timesheet;
+      if (!t || typeof t !== "object" || Array.isArray(t) || typeof t.usuario !== "string" || !EMAIL.test(t.usuario) || (t.id !== undefined && !UUID.test(t.id)) || (t.tokenId !== undefined && !UUID.test(t.tokenId))) throw new Error(`${pessoa}: timesheet deve ser { usuario (e-mail), id? (uuid), tokenId? (uuid) }`);
+    }
     if (perfil.liberado === undefined) continue;
     if (!Array.isArray(perfil.liberado)) throw new Error(`${pessoa}: liberado deve ser uma lista`);
     const vistas = new Set();
@@ -104,6 +113,28 @@ export function definirPermissoes(raiz, pessoa, { papel, desenvolvedor = false, 
   if (desenvolvedor !== true && desenvolvedor !== false) throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
   validarPermissoes({ [pessoa]: { ...novo, liberado } });
   gravarPessoas(raiz, { ...pessoas, [pessoa]: novo });
+}
+
+// Agentes (além da Revy, que toda pessoa tem) que a pessoa pode usar: "todos" ou uma lista de ids.
+// O dono sempre usa todos. Sem o campo, só a Revy. Id que não existe mais é ignorado.
+export function agentesDaPessoa(perfil, agentes) {
+  const ids = Object.keys(agentes).filter((id) => id !== REVY);
+  const lista = perfil?.dono === true || perfil?.agentes === "todos" ? ids : Array.isArray(perfil?.agentes) ? ids.filter((id) => perfil.agentes.includes(id)) : [];
+  return lista.sort();
+}
+
+// Quais agentes a pessoa pode usar (tela Pessoas do painel). Lista vazia tira o campo; id que não existe sai.
+export function definirAgentesDaPessoa(raiz, pessoa, lista) {
+  const pessoas = lerPessoas(raiz);
+  if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
+  if (pessoas[pessoa].dono === true) throw new Error("O dono usa todos os agentes.");
+  if (lista !== "todos" && !Array.isArray(lista)) throw new Error('agentes deve ser "todos" ou uma lista de ids de agente');
+  const { agentes: _a, ...resto } = pessoas[pessoa];
+  const existentes = Object.keys(lerAgentes(raiz)).filter((id) => id !== REVY);
+  const escolhidos = lista === "todos" ? "todos" : existentes.filter((id) => lista.includes(id));
+  const novo = escolhidos === "todos" || escolhidos.length ? { ...resto, agentes: escolhidos } : resto;
+  gravarPessoas(raiz, { ...pessoas, [pessoa]: novo });
+  return novo;
 }
 
 export function gravarPessoas(raiz, pessoas) {
@@ -198,6 +229,8 @@ export function juntarDiario(pasta) {
   return pedacos.length;
 }
 
+const donoDe = (registro) => Object.keys(registro).sort().find((n) => registro[n]?.dono === true);
+
 export function sincronizar(raiz) {
   const base = join(raiz, "privado");
   if (!existsSync(base)) return [];
@@ -209,32 +242,39 @@ export function sincronizar(raiz) {
   try { agentes = lerAgentes(raiz); } catch (err) { erroAgentes = err; }
   for (const pessoa of pessoas) {
     copiar(raiz, join(base, pessoa), pessoa);
-    if (agentes && registro[pessoa]?.dono === true) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes);
+    if (agentes && registro[pessoa]) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes, agentesDaPessoa(registro[pessoa], agentes), registro[pessoa], donoDe(registro));
     juntarDiario(join(base, pessoa));
   }
   if (erroAgentes) throw erroAgentes;
   return pessoas;
 }
 
-// Cada agente do dono tem a pasta privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md.
-// A pasta de agente apagado sai, só se tem AGENTE.md (foi a sincronização que a criou); o que está fora de agentes/ não se mexe. O .gitignore da pasta
+// Cada agente que a pessoa usa (agentesDaPessoa: o dono, todos; o colaborador, os liberados) tem a pasta
+// privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md. A pasta de agente que não existe mais em
+// config/agentes.json sai, só se tem AGENTE.md (foi a sincronização que a criou); a de acesso tirado fica (histórico),
+// e o que está fora de agentes/ não se mexe. Pessoa fora do registro nem entra aqui. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
 export const pastaDoAgente = (raiz, pessoa, id) => join(raiz, "privado", pessoa, "agentes", id);
-function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
+function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids, ficha, dono) {
   const base = join(pasta, "agentes");
-  const ids = Object.keys(agentes).filter((id) => id !== REVY);
+  const existentes = Object.keys(agentes).filter((id) => id !== REVY);
   if (ids.length === 0 && !existsSync(base)) return;
   mkdirSync(base, { recursive: true });
   writeFileSync(join(base, ".gitignore"), "*\n");
   for (const entrada of readdirSync(base, { withFileTypes: true })) {
-    if (entrada.isDirectory() && !ids.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
+    if (entrada.isDirectory() && !existentes.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
   }
   for (const id of ids) {
-    const { nome, faz, instrucoes } = agentes[id];
+    const { nome, faz, instrucoes, contas } = agentes[id];
+    // Agente com a conta timesheet e pessoa sem login: diz o que responder (o registro não tem nome de exibição, vale o slug).
+    const semLogin = Array.isArray(contas) && contas.includes("timesheet") && !ficha?.timesheet
+      ? `
+
+Se ${pessoa} não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao ${dono ?? "dono"}."` : "";
     const dir = pastaDoAgente(raiz, pessoa, id);
     mkdirSync(dir, { recursive: true });
     copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n`);
-    writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}\n`);
+    writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}${semLogin}\n`);
   }
 }
 
@@ -271,6 +311,7 @@ export function remover(raiz, { pessoa }) {
   if (!registro[pessoa]) throw new Error(`${pessoa} não está cadastrada`);
   const { [pessoa]: _, ...resto } = registro;
   gravarPessoas(raiz, resto);
+  definirVariavel(raiz, variavelDoToken(pessoa), null); // o token do timesheet não fica no .env
   // Não apaga: quem tira o cron é o operador. Fica a lista para o CLI avisar.
   const crons = lerCrons(raiz).filter((c) => c.pessoa === pessoa).map((c) => c.id);
   return { pessoa, crons };

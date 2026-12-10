@@ -2,6 +2,7 @@
 // O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
 import { marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
+import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 const $ = id => document.getElementById(id);
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
 
@@ -74,11 +75,13 @@ function ficha() {
   // `whatsapp` só vem quando o canal está ativo: sem a chave, a ficha é a de hoje.
   $('ficha-ligacoes').replaceChildren(lig(p.telegram, p.telegram ? 'Telegram ligado' : 'Sem Telegram'), ...('whatsapp' in p ? [lig(p.whatsapp, p.whatsapp ? 'WhatsApp ligado' : 'Sem WhatsApp')] : []));
   telegram(p);
+  timesheet(p);
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
   $('desenvolvedor').checked = rascunho.desenvolvedor;
   apps();
+  agentes(p);
   barra();
 }
 
@@ -111,6 +114,92 @@ async function gravarTelegram(id, valor, ok) {
     telegramOcupado = false;
     if (sel === id) { elenco(); ficha(); $('telegram-nota').textContent = ok; }
   } catch (e) { telegramOcupado = false; if ($('telegram-nota')) { $('telegram-nota').classList.add('erro'); $('telegram-nota').textContent = e.message; } }
+}
+
+// Timesheet da pessoa (entrega 8): login (e-mail) e token. O token nunca volta do servidor: o campo nasce vazio e, com o
+// login salvo, mostra "Token salvo"; campo vazio ao salvar mantém o token guardado. Sem TS_MCP_URL, só o aviso.
+let timesheetOcupado = false;
+function timesheet(p) {
+  const antigo = $('ficha-timesheet'), digitado = antigo?.dataset.pessoa === p.id ? { usuario: $('ts-usuario')?.value, token: $('ts-token')?.value } : {};
+  antigo?.remove();
+  const bloco = el('section', 'bloco'); bloco.id = 'ficha-timesheet'; bloco.dataset.pessoa = p.id; bloco.setAttribute('aria-labelledby', 'timesheet-titulo');
+  const titulo = el('h3', null, 'Timesheet'); titulo.id = 'timesheet-titulo';
+  bloco.append(titulo);
+  if (!dados.timesheetDisponivel) { bloco.append(el('p', 'tudo', 'Timesheet não configurado neste servidor.')); document.querySelector('#ficha .bloco').after(bloco); return; }
+  const rUsuario = el('label', null, 'Login (e-mail)'); rUsuario.htmlFor = 'ts-usuario';
+  const usuario = el('input'); usuario.id = 'ts-usuario'; usuario.type = 'email'; usuario.autocomplete = 'off'; usuario.value = digitado.usuario || p.timesheet?.usuario || '';
+  const rToken = el('label', null, 'Token'); rToken.htmlFor = 'ts-token';
+  const token = el('input'); token.id = 'ts-token'; token.type = 'password'; token.autocomplete = 'off'; token.placeholder = p.tokenSalvo ? 'Token salvo' : ''; token.value = digitado.token ?? '';
+  const gravar = el('button', 'primary-button', 'Salvar login'); gravar.id = 'ts-salvar'; gravar.type = 'button';
+  const linha = el('div', 'telegram-linha'); linha.append(token, gravar);
+  if (p.timesheet) { const tirar = el('button', 'text-button', 'Tirar'); tirar.id = 'ts-tirar'; tirar.type = 'button'; tirar.addEventListener('click', () => gravarTimesheet(p.id, { usuario: null }, 'Login do timesheet tirado.')); linha.append(tirar); }
+  const nota = el('p', 'msg', ''); nota.id = 'ts-nota'; nota.setAttribute('aria-live', 'polite');
+  gravar.addEventListener('click', () => gravarTimesheet(p.id, { usuario: usuario.value.trim(), ...(token.value.trim() && { token: token.value.trim() }) }, 'Login do timesheet salvo.'));
+  for (const c of [usuario, token]) c.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gravar.click(); } });
+  bloco.append(rUsuario, usuario, rToken, linha);
+  // Escondido até a entrega 7 (aprovação pelo dono): hoje nada lê `timesheetAcoes`. A API segue aceitando o campo.
+  if (false && p.papel !== 'dono' && p.timesheet) {
+    const chave = el('label', 'chave'), caixa = el('input'); caixa.type = 'checkbox'; caixa.id = 'ts-acoes'; caixa.setAttribute('role', 'switch'); caixa.checked = p.timesheetAcoes;
+    const texto = el('span'); texto.append(el('b', null, 'Pode lançar e alterar horas'));
+    chave.append(caixa, el('span', 'chave-trilho'), texto); chave.children[1].setAttribute('aria-hidden', 'true');
+    caixa.addEventListener('change', () => gravarTimesheet(p.id, { usuario: p.timesheet.usuario, timesheetAcoes: caixa.checked }, caixa.checked ? 'Pode lançar e alterar horas.' : 'Só consulta horas.'));
+    bloco.append(chave);
+  }
+  bloco.append(nota);
+  document.querySelector('#ficha .bloco').after(bloco);
+}
+async function gravarTimesheet(id, corpo, ok) {
+  if (timesheetOcupado) return;
+  const nota = $('ts-nota'); nota.classList.remove('erro');
+  timesheetOcupado = true; nota.textContent = 'Salvando…';
+  try {
+    const d = await pedir('/api/pessoas/timesheet', { pessoa: id, ...corpo });
+    dados.pessoas = dados.pessoas.map(x => (x.id === id ? d.pessoa : x));
+    timesheetOcupado = false;
+    if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); $('ts-nota').textContent = d.aviso || ok; }
+  } catch (e) { timesheetOcupado = false; if ($('ts-nota')) { $('ts-nota').classList.add('erro'); $('ts-nota').textContent = e.message; } }
+}
+// Agentes que a pessoa usa (a Revy é de todos e não entra). Cada troca grava na hora, sem passar pela barra Salvar.
+let agentesOcupado = false;
+function troca(rotulo, ligada, desligada, id, chave) {
+  const b = el('button', 'troca'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligada)); b.setAttribute('aria-label', rotulo); b.disabled = desligada;
+  if (id) b.id = id;
+  b.dataset.chave = chave ?? id ?? '';
+  return b;
+}
+function agentes(p) {
+  const bloco = $('agentes-pessoa'), corpo = $('agentes-corpo');
+  const lista = dados.agentes ?? [];
+  bloco.hidden = !lista.length;
+  if (!lista.length) return;
+  if (p.papel === 'dono') { corpo.replaceChildren(el('p', 'tudo', 'Todos os agentes')); return; }
+  const todos = p.agentes === 'todos', ligados = todos ? lista.map(a => a.id) : p.agentes;
+  const salvar = valor => gravarAgentes(p.id, valor);
+  const linhaTodos = el('div', 'agente-linha todos'), t = troca('Todos os agentes', todos, false, 'agentes-todos');
+  t.addEventListener('click', () => salvar(todos ? ligados : 'todos'));
+  linhaTodos.append(el('b', null, 'Todos os agentes'), t);
+  const ul = el('ul', 'agentes-lista');
+  for (const a of lista) {
+    const li = el('li', 'agente-linha'), av = el('span', 'agente-av'); av.innerHTML = avatarHtml(a, 34);
+    const on = ligados.includes(a.id), b = troca(a.nome, on, todos, null, a.id);
+    b.addEventListener('click', () => salvar(on ? ligados.filter(x => x !== a.id) : [...ligados, a.id]));
+    li.append(av, el('b', null, a.nome), b);
+    ul.append(li);
+  }
+  corpo.replaceChildren(linhaTodos, ul);
+  ajustarAvatares(corpo);
+}
+async function gravarAgentes(id, valor) {
+  if (agentesOcupado) return;
+  const nota = $('agentes-msg'); nota.classList.remove('erro'); nota.textContent = '';
+  agentesOcupado = true;
+  const foco = document.activeElement?.dataset?.chave;
+  try {
+    const d = await pedir('/api/pessoas/agentes', { pessoa: id, agentes: valor });
+    dados.pessoas = dados.pessoas.map(x => (x.id === id ? { ...x, agentes: d.pessoa.agentes } : x));
+  } catch (e) { nota.classList.add('erro'); nota.textContent = e.message; }
+  agentesOcupado = false;
+  if (sel === id) { agentes(pessoa(id)); if (foco) document.querySelector(`#agentes-pessoa [data-chave="${CSS.escape(foco)}"]`)?.focus(); }
 }
 
 // Cada aplicativo tem um acesso só: nenhum, só ler ou ler e fazer. Por baixo, cada tool do aplicativo vira uma liberação.
@@ -259,6 +348,7 @@ addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 try {
   dados = await buscar('/api/pessoas');
   csrf = dados.csrf;
+  dados.agentes = (await buscar('/api/agentes').catch(() => ({ agentes: [] }))).agentes.filter(a => !a.revy);
   const pedida = new URLSearchParams(location.search).get('pessoa');
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];
