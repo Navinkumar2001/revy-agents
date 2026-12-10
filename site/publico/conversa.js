@@ -123,6 +123,7 @@ function controles() {
   }
   for (const id of ['criar-nome', 'criar-hora', 'criar-dias']) $(id).disabled = ocupada();
   $('cancelar').hidden = !ocupada();
+  repintarParar();
   // Parar já pedido: o botão espera a resposta (o Claude Code salva o que estava feito antes de responder).
   $('cancelar').disabled = Boolean(emCurso.get(conversa)?.cancelado);
   $('escolher-projeto').disabled = ocupada();
@@ -1275,12 +1276,54 @@ function pintarRepos() {
   sel.replaceChildren(...repos.map(r => Object.assign(elemento('option', r.repo), { value: r.repo })));
   if (repos.some(r => r.repo === antes)) sel.value = antes;
 }
+// Só links do GitHub viram link; qualquer outra coisa que o servidor mande fica sem href.
+function urlDaPr(pr) {
+  try { const u = new URL(pr); return u.protocol === 'https:' && u.hostname === 'github.com' ? u.href : null; } catch { return null; }
+}
 function botaoDeAcao(texto, classe, aoClicar) {
   const b = elemento('button', texto, classe); b.type = 'button'; b.addEventListener('click', aoClicar); return b;
+}
+// Ação sem volta (main, cancelar): o primeiro clique pede confirmação no próprio botão por 5 s; só o segundo age.
+function botaoConfirmado(texto, confirmar, classe, aoConfirmar) {
+  let timer = null;
+  const b = botaoDeAcao(texto, classe, () => {
+    if (timer) { clearTimeout(timer); timer = null; aoConfirmar(); return; }
+    b.textContent = confirmar; b.classList.add('confirmando');
+    timer = setTimeout(() => { timer = null; b.textContent = texto; b.classList.remove('confirmando'); }, 5000);
+  });
+  return b;
+}
+// Parar de uma etapa cancela o card: mesmo pedido de confirmação, no próprio botão.
+let confirmandoParar = null;
+function repintarParar() {
+  const card = Boolean(cardAtual) && emCurso.get(conversa)?.card !== undefined, conf = $('parar-conf');
+  if (!card) { clearTimeout(confirmandoParar); confirmandoParar = null; }
+  const pedindo = card && Boolean(confirmandoParar);
+  conf.hidden = !pedindo; conf.textContent = pedindo ? 'Confirmar: cancelar o card?' : '';
+  $('cancelar').classList.toggle('confirmando', pedindo);
+  const rotulo = card ? (pedindo ? 'Confirmar: cancelar o card?' : 'Cancelar card') : 'Parar';
+  $('cancelar').title = rotulo; $('cancelar').setAttribute('aria-label', rotulo);
+}
+// Guarda o que a pessoa já marcou ou escreveu na pergunta (e no pedido de mudança) para o repintar da leitura não apagar.
+function estadoDosCampos() {
+  const campos = [...$('esteira-ponta').querySelectorAll('.es-pergunta input, .es-mudanca textarea')];
+  const form = $('esteira-ponta').querySelector('.es-pergunta');
+  return { id: form?.dataset.id ?? null, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
+}
+function restaurarCampos(antes, raiz) {
+  for (const c of raiz.querySelectorAll('.es-pergunta input, .es-mudanca textarea')) {
+    const nome = c.name || 'mudanca';
+    for (const x of antes.valores) {
+      if (x.n !== nome) continue;
+      if (c.type === 'radio' || c.type === 'checkbox') { if (x.marcado && x.v === c.value) c.checked = true; }
+      else if (x.v && !c.value) c.value = x.v;
+    }
+  }
 }
 function pintarEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
   pintarRepos();
+  const antes = estadoDosCampos();
   faixa.hidden = !c; ponta.replaceChildren(); ponta.hidden = true;
   if (!c) { controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
@@ -1291,7 +1334,7 @@ function pintarEsteira() {
     const b = botaoDeAcao(nome, 'es-link', () => { arquivoAberto = arquivoAberto === chave ? null : chave; pintarEsteira(); });
     b.setAttribute('aria-pressed', String(arquivoAberto === chave)); links.append(b);
   }
-  if (typeof card.pr === 'string' && /^https:\/\//.test(card.pr)) { const a = elemento('a', 'PR', 'es-link'); a.href = card.pr; a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
+  if (urlDaPr(card.pr)) { const a = elemento('a', 'PR', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
   if (links.childElementCount) faixa.append(links);
   const ativo = card.estado !== 'feito' && card.estado !== 'cancelado';
   if (arquivoAberto && arquivos?.[arquivoAberto]) {
@@ -1304,6 +1347,7 @@ function pintarEsteira() {
   if (perguntaAberta?.id && Array.isArray(perguntaAberta.perguntas) && perguntaAberta.perguntas.length) {
     const tpl = document.createElement('template'); tpl.innerHTML = perguntaHtml(perguntaAberta);
     const form = tpl.content.firstElementChild, caixa = elemento('section', undefined, 'es-caixa');
+    if (antes.id === perguntaAberta.id) restaurarCampos(antes, form);
     caixa.append(elemento('h3', 'O agente perguntou', 'es-titulo'), form); ponta.append(caixa);
     form.addEventListener('submit', e => {
       e.preventDefault();
@@ -1324,13 +1368,14 @@ function pintarEsteira() {
       const ok = elemento('button', 'Enviar mudança', 'primary-button'); ok.type = 'submit';
       f.append(t, ok);
       f.addEventListener('submit', e => { e.preventDefault(); if (t.value.trim()) { pedindoMudanca = false; agirNoCard('/api/esteira/mudar', { texto: t.value.trim() }); } });
+      restaurarCampos(antes, f);
       caixa.append(f);
     }
     ponta.append(caixa);
   }
   const botoes = elemento('div', undefined, 'es-acoes');
-  if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoDeAcao('Mandar na main', 'es-secundario', () => agirNoCard('/api/esteira/main')));
-  if (ativo) botoes.append(botaoDeAcao('Cancelar', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')));
+  if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
+  if (ativo) botoes.append(botaoConfirmado('Cancelar', 'Confirmar: cancelar o card?', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')));
   if (botoes.childElementCount) ponta.append(botoes);
   ponta.hidden = ponta.childElementCount === 0;
   controles();
@@ -1881,6 +1926,8 @@ $('cancelar').addEventListener('click', () => {
   if (t.cancelado) return;
   // Etapa da esteira: Parar cancela o card (o servidor encerra a etapa e o andamento some).
   if (t.card !== undefined) {
+    if (!confirmandoParar) { confirmandoParar = setTimeout(() => { confirmandoParar = null; repintarParar(); }, 5000); repintarParar(); return; }
+    clearTimeout(confirmandoParar); confirmandoParar = null;
     t.cancelado = true; controles();
     pedir('/api/esteira/cancelar', { numero: t.card }).catch(e => { t.cancelado = false; erroDoChat(e.message); controles(); }).then(() => atualizarCard(true));
     return;

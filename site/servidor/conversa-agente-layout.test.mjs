@@ -333,6 +333,10 @@ test('esteira: Mandar na main só existe quando o servidor permite', sem, async 
   assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').getAttribute('href'), 'https://github.com/gacherubini/app-a/pull/3');
   const com = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: true }, { estado: 'pr-pronta', etapa: 'pr' }) }) });
   await com.p.getByRole('button', { name: 'Mandar na main' }).click();
+  await com.p.getByRole('button', { name: 'Confirmar: mandar na main?' }).waitFor();
+  await com.p.waitForTimeout(200);
+  assert.equal(com.posts.some((x) => x.url === '/api/esteira/main'), false);
+  await com.p.getByRole('button', { name: 'Confirmar: mandar na main?' }).click();
   for (let i = 0; i < 50 && !com.posts.some((x) => x.url === '/api/esteira/main'); i++) await com.p.waitForTimeout(50);
   assert.deepEqual(com.posts.find((x) => x.url === '/api/esteira/main').corpo, { numero: 7 });
 });
@@ -355,6 +359,11 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   await r.p.locator('.cv-cartao-topo').click();
   assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Dev começou/);
   assert.equal(await r.p.locator('#cancelar').isVisible(), true);
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
+  await r.p.locator('#cancelar').click();
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  await r.p.waitForTimeout(200);
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
   await r.p.locator('#cancelar').click();
   for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
@@ -377,4 +386,35 @@ test('esteira: Novo pedido num agente com esteira (id qualquer) cria o card com 
   await sem_.p.locator('#cabeca-agente').waitFor();
   assert.equal(await sem_.p.locator('#esteira-repo').isVisible(), false);
   assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
+});
+
+test('esteira: o link da PR só vale para github.com', sem, async (t) => {
+  for (const pr of ['https://evil.example/gacherubini/app-a/pull/3', 'javascript:alert(1)', 'https://github.com.evil.example/x']) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'pr-pronta', etapa: 'pr', pr }) }) });
+    await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+    assert.equal(await r.p.locator('#faixa-esteira a').count(), 0, pr);
+  }
+});
+
+test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz POST', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
+  await r.p.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
+  await r.p.waitForTimeout(200);
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
+  await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).click();
+  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
+});
+
+test('esteira: o que a pessoa marcou ou escreveu na pergunta sobrevive à atualização do card', sem, async (t) => {
+  const estado = { card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) };
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
+  await r.p.locator('.es-pergunta').waitFor();
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
+  await r.p.locator('input[name=o1]').fill('Só a home');
+  estado.card = CARD({ perguntaAberta: PERGUNTA, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'pr', estado: 'agora' }] }, { estado: 'grill', etapa: 'grill' });
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ PR'));
+  assert.equal(await r.p.locator('input[name=q0][value="Reusar"]').isChecked(), true);
+  assert.equal(await r.p.locator('input[name=o1]').inputValue(), 'Só a home');
 });
