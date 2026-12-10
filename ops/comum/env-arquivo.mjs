@@ -28,3 +28,18 @@ export function definirVariavel(raiz, nome, valor) {
   if (process.platform !== "win32") chmodSync(temporario, 0o600);
   renameSync(temporario, arquivo);
 }
+
+// Lê as variáveis do .env da raiz: nome -> valor (sem aspas externas). Arquivo ausente: {}.
+export function lerVariaveis(raiz) {
+  const arquivo = join(raiz, ".env");
+  if (!existsSync(arquivo)) return {};
+  const saida = {};
+  for (const l of readFileSync(arquivo, "utf8").split(/\r?\n/)) {
+    const m = /^[ \t]*(?:export[ \t]+)?([A-Z_][A-Z0-9_]*)[ \t]*=(.*)$/.exec(l);
+    if (!m) continue;
+    let v = m[2].trim();
+    if (v.length >= 2 && /^(["']).*\1$/.test(v)) v = v.slice(1, -1);
+    if (!(m[1] in saida)) saida[m[1]] = v;
+  }
+  return saida;
+}

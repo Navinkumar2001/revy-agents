@@ -477,6 +477,22 @@ test("conferirPermissoes com pessoas ligado não regera quando nada mudou", asyn
   assert.equal(r.regenerada, false);
 });
 
+test("permissões: o token do timesheet vem do arquivo .env, não do ambiente da largada", async () => {
+  const raiz = mkdtempSync(join(tmpdir(), "timer-ts-"));
+  const estado = join(raiz, "estado");
+  mkdirSync(estado);
+  escrever(raiz, relativo.pessoas, JSON.stringify({ gustavo: { dono: true }, ana: { timesheet: { usuario: "a@x.com" } } }));
+  const AGORA = Date.parse("2026-10-19T15:00:00Z");
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA)));
+  const rodar = () => conferirPermissoes(raiz, { estado, regenerar: async () => { geradas++; } })(AGORA);
+  let geradas = 0;
+  writeFileSync(join(raiz, ".env"), "TS_MCP_URL=https://ts/mcp\n"); // login sem token: nada muda
+  assert.equal((await rodar()).regenerada, false);
+  writeFileSync(join(raiz, ".env"), "TS_MCP_URL=https://ts/mcp\nTS_TOKEN_ANA=segredo\n"); // token chegou só no arquivo
+  assert.equal((await rodar()).regenerada, true);
+  assert.equal(geradas, 1);
+});
+
 test("canaisDoHistorico segue o predicado a cada chamada", (t) => {
   const r = mkdtempSync(join(tmpdir(), "canais-"));
   mkdirSync(join(r, "config"), { recursive: true });

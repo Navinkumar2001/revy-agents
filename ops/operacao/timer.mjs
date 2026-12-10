@@ -21,7 +21,8 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { agentesParaConfig, montarConfig } from "../agente/config.mjs";
+import { agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet } from "../agente/config.mjs";
+import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
@@ -294,6 +295,12 @@ export function gerarConfigPeloGatewayAssincrono(raiz) {
   });
 }
 
+// O token vem do arquivo .env (o processo guarda o .env da largada); a URL cai no ambiente se o arquivo não a tem.
+function comTokenNoArquivo(raiz, pessoas) {
+  const arquivo = lerVariaveis(raiz);
+  return pessoasComTokenDoTimesheet(pessoas, arquivo, arquivo.TS_MCP_URL ?? process.env.TS_MCP_URL);
+}
+
 export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenerar = gerarConfigPeloGateway(raiz) } = {}) {
   return async (agora = Date.now()) => {
     const pessoas = lerPessoas(raiz);
@@ -301,7 +308,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const arquivo = join(estado, "openclaw.json");
     if (!existsSync(arquivo)) return { regenerada: false, vencidas };
     const atual = JSON.parse(readFileSync(arquivo, "utf8"));
-    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true })), !!process.env.TS_MCP_URL?.trim());
+    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true })), comTokenNoArquivo(raiz, pessoas));
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };

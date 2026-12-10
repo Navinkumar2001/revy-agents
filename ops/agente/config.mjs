@@ -147,7 +147,13 @@ function validar(pessoas) {
 // terminal: lerCliente(raiz).terminal. false = o dono fica sem shell e com arquivos só na área privada, como os outros perfis.
 // agentes: lerAgentes(raiz) mais `__toolkits` (conta -> toolkit, de lerDonas). Cada agente que não é a Revy, de cada dono,
 // ganha entrada própria (pessoa--agente). Sem agentes além da Revy, a config é a mesma de antes.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, timesheet = false) {
+// Quem ganha o servidor do timesheet: tem login e token não vazio em `env`, e há TS_MCP_URL. Sem isso a variável faltaria.
+export function pessoasComTokenDoTimesheet(pessoas, env = process.env, url = env.TS_MCP_URL) {
+  if (!url?.trim()) return [];
+  return Object.keys(pessoas).filter((p) => pessoas[p]?.timesheet && env[variavelDoToken(p)]?.trim());
+}
+
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = []) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -168,10 +174,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
       env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor, ...(p === dono ? comProspeccao : {}) },
     };
-    // Timesheet: um servidor por pessoa com login, só com TS_MCP_URL; o token de cada uma vai por referência.
-    if (timesheet && pessoas[p].timesheet) servers[`timesheet_${p}`] = { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: `Bearer \${${variavelDoToken(p)}}` } };
+    // Timesheet: um servidor por pessoa com login E token no .env (variável faltando invalida a config); o token vai por referência.
+    if (comToken.includes(p) && pessoas[p].timesheet) servers[`timesheet_${p}`] = { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: `Bearer \${${variavelDoToken(p)}}` } };
   }
-  const servidoresTs = timesheet ? nomes.filter((p) => pessoas[p].timesheet) : [];
+  const servidoresTs = nomes.filter((p) => comToken.includes(p) && pessoas[p].timesheet);
   const voz = modulos?.voz === true && vozComChave === true;
   const porDono = modulos?.pessoas === true;
   const donos = nomes.filter((p) => pessoas[p].dono === true);
@@ -547,7 +553,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`)), !!process.env.TS_MCP_URL?.trim()), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`)), pessoasComTokenDoTimesheet(pessoas)), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

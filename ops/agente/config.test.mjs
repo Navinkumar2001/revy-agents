@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentesComToolkits, montarConfig, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
+import { agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
@@ -909,8 +909,9 @@ test("agentes: CLI com composio-contas.json quebrado mantém o agente, sem tools
 
 const TS = { usuario: "u@x.com", id: "11111111-2222-4333-8444-555555555555", tokenId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" };
 const agentesTs = { revy: REVY_DO_ARQUIVO, trabalho: { ...financas, nome: "Trabalho", contas: ["timesheet"] }, __toolkits: toolkitsAg };
-const comTs = (pessoas, { timesheet = true, agentes = agentesTs } = {}) =>
-  montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, {}, [], modulosPessoas, false, true, agentes, timesheet);
+// `comToken`: quem tem TS_TOKEN_<P> no .env (por padrão, todos com login).
+const comTs = (pessoas, { comToken = Object.keys(pessoas).filter((p) => pessoas[p].timesheet), agentes = agentesTs } = {}) =>
+  montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, {}, [], modulosPessoas, false, true, agentes, comToken);
 const pessoasTs = { gustavo: { dono: true, timesheet: { ...TS, usuario: "g@x.com" } }, ana: { timesheet: TS, agentes: ["trabalho"] }, bia: { agentes: ["trabalho"] } };
 
 test("timesheet: a entrada de agente com a conta e login ganha só as tools da própria pessoa", () => {
@@ -926,8 +927,8 @@ test("timesheet: quem não tem login não ganha tool, e tudo dos outros fica neg
   assert.ok(["timesheet_ana__*", "timesheet_gustavo__*"].every((t) => e.deny.includes(t)));
 });
 
-test("timesheet: sem TS_MCP_URL (flag desligada) não há servidor nem tool", () => {
-  const c = comTs(pessoasTs, { timesheet: false });
+test("timesheet: sem TS_MCP_URL (lista vazia) não há servidor nem tool", () => {
+  const c = comTs(pessoasTs, { comToken: [] });
   assert.deepEqual(Object.keys(c.mcp.servers).filter((k) => k.startsWith("timesheet_")), []);
   assert.ok(!JSON.stringify(c.agents.entries).includes("timesheet_"));
 });
@@ -952,4 +953,24 @@ test("timesheet: o dono com a conta no agente mantém as ações; a reflexão ne
   const e = c.agents.entries["gustavo--trabalho"].tools;
   assert.ok(e.allow.includes("timesheet_gustavo__*") && !e.deny.includes("timesheet_gustavo__acao_*"));
   assert.ok(["timesheet_ana__*", "timesheet_gustavo__*"].every((t) => c.agents.entries[PERFIL_REFLEXAO].tools.deny.includes(t)));
+});
+
+test("timesheet: login sem token no .env não gera servidor nem tool (variável faltando invalidaria a config)", () => {
+  const c = comTs(pessoasTs, { comToken: ["gustavo"] });
+  assert.deepEqual(Object.keys(c.mcp.servers).filter((k) => k.startsWith("timesheet_")), ["timesheet_gustavo"]);
+  assert.ok(!JSON.stringify(c.agents.entries["ana--trabalho"].tools.allow).includes("timesheet_ana"));
+  assert.ok(!JSON.stringify(c).includes("TS_TOKEN_ANA"));
+});
+
+test("timesheet: pessoasComTokenDoTimesheet exige URL, login e token não vazio", () => {
+  const env = { TS_MCP_URL: "https://ts/mcp", TS_TOKEN_ANA: "x", TS_TOKEN_GUSTAVO: "  ", TS_TOKEN_BIA: "y" };
+  assert.deepEqual(pessoasComTokenDoTimesheet(pessoasTs, env), ["ana"]);
+  assert.deepEqual(pessoasComTokenDoTimesheet(pessoasTs, { ...env, TS_MCP_URL: "" }), []);
+});
+
+test("timesheet: a Revy de colaborador com contas em lista com timesheet ganha a tool, com acao_* negada", () => {
+  const agentes = { ...agentesTs, revy: { ...REVY_DO_ARQUIVO, contas: ["timesheet"] } };
+  const ana = comTs(pessoasTs, { agentes }).agents.entries.ana.tools;
+  assert.ok(ana.allow.includes("timesheet_ana__*"));
+  assert.ok(ana.deny.includes("timesheet_ana__acao_*") && ana.deny.includes("timesheet_gustavo__*"));
 });
