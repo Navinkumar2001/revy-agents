@@ -36,7 +36,7 @@ function cicloFalso(extra = {}) {
   return {
     chamadas,
     estadoDe: (c) => estados.get(c) ?? null,
-    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada, ...(estados.get(conversa)?.parado && { parado: true }) }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
+    preparar: async ({ conversa, repo, card = null }) => { chamadas.push(['preparar', repo]); const antes = estados.get(conversa), iniciada = antes?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada, ...(antes?.parado && { parado: true }), ...((card ?? antes?.card) != null && { card: card ?? antes.card }) }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
     iniciou: (c) => { estados.get(c).iniciada = true; },
     parou: (c) => { estados.get(c).parado = true; },
     consumirParado: (c) => { const e = estados.get(c); const v = e?.parado === true; if (e) delete e.parado; return v; },
@@ -924,14 +924,29 @@ test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nad
   assert.deepEqual(vistos[0].extraDirs, ['/w/estado/esteira/7']);
 });
 
-test('enviar numa conversa com etapa da esteira rodando dá 503 e não roda', async (t) => {
+test('enviar numa conversa com etapa da esteira rodando dá 409 e não roda', async (t) => {
   const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
   let soltar, chamadas = 0;
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { chamadas++; await new Promise((r) => { soltar = r; }); return ok(o); } });
   const etapa = cc.rodarEtapa({ card: CARD, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
   for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
-  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' }), (e) => e.status === 503 && e.message === 'Essa conversa está numa etapa da esteira agora.');
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' }), (e) => e.status === 409 && e.message === 'Essa conversa é de um card da esteira; fale pelo card.');
   assert.equal(chamadas, 1);
   soltar(); await etapa;
   assert.deepEqual(cc.andamento('gustavo'), []);
+});
+
+// Revisão final, I2: card parado (pr-pronta, travou, spec-para-aprovar) não tem etapa viva, mas a escrita já foi liberada.
+// Uma mensagem comum rodaria o fechar e empurraria na padrão sem PR: a marca do card no ciclo recusa sempre.
+test('enviar numa conversa de card sem etapa viva dá 409, não roda nem fecha', async (t) => {
+  const raiz = pasta(t);
+  let fechou = 0, chamadas = 0;
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }), fechar: async () => { fechou++; return { mudou: true, main: 'main', commit: 'abc' }; } };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { chamadas++; return ok(o); } });
+  await cc.rodarEtapa({ card: CARD, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.equal(chamadas, 1);
+  assert.equal(ciclo.estadoDe(CONVERSA).card, 7);
+  await assert.rejects(cc.enviar({ texto: 'manda isso', conversa: CONVERSA, pessoa: 'gustavo' }), (e) => e.status === 409 && e.message === 'Essa conversa é de um card da esteira; fale pelo card.');
+  assert.equal(chamadas, 1);
+  assert.equal(fechou, 0);
 });

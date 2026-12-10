@@ -40,7 +40,9 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
-const NA_ESTEIRA = 'Essa conversa está numa etapa da esteira agora.';
+// Conversa de card: só a esteira fala nela. Uma mensagem comum rodaria o `fechar` com a escrita que a etapa liberou e
+// empurraria na branch padrão sem PR nem confirmação.
+export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // `livre`: conversa liberada (repo-travado incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
 // `leitura`: a conversa não foi liberada . `brain`: a conversa é do próprio
@@ -142,8 +144,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
-    // A conversa de um card com etapa rodando: uma mensagem comum disputaria a mesma sessão do claude.
-    if (etapas.has(id)) throw erro(503, NA_ESTEIRA);
+    // Conversa de card (marcada pelo rodarEtapa no estado do ciclo), com ou sem etapa rodando: nunca pela rota comum.
+    if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
@@ -334,7 +336,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     }
     // Liberada antes do preparar: o `escrita` que ele devolve já sai verdadeiro na primeira etapa.
     if (ciclo.estadoDe(id)?.escrita !== true) ciclo.liberar({ conversa: id, ligar: true });
-    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '' });
+    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero });
     const agente = card.agente;
     let mcpConfig = null;
     const escolhido = ciclo.navegador(id);

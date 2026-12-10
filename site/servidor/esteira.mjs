@@ -125,6 +125,12 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
   const como409 = (e) => { throw e?.status ? e : erro(409, mascarar(e?.message ?? "Não consegui concluir.", segredosPadrao())); };
 
   return {
+    // A rota comum do Claude Code recusa conversa de card (até a de card na fila, que ainda não passou pelo rodarEtapa).
+    // Banco fora: false; a marca do card no estado do ciclo ainda segura as que já rodaram etapa.
+    async ehDeCard(conversa) {
+      if (typeof conversa !== "string" || !UUID.test(conversa)) return false;
+      try { return Boolean(await cardDaConversa(banco, conversa.toLowerCase())); } catch { return false; }
+    },
     // Corpo da resposta, ou undefined se o caminho não é desta tela.
     async ler(caminho, consulta, { dono }) {
       if (caminho === "/api/esteira/cards") return cards(consulta);

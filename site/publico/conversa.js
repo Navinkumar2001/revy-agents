@@ -1272,6 +1272,11 @@ const timersDeConfirmacao = new Set();
 let numeroPintado = null; // card da última pintura da faixa
 let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, arquivoAberto = null, pedindoMudanca = false;
 const cartoes = new Set(); // conversas que são de card: o servidor grava as mensagens delas, a página não salva
+// Conversa de um agente com esteira: 'carregando' até o GET do card voltar, 'erro' se ele falhou (não 404), 'nao' no 404.
+// Enquanto não é 'nao', o envio nunca cai na rota comum: ela empurraria na branch padrão sem PR (revisão final, I2).
+const situacaoCard = new Map();
+const AVISO_CARD_CARREGANDO = 'Ainda conferindo se esta conversa é de um card. Tente de novo em instantes.';
+const AVISO_CARD_ERRO = 'Não consegui conferir se esta conversa é de um card. Tente de novo.';
 const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-pronta', 'travou']);
 const esteiraDoAgente = () => (Array.isArray(agenteFixo?.esteira?.repos) ? agenteFixo.esteira : null);
 const modoNovoPedido = () => Boolean(esteiraDoAgente() && !cardAtual && atuais.length === 0 && !somenteLeitura && !agenteApagado);
@@ -1402,7 +1407,14 @@ async function atualizarCard(forcar = false) {
   const id = conversa;
   if (!id || !esteiraDoAgente()) return;
   let r;
-  try { r = await pedir(`/api/esteira/card?conversa=${encodeURIComponent(id)}`); } catch (e) { if (!cardAtual && !forcar) return; if (e.status !== 404) return; r = null; }
+  if (!cardAtual && situacaoCard.get(id) !== 'nao') situacaoCard.set(id, 'carregando');
+  try { r = await pedir(`/api/esteira/card?conversa=${encodeURIComponent(id)}`); } catch (e) {
+    if (e.status !== 404) { if (situacaoCard.get(id) === 'carregando') situacaoCard.set(id, 'erro'); return; }
+    situacaoCard.set(id, 'nao');
+    if (!cardAtual && !forcar) return;
+    r = null;
+  }
+  if (r) situacaoCard.set(id, 'card');
   if (conversa !== id) return;
   definirCard(r, forcar);
 }
@@ -1439,13 +1451,24 @@ function trocouConversa() {
   pintarEsteira();
   if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
 }
-async function enviarAoCard(texto, agora = false) {
-  const c = cardAtual; if (!c) return;
+// `daFila`: o item que esperava na fila desta conversa; não mexe no campo e, se falhar, volta para a fila.
+async function enviarAoCard(texto, agora = false, daFila = null) {
+  const c = cardAtual, id = conversa; if (!c) return;
   $('chat-erro').hidden = true;
   try { await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }) }); }
-  catch (e) { return erroDoChat(e.message); }
-  $('pedido').value = ''; atuais.push({ role: 'user', texto }); inicio(); desenhar('user', texto); controles();
+  catch (e) { if (daFila) devolverAFila(id, daFila); return erroDoChat(e.message); }
+  if (!daFila) $('pedido').value = '';
+  atuais.push({ role: 'user', texto }); inicio(); desenhar('user', texto); controles();
   atualizarCard(true);
+}
+// A conversa aberta pode ser de card mas o card ainda não chegou (carregando) ou o GET falhou: devolve o aviso, ou null.
+function cardIncerto() {
+  if (cardAtual || !conversa || !esteiraDoAgente()) return null;
+  if (cartoes.has(conversa)) return AVISO_CARD_CARREGANDO;
+  const s = situacaoCard.get(conversa);
+  if (s === 'carregando' || s === 'card') return AVISO_CARD_CARREGANDO;
+  if (s === 'erro') { atualizarCard(true); return AVISO_CARD_ERRO; }
+  return null;
 }
 async function criarPedido(pedido) {
   const repo = $('esteira-repo').value;
@@ -1487,6 +1510,10 @@ async function enviar(evento, daFila) {
     if (!escrito || $('enviar').disabled) return;
     return cardAtual ? enviarAoCard(escrito) : criarPedido(escrito);
   }
+  // Item da fila numa conversa de card vai para o card; card ainda incerto: nem rota comum nem fila andando.
+  if (daFila && cardAtual) return enviarAoCard(daFila.texto, false, daFila);
+  const incerto = cardIncerto();
+  if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
   if (!daFila && ocupada()) { if (texto && !$('enviar').disabled) porNaFila(conversa, { texto, skill: skillEscolhida }); return; }
   if (ocupada() || !agente?.disponivel || (!texto && !pend.length) || (!daFila && $('enviar').disabled)) return;

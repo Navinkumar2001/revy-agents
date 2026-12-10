@@ -717,6 +717,25 @@ test('mandarNaPadrao: gacherubini/x → main do origin recebe o commit e a PR é
   assert.equal(comando(gh, 'pr', 'create').length, 0);
 });
 
+// Revisão final, M5: card em pr-pronta parado 7 dias perde a worktree na limpeza; o Mandar na main a recria pela branch.
+test('mandarNaPadrao: worktree do card removida pela limpeza volta pelo preparar e o commit chega na main', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { origem, cl } = entrega(t, { extra: { agora: () => agora } });
+  cl.liberar({ conversa: CONVERSA, ligar: true });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card', card: 7 });
+  assert.equal(cl.estadoDe(CONVERSA).card, 7);
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  assert.ok(!existsSync(p.cwd));
+  assert.equal(cl.estadoDe(CONVERSA).card, 7, 'a marca do card sobrevive à limpeza');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: [] } } });
+  assert.equal(r.erro, undefined);
+  assert.equal(r.main, 'main');
+  assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
+});
+
 test('mandarNaPadrao: push recusado na main volta { erro }, sem PR rascunho', async (t) => {
   const { origem, cl, gh } = entrega(t);
   writeFileSync(join(origem, 'hooks', 'pre-receive'), '#!/bin/sh\nwhile read o n ref; do\n  if [ "$ref" = "refs/heads/main" ]; then echo "main protegida" >&2; exit 1; fi\ndone\nexit 0\n', { mode: 0o755 });

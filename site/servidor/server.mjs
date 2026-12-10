@@ -50,7 +50,7 @@ import { lerAvisos, marcarLidos } from '../../ops/operacao/avisos.mjs';
 import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
-import { criarClaudeCode } from './claude-code.mjs';
+import { criarClaudeCode, DO_CARD } from './claude-code.mjs';
 import { pararEscoposOrfaos } from '../../ops/claude-code/escopos.mjs';
 import { adicionarConta, contaEfetiva, lerContas, prepararPasta, removerConta, renomearConta } from '../../ops/claude-code/contas.mjs';
 import { moverLimites } from '../../ops/claude-code/limites.mjs';
@@ -1019,6 +1019,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/claude-code/mensagem') {
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
+          // Conversa de card: só a esteira fala nela (o claude-code.mjs também recusa pela marca do ciclo).
+          if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           const quem = dono();
           // Com `agente`: o modelo e o esforço vêm do registro e os do navegador são ignorados.
           const motor = await motorDaConversa(dados,quem,'claude-code');

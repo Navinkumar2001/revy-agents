@@ -198,13 +198,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // repo: null (brain) ou { nome, repoTravado? }. Devolve onde o Claude roda.
   // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o Gustavo cita uma PR dele na conversa liberada.
-  async function preparar({ conversa, repo = null, titulo = "", pr = null }) {
+  // `card`: número do card da esteira (rodarEtapa). Fica gravado: a rota comum recusa a conversa dali em diante.
+  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
     if (e.nome !== undefined && !repo) repo = e.nome === null ? null : { nome: e.nome, repoTravado: e.repoTravado };
     e.nome = repo?.nome ?? null; e.repoTravado = Boolean(repo?.repoTravado);
     if (repo?.slug && !e.slug) e.slug = repo.slug;
+    if (card != null) e.card = card;
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
@@ -468,9 +470,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // qualquer impedimento volta como { erro }. Empurrou, a PR do card é fechada com um comentário.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
     const RECUSA = { erro: "Este repo não aceita envio direto na main." };
-    const e = ler(conversa);
-    if (!e?.worktree) return { erro: "Não achei a worktree deste card." };
+    let e = ler(conversa);
+    if (!e?.branch) return { erro: "Não achei a worktree deste card." };
     if (e.escrita !== true) return { erro: "Card sem escrita liberada." };
+    // Card parado em pr-pronta por 7 dias perde a worktree na limparParadas; a branch fica, então o preparar a recria.
+    if (!e.worktree || !existsSync(e.worktree)) {
+      try { await preparar({ conversa }); } catch (x) { return { erro: `Não consegui recriar a worktree deste card: ${String(x?.message ?? x)}` }; }
+      e = ler(conversa);
+    }
     if (e.repoTravado || ehRepoTravado(e.principal) || ehRepoTravado(e.worktree)) return RECUSA;
     try {
       const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);
