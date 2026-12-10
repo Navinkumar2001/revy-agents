@@ -176,3 +176,19 @@ test('estadoAgentes: quem usa cada agente, com nome e canais; a Revy, todos', as
   assert.deepEqual(por('agenda'), [{ pessoa: 'ana', nome: 'Ana', canais: ['telegram'] }, { pessoa: 'gustavo', nome: 'Gustavo', canais: ['whatsapp', 'telegram'] }]);
   assert.deepEqual(por('revy').map((q) => q.pessoa), ['ana', 'bia', 'gustavo']);
 });
+
+test('conta com a marca baixada leva o caminho da marca; sem o SVG, nada', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'gmail.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const revy = estadoAgentes(raiz, 'gustavo').agentes[0];
+  assert.equal(revy.contas.find((c) => c.id === 'gmail_a').marca, '/marcas/composio/gmail.svg');
+  assert.equal(Object.hasOwn(revy.contas.find((c) => c.id === 'notion_c'), 'marca'), false);
+});
+
+test('estadoAgentes com id volta só esse agente, com as instruções; id que não existe é 404', async (t) => {
+  const raiz = await fixture(t);
+  const e = estadoAgentes(raiz, 'gustavo', 'vendas');
+  assert.deepEqual(e.agentes.map((a) => a.id), ['vendas']);
+  assert.equal(e.agentes[0].instrucoes, '');
+  assert.throws(() => estadoAgentes(raiz, 'gustavo', 'fantasma'), (x) => x.status === 404 && x.message === 'Esse agente não existe mais.');
+});

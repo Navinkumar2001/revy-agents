@@ -25,7 +25,7 @@
 [data-theme=light] .so-escuro,:root:not([data-theme=light]) .so-claro{display:none}
 .trilho a[hidden]{display:none}
 .trilho a{position:relative;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;color:var(--muted);cursor:pointer;text-decoration:none;transition:color .2s,background .2s}
-.trilho svg,.eu-menu svg,.fab-conversa svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.trilho svg,.eu-menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .trilho a:hover{color:var(--ink);background:var(--raised)}
 .trilho [aria-current=page]{color:var(--bg);background:var(--gelo)}
 .sinal{position:absolute;top:5px;right:12px;min-width:8px;height:8px;border-radius:8px;background:var(--c,var(--green));font:700 12px var(--mono);color:var(--bg)}
@@ -48,11 +48,6 @@
 .eu-menu .eu-sair{color:var(--red)}
 .eu-menu form{margin:0}
 
-.fab-conversa{position:fixed;z-index:6;right:20px;bottom:20px;display:flex;align-items:center;gap:10px;height:56px;padding:0 22px 0 18px;border-radius:18px;background:var(--acao);color:var(--on-accent);font:700 15px Manrope,system-ui,sans-serif;letter-spacing:-.01em;text-decoration:none;
-  box-shadow:0 0 0 6px color-mix(in srgb,var(--brand) 16%,transparent),0 12px 32px color-mix(in srgb,var(--accent) 40%,transparent);transition:transform .2s var(--mola),box-shadow .2s}
-.fab-conversa:hover{transform:translateY(-2px);box-shadow:0 0 0 8px color-mix(in srgb,var(--brand) 18%,transparent),0 14px 36px color-mix(in srgb,var(--accent) 48%,transparent)}
-.fab-conversa svg{width:22px;height:22px;stroke-width:2}
-.fab-conversa[aria-current]{display:none}
 
 /* base das páginas secundárias (veio do antigo style.css): :where mantém a especificidade baixa de antes */
 :where(.editor-page),:where(.editor-page) *{box-sizing:border-box}
@@ -106,8 +101,8 @@ html{background:var(--bg)}
 .editor-page .propostas-pop{background:color-mix(in srgb,var(--surface) 96%,transparent);backdrop-filter:blur(14px);border-radius:14px}
 
 /* Na Conversa o sino fica fixo no canto, como nas outras páginas: a área do chat deixa a calha à direita. */
-.editor-page:has(.fab-conversa[aria-current]){padding-right:68px}
-@media(max-width:1300px){.editor-page:not(:has(.fab-conversa[aria-current])){padding-bottom:88px}}
+.editor-page:has(.conversa-workspace){padding-right:68px}
+@media(max-width:1300px){.editor-page:not(:has(.conversa-workspace)){padding-bottom:88px}}
 /* Editor de skill: ocupa a altura toda, então guarda o pé para o Conversar e o topo direito para o sino. */
 .editor-page:has(.editor-workspace){padding-bottom:88px}
 .editor-page:has(.editor-workspace) .editor-header{padding-right:60px}
@@ -118,16 +113,26 @@ html{background:var(--bg)}
   .eu{left:8px;top:8px;bottom:auto;width:44px;height:44px;padding:0;place-items:center;border-radius:50%;border-width:0;background:none}
   .eu .eu-av{width:40px;height:40px}.eu-nome{display:none}
   .eu-menu{left:8px;top:58px;bottom:auto;width:min(280px,calc(100vw - 16px))}
-  .fab-conversa{right:12px;bottom:84px;height:52px;padding:0 18px 0 15px;border-radius:17px;font-size:14px}
-  .editor-page,.editor-page:not(:has(.fab-conversa[aria-current])){height:auto;min-height:100dvh;padding:60px 8px 150px}
-  .editor-page:has(.fab-conversa[aria-current]){padding:60px 8px 84px}
+  .editor-page,.editor-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh;padding:60px 8px 150px}
+  .editor-page:has(.conversa-workspace){padding:60px 8px 84px}
   .editor-page .editor-header{flex-wrap:wrap;padding:4px 6px}
   .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Troca de página sem piscar: o navegador segura a página velha até a nova pintar e cruza as duas; menu, avatar,
-   sino e Chat têm nome próprio, então ficam parados em vez de sumir e voltar. */
+   e sino têm nome próprio, então ficam parados em vez de sumir e voltar. */
 @view-transition{navigation:auto}
-.trilho{view-transition-name:trilho}.eu{view-transition-name:eu}.notif-sino{view-transition-name:sino}.fab-conversa{view-transition-name:chat}
+.trilho{view-transition-name:trilho}.eu{view-transition-name:eu}.notif-sino{view-transition-name:sino}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
 @media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}
+
+/* menu grande do avatar: as telas fora do trilho, por grupo */
+.eu-menu.grande{width:300px;max-height:calc(100dvh - 24px);overflow:auto}
+.eu-grupo{margin:12px 10px 4px;font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.eu-menu .eu-n{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--amber);color:var(--bg);font:700 11px/20px var(--mono);text-align:center}
+.eu-menu .eu-ok{margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--green)}
+.eu-menu [hidden]{display:none}
+.eu-grade{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.eu-menu .eu-grade a{min-height:40px;padding:8px 10px;font-size:13.5px}
+.eu-menu hr{border:0;border-top:1px solid var(--line);margin:8px 2px}
+@media(max-width:760px){.eu-menu.grande{left:8px;top:58px;bottom:auto;width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - 150px)}}

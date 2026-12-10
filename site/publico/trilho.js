@@ -1,6 +1,9 @@
-// O avatar do menu: foto ou inicial da pessoa da sessão, e o menu com Meu perfil, Pessoas e Sair.
+// O avatar do menu: foto ou inicial da pessoa da sessão, e o menu com as telas fora do trilho.
+import { errosPara } from './vista.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
+const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
+let papel = '';
 
 export function pintarAvatar(perfil, versao = '') {
   for (const av of document.querySelectorAll('.eu-av')) {
@@ -12,16 +15,35 @@ export function pintarAvatar(perfil, versao = '') {
   }
   document.getElementById('eu-nome').textContent = perfil.nome.split(' ')[0];
   document.getElementById('eu-menu-nome').textContent = perfil.nome;
-  document.getElementById('eu-menu-papel').textContent = PAPEL[perfil.papel] ?? '';
+  papel = PAPEL[perfil.papel] ?? '';
+  document.getElementById('eu-menu-papel').textContent = papel;
   botao.setAttribute('aria-label', `${perfil.nome}: abrir menu`);
+}
+
+// Sinais de Saúde e Erros e o "N agentes" do cabeçalho: lidos ao abrir; falha fica em silêncio, o menu segue sem eles.
+async function atualizar() {
+  const [estado, agentes] = await Promise.all([
+    fetch('/api/estado', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+    papel === 'Dono' ? fetch('/api/agentes', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) : null,
+  ]);
+  if (estado) {
+    const saude = document.getElementById('eu-saude'), erros = document.getElementById('eu-erros'), n = errosPara(estado, null).length;
+    saude.hidden = !estado.saude; if (estado.saude) saude.style.background = COR_ESTADO[estado.saude.estado] || 'var(--muted)';
+    erros.hidden = !n; erros.textContent = n;
+  }
+  if (agentes) document.getElementById('eu-menu-papel').textContent = `${papel} · ${agentes.agentes.length} ${agentes.agentes.length === 1 ? 'agente' : 'agentes'}`;
 }
 
 function abrir(aberto, foco) {
   menu.hidden = !aberto; botao.setAttribute('aria-expanded', String(aberto));
+  if (aberto) atualizar();
   if (aberto && foco) menu.querySelector('[role=menuitem]')?.focus();
   if (!aberto && foco) botao.focus();
 }
 if (botao && menu) {
+  // Os itens com atributo de visibilidade (data-dono...) ficam numa linha só no HTML, que o servidor edita; o papel entra aqui.
+  for (const el of menu.querySelectorAll('a:not([role]),button:not([role])')) el.setAttribute('role', 'menuitem');
+  menu.addEventListener('click', e => { if (e.target.closest('a')) abrir(false, false); });
   botao.addEventListener('click', () => abrir(menu.hidden, false));
   botao.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); abrir(true, true); } });
   menu.addEventListener('keydown', e => {
@@ -33,13 +55,3 @@ if (botao && menu) {
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && !botao.contains(e.target)) abrir(false, false); });
   fetch('/api/perfil', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => { if (p) pintarAvatar(p); }).catch(() => {});
 }
-
-// O Conversar leva a tela de onde a pessoa veio; o servidor confere o nome antes de usar.
-document.getElementById('fab-conversa')?.addEventListener('click', e => {
-  const q = new URLSearchParams(location.search), p = location.pathname, de = new URLSearchParams();
-  const ligar = (tipo, chave) => { if (q.get(chave)) { de.set('de', tipo); de.set(chave, q.get(chave)); } };
-  if (p === '/skill') ligar('skill', 'skill'); else if (p === '/projetos') ligar('projeto', 'projeto'); else if (p === '/pessoas') ligar('pessoa', 'pessoa');
-  else if (p === '/rotinas') de.set('de', 'rotinas');
-  else if (p === '/') de.set('de', location.hash === '#rotinas' ? 'rotinas' : 'mapa');
-  if (de.size) { e.preventDefault(); location.href = '/conversa?' + de; }
-});

@@ -234,7 +234,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-fundo{position:absolute;inset:0;z-index:3;background:rgba(0,0,0,.6);animation:entra .2s}
 
 @media(max-width:760px){
-  body.editor-page:has(.fab-conversa[aria-current]){height:100dvh;min-height:0}body.editor-page main.conversa-workspace{flex:1;height:auto;min-height:0}
+  body.editor-page:has(.conversa-workspace){height:100dvh;min-height:0}body.editor-page main.conversa-workspace{flex:1;height:auto;min-height:0}
   .cv-lado{position:absolute;z-index:4;left:0;top:0;bottom:0;width:272px;transform:translateX(-100%);transition:transform .26s var(--mola);border-right-color:var(--line)}
   .conversa-workspace.trilha-fechada .cv-lado{width:272px;opacity:1;border-right-color:var(--line)}
   .conversa-workspace.drawer .cv-lado{transform:none}

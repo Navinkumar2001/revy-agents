@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -92,8 +92,9 @@ test("o painel recebe só o necessário: sem hash nem destino do Telegram", asyn
   const e = estado(t);
   const a = (await conferir(e, { agente: "ana", chave: "k", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" }, canal: "telegram", destino: { chat: "123456" } }, 1)).aprovacao;
   const p = publica(a);
-  assert.deepEqual(Object.keys(p).sort(), ["caminho", "chave", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
+  assert.deepEqual(Object.keys(p).sort(), ["agente", "caminho", "chave", "criado", "decidido", "detalhes", "estado", "expira", "id", "onde", "rotina", "sessao", "titulo"]);
   // A chave do Telegram não sai (carrega o destino); a da conversa explícita do painel sai, para o cartão da voz.
+  assert.equal(p.agente, "revy"); // entrada da Revy vira o id "revy"; "ana--vendas" viraria "vendas"
   assert.equal(p.chave, null);
   assert.ok(!JSON.stringify(p).includes("5551999"));
   const voz = (await conferir(e, { agente: "ana", chave: "agent:ana:explicit:abc", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "v@y" } }, 1)).aprovacao;
@@ -308,4 +309,17 @@ test("o sim de lu no Telegram não decide pedido do dono (fixa)", async () => {
   assert.equal(await alvoDoSim(reg, "lu", "agent:lu:telegram:direct:990000000002", 2000), null);
   assert.deepEqual(await decidir(reg, { id: r.aprovacao.id, agente: "lu", decisao: "aceitar" }, 2000), { erro: "Pedido não encontrado." });
   assert.equal((await lerAprovacao(reg, r.aprovacao.id)).estado, "pendente");
+});
+
+test("painel: pendentesDaPessoa e decidir por pessoa cobrem todas as entradas do dono; os canais seguem exatos", async () => {
+  const e = estado();
+  const pede = (agente) => conferir(e, { agente, chave: `agent:${agente}:main`, sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { recipient_email: `${agente}@x.com` } }, 1000);
+  const [rev, fin, outra] = [await pede("gustavo"), await pede("gustavo--financas"), await pede("ana--financas")];
+  assert.deepEqual((await pendentesDaPessoa(e, "gustavo", 2000)).map((r) => r.agente).sort(), ["gustavo", "gustavo--financas"]);
+  assert.deepEqual((await pendentesDoAgente(e, "gustavo", 2000)).map((r) => r.agente), ["gustavo"]);
+  assert.equal((await decidir(e, { id: fin.aprovacao.id, agente: "gustavo", decisao: "aceitar" }, 2000)).erro, "Pedido não encontrado.");
+  assert.equal((await decidir(e, { id: outra.aprovacao.id, pessoa: "gustavo", decisao: "aceitar" }, 2000)).erro, "Pedido não encontrado.");
+  assert.equal((await decidir(e, { id: fin.aprovacao.id, pessoa: "gustavo", decisao: "aceitar" }, 2000)).aprovacao.estado, "aceito");
+  assert.equal(publica(rev.aprovacao).agente, "revy");
+  assert.equal(publica(fin.aprovacao).agente, "financas");
 });
