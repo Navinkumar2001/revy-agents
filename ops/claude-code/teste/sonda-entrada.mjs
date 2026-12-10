@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const ia = process.argv.indexOf("--saida");
+if (ia > 0 && (!process.argv[ia + 1] || process.argv[ia + 1].startsWith("--"))) { console.error("--saida precisa de um caminho de arquivo: --saida <arquivo.jsonl>"); process.exit(2); }
 const SAIDA = resolve(ia > 0 ? process.argv[ia + 1] : join(AQUI, "fluxo-entrada.jsonl"));
 const TEMPO_MAX_MS = 90_000;
 const GRACA_SEGUNDO_RESULT_MS = 30_000;
@@ -188,6 +189,7 @@ async function main() {
   for (const modo of ["dontAsk", "manual"]) { rs.push(await testePergunta(modo, cwd)); console.log(resumoPergunta(rs.at(-1))); }
   // Q1: modo em que a pergunta chegou como control_request sem outros prompts.
   const bom = rs.find((r) => r.pedidos.some((p) => p.ferramenta === "AskUserQuestion") && r.pedidos.every((p) => p.ferramenta === "AskUserQuestion"));
+  if (!bom) console.warn("AVISO: nenhum modo deixou so o AskUserQuestion como control_request; usando dontAsk como reserva (o Q1 fica sem resposta limpa).");
   const modoEscolhido = bom ? bom.nome.replace("pergunta-", "") : "dontAsk";
   rs.push(await testeDepois(modoEscolhido, cwd));
   rs.push(await testeInterrupt(modoEscolhido, cwd));
