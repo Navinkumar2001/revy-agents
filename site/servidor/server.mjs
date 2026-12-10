@@ -27,7 +27,7 @@ import { criarCanalWhatsapp } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { retomarNoCanal } from './retomar.mjs';
-import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDoAgente, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
+import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
@@ -566,7 +566,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === quem).map(publica)});
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
-          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDoAgente(aprovacoes,dono())).map(publica)});
+          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica)});
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') return json(200,{conversas:await conversas.listar(dono())});
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
@@ -829,9 +829,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/arquivos/enviar') { resposta.setHeader('Cache-Control','no-store'); return json(200,salvarAnexo(raiz,dono(),dados)); }
         // Aceitar ou Recusar no cartão: só o dono do painel, e só pedido feito no perfil dele.
         if (caminho === '/api/aprovacoes/decidir') {
-          const r = await decidir(aprovacoes,{id:dados.id,agente:dono(),decisao:dados.decisao});
+          const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao});
           if (r.erro) return json(409,{erro:r.erro,...(r.aprovacao && {aprovacao:publica(r.aprovacao)})});
-          if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:r.aprovacao.agente,tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
+          if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:dono(),tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.
           if (r.aprovacao.estado === 'aceito' && r.aprovacao.tipo === 'liberar') { liberarAcao(raiz,r.aprovacao.cron,r.aprovacao.tool); await gravarNoGit([relativo.crons]); }
           // Pedido do Telegram ou do WhatsApp: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.
