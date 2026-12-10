@@ -232,24 +232,26 @@ export function sincronizar(raiz) {
   try { agentes = lerAgentes(raiz); } catch (err) { erroAgentes = err; }
   for (const pessoa of pessoas) {
     copiar(raiz, join(base, pessoa), pessoa);
-    if (agentes && registro[pessoa]?.dono === true) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes);
+    if (agentes && registro[pessoa]) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes, agentesDaPessoa(registro[pessoa], agentes));
     juntarDiario(join(base, pessoa));
   }
   if (erroAgentes) throw erroAgentes;
   return pessoas;
 }
 
-// Cada agente do dono tem a pasta privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md.
-// A pasta de agente apagado sai, só se tem AGENTE.md (foi a sincronização que a criou); o que está fora de agentes/ não se mexe. O .gitignore da pasta
+// Cada agente que a pessoa usa (agentesDaPessoa: o dono, todos; o colaborador, os liberados) tem a pasta
+// privado/<pessoa>/agentes/<id>/, com as cópias da área e o AGENTE.md. A pasta de agente que não existe mais em
+// config/agentes.json sai, só se tem AGENTE.md (foi a sincronização que a criou); a de acesso tirado fica (histórico),
+// e o que está fora de agentes/ não se mexe. Pessoa fora do registro nem entra aqui. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
-function sincronizarAgentes(raiz, pasta, pessoa, agentes) {
+function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids) {
   const base = join(pasta, "agentes");
-  const ids = Object.keys(agentes).filter((id) => id !== REVY);
+  const existentes = Object.keys(agentes).filter((id) => id !== REVY);
   if (ids.length === 0 && !existsSync(base)) return;
   mkdirSync(base, { recursive: true });
   writeFileSync(join(base, ".gitignore"), "*\n");
   for (const entrada of readdirSync(base, { withFileTypes: true })) {
-    if (entrada.isDirectory() && !ids.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
+    if (entrada.isDirectory() && !existentes.includes(entrada.name) && existsSync(join(base, entrada.name, "AGENTE.md"))) rmSync(join(base, entrada.name), { recursive: true, force: true });
   }
   for (const id of ids) {
     const { nome, faz, instrucoes } = agentes[id];

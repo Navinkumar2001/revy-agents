@@ -14,10 +14,10 @@
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { lerPessoas, agentesDaPessoa } from "../pessoas/pessoa.mjs";
 import { lerMcpsDoWorkspace } from "./mcps-workspace.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
-import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerIntegracoes, validarIntegracoes, ehLeituraComposio } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
 import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
@@ -77,18 +77,21 @@ function composioDoAgente({ p, a, agente, externas, toolkits }) {
 
 // Entrada do agente: workspace próprio, sem shell, só com o que o dono deu a ele. `composio` é o que composioDoAgente
 // devolveu; `servidoresDosAgentes` são os adaptadores de todos os agentes (os dos outros vão para o deny).
-function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes }) {
+// `soLeitura` (quem não é dono): só as tools de leitura da Composio vão para o allow, as de escrita dos mesmos toolkits
+// ficam no deny, e github_escrita e playwright são sempre negados.
+function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, soLeitura = false }) {
   const contas = contasDoAgente(agente);
   const proprios = composio.map((c) => c.nome);
-  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...composio.flatMap((c) => c.tools.map((t) => `${c.nome}__${t}`))];
-  const deny = ["exec", "process", "code_execution", "browser"];
+  const toolsDe = (c) => c.tools.map((t) => [`${c.nome}__${t}`, !soLeitura || ehLeituraComposio(t)]);
+  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...composio.flatMap((c) => toolsDe(c).filter(([, ok]) => ok).map(([t]) => t))];
+  const deny = ["exec", "process", "code_execution", "browser", ...composio.flatMap((c) => toolsDe(c).filter(([, ok]) => !ok).map(([t]) => t))];
   for (const [nome, i] of Object.entries(externas)) {
     deny.push(`${nome}__*`);
     if (porDono && i.modo === "leitura") deny.push(...donos.map((o) => `${nome}_${o}__*`));
   }
   deny.push(...servidoresDosAgentes.filter((s) => !proprios.includes(s)).map((s) => `${s}__*`));
-  (escreve && contas.includes("github") ? allow : deny).push("github_escrita__*");
-  (navegar && contas.includes("navegador") ? allow : deny).push("playwright__*");
+  (!soLeitura && escreve && contas.includes("github") ? allow : deny).push("github_escrita__*");
+  (!soLeitura && navegar && contas.includes("navegador") ? allow : deny).push("playwright__*");
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
   // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não aciona a
   // prospecção nem roda script, que têm efeito fora sem "sim".
@@ -209,17 +212,20 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // própria pessoa; as das outras ficam negadas.
   // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
   // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
-  // Agentes do dono: só dono ganha entrada (nesta entrega). Os adaptadores Composio deles entram em `servers` aqui.
+  // Agentes por pessoa (agentesDaPessoa): o dono usa todos; o colaborador, os que o dono liberou, só em leitura. O adaptador
+  // Composio do colaborador é o das contas do dono (BRAIN_PESSOA = dono). Sem dono, ele fica sem Composio.
   const { __toolkits: toolkitsDasContas, ...registroAgentes } = agentes ?? {};
-  const agentesDosDonos = [];
-  for (const p of donos) for (const [a, agente] of Object.entries(registroAgentes)) {
-    if (a === REVY || !agente || typeof agente !== "object") continue;
-    const composio = porDono ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
-    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: p, BRAIN_AGENTE: a, ...variaveisDe(c.integracao) } };
-    agentesDosDonos.push({ p, a, agente, composio });
+  const agentesDasPessoas = [];
+  for (const p of nomes) for (const a of agentesDaPessoa(pessoas[p], registroAgentes)) {
+    const agente = registroAgentes[a];
+    if (!agente || typeof agente !== "object") continue;
+    const eDono = pessoas[p].dono === true, donoDasContas = eDono ? p : dono;
+    const composio = porDono && donoDasContas ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
+    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, ...variaveisDe(c.integracao) } };
+    agentesDasPessoas.push({ p, a, agente, composio, soLeitura: !eDono });
   }
   // Quem não é agente (a Revy de cada um, os colaboradores, a reflexão) nunca vê esses adaptadores.
-  const servidoresDosAgentes = agentesDosDonos.flatMap((x) => x.composio.map((c) => c.nome));
+  const servidoresDosAgentes = agentesDasPessoas.flatMap((x) => x.composio.map((c) => c.nome));
   const negaAgentes = servidoresDosAgentes.map((s) => `${s}__*`);
   const entries = {};
   for (const p of nomes) {
@@ -264,8 +270,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     };
   }
 
-  for (const { p, a, agente, composio } of agentesDosDonos)
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes });
+  for (const { p, a, agente, composio, soLeitura } of agentesDasPessoas)
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, agente, composio, soLeitura, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes });
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
   // pasta do brain e propõe pela fila, sem escrever na própria área, sem web, navegador,

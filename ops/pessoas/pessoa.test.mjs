@@ -418,6 +418,43 @@ test("sincronizar remove a pasta do agente apagado, e só ela", () => {
   assert.equal(existsSync(join(r, "privado", "gustavo", "MEMORY.md")), true);
 });
 
+test("sincronizar cria as pastas dos agentes do colaborador, e acesso tirado ou pessoa fora do registro mantém a pasta", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  definirAgentesDaPessoa(r, "ana", [id]);
+  sincronizar(r);
+  const pasta = join(r, "privado", "ana", "agentes", id);
+  assert.equal(readFileSync(join(pasta, "AGENTE.md"), "utf8").startsWith("# Finanças"), true);
+  assert.equal(existsSync(join(pasta, "AGENTS.md")), true);
+  assert.equal(readFileSync(join(r, "privado", "ana", "agentes", ".gitignore"), "utf8"), "*\n");
+  // acesso tirado: a pasta (histórico) fica
+  definirAgentesDaPessoa(r, "ana", []);
+  sincronizar(r);
+  assert.equal(existsSync(join(pasta, "AGENTE.md")), true);
+  // pessoa fora do registro: não é tocada
+  mkdirSync(join(r, "privado", "zeca", "agentes", id), { recursive: true });
+  writeFileSync(join(r, "privado", "zeca", "agentes", id, "AGENTE.md"), "# Velho\n");
+  sincronizar(r);
+  assert.equal(existsSync(join(r, "privado", "zeca", "agentes", id, "AGENTE.md")), true);
+});
+
+test("sincronizar remove a pasta do agente apagado também na área do colaborador", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  definirAgentesDaPessoa(r, "ana", [id]);
+  sincronizar(r);
+  definirAgentesDaPessoa(r, "ana", []);
+  apagarAgente(r, id);
+  sincronizar(r);
+  assert.equal(existsSync(join(r, "privado", "ana", "agentes", id)), false);
+});
+
 test("sincronizar com agentes.json quebrado ainda copia as pessoas, não mexe nas pastas dos agentes e lança no fim", () => {
   const r = raiz();
   registrar(r, { pessoa: "gustavo" });

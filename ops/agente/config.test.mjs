@@ -696,6 +696,54 @@ test("agentes: os MCPs do workspace ficam negados ao agente", () => {
   assert.ok(c.agents.entries["gustavo--financas"].tools.deny.includes("crm__*"));
 });
 
+// ---- Agentes para quem não é dono: só leitura, com as contas do dono ----
+
+const integracoesLeitura = {
+  composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { gmail: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"] } },
+};
+const comColab = (agentes, pessoas) => montarConfig(pessoas, integracoesLeitura, undefined, {}, Date.now(), true, false, {}, [], modulosPessoas, false, true, agentes);
+const trabalho = { ...financas, nome: "Trabalho" };
+const registroColab = { revy: REVY_DO_ARQUIVO, financas, trabalho, __toolkits: toolkitsAg };
+
+test("agentes: colaborador com Finanças lê e não escreve", () => {
+  const c = comColab(registroColab, { gustavo: { dono: true }, ana: { agentes: ["financas"] } });
+  const e = c.agents.entries["ana--financas"];
+  assert.ok(e.tools.allow.includes("composio_ana--financas__GMAIL_FETCH_EMAILS"));
+  assert.ok(!e.tools.allow.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
+  assert.ok(e.tools.deny.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
+  assert.ok(["github_escrita__*", "playwright__*", "brain_gustavo__*", "brain_ana__propor_cron", "brain_ana__rodar", "composio_gustavo--financas__*", "composio__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
+  assert.ok(e.tools.allow.includes("brain_ana__*"));
+  assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_PESSOA, "gustavo");
+  assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_AGENTE, "financas");
+  assert.equal(c.agents.entries["ana--trabalho"], undefined);
+  // o dono continua com escrita
+  assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("composio_gustavo--financas__GMAIL_SEND_EMAIL"));
+  // a Revy dela não vê o adaptador do agente
+  assert.ok(c.agents.entries.ana.tools.deny.includes("composio_ana--financas__*"));
+});
+
+test("agentes: `todos` vale para agentes futuros", () => {
+  const c = comColab({ ...registroColab, extra: { ...financas, nome: "Extra" } }, { gustavo: { dono: true }, ana: { agentes: "todos" } });
+  assert.deepEqual(Object.keys(c.agents.entries).filter((k) => k.startsWith("ana--")).sort(), ["ana--extra", "ana--financas", "ana--trabalho"]);
+});
+
+test("agentes: pessoa removida do registro não tem entrada nem servidor", () => {
+  const c = comColab(registroColab, { gustavo: { dono: true } });
+  assert.deepEqual(Object.keys(c.agents.entries).filter((k) => k.startsWith("ana--")), []);
+  assert.deepEqual(Object.keys(c.mcp.servers).filter((k) => k.startsWith("composio_ana")), []);
+});
+
+test("agentes: sem `agentes`, só a Revy; agente apagado da lista é ignorado", () => {
+  const c = comColab(registroColab, { gustavo: { dono: true }, bia: {}, ana: { agentes: ["sumido"] } });
+  assert.deepEqual(Object.keys(c.agents.entries).filter((k) => k.startsWith("bia--") || k.startsWith("ana--")), []);
+});
+
+test("agentes: colaborador sem dono no registro fica sem Composio", () => {
+  const c = montarConfig({ ana: { agentes: ["financas"] } }, {}, undefined, {}, 1, false, false, {}, [], modulosPessoas, false, true, registroColab);
+  assert.ok(c.agents.entries["ana--financas"]);
+  assert.equal(c.mcp.servers["composio_ana--financas"], undefined);
+});
+
 // --- voz no painel: bloco talk do gateway ---
 
 const configAtual = () => montarConfig({ ana: { ...ana, dono: true }, bia }, {}, undefined, {}, 0, false, false, {}, [], {});
