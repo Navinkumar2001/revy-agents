@@ -43,6 +43,7 @@
         </div>
       </header>
       <div id="cabeca-agente" class="cv-agente" hidden></div>
+      <nav id="faixa-esteira" class="es-barra" aria-label="Esteira do card" hidden></nav>
       <p id="agente-motivo" class="agente-motivo" hidden></p>
       <div id="conversa" class="cv-rolagem" role="log" aria-label="Conversa com o agente" aria-live="polite" aria-relevant="additions">
         <div id="chat-inicio" class="cv-inicio">
@@ -65,6 +66,7 @@
           <p id="criar-nota" class="criar-nota"></p>
           <p id="criar-passo" class="criar-passo"></p>
         </div>
+        <div id="esteira-ponta" class="es-ponta" hidden></div>
         <ul id="fila-envio" class="cv-fila" aria-label="Mensagens na fila" hidden></ul>
       </div>
       <div class="cv-rodape">
@@ -80,6 +82,7 @@
             <button id="escolher-projeto" class="cv-proj-botao" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="lista-projetos" title="Usar o contexto de um projeto">Projetos</button>
             <ul id="lista-projetos" class="cv-proj-menu" role="listbox" aria-label="Projetos" hidden></ul>
           </div>
+          <label class="cv-modelo" id="esteira-repo-campo" hidden><span class="visually-hidden">Repo do novo pedido</span><select id="esteira-repo" class="cv-proj-botao" aria-label="Repo do novo pedido" title="Repo do novo pedido"></select></label>
           <label class="cv-modelo"><span class="visually-hidden">Modelo</span><select id="escolher-modelo" class="cv-proj-botao" title="Modelo desta conversa"></select></label>
           <label class="cv-modelo" id="cc-conta" hidden><span class="visually-hidden">Conta do Claude</span><select id="escolher-conta" class="cv-proj-botao" aria-label="Conta do Claude" title="Conta do Claude desta conversa"></select></label>
           <span id="cc-conta-aviso" class="cv-cc-aviso" role="status" hidden></span>
