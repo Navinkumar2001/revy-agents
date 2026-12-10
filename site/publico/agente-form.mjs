@@ -32,7 +32,7 @@ export function estadoInicial(inicial, opcoes) {
 
 const svgDe = (m) => `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>`;
 const pastilha = (conteudo, classe = '') => `<span class="brand-chip${classe}" aria-hidden="true">${conteudo}</span>`;
-const nomeDaConta = (c) => { const t = c.toolkit[0].toUpperCase() + c.toolkit.slice(1); return c.apelido ? `${t} · ${c.apelido}` : t; };
+const nomeDaConta = (c) => { const t = (c.toolkit ?? '').charAt(0).toUpperCase() + (c.toolkit ?? '').slice(1); return c.apelido ? `${t} · ${c.apelido}` : t; };
 function pastilhaDaConta(c) {
   if (c.marca) return pastilha(`<img src="${escapar(c.marca)}" alt="">`);
   const m = marcaFonte(c.toolkit);
@@ -68,7 +68,7 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar }) {
   raiz.classList.add('agente-form');
   raiz.innerHTML = `<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
 <div class="af-bloco vidro"><h2>Quem ele é</h2>
-${inicial ? '' : `<div class="ideias-rapidas" aria-label="Começar de uma ideia">${IDEIAS.map((d, i) => `<button type="button" data-i="${i}">${escapar(d.rotulo)}</button>`).join('')}</div>`}
+${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${IDEIAS.map((d, i) => `<button type="button" data-i="${i}">${escapar(d.rotulo)}</button>`).join('')}</div>`}
 <label class="campo-m">Nome<input data-af="nome" autocomplete="off" placeholder="Ex.: Atendimento"></label>
 <label class="campo-m">O que ele faz<input data-af="faz" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
 <label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label></div>
@@ -78,12 +78,16 @@ ${revy ? '' : '<div class="af-bloco vidro"><h2>Contas que ele pode usar</h2><ul 
   const campos = ['nome', 'faz', 'instrucoes'];
   const contador = () => { const n = estado.instrucoes.length; $('contador').hidden = n < contadorDesde; $('contador').textContent = `${n} / ${limiteInstrucoes}`; };
   function desenhar() {
+    // O innerHTML recria os botões: devolve o foco ao que o tinha (mesmo data-p/c/m).
+    const f = raiz.contains(document.activeElement) ? document.activeElement : null;
+    const chave = f && ['p', 'c', 'm'].find((k) => f.dataset[k] !== undefined);
     $('personagens').innerHTML = personagensHtml(opcoes, estado.personagem);
     if (!revy) $('contas').innerHTML = contasHtml(opcoes, estado.contas);
     $('modelos').innerHTML = modelosHtml(opcoes, estado.modelo);
     $('aviso').hidden = estado.modelo === 'openclaw';
     for (const c of campos) if ($(c).value !== estado[c]) $(c).value = estado[c];
     contador();
+    if (chave) raiz.querySelector(`[data-${chave}="${CSS.escape(f.dataset[chave])}"]`)?.focus();
   }
   const mudou = () => { desenhar(); aoMudar?.(estado); };
   raiz.addEventListener('click', (e) => {
