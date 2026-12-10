@@ -1,6 +1,8 @@
 // Orquestrador da esteira do Desenvolvedor: cria o card, roda cada etapa (um `claude` por etapa, pelo claudeCode.rodarEtapa),
 // leva as perguntas ao Gustavo e traz as respostas, e conclui a etapa. O estado durável fica no banco (cards.mjs); aqui só
 // ficam, em memória, os processos vivos deste painel e as perguntas que esperam resposta.
+// O `tique` é o despachante: tira da fila a etapa em segundo plano (Dev -> checagem -> PR) e vigia as PRs fechadas no GitHub;
+// o `recuperar` roda na subida do painel.
 // Toda escrita que vem do fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (decisão 29).
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -8,13 +10,17 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
 import { contaEfetiva, lerContas, pastaDaConta } from "../claude-code/contas.mjs";
-import { resumoDoTurno } from "../claude-code/commit.mjs";
+import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
+import { lerLimites } from "../claude-code/limites.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro } from "../comum/util.mjs";
-import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, mudar } from "./cards.mjs";
-import { ESTEIRA_PADRAO, ehOBrain } from "./config.mjs";
-import { COM_O_GUSTAVO, EMBUTIDAS, SKILLS_DA_ETAPA, lerMarcador, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudar } from "./cards.mjs";
+import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
+import { ESTEIRA_PADRAO, ehOBrain, podeMandarNaMain } from "./config.mjs";
+import { COM_O_GUSTAVO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { avaliarVolta } from "./freios.mjs";
 import { gravarComandos, lerComandos, pastaDeTrabalho, publicar } from "./pasta.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
@@ -22,6 +28,8 @@ export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
 export const PRAZO_DA_PERGUNTA = 30 * 60_000;
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
+const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
+const SEM_MAIN = "Este repo não aceita envio direto na main.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -76,17 +84,61 @@ export function skillsQueFaltam(etapa, { conta, home, existe = skillExiste } = {
   return (SKILLS_DA_ETAPA[etapa] ?? []).filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home }));
 }
 
-const textoDoResultado = (r) => resumoDoTurno(r?.textos?.length ? r.textos : [r?.texto]).resposta;
+const turno = (r) => resumoDoTurno(r?.textos?.length ? r.textos : [r?.texto]);
+const textoDoResultado = (r) => turno(r).resposta;
+
+// --resume de uma sessão que o Claude Code não acha: a etapa recomeça do zero, uma vez (probe na VPS e no PC).
+const SEM_CONVERSA = /No conversation found/i;
+const VIGIA_MS = 5 * 60_000;
+const QA_DEPOIS = "QA comes in a later delivery";
+
+// Primeiro parágrafo do spec que não é título.
+function primeiroParagrafo(texto) {
+  return String(texto ?? "").replace(/\r\n/g, "\n").split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !p.startsWith("#")) ?? "";
+}
+
+// Corpo da PR do card, em inglês e sem atribuição: o resumo e os critérios saem do spec.md, a checagem é a que passou.
+export function corpoDaPR(card, spec, checagem, { dominio = "" } = {}) {
+  const resumo = primeiroParagrafo(spec) || String(card?.pedido ?? card?.titulo ?? "").trim();
+  const criterios = lerCriterios(spec);
+  const partes = ["## Summary", "", resumo, "", "## Acceptance criteria", ""];
+  if (criterios.length) {
+    criterios.forEach((c, i) => {
+      const [primeira, ...resto] = c.split("\n");
+      partes.push(`${i + 1}. ${primeira} (${QA_DEPOIS})`, ...resto.map((l) => `   ${l}`));
+    });
+  } else partes.push(`None listed in the spec. (${QA_DEPOIS})`);
+  partes.push("", "## Checks", "", `\`${checagem?.comando ?? ""}\` passed`);
+  const d = String(dominio ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  if (d && card?.conversa) partes.push("", `Card: https://${d}/conversa?id=${card.conversa}`);
+  return partes.join("\n") + "\n";
+}
+
+// O limite gravado da conta (limites.json): bloqueia se alguma janela está cheia e ainda não renovou. Devolve quando renova.
+function limiteDaConta(registro, agoraMs) {
+  const janelas = registro?.janelas && typeof registro.janelas === "object" ? Object.values(registro.janelas) : [];
+  const cheias = [registro, ...janelas].filter((j) => Number.isFinite(j?.uso) && j.uso >= 1 && Number.isFinite(j?.renovaEm) && j.renovaEm > agoraMs);
+  return cheias.length ? Math.max(...cheias.map((j) => j.renovaEm)) : null;
+}
 
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
-  durante = (fn) => fn(), limites = null, checagem = null, env = process.env, home = homedir(),
+  durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comGustavo, parar, controle, despacho, encerrada }. Uma reserva da criação
-  // (chave Symbol) conta como etapa com o Gustavo trabalhando.
+  // (chave Symbol) conta como etapa com o Gustavo trabalhando; a do tique (chave = número do card) segura a vaga dele
+  // enquanto a checagem da base roda.
   const vivas = new Map();
+  // numero -> processos `claude` do card que ainda não fecharam. Uma rodada encerrada sai de `vivas` na hora, mas o
+  // processo só fecha depois: até lá, nada abre outra rodada do mesmo card (mesma sessão).
+  const rodando = new Map();
+  const fechando = (numero) => (rodando.get(numero) ?? 0) > 0;
+  // numero -> última vez que o vigiarFechadas perguntou ao GitHub.
+  const vigiados = new Map();
+  const mandando = new Set();
+  let tiqueVivo = null;
   // numero -> Map(id -> { resolver, timer, entrada }): as perguntas abertas de cada card.
   const perguntas = new Map();
   // Tudo que roda em segundo plano (rodadas, expirações): o `ocioso` espera acabar.
@@ -174,15 +226,36 @@ export function criarEsteira({
     });
   }
 
-  function rodada(card, etapa, entrada, { texto, sessao, primeira, pasta }) {
+  // Um processo `claude` da etapa. O contador só baixa quando o rodarEtapa volta, isto é, quando o processo fechou.
+  async function umProcesso(card, etapa, entrada, { texto, sessao, primeira, pasta }) {
+    rodando.set(card.numero, (rodando.get(card.numero) ?? 0) + 1);
+    try {
+      return await durante(() => claudeCode.rodarEtapa({
+        card, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal,
+        aoPergunta: (p) => aoPergunta(card, entrada, p),
+        aoControle: (c) => { entrada.controle = c; },
+      }));
+    } finally {
+      const n = (rodando.get(card.numero) ?? 1) - 1;
+      if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
+    }
+  }
+
+  // `recomeco`: o pedido inteiro da etapa, para quando o --resume não acha a sessão.
+  function rodada(card, etapa, entrada, { texto, sessao, primeira, pasta, recomeco }) {
     return acompanhar((async () => {
       let resultado;
       try {
-        resultado = await durante(() => claudeCode.rodarEtapa({
-          card, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal,
-          aoPergunta: (p) => aoPergunta(card, entrada, p),
-          aoControle: (c) => { entrada.controle = c; },
-        }));
+        try { resultado = await umProcesso(card, etapa, entrada, { texto, sessao, primeira, pasta }); }
+        catch (e) { if (primeira || entrada.encerrada || !SEM_CONVERSA.test(e?.message ?? "")) throw e; resultado = { erro: e.message }; }
+        if (!primeira && !entrada.encerrada && SEM_CONVERSA.test(resultado?.erro ?? "")) {
+          // A sessão sumiu: a etapa recomeça do zero com sessão nova, uma vez, e só se esta rodada ainda é a dona do card.
+          const nova = randomUUID();
+          if (!(await mudar(banco, card.numero, { sessao: nova }, { despacho: entrada.despacho }))) { fecharPerguntas(entrada); soltar(entrada); return; }
+          await anotar(card.numero, "aviso", { texto: `A sessão da etapa ${etapa} não abriu no Claude Code; a etapa recomeçou do zero, sem o histórico.` });
+          if (entrada.encerrada) { soltar(entrada); return; }
+          resultado = await umProcesso(card, etapa, entrada, { texto: recomeco ?? texto, sessao: nova, primeira: true, pasta });
+        }
       } catch (e) {
         fecharPerguntas(entrada);
         soltar(entrada);
@@ -205,6 +278,8 @@ export function criarEsteira({
     const numero = card.numero;
     const atual = vivas.get(numero);
     if (atual && atual !== substituir) throw erro(409, "Este card já tem uma etapa rodando.");
+    // O processo anterior do card (encerrado, mas ainda fechando) e um novo na mesma sessão nunca rodam juntos.
+    if (fechando(numero)) throw erro(409, FECHANDO);
     const comGustavo = COM_O_GUSTAVO.includes(etapa);
     // Skills antes da vaga (leitura síncrona do disco): faltando a de abertura, o card trava sem encerrar outro card.
     const faltam = skillsQueFaltam(etapa, { conta: card.conta ?? "pessoal", home });
@@ -240,9 +315,11 @@ export function criarEsteira({
       entrada.despacho = despacho;
       const pasta = pastaDeTrabalho(raiz, numero);
       const cmds = lerComandos(raiz, gravado.projeto);
-      let pedido = texto ?? pedidoDaEtapa({ card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, falha });
+      const inicial = pedidoDaEtapa({ card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, falha });
+      let pedido = texto ?? inicial;
       if (texto && mensagens.length) pedido += `\n\nMensagens do Gustavo:\n${mensagens.map((m) => `- ${m}`).join("\n")}`;
-      rodada(gravado, etapa, entrada, { texto: pedido, sessao, primeira: !(retomar && card.sessao), pasta });
+      const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
+      rodada(gravado, etapa, entrada, { texto: pedido, sessao, primeira: !(retomar && card.sessao), pasta, recomeco });
       return gravado;
     } catch (e) {
       soltar(entrada);
@@ -266,6 +343,7 @@ export function criarEsteira({
     if (resultado?.erro) return travar(numero, `O Claude Code terminou com erro: ${resultado.erro}`, despacho);
     const resposta = textoDoResultado(resultado);
     if (resposta) await naConversa(dono, "assistant", resposta);
+    if (etapa === "dev") return concluirDev(dono, resultado, despacho);
     const pasta = pastaDeTrabalho(raiz, numero);
     const p = pronta(etapa, pasta);
     if (!p.ok) {
@@ -298,6 +376,209 @@ export function criarEsteira({
       catch (e) { return travar(numero, `Não consegui abrir a etapa ${prox}: ${e.message}`, despacho); }
     }
     return atual;
+  }
+
+  // Checagem do card na worktree dele: o portão do brain no gustavo-brain, o comando do INSTRUCOES.md nos outros.
+  // null: o repo não tem comando de checagem.
+  async function checar(card) {
+    const cmds = ehOBrain(card.repo) ? null : lerComandos(raiz, card.projeto);
+    if (cmds && !cmds.checagem.trim()) return null;
+    const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
+    if (!cwd) throw new Error("Não achei a worktree deste card.");
+    if (!cmds) return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz })) };
+    return { comando: cmds.checagem, ...(await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem })) };
+  }
+  const semComando = (card) => `Sem comando de checagem para ${card.projeto}. Confirme no Configurar.`;
+  const aindaDono = (numero, despacho) => mudar(banco, numero, {}, { despacho });
+
+  // Fim de uma volta do Dev: commit, checagem, freios e, passando, o próximo ticket ou a PR. Toda escrita leva o despacho.
+  async function concluirDev(card, resultado, despacho) {
+    const numero = card.numero;
+    const commit = await ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo });
+    if (commit?.erro) await anotar(numero, "aviso", { texto: `O commit da volta falhou: ${commit.erro}` });
+    const r = await checar(card);
+    if (!r) return travar(numero, semComando(card), despacho);
+    // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.
+    if (!(await aindaDono(numero, despacho))) return null;
+    const mudou = commit?.mudou === true;
+    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou });
+    const v = avaliarVolta(card, { ok: r.ok, mudou, assinatura: r.assinatura }, freiosDe(card.agente));
+    if (v.estado === "travou") {
+      const c = await mudar(banco, numero, { ...v.campos, estado: "travou", motivo: v.motivo }, { despacho });
+      if (c) await anotar(numero, "freio", { motivo: v.motivo });
+      return c;
+    }
+    // Falhou: a próxima volta é uma sessão nova, com a saída da checagem no pedido (iniciar lê o último evento checagem).
+    if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: false, motivo: null }, { despacho });
+    // Passou: os freios zeram para o próximo ticket ou etapa.
+    const zerados = { volta: 0, semProgresso: 0, falhas: {} };
+    let spec = "";
+    try { spec = readFileSync(join(pastaDeTrabalho(raiz, numero), "spec.md"), "utf8"); } catch { /* sem spec: PR sem critérios */ }
+    const sub = card.subcard ?? 0;
+    if (lerTickets(spec).length > sub + 1) {
+      const c = await mudar(banco, numero, { ...zerados, subcard: sub + 1, estado: "na-fila", retomar: false, motivo: null }, { despacho });
+      if (c) await anotar(numero, "subcard", { subcard: sub + 1 });
+      return c;
+    }
+    if (!(await aindaDono(numero, despacho))) return null;
+    const corpo = corpoDaPR(card, spec, r, { dominio: env?.PAINEL_DOMINIO });
+    const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(card.titulo), corpo });
+    if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
+    const c = await mudar(banco, numero, { ...zerados, estado: "pr-pronta", pr: e.pr, motivo: null }, { despacho });
+    if (c) await anotar(numero, "pr", { pr: e.pr });
+    return c;
+  }
+
+  // O último começo de etapa do card: se foi com este despacho (a sessão gravada é a dela) e se ficou pergunta sem resposta.
+  async function situacao(numero, despacho) {
+    const lidos = await eventos(banco, numero);
+    let desde = -1, comecou = false;
+    lidos.forEach((e, i) => { if (e.tipo === "etapa") { desde = i; comecou = e.dados?.despacho === despacho; } });
+    const respondidas = new Set(lidos.filter((e) => e.tipo === "resposta").map((e) => e.dados?.id));
+    const pergunta = lidos.slice(desde + 1).some((e) => e.tipo === "pergunta" && !respondidas.has(e.dados?.id));
+    const dev = lidos.some((e) => e.tipo === "etapa" && e.dados?.etapa === "dev");
+    return { comecou, pergunta, dev };
+  }
+
+  // O card que o tique pegou: a checagem da base (refactor, antes da 1ª volta do Dev) e a etapa. A reserva segura a vaga.
+  async function partir(card, etapa, reserva, dono, base) {
+    try {
+      if (base) {
+        const r = await checar(card);
+        if (!r) { await travar(card.numero, semComando(card), dono); return; }
+        if (!(await aindaDono(card.numero, dono))) return;
+        await anotar(card.numero, "checagem-base", { ok: r.ok, saida: r.saida, comando: r.comando });
+        if (!r.ok) { await travar(card.numero, `A checagem já falha antes do refactor: ${r.saida}`, dono); return; }
+      }
+      if (reserva.encerrada) return;
+      await iniciar(card, etapa, { retomar: card.retomar, dono, substituir: reserva });
+    } catch (e) {
+      // Sem vaga (corrida rara): volta à fila. Outro erro: trava com o motivo.
+      if (e?.status === 409) await mudar(banco, card.numero, { estado: "na-fila" }, { despacho: dono }).catch(() => {});
+      else await travar(card.numero, `Não consegui abrir a etapa ${etapa}: ${e?.message ?? e}`, dono).catch(() => {});
+    } finally { soltar(reserva); }
+  }
+
+  async function despachar(t) {
+    const ms = t.getTime();
+    for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
+      if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
+      if ([...vivas.values()].some((v) => !v.comGustavo)) return;
+      const conta = card.conta ?? "pessoal";
+      let registro = null;
+      try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
+      const renova = limiteDaConta(registro, ms);
+      if (renova !== null) {
+        const voltaEm = new Date(renova);
+        const c = await mudar(banco, card.numero, { retomarEm: voltaEm, motivo: `limite da conta ${conta}` }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
+        if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm.toISOString(), conta });
+        continue;
+      }
+      // Daqui até a reserva não há await: a conferência das vagas e a ocupação são uma coisa só.
+      const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "dev";
+      const comGustavo = COM_O_GUSTAVO.includes(etapa);
+      const vivos = [...vivas.values()];
+      if (vivos.some((v) => !v.comGustavo)) return;
+      const fechandoFora = [...rodando.keys()].filter((n) => !vivas.has(n)).length;
+      if (vivos.length + fechandoFora >= freiosDe(card.agente).processos) continue;
+      if (vivas.has(card.numero) || fechando(card.numero)) continue;
+      // Etapa com o Gustavo só entra com a vaga dele livre: o tique nunca tira o Gustavo de outro card.
+      if (comGustavo && vivos.some((v) => v.comGustavo)) continue;
+      const reserva = { numero: card.numero, etapa, comGustavo, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
+      vivas.set(card.numero, reserva);
+      const dono = randomUUID();
+      let tomado = null;
+      try {
+        tomado = await mudar(banco, card.numero, { estado: comGustavo ? "grill" : "fazendo", despacho: dono, motivo: null, retomarEm: null }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
+      } finally { if (!tomado || reserva.encerrada) soltar(reserva); }
+      if (!tomado || reserva.encerrada) continue;
+      reserva.despacho = dono;
+      const base = !comGustavo && etapa === "dev" && tomado.tipo === "refactor" && tomado.volta === 0 && !(await situacao(card.numero, dono)).dev;
+      acompanhar(partir(tomado, etapa, reserva, dono, base));
+      if (!comGustavo) return;
+    }
+  }
+
+  // PR mergeada ou fechada no GitHub: o card sai de pr-pronta sozinho (senão a limpeza de 7 dias nunca o pega).
+  // No máximo uma pergunta ao gh a cada 5 min por card; null (gh falhou) não muda nada.
+  async function vigiarFechadas(quando = agora()) {
+    const t = new Date(quando instanceof Date ? quando.getTime() : quando);
+    const ms = t.getTime();
+    const prontas = await listarCards(banco, { estados: ["pr-pronta"] });
+    for (const n of vigiados.keys()) if (!prontas.some((c) => c.numero === n)) vigiados.delete(n);
+    for (const card of prontas) {
+      if (!card.pr) continue;
+      const ultima = vigiados.get(card.numero);
+      if (ultima !== undefined && ms - ultima < VIGIA_MS) continue;
+      vigiados.set(card.numero, ms);
+      try {
+        const estado = await ciclo.estadoDaPR(card.pr);
+        if (estado !== "mergeada" && estado !== "fechada") continue;
+        const fim = estado === "mergeada" ? { estado: "feito", motivo: "merge no GitHub" } : { estado: "cancelado", motivo: "PR fechada no GitHub" };
+        const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
+        if (c) { vigiados.delete(card.numero); await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr }); }
+      } catch (e) { console.error(`esteira: vigia da PR do card ${card.numero} falhou: ${e?.message ?? e}`); }
+    }
+  }
+
+  // O despachante: um tique por vez. Nunca rejeita (roda num relógio); o erro vai para o log.
+  function tique(quando = agora()) {
+    if (tiqueVivo) return tiqueVivo;
+    const t = new Date(quando instanceof Date ? quando.getTime() : quando);
+    tiqueVivo = acompanhar((async () => {
+      try {
+        await vigiarFechadas(t);
+        await despachar(t);
+      } catch (e) { console.error(`esteira: tique falhou: ${e?.message ?? e}`); }
+      finally { tiqueVivo = null; }
+    })());
+    return tiqueVivo;
+  }
+
+  // Subida do painel: os cards que tinham etapa rodando ganham um despacho novo (a rodada antiga, se voltar, não grava).
+  // Segundo plano volta à fila para o tique retomar; com o Gustavo, espera a resposta ou reabre na hora, se houver vaga.
+  async function recuperar() {
+    const feito = { fila: [], esperando: [], reabertos: [], parados: [] };
+    for (const card of await listarCards(banco, { estados: ["fazendo", "grill"] })) {
+      if (!card.despacho || vivas.has(card.numero) || fechando(card.numero)) continue;
+      const { comecou, pergunta } = await situacao(card.numero, card.despacho);
+      // A sessão gravada só é a da etapa se ela começou com este despacho; senão vale o `retomar` que o card já tinha.
+      const retomar = comecou || card.retomar === true;
+      const novo = randomUUID();
+      const comGustavo = card.estado === "grill" && COM_O_GUSTAVO.includes(card.etapa);
+      if (!comGustavo) {
+        const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
+        if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
+        continue;
+      }
+      const dono = await mudar(banco, card.numero, { despacho: novo, retomar }, { despacho: card.despacho });
+      if (!dono) continue;
+      await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar, pergunta });
+      if (pergunta) { feito.esperando.push(card.numero); continue; }
+      try {
+        if (await iniciar(dono, card.etapa, { retomar, dono: novo })) feito.reabertos.push(card.numero);
+        else feito.parados.push(card.numero);
+      } catch (e) {
+        feito.parados.push(card.numero);
+        if (e?.status !== 409) console.error(`esteira: não reabri o card ${card.numero}: ${e?.message ?? e}`);
+      }
+    }
+    return feito;
+  }
+
+  async function mandarNaMain(numero) {
+    const card = await exigirEstado(numero, ["pr-pronta"], "Este card não está com a PR pronta.");
+    const cliente = lerCliente(raiz);
+    if (!podeMandarNaMain(card.repo, cliente.esteira)) throw erro(403, SEM_MAIN);
+    if (mandando.has(card.numero)) throw erro(409, "Este card já está indo para a main.");
+    mandando.add(card.numero);
+    try {
+      const r = await ciclo.mandarNaPadrao({ conversa: card.conversa, cliente });
+      if (!r || r.erro) throw erro(409, r?.erro ?? "Não consegui mandar na main.");
+      const c = await mudar(banco, card.numero, { estado: "feito", motivo: `enviado na ${r.main ?? "main"}` }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
+      await anotar(card.numero, "main", { main: r.main ?? null, commit: r.commit ?? null, ...(r.aviso && { aviso: r.aviso }) });
+      return c ?? (await lerCard(banco, card.numero));
+    } finally { mandando.delete(card.numero); }
   }
 
   async function criarCard({ pessoa, agente, repo, pedido, conta = null }) {
@@ -446,5 +727,5 @@ export function criarEsteira({
   const vivo = (numero) => vivas.has(Number(numero));
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
-  return { criarCard, iniciar, concluir, responder, mensagem, aprovar, pedirMudanca, cancelar, ocioso, vivo, perguntaAberta };
+  return { criarCard, iniciar, concluir, responder, mensagem, aprovar, pedirMudanca, cancelar, tique, vigiarFechadas, recuperar, mandarNaMain, ocioso, vivo, perguntaAberta };
 }
