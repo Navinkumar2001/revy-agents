@@ -95,7 +95,7 @@ function ajustar() {
 function controles() {
   const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura && !agenteApagado);
   // Falar não abre em cima de um turno de texto: as duas escritas disputariam a mesma conversa.
-  voz?.bloquear(!podeEscrever || ocupada());
+  voz?.bloquear(!podeEscrever || ocupada() || Boolean(agenteId));
   const livre = !ocupada() && podeEscrever;
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
@@ -1107,7 +1107,7 @@ async function pedir(url, dados, signal) {
   try { resultado = await resposta.json(); } catch { throw Object.assign(new Error(semJson(resposta.status)), { caminho: caiuNoCaminho(resposta.status), status: resposta.status }); }
   if (resposta.status === 401) { location.href = '/entrar'; throw new Error(resultado.erro || 'Sessão encerrada.'); }
   // O status fica no erro: a tela de voz fecha quando o servidor não conhece mais a chamada (403/404/410).
-  if (!resposta.ok) throw Object.assign(new Error(resultado.erro || 'Não foi possível concluir. Tente novamente.'), { status: resposta.status });
+  if (!resposta.ok) throw Object.assign(new Error(resultado.erro || 'Não foi possível concluir. Tente novamente.'), { status: resposta.status, ...(resultado.codigo && { codigo: resultado.codigo }) });
   return resultado;
 }
 // Estado vazio: os pedidos de exemplo vêm do servidor (skills que a pessoa vê); sem eles ficam os fixos do HTML.
@@ -1118,6 +1118,8 @@ function pintarTela() {
   pintarExemplos(telaAtual ? telaAtual.chips.map(texto => ({ texto })) : exemplosGerais);
 }
 function pintarExemplos(exemplos) {
+  // Conversa de agente: as sugestões são da Revy (pasta da Revy, criar skill ou rotina), então ficam de fora.
+  if (agenteId) { document.querySelector('.cv-sugestoes').replaceChildren(); return; }
   const lista = (Array.isArray(exemplos) ? exemplos : []).filter(e => e && typeof e.texto === 'string' && e.texto);
   if (!lista.length) return;
   document.querySelector('.cv-sugestoes').replaceChildren(...lista.map(e => {
@@ -1145,6 +1147,11 @@ function pintarAgente() {
   const a = agenteFixo ?? { nome: agenteId, personagem: 'revy', faz: '' };
   cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
   ajustarAvatares(cab);
+  // Tela de abertura: o rosto e o nome do agente no lugar da marca da Revy.
+  const inicio = $('chat-inicio');
+  inicio.querySelector('.cv-marca-grande')?.replaceWith(Object.assign(document.createElement('span'), { id: 'inicio-av', innerHTML: avatarHtml(a, 96) }));
+  inicio.querySelector('h2').textContent = a.nome;
+  ajustarAvatares(inicio);
   document.title = `${a.nome} · Conversa`;
 }
 // O motor do agente mudou desde a última resposta desta conversa: a conversa no gateway e a do Claude Code são sessões
@@ -1271,7 +1278,7 @@ async function enviar(evento, daFila) {
     const envio = () => pedir(rotaDaMensagem(modeloAtual), ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     let r;
     try { r = await envio(); }
-    catch (e) { if (agenteId && e.status === 409 && /^Este agente responde pel/.test(e.message) && await religarAgente(id, pendente)) r = await envio(); else throw e; }
+    catch (e) { if (agenteId && e.status === 409 && e.codigo === 'rota-do-agente' && await religarAgente(id, pendente)) r = await envio(); else throw e; }
     limparFechando();
     // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
     if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }
@@ -1482,7 +1489,7 @@ async function adotarAndamento() {
   try { ({ andamento } = await pedir('/api/agente/andamento')); } catch { return; }
   for (const t of andamento) {
     const id = t.conversa;
-    if (typeof id !== 'string' || typeof t.texto !== 'string' || emCurso.has(id)) continue;
+    if (typeof id !== 'string' || typeof t.texto !== 'string' || emCurso.has(id) || (t.agente ?? null) !== agenteId) continue;
     const pergunta = { role: 'user', texto: t.texto, skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
     let entrada = hist.itens.find(e => e.id === id);
     // Modelo, esforço, conta e projeto do turno que está rodando: sem eles a conversa reabria no padrão (primeiro turno,

@@ -59,7 +59,7 @@ import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PADRAO_CONVERSA, ehClaude, ehClaudeC
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
-import { idDaEntrada, REVY } from '../../ops/agente/agentes.mjs';
+import { idDaEntrada } from '../../ops/agente/agentes.mjs';
 import { gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
@@ -440,10 +440,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const ehDono = () => lerPessoas(raiz)[sessaoAtual.pessoa ?? estadoDoAgente().dono]?.dono === true;
         // Com `agente`: só o dono; a entrada, a rota e o modelo vêm do registro. Sem `agente`: null, tudo como antes.
         const motorDaConversa = async (d, quem, rota = 'gateway') => {
-          if (d.agente === undefined || d.agente === null) return null;
+          if (d.agente === undefined || d.agente === null) {
+            // Sem `agente` numa conversa que é de um agente: rodaria na entrada da Revy com o id da conversa dele.
+            let g = null;
+            try { g = typeof d.conversa === 'string' ? await conversas.daPessoa?.(d.conversa.toLowerCase(),quem) : null; } catch { /* banco fora */ }
+            if (g?.agente) throw erro(404,'Conversa não encontrada.');
+            return null;
+          }
           if (!ehDono()) throw erro(403,'Só o dono.');
           const motor = motorDoAgente(raiz,quem,d.agente);
-          if (motor.rota !== rota) throw erro(409,rota === 'gateway' ? 'Este agente responde pelo Claude Code.' : 'Este agente responde pelo painel.');
+          if (motor.rota !== rota) throw Object.assign(erro(409,rota === 'gateway' ? 'Este agente responde pelo Claude Code.' : 'Este agente responde pelo painel.'),{codigo:'rota-do-agente'});
           // Banco fora: a conferência de agente é pulada de propósito (o mesmo recuo da conferência de dono), a conversa não existe para conferir.
           let gravada = null;
           try { gravada = typeof d.conversa === 'string' ? await conversas.daPessoa?.(d.conversa.toLowerCase(),quem) : null; } catch { /* banco fora */ }
@@ -585,7 +591,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (janela) return json(200,{aprovacoes:daConversaDoZap(await todasDoAgente(aprovacoes,quem),quem,janela).map(publica)});
             // O pedido fica na entrada do agente da conversa (`pessoa--agente`; a Revy é a própria pessoa): vale o agente gravado, nunca o do navegador.
             let entrada = quem;
-            try { const gravada = await conversas.daPessoa?.(conversa.toLowerCase(),quem); if (gravada?.agente) entrada = idDaEntrada(quem,gravada.agente ?? REVY); } catch { /* banco fora: trata como a Revy */ }
+            try { const gravada = await conversas.daPessoa?.(conversa.toLowerCase(),quem); if (gravada?.agente) entrada = idDaEntrada(quem,gravada.agente); } catch { /* banco fora: trata como a Revy */ }
             return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === entrada).map(publica)});
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
@@ -686,6 +692,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const conversa = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : '';
             if (!/^[0-9a-f-]{36}$/.test(conversa)) return json(400,{erro:'Conversa inválida.'});
             if (!(await daPessoa(conversa, quem))) return json(404,{erro:'Conversa não encontrada.'});
+            // A voz fala na sessão da Revy: numa conversa de agente ela cairia na entrada errada.
+            let dela = null;
+            try { dela = await conversas.daPessoa?.(conversa,quem); } catch { /* banco fora */ }
+            if (dela?.agente) return json(409,{erro:'A voz ainda não fala com este agente.'});
             // O navegador pode desistir durante o sino do catálogo; aí o servidor para e não cria a sessão.
             const parar = new AbortController();
             resposta.on('close',() => { if (!resposta.writableEnded) parar.abort(); });
@@ -1006,7 +1016,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // O marcador de ocupado cobre a rota toda (envio, gastos, gravação e push): o deploy não reinicia o painel no meio.
           const r = await durante(async () => {
           let r;
-          try { r = await agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada})}); }
+          try { r = await agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente})}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
@@ -1106,7 +1116,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       if (VERSAO.daVersaoAtual(consulta)) resposta.setHeader('Cache-Control', GUARDAR);
       terminar(200, /^text\/(javascript|css)/.test(estatico.tipo) ? VERSAO.marcar(conteudo.toString('utf8')) : conteudo);
     } catch (falha) {
-      if (caminho.startsWith('/api/')) return json(falha.status || (falha.code === 'ENOENT' ? 404 : 500),{erro:falha.status ? falha.message : caminho.startsWith('/api/skills') ? 'Não foi possível abrir a skill.' : 'Não foi possível concluir. Tente atualizar.'});
+      if (caminho.startsWith('/api/')) return json(falha.status || (falha.code === 'ENOENT' ? 404 : 500),{erro:falha.status ? falha.message : caminho.startsWith('/api/skills') ? 'Não foi possível abrir a skill.' : 'Não foi possível concluir. Tente atualizar.',...(falha.codigo && {codigo:falha.codigo})});
       terminar(falha.status || 500, falha.status ? falha.message : 'Não foi possível ler o estado local. Tente atualizar.');
     }
   });

@@ -177,7 +177,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
 
   // `sinal` vem do servidor: aborta quando o navegador desiste do pedido.
   // `escolha` ({ modelo, esforco }) já vem conferida pelo servidor (teto do Claude, chave do provedor).
-  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada } = {}) {
+  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null } = {}) {
     const atual = estado(pessoa);
     if (!atual.disponivel) throw erro(503, atual.motivo);
     let nomes = [];
@@ -222,7 +222,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const parar = new AbortController();
     if (sinal) sinal.addEventListener('abort', () => parar.abort(), { once: true });
     // Modelo, esforço e projeto vão junto para o andamento: a página recarregada no meio do turno reabre como estava.
-    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false,
+    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false, agente: typeof agente === 'string' && agente !== 'revy' ? agente : null,
       modelo: typeof escolha?.modelo === 'string' ? escolha.modelo : null, esforco: typeof escolha?.esforco === 'string' ? escolha.esforco : null, projeto: typeof projeto === 'string' ? projeto : null });
     falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;
@@ -306,7 +306,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const atual = estado(pessoa);
     if (!atual.disponivel) return [];
     return [...ocupados.values()].filter(t => t.dono === atual.dono && !t.resumo)
-      .map(({ conversa, texto, skill, anexos, desde, modelo, esforco, projeto }) => ({ conversa, texto, ...(skill && { skill }), ...(anexos.length && { anexos }), desde, ...(modelo && { modelo }), ...(esforco && { esforco }), ...(projeto && { projeto }) }));
+      .map(({ conversa, texto, skill, anexos, desde, modelo, esforco, projeto, agente }) => ({ conversa, texto, ...(agente && { agente }), ...(skill && { skill }), ...(anexos.length && { anexos }), desde, ...(modelo && { modelo }), ...(esforco && { esforco }), ...(projeto && { projeto }) }));
   }
 
   // O botão de parar. Sem turno em andamento não há o que fazer: devolve false.

@@ -152,7 +152,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
 
     const parar = new AbortController();
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
-    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null, modelo };
+    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null, modelo, agente: agente && agente !== REVY ? agente : null };
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
@@ -208,11 +208,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       passo({ tipo: 'inicio' });
       const leitura = p.escrita !== true;
       // Liberada: shell livre, sem sandbox (pedido do Gustavo, 01 dez 2026; repo-travado liberado também é livre).
-      const livre = !leitura;
+      // Agente que não é a Revy escreve, mas nunca em modo livre (ambiente inteiro do painel, com as chaves da Composio).
+      const ehAgente = Boolean(agente && agente !== REVY);
+      const livre = !leitura && !ehAgente;
       // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
       let mcpConfig = null, semNavegador = null;
       const escolhido = ciclo.navegador(id);
-      if (escolhido !== 'nenhum') {
+      // Agente: o navegador só entra se estiver nas contas dele.
+      const navegadorPermitido = !ehAgente || (lerAgentes(raiz)[agente]?.contas ?? []).includes('navegador');
+      if (escolhido !== 'nenhum' && navegadorPermitido) {
         const nome = NAVEGADORES.find((n) => n.id === escolhido)?.nome ?? escolhido;
         let vivo = false;
         try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* sonda falhou: tratado como fora do ar */ }
@@ -220,11 +224,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         else semNavegador = nome;
       }
       // A prospecção (só o dono) vai sempre, com ou sem navegador; o disparo sai com Claude como modelo padrão.
-      const prospeccao = ehDono(raiz, pessoa);
+      const prospeccao = !ehAgente && ehDono(raiz, pessoa);
       if (prospeccao) mcpConfig = { mcpServers: { ...configMcpProspeccao({ raiz, pessoa, env }), ...mcpConfig?.mcpServers } };
       // Agente que não é a Revy: as instruções dele (AGENTE.md) e só as contas da Composio que o dono deu a ele.
       let sistema = null;
-      if (agente && agente !== REVY) {
+      if (ehAgente) {
         sistema = instrucoesDoAgente(raiz, pessoa, agente);
         const composio = mcpDaComposioDoAgente({ raiz, dono: pessoa, agente, env });
         if (composio.composio) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...composio } };
@@ -314,7 +318,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return true;
   }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
-  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo }) => ({ conversa, texto, desde, modelo, ...(esforco && { esforco }), ...(conta && { conta }) }));
+  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, agente }) => ({ conversa, texto, desde, modelo, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }) }));
 
   // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
   async function liberar({ conversa, ligar }) {

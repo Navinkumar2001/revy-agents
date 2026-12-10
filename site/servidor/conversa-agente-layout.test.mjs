@@ -29,10 +29,10 @@ const BANCO = [
   { id: ID(6), titulo: 'De um agente apagado', agente: 'sumiu', mensagens: msg('sumiu') },
 ];
 
-async function subir(t) {
+async function subir(t, { comVoz = false, andamento = [] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: comVoz ? { voz: true } : {} }));
   const base = { personagem: 'financas', instrucoes: '', contas: [] };
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
     financas: { ...base, nome: 'Finanças', faz: 'Fecha o mês e cobra o que falta', modelo: 'openclaw', criadoEm: '2026-12-01T00:00:00Z' },
@@ -40,28 +40,29 @@ async function subir(t) {
   } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const envios = [], claude = [];
+  const envios = [], claude = []; let segurar = null;
   const claudeCode = {
     estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [],
     enviar: async (a) => { claude.push(a); return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
-    escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => null, cancelar: () => true, falhas: () => [],
+    escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
   };
-  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
-    enviar: async (a) => { envios.push(a); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
+  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
+    enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
   const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
   await conferir(aprovacoes, pedido(ID(3)), T); await conferir(aprovacoes, pedido(ID(1)), T);
-  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  const iniciosDaVoz = [], voz = comVoz ? { iniciar: async (a) => { iniciosDaVoz.push(a.conversa); return { chamada: 'c1' }; }, fim: null, aoEntregar: () => {}, estado: () => ({ pronta: false }), limites: () => ({}), encerrarTodas: async () => {} } : undefined;
+  const s = criarServidor({ raiz, ...(voz && { voz }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
-  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz };
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, iniciosDaVoz, travar: (f) => { segurar = f; } };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900 } = {}) {
-  const srv = await subir(t);
+async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento } = {}) {
+  const srv = await subir(t, { comVoz, andamento });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -90,6 +91,10 @@ test('agente openclaw: cabeçalho, sem seletor de modelo, histórico só dele e 
   assert.equal(await r.p.locator('#escolher-esforco').isVisible(), false);
   assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
   assert.ok(r.gets.includes('/api/conversas?agente=financas'));
+  // Abertura: o rosto e o nome do agente, sem as sugestões da Revy.
+  assert.equal(await r.p.locator('#chat-inicio h2').innerText(), 'Finanças');
+  assert.equal(await r.p.locator('#chat-inicio .ag-av').count(), 1);
+  assert.equal(await r.p.locator('.cv-sugestoes button').count(), 0);
   await foto(r.p, 'conversa-agente-financas-1920.png');
   await r.p.locator('#pedido').fill('oi');
   await r.p.locator('#enviar').click();
@@ -195,4 +200,38 @@ test('motor do agente trocado com a aba aberta: o 409 relê o agente, avisa e re
   assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*Claude Code.*.$/);
   assert.equal(await r.p.locator('#conversa .cv-msg.user').count(), 1);
   assert.deepEqual(r.erros, []);
+});
+
+test('voz: conversa de agente recebe 409, a da Revy segue; e o andamento traz o agente', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { comVoz: true });
+  const res = await r.p.evaluate(async ([a, b]) => {
+    const csrf = (await (await fetch('/api/agentes')).json()).csrf;
+    const iniciar = async (conversa) => { const x = await fetch('/api/agente/voz/iniciar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ conversa }) }); return { status: x.status, erro: (await x.json()).erro }; };
+    return { agente: await iniciar(a), revy: (await iniciar(b)).status };
+  }, [ID(3), ID(1)]);
+  assert.deepEqual(res.agente, { status: 409, erro: 'A voz ainda não fala com este agente.' });
+  assert.equal(res.revy, 200);
+  assert.deepEqual(r.iniciosDaVoz, [ID(1)]);
+});
+
+test('mensagem sem agente numa conversa de agente: 404 nas três rotas', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
+  const res = await r.p.evaluate(async (id) => {
+    const csrf = (await (await fetch('/api/agentes')).json()).csrf;
+    const post = async (url) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ texto: 'oi', conversa: id }) })).status;
+    return [await post('/api/agente/mensagem'), await post('/api/agente/resumir'), await post('/api/claude-code/mensagem')];
+  }, ID(3));
+  assert.deepEqual(res, [404, 404, 404]);
+  assert.equal(r.envios.length, 0);
+});
+
+test('andamento de outro agente não entra na lista da Revy nem na de outro agente; na dele, sim', sem, async (t) => {
+  const abrirCom = async (caminho) => { const r = await abrir(t, caminho, { andamento: [{ conversa: ID(4), texto: 'em curso', agente: 'financas', desde: T }] }); return r; };
+  const revy = await abrirCom('/conversa');
+  assert.deepEqual((await titulos(revy.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  const outro = await abrirCom('/conversa?agente=codigo');
+  assert.deepEqual(await titulos(outro.p), ['Revisar o código']);
+  const dele = await abrirCom('/conversa?agente=financas');
+  assert.deepEqual((await titulos(dele.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
+  assert.equal(await dele.p.locator('.hist-item.respondendo').count(), 1);
 });

@@ -843,3 +843,34 @@ test('rota com agente: o modelo e o esforço do registro valem, o do navegador �
   assert.equal(r.status, 200);
   assert.equal(recebidos[0].agente, 'codigo'); assert.equal(recebidos[0].modelo, 'claude-code'); assert.equal(recebidos[0].esforco, 'high');
 });
+
+test('agente: sem prospecção, sem navegador que não é dele e nunca em modo livre; a Revy segue livre', async (t) => {
+  const raiz = raizComAgentes(t), chamadas = [];
+  const env = { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't' };
+  const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso({ navegador: 'vps-playwright' }) });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
+  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio']);
+  assert.equal(chamadas[0].livre, false);
+  assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__prospeccao__*'));
+  assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__navegador__*'));
+  // Com `navegador` nas contas do agente, ele entra.
+  const reg = JSON.parse(readFileSync(join(raiz, 'config', 'agentes.json'), 'utf8'));
+  reg.agentes.financas.contas = ['gmail_a', 'navegador'];
+  writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify(reg));
+  await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'financas' });
+  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'navegador']);
+  assert.equal(chamadas[1].livre, false);
+  // A Revy: livre e com a prospecção do dono.
+  await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
+  assert.equal(chamadas[2].livre, true);
+  assert.ok(chamadas[2].mcpConfig.mcpServers.prospeccao);
+});
+
+test('andamento do Claude Code traz o agente do turno', async (t) => {
+  const raiz = raizComAgentes(t); let soltar;
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: (o) => new Promise((res) => { soltar = () => res(ok(o)); }) });
+  const turno = cc.enviar({ texto: 'longa', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
+  for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(cc.andamento('ana')[0].agente, 'financas');
+  soltar(); await turno;
+});
