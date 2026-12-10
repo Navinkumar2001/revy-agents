@@ -31,6 +31,10 @@ export function modoDaTool(toolName, params = {}) {
   return precisaDeSim(nome, params) ? "escrita" : "leitura";
 }
 
+const daPropriaPessoa = (nome, pessoa) => {
+  const servidor = nome.slice(0, nome.indexOf("__")).toLowerCase(), p = String(pessoa).toLowerCase();
+  return servidor === `timesheet_${p}` || (servidor.startsWith(`composio_${p}--`) && servidor.length > `composio_${p}--`.length);
+};
 const formatarData = (ate) => ate.split("-").reverse().join("/");
 const daTool = (perfil, nome) => (perfil?.liberado ?? []).find((l) => l.tool.toLowerCase() === nome.toLowerCase());
 
@@ -42,6 +46,9 @@ export function decidirPermissao({ pessoas, agente, toolName, params = {}, agora
   // Fora do registro (o perfil da reflexão) ou dono: quem limita é a config.
   if (!perfil || perfil.dono === true) return { passa: true, modo };
   if (!nome.includes("__") || PROPRIA.test(nome)) return { passa: true, modo };
+  // Servidor da própria pessoa: o adaptador do agente dela (composio_<pessoa>--<agente>, gerado na config só com as contas que o dono deu a esse agente) e o
+  // timesheet dela (timesheet_<pessoa>, que só existe com o login e o token dela). Aí quem governa é a config; a escrita continua pedindo o "sim" do dono.
+  if (daPropriaPessoa(nome, agente)) return { passa: true, modo };
   if (NAVEGADOR.test(nome)) return { passa: false, modo, motivo: "O navegador é só do dono. Diga à pessoa que isso não está liberado para ela." };
   const l = daTool(perfil, nome);
   if (!l) return { passa: false, modo, motivo: `@${agente} não tem liberação para ${nome}. Diga à pessoa que precisa pedir ao dono, e não tente outro caminho.` };
