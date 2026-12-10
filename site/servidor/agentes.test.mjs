@@ -36,6 +36,13 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'modelo', 'nome', 'personagem', 'revy']);
 });
 
+test('agente não-Revy mantém github e navegador como especiais', async (t) => {
+  const raiz = await fixture(t);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: ['github', 'navegador', 'gmail_a'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
+  const dev = estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev');
+  assert.deepEqual(dev.contas, [{ id: 'github', toolkit: 'github', apelido: '' }, { id: 'navegador', toolkit: 'navegador', apelido: '' }, { id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
+});
+
 test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
   const raiz = await fixture(t);
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
