@@ -1,0 +1,144 @@
+// Telas Novo agente e Configurar no servidor de verdade; as escritas (POST) ficam numa rota interceptada, sem gateway.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { criarServidor } from './server.mjs';
+
+const CHROME = encontrarChrome();
+const ROTINAS = { rotinas: [
+  { id: 'r1', agente: 'financas', nome: 'Conferir faturas', quando: 'Todo dia às 18h', ligada: true },
+  { id: 'r2', agente: 'financas', nome: 'Resumo do mês', quando: 'Dia 1 às 8h', ligada: false },
+  { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
+] };
+
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
+  // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
+  await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
+  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
+  // O navegador fecha antes do servidor; as conexões abertas caem para o close não esperar.
+  t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } });
+  await ctx.addCookies([{ name: nome, value: valor, url }]);
+  const posts = [];
+  for (const rota of ['criar', 'salvar', 'apagar']) await ctx.route(`**/api/agentes/${rota}`, r => { posts.push({ rota, csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); r.fulfill({ json: { id: r.request().postDataJSON().id ?? 'vendas', ...(rota === 'apagar' ? { rotinasMovidas: 2 } : {}) } }); });
+  await ctx.route('**/api/rotinas', r => r.fulfill({ json: ROTINAS }));
+  await ctx.route('**/api/rotinas/ligar', r => { posts.push({ rota: 'ligar', corpo: r.request().postDataJSON() }); r.fulfill({ json: {} }); });
+  if (rotas) await rotas(ctx);
+  const p = await ctx.newPage(); await p.goto(url + caminho);
+  return { p, posts, url };
+}
+
+test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar manda personagem vendas e vai à conversa', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  await p.waitForSelector('.agente-form .ideias-rapidas');
+  assert.equal(await p.locator('h1').textContent(), 'Novo agente');
+  assert.equal(await p.locator('#t-previa').textContent(), 'Prévia');
+  assert.equal(await p.locator('a[aria-current=page]').getAttribute('data-s'), 'equipe');
+  assert.equal(await p.locator('#criar').textContent(), 'Criar agente');
+  assert.equal(await p.locator('#criar').isDisabled(), true);
+  assert.equal(await p.locator('.previa .ag-av').evaluate(e => e.getBoundingClientRect().width), 160);
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  assert.equal(await p.locator('#criar').textContent(), 'Criar Vendas');
+  assert.equal(await p.locator('.previa .ag b').textContent(), 'Vendas');
+  assert.equal(await p.locator('.previa .ag-av').evaluate(e => e.getBoundingClientRect().width), 160);
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=vendas$/);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].rota, 'criar'); assert.ok(posts[0].csrf);
+  assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
+});
+
+test('Novo: erro do servidor aparece e o botão volta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: async ctx => { await ctx.unroute('**/api/agentes/criar'); await ctx.route('**/api/agentes/criar', r => r.fulfill({ status: 409, json: { erro: 'Já existe um agente com esse nome.' } })); } });
+  await p.waitForSelector('.agente-form');
+  await p.locator('[data-af=nome]').fill('Finanças');
+  await p.locator('#criar').click();
+  await p.waitForSelector('.previa .erro');
+  assert.equal(await p.locator('.previa .erro').textContent(), 'Já existe um agente com esse nome.');
+  assert.equal(await p.locator('#criar').isDisabled(), false);
+  assert.match(p.url(), /\/agentes\/novo$/);
+});
+
+test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai no salvar, toast Salvo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
+  await p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await p.locator('h1').textContent(), 'Configurar Finanças');
+  assert.equal(await p.locator('a.voltar').getAttribute('href'), '/conversa?agente=financas');
+  assert.equal(await p.locator('a.voltar').textContent(), '← Voltar para a conversa');
+  assert.equal(await p.locator('a[aria-current=page]').getAttribute('data-s'), 'equipe');
+  assert.equal(await p.locator('.retrato .ag-av').evaluate(e => e.getBoundingClientRect().width), 120);
+  assert.equal(await p.locator('[data-af=nome]').getAttribute('maxlength'), '40');
+  assert.equal(await p.locator('[data-af=faz]').getAttribute('maxlength'), '160');
+  assert.equal(await p.locator('[data-af=personagens]').isVisible(), false);
+  assert.equal(await p.locator('[data-af=instrucoes]').inputValue(), 'Só leia.');
+  await p.locator('#trocar-p').click();
+  assert.equal(await p.locator('[data-af=personagens]').isVisible(), true);
+  assert.equal(await p.locator('#trocar-p').getAttribute('aria-expanded'), 'true');
+  const sumiu = p.locator('li.desconectada');
+  assert.equal(await sumiu.count(), 1);
+  assert.match(await sumiu.textContent(), /Gmail · da Bia/);
+  assert.equal(await sumiu.locator('.troca').count(), 0);
+  assert.equal(await p.locator('#salvar').isDisabled(), true);
+  await p.locator('[data-af=nome]').fill('Caixa');
+  await p.locator('[data-af=faz]').fill('Cuida do dinheiro e das faturas.');
+  await p.locator('#salvar').click();
+  await p.waitForSelector('.toast');
+  assert.equal(await p.locator('.toast').textContent(), 'Salvo');
+  assert.equal(await p.locator('h1').textContent(), 'Configurar Caixa');
+  assert.equal(await p.title(), 'Configurar Caixa · Revy');
+  assert.equal(await p.locator('#apagar-abrir').textContent(), 'Apagar Caixa');
+  const s = posts.find(x => x.rota === 'salvar');
+  assert.equal(s.corpo.id, 'financas'); assert.ok(s.csrf);
+  assert.deepEqual(s.corpo.dados.contas, ['gmail_a']);
+  assert.equal(s.corpo.dados.faz, 'Cuida do dinheiro e das faturas.');
+  assert.equal(s.corpo.dados.instrucoes, 'Só leia.');
+  assert.equal(await p.locator('#salvar').isDisabled(), true);
+  assert.equal(await p.locator('[data-af=nome]').isDisabled(), false);
+});
+
+test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmação das rotinas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
+  await p.waitForSelector('#rotinas .troca');
+  assert.equal(await p.locator('#rotinas li').count(), 2);
+  assert.equal(await p.locator('#rotinas').textContent().then(x => x.includes('Da Revy')), false);
+  await p.locator('#rotinas .troca').nth(1).click();
+  await p.waitForFunction(() => document.querySelectorAll('#rotinas .troca')[1].getAttribute('aria-checked') === 'true');
+  assert.deepEqual(posts.find(x => x.rota === 'ligar').corpo, { id: 'r2', ligada: true });
+  await p.getByRole('button', { name: 'Apagar Finanças' }).click();
+  assert.equal(await p.locator('dialog.apagar[open]').count(), 1);
+  assert.match(await p.locator('#apagar-texto').textContent(), /As 2 rotinas dele passam para a Revy\./);
+  await p.locator('#apagar-sim').click();
+  await p.waitForURL(u => u.pathname === '/');
+  assert.deepEqual(posts.find(x => x.rota === 'apagar').corpo, { id: 'financas' });
+});
+
+test('Configurar a Revy: sem botão Apagar e sem bloco de contas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=revy' });
+  await p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await p.locator('h1').textContent(), 'Configurar Revy');
+  assert.equal(await p.getByRole('button', { name: /^Apagar/ }).count(), 0);
+  assert.equal(await p.locator('[data-af=contas]').count(), 0);
+});
+
+test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=fantasma' });
+  await p.waitForSelector('.nao-existe');
+  assert.match(await p.locator('.nao-existe').textContent(), /Esse agente não existe mais\./);
+  assert.equal(await p.locator('.nao-existe a').getAttribute('href'), '/');
+});

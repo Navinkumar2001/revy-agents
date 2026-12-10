@@ -686,7 +686,7 @@ test("agentes: conta que o registro não conhece ou item que não é texto é ig
   assert.equal(sem.mcp.servers["composio_gustavo--x"], undefined);
 });
 
-test("agentes: colaborador não ganha entrada de agente nesta entrega", () => {
+test("agentes: colaborador sem `agentes` não ganha entrada de agente", () => {
   const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
   assert.deepEqual(Object.keys(c.agents.entries).filter((k) => k.startsWith("ana--")), []);
   assert.deepEqual(Object.keys(c.mcp.servers).filter((k) => k.startsWith("composio_ana")), []);
@@ -717,10 +717,19 @@ test("agentes: colaborador com Finanças lê e não escreve", () => {
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_PESSOA, "gustavo");
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_AGENTE, "financas");
   assert.equal(c.agents.entries["ana--trabalho"], undefined);
+  // o adaptador do colaborador é só leitura; o do dono, não
+  assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_SO_LEITURA, "1");
+  assert.equal(c.mcp.servers["composio_gustavo--financas"].env.BRAIN_SO_LEITURA, undefined);
   // o dono continua com escrita
   assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("composio_gustavo--financas__GMAIL_SEND_EMAIL"));
   // a Revy dela não vê o adaptador do agente
   assert.ok(c.agents.entries.ana.tools.deny.includes("composio_ana--financas__*"));
+});
+
+test("agentes: o agente de um colaborador nega o adaptador do agente de outro", () => {
+  const c = comColab(registroColab, { gustavo: { dono: true }, ana: { agentes: ["financas"] }, bia: { agentes: ["financas"] } });
+  assert.ok(c.agents.entries["ana--financas"].tools.deny.includes("composio_bia--financas__*"));
+  assert.ok(c.agents.entries["bia--financas"].tools.deny.includes("composio_ana--financas__*"));
 });
 
 test("agentes: `todos` vale para agentes futuros", () => {

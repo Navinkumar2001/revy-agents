@@ -1,0 +1,45 @@
+/* Telas Novo agente e Configurar: a prévia e seus botões, o retrato, o aviso "Salvo". Só os tokens do painel. */
+.previa .ag{pointer-events:none;animation:none}
+.previa .acoes{margin-top:14px;display:grid;grid-template-columns:1fr auto;gap:8px}
+.previa .acao.pri{min-height:48px;font-size:15px;text-align:center}
+.previa .acoes .fantasma{min-height:48px;display:grid;place-items:center}
+.erro{margin:10px 0 0;color:var(--red);font-size:14px;line-height:1.5}
+
+.config{max-width:880px;display:grid;gap:14px}
+.config>h1{margin-bottom:6px}
+.config .voltar{justify-self:start}
+.config .bloco{border-radius:16px;padding:8px 22px 14px}
+.config .bloco h2{margin:14px 0 2px}
+.retrato{display:flex;gap:18px;align-items:center;margin:8px 0 4px}
+.retrato .ag-av{border:0;border-radius:0;background:radial-gradient(closest-side,var(--raised),transparent)}
+:root:not([data-theme=light]) .retrato .ag-av{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 16%,transparent),transparent)}
+.retrato b{display:block;font-size:15px}
+.retrato .acao{margin-top:8px}
+.config .agente-form{gap:14px}
+.casa .config .acao.pri{justify-self:start;min-height:48px;padding:10px 22px;font-size:15px}
+.config .vazio,.config .carregando{color:var(--muted);font-size:14px;padding:12px 0}
+.linhas .desconectada strong,.linhas .desconectada .brand-chip{opacity:.55}
+.linhas .desconectada small{white-space:normal}
+.config .apagar-bloco{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px}
+.nao-existe{display:grid;gap:12px;justify-items:start}
+.nao-existe p{font-size:17px;color:var(--ink)}
+.agente-pagina .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:sobe .3s var(--mola) both}
+/* linhas, pastilhas e o respiro do mockup agentes-fiel */
+.agente-pagina .linha{padding:14px 0;gap:14px}
+.agente-pagina .linha strong{font-size:15px}
+.agente-pagina .linha small{font-size:13px}
+.agente-pagina .agente-form .brand-chip,.agente-pagina .linhas .brand-chip{width:40px;height:40px;border-radius:10px}
+.agente-pagina .agente-form .brand-chip img,.agente-pagina .agente-form .brand-chip svg,.agente-pagina .linhas .brand-chip img,.agente-pagina .linhas .brand-chip svg{width:22px;height:22px}
+.duas>section>#form{margin-top:36px}
+@media(max-width:700px){.previa .acoes{grid-template-columns:1fr}}
+#sumidas>li:first-child{border-top:1px solid var(--line)}
+
+/* Quem fala com ele */
+.quem-lista{list-style:none;margin:0;padding:0}
+.quem-linha{display:flex;align-items:center;gap:14px;padding:14px 0}
+.quem-linha strong{flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}
+.quem-linha .canais{display:flex;gap:14px}
+.quem-linha .canal{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.quem-linha .canal svg{width:16px;height:16px;flex:none}
+#quem-liberar{justify-self:start;margin:4px 0 8px}
+.quem-linha .troca[aria-disabled=true]{opacity:.5;cursor:progress}

@@ -167,10 +167,21 @@ export function salvarAgentesDaPessoa({ raiz, pessoa, agentes, regenerar, agora 
     const arquivo = arquivoPessoas(raiz), antes = readFileSync(arquivo, 'utf8');
     try { definirAgentesDaPessoa(raiz, pessoa, agentes); }
     catch (e) { gravarAtomico(arquivo, antes); throw erro(400, e.message); }
+    const depois = readFileSync(arquivo, 'utf8');
     try { sincronizar(raiz); await regenerar(); }
     catch {
-      gravarAtomico(arquivo, antes);
+      // Relê o arquivo de agora e devolve só o campo desta pessoa: o que outras telas gravaram nesse meio tempo fica.
+      try {
+        if (readFileSync(arquivo, 'utf8') === depois) throw new Error('sem mudança de fora');
+        const agora = JSON.parse(readFileSync(arquivo, 'utf8')), antigo = JSON.parse(antes)[pessoa];
+        if (agora?.[pessoa]) {
+          if (antigo && Object.hasOwn(antigo, 'agentes')) agora[pessoa].agentes = antigo.agentes; else delete agora[pessoa].agentes;
+          gravarAtomico(arquivo, JSON.stringify(agora, null, 2) + '\n');
+        }
+      } catch { gravarAtomico(arquivo, antes); }
       try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
+      // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
+      await regenerar().catch(() => {});
       throw erro(500, 'O gateway recusou a mudança; nada foi salvo.');
     }
     const todos = lerPessoas(raiz);

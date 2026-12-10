@@ -60,7 +60,7 @@ test("avisar: o aparelho com o painel visível não recebe, os outros sim; apaga
 
 test("aviso de proposta: título curto, corpo que diz o que é, toque abre a fila", () => {
   const skill = avisoDaProposta({ id: "a", tipo: "skill", pessoa: "ana", nome: "relatorio-cliente", quando: "Toda sexta, relatório do cliente." });
-  assert.deepEqual(skill, { titulo: "Skill nova: relatorio-cliente", corpo: "@ana · Toda sexta, relatório do cliente.", url: "/?fila", tag: "proposta-a" });
+  assert.deepEqual(skill, { titulo: "Skill nova: relatorio-cliente", corpo: "@ana · Toda sexta, relatório do cliente.", url: "/mapa?fila", tag: "proposta-a" });
   assert.equal(avisoDaProposta({ id: "b", tipo: "edicao", pessoa: "gustavo", caminho: "Skills/anotar/SKILL.md" }).titulo, "Edição na skill anotar");
   const linha = avisoDaProposta({ id: "c", pessoa: "bia", caminho: "Spaces/acme/MEMORY.md", linha: "- 2026-10-21: Silva só aceita reunião de manhã (via @bia)" });
   assert.deepEqual([linha.titulo, linha.corpo], ["Anotar na pasta de acme", "@bia: Silva só aceita reunião de manhã"]);
@@ -71,16 +71,16 @@ test("aviso de proposta: título curto, corpo que diz o que é, toque abre a fil
 test("aviso de proposta: sem abrir, igual ao de hoje; com abrir, ?fila=<id> e Ver mais", () => {
   const p = { id: "p 1", tipo: "linha", pessoa: "ana", caminho: "MEMORY.md", linha: "- 2026-12-04: a reunião passou para as 10h (via @ana)" };
   const hoje = avisoDaProposta(p);
-  assert.equal(hoje.url, "/?fila");
+  assert.equal(hoje.url, "/mapa?fila");
   assert.equal("verMais" in hoje, false);
-  assert.deepEqual(avisoDaProposta(p, { abrir: true }), { ...hoje, url: "/?fila=p%201", verMais: true });
+  assert.deepEqual(avisoDaProposta(p, { abrir: true }), { ...hoje, url: "/mapa?fila=p%201", verMais: true });
 });
 
 test("avisoDaPropostaPara segue o predicado da fila de várias pessoas", () => {
   const p = { id: "p1", tipo: "linha", pessoa: "ana", caminho: "MEMORY.md", linha: "- 2026-12-04: x (via @ana)" };
   assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: {} }, ["gustavo", "ana"]), p), avisoDaProposta(p));
   assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo"]), p), avisoDaProposta(p));
-  assert.equal(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo", "ana"]), p).url, "/?fila=p1");
+  assert.equal(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo", "ana"]), p).url, "/mapa?fila=p1");
 });
 
 const PL = { id: "x", tipo: "linha", pessoa: "bia", caminho: "Projects/alfa/MEMORY.md", linha: "- 2026-12-04 [prazo · até 2026-12-20]: Entregar a planta (via @bia)" };
@@ -102,7 +102,7 @@ test("avisoDaPropostaPara segue memoriaProjetos a cada chamada e mantém o abrir
   assert.equal(avisoDaPropostaPara(raiz({ modulos: { memoriaProjetos: true } }, ["dono"]), PL).titulo, "Prazo no projeto alfa");
   const as = avisoDaPropostaPara(raiz({ modulos: { fila: true, memoriaProjetos: true } }, ["dono", "ana"]), PL);
   assert.equal(as.titulo, "Prazo no projeto alfa");
-  assert.equal(as.url, "/?fila=x");
+  assert.equal(as.url, "/mapa?fila=x");
   assert.equal(as.verMais, true);
 });
 

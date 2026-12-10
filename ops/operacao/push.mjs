@@ -134,7 +134,7 @@ export function avisoDaProposta(p, { abrir = false, fatos = false } = {}) {
   return {
     titulo: curto(titulo, 45),
     corpo,
-    url: abrir ? `/?fila=${encodeURIComponent(p.id)}` : "/?fila",
+    url: abrir ? `/mapa?fila=${encodeURIComponent(p.id)}` : "/mapa?fila",
     tag: `proposta-${p.id}`,
     ...(abrir ? { verMais: true } : {}),
   };

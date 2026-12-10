@@ -74,6 +74,9 @@ export function contasDaConfig(lista) {
 // conta só. Cada tool de app com contas ganha o parâmetro `conta` (enum dos apelidos) que vira `account` no MULTI_EXECUTE.
 // Sem `conta` e com uma só permitida, usa ela, leitura ou escrita. Com várias: a leitura consulta todas e marca a origem de
 // cada resultado; a escrita exige a escolha.
+// Colaborador (BRAIN_SO_LEITURA=1) só recebe as tools de leitura da lista, mesmo que ela tenha escrita.
+export const ferramentasDoAdaptador = (tools, soLeitura) => soLeitura ? tools.filter(t => ehLeituraComposio(t)) : tools;
+
 export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, contas = null, conta: contaFixa = null, toolkitDe = toolkitPeloNome }) {
   if (!Array.isArray(tools) || !tools.length || tools.some(t => !ehLeituraComposio(t) && !ehEscritaComposio(t))) throw new Error('Somente tools explícitas do app');
   const permitidas = new Set(tools);
@@ -196,7 +199,9 @@ async function iniciar() {
   // registro: aí espera a Composio. Sem BRAIN_PESSOA, valem as contas do config/integracoes.json, como sempre.
   const pessoa = process.env.BRAIN_PESSOA ?? '';
   const contas = escolherContas({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, i, appDe, chamar });
-  const leituras = criarLeituras({ tools: i.tools, cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });
+  // Colaborador (BRAIN_SO_LEITURA): só as tools de leitura, mesmo que a lista do dono tenha escrita.
+  const soLeitura = process.env.BRAIN_SO_LEITURA === '1';
+  const leituras = criarLeituras({ tools: ferramentasDoAdaptador(i.tools, soLeitura), cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });
   for await (const linha of createInterface({ input: process.stdin })) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }

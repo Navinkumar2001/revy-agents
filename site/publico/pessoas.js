@@ -2,6 +2,7 @@
 // O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
 import { marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
+import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 const $ = id => document.getElementById(id);
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
 
@@ -80,6 +81,7 @@ function ficha() {
   $('chave-dev').hidden = rascunho.papel !== 'dono';
   $('desenvolvedor').checked = rascunho.desenvolvedor;
   apps();
+  agentes(p);
   barra();
 }
 
@@ -156,6 +158,48 @@ async function gravarTimesheet(id, corpo, ok) {
     timesheetOcupado = false;
     if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); $('ts-nota').textContent = ok; }
   } catch (e) { timesheetOcupado = false; if ($('ts-nota')) { $('ts-nota').classList.add('erro'); $('ts-nota').textContent = e.message; } }
+}
+// Agentes que a pessoa usa (a Revy é de todos e não entra). Cada troca grava na hora, sem passar pela barra Salvar.
+let agentesOcupado = false;
+function troca(rotulo, ligada, desligada, id, chave) {
+  const b = el('button', 'troca'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligada)); b.setAttribute('aria-label', rotulo); b.disabled = desligada;
+  if (id) b.id = id;
+  b.dataset.chave = chave ?? id ?? '';
+  return b;
+}
+function agentes(p) {
+  const bloco = $('agentes-pessoa'), corpo = $('agentes-corpo');
+  const lista = dados.agentes ?? [];
+  bloco.hidden = !lista.length;
+  if (!lista.length) return;
+  if (p.papel === 'dono') { corpo.replaceChildren(el('p', 'tudo', 'Todos os agentes')); return; }
+  const todos = p.agentes === 'todos', ligados = todos ? lista.map(a => a.id) : p.agentes;
+  const salvar = valor => gravarAgentes(p.id, valor);
+  const linhaTodos = el('div', 'agente-linha todos'), t = troca('Todos os agentes', todos, false, 'agentes-todos');
+  t.addEventListener('click', () => salvar(todos ? ligados : 'todos'));
+  linhaTodos.append(el('b', null, 'Todos os agentes'), t);
+  const ul = el('ul', 'agentes-lista');
+  for (const a of lista) {
+    const li = el('li', 'agente-linha'), av = el('span', 'agente-av'); av.innerHTML = avatarHtml(a, 34);
+    const on = ligados.includes(a.id), b = troca(a.nome, on, todos, null, a.id);
+    b.addEventListener('click', () => salvar(on ? ligados.filter(x => x !== a.id) : [...ligados, a.id]));
+    li.append(av, el('b', null, a.nome), b);
+    ul.append(li);
+  }
+  corpo.replaceChildren(linhaTodos, ul);
+  ajustarAvatares(corpo);
+}
+async function gravarAgentes(id, valor) {
+  if (agentesOcupado) return;
+  const nota = $('agentes-msg'); nota.classList.remove('erro'); nota.textContent = '';
+  agentesOcupado = true;
+  const foco = document.activeElement?.dataset?.chave;
+  try {
+    const d = await pedir('/api/pessoas/agentes', { pessoa: id, agentes: valor });
+    dados.pessoas = dados.pessoas.map(x => (x.id === id ? { ...x, agentes: d.pessoa.agentes } : x));
+  } catch (e) { nota.classList.add('erro'); nota.textContent = e.message; }
+  agentesOcupado = false;
+  if (sel === id) { agentes(pessoa(id)); if (foco) document.querySelector(`#agentes-pessoa [data-chave="${CSS.escape(foco)}"]`)?.focus(); }
 }
 
 // Cada aplicativo tem um acesso só: nenhum, só ler ou ler e fazer. Por baixo, cada tool do aplicativo vira uma liberação.
@@ -304,6 +348,7 @@ addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 try {
   dados = await buscar('/api/pessoas');
   csrf = dados.csrf;
+  dados.agentes = (await buscar('/api/agentes').catch(() => ({ agentes: [] }))).agentes.filter(a => !a.revy);
   const pedida = new URLSearchParams(location.search).get('pessoa');
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];

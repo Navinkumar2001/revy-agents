@@ -1,0 +1,15 @@
+// Decidir um pedido de aprovação, do sino e da tela Equipe. O caminho do pedido manda: no painel quem decide é a conversa
+// (o navegador manda "Aprovado: …" ao agente), então vai até ela; no Telegram e no WhatsApp o servidor decide e retoma o agente.
+export const urlDaConversa = (a) => a.sessao ? `/conversa?abrir=${encodeURIComponent(a.sessao)}` : '/conversa';
+
+export function urlDaDecisao(a, decisao) {
+  return `/conversa?abrir=${encodeURIComponent(a.sessao ?? '')}&aprov=${encodeURIComponent(a.id)}&decisao=${decisao}`;
+}
+
+// Painel: navega e devolve { navegou: true }. Outros caminhos: POST e devolve { ok, erro }.
+export async function decidirPedido(a, decisao, pegarCsrf) {
+  if (a.caminho === 'painel') { location.href = urlDaDecisao(a, decisao); return { navegou: true }; }
+  const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao }) });
+  const d = await r.json().catch(() => ({}));
+  return { ok: r.ok, erro: d.erro };
+}

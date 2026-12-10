@@ -362,11 +362,29 @@ test('salvarAgentesDaPessoa grava a lista e regenera a config', async t => {
  assert.deepEqual(r.pessoa.agentes, ['financas']); assert.deepEqual(r.mexidos, [relativo.pessoas]);
 });
 
-test('gateway recusou o acesso: config/pessoas.json volta byte a byte', async t => {
- const raiz = await comAgentes(t), antes = await readFile(arquivoPessoas(raiz), 'utf8');
- await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: ['financas'], regenerar: async () => { throw new Error('não'); } }),
+test('gateway recusou o acesso: config/pessoas.json volta byte a byte e a config é gerada de novo', async t => {
+ const raiz = await comAgentes(t), antes = await readFile(arquivoPessoas(raiz), 'utf8'); let n = 0;
+ await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: ['financas'], regenerar: async () => { n++; throw new Error('não'); } }),
   e => e.status === 500 && e.message === 'O gateway recusou a mudança; nada foi salvo.');
- assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.equal(n, 2);
+ assert.deepEqual(JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')), JSON.parse(antes));
+});
+
+test('gateway recusou o acesso: o que outra tela gravou nesse meio tempo fica', async t => {
+ const raiz = await comAgentes(t);
+ const regenerar = async () => { const p = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')); p.ana.desenvolvedor = true; await writeFile(arquivoPessoas(raiz), JSON.stringify(p)); throw new Error('não'); };
+ await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: ['financas'], regenerar }), e => e.status === 500);
+ const ana = lerPessoas(raiz).ana;
+ assert.equal(ana.desenvolvedor, true); assert.equal(ana.agentes, undefined);
+});
+
+test('POST /api/pessoas/agentes: pessoa que não existe 404, dono grava e regenera', async t => {
+ const raiz = await comAgentes(t); let n = 0;
+ const { post } = await subir(t, raiz, { regenerarConfig: async () => { n++; } });
+ assert.equal((await post('/api/pessoas/agentes', { pessoa: 'zé', agentes: [] })).status, 404);
+ const ok = await post('/api/pessoas/agentes', { pessoa: 'ana', agentes: ['financas'] });
+ assert.equal(ok.status, 200); assert.deepEqual((await ok.json()).pessoa.agentes, ['financas']); assert.equal(n, 1);
+ assert.deepEqual(lerPessoas(raiz).ana.agentes, ['financas']);
 });
 
 test('acesso do dono: 400; pessoa que não existe: 404; formato errado: 400', async t => {

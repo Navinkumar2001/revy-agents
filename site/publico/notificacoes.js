@@ -1,4 +1,5 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
+import { decidirPedido, urlDaConversa } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
@@ -65,19 +66,18 @@ if (botao) {
     const sim = el('button', 'Aceitar', 'notif-aceitar'), nao = el('button', 'Recusar', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
     sim.type = nao.type = 'button';
     const decidir = async (decisao) => {
-      if (a.caminho === 'painel') { location.href = `/conversa?abrir=${encodeURIComponent(a.sessao ?? '')}&aprov=${encodeURIComponent(a.id)}&decisao=${decisao}`; return; }
+      if (a.caminho === 'painel') { await decidirPedido(a, decisao, pegarCsrf); return; }
       sim.disabled = nao.disabled = true;
       try {
-        const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao }) });
-        const d = await r.json().catch(() => ({}));
+        const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf);
         const aceito = a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
-        retorno.textContent = r.ok ? (decisao === 'aceitar' ? aceito : 'Recusado.') : (d.erro || 'Não foi possível concluir.');
-        if (r.ok) setTimeout(ler, 800); else sim.disabled = nao.disabled = false;
+        retorno.textContent = ok ? (decisao === 'aceitar' ? aceito : 'Recusado.') : (erro || 'Não foi possível concluir.');
+        if (ok) setTimeout(ler, 800); else sim.disabled = nao.disabled = false;
       } catch { retorno.textContent = 'O painel não respondeu.'; sim.disabled = nao.disabled = false; }
     };
     sim.addEventListener('click', () => decidir('aceitar')); nao.addEventListener('click', () => decidir('recusar'));
     const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, nao);
-    if (a.caminho === 'painel') { const ver = el('a', 'Abrir conversa'); ver.href = `/conversa?abrir=${encodeURIComponent(a.sessao ?? '')}`; botoes.append(ver); }
+    if (a.caminho === 'painel') { const ver = el('a', 'Abrir conversa'); ver.href = urlDaConversa(a); botoes.append(ver); }
     botoes.append(retorno);
     caixaPedido.append(el('strong', a.titulo), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
     return caixaPedido;

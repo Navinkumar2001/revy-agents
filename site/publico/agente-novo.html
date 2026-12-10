@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<script src="/ir-ao-mapa.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Novo agente · Revy</title>
+<script src="/tema.js"></script>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/painel.css">
+<link rel="stylesheet" href="/equipe.css">
+<link rel="stylesheet" href="/agente-form.css">
+<link rel="stylesheet" href="/agente.css">
+</head>
+<body class="casa agente-pagina">
+<!--trilho-->
+<main>
+<div class="duas">
+<section aria-labelledby="t-novo"><h1 id="t-novo">Novo agente</h1>
+<div id="form"></div></section>
+<aside class="previa" aria-labelledby="t-previa"><h2 id="t-previa">Prévia</h2>
+<div id="cartao"></div>
+<div class="acoes"><button type="button" class="acao pri" id="criar" disabled>Criar agente</button><a class="acao fantasma" href="/">Cancelar</a></div>
+<p class="erro" id="erro" role="alert" hidden></p></aside>
+</div>
+</main>
+<script type="module" src="/agente-novo.js"></script>
+</body>
+</html>

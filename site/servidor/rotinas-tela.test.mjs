@@ -24,7 +24,7 @@ test('estadoRotinas: dia, pessoas e a rotina de dia útil com a execução de ho
   assert.deepEqual(e.pessoas, [{ id: 'ana', nome: 'Ana' }, { id: 'bia', nome: 'Bia' }]);
   assert.deepEqual(e.rotinas.map((r) => r.id), ['r1', 'r2', 'r3', 'r4', 'r5']);
   assert.deepEqual(e.rotinas[0], {
-    id: 'r1', pessoa: 'ana', nome: 'Resumo do dia', horario: '0 9 * * 1-5', quando: 'De segunda a sexta, às 09:00',
+    id: 'r1', pessoa: 'ana', agente: null, nome: 'Resumo do dia', horario: '0 9 * * 1-5', quando: 'De segunda a sexta, às 09:00',
     ligada: true, deUmaVez: false, canal: ['Telegram · tópico Rotinas'], proxima: '2026-12-08T12:00:00.000Z',
     vezesHoje: 1, hoje: [{ quando: '2026-12-07T12:00:00.000Z', estado: 'entregue' }],
     ultimas: [{ quando: '2026-12-07T12:00:20.000Z', resultado: 'entregue', texto: 'Mensagem entregue' }],
@@ -307,11 +307,11 @@ test('ligado: quem deixou de ser dono com a sessão aberta leva 403 e nada muda'
   assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), CRU);
 });
 
-test('página: desligado, /rotinas 404 e o trilho em /#rotinas; ligado, 200 e o trilho em /rotinas', async (t) => {
+test('página: desligado, /rotinas 404 e o trilho em /mapa#rotinas; ligado, 200 e o trilho em /rotinas', async (t) => {
   const off = await servidor(t, ws(t, { modulos: {} }));
   assert.equal((await fetch(off.url + '/rotinas', { headers: { cookie: off.cookie } })).status, 404);
   const homeOff = await (await fetch(off.url + '/', { headers: { cookie: off.cookie } })).text();
-  assert.match(homeOff, /href="\/#rotinas" data-s="rotinas"/);
+  assert.match(homeOff, /href="\/mapa#rotinas" data-s="rotinas"/);
   const on = await servidor(t, ws(t));
   const pag = await fetch(on.url + '/rotinas', { headers: { cookie: on.cookie } });
   assert.equal(pag.status, 200);
