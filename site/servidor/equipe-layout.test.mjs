@@ -45,7 +45,8 @@ test('dono: dois cartões, Finanças sem .contas vazio, link para a conversa e a
   const fin = p.locator('.ag', { hasText: 'Finanças' });
   assert.equal(await fin.getAttribute('href'), '/conversa?agente=financas');
   assert.equal(await fin.locator('.contas').count(), 0);
-  assert.equal(await p.locator('.ag.novo').isHidden(), true);
+  assert.equal(await p.locator('.ag.novo').isVisible(), true);
+  assert.equal(await p.locator('.ag.novo').getAttribute('href'), '/agentes/novo');
   await p.waitForFunction(() => document.getElementById('espera').textContent.includes('Nada esperando por você.'));
   assert.equal((await p.locator('#espera').textContent()).trim(), 'Nada esperando por você.');
 });
@@ -63,6 +64,7 @@ test('colaborador: só o cartão da Revy', { skip: !CHROME }, async t => {
   assert.equal(await p.locator('.equipe a.ag:not(.novo)').count(), 1);
   assert.equal(await p.locator('.ag').first().getAttribute('href'), '/conversa?agente=revy');
   assert.equal(await p.locator('.ag .faz').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
+  assert.equal(await p.locator('.ag.novo').isHidden(), true);
 });
 
 test('aside: pedido pendente com Aceitar/Recusar/Ver na conversa, .cracha no cartão; decidir tira a linha', { skip: !CHROME }, async t => {

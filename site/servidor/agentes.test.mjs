@@ -150,3 +150,11 @@ test('conta com a marca baixada leva o caminho da marca; sem o SVG, nada', async
   assert.equal(revy.contas.find((c) => c.id === 'gmail_a').marca, '/marcas/composio/gmail.svg');
   assert.equal(Object.hasOwn(revy.contas.find((c) => c.id === 'notion_c'), 'marca'), false);
 });
+
+test('estadoAgentes com id volta só esse agente, com as instruções; id que não existe é 404', async (t) => {
+  const raiz = await fixture(t);
+  const e = estadoAgentes(raiz, 'gustavo', 'vendas');
+  assert.deepEqual(e.agentes.map((a) => a.id), ['vendas']);
+  assert.equal(e.agentes[0].instrucoes, '');
+  assert.throws(() => estadoAgentes(raiz, 'gustavo', 'fantasma'), (x) => x.status === 404 && x.message === 'Esse agente não existe mais.');
+});
