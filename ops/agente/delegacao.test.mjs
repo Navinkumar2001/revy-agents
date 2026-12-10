@@ -97,7 +97,7 @@ test("delegar: limite de 3 em andamento, e pedido velho não conta", async () =>
   for (const [c, a] of [["c1", "financas"], ["c2", "financas"], ["c3", "financas"]]) await delegar({ ...entrada, raiz, chave: c, agente: a }, op);
   assert.equal(await delegar({ ...entrada, raiz, chave: "c4" }, op), "Já tem 3 pedidos com a equipe em andamento. Espere um terminar.");
   antigo(pedidoDe(raiz)[0], 11);
-  assert.equal(await delegar({ ...entrada, raiz, chave: "c5" }, op), "Finanças está cuidando disso, te aviso aqui.");
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:5" }, op), "Finanças está cuidando disso, te aviso aqui.");
   rmSync(raiz, { recursive: true });
 });
 
@@ -338,4 +338,26 @@ test("I4: a entrega recusada de um pedido parado fica no log do pedido", async (
   await new Promise((r) => setTimeout(r, 30));
   assert.match(readFileSync(f.replace(".pedido.json", ".log"), "utf8"), /destino não é o cadastrado/);
   rmSync(raiz, { recursive: true });
+});
+
+test("I6: conversa do painel ou sem chave não promete 'te aviso aqui' quando o prazo passa", async () => {
+  const esperado = "Finanças ainda está trabalhando nisso. Pergunte de novo em alguns minutos.";
+  for (const chave of ["agent:ana:explicit:abc123", undefined, "c-qualquer"]) {
+    const raiz = montar();
+    assert.equal(await delegar({ ...entrada, raiz, chave }, { iniciar: filhoFalso, esperarMs: 20, intervaloMs: 5 }), esperado, String(chave));
+    rmSync(raiz, { recursive: true });
+  }
+  // o pedido repetido na mesma conversa do painel também não promete aviso
+  const raiz = montar(), op = { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 };
+  await delegar({ ...entrada, raiz, chave: "agent:ana:explicit:abc123" }, op);
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:explicit:abc123" }, op), "Finanças ainda está cuidando do pedido anterior. Pergunte de novo em alguns minutos.");
+  rmSync(raiz, { recursive: true });
+});
+
+test("I6: com destino (Telegram ou WhatsApp) segue prometendo o aviso", async () => {
+  for (const chave of [CHAVE, "agent:ana:whatsapp:direct:+5511999999999"]) {
+    const raiz = montar();
+    assert.equal(await delegar({ ...entrada, raiz, chave }, { iniciar: filhoFalso, esperarMs: 20, intervaloMs: 5 }), "Finanças está cuidando disso, te aviso aqui.");
+    rmSync(raiz, { recursive: true });
+  }
 });

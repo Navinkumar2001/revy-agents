@@ -190,7 +190,7 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar
   limparVelhos(pasta);
   varrerParados(raiz, pessoa, entregar);
   const andamento = emAndamento(raiz, pessoa);
-  if (chave && andamento.some((p) => p.chave === chave && p.agente === alvo.id)) return `${alvo.nome} ainda está cuidando do pedido anterior. Te aviso quando terminar.`;
+  if (chave && andamento.some((p) => p.chave === chave && p.agente === alvo.id)) return `${alvo.nome} ainda está cuidando do pedido anterior. ${destinoDaChave(chave) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
   if (andamento.length >= LIMITE_EM_ANDAMENTO) return `Já tem ${LIMITE_EM_ANDAMENTO} pedidos com a equipe em andamento. Espere um terminar.`;
 
   const id = randomUUID();
@@ -210,7 +210,9 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar
   } finally { closeSync(log); }
 
   const turno = (r) => (r.ok ? `${alvo.nome}: ${r.texto}` : FRASE_FALHA(alvo.nome));
-  const atrasado = `${alvo.nome} está cuidando disso, te aviso aqui.`;
+  // Só promete avisar onde há para onde entregar: conversa do painel ou sem chave não tem destino, e a resposta ficaria na sessão do agente.
+  const avisaAqui = Boolean(destinoDaChave(chave));
+  const atrasado = avisaAqui ? `${alvo.nome} está cuidando disso, te aviso aqui.` : `${alvo.nome} ainda está trabalhando nisso. Pergunte de novo em alguns minutos.`;
   const fim = Date.now() + esperarMs;
   while (true) {
     const r = lerResposta(base);
