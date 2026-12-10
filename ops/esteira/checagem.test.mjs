@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assinaturaDaFalha, checagemDoBrain, rodarChecagem } from "./checagem.mjs";
@@ -36,6 +36,27 @@ test("comando que trava: mata a árvore e dá tempo esgotado", async (t) => {
   const pid = Number(readFileSync(arq, "utf8"));
   await new Promise((ok) => setTimeout(ok, 200));
   assert.throws(() => process.kill(pid, 0));
+});
+test("checagem abortada pelo sinal: mata a árvore e volta como interrompida", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "chec-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const arq = join(dir, "pid.txt");
+  const parar = new AbortController();
+  const rodando = rodarChecagem({
+    cwd, ambiente: { PIDFILE: arq }, sinal: parar.signal,
+    checagem: 'node -e "require(\'fs\').writeFileSync(process.env.PIDFILE,String(process.pid));setTimeout(()=>{},30000)"',
+  });
+  const ate = Date.now() + 5000;
+  while (!existsSync(arq) && Date.now() < ate) await new Promise((ok) => setTimeout(ok, 20));
+  const ini = Date.now();
+  parar.abort();
+  const r = await rodando;
+  assert.deepEqual(r, { ok: false, saida: "checagem interrompida", assinatura: "checagem interrompida" });
+  assert.ok(Date.now() - ini < 2000);
+  const pid = Number(readFileSync(arq, "utf8"));
+  await new Promise((ok) => setTimeout(ok, 200));
+  assert.throws(() => process.kill(pid, 0));
+  assert.equal((await rodarChecagem({ cwd, checagem: 'node -e "0"', sinal: AbortSignal.abort() })).saida, "checagem interrompida");
 });
 test("assinatura ignora números", () => {
   assert.equal(assinaturaDaFalha("falhou em 12ms"), assinaturaDaFalha("falhou em 47ms"));
