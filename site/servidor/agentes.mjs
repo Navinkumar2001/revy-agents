@@ -1,0 +1,87 @@
+// Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
+// donas da Composio. Só o dono chega aqui (o servidor confere antes).
+import { readFileSync, rmSync } from 'node:fs';
+import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, MODELOS_DO_AGENTE, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { arquivoAgentes, arquivoCrons, relativo } from '../../ops/comum/caminhos.mjs';
+import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
+import { lerCrons } from '../../ops/aprovacao/crons.mjs';
+import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
+import { temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
+import { lerCliente } from '../../ops/comum/cliente.mjs';
+import { lerPessoas, sincronizar } from '../../ops/pessoas/pessoa.mjs';
+import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
+import { temMarca } from '../../ops/conexoes/composio.mjs';
+
+// As contas Composio que `pessoa` (o dono) pode usar.
+const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
+  .map((id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido }));
+
+// A Revy usa todas as contas que `pessoa` (o dono) pode usar; os outros agentes, as que guardam e que ainda existem no registro.
+export function estadoAgentes(raiz, pessoa) {
+  const donas = lerDonas(raiz).contas;
+  const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido });
+  const registro = lerAgentes(raiz);
+  const especial = (id) => ({ id, toolkit: id, apelido: '' });
+  const agentes = Object.entries(registro).map(([id, a]) => ({
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz, modelo: a.modelo, revy: id === REVY,
+    // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
+    contas: id === REVY ? contasDoDono(donas, pessoa)
+      : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
+  }));
+  const criado = (a) => registro[a.id].criadoEm ?? '';
+  return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };
+}
+
+// Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados), modelos e personagens.
+export function opcoesDoAgente({ raiz, env, claudeLogado, pessoa }) {
+  const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
+  const contas = contasDoDono(lerDonas(raiz).contas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
+  const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
+  if (env.GITHUB_TOKEN?.trim()) contas.push(especial('github'));
+  if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
+  const disponivel = { openclaw: true, 'claude-code': temClaudeCodeDeepseek(env), claude: lerCliente(raiz).terminal === true && claudeLogado === true };
+  return { contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS] };
+}
+
+const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
+
+// Uma fila por raiz: criar, salvar e apagar rodam um de cada vez, então dois "Criar" iguais não viram `x` e `x-2`.
+const filas = new Map();
+export function aplicarAgente(args) {
+  const fim = (filas.get(args.raiz) ?? Promise.resolve()).then(() => aplicar(args));
+  filas.set(args.raiz, fim.catch(() => {}));
+  return fim;
+}
+
+// Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
+async function aplicar({ raiz, acao, id, dados, regenerar, agora = Date.now() }) {
+  if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
+  if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
+  const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
+  const crons = arquivoCrons(raiz), cronsAntes = acao === 'apagar' ? lerTexto(crons) : null;
+  const mexidos = [relativo.agentes];
+  let resposta, rotinasMovidas = 0;
+  // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1).
+  if (acao === 'criar' && typeof dados?.nome === 'string' && Object.hasOwn(lerAgentes(raiz), slugDoNome(dados.nome, []))) throw erro(409, 'Já existe um agente com esse nome.');
+  try {
+    if (acao === 'apagar') {
+      const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; rotinasMovidas++; const { agente, ...resto } = c; return resto; });
+      apagarAgente(raiz, id); resposta = { id };
+      if (rotinasMovidas) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
+    } else {
+      const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : salvarAgente(raiz, id, dados);
+      resposta = { id: r.id, agente: r.agente };
+    }
+  } catch (e) { devolver(arquivo, antes); throw e; }
+  try {
+    sincronizar(raiz);
+    await regenerar();
+  } catch {
+    devolver(arquivo, antes);
+    if (cronsAntes !== null) devolver(crons, cronsAntes);
+    try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
+    throw erro(500, 'O gateway recusou o agente novo; nada foi salvo.');
+  }
+  return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas } : {}) };
+}

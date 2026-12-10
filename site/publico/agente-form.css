@@ -1,0 +1,55 @@
+/* Formulário do agente (agente-form.mjs): grade de personagens, contas, modelos e a prévia do cartão. Só os tokens do painel. */
+.ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);overflow:hidden}
+.ag-av img{width:100%;height:100%;object-fit:cover;display:block}
+.agente-form{display:grid;gap:14px}
+.af-bloco{border-radius:16px;padding:8px 22px 18px}
+.af-bloco h2{margin:14px 0 8px;font-size:20px;font-weight:650;letter-spacing:-.025em}
+
+.personagens{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:6px}
+.personagem{aspect-ratio:1;border:1px solid var(--line);border-radius:14px;background:radial-gradient(closest-side,var(--raised),transparent),var(--surface);padding:6px;cursor:pointer;transition:border-color .2s,transform .3s var(--mola),box-shadow .2s}
+.personagem img{width:100%;height:100%;object-fit:contain;display:block}
+.personagem:hover{border-color:var(--line-forte);transform:translateY(-2px)}
+.personagem[aria-checked=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+:root:not([data-theme=light]) .personagem{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 14%,transparent),transparent),var(--surface)}
+/* os 10 numa fileira só acima de 1100px; abaixo, duas de 5 */
+@media(min-width:1101px){.personagens{grid-template-columns:repeat(10,minmax(0,1fr));gap:8px}.personagem{border-radius:12px;padding:4px}}
+
+.ideias-rapidas{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 6px}
+.ideias-rapidas button{min-height:38px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font:600 13.5px Manrope,system-ui,sans-serif;cursor:pointer}
+.ideias-rapidas button:hover{border-color:var(--line-forte);color:var(--ink)}
+.campo-m{display:grid;gap:6px;margin:12px 0;font-size:13px;color:var(--muted)}
+.campo-m input,.campo-m textarea{border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);padding:11px 12px;font:15px/1.6 Manrope,system-ui,sans-serif}
+.campo-m textarea{resize:vertical;min-height:130px}
+.campo-m input:focus,.campo-m textarea:focus{outline:0;border-color:var(--line-forte)}
+.campo-m .contador{justify-self:end;font:500 13px var(--mono)}
+
+.troca{flex:none;width:44px;height:26px;border-radius:13px;border:0;background:var(--line-forte);position:relative;cursor:pointer;transition:background .2s}
+.troca::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .25s var(--mola)}
+.troca[aria-checked=true]{background:var(--ink)}
+.troca[aria-checked=true]::after{transform:translateX(18px)}
+.troca:disabled,.modelo:disabled,.personagem:disabled{opacity:.5;cursor:not-allowed}
+
+.modelos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:6px}
+.modelo{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:left;cursor:pointer;font:inherit;transition:border-color .2s}
+.modelo:hover:not(:disabled){border-color:var(--line-forte)}
+.modelo[aria-checked=true]{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.modelo b{display:block;font-size:15px;font-weight:650}
+.modelo small{display:block;color:var(--muted);font-size:13px}
+.chip-claude{font:700 18px/1 Sora,Manrope,sans-serif;color:var(--ink)}
+.modelo-aviso{margin:12px 0 0;color:var(--muted);font-size:13.5px}
+.modelo-aviso[hidden]{display:none}
+@media(max-width:760px){.personagens{gap:6px}.modelos{grid-template-columns:1fr}}
+
+/* prévia do cartão da equipe */
+.previa .ag{border-radius:16px;padding:22px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.previa .ag .ag-av{border:0;border-radius:0;background:radial-gradient(closest-side,var(--raised),transparent)}
+:root:not([data-theme=light]) .previa .ag .ag-av{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 16%,transparent),transparent)}
+.previa .ag b{font-size:21px;font-weight:650;letter-spacing:-.025em}
+.previa .ag .faz{color:var(--muted);font-size:14px;line-height:1.6}
+.previa .ag .contas{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.previa .ag .contas .brand-chip{width:32px;height:32px;border-radius:8px}
+.previa .ag .contas .brand-chip img,.previa .ag .contas .brand-chip svg{width:18px;height:18px}
+.previa .ag .modelo-linha{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.previa .ag .modelo-linha .brand-chip{width:26px;height:26px;border-radius:7px}
+.previa .ag .modelo-linha .brand-chip img,.previa .ag .modelo-linha .brand-chip svg{width:15px;height:15px}
+.previa .ag .modelo-linha .chip-claude{font-size:14px}
