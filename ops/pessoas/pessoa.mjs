@@ -60,6 +60,8 @@ export function lerPessoas(raiz) {
 // A pasta do brain e o navegador não entram por exceção: são da própria pessoa ou do dono.
 const TOOL_DE_INTEGRACAO = /^[a-z0-9][a-z0-9_-]*__[A-Za-z0-9_-]+$/;
 const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__/i;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATA = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function dataValida(texto) {
@@ -75,6 +77,11 @@ export function validarPermissoes(pessoas) {
     if (!perfil || typeof perfil !== "object") continue; // o resto do perfil é conferido em ops/agente/config.mjs
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
     if (perfil.agentes !== undefined && perfil.agentes !== "todos" && !(Array.isArray(perfil.agentes) && perfil.agentes.every(idValido))) throw new Error(`${pessoa}: agentes deve ser "todos" ou uma lista de ids de agente`);
+    if (perfil.timesheetAcoes !== undefined && typeof perfil.timesheetAcoes !== "boolean") throw new Error(`${pessoa}: timesheetAcoes deve ser booleano`);
+    if (perfil.timesheet !== undefined) {
+      const t = perfil.timesheet;
+      if (!t || typeof t !== "object" || Array.isArray(t) || typeof t.usuario !== "string" || !EMAIL.test(t.usuario) || !UUID.test(t.id) || !UUID.test(t.tokenId)) throw new Error(`${pessoa}: timesheet deve ser { usuario (e-mail), id (uuid), tokenId (uuid) }`);
+    }
     if (perfil.liberado === undefined) continue;
     if (!Array.isArray(perfil.liberado)) throw new Error(`${pessoa}: liberado deve ser uma lista`);
     const vistas = new Set();

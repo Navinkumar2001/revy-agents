@@ -65,8 +65,27 @@ function ondeDoMcp(servidor, tool) {
   if (/rd_station/i.test(t)) return "RD Station CRM";
   if (/drive|docs|sheets|slides/i.test(t)) return "Google Drive";
   if (/notion/i.test(t)) return "Notion";
+  if (/timesheet/i.test(servidor)) return "Timesheet";
   return corta(servidor, 40);
 }
+
+// As ações do timesheet (timesheet_<pessoa>__acao_*) sempre pedem cartão: nem todo verbo delas está em ESCRITA.
+export const ACAO_TIMESHEET = /^timesheet(_[a-z0-9-]+)?__acao_/i;
+const FRASES_DO_TIMESHEET = {
+  iniciar_relogio: "iniciar o relógio", parar_relogio: "parar o relógio", criar_task: "criar uma tarefa", editar_task: "editar a tarefa",
+  mover_task: "mover a tarefa", comentar_task: "comentar na tarefa", pedir_ferias: "pedir férias", aprovar_ferias: "aprovar as férias",
+  rejeitar_ferias: "rejeitar as férias", lancar_despesa: "lançar uma despesa", aprovar_despesa: "aprovar a despesa",
+  rejeitar_despesa: "rejeitar a despesa", lancar_bonus: "lançar um bônus", editar_bonus: "editar o bônus", apagar_bonus: "apagar o bônus",
+};
+const ROTULOS_DO_TIMESHEET = [["projeto", "Projeto"], ["tarefa", "Tarefa"], ["titulo", "Título"], ["texto", "Texto"], ["pessoa", "Pessoa"], ["valor", "Valor"], ["data", "Data"],
+  ["inicio", "Início"], ["fim", "Fim"], ["status", "Vai para"], ["destino", "Vai para"], ["destino_da_anterior", "A anterior vai para"], ["etapa", "Etapa"], ["prioridade", "Prioridade"],
+  ["prazo", "Prazo"], ["responsaveis", "Responsáveis"], ["adicionar_responsavel", "Adicionar"], ["remover_responsavel", "Tirar"], ["motivo", "Motivo"], ["descricao", "Descrição"], ["nota", "Nota"], ["id", "Item"]];
+const detalhesDoTimesheet = (p) => ROTULOS_DO_TIMESHEET.filter(([campo]) => p[campo] !== undefined && p[campo] !== null && p[campo] !== "")
+  .map(([campo, rotulo]) => [rotulo, corta(Array.isArray(p[campo]) ? p[campo].join(", ") : p[campo], 160)]);
+const perguntaDoTimesheet = (tool) => {
+  const acao = tool.replace(/^acao_/i, "").toLowerCase();
+  return `Você quer ${FRASES_DO_TIMESHEET[acao] ?? `fazer isto: ${acao.replace(/_/g, " ")}`} no timesheet?`;
+};
 
 // Os detalhes do cartão: o que a pessoa precisa ver para decidir. Nunca campo com cara de segredo.
 const CAMPOS = [["to", "Para"], ["recipient", "Para"], ["recipient_email", "Para"], ["email_address", "Para"], ["attendees", "Convidados"], ["cc", "Cópia"], ["extra_recipients", "Cópia"], ["role", "Permissão"], ["subject", "Assunto"], ["title", "Título"], ["summary", "Título"], ["name", "Nome"], ["file_name", "Arquivo"], ["start_datetime", "Início"], ["start", "Início"], ["date", "Data"], ["amount", "Valor"], ["valor", "Valor"], ["horas", "Horas"], ["obra", "Obra"], ["body", "Conteúdo"], ["message", "Conteúdo"], ["text", "Conteúdo"], ["commentary", "Conteúdo"]];
@@ -127,6 +146,7 @@ export function precisaDeSim(toolName, params = {}) {
   const mcp = /^(.+?)__(.+)$/.exec(nome);
   if (!mcp || DO_BRAIN.test(nome)) return null;
   const [, servidor, tool] = mcp;
+  if (ACAO_TIMESHEET.test(nome)) return { titulo: perguntaDoTimesheet(tool), onde: "Timesheet", detalhes: detalhesDoTimesheet(p) };
   // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
   const composio = /^composio(_|$)/i.test(servidor);
   // github_escrita (ops/conexoes/github-mcp.mjs) só expõe escritas, sem verbo reconhecível no nome (gravar_arquivo, abrir_pr_draft).

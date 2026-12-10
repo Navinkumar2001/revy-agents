@@ -9,6 +9,7 @@ import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPesso
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 import { apagarAgente, criarAgente } from "../agente/agentes.mjs";
 import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
+import { variavelDoToken } from "./pessoa-base.mjs";
 
 // Testes antigos: sem skill do motor. Os da peça 8 trocam pela pasta deles.
 const SEM_SKILLS_DO_MOTOR = mkdtempSync(join(tmpdir(), "sem-skills-motor-"));
@@ -293,7 +294,7 @@ test("campos que o motor não conhece sobrevivem a toda escrita do registro", ()
   const r = raiz();
   gravarPessoas(r, {
     gustavo: { dono: true },
-    ana: { numero: "+5551900000001", timesheet: { usuario: "u@x.com", id: 7, tokenId: "t-1" }, timesheetAcoes: true, extra: { a: 1 } },
+    ana: { numero: "+5551900000001", timesheet: { usuario: "u@x.com", id: "11111111-2222-4333-8444-555555555555", tokenId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" }, timesheetAcoes: true, extra: { a: 1 } },
   });
   const antes = lerPessoas(r).ana;
   definirPermissoes(r, "ana", { papel: "colaborador", liberado: [{ tool: "linear__list_issues", modo: "leitura" }] });
@@ -509,4 +510,20 @@ test("definirAgentesDaPessoa grava só agentes que existem e sobrevive a outras 
   assert.deepEqual(definirAgentesDaPessoa(r, "ana", []), { desenvolvedor: true });
   assert.throws(() => definirAgentesDaPessoa(r, "gustavo", [id]), /O dono usa todos os agentes\./);
   assert.throws(() => definirAgentesDaPessoa(r, "zed", [id]), /pessoa não cadastrada/);
+});
+
+test("variavelDoToken: TS_TOKEN_ com a pessoa em maiúsculas e - virando _", () => {
+  assert.equal(variavelDoToken("joao-pedro"), "TS_TOKEN_JOAO_PEDRO");
+  assert.equal(variavelDoToken("ana"), "TS_TOKEN_ANA");
+});
+
+test("validarPermissoes confere timesheet { usuario, id, tokenId } e timesheetAcoes booleano", () => {
+  const id = "11111111-2222-4333-8444-555555555555", tokenId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const ok = { usuario: "ana@x.com", id, tokenId };
+  assert.doesNotThrow(() => validarPermissoes({ ana: { timesheet: ok, timesheetAcoes: true } }));
+  assert.throws(() => validarPermissoes({ ana: { timesheet: { id, tokenId } } }), /timesheet/);
+  assert.throws(() => validarPermissoes({ ana: { timesheet: { ...ok, id: "nao-e-uuid" } } }), /timesheet/);
+  assert.throws(() => validarPermissoes({ ana: { timesheet: { ...ok, tokenId: "x" } } }), /timesheet/);
+  assert.throws(() => validarPermissoes({ ana: { timesheet: "ana@x.com" } }), /timesheet/);
+  assert.throws(() => validarPermissoes({ ana: { timesheetAcoes: "sim" } }), /timesheetAcoes/);
 });
