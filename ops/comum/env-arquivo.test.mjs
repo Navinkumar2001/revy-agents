@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { definirVariavel } from "./env-arquivo.mjs";
+import { definirVariavel, lerVariaveis } from "./env-arquivo.mjs";
 
 const pasta = () => mkdtempSync(join(tmpdir(), "env-"));
 const COM = "# chaves\nA=1\nTS_TOKEN_ANA=velho\nB=2\n";
@@ -43,4 +43,11 @@ test("recusa nome fora de [A-Z_][A-Z0-9_]* e valor com quebra de linha", () => {
     assert.throws(() => definirVariavel(r, "A", "x\ry"), /quebra de linha/);
     assert.ok(!existsSync(join(r, ".env")));
   } finally { rmSync(r, { recursive: true, force: true }); }
+});
+
+test("lerVariaveis lê nome=valor, tira aspas externas e ignora comentário; sem arquivo devolve {}", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "env-ler-"));
+  assert.deepEqual(lerVariaveis(raiz), {});
+  writeFileSync(join(raiz, ".env"), "# c\nA=1\nexport B=\"dois\"\nA=3\nVAZIA=\n");
+  assert.deepEqual(lerVariaveis(raiz), { A: "1", B: "dois", VAZIA: "" });
 });
