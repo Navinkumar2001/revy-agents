@@ -62,7 +62,8 @@ test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !
     if (cs[i].rotulo) for (let j = i + 1; j < cs.length; j++) if (cs[j].rotulo) assert.ok(!cruzaCaixas(cs[i].rotulo, cs[j].rotulo), `rótulos de ${cs[i].id} e ${cs[j].id} se cruzam`);
     if (cs[i].rotulo) for (const c of cs) assert.ok(!cruzaCirculo(cs[i].rotulo, c), `rótulo de ${cs[i].id} cobre o rosto de ${c.id}`);
   }
-  const [ax, ay, aw, ah] = nums(await p.locator('#mapa').getAttribute('data-anel')), anel = { x: ax, y: ay, w: aw, h: ah };
+  const atributo = await p.locator('#mapa').getAttribute('data-anel');
+  const [ax, ay, aw, ah] = atributo ? nums(atributo) : [-1e5, -1e5, 0, 0], anel = { x: ax, y: ay, w: aw, h: ah };
   for (const c of cs) { assert.ok(!cruzaCirculo(anel, c), `rótulo AGENTES cobre o rosto de ${c.id}`); assert.ok(!c.rotulo || !cruzaCaixas(anel, c.rotulo), `rótulo AGENTES cobre o rótulo de ${c.id}`); }
 });
 
@@ -91,27 +92,36 @@ test('celular 390x844 com 15 agentes: rostos e rótulos ficam dentro do canvas',
 
 const rotinas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="cron:"][data-caixa]')].map(li => li.dataset.caixa))
   .then(l => l.map(c => { const [x, y, r] = nums(c); return { x, y, r }; }));
-const semRotuloSobreRotina = async (p, esperadas) => {
+// O nome fica embaixo do rosto: nenhuma caixa de nome cruza rotina, rosto (o próprio ou de outro) nem outro nome.
+const nomesLimpos = async (p, rotinasEsperadas) => {
   const cs = await caixas(p), rs = await rotinas(p);
-  assert.equal(rs.length, esperadas, 'rotinas expostas na lista');
-  for (const c of cs) if (c.rotulo) for (const r of rs) assert.ok(!cruzaCirculo(c.rotulo, r), `rótulo de ${c.id} cai sobre a rotina em (${r.x}, ${r.y})`);
-  return cs;
+  assert.equal(rs.length, rotinasEsperadas, 'rotinas expostas na lista');
+  const com = cs.filter(c => c.rotulo);
+  for (const c of com) {
+    for (const r of rs) assert.ok(!cruzaCirculo(c.rotulo, r), `nome de ${c.id} cai sobre a rotina em (${r.x}, ${r.y})`);
+    for (const o of cs) assert.ok(!cruzaCirculo(c.rotulo, o), `nome de ${c.id} cobre o rosto de ${o.id}`);
+    for (const o of com) if (o !== c) assert.ok(!cruzaCaixas(c.rotulo, o.rotulo), `nomes de ${c.id} e ${o.id} se cruzam`);
+  }
+  return com.length;
 };
 
-test('rotinas: nenhum rótulo de agente cobre uma rotina, a 1920 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
-  const grande = await subir(t);
-  const cg = await semRotuloSobreRotina(grande, 19);
-  assert.ok(cg.some(c => c.rotulo), 'a 1920 ainda sobra nome visível');
-  const pequeno = await subir(t, { largura: 390, altura: 844 });
-  await semRotuloSobreRotina(pequeno, 19);
+test('rotinas: com 15 agentes o anel aperta, nenhum nome cobre rotina ou rosto, a 1920 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+  await nomesLimpos(await subir(t), 19);
+  await nomesLimpos(await subir(t, { largura: 390, altura: 844 }), 19);
 });
 
-test('com 5 agentes a 1920 os nomes que cabem não cobrem rotinas', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { agentes: 5 });
-  await p.waitForTimeout(500);
-  const cs = await caixas(p), rs = await rotinas(p);
-  assert.ok(rs.length >= 5);
-  for (const c of cs) if (c.rotulo) for (const r of rs) assert.ok(!cruzaCirculo(c.rotulo, r), `rótulo de ${c.id} cai sobre uma rotina`);
+test('com 6 e 8 agentes a 1920 os nomes aparecem embaixo dos rostos e não cobrem nada', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const agentes of [5, 7]) {
+    const p = await subir(t, { agentes });
+    const visiveis = await nomesLimpos(p, agentes + 5);
+    assert.ok(visiveis >= agentes - 1, `com ${agentes + 1} agentes quase todos os nomes aparecem (${visiveis})`);
+    const cs = await caixas(p);
+    for (const c of cs) if (c.rotulo) assert.ok(c.rotulo.y > c.y, `nome de ${c.id} fica abaixo do rosto`);
+    const anel = await p.locator('#mapa').getAttribute('data-anel');
+    assert.ok(anel, 'rótulo AGENTES aparece quando há vaga');
+    const [ax, ay, aw, ah] = nums(anel);
+    for (const c of cs) { assert.ok(!cruzaCirculo({ x: ax, y: ay, w: aw, h: ah }, c), `AGENTES cobre o rosto de ${c.id}`); if (c.rotulo) assert.ok(!cruzaCaixas({ x: ax, y: ay, w: aw, h: ah }, c.rotulo), `AGENTES cobre o nome de ${c.id}`); }
+  }
 });
 
 test('a busca ignora acento: "financas" acha Finanças', { skip: !CHROME, timeout: 60000 }, async t => {
