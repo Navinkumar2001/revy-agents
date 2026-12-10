@@ -62,9 +62,9 @@ function aplicativos(raiz) {
   return apps.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-export function estadoPessoas(raiz, agora = Date.now()) {
+export function estadoPessoas(raiz, agora = Date.now(), env = process.env) {
   const pessoas = registro(raiz);
-  return { ...(telegramMultipessoaLigado(raiz) && { telegramMultipessoa: true }), pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora, pessoas)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
+  return { timesheetDisponivel: Boolean(env.TS_MCP_URL?.trim()), ...(telegramMultipessoaLigado(raiz) && { telegramMultipessoa: true }), pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora, pessoas)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
 }
 
 export function pessoaValida(raiz, pessoa) {
@@ -123,11 +123,13 @@ export function definirTelegramPelaTela(raiz, { pessoa, id }, agora = Date.now()
 
 // Login e token do timesheet da pessoa (peça 8). O token vai só para o .env (TS_TOKEN_<PESSOA>, gitignorado); a ficha
 // guarda usuario e, se vierem, id e tokenId. usuario null tira o login e o token. Sem token, o do .env fica.
+// `timesheetAcoes` (opcional, booleano) liga as ações de lançar/alterar horas; só vai para o registro.
 // Depois de gravar, gerarConfig e reiniciar (o gateway lê o token na partida). O .env nunca entra no commit.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export async function definirTimesheet({ raiz, pessoa, usuario, id, tokenId, token, reiniciar, gerarConfig }) {
+export async function definirTimesheet({ raiz, pessoa, usuario, id, tokenId, token, timesheetAcoes, reiniciar, gerarConfig }) {
   pessoaValida(raiz, pessoa);
+  if (timesheetAcoes !== undefined && typeof timesheetAcoes !== 'boolean') throw erro(400, 'Confira a opção de lançar horas: é ligada ou desligada.');
   const pessoas = registro(raiz);
   const { timesheet: antes, ...resto } = pessoas[pessoa];
   let timesheet = null;
@@ -147,7 +149,7 @@ export async function definirTimesheet({ raiz, pessoa, usuario, id, tokenId, tok
     if (typeof token !== 'string' || !token.trim() || /\s/.test(token.trim()) || token.length > 2000) throw erro(400, 'Confira o token do timesheet.');
     valor = token.trim();
   }
-  gravarPessoas(raiz, { ...pessoas, [pessoa]: { ...resto, ...(timesheet && { timesheet }) } });
+  gravarPessoas(raiz, { ...pessoas, [pessoa]: { ...resto, ...(timesheet && { timesheet }), ...(timesheetAcoes !== undefined && { timesheetAcoes }) } });
   if (valor !== undefined) definirVariavel(raiz, variavelDoToken(pessoa), valor);
   if (gerarConfig) await gerarConfig();
   if (reiniciar) await reiniciar();

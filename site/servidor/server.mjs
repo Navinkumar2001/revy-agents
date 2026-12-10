@@ -489,7 +489,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...opcoesDoAgente({raiz,env:env ?? process.env,claudeLogado:(await claudeCode.estado({rapido:true})).estado === 'logado',pessoa:eu()}),csrf}); }
           if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoAgentes(raiz,eu()),csrf}); }
           // Tela Pessoas: papel, marca e exceções (config/pessoas.json) e o registro de uso do banco. Só o dono.
-          if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora()),csrf}); }
+          if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora(),env ?? process.env),csrf}); }
           if (caminho === '/api/pessoas/uso') {
             dono();
             const pessoa = pessoaValida(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa'));
@@ -776,7 +776,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/pessoas/telegram') { dono(); if (!ehDono()) throw erro(403,'Só o dono.'); const r = definirTelegramPelaTela(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         if (caminho === '/api/pessoas/timesheet') {
           dono();
-          const r = await definirTimesheet({raiz,pessoa:dados.pessoa,usuario:dados.usuario,id:dados.id,tokenId:dados.tokenId,token:dados.token,gerarConfig:gerarConfig(raiz),reiniciar:() => reiniciar(['gateway'],{raiz})});
+          const r = await definirTimesheet({raiz,pessoa:dados.pessoa,usuario:dados.usuario,id:dados.id,tokenId:dados.tokenId,token:dados.token,timesheetAcoes:dados.timesheetAcoes,gerarConfig:gerarConfig(raiz),reiniciar:() => reiniciar(['gateway'],{raiz})});
           return json(200,{pessoa:r.pessoa,commit:await gravarNoGit([relativo.pessoas])});
         }
         if (caminho === '/api/pessoas/salvar') { dono(); const r = salvarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit([relativo.pessoas])}); }

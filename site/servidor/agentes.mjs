@@ -45,6 +45,7 @@ export function opcoesDoAgente({ raiz, env, claudeLogado, pessoa }) {
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
   if (env.GITHUB_TOKEN?.trim()) contas.push(especial('github'));
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
+  if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   const disponivel = { openclaw: true, 'claude-code': temClaudeCodeDeepseek(env), claude: lerCliente(raiz).terminal === true && claudeLogado === true };
   return { contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS] };
 }
