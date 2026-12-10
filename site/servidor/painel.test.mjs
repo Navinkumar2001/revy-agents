@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { linkAsyncOuPular } from '../../ops/testes/teste-fs.mjs';
-import { arquivoConexao, arquivoCrons, relativo, relErros } from '../../ops/comum/caminhos.mjs';
+import { arquivoAgentes, arquivoConexao, arquivoCrons, relativo, relErros } from '../../ops/comum/caminhos.mjs';
 import { registrarAviso } from '../../ops/operacao/avisos.mjs';
 const agora = Date.parse('2026-10-09T10:00:00Z');
 // O bloco de saúde consulta o agente local; aqui a resposta é fixa para o teste não tocar a rede.
@@ -13,6 +13,7 @@ async function fixture(t) {
  const raiz = await mkdtemp(join(tmpdir(), 'painel-')); t.after(() => rm(raiz,{recursive:true,force:true})); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
  const gravar = (p,v) => writeFile(join(raiz,p),typeof v==='string'?v:JSON.stringify(v));
  await gravar(relativo.pessoas,{ana:{numero:'+5511999999999',telegram:{id:700700700},github:{usuario:'SECRETO_EMAIL',tokenId:'SECRETO_TOKEN'}}});
+ await writeFile(arquivoAgentes(raiz),JSON.stringify({agentes:{financas:{nome:'Finanças',personagem:'financas',faz:'Cuida do dinheiro.',instrucoes:'SEGREDO_INSTR',modelo:'claude',contas:[],criadoEm:'2026-12-01T00:00:00.000Z'}}}));
  await gravar(relativo.crons,[{id:'cron-1',pessoa:'ana',horario:'0 8 * * *',pedido:'SEGREDO_PEDIDO',enviaPara:['SEGREDO_DESTINO']},{id:'invalido',pessoa:'ana',horario:'nunca'}]);
  await gravar(relativo.cronsLog,JSON.stringify({quando:'2026-10-09T09:00:00Z',pessoa:'ana',id:'cron-1',entregue:true,resposta:'SEGREDO_RESPOSTA',custo:'SEGREDO_CUSTO'})+'\nquebrado\n');
  await gravar(relErros('2026-10'),JSON.stringify({quando:'2026-10-09T09:10:00Z',pessoa:'ana',origem:'tool',tipo:'modelo',frase:'SEGREDO_FRASE'})+'\n');
@@ -29,7 +30,7 @@ test('snapshot projeta metadados, cron São Paulo, mudanças e readonly', async 
  const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t); const antes=await readFile(arquivoCrons(raiz),'utf8');
  const e=await snapshot({raiz,agora,buscar}); assert.equal(e.pessoas[0].id,'ana'); assert.equal(e.crons[0].proxima,'2026-10-09T11:00:00.000Z'); assert.equal(e.crons[1].status,'horário inválido');
  assert.equal(e.conexoes.find(c=>c.id==='modelo').estado,'falha recente'); assert.equal(e.conexoes.find(c=>c.id==='telegram').estado,'configurado');
- assert.equal(e.skills[0].id,'anotar'); const texto=JSON.stringify(e); for(const segredo of ['SEGREDO','SECRETO','+5511','usuario','tokenId','pedido','enviaPara','frase','resposta','custo']) assert.ok(!texto.includes(segredo),segredo);
+ assert.equal(e.skills[0].id,'anotar'); assert.ok(e.agentes.some(a=>a.id==='financas'),'fixture com agente'); const texto=JSON.stringify(e); for(const segredo of ['SEGREDO','SECRETO','+5511']) assert.ok(!texto.includes(segredo),segredo); for(const campo of ['usuario','tokenId','pedido','enviaPara','frase','resposta','custo']) assert.ok(!texto.includes(`"${campo}":`),campo);
  assert.equal(await readFile(arquivoCrons(raiz),'utf8'),antes);
  await gravar('SKILLS.md','| `nova` | Nova rotina |'); assert.equal((await snapshot({raiz,agora,buscar})).skills[0].id,'nova');
  await gravar(relativo.crons,'{'); const vazio=await snapshot({raiz,agora,buscar}); assert.equal(vazio.crons.length,0); assert.ok(vazio.avisos.includes('crons: arquivo inválido'));
@@ -712,4 +713,23 @@ test('links antigos /#secao caem em /mapa#secao e /#conexoes em /conexoes', asyn
  const contexto=await navegador.newContext(); await contexto.addCookies([{name:cookie.split('=')[0],value:cookie.split('=').slice(1).join('='),url}]); const p=await contexto.newPage();
  await p.goto(url+'/#skills'); await p.waitForURL(url+'/mapa#skills'); await p.locator('#painel.on').waitFor(); assert.equal(await p.locator('#painel.on').count(),1);
  await p.goto(url+'/#conexoes'); await p.waitForURL(url+'/conexoes'); await p.goto(url+'/'); assert.equal(await p.locator('#t-equipe').count(),1);
+});
+test('snapshot leva os agentes do dono com as contas que usam e o nome do centro', async t => {
+ const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t);
+ await gravar(relativo.pessoas,{ana:{dono:true}}); await gravar(relativo.integracoes,{composio:{url:'${COMPOSIO_URL}',tools:['NOME_EXATO']}});
+ await gravar('config/agentes.json',{agentes:{financas:{nome:'Finanças',personagem:'x',faz:'f',modelo:'m',contas:['github','conta-sumida'],criadoEm:'2026-12-01T00:00:00Z'}}});
+ const e=await snapshot({raiz,agora,buscar,pessoa:'ana'}); assert.equal(e.centro,'Ana');
+ assert.deepEqual(e.agentes.map(a=>a.id),['revy','financas']);
+ assert.deepEqual(e.agentes[0].contas,e.conexoes.map(c=>c.id));
+ assert.ok(e.agentes[1].contas.every(c=>e.conexoes.some(f=>f.id===c)));
+});
+test('registro de agentes quebrado: snapshot sem agentes, o resto segue', async t => {
+ const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t);
+ await gravar('config/agentes.json','{'); const e=await snapshot({raiz,agora,buscar,pessoa:'ana'});
+ assert.ok(!('agentes' in e)); assert.equal(e.pessoas[0].id,'ana');
+});
+test('snapshot leva o agente da rotina quando o cron tem um', async t => {
+ const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t);
+ await gravar(relativo.crons,[{id:'a',pessoa:'ana',horario:'0 8 * * *',agente:'financas'},{id:'b',pessoa:'ana',horario:'0 8 * * *'}]);
+ const e=await snapshot({raiz,agora,buscar}); assert.equal(e.crons[0].agente,'financas'); assert.ok(!('agente' in e.crons[1]));
 });

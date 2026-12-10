@@ -254,6 +254,7 @@ export function sincronizar(raiz) {
 // config/agentes.json sai, só se tem AGENTE.md (foi a sincronização que a criou); a de acesso tirado fica (histórico),
 // e o que está fora de agentes/ não se mexe. Pessoa fora do registro nem entra aqui. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
+export const pastaDoAgente = (raiz, pessoa, id) => join(raiz, "privado", pessoa, "agentes", id);
 function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids, ficha, dono) {
   const base = join(pasta, "agentes");
   const existentes = Object.keys(agentes).filter((id) => id !== REVY);
@@ -267,8 +268,10 @@ function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids, ficha, dono) {
     const { nome, faz, instrucoes, contas } = agentes[id];
     // Agente com a conta timesheet e pessoa sem login: diz o que responder (o registro não tem nome de exibição, vale o slug).
     const semLogin = Array.isArray(contas) && contas.includes("timesheet") && !ficha?.timesheet
-      ? `\n\nSe ${pessoa} não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao ${dono ?? "dono"}."` : "";
-    const dir = join(base, id);
+      ? `
+
+Se ${pessoa} não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao ${dono ?? "dono"}."` : "";
+    const dir = pastaDoAgente(raiz, pessoa, id);
     mkdirSync(dir, { recursive: true });
     copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n`);
     writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}${semLogin}\n`);

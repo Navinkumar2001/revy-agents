@@ -193,6 +193,15 @@ test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config co
   assert.equal(com.length, sem.length + 2);
 });
 
+test('argumentos: sistema vira --append-system-prompt com o texto; sem sistema nada muda', () => {
+  const sem = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
+  assert.ok(!sem.includes('--append-system-prompt'));
+  assert.deepEqual(argumentos({ sessao: SESSAO, primeira: true, settings: {}, sistema: null }), sem);
+  const com = argumentos({ sessao: SESSAO, primeira: true, settings: {}, sistema: 'Você é Finanças.' });
+  assert.equal(com[com.indexOf('--append-system-prompt') + 1], 'Você é Finanças.');
+  assert.ok(com.includes('--strict-mcp-config'));
+});
+
 test('fluxo.resultado expõe textos: cada bloco text do turno, em ordem', () => {
   const f = criarFluxo();
   const a = (text) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } });

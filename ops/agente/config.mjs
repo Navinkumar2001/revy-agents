@@ -55,7 +55,7 @@ const NUMERO = /^\+[1-9]\d{7,14}$/;
 const ehInteiro = (n) => Number.isSafeInteger(n);
 
 // ${VAR} citadas na URL e nos cabeçalhos de uma integração, como { VAR: "${VAR}" }.
-const variaveisDe = ({ url, headers }) => Object.fromEntries([url, ...Object.values(headers ?? {})]
+export const variaveisDe = ({ url, headers }) => Object.fromEntries([url, ...Object.values(headers ?? {})]
   .flatMap((t) => [...String(t ?? "").matchAll(/\$\{([A-Z][A-Z0-9_]*)\}/g)].map((m) => [m[1], `\${${m[1]}}`])));
 
 // Agentes criados pelo dono (config/agentes.json). As contas do registro podem ter sido editadas à mão: item que não é
@@ -64,7 +64,7 @@ const contasDoAgente = (agente) => (Array.isArray(agente?.contas) ? agente.conta
 
 // Servidor Composio do agente (composio_<pessoa>--<agente>), um por integração em modo leitura, e só se alguma conta
 // dele tem tools. Devolve { servidor: { nome, tools } }, com as tools dos toolkits das contas do agente.
-function composioDoAgente({ p, a, agente, externas, toolkits }) {
+export function composioDoAgente({ p, a, agente, externas, toolkits }) {
   const apps = new Set(contasDoAgente(agente).filter((c) => Object.hasOwn(toolkits, c)).map((c) => String(toolkits[c]).toLowerCase()));
   const achados = [];
   for (const [nome, i] of Object.entries(externas)) {
