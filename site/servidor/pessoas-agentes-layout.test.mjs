@@ -1,0 +1,85 @@
+// Acesso por agente: na ficha da pessoa (Pessoas) e em "Quem fala com ele" (Configurar). O POST do gateway é interceptado.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { criarServidor } from './server.mjs';
+
+const CHROME = encontrarChrome();
+const AGENTES = { revy: { nome: 'Revy', personagem: 'revy', faz: 'Cuida de tudo.', modelo: 'openclaw', contas: [], criadoEm: '2026-11-01T00:00:00.000Z' },
+  financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' },
+  vendas: { nome: 'Vendas', personagem: 'vendas', faz: 'Acompanha vendas.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: [], criadoEm: '2026-12-02T00:00:00.000Z' } };
+
+async function subir(t, { caminho, largura = 1920, altura = 1000, ana }) {
+  const raiz = await mkdtemp(join(tmpdir(), 'pessoas-agentes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009', telegram: { id: 990000000001 } }, ana: { numero: '+5551900000002', ...ana } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: AGENTES }));
+  definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
+  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
+  // O navegador fecha antes do servidor, e o servidor derruba as conexões abertas antes de fechar.
+  t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce', colorScheme: 'light' });
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-gustavo-123' }) });
+  const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
+  await ctx.addCookies([{ name: nome, value: valor, url }]);
+  const posts = [];
+  await ctx.route('**/api/pessoas/agentes', r => { const corpo = r.request().postDataJSON(); posts.push(corpo); r.fulfill({ json: { pessoa: { id: 'ana', nome: 'Ana', foto: false, papel: 'colaborador', desenvolvedor: false, telegram: false, agentes: corpo.agentes, liberado: [] } } }); });
+  const p = await ctx.newPage(); await p.goto(url + caminho);
+  return { p, posts };
+}
+
+test('Pessoas: ligar Finanças na ficha da Ana manda a lista; "Todos" manda "todos"; o dono tem texto fixo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/pessoas?pessoa=ana', ana: {} });
+  await p.waitForSelector('#agentes-pessoa .troca');
+  assert.deepEqual(await p.locator('#agentes-pessoa li b').allTextContents(), ['Finanças', 'Vendas'], 'sem a Revy');
+  assert.equal(await p.locator('#agentes-pessoa li .troca[aria-checked=true]').count(), 0);
+  assert.equal(await p.locator('#agentes-pessoa li .ag-av').first().evaluate(e => e.getBoundingClientRect().width), 34);
+  await p.locator('#agentes-pessoa li', { hasText: 'Finanças' }).locator('.troca').click();
+  await p.waitForFunction(() => document.querySelector('#agentes-pessoa li .troca[aria-checked=true]'));
+  assert.deepEqual(posts, [{ pessoa: 'ana', agentes: ['financas'] }]);
+  if (process.env.TELA_PESSOA) await p.screenshot({ path: process.env.TELA_PESSOA });
+  await p.locator('#agentes-todos').click();
+  await p.waitForFunction(() => document.querySelector('#agentes-todos[aria-checked=true]'));
+  assert.deepEqual(posts[1], { pessoa: 'ana', agentes: 'todos' });
+  assert.equal(await p.locator('#agentes-pessoa li .troca:disabled').count(), 2, 'individuais travados com Todos ligado');
+  await p.locator('#agentes-todos').click();
+  await p.waitForFunction(() => !document.querySelector('#agentes-todos[aria-checked=true]'));
+  assert.deepEqual(posts[2], { pessoa: 'ana', agentes: ['financas', 'vendas'] });
+  await p.goto(p.url().replace('ana', 'gustavo'));
+  await p.waitForSelector('#agentes-pessoa');
+  assert.equal(await p.locator('#agentes-pessoa .troca').count(), 0);
+  assert.match(await p.locator('#agentes-pessoa').textContent(), /Todos os agentes/);
+});
+
+test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link leva a /pessoas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', ana: { agentes: ['financas'] } });
+  await p.waitForSelector('#quem-fala li');
+  const ana = p.locator('#quem-fala li', { hasText: 'Ana' }), gab = p.locator('#quem-fala li', { hasText: 'Gustavo' });
+  assert.equal(await ana.locator('.troca').getAttribute('aria-checked'), 'true');
+  assert.equal(await ana.locator('.troca').isDisabled(), false);
+  assert.equal(await gab.locator('.troca').isDisabled(), true);
+  assert.equal(await gab.locator('.troca').getAttribute('aria-checked'), 'true');
+  assert.equal(await gab.locator('.canal').count(), 2); assert.equal(await ana.locator('.canal').count(), 1);
+  assert.equal(await p.locator('#quem-liberar').getAttribute('href'), '/pessoas');
+  if (process.env.TELA_AGENTE) await p.screenshot({ path: process.env.TELA_AGENTE });
+  await ana.locator('.troca').click();
+
+  await p.waitForFunction(() => document.querySelector('#quem-fala li:nth-child(2) .troca[aria-checked=false]'));
+  assert.deepEqual(posts, [{ pessoa: 'ana', agentes: [] }]);
+});
+
+test('Configurar da Revy: todos aparecem, todos fixos', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=revy', ana: {} });
+  await p.waitForSelector('#quem-fala li');
+  assert.equal(await p.locator('#quem-fala li').count(), 2);
+  assert.equal(await p.locator('#quem-fala .troca:not(:disabled)').count(), 0);
+});
