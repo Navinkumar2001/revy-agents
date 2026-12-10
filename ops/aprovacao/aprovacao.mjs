@@ -296,6 +296,8 @@ export function aprovadorDe(pessoas, entrada) {
 // A chamada com efeito de uma entrada (Revy `ana` ou agente `ana--financas`), pronta para o plugin: o pedido fica gravado
 // na ENTRADA, e o que o dono lê, o que o agente lê e o aviso saem do mesmo lugar. `agentes` é lerAgentes(raiz).
 export async function avaliarChamada(registro, { entrada, pessoas, agentes = {}, chamada }, agora = Date.now()) {
+  // Sem entrada não há de quem é o pedido: lança antes de gravar, e o plugin bloqueia com "Não consegui registrar…".
+  if (typeof entrada !== "string" || !entrada) throw new Error("avaliarChamada: chamada sem entrada do agente");
   const aprovador = aprovadorDe(pessoas, entrada);
   const r = await conferir(registro, { ...chamada, agente: entrada, aprovador }, agora);
   if (r.passa || !aprovador) return { ...r, aprovador };

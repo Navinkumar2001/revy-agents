@@ -203,12 +203,12 @@ test("cuidarDasSessoes: acha as sessões das entradas de agente, reseta pela ent
   const lidos = [];
   const lerSessoes = (sqlite) => { lidos.push(sqlite); return sqlite.includes("gustavo--financas") ? [sessao({ chave: k, lastInteractionAt: c.parada })] : []; };
   const reg = c.base.registro;
-  await conferir(reg, { agente: "gustavo", chave: k, sessao: "x", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "a@x.com" } }, c.agora - 60_000);
+  await conferir(reg, { agente: "gustavo--financas", chave: k, sessao: "x", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "a@x.com" } }, c.agora - 60_000);
   const r = await cuidarDasSessoes({ ...c.base, lerSessoes });
   assert.equal(lidos.length, 2);
   assert.deepEqual(r.limpas, [k]);
   assert.deepEqual(c.chamadas, [["sessions.reset", { key: k, agentId: "gustavo--financas", reason: "reset", expectedSessionId: "s1" }]]);
-  // O pedido de aprovação é da pessoa (gustavo), e o aviso vai à pessoa, não à entrada.
+  // O pedido de aprovação fica na entrada (gustavo--financas), e o aviso vai à pessoa, não à entrada.
   assert.equal([...reg.linhas.values()][0].estado, "expirado");
   assert.deepEqual(c.enviados, [{ canal: "telegram", pessoa: "gustavo", chat: "990000000001", texto: `${AVISO}\n${AVISO_APROVACAO}` }]);
 });

@@ -440,3 +440,11 @@ test("avaliarChamada: o pedido do agente fica na ENTRADA, o aviso diz o nome do 
   assert.equal(dono.aprovador, null);
   assert.equal(dono.motivo, undefined);
 });
+
+test("avaliarChamada: sem entrada lança e não grava pedido", async () => {
+  const e = estado(), pessoas = { gustavo: { dono: true }, ana: {} };
+  for (const entrada of [undefined, null, "", 7]) {
+    await assert.rejects(avaliarChamada(e, { entrada, pessoas, chamada: { chave: "k", sessao: "s", ...envio } }, 1000));
+  }
+  assert.equal(e.linhas.size, 0);
+});
