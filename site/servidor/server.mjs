@@ -83,6 +83,8 @@ const PAGINAS = {
   '/canal-whatsapp': 'canal-whatsapp.html',
   // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
   '/rotinas': 'rotinas.html',
+  // Criar e configurar agente: só o dono (a API recusa os outros); o trilho acende a Equipe.
+  '/agentes/novo': 'agente-novo.html', '/agente': 'agente.html',
 };
 // Os dois módulos de navegador que ficam em ops/comum porque o backend também os importa.
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
@@ -124,7 +126,7 @@ const ESPECULACAO = JSON.stringify({
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas' };
+const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas', '/agentes/novo': 'equipe', '/agente': 'equipe' };
 async function pagina(arquivo, caminho, dono = false, fila = false, canal = false, rotinas = false, ocultar = []) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
@@ -499,7 +501,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
           // Tela Equipe: os agentes do dono e as contas de cada um. Só o dono.
           if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...opcoesDoAgente({raiz,env:env ?? process.env,claudeLogado:(await claudeCode.estado({rapido:true})).estado === 'logado',pessoa:eu()}),csrf}); }
-          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoAgentes(raiz,eu()),csrf}); }
+          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoAgentes(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id')),csrf}); }
           // Tela Pessoas: papel, marca e exceções (config/pessoas.json) e o registro de uso do banco. Só o dono.
           if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora()),csrf}); }
           if (caminho === '/api/pessoas/uso') {

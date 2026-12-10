@@ -19,7 +19,7 @@ const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsa
   .map((id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido }));
 
 // A Revy usa todas as contas que `pessoa` (o dono) pode usar; os outros agentes, as que guardam e que ainda existem no registro.
-export function estadoAgentes(raiz, pessoa) {
+export function estadoAgentes(raiz, pessoa, id = null) {
   const donas = lerDonas(raiz).contas;
   const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
@@ -30,6 +30,12 @@ export function estadoAgentes(raiz, pessoa) {
     contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
       : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
   }));
+  // Com `id` volta só esse agente, com as instruções (a tela Configurar edita); id que não existe é 404.
+  if (id !== null) {
+    const um = agentes.find((a) => a.id === id);
+    if (!um) throw erro(404, 'Esse agente não existe mais.');
+    return { agentes: [{ ...um, instrucoes: registro[id].instrucoes ?? '' }] };
+  }
   const criado = (a) => registro[a.id].criadoEm ?? '';
   return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };
 }

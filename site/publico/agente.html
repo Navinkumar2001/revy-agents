@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<script src="/ir-ao-mapa.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Configurar agente · Revy</title>
+<script src="/tema.js"></script>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/painel.css">
+<link rel="stylesheet" href="/equipe.css">
+<link rel="stylesheet" href="/agente-form.css">
+<link rel="stylesheet" href="/agente.css">
+</head>
+<body class="casa">
+<!--trilho-->
+<main>
+<div class="config" id="config" aria-live="polite"><p class="carregando">Carregando…</p></div>
+</main>
+<dialog class="apagar vidro" id="apagar" aria-labelledby="apagar-titulo" aria-describedby="apagar-texto">
+<span class="apagar-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6"/></svg></span>
+<h2 id="apagar-titulo"></h2>
+<p id="apagar-texto"></p>
+<p id="apagar-erro" class="apagar-erro" role="alert"></p>
+<div class="apagar-bts"><button type="button" id="apagar-nao" class="acao fantasma">Cancelar</button><button type="button" id="apagar-sim" class="acao perigo cheio"></button></div>
+</dialog>
+<script type="module" src="/agente.js"></script>
+</body>
+</html>

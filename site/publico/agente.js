@@ -1,0 +1,104 @@
+// Tela Configurar (/agente?id=): o formulário de agente-form.mjs, as rotinas do agente e o Apagar.
+import { montarFormulario } from '/agente-form.mjs';
+import { avatarHtml, ajustarAvatares, escapar } from '/personagens.mjs';
+import { marcaFonte } from '/galaxia.mjs';
+import { pegar, enviar } from '/agente-api.mjs';
+
+const raiz = document.getElementById('config');
+const id = new URLSearchParams(location.search).get('id') ?? '';
+const nomeDaConta = (c) => { const t = (c.toolkit ?? '').charAt(0).toUpperCase() + (c.toolkit ?? '').slice(1); return c.apelido ? `${t} · ${c.apelido}` : t; };
+
+function naoExiste(texto) {
+  document.title = 'Configurar agente · Revy';
+  raiz.innerHTML = `<div class="nao-existe vidro bloco"><p>${escapar(texto)}</p><a class="acao" href="/">Voltar para a Equipe</a></div>`;
+}
+
+let dados;
+try {
+  const [agentes, opcoes, rotinas] = await Promise.all([
+    pegar(`/api/agentes?id=${encodeURIComponent(id)}`), pegar('/api/agentes/opcoes'),
+    pegar('/api/rotinas').catch(() => null), // módulo de rotinas desligado: o bloco some
+  ]);
+  dados = { agente: agentes.agentes[0], opcoes, csrf: agentes.csrf, rotinas };
+} catch (e) {
+  naoExiste(e.status === 404 ? 'Esse agente não existe mais.' : e.status === 403 ? 'Só o dono configura agentes.' : e.message);
+  throw e;
+}
+const { agente, opcoes, csrf } = dados;
+const minhas = dados.rotinas ? dados.rotinas.rotinas.filter((r) => r.agente === id) : null;
+const ehRevy = agente.revy === true;
+const idsDasOpcoes = new Set(opcoes.contas.map((c) => c.id));
+// Conta que o agente guarda mas que sumiu das opções: aparece apagada e não vai no salvar.
+const sumidas = ehRevy ? [] : agente.contas.filter((c) => !idsDasOpcoes.has(c.id));
+const inicial = { ...agente, contas: agente.contas.filter((c) => idsDasOpcoes.has(c.id)).map((c) => c.id) };
+
+document.title = `Configurar ${agente.nome} · Revy`;
+const relogio = '<span class="brand-chip" aria-hidden="true"><svg viewBox="0 0 24 24" class="inline-icon"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span>';
+const linhaRotina = (r) => `<li><div class="linha fixa">${relogio}<span class="txt"><strong>${escapar(r.nome)}</strong><small>${escapar(r.quando ?? '')}</small></span><button type="button" class="troca" role="switch" data-r="${escapar(r.id)}" aria-checked="${r.ligada === true}" aria-label="${escapar(r.nome)}"></button></div></li>`;
+function pastilhaSumida(c) {
+  const m = marcaFonte(c.toolkit);
+  return `<span class="brand-chip" aria-hidden="true">${m ? `<svg viewBox="${m.vb}">${m.miolo}</svg>` : escapar([...c.toolkit][0].toUpperCase())}</span>`;
+}
+
+raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
+<h1>Configurar ${escapar(agente.nome)}</h1>
+<div class="bloco vidro"><div class="retrato"><span data-re="retrato"></span><div><b>Personagem</b><button type="button" class="acao" id="trocar-p" aria-expanded="false">Trocar personagem</button></div></div></div>
+<div id="form"></div>
+${sumidas.length ? `<div class="bloco vidro" id="sumidas"><h2>Contas desconectadas</h2><ul class="linhas">${sumidas.map((c) => `<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul></div>` : ''}
+${minhas ? `<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="linhas" id="rotinas">${minhas.map(linhaRotina).join('') || '<li><p class="vazio">Nenhuma rotina ainda. Peça uma na conversa.</p></li>'}</ul><p class="erro" id="erro-rotina" role="alert" hidden></p></div>` : ''}
+<button type="button" class="acao pri" id="salvar" disabled>Salvar</button>
+<p class="erro" id="erro" role="alert" hidden></p>
+${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" class="acao perigo" id="apagar-abrir">Apagar ${escapar(agente.nome)}</button></div>`}`;
+
+const retrato = raiz.querySelector('[data-re=retrato]');
+const pintarRetrato = (personagem) => { retrato.innerHTML = avatarHtml({ nome: agente.nome, personagem }, 120); ajustarAvatares(retrato); };
+const salvar = document.getElementById('salvar'), erro = document.getElementById('erro');
+const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
+// O aoMudar do primeiro desenho não conta como mudança.
+salvar.disabled = true;
+
+// A grade de personagens é o primeiro bloco do formulário e começa fechada.
+const grade = raiz.querySelector('#form .af-bloco'), trocar = document.getElementById('trocar-p');
+grade.hidden = true;
+trocar.addEventListener('click', () => { grade.hidden = !grade.hidden; trocar.setAttribute('aria-expanded', String(!grade.hidden)); });
+
+function aviso(texto) {
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = texto;
+  document.body.append(t); setTimeout(() => t.remove(), 2600);
+}
+
+salvar.addEventListener('click', async () => {
+  f.travar(true); salvar.disabled = true; erro.hidden = true;
+  try {
+    await enviar('/api/agentes/salvar', csrf, { id, dados: f.estado() });
+    f.travar(false); aviso('Salvo');
+  } catch (e) {
+    f.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
+  }
+});
+
+document.getElementById('rotinas')?.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-r]'); if (!b) return;
+  const liga = b.getAttribute('aria-checked') !== 'true', aviso = document.getElementById('erro-rotina');
+  b.disabled = true; aviso.hidden = true;
+  try { await enviar('/api/rotinas/ligar', csrf, { id: b.dataset.r, ligada: liga }); b.setAttribute('aria-checked', String(liga)); }
+  catch (e) { aviso.textContent = e.message; aviso.hidden = false; }
+  b.disabled = false;
+});
+
+const dlg = document.getElementById('apagar');
+document.getElementById('apagar-abrir')?.addEventListener('click', () => {
+  const n = minhas?.length ?? 0;
+  const sim = document.getElementById('apagar-sim'), msg = document.getElementById('apagar-erro');
+  document.getElementById('apagar-titulo').textContent = `Apagar ${agente.nome}?`;
+  document.getElementById('apagar-texto').textContent = `${agente.nome} sai da equipe.${n === 1 ? ' A rotina dele passa para a Revy.' : n > 1 ? ` As ${n} rotinas dele passam para a Revy.` : ''}`;
+  msg.textContent = ''; sim.textContent = `Apagar ${agente.nome}`; sim.disabled = false;
+  sim.onclick = async () => {
+    sim.disabled = true; sim.textContent = 'Apagando…';
+    try { await enviar('/api/agentes/apagar', csrf, { id }); location.assign('/'); }
+    catch (e) { msg.textContent = e.message || 'Não foi possível apagar. Tente de novo.'; sim.disabled = false; sim.textContent = `Apagar ${agente.nome}`; }
+  };
+  dlg.showModal(); document.getElementById('apagar-nao').focus();
+});
+document.getElementById('apagar-nao').addEventListener('click', () => dlg.close());

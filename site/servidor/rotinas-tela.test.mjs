@@ -24,7 +24,7 @@ test('estadoRotinas: dia, pessoas e a rotina de dia útil com a execução de ho
   assert.deepEqual(e.pessoas, [{ id: 'ana', nome: 'Ana' }, { id: 'bia', nome: 'Bia' }]);
   assert.deepEqual(e.rotinas.map((r) => r.id), ['r1', 'r2', 'r3', 'r4', 'r5']);
   assert.deepEqual(e.rotinas[0], {
-    id: 'r1', pessoa: 'ana', nome: 'Resumo do dia', horario: '0 9 * * 1-5', quando: 'De segunda a sexta, às 09:00',
+    id: 'r1', pessoa: 'ana', agente: null, nome: 'Resumo do dia', horario: '0 9 * * 1-5', quando: 'De segunda a sexta, às 09:00',
     ligada: true, deUmaVez: false, canal: ['Telegram · tópico Rotinas'], proxima: '2026-12-08T12:00:00.000Z',
     vezesHoje: 1, hoje: [{ quando: '2026-12-07T12:00:00.000Z', estado: 'entregue' }],
     ultimas: [{ quando: '2026-12-07T12:00:20.000Z', resultado: 'entregue', texto: 'Mensagem entregue' }],
