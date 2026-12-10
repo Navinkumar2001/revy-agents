@@ -256,14 +256,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Conversa em andamento segura o deploy automático (ops/operacao/ocupado.mjs); sem `ocupacao` (testes) não marca nada.
   const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
   // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
+  // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
+  const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
-        raiz, banco, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude,
+        raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude,
         // Os passos da etapa vão para o mesmo registro das conversas comuns (/api/agente/passos).
         registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
       }))
     : null;
-  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincronizar }) : null;
+  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, sincronizar }) : null;
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   const renovarCanal = () => {
     if (!conferirTelegram || canal.lendo || agora() - canal.quando < 60_000) return;

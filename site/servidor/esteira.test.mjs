@@ -192,3 +192,15 @@ test('tiqueSeLigado: com o módulo desligado em runtime nada é despachado', asy
   assert.equal(tiqueSeLigado(esteira, raiz), null);
   assert.deepEqual(chamadas, ['tique']);
 });
+
+test('banco preguiçoso (função, como em produção): a lista de cards chega ao banco sem TypeError', async (t) => {
+  const raiz = await fixture(t);
+  const consultas = [];
+  const banco = async () => ({ consultar: async (sql) => { consultas.push(sql); return { rows: [] }; } });
+  const { url, entrar } = await subir(t, { raiz, banco });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await fetch(url + '/api/esteira/cards', { headers: dono });
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).cards, []);
+  assert.ok(consultas.length > 0);
+});
