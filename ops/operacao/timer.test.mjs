@@ -835,3 +835,16 @@ test("rotina com agente chama o gateway com --agent pessoa--agente; a de agente 
   const { avisos } = lerAvisos(pc);
   assert.deepEqual(avisos.map((a) => a.texto), ['A rotina "Conferir" era do agente apagado, que não existe mais. Ela rodou com a Revy.']);
 });
+
+test("permissões: agentes.json quebrado não derruba o passo; a config sai sem agentes e o erro vai para o registro", async () => {
+  const { raiz, estado } = registroComExcecao("2026-12-31");
+  const agora = Date.parse("2026-10-19T15:00:00Z");
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, agora)));
+  escrever(raiz, "config/agentes.json", "{ quebrado");
+  let geradas = 0;
+  const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { geradas++; } })(agora);
+  assert.equal(geradas, 0);
+  assert.deepEqual(r, { regenerada: false, vencidas: [] });
+  const erros = lerErros(raiz, { mes: "2026-10" }).filter((e) => e.origem === "timer" && e.tipo === "config-agentes");
+  assert.equal(erros.length, 1);
+});

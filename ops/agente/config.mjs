@@ -90,6 +90,9 @@ function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, n
   (escreve && contas.includes("github") ? allow : deny).push("github_escrita__*");
   (navegar && contas.includes("navegador") ? allow : deny).push("playwright__*");
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
+  // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não aciona a
+  // prospecção nem roda script, que têm efeito fora sem "sim".
+  deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
   return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }
@@ -499,13 +502,24 @@ export function agentesComToolkits(raiz) {
   return { ...agentes, __toolkits };
 }
 
+// Para gerar a config: nunca lança por causa do registro de agentes ou das contas. Registro ilegível = só a Revy
+// (como sem agentes); contas ilegíveis = agentes sem tools do Composio. `aoFalhar(err, onde)` recebe cada falha.
+export function agentesParaConfig(raiz, aoFalhar = () => {}) {
+  let agentes;
+  try { agentes = lerAgentes(raiz); } catch (err) { aoFalhar(err, "agentes"); return {}; }
+  if (Object.keys(agentes).length <= 1) return agentes;
+  let __toolkits = {};
+  try { __toolkits = Object.fromEntries(Object.entries(lerDonas(raiz).contas).map(([id, c]) => [id, c.toolkit])); } catch (err) { aoFalhar(err, "contas"); }
+  return { ...agentes, __toolkits };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesComToolkits(raiz)), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`))), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

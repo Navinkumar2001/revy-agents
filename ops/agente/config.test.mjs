@@ -804,3 +804,45 @@ test("terminal desligado: o dono fica sem shell, sem Code Mode e com arquivos s�
 test("nome de pessoa com -- não entra na config", () => {
   assert.throws(() => montarConfig({ "ana--x": ana }), /nome inválido/);
 });
+
+test("agentes: o agente nega as tools do brain que criam rotina, rodam script ou acionam a prospecção; a Revy não", () => {
+  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
+  const negadas = ["brain_gustavo__propor_cron", "brain_gustavo__prospeccao_*", "brain_gustavo__rodar"];
+  const d = c.agents.entries["gustavo--financas"].tools.deny;
+  for (const t of negadas) assert.ok(d.includes(t), `agente nega ${t}`);
+  assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("brain_gustavo__*"));
+  for (const t of negadas) assert.ok(!c.agents.entries.gustavo.tools.deny.includes(t), `a Revy não nega ${t}`);
+});
+
+function rodarCliComAgentes({ agentes, contas }) {
+  const ws = mkdtempSync(join(tmpdir(), "agentes-cli-"));
+  mkdirSync(join(ws, "config"), { recursive: true });
+  writeFileSync(arquivoPessoas(ws), JSON.stringify({ gustavo: { dono: true, telegram: { id: 990000000001 } } }));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { pessoas: true } }));
+  if (agentes !== undefined) writeFileSync(join(ws, "config", "agentes.json"), agentes);
+  if (contas !== undefined) writeFileSync(join(ws, "config", "composio-contas.json"), contas);
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, SYSTEMROOT: process.env.SYSTEMROOT };
+  return spawnSync(process.execPath, [join(import.meta.dirname, "config.mjs"), "--raiz", ws], { env, encoding: "utf8" });
+}
+
+test("agentes: CLI com agentes.json quebrado sai com 0, imprime a config sem agentes e avisa no stderr", () => {
+  const sem = rodarCliComAgentes({});
+  const quebrado = rodarCliComAgentes({ agentes: "{ quebrado" });
+  assert.equal(sem.status, 0, sem.stderr);
+  assert.equal(quebrado.status, 0, quebrado.stderr);
+  assert.equal(quebrado.stdout, sem.stdout);
+  assert.match(quebrado.stderr, /agentes\.json/);
+  assert.equal(sem.stderr, "");
+});
+
+test("agentes: CLI com composio-contas.json quebrado mantém o agente, sem tools do Composio", () => {
+  const agentes = JSON.stringify({ agentes: { financas: { ...financas, contas: ["ca_gmail"] } } });
+  const r = rodarCliComAgentes({ agentes, contas: "{ quebrado" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /contas/);
+  const c = JSON.parse(r.stdout);
+  const e = c.agents.entries["gustavo--financas"];
+  assert.ok(e, "o agente continua com entrada");
+  assert.ok(!e.tools.allow.some((t) => t.startsWith("composio_")));
+  assert.ok(!Object.keys(c.mcp.servers).some((s) => s.includes("--")));
+});

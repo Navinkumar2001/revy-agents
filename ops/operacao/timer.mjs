@@ -21,7 +21,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { agentesComToolkits, montarConfig } from "../agente/config.mjs";
+import { agentesParaConfig, montarConfig } from "../agente/config.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
@@ -286,7 +286,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const arquivo = join(estado, "openclaw.json");
     if (!existsSync(arquivo)) return { regenerada: false, vencidas };
     const atual = JSON.parse(readFileSync(arquivo, "utf8"));
-    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesComToolkits(raiz));
+    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true })));
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };
