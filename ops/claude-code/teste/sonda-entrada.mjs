@@ -218,7 +218,8 @@ async function main() {
   writeFileSync(SAIDA, limpar(saida.join("\n") + "\n"));
   console.log(`\nstdout gravado em ${SAIDA}\n\n=== Resumo por pergunta (${versao}) ===`);
 
-  const [a, b, dep, i, ts, dois, troc] = rs;
+  // rs = dontAsk, manual, default, depois, interrupt, to-spec, duas, trocadas (o `default` fica de fora do resumo).
+  const [a, b, , dep, i, ts, dois, troc] = rs;
   console.log(`Q1 modo da esteira: ${bom ? modoEscolhido : "NENHUM atendeu limpo"} | ${resumoPergunta(a)} | ${resumoPergunta(b)}`);
   const ctl = a.objs.concat(b.objs).find((o) => o.type === "control_request" && o.request?.tool_name === "AskUserQuestion");
   const enviado = rs.flatMap((r) => r.linhas).filter((l) => l.dir === "in" && l.texto.includes("control_response"))[0];
