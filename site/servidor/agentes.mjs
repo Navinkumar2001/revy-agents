@@ -63,33 +63,40 @@ export function aplicarAgente(args) {
 }
 
 // Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
-async function aplicar({ raiz, acao, id, dados, regenerar, agora = Date.now() }) {
+// Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
+const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
+async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, agora = Date.now() }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
-  const crons = arquivoCrons(raiz), cronsAntes = acao === 'apagar' ? lerTexto(crons) : null;
+  const crons = arquivoCrons(raiz);
   const mexidos = [relativo.agentes];
-  let resposta, rotinasMovidas = 0;
-  // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1).
-  if (acao === 'criar' && typeof dados?.nome === 'string' && Object.hasOwn(lerAgentes(raiz), slugDoNome(dados.nome, []))) throw erro(409, 'Já existe um agente com esse nome.');
+  let resposta, movidas = [];
+  // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1). O id vem do nome; um agente renomeado pode ter ficado com ele.
+  if (acao === 'criar' && typeof dados?.nome === 'string') { const novoId = slugDoNome(dados.nome, []); if (Object.hasOwn(lerAgentes(raiz), novoId)) throw erro(409, `Já existe um agente com esse endereço (${novoId}).`); }
+  // Modelo que a máquina não tem (sem chave, sem terminal) só passa se já era o do agente.
+  if (acao !== 'apagar' && typeof modeloDisponivel === 'function' && typeof dados?.modelo === 'string' && !(acao === 'salvar' && lerAgentes(raiz)[id]?.modelo === dados.modelo) && !(await modeloDisponivel(dados.modelo))) throw erro(400, 'Esse modelo não está disponível agora.');
   try {
     if (acao === 'apagar') {
-      const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; rotinasMovidas++; const { agente, ...resto } = c; return resto; });
+      const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; movidas.push(c.id); const { agente, ...resto } = c; return resto; });
       apagarAgente(raiz, id); resposta = { id };
-      if (rotinasMovidas) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
+      if (movidas.length) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
     } else {
       const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : salvarAgente(raiz, id, dados);
       resposta = { id: r.id, agente: r.agente };
     }
   } catch (e) { devolver(arquivo, antes); throw e; }
   try {
-    sincronizar(raiz);
-    await regenerar();
+    if (acao === 'apagar') { await regenerar(); sincronizar(raiz); }
+    else { sincronizar(raiz); await regenerar(); }
   } catch {
     devolver(arquivo, antes);
-    if (cronsAntes !== null) devolver(crons, cronsAntes);
+    // As rotinas voltam ao agente relendo o arquivo de agora: o que foi escrito nesse meio tempo fica.
+    if (movidas.length) { try { gravarAtomico(crons, JSON.stringify(lerCrons(raiz).map((c) => movidas.includes(c.id) && c.agente === undefined ? { ...c, agente: id } : c), null, 2) + '\n'); } catch { /* o registro é o que importa */ } }
     try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
-    throw erro(500, 'O gateway recusou o agente novo; nada foi salvo.');
+    // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
+    await regenerar().catch(() => {});
+    throw erro(500, RECUSA[acao]);
   }
-  return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas } : {}) };
+  return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.length } : {}) };
 }

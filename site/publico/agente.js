@@ -25,7 +25,8 @@ try {
   naoExiste(e.status === 404 ? 'Esse agente não existe mais.' : e.status === 403 ? 'Só o dono configura agentes.' : e.message);
   throw e;
 }
-const { agente, opcoes, csrf } = dados;
+const { opcoes, csrf } = dados;
+let agente = dados.agente;
 const minhas = Array.isArray(dados.rotinas?.rotinas) ? dados.rotinas.rotinas.filter((r) => r.agente === id) : null;
 const ehRevy = agente.revy === true;
 const idsDasOpcoes = new Set(opcoes.contas.map((c) => c.id));
@@ -42,7 +43,7 @@ function pastilhaSumida(c) {
 }
 
 raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
-<h1>Configurar ${escapar(agente.nome)}</h1>
+<h1 id="t-config">Configurar ${escapar(agente.nome)}</h1>
 <div class="bloco vidro"><div class="retrato"><span data-re="retrato"></span><div><b>Personagem</b><button type="button" class="acao" id="trocar-p" aria-expanded="false">Trocar personagem</button></div></div></div>
 <div id="form"></div>
 ${sumidas.length ? `<ul class="linhas" id="sumidas">${sumidas.map((c) => `<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul>` : ''}
@@ -69,14 +70,22 @@ trocar.addEventListener('click', () => { grade.hidden = !grade.hidden; trocar.se
 
 function aviso(texto) {
   document.querySelector('.toast')?.remove();
-  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = texto;
-  document.body.append(t); setTimeout(() => t.remove(), 2600);
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = texto;
+  document.getElementById('avisos').append(t); setTimeout(() => t.remove(), 2600);
 }
 
 salvar.addEventListener('click', async () => {
   f.travar(true); salvar.disabled = true; erro.hidden = true;
   try {
     await enviar('/api/agentes/salvar', csrf, { id, dados: f.estado() });
+    // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
+    const salvo = f.estado();
+    agente = { ...agente, nome: salvo.nome.trim() };
+    document.title = `Configurar ${agente.nome} · Revy`;
+    document.getElementById('t-config').textContent = `Configurar ${agente.nome}`;
+    const abrir = document.getElementById('apagar-abrir'); if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
+    document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
+    pintarRetrato(salvo.personagem);
     f.travar(false); aviso('Salvo');
   } catch (e) {
     f.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
@@ -97,7 +106,7 @@ document.getElementById('apagar-abrir')?.addEventListener('click', () => {
   const n = minhas?.length ?? 0;
   const sim = document.getElementById('apagar-sim'), msg = document.getElementById('apagar-erro');
   document.getElementById('apagar-titulo').textContent = `Apagar ${agente.nome}?`;
-  document.getElementById('apagar-texto').textContent = `${agente.nome} sai da equipe.${n === 1 ? ' A rotina dele passa para a Revy.' : n > 1 ? ` As ${n} rotinas dele passam para a Revy.` : ''}`;
+  document.getElementById('apagar-texto').textContent = `${agente.nome} sai da equipe.${n === 1 ? ' A rotina dele passa para a Revy.' : n > 1 ? ` As ${n} rotinas dele passam para a Revy.` : ''} Os arquivos dele são apagados.`;
   msg.textContent = ''; sim.textContent = `Apagar ${agente.nome}`; sim.disabled = false;
   sim.onclick = async () => {
     sim.disabled = true; sim.textContent = 'Apagando…';

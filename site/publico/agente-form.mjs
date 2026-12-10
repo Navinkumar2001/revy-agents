@@ -69,8 +69,8 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar }) {
   raiz.innerHTML = `<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
 <div class="af-bloco vidro"><h2>Quem ele é</h2>
 ${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${IDEIAS.map((d, i) => `<button type="button" data-i="${i}">${escapar(d.rotulo)}</button>`).join('')}</div>`}
-<label class="campo-m">Nome<input data-af="nome" autocomplete="off" placeholder="Ex.: Atendimento"></label>
-<label class="campo-m">O que ele faz<input data-af="faz" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
+<label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>
+<label class="campo-m">O que ele faz<input data-af="faz" maxlength="160" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
 <label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label></div>
 ${revy ? '' : '<div class="af-bloco vidro"><h2>Contas que ele pode usar</h2><ul class="linhas" data-af="contas"></ul></div>'}
 <div class="af-bloco vidro"><h2>Modelo</h2><div data-af="modelos"></div><p class="modelo-aviso" data-af="aviso" hidden>No WhatsApp e no Telegram ele usa o DeepSeek.</p></div>`;
