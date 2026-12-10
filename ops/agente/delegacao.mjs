@@ -2,7 +2,7 @@
 // num processo à parte; se a resposta passa de 45 s, ela chega depois pelo canal da conversa.
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { numeroParaEnvio } from "../canal/whatsapp.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
@@ -12,9 +12,18 @@ import { agentesDaPessoa, donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 
 const DEZ_MIN = 600_000;
 const UM_DIA = 86_400_000;
+const ONZE_MIN = 660_000;
 const LIMITE_EM_ANDAMENTO = 3;
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const lerJson = (arquivo) => JSON.parse(readFileSync(arquivo, "utf8"));
+// Grava num .tmp e renomeia: quem lê nunca vê o arquivo pela metade.
+function gravarAtomico(arquivo, conteudo) {
+  const tmp = `${arquivo}.${process.pid}.tmp`;
+  writeFileSync(tmp, conteudo);
+  renameSync(tmp, arquivo);
+}
+const PATH_PADRAO = "/usr/local/bin:/usr/bin:/bin";
+const FRASE_FALHA = (nome) => `${nome} não conseguiu responder agora. Tente de novo em alguns minutos.`;
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function pastaDasDelegacoes(raiz, pessoa, agente) { return join(raiz, "privado", pessoa, "agentes", agente, "delegacoes"); }
@@ -30,7 +39,8 @@ export function alvoDaDelegacao(raiz, pessoa, pedido) {
   if (id) return { ok: true, id, nome: agentes[id].nome, entrada: idDaEntrada(pessoa, id) };
   const existente = procurado ? acha(Object.keys(agentes).filter((i) => i !== "revy")) : undefined;
   const nome = existente ? agentes[existente].nome : String(pedido ?? "").trim();
-  return { ok: false, texto: `Você ainda não tem acesso ao ${nome}. Peça ao ${donoDe(pessoas)}.` };
+  const dono = donoDe(pessoas);
+  return { ok: false, texto: `Você ainda não tem acesso ao ${nome}. Peça ao ${dono ?? "dono"}.` };
 }
 
 // UUID determinístico: a mesma conversa com o mesmo agente cai na mesma sessão, e o agente guarda o contexto.
@@ -57,8 +67,8 @@ export function destinoDaChave(chave) {
 
 export function chaveDaSessao(raiz, entrada, sessao) {
   const i = entrada.indexOf("--");
-  if (i < 0) return null;
-  try { return lerJson(join(pastaDasDelegacoes(raiz, entrada.slice(0, i), entrada.slice(i + 2)), "sessoes.json"))[sessao] ?? null; } catch { return null; }
+  if (i < 0 || !/^[0-9a-f-]+$/.test(sessao ?? "")) return null;
+  try { return readFileSync(join(pastaDasDelegacoes(raiz, entrada.slice(0, i), entrada.slice(i + 2)), "sessoes", `${sessao}.chave`), "utf8") || null; } catch { return null; }
 }
 
 // Em andamento: pedido com menos de 10 min e sem resposta.
@@ -83,41 +93,100 @@ function emAndamento(raiz, pessoa) {
 }
 
 function limparVelhos(pasta) {
+  const velho = (arq) => Date.now() - statSync(arq).mtimeMs > UM_DIA;
   for (const n of readdirSync(pasta)) {
-    if (n === "sessoes.json") continue;
-    try { if (Date.now() - statSync(join(pasta, n)).mtimeMs > UM_DIA) unlinkSync(join(pasta, n)); } catch { /* já apagado */ }
+    if (n === "sessoes") continue;
+    try { if (velho(join(pasta, n))) unlinkSync(join(pasta, n)); } catch { /* já apagado */ }
+  }
+  const sessoes = join(pasta, "sessoes");
+  let nomes = [];
+  try { nomes = readdirSync(sessoes); } catch { return; }
+  for (const n of nomes) {
+    try { if (velho(join(sessoes, n))) unlinkSync(join(sessoes, n)); } catch { /* já apagado */ }
   }
 }
 
-// Cria <id>.vez com `wx`; se já existe, vale o que está nele.
+// Publica a vez inteira de uma vez: grava num .tmp e faz link para o nome final. EEXIST = outro chegou antes, vale o dele.
 function tomarAVez(arquivo, valor) {
+  const tmp = `${arquivo}.${process.pid}.tmp`;
+  writeFileSync(tmp, valor);
   try {
-    const fd = openSync(arquivo, "wx");
-    try { writeFileSync(fd, valor); } finally { closeSync(fd); }
+    linkSync(tmp, arquivo);
     return valor;
   } catch (err) {
     if (err.code !== "EEXIST") throw err;
     return readFileSync(arquivo, "utf8").trim();
+  } finally {
+    try { unlinkSync(tmp); } catch { /* já sumiu */ }
   }
 }
 
+// A resposta só vale se o JSON está inteiro; gravação em andamento conta como "ainda não".
+function lerResposta(base) {
+  try { return lerJson(`${base}.resposta.json`); } catch { return null; }
+}
+
 // O PATH leva a pasta do Node que está rodando na frente: o MCP roda com o ambiente do gateway, que pode não ter o Node certo.
-function ambienteDoProcesso(raiz) {
-  const env = ambienteComRaizes(raiz);
-  const atual = env.PATH ?? env.Path ?? "";
+export function ambienteDoProcesso(raiz, { env: base = process.env } = {}) {
+  const env = ambienteComRaizes(raiz, { env: base });
+  const atual = env.PATH ?? env.Path ?? PATH_PADRAO;
   for (const k of Object.keys(env)) if (k.toLowerCase() === "path") delete env[k];
-  env.PATH = [dirname(process.execPath), atual].filter(Boolean).join(delimiter);
+  env.PATH = [dirname(process.execPath), atual].join(delimiter);
   return env;
 }
 
 const PROCESSO = () => scriptDoMotor("ops/agente/delegacao-processo.mjs");
 
-export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500 } = {}) {
+// Entrega uma vez só: quem criar <id>.entregue com `wx` entrega; o outro não faz nada. Conversa sem destino não entrega.
+export async function entregarUmaVez(p, base, resposta, entregar) {
+  try { closeSync(openSync(`${base}.entregue`, "wx")); } catch (err) { if (err.code === "EEXIST") return; throw err; }
+  const destino = destinoDaChave(p.chave);
+  if (!destino) return; // conversa do painel: a resposta fica na sessão do agente
+  const nome = p.nome ?? p.agente;
+  const mensagem = resposta.ok ? `${nome}: ${resposta.texto}` : FRASE_FALHA(nome);
+  const aviso = `${nome} terminou. Mande à pessoa exatamente esta mensagem, sem comentar:\n\n${mensagem}`;
+  await entregar({ pessoa: p.pessoa, chave: p.chave, ...destino, aviso });
+}
+
+// Pedido parado: mais de 11 min, sem resposta, e a tool desistiu (atrasado) ou morreu (sem .vez). O processo à parte morreu.
+function varrerParados(raiz, pessoa, entregar) {
+  const base = join(raiz, "privado", pessoa, "agentes");
+  let agentes = [];
+  try { agentes = readdirSync(base); } catch { return; }
+  for (const agente of agentes) {
+    const pasta = pastaDasDelegacoes(raiz, pessoa, agente);
+    let nomes = [];
+    try { nomes = readdirSync(pasta); } catch { continue; }
+    for (const n of nomes.filter((x) => x.endsWith(".pedido.json"))) {
+      const arq = join(pasta, n);
+      const b = arq.replace(/\.pedido\.json$/, "");
+      try {
+        if (Date.now() - statSync(arq).mtimeMs <= ONZE_MIN || existsSync(`${b}.resposta.json`)) continue;
+        const vez = existsSync(`${b}.vez`) ? readFileSync(`${b}.vez`, "utf8").trim() : "";
+        if (vez && vez !== "atrasado") continue;
+        const p = lerJson(arq);
+        const resposta = { ok: false, texto: FRASE_FALHA(p.nome ?? p.agente) };
+        gravarAtomico(`${b}.resposta.json`, JSON.stringify(resposta));
+        entregarUmaVez(p, b, resposta, entregar).catch((err) => registrarLog(b, err));
+      } catch { /* arquivo sumiu ou quebrado: fica para o limpador */ }
+    }
+  }
+}
+
+function registrarLog(base, err) {
+  try { appendFileSync(`${base}.log`, `${new Date().toISOString()} ${err?.message ?? err}\n`); } catch { /* sem log */ }
+}
+
+export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500, entregar = entregarNoCanal(raiz) } = {}) {
+  if (typeof agente !== "string" || !agente.trim() || typeof pedido !== "string" || !pedido.trim()) return "Diga o agente e o pedido.";
   const alvo = alvoDaDelegacao(raiz, pessoa, agente);
   if (!alvo.ok) return alvo.texto;
+  // Até o plugin travar a chave (hook before_tool_call), ela vem do modelo: só vale a da Revy desta pessoa.
+  if (typeof chave !== "string" || !chave.startsWith(`agent:${pessoa}:`)) chave = undefined;
   const pasta = pastaDasDelegacoes(raiz, pessoa, alvo.id);
-  mkdirSync(pasta, { recursive: true });
+  mkdirSync(join(pasta, "sessoes"), { recursive: true });
   limparVelhos(pasta);
+  varrerParados(raiz, pessoa, entregar);
   const andamento = emAndamento(raiz, pessoa);
   if (chave && andamento.some((p) => p.chave === chave && p.agente === alvo.id)) return `${alvo.nome} ainda está cuidando do pedido anterior. Te aviso quando terminar.`;
   if (andamento.length >= LIMITE_EM_ANDAMENTO) return `Já tem ${LIMITE_EM_ANDAMENTO} pedidos com a equipe em andamento. Espere um terminar.`;
@@ -126,52 +195,56 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar
   const sessao = sessaoDaDelegacao(chave ?? id, alvo.id);
   const arquivo = join(pasta, `${id}.pedido.json`);
   const base = join(pasta, id);
-  writeFileSync(arquivo, JSON.stringify({ pessoa, agente: alvo.id, nome: alvo.nome, entrada: alvo.entrada, sessao, chave: chave ?? null, pedido, criado: new Date().toISOString() }, null, 2));
-  if (chave) {
-    let indice = {};
-    try { indice = lerJson(join(pasta, "sessoes.json")); } catch { /* primeiro pedido */ }
-    writeFileSync(join(pasta, "sessoes.json"), JSON.stringify({ ...indice, [sessao]: chave }, null, 2));
-  }
-  const filho = iniciar(process.execPath, [PROCESSO(), arquivo], { detached: true, stdio: "ignore", cwd: raiz, env: ambienteDoProcesso(raiz) });
-  filho?.on?.("error", () => {});
-  filho?.unref?.();
+  gravarAtomico(arquivo, JSON.stringify({ pessoa, agente: alvo.id, nome: alvo.nome, entrada: alvo.entrada, sessao, chave: chave ?? null, pedido, criado: new Date().toISOString() }, null, 2));
+  if (chave) gravarAtomico(join(pasta, "sessoes", `${sessao}.chave`), chave);
+  const log = openSync(`${base}.log`, "a");
+  try {
+    const filho = iniciar(process.execPath, [PROCESSO(), arquivo], { detached: true, stdio: ["ignore", "ignore", log], cwd: raiz, env: ambienteDoProcesso(raiz) });
+    filho?.on?.("error", (err) => {
+      registrarLog(base, err);
+      if (!existsSync(`${base}.resposta.json`)) gravarAtomico(`${base}.resposta.json`, JSON.stringify({ ok: false }));
+    });
+    filho?.unref?.();
+  } finally { closeSync(log); }
 
+  const turno = (r) => (r.ok ? `${alvo.nome}: ${r.texto}` : FRASE_FALHA(alvo.nome));
+  const atrasado = `${alvo.nome} está cuidando disso, te aviso aqui.`;
   const fim = Date.now() + esperarMs;
   while (true) {
-    if (existsSync(`${base}.resposta.json`)) {
-      const vez = tomarAVez(`${base}.vez`, "turno");
-      if (vez === "turno") {
-        const r = lerJson(`${base}.resposta.json`);
-        return r.ok ? `${alvo.nome}: ${r.texto}` : `${alvo.nome} não conseguiu responder agora. Tente de novo em alguns minutos.`;
-      }
-      return `${alvo.nome} está cuidando disso, te aviso aqui.`;
-    }
+    const r = lerResposta(base);
+    if (r) return tomarAVez(`${base}.vez`, "turno") === "turno" ? turno(r) : atrasado;
     if (Date.now() >= fim) break;
     await dormir(Math.min(intervaloMs, Math.max(1, fim - Date.now())));
   }
   const vez = tomarAVez(`${base}.vez`, "atrasado");
-  if (vez === "turno" && existsSync(`${base}.resposta.json`)) {
-    const r = lerJson(`${base}.resposta.json`);
-    return r.ok ? `${alvo.nome}: ${r.texto}` : `${alvo.nome} não conseguiu responder agora. Tente de novo em alguns minutos.`;
+  const r = vez === "turno" ? lerResposta(base) : null;
+  return r ? turno(r) : atrasado;
+}
+
+function jsonDaSaida(saida) {
+  const linhas = saida.split("\n");
+  for (let i = linhas.length - 1; i >= 0; i--) {
+    if (!linhas[i].startsWith("{")) continue;
+    try { return JSON.parse(linhas[i]); } catch { break; }
   }
-  return `${alvo.nome} está cuidando disso, te aviso aqui.`;
+  return JSON.parse(saida.slice(saida.indexOf("{")));
 }
 
 // Roda o agente na entrada dele, pelo gateway. Custa dinheiro: o teste injeta um falso.
 export function executarNoGateway(raiz, { iniciar = spawn } = {}) {
-  return (p) => new Promise((resolve) => {
+  return (p, { log = () => {} } = {}) => new Promise((resolve) => {
     const args = [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", p.entrada, "--session-id", p.sessao, "--message", p.pedido, "--json"];
     let saida = "";
-    const filho = iniciar("bash", args, { cwd: raiz, env: ambienteDoProcesso(raiz), timeout: DEZ_MIN, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"] });
+    const filho = iniciar("bash", args, { cwd: raiz, env: ambienteDoProcesso(raiz), timeout: DEZ_MIN, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
     filho.stdout?.on("data", (d) => { saida += d; });
-    filho.on("error", () => resolve({ ok: false }));
+    filho.stderr?.on("data", (d) => log(String(d).trim()));
+    filho.on("error", (err) => { log(err.message); resolve({ ok: false }); });
     filho.on("close", (codigo) => {
-      if (codigo !== 0) return resolve({ ok: false });
+      if (codigo !== 0) { log(`gateway saiu com ${codigo}`); return resolve({ ok: false }); }
       try {
-        const json = JSON.parse(saida.slice(saida.indexOf("{")));
-        const texto = (json?.result?.payloads ?? []).map((x) => x.text).filter(Boolean).join("\n").trim();
+        const texto = (jsonDaSaida(saida)?.result?.payloads ?? []).map((x) => x.text).filter(Boolean).join("\n").trim();
         resolve(texto ? { ok: true, texto } : { ok: false });
-      } catch { resolve({ ok: false }); }
+      } catch { log("saída do gateway sem JSON"); resolve({ ok: false }); }
     });
   });
 }
@@ -190,22 +263,16 @@ export function entregarNoCanal(raiz, { iniciar = spawn, estado } = {}) {
 export async function rodarDelegacao(arquivo, { raiz, executar = executarNoGateway(raiz), entregar = entregarNoCanal(raiz), esperarVezMs = 60_000, intervaloMs = 250 } = {}) {
   const p = lerJson(arquivo);
   const base = arquivo.replace(/\.pedido\.json$/, "");
+  const log = (linha) => { for (const l of String(linha).split("\n").filter(Boolean)) registrarLog(base, l); };
   let resposta;
-  try { resposta = await executar(p); } catch { resposta = { ok: false }; }
+  try { resposta = await executar(p, { log }); } catch (err) { log(err); resposta = { ok: false }; }
   if (!resposta?.ok) resposta = { ok: false };
-  writeFileSync(`${base}.resposta.json`, JSON.stringify(resposta));
+  gravarAtomico(`${base}.resposta.json`, JSON.stringify(resposta));
 
   const fim = Date.now() + esperarVezMs;
-  while (!existsSync(`${base}.vez`) && Date.now() < fim) await dormir(Math.min(intervaloMs, Math.max(1, fim - Date.now())));
-  let vez = "";
-  try { vez = readFileSync(`${base}.vez`, "utf8").trim(); } catch { /* a tool morreu: entrega */ }
+  const lerVez = () => { try { return readFileSync(`${base}.vez`, "utf8").trim(); } catch { return ""; } };
+  let vez = lerVez();
+  while (!vez && Date.now() < fim) { await dormir(Math.min(intervaloMs, Math.max(1, fim - Date.now()))); vez = lerVez(); }
   if (vez === "turno") return;
-  const destino = destinoDaChave(p.chave);
-  if (!destino) return; // conversa do painel: a resposta fica na sessão do agente
-  const nome = p.nome ?? p.agente;
-  const mensagem = resposta.ok ? `${nome}: ${resposta.texto}` : `${nome} não conseguiu responder agora. Tente de novo em alguns minutos.`;
-  const aviso = `${nome} terminou. Mande à pessoa exatamente esta mensagem, sem comentar:
-
-${mensagem}`;
-  await entregar({ pessoa: p.pessoa, chave: p.chave, ...destino, aviso });
+  await entregarUmaVez(p, base, resposta, entregar);
 }

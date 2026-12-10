@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { alvoDaDelegacao, chaveDaSessao, delegar, destinoDaChave, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao } from "./delegacao.mjs";
+import { EventEmitter } from "node:events";
+import { alvoDaDelegacao, ambienteDoProcesso, chaveDaSessao, delegar, destinoDaChave, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao } from "./delegacao.mjs";
 
 function montar() {
   const raiz = mkdtempSync(join(tmpdir(), "deleg-"));
@@ -18,6 +19,7 @@ const filhoFalso = () => ({ on() {}, unref() {} });
 const pedidoDe = (raiz, agente = "financas") => { const p = pastaDasDelegacoes(raiz, "ana", agente); return readdirSync(p).filter((n) => n.endsWith(".pedido.json")).map((n) => join(p, n)); };
 const ler = (f) => JSON.parse(readFileSync(f, "utf8"));
 const entrada = { pessoa: "ana", agente: "financas", pedido: "quanto gastei?", chave: CHAVE };
+const antigo = (f, min) => { const d = new Date(Date.now() - min * 60_000); utimesSync(f, d, d); };
 
 test("alvoDaDelegacao: id ou nome, sem caixa nem acento", () => {
   const raiz = montar();
@@ -94,9 +96,7 @@ test("delegar: limite de 3 em andamento, e pedido velho não conta", async () =>
   const op = { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 };
   for (const [c, a] of [["c1", "financas"], ["c2", "financas"], ["c3", "financas"]]) await delegar({ ...entrada, raiz, chave: c, agente: a }, op);
   assert.equal(await delegar({ ...entrada, raiz, chave: "c4" }, op), "Já tem 3 pedidos com a equipe em andamento. Espere um terminar.");
-  const velho = pedidoDe(raiz)[0];
-  const antes = new Date(Date.now() - 11 * 60_000);
-  utimesSync(velho, antes, antes);
+  antigo(pedidoDe(raiz)[0], 11);
   assert.equal(await delegar({ ...entrada, raiz, chave: "c5" }, op), "Finanças está cuidando disso, te aviso aqui.");
   rmSync(raiz, { recursive: true });
 });
@@ -157,5 +157,121 @@ test("rodarDelegacao: sem .vez no prazo entrega", async () => {
   let n = 0;
   await rodarDelegacao(arquivo, { raiz, executar: async () => ({ ok: true, texto: "x" }), entregar: async () => n++, esperarVezMs: 30, intervaloMs: 5 });
   assert.equal(n, 1);
+  rmSync(raiz, { recursive: true });
+});
+
+test("delegar: resposta pela metade conta como ainda não", async () => {
+  const raiz = montar();
+  let f;
+  const iniciar = (c, a) => { f = a[1].replace(".pedido.json", ""); writeFileSync(`${f}.resposta.json`, '{"ok":tr'); setTimeout(() => writeFileSync(`${f}.resposta.json`, JSON.stringify({ ok: true, texto: "ok" })), 30); return filhoFalso(); };
+  const t = await delegar({ ...entrada, raiz }, { iniciar, esperarMs: 500, intervaloMs: 5 });
+  assert.equal(t, "Finanças: ok");
+  assert.equal(readFileSync(`${f}.vez`, "utf8"), "turno");
+  rmSync(raiz, { recursive: true });
+});
+
+test("delegar: .vez já existente como atrasado vale", async () => {
+  const raiz = montar();
+  const iniciar = (c, a) => { const f = a[1].replace(".pedido.json", ""); writeFileSync(`${f}.vez`, "atrasado"); writeFileSync(`${f}.resposta.json`, JSON.stringify({ ok: true, texto: "x" })); return filhoFalso(); };
+  assert.equal(await delegar({ ...entrada, raiz }, { iniciar, esperarMs: 200, intervaloMs: 5 }), "Finanças está cuidando disso, te aviso aqui.");
+  rmSync(raiz, { recursive: true });
+});
+
+test("delegar: varre pedido parado, entrega uma vez só", async () => {
+  const raiz = montar();
+  await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar: async () => {} });
+  const [f] = pedidoDe(raiz);
+  antigo(f, 12);
+  const dados = [];
+  const op = { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar: async (d) => dados.push(d) };
+  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:9" }, op);
+  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:8" }, op);
+  assert.equal(dados.length, 1);
+  assert.equal(dados[0].destino, "123");
+  assert.match(dados[0].aviso, /Finanças não conseguiu responder agora\./);
+  assert.equal(ler(f.replace(".pedido.json", ".resposta.json")).ok, false);
+  assert.ok(existsSync(f.replace(".pedido.json", ".entregue")));
+  rmSync(raiz, { recursive: true });
+});
+
+test("rodarDelegacao não entrega se .entregue já existe", async () => {
+  const { raiz, arquivo, pasta } = pedidoPronto("atrasado");
+  writeFileSync(join(pasta, "a.entregue"), "");
+  let n = 0;
+  await rodarDelegacao(arquivo, { raiz, executar: async () => ({ ok: true, texto: "x" }), entregar: async () => n++, esperarVezMs: 50, intervaloMs: 5 });
+  assert.equal(n, 0);
+  rmSync(raiz, { recursive: true });
+});
+
+test("rodarDelegacao: .vez vazio é tratado como ainda não", async () => {
+  const { raiz, arquivo, pasta } = pedidoPronto("");
+  setTimeout(() => writeFileSync(join(pasta, "a.vez"), "turno"), 30);
+  let n = 0;
+  await rodarDelegacao(arquivo, { raiz, executar: async () => ({ ok: true, texto: "x" }), entregar: async () => n++, esperarVezMs: 500, intervaloMs: 5 });
+  assert.equal(n, 0);
+  rmSync(raiz, { recursive: true });
+});
+
+test("sessões ficam em sessoes/<sessao>.chave", async () => {
+  const raiz = montar();
+  let a;
+  await delegar({ ...entrada, raiz }, { iniciar: (c, x) => { a = x; return filhoFalso(); }, esperarMs: 10, intervaloMs: 5 });
+  const { sessao } = ler(a[1]);
+  assert.equal(readFileSync(join(pastaDasDelegacoes(raiz, "ana", "financas"), "sessoes", `${sessao}.chave`), "utf8"), CHAVE);
+  rmSync(raiz, { recursive: true });
+});
+
+test("chave de outra pessoa ou de fora é ignorada", async () => {
+  const raiz = montar();
+  const vistos = [];
+  const iniciar = (c, a) => { vistos.push(ler(a[1])); return filhoFalso(); };
+  const op = { iniciar, esperarMs: 10, intervaloMs: 5 };
+  await delegar({ ...entrada, raiz, chave: "agent:gustavo:telegram:direct:1" }, op);
+  await delegar({ ...entrada, raiz, chave: "qualquer" }, op);
+  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:5" }, op);
+  assert.deepEqual(vistos.map((v) => v.chave), [null, null, "agent:ana:telegram:direct:5"]);
+  rmSync(raiz, { recursive: true });
+});
+
+test("erro ao subir o processo grava resposta de falha", async () => {
+  const raiz = montar();
+  const iniciar = () => { const e = new EventEmitter(); e.unref = () => {}; setTimeout(() => e.emit("error", new Error("sem node")), 5); return e; };
+  const t = await delegar({ ...entrada, raiz }, { iniciar, esperarMs: 500, intervaloMs: 5 });
+  assert.equal(t, "Finanças não conseguiu responder agora. Tente de novo em alguns minutos.");
+  rmSync(raiz, { recursive: true });
+});
+
+test("pedido ou agente vazio ou não string", async () => {
+  const raiz = montar();
+  let n = 0;
+  const op = { iniciar: () => { n++; return filhoFalso(); } };
+  for (const x of [{ pedido: "" }, { pedido: 5 }, { agente: "  " }, { agente: undefined }]) assert.equal(await delegar({ ...entrada, raiz, ...x }, op), "Diga o agente e o pedido.");
+  assert.equal(n, 0);
+  assert.equal(existsSync(join(raiz, "privado")), false);
+  rmSync(raiz, { recursive: true });
+});
+
+test("sem dono, o texto diz dono", () => {
+  const raiz = montar();
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ ana: { agentes: ["financas"] } }));
+  assert.equal(alvoDaDelegacao(raiz, "ana", "trabalho").texto, "Você ainda não tem acesso ao Trabalho. Peça ao dono.");
+  rmSync(raiz, { recursive: true });
+});
+
+test("PATH: sem PATH usa o padrão, e o do Node vem na frente", () => {
+  const sem = ambienteDoProcesso("/x", { env: {} });
+  assert.equal(sem.PATH, `${dirname(process.execPath)}${process.platform === "win32" ? ";" : ":"}/usr/local/bin:/usr/bin:/bin`);
+});
+
+test("delegar limpa sessoes/*.chave com mais de 1 dia e deixa um log por pedido", async () => {
+  const raiz = montar();
+  const sessoes = join(pastaDasDelegacoes(raiz, "ana", "financas"), "sessoes");
+  mkdirSync(sessoes, { recursive: true });
+  const velha = join(sessoes, "velha.chave");
+  writeFileSync(velha, "k");
+  antigo(velha, 2 * 1440);
+  await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
+  assert.equal(existsSync(velha), false);
+  assert.ok(readdirSync(pastaDasDelegacoes(raiz, "ana", "financas")).some((n) => n.endsWith(".log")));
   rmSync(raiz, { recursive: true });
 });
