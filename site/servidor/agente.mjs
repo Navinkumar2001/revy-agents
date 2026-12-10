@@ -92,9 +92,9 @@ const TEMPO_DO_CLI = 660_000;
 // O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
 const GATEWAY = () => scriptDoMotor('ops/agente/gateway.sh', { barra: true });
 function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
-  return (pessoa, texto, conversa, sinal, escolha) => new Promise((ok, falha) => {
+  return (pessoa, texto, conversa, sinal, escolha, entrada) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];
-    const filho = spawn(bash, [GATEWAY(), 'agent', '--agent', pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'], { cwd: raiz, env: ambienteComRaizes(raiz), timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
+    const filho = spawn(bash, [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'], { cwd: raiz, env: ambienteComRaizes(raiz), timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
     const partes = []; let tamanho = 0, erros = '';
     // Só o fim do stderr: é onde o openclaw diz por que falhou.
     filho.stderr.on('data', (parte) => { erros = (erros + parte).slice(-2000); });
@@ -177,7 +177,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
 
   // `sinal` vem do servidor: aborta quando o navegador desiste do pedido.
   // `escolha` ({ modelo, esforco }) já vem conferida pelo servidor (teto do Claude, chave do provedor).
-  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela } = {}) {
+  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada } = {}) {
     const atual = estado(pessoa);
     if (!atual.disponivel) throw erro(503, atual.motivo);
     let nomes = [];
@@ -227,7 +227,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;
     try {
-      const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha);
+      const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada);
       // O falso dos testes devolve só o texto.
       const resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');

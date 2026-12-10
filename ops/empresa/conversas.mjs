@@ -146,6 +146,7 @@ export function criarConversas(abrirBanco) {
     salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
     registrar: async (pessoa, entrada) => registrar(await abrirBanco(), pessoa, entrada),
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
+    daPessoa: async (id, pessoa) => daPessoa(await abrirBanco(), id, pessoa),
     donaDe: async (id) => donaDe(await abrirBanco(), id),
     janelaDoZap: async (pessoa, id) => janelaDoZap(await abrirBanco(), pessoa, id),
     trocarContaClaude: async (de, para) => trocarContaClaude(await abrirBanco(), de, para),
