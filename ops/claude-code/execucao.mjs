@@ -40,9 +40,10 @@ const TEM_SYSTEMD_RUN = existsSync("/usr/bin/systemd-run") || existsSync("/bin/s
 // oom_score_adj 1000 ele é a primeira vítima se a máquina toda apertar (mesmo padrão de skills-qualidade.mjs).
 // O `systemd-run --user` só acha o systemd com XDG_RUNTIME_DIR, então o env do systemd-run leva as duas variáveis do painel.
 // O scope herda esse ambiente: se o do filho não tinha XDG_RUNTIME_DIR, o `env -u` tira de novo antes do claude.
-// `teto` "0" desliga. Fora do linux ou sem systemd-run roda direto.
+// `teto` "0" ou vazio desliga. Fora do linux, sem systemd-run ou sem XDG_RUNTIME_DIR no ambiente do painel roda direto:
+// sem essa variável o `systemd-run --user` falha, e uma conversa sem teto vale mais que todas falhando.
 export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, unidade, plataforma = process.platform, temSystemdRun = TEM_SYSTEMD_RUN, envPainel = process.env }) {
-  if (plataforma !== "linux" || !temSystemdRun || !teto || teto === "0") return { comando: bin, args: [...binArgs, ...args], env: ambiente };
+  if (plataforma !== "linux" || !temSystemdRun || !teto || teto === "0" || !envPainel.XDG_RUNTIME_DIR) return { comando: bin, args: [...binArgs, ...args], env: ambiente };
   const tinhaSystemd = "XDG_RUNTIME_DIR" in ambiente;
   const env = { ...ambiente };
   for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (envPainel[k] !== undefined) env[k] = envPainel[k];

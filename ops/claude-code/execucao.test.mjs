@@ -324,7 +324,7 @@ test('comandoDoClaude: conversa liberada (ambiente já com XDG_RUNTIME_DIR) não
 
 test('comandoDoClaude: darwin, win32, sem systemd-run ou teto 0 rodam o binário direto', () => {
   const ambiente = { PATH: '/bin' };
-  for (const extra of [{ plataforma: 'darwin' }, { plataforma: 'win32' }, { temSystemdRun: false }, { teto: '0' }]) {
+  for (const extra of [{ plataforma: 'darwin' }, { plataforma: 'win32' }, { temSystemdRun: false }, { teto: '0' }, { teto: '' }, { envPainel: { PATH: '/bin' } }]) {
     assert.deepEqual(cdc(extra), { comando: 'claude', args: ['--x', '-p'], env: ambiente });
   }
 });
