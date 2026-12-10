@@ -67,6 +67,7 @@ test("gravarComandos cria o arquivo mínimo; num existente troca só a linha e a
   assert.match(texto, /Preparo: ``\n$/);
   assert.equal(texto.match(/Checagem:/g).length, 1);
   await assert.rejects(gravarComandos(raiz, "loja", "a/b", { checagem: "a\nb", preparo: "" }, { sincronizar }));
+  await assert.rejects(gravarComandos(raiz, "loja", "a/b\nX: y", { checagem: "a", preparo: "" }, { sincronizar }));
 });
 
 test("limpar apaga só o card feito há 8 dias, mantém o INSTRUCOES.md e não repete na segunda rodada", { skip: semBanco }, async (t) => {
@@ -97,4 +98,30 @@ test("limpar apaga só o card feito há 8 dias, mantém o INSTRUCOES.md e não r
   assert.deepEqual(await limpar(raiz, banco, agora, { sincronizar }), { apagados: 0 });
   assert.equal((await eventos(banco, velho.numero)).filter((e) => e.tipo === "limpo").length, 1);
   assert.equal(sincronizar.chamadas.length, 1);
+});
+
+test("limpar: card malformado no meio não para os outros nem é repetido; pasta de título mudado também sai", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizTemp();
+  const agora = new Date();
+  const novo = (titulo, projeto = "loja") => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/loja", projeto, titulo, pedido: "P", conversa: randomUUID() });
+  const a = await novo("Primeiro");
+  const ruim = await novo("Ruim", "../fora");
+  const c = await novo("Terceiro");
+  for (const x of [a, ruim, c]) await mudar(banco, x.numero, { estado: "feito", fim: new Date(agora.getTime() - 8 * DIA) });
+  // a pasta no brain tem um título antigo, diferente do atual
+  const antiga = join(raiz, "Projects/loja/esteira", `${a.numero}-titulo-antigo`);
+  mkdirSync(antiga, { recursive: true });
+  writeFileSync(join(antiga, "spec.md"), "S");
+  mkdirSync(join(raiz, "Projects/loja/esteira", `${c.numero}-terceiro`), { recursive: true });
+  const sincronizar = falso();
+  const w = t.mock.method(console, "warn", () => {});
+  assert.deepEqual(await limpar(raiz, banco, agora, { sincronizar }), { apagados: 2 });
+  assert.equal(w.mock.callCount(), 1);
+  assert.equal(existsSync(antiga), false);
+  assert.equal(existsSync(join(raiz, "Projects/loja/esteira", `${c.numero}-terceiro`)), false);
+  assert.equal((await eventos(banco, ruim.numero)).filter((e) => e.tipo === "erro").length, 1);
+  assert.deepEqual(await limpar(raiz, banco, agora, { sincronizar }), { apagados: 0 });
+  assert.equal((await eventos(banco, ruim.numero)).filter((e) => e.tipo === "erro").length, 1);
+  assert.equal(w.mock.callCount(), 1);
 });

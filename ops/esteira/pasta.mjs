@@ -2,7 +2,7 @@
 // são publicadas no gustavo-brain, em Projects/<projeto>/esteira/<numero>-<título>/ (nunca no repo do card).
 // Os comandos de checagem e preparo moram no INSTRUCOES.md do projeto. `sincronizar` é o commit do brain
 // ({ raiz, mensagem, apenas }), injetado para os testes não tocarem num git de verdade.
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { slugDoNome } from "../agente/agentes.mjs";
 import { pastaEsteira } from "../comum/caminhos.mjs";
@@ -63,7 +63,7 @@ export function lerComandos(raiz, projeto) {
 }
 
 export async function gravarComandos(raiz, projeto, repo, { checagem, preparo }, { sincronizar }) {
-  for (const c of [checagem, preparo]) if (/[\r\n]/.test(String(c ?? ""))) throw new Error("o comando precisa caber numa linha");
+  for (const c of [checagem, preparo, repo]) if (/[\r\n]/.test(String(c ?? ""))) throw new Error("comando e repo precisam caber numa linha");
   const arquivo = arquivoInstrucoes(raiz, projeto);
   const linhas = { Checagem: `Checagem: \`${checagem ?? ""}\``, Preparo: `Preparo: \`${preparo ?? ""}\`` };
   let texto;
@@ -80,21 +80,37 @@ export async function gravarComandos(raiz, projeto, repo, { checagem, preparo },
   return sincronizar({ raiz, mensagem: `Set check commands for ${projeto}`, apenas: [`Projects/${projeto}/INSTRUCOES.md`] });
 }
 
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+
 export async function limpar(raiz, banco, agora, { sincronizar }) {
-  const base = pastaEsteira(raiz);
+  const base = real(pastaEsteira(raiz));
   let apagados = 0;
   const removidos = [];
   for (const card of await vencidosParaLimpar(banco, agora)) {
-    const rel = pastaNoBrain(card);
-    const noBrain = join(raiz, rel);
-    const trabalho = join(base, String(card.numero));
-    // Só apaga dentro de Projects/<projeto>/esteira/ e de estado/esteira/.
-    if (!dentro(join(raiz, "Projects", card.projeto, "esteira"), noBrain) || !dentro(base, trabalho)) continue;
-    if (existsSync(noBrain)) { rmSync(noBrain, { recursive: true, force: true }); removidos.push(`${rel}/`); }
-    rmSync(trabalho, { recursive: true, force: true });
-    await evento(banco, card.numero, "limpo", { brain: rel });
-    await mudar(banco, card.numero, { limpoEm: agora });
-    apagados++;
+    try {
+      exigirProjeto(card.projeto);
+      const numero = exigirNumero(card.numero);
+      const baseBrain = real(join(raiz, "Projects", card.projeto, "esteira"));
+      const trabalho = join(base, String(numero));
+      // Só apaga dentro de Projects/<projeto>/esteira/ e de estado/esteira/ (caminhos reais).
+      const alvos = [];
+      let nomes = [];
+      try { nomes = readdirSync(baseBrain); } catch { /* sem pasta */ }
+      for (const n of nomes) if (n.startsWith(`${numero}-`) && dentro(baseBrain, join(baseBrain, n))) alvos.push(n);
+      if (!dentro(base, trabalho)) throw new Error("pasta de trabalho fora de estado/esteira");
+      for (const n of alvos) {
+        rmSync(join(baseBrain, n), { recursive: true, force: true });
+        removidos.push(`Projects/${card.projeto}/esteira/${n}/`);
+      }
+      rmSync(trabalho, { recursive: true, force: true });
+      await evento(banco, card.numero, "limpo", { brain: alvos });
+      await mudar(banco, card.numero, { limpoEm: agora });
+      apagados++;
+    } catch (e) {
+      console.warn(`limpeza do card ${card.numero} falhou: ${e.message}`);
+      await evento(banco, card.numero, "erro", { limpeza: e.message }).catch(() => {});
+      await mudar(banco, card.numero, { limpoEm: agora }).catch(() => {});
+    }
   }
   if (removidos.length) await sincronizar({ raiz, mensagem: "Remove pipeline folders of finished cards", apenas: removidos });
   return { apagados };
