@@ -524,6 +524,8 @@ test("validarPermissoes confere timesheet { usuario, id, tokenId } e timesheetAc
   assert.throws(() => validarPermissoes({ ana: { timesheet: { id, tokenId } } }), /timesheet/);
   assert.throws(() => validarPermissoes({ ana: { timesheet: { ...ok, id: "nao-e-uuid" } } }), /timesheet/);
   assert.throws(() => validarPermissoes({ ana: { timesheet: { ...ok, tokenId: "x" } } }), /timesheet/);
+  assert.doesNotThrow(() => validarPermissoes({ ana: { timesheet: { usuario: "ana@x.com" } } }));
+  assert.doesNotThrow(() => validarPermissoes({ ana: { timesheet: { usuario: "ana@x.com", id } } }));
   assert.throws(() => validarPermissoes({ ana: { timesheet: "ana@x.com" } }), /timesheet/);
   assert.throws(() => validarPermissoes({ ana: { timesheetAcoes: "sim" } }), /timesheetAcoes/);
 });
@@ -538,4 +540,15 @@ test("sincronizar avisa no AGENTE.md quem não tem login no timesheet", () => {
   sincronizar(r);
   const texto = readFileSync(join(r, "privado", "bia", "agentes", id, "AGENTE.md"), "utf8");
   assert.ok(texto.includes('Se bia não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao gustavo."'));
+});
+
+test("remover tira a linha TS_TOKEN_<P> do .env e deixa as outras", () => {
+  const r = mkdtempSync(join(tmpdir(), "rem-ts-"));
+  try {
+    mkdirSync(join(r, "config"), { recursive: true });
+    writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true }, "ana-lu": { numero: "+5551900000001" } }));
+    writeFileSync(join(r, ".env"), "# c\nA=1\nTS_TOKEN_ANA_LU=segredo\nTS_TOKEN_GUSTAVO=g\n");
+    remover(r, { pessoa: "ana-lu" });
+    assert.equal(readFileSync(join(r, ".env"), "utf8"), "# c\nA=1\nTS_TOKEN_GUSTAVO=g\n");
+  } finally { rmSync(r, { recursive: true, force: true }); }
 });

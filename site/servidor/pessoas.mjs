@@ -1,7 +1,9 @@
 // Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor e
 // exceções por tool. Só o dono chega aqui (o servidor confere antes). Número não sai:
 // a tela só diz se a pessoa tem Telegram ligado.
-import { definirPermissoes, definirTelegram, lerPessoas, registrar } from '../../ops/pessoas/pessoa.mjs';
+import { definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, registrar } from '../../ops/pessoas/pessoa.mjs';
+import { variavelDoToken } from '../../ops/pessoas/pessoa-base.mjs';
+import { definirVariavel } from '../../ops/comum/env-arquivo.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
 import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
@@ -28,6 +30,8 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   foto: Boolean(fotoDe(raiz, id)),
   papel: perfil.dono === true ? 'dono' : 'colaborador',
   desenvolvedor: perfil.desenvolvedor === true,
+  timesheet: perfil.timesheet?.usuario ? { usuario: perfil.timesheet.usuario } : null,
+  timesheetAcoes: perfil.timesheetAcoes === true,
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   // Só com o canal ativo (lido a cada pedido); o número em si nunca sai.
   ...(whatsappAtivo(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
@@ -109,4 +113,38 @@ export function definirTelegramPelaTela(raiz, { pessoa, id }, agora = Date.now()
   }
   const todos = lerPessoas(raiz);
   return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
+}
+
+// Login e token do timesheet da pessoa (peça 8). O token vai só para o .env (TS_TOKEN_<PESSOA>, gitignorado); a ficha
+// guarda usuario e, se vierem, id e tokenId. usuario null tira o login e o token. Sem token, o do .env fica.
+// Depois de gravar, gerarConfig e reiniciar (o gateway lê o token na partida). O .env nunca entra no commit.
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export async function definirTimesheet({ raiz, pessoa, usuario, id, tokenId, token, reiniciar, gerarConfig }) {
+  pessoaValida(raiz, pessoa);
+  const pessoas = registro(raiz);
+  const { timesheet: antes, ...resto } = pessoas[pessoa];
+  let timesheet = null;
+  if (usuario !== null) {
+    const login = typeof usuario === 'string' ? usuario.trim() : '';
+    if (!EMAIL.test(login)) throw erro(400, 'Confira o login do timesheet: é o e-mail da conta.');
+    for (const [outra, perfil] of Object.entries(pessoas)) {
+      if (outra !== pessoa && typeof perfil?.timesheet?.usuario === 'string' && perfil.timesheet.usuario.toLowerCase() === login.toLowerCase()) throw erro(409, `Esse login do timesheet já é de ${nomeDe(raiz, outra) || outra}.`);
+    }
+    for (const [campo, valor] of [['id', id], ['tokenId', tokenId]]) if (valor !== undefined && !(typeof valor === 'string' && UUID.test(valor))) throw erro(400, `Confira o ${campo} do timesheet: deve ser um uuid.`);
+    const mesmo = antes?.usuario?.toLowerCase() === login.toLowerCase();
+    timesheet = { usuario: login, ...((id ?? (mesmo ? antes.id : undefined)) !== undefined && { id: id ?? antes.id }), ...((tokenId ?? (mesmo ? antes.tokenId : undefined)) !== undefined && { tokenId: tokenId ?? antes.tokenId }) };
+  }
+  let valor;
+  if (usuario === null) valor = null;
+  else if (token !== undefined && token !== null) {
+    if (typeof token !== 'string' || !token.trim() || /\s/.test(token.trim()) || token.length > 2000) throw erro(400, 'Confira o token do timesheet.');
+    valor = token.trim();
+  }
+  gravarPessoas(raiz, { ...pessoas, [pessoa]: { ...resto, ...(timesheet && { timesheet }) } });
+  if (valor !== undefined) definirVariavel(raiz, variavelDoToken(pessoa), valor);
+  if (gerarConfig) await gerarConfig();
+  if (reiniciar) await reiniciar();
+  const todos = lerPessoas(raiz);
+  return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], Date.now(), todos), mexidos: [relativo.pessoas] };
 }

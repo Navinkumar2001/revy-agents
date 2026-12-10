@@ -18,7 +18,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PERFIL_REFLEXAO, PESSOA_COLETA } from "./pessoa-base.mjs";
+import { PERFIL_REFLEXAO, PESSOA_COLETA, variavelDoToken } from "./pessoa-base.mjs";
+import { definirVariavel } from "../comum/env-arquivo.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { donoDoTelegram } from "../canal/telegram.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
@@ -80,7 +81,7 @@ export function validarPermissoes(pessoas) {
     if (perfil.timesheetAcoes !== undefined && typeof perfil.timesheetAcoes !== "boolean") throw new Error(`${pessoa}: timesheetAcoes deve ser booleano`);
     if (perfil.timesheet !== undefined) {
       const t = perfil.timesheet;
-      if (!t || typeof t !== "object" || Array.isArray(t) || typeof t.usuario !== "string" || !EMAIL.test(t.usuario) || !UUID.test(t.id) || !UUID.test(t.tokenId)) throw new Error(`${pessoa}: timesheet deve ser { usuario (e-mail), id (uuid), tokenId (uuid) }`);
+      if (!t || typeof t !== "object" || Array.isArray(t) || typeof t.usuario !== "string" || !EMAIL.test(t.usuario) || (t.id !== undefined && !UUID.test(t.id)) || (t.tokenId !== undefined && !UUID.test(t.tokenId))) throw new Error(`${pessoa}: timesheet deve ser { usuario (e-mail), id? (uuid), tokenId? (uuid) }`);
     }
     if (perfil.liberado === undefined) continue;
     if (!Array.isArray(perfil.liberado)) throw new Error(`${pessoa}: liberado deve ser uma lista`);
@@ -307,6 +308,7 @@ export function remover(raiz, { pessoa }) {
   if (!registro[pessoa]) throw new Error(`${pessoa} não está cadastrada`);
   const { [pessoa]: _, ...resto } = registro;
   gravarPessoas(raiz, resto);
+  definirVariavel(raiz, variavelDoToken(pessoa), null); // o token do timesheet não fica no .env
   // Não apaga: quem tira o cron é o operador. Fica a lista para o CLI avisar.
   const crons = lerCrons(raiz).filter((c) => c.pessoa === pessoa).map((c) => c.id);
   return { pessoa, crons };

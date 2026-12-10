@@ -152,6 +152,63 @@ test('tela Pessoas: salvar e adicionar não apagam timesheet de ninguém', async
  assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
 });
 
+// Timesheet por pessoa: login na ficha, token só no .env; reiniciar e gerarConfig são mocks (nada real reinicia).
+const UID = '11111111-2222-4333-8444-555555555555';
+async function comTimesheet(t) {
+ const raiz = await fixture(t);
+ await writeFile(join(raiz, '.env'), '# chaves\nOUTRA=1\n');
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, timesheet: { usuario: 'gustavo@x.com' } }, ana: { numero: '+5551900000001' } }));
+ const chamadas = [];
+ const s = await subir(t, raiz, { reiniciar: (nomes, o) => { chamadas.push(['reiniciar', nomes, o.raiz]); return []; }, gerarConfig: r => async () => { chamadas.push(['config', r]); } });
+ return { raiz, chamadas, ...s };
+}
+
+test('timesheet: login repetido em outra pessoa recusa com 409, sem gravar nem reiniciar', async t => {
+ const { raiz, post, chamadas, sync } = await comTimesheet(t);
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'Gustavo@X.com', token: 'abc' });
+ assert.equal(r.status, 409);
+ assert.equal((await r.json()).erro, 'Esse login do timesheet já é de Gustavo.');
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+ assert.deepEqual([chamadas, sync], [[], []]);
+});
+
+test('timesheet: grava login na ficha e token no .env, reinicia o gateway uma vez e só pessoas.json vai ao commit', async t => {
+ const { raiz, post, chamadas, sync } = await comTimesheet(t);
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'segredo-123' });
+ assert.equal(r.status, 200);
+ const d = await r.json();
+ assert.equal(d.commit, 'ok');
+ assert.deepEqual(d.pessoa.timesheet, { usuario: 'ana@x.com' });
+ assert.ok(!JSON.stringify(d).includes('segredo-123'));
+ assert.deepEqual(chamadas, [['config', raiz], ['reiniciar', ['gateway'], raiz]]);
+ assert.deepEqual(sync.map(s => s.apenas), [[relativo.pessoas]]);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=segredo-123\n');
+ const ficha = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')).ana;
+ assert.deepEqual(ficha.timesheet, { usuario: 'ana@x.com' });
+ assert.ok(!JSON.stringify(ficha).includes('segredo-123'));
+ // trocar o token regrava a linha no lugar; sem token o do .env fica; só dono
+ await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'novo' });
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=novo\n');
+ await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com' });
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\nTS_TOKEN_ANA=novo\n');
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'nao-e-email' })).status, 400);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', id: 'x' })).status, 400);
+ assert.equal((await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', id: UID })).status, 200);
+ assert.equal(lerPessoas(raiz).ana.timesheet.id, UID);
+ assert.equal(chamadas.filter(c => c[0] === 'reiniciar').length, 4);
+});
+
+test('timesheet: usuario null tira o login e o token', async t => {
+ const { raiz, post } = await comTimesheet(t);
+ await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: 'ana@x.com', token: 'x1' });
+ const r = await post('/api/pessoas/timesheet', { pessoa: 'ana', usuario: null });
+ assert.equal(r.status, 200);
+ assert.equal(lerPessoas(raiz).ana.timesheet, undefined);
+ assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
+});
+
 test('apps da Composio vêm do toolkit guardado, também os custom_*', async t => {
   const { estadoPessoas } = await import('./pessoas.mjs');
   const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
