@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventEmitter } from "node:events";
-import { entregarNoCanal, alvoDaDelegacao, ambienteDoProcesso, chaveDaSessao, delegar, destinoDaChave, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao } from "./delegacao.mjs";
+import { entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, chaveDaSessao, delegar, destinoDaChave, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao } from "./delegacao.mjs";
 
 function montar() {
   const raiz = mkdtempSync(join(tmpdir(), "deleg-"));
@@ -360,4 +360,36 @@ test("I6: com destino (Telegram ou WhatsApp) segue prometendo o aviso", async ()
     assert.equal(await delegar({ ...entrada, raiz, chave }, { iniciar: filhoFalso, esperarMs: 20, intervaloMs: 5 }), "Finanças está cuidando disso, te aviso aqui.");
     rmSync(raiz, { recursive: true });
   }
+});
+
+test("I7: varrerTodos dá como falho o pedido parado de qualquer pessoa, sem esperar uma nova delegação, e entrega uma vez só", async () => {
+  const raiz = montar();
+  await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar: async () => {} });
+  const [f] = pedidoDe(raiz);
+  antigo(f, 12);
+  const dados = [];
+  const entregar = async (d) => dados.push(d);
+  assert.equal(varrerTodos(raiz, { entregar }), 1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(dados.length, 1);
+  assert.equal(dados[0].texto, "Finanças não conseguiu responder agora. Tente de novo em alguns minutos.");
+  assert.equal(dados[0].destino, "123");
+  assert.equal(ler(f.replace(".pedido.json", ".resposta.json")).ok, false);
+  // a segunda varredura não acha mais nada: já tem resposta
+  assert.equal(varrerTodos(raiz, { entregar }), 0);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(dados.length, 1);
+  rmSync(raiz, { recursive: true });
+});
+
+test("I7: varrerTodos deixa em paz o pedido recente e o que ainda tem processo (.vez turno), e sem pasta privado não faz nada", async () => {
+  const raiz = montar();
+  assert.equal(varrerTodos(raiz, { entregar: async () => {} }), 0);
+  await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar: async () => {} });
+  const [f] = pedidoDe(raiz);
+  assert.equal(varrerTodos(raiz, { entregar: async () => { throw new Error("não devia entregar"); } }), 0);
+  antigo(f, 12);
+  writeFileSync(f.replace(".pedido.json", ".vez"), "turno");
+  assert.equal(varrerTodos(raiz, { entregar: async () => { throw new Error("não devia entregar"); } }), 0);
+  rmSync(raiz, { recursive: true });
 });

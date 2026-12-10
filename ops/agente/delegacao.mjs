@@ -153,8 +153,8 @@ export async function entregarUmaVez(p, base, resposta, entregar) {
 // Pedido parado: mais de 11 min, sem resposta, e a tool desistiu (atrasado) ou morreu (sem .vez). O processo à parte morreu.
 function varrerParados(raiz, pessoa, entregar) {
   const base = join(raiz, "privado", pessoa, "agentes");
-  let agentes = [];
-  try { agentes = readdirSync(base); } catch { return; }
+  let agentes = [], varridos = 0;
+  try { agentes = readdirSync(base); } catch { return varridos; }
   for (const agente of agentes) {
     const pasta = pastaDasDelegacoes(raiz, pessoa, agente);
     let nomes = [];
@@ -169,10 +169,20 @@ function varrerParados(raiz, pessoa, entregar) {
         const p = lerJson(arq);
         const resposta = { ok: false, texto: FRASE_FALHA(p.nome ?? p.agente) };
         gravarAtomico(`${b}.resposta.json`, JSON.stringify(resposta));
+        varridos++;
         entregarUmaVez(p, b, resposta, entregar).catch((err) => registrarLog(b, err));
       } catch { /* arquivo sumiu ou quebrado: fica para o limpador */ }
     }
   }
+  return varridos;
+}
+
+// A varredura de todas as pessoas, para o timer: sem ela, um pedido que o gateway levou na reinicialização só seria dado como
+// perdido na próxima delegação da mesma pessoa. Devolve quantos pedidos parados foram dados como falhos.
+export function varrerTodos(raiz, { entregar = entregarNoCanal(raiz) } = {}) {
+  let pessoas = [];
+  try { pessoas = readdirSync(join(raiz, "privado")); } catch { return 0; }
+  return pessoas.reduce((total, pessoa) => total + varrerParados(raiz, pessoa, entregar), 0);
 }
 
 function registrarLog(base, err) {

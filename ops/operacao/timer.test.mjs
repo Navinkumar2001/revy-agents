@@ -873,3 +873,13 @@ test("rodada rápida avisa os pedidos de colaborador vencidos; a lenta não", as
   await rodada({ raiz: pc, agora, parte: "lenta", vencidos });
   assert.deepEqual(chamadas, [agora]);
 });
+
+test("I7: a rodada rápida varre as delegações paradas de todas as pessoas, a lenta não; a falha vira erro do passo e não derruba a rodada", async () => {
+  const { pc } = montar();
+  const agora = Date.parse("2026-10-09T12:00:00Z"), chamadas = [];
+  await rodada({ raiz: pc, agora, parte: "rapida", delegacoes: () => { chamadas.push("rapida"); return 0; } });
+  await rodada({ raiz: pc, agora, parte: "lenta", delegacoes: () => { chamadas.push("lenta"); return 0; } });
+  assert.deepEqual(chamadas, ["rapida"]);
+  const r = await rodada({ raiz: pc, agora, parte: "rapida", delegacoes: () => { throw new Error("pasta ilegível"); } });
+  assert.ok(r.alertas.some((e) => /delegacoes: pasta ilegível/.test(e.detalhe)));
+});
