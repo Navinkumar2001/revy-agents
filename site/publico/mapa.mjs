@@ -25,7 +25,9 @@ export const passoDasRotinas = irmaos => Math.min(1.15, Math.PI / Math.max(1, ir
 
 // Só o que o estado sustenta: não existe vínculo registrado entre skill e pessoa ou cron.
 export function ligacoes(estado) {
-  const pares = [], pessoas = new Set(estado.pessoas.map(p => p.id)), fontes = new Set(estado.conexoes.map(f => f.id));
+  const fontes = new Set(estado.conexoes.map(f => f.id));
+  if (Array.isArray(estado.agentes)) return ligacoesDosAgentes(estado, fontes);
+  const pares = [], pessoas = new Set(estado.pessoas.map(p => p.id));
   for (const p of estado.pessoas) {
     pares.push(['agente:agente', 'pessoa:' + p.id]);
     for (const f of ['telegram']) if (p[f] && fontes.has(f)) pares.push(['pessoa:' + p.id, 'fonte:' + f]);
@@ -33,6 +35,21 @@ export function ligacoes(estado) {
   for (const c of estado.crons) pares.push([pessoas.has(c.pessoa) ? 'pessoa:' + c.pessoa : 'agente:agente', 'cron:' + c.id]);
   for (const s of estado.skills) pares.push(['agente:agente', 'skill:' + s.id]);
   for (const f of estado.conexoes) pares.push(['agente:agente', 'fonte:' + f.id]);
+  return pares;
+}
+
+// Com agentes o anel é o deles (o nó continua do tipo pessoa): cada conta liga ao agente que a usa, e a que só a
+// Revy usa liga só a ela. Rotina de agente apagado cai na Revy, a mesma regra do timer. Skill segue no centro.
+function ligacoesDosAgentes(estado, fontes) {
+  const pares = [], ids = new Set(estado.agentes.map(a => a.id)), revy = estado.agentes.find(a => a.revy || a.id === 'revy')?.id;
+  const dono = id => ids.has(id) ? 'pessoa:' + id : revy && ids.has(revy) ? 'pessoa:' + revy : 'agente:agente', ligadas = new Set();
+  for (const a of estado.agentes) {
+    pares.push(['agente:agente', 'pessoa:' + a.id]);
+    for (const f of new Set(a.contas ?? [])) if (fontes.has(f)) { pares.push(['pessoa:' + a.id, 'fonte:' + f]); ligadas.add(f); }
+  }
+  for (const c of estado.crons) pares.push([dono(c.agente), 'cron:' + c.id]);
+  for (const s of estado.skills) pares.push(['agente:agente', 'skill:' + s.id]);
+  for (const f of estado.conexoes) if (!ligadas.has(f.id)) pares.push([dono(revy), 'fonte:' + f.id]);
   return pares;
 }
 

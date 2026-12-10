@@ -23,6 +23,7 @@ import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs'
 import { TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { lerChaves, contaDaColeta, coletaDisponivel } from '../../ops/conexoes/fontes-coleta.mjs';
+import { estadoAgentes } from './agentes.mjs';
 
 const FUSO = 'America/Sao_Paulo';
 const JANELA_ERROS = 7 * 86400000;
@@ -519,7 +520,23 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   };
 }
 
-export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio }) {
+// O anel do mapa: os agentes do dono, cada um com os ids de `conexoes` que usa (a Revy usa todos). Uma conta do
+// agente vira o id da conexão que a lista: o da conta em `contas` da entrada, ou o do app (gmail -> email, o resto
+// com _ trocado por -); github e navegador já são o id. Registro quebrado: sem `agentes`, o mapa volta às pessoas.
+function agentesDoMapa({ raiz, pessoa, pessoas, conexoes }) {
+  try {
+    const todas = conexoes.map(f => f.id), existe = new Set(todas);
+    const daConta = c => conexoes.find(f => f.contas?.some(x => x.id === c.id))?.id ?? [c.id, FONTE_DO_TOOLKIT[c.toolkit] ?? String(c.toolkit).replaceAll('_', '-')].find(id => existe.has(id));
+    const agentes = estadoAgentes(raiz, pessoa).agentes.map(a => ({
+      id: a.id, nome: a.nome, personagem: a.personagem, ...(a.revy && { revy: true }),
+      contas: a.revy ? todas : [...new Set(a.contas.map(daConta).filter(Boolean))],
+    }));
+    const dono = pessoas.find(p => p.id === pessoa);
+    return { agentes, centro: dono?.nome ?? pessoa ?? 'Agente' };
+  } catch { return {}; }
+}
+
+export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio, pessoa }) {
   const avisos = [];
   // A consulta ao agente pode levar até 5 s: corre junto com a leitura dos arquivos.
   const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram, canalWhatsapp });
@@ -556,6 +573,7 @@ export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = pr
     crons,
     skills,
     conexoes,
+    ...agentesDoMapa({ raiz, pessoa, pessoas, conexoes }),
     consumo,
     atividade: atividade.slice(0, 30),
     errosRepetidos: agruparErros(raiz, agora, avisos),

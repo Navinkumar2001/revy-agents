@@ -713,3 +713,17 @@ test('links antigos /#secao caem em /mapa#secao e /#conexoes em /conexoes', asyn
  await p.goto(url+'/#skills'); await p.waitForURL(url+'/mapa#skills'); await p.locator('#painel.on').waitFor(); assert.equal(await p.locator('#painel.on').count(),1);
  await p.goto(url+'/#conexoes'); await p.waitForURL(url+'/conexoes'); await p.goto(url+'/'); assert.equal(await p.locator('#t-equipe').count(),1);
 });
+test('snapshot leva os agentes do dono com as contas que usam e o nome do centro', async t => {
+ const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t);
+ await gravar(relativo.pessoas,{ana:{dono:true}}); await gravar(relativo.integracoes,{composio:{url:'${COMPOSIO_URL}',tools:['NOME_EXATO']}});
+ await gravar('config/agentes.json',{agentes:{financas:{nome:'Finanças',personagem:'x',faz:'f',modelo:'m',contas:['github','conta-sumida'],criadoEm:'2026-12-01T00:00:00Z'}}});
+ const e=await snapshot({raiz,agora,buscar,pessoa:'ana'}); assert.equal(e.centro,'Ana');
+ assert.deepEqual(e.agentes.map(a=>a.id),['revy','financas']);
+ assert.deepEqual(e.agentes[0].contas,e.conexoes.map(c=>c.id));
+ assert.ok(e.agentes[1].contas.every(c=>e.conexoes.some(f=>f.id===c)));
+});
+test('registro de agentes quebrado: snapshot sem agentes, o resto segue', async t => {
+ const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t);
+ await gravar('config/agentes.json','{'); const e=await snapshot({raiz,agora,buscar,pessoa:'ana'});
+ assert.ok(!('agentes' in e)); assert.equal(e.pessoas[0].id,'ana');
+});
