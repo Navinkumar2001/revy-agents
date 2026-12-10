@@ -43,3 +43,10 @@ test('aplicarIdeia: o Desenvolvedor leva modelo claude e esteira vazia', () => {
   assert.equal(e.modelo, 'claude'); assert.deepEqual(e.esteira, {});
   assert.equal(ideia.instrucoes.split('\n').length, 4);
 });
+
+test('aplicarIdeia: Desenvolvedor e depois outra ideia tira o claude e a esteira', () => {
+  const dev = aplicarIdeia(vazio, IDEIAS.find((i) => i.rotulo === 'Desenvolver código'), opcoes);
+  const e = aplicarIdeia(dev, IDEIAS.find((i) => i.rotulo === 'Organizar minha agenda'), opcoes);
+  assert.equal('esteira' in e, false);
+  assert.equal(e.modelo, (opcoes.modelos.find((m) => m.disponivel) ?? opcoes.modelos[0]).id);
+});

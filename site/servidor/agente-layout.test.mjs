@@ -183,3 +183,17 @@ test('Configurar a Finanças e a Revy: sem as seções da esteira', { skip: !CHR
     assert.equal(await p.getByRole('heading', { name: 'Freios' }).count(), 0);
   }
 });
+
+test('Configurar o Desenvolvedor: some com outro modelo, freio vazio não vira 0 e comando que falha avisa', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: async ctx => { await ctx.unroute('**/api/esteira/comandos'); await ctx.route('**/api/esteira/comandos', r => r.fulfill({ status: 400, json: { erro: 'Sem permissão.' } })); } });
+  await p.waitForSelector('.esteira-config .es-repo');
+  const freio = p.locator('[data-freio=voltas]');
+  await freio.fill('');
+  assert.equal(await freio.getAttribute('aria-invalid'), 'true');
+  await p.locator('[data-es=checagem]').fill('make');
+  await p.locator('#salvar').click();
+  await p.waitForSelector('#erro:not([hidden])');
+  assert.equal(await p.locator('#erro').textContent(), 'Salvo, mas a checagem de x não foi gravada: Sem permissão.');
+  await p.locator('[data-m=openclaw]').click();
+  assert.equal(await p.locator('.esteira-config').isVisible(), false);
+});

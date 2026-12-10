@@ -56,7 +56,14 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   });
   const pegar = (e) => {
     const campo = e.target.dataset?.es, linha = e.target.closest('.es-repo');
-    if (e.target.dataset?.freio) { freios[e.target.dataset.freio] = Number(e.target.value); aoMudar?.(); return; }
+    if (e.target.dataset?.freio) {
+      // Campo vazio não vira 0: o freio fica com o valor anterior e o campo é marcado.
+      const vazio = e.target.value.trim() === '' || !Number.isInteger(Number(e.target.value));
+      e.target.setAttribute('aria-invalid', String(vazio));
+      if (!vazio) freios[e.target.dataset.freio] = Number(e.target.value);
+      if (e.type === 'change' && vazio) { e.target.value = freios[e.target.dataset.freio]; e.target.removeAttribute('aria-invalid'); }
+      aoMudar?.(); return;
+    }
     if (!campo || !linha) return;
     const r = repos[Number(linha.dataset.i)], v = e.target.value;
     if (campo === 'repo') r.repo = v;
@@ -80,6 +87,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
         return c.checagem === base.checagem && c.preparo === base.preparo ? [] : [{ projeto: r.projeto, repo: r.repo, checagem: c.checagem, preparo: c.preparo }];
       }).filter((c, i, todos) => todos.findIndex((x) => x.projeto === c.projeto) === i),
     }),
+    mostrar: (sim) => { raiz.hidden = !sim; },
     // Depois de salvar, o que está na tela passa a ser o que o painel tem.
     salvo: () => { for (const [p, c] of Object.entries(texto)) original[p] = { ...c }; },
     travar: (sim) => raiz.querySelectorAll('button,input,select').forEach((x) => {

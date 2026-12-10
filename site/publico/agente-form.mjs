@@ -23,8 +23,11 @@ export const IDEIAS = [
 
 export function aplicarIdeia(estado, ideia, opcoes) {
   const contas = ideia.contas.map((t) => opcoes.contas.find((c) => c.toolkit === t || c.id === t)?.id).filter(Boolean);
-  return { ...estado, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
-    ...(ideia.modelo && { modelo: ideia.modelo }), ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }) };
+  // Modelo e esteira valem os da ideia; sem eles, voltam ao padrão do formulário (a ideia anterior não deixa resto).
+  const { esteira, ...resto } = estado;
+  const padrao = (opcoes.modelos.find((m) => m.disponivel) ?? opcoes.modelos[0])?.id ?? 'openclaw';
+  return { ...resto, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
+    modelo: ideia.modelo ?? padrao, ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }) };
 }
 
 export function estadoInicial(inicial, opcoes) {

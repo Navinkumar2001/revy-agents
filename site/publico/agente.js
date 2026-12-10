@@ -56,12 +56,12 @@ ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" cla
 const retrato = raiz.querySelector('[data-re=retrato]');
 const pintarRetrato = (personagem) => { retrato.innerHTML = avatarHtml({ nome: agente.nome, personagem }, 120); ajustarAvatares(retrato); };
 const salvar = document.getElementById('salvar'), erro = document.getElementById('erro');
-const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
+let es = null;
+const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; es?.mostrar(e.modelo === 'claude'); } });
 // O aoMudar do primeiro desenho não conta como mudança.
 salvar.disabled = true;
 
 // Só o agente Claude com esteira (o Desenvolvedor) ganha as seções de como trabalha, repos e freios.
-let es = null;
 if (inicial.modelo === 'claude' && inicial.esteira) {
   const caixa = document.createElement('div'); caixa.id = 'esteira';
   salvar.before(caixa);
@@ -89,7 +89,13 @@ salvar.addEventListener('click', async () => {
     const mais = es?.estado();
     await enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado() });
     // A rota de comandos só aceita repo que já está salvo na esteira: vem depois do salvar do agente.
-    if (mais) { for (const c of mais.comandos) await enviar('/api/esteira/comandos', csrf, c); es.salvo(); }
+    if (mais && f.estado().modelo === 'claude') {
+      for (const c of mais.comandos) {
+        try { await enviar('/api/esteira/comandos', csrf, c); }
+        catch (e) { e.parcial = `Salvo, mas a checagem de ${c.projeto} não foi gravada: ${e.message}`; throw e; }
+      }
+      es.salvo();
+    }
     // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
     const salvo = f.estado();
     agente = { ...agente, nome: salvo.nome.trim() };
@@ -100,7 +106,7 @@ salvar.addEventListener('click', async () => {
     pintarRetrato(salvo.personagem);
     f.travar(false); es?.travar(false); aviso('Salvo');
   } catch (e) {
-    f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
+    f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.parcial ?? e.message; erro.hidden = false;
   }
 });
 
