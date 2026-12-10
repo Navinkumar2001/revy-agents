@@ -3,7 +3,7 @@
 // Foto: AGENTE_FOTOS=<pasta>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { registroEmMemoria, conferir } from '../../ops/aprovacao/aprovacao.mjs';
 
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
@@ -47,12 +48,15 @@ async function subir(t) {
   };
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
-  const conversas = { donaDe: async () => 'ana', registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+  const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  const aprovacoes = registroEmMemoria();
+  const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
+  await conferir(aprovacoes, pedido(ID(3)), T); await conferir(aprovacoes, pedido(ID(1)), T);
+  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
-  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude };
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
@@ -144,5 +148,51 @@ test('?abrir= de um agente apagado: leitura, com o aviso, e o envio desabilitado
   assert.equal(await r.p.locator('#enviar').isDisabled(), true);
   assert.match(await r.p.locator('#conversa').innerText(), /re: sumiu/);
   assert.equal(await r.p.locator('#cabeca-agente a').count(), 0);
+  assert.deepEqual(r.erros, []);
+});
+
+test('?abrir= sozinho de um agente apagado: abre em leitura com o aviso', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(6)}`);
+  await r.p.locator('#agente-motivo').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#agente-motivo').innerText(), 'Esse agente foi apagado. A conversa fica aqui para consulta.');
+  assert.equal(await r.p.locator('#pedido').isDisabled(), true);
+  assert.equal(await r.p.locator('#enviar').isDisabled(), true);
+  assert.match(await r.p.locator('#conversa').innerText(), /re: sumiu/);
+  assert.deepEqual(r.erros, []);
+});
+
+test('GET /api/conversas?id=: a conversa da pessoa com o agente; de fora, 404', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
+  const ler = (id) => r.p.evaluate(async (i) => { const x = await fetch('/api/conversas?id=' + i); return { status: x.status, corpo: await x.json() }; }, id);
+  assert.deepEqual((await ler(ID(3))).corpo.conversa.agente, 'financas');
+  assert.equal((await ler(ID(1))).corpo.conversa.agente, undefined);
+  assert.equal((await ler('nao-e-uma-conversa')).status, 404);
+});
+
+test('aprovação de um agente aparece na conversa dele, decide-se de lá e não aparece numa conversa da Revy', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
+  const res = await r.p.evaluate(async ([a, b]) => {
+    const csrf = (await (await fetch('/api/agentes')).json()).csrf;
+    const lista = async (id) => (await (await fetch('/api/aprovacoes?conversa=' + id)).json()).aprovacoes;
+    const doAgente = await lista(a), daRevy = await lista(b);
+    const d = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ id: doAgente[0].id, decisao: 'aceitar' }) });
+    return { doAgente: doAgente.length, daRevy: daRevy.length, decisao: d.status, depois: (await lista(a))[0].estado };
+  }, [ID(3), ID(1)]);
+  assert.deepEqual(res, { doAgente: 1, daRevy: 0, decisao: 200, depois: 'aceito' });
+});
+
+test('motor do agente trocado com a aba aberta: o 409 relê o agente, avisa e reenvia pela rota nova', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  await r.p.locator('#cabeca-agente').waitFor();
+  const arquivo = join(r.raiz, 'config', 'agentes.json'), reg = JSON.parse(await readFile(arquivo, 'utf8'));
+  reg.agentes.financas.modelo = 'claude';
+  await writeFile(arquivo, JSON.stringify(reg));
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
+  assert.deepEqual(r.posts.filter((x) => x.url.includes('/mensagem')).map((x) => x.url), ['/api/agente/mensagem', '/api/claude-code/mensagem']);
+  assert.equal(r.claude[0].agente, 'financas');
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*Claude Code.*.$/);
+  assert.equal(await r.p.locator('#conversa .cv-msg.user').count(), 1);
   assert.deepEqual(r.erros, []);
 });

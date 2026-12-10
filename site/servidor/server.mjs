@@ -59,6 +59,7 @@ import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PADRAO_CONVERSA, ehClaude, ehClaudeC
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
+import { idDaEntrada, REVY } from '../../ops/agente/agentes.mjs';
 import { gerarConfigPeloGateway } from '../../ops/operacao/timer.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, estadoPessoas, pessoaValida, salvarPessoa } from './pessoas.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
@@ -576,14 +577,23 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             let janela = null;
             try { janela = await conversas.janelaDoZap(quem,conversa.toLowerCase()); } catch { /* banco fora: trata como conversa do painel */ }
             if (janela) return json(200,{aprovacoes:daConversaDoZap(await todasDoAgente(aprovacoes,quem),quem,janela).map(publica)});
-            return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === quem).map(publica)});
+            // O pedido fica na entrada do agente da conversa (`pessoa--agente`; a Revy é a própria pessoa): vale o agente gravado, nunca o do navegador.
+            let entrada = quem;
+            try { const gravada = await conversas.daPessoa?.(conversa.toLowerCase(),quem); if (gravada?.agente) entrada = idDaEntrada(quem,gravada.agente ?? REVY); } catch { /* banco fora: trata como a Revy */ }
+            return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === entrada).map(publica)});
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
           if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica)});
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') {
             // ?agente=<id>: só as conversas desse agente (a Revy inclui as antigas, sem agente). Só o dono fala com agentes.
-            const agente = new URL(pedido.url,'http://localhost').searchParams.get('agente');
+            const busca = new URL(pedido.url,'http://localhost').searchParams, agente = busca.get('agente'), umaId = busca.get('id');
+            // ?id=<conversa>: a conversa da pessoa com o agente dela (a página abre ?abrir= sem saber de quem é).
+            if (umaId !== null) {
+              const gravada = await conversas.daPessoa?.(umaId.toLowerCase(),dono());
+              if (!gravada) return json(404,{erro:'Conversa não encontrada.'});
+              return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente})}});
+            }
             if (!agente) return json(200,{conversas:await conversas.listar(dono())});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
             return json(200,{conversas:await conversas.listar(quem,{agente})});

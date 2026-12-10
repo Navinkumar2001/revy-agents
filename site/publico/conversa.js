@@ -1126,21 +1126,16 @@ function pintarExemplos(exemplos) {
 }
 const MOTIVO_APAGADO = 'Esse agente foi apagado. A conversa fica aqui para consulta.';
 const ID_DE_AGENTE = /^[a-z0-9][a-z0-9-]{0,40}$/;
-// Quem é o agente desta página: o do endereço (?agente=) ou o da conversa de ?abrir=. A conversa vale mais que o endereço:
-// o histórico da Revy não traz conversa de agente, então ela é procurada na lista de cada agente. Sem ser o dono
-// (/api/agentes dá 403) tudo fica como hoje, Revy. Devolve {id, registro|null (apagado), lista} ou null.
-async function resolverAgente(pedido, abrirId, listaPadrao) {
+// Quem é o agente desta página: o da conversa de ?abrir= (GET /api/conversas?id=, que vale mais que o endereço e acha
+// até a de agente apagado) ou o do endereço (?agente=). Sem ser o dono (/api/agentes dá 403) tudo fica como hoje, Revy.
+// Devolve {id, registro|null (apagado), lista} ou null.
+async function resolverAgente(pedido, abrirId) {
   let registro;
   try { registro = (await pedir('/api/agentes')).agentes; } catch { return null; }
-  const tem = (lista, id) => lista.itens.some(e => e.id === id);
-  let id = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null, lista = id ? await lerHist(id, true) : null;
-  if (abrirId && !(lista && tem(lista, abrirId)) && !tem(await listaPadrao, abrirId)) {
-    const outros = registro.filter(a => !a.revy && a.id !== id);
-    const listas = await Promise.all(outros.map(a => lerHist(a.id, true)));
-    const i = listas.findIndex(l => tem(l, abrirId));
-    if (i >= 0) { id = outros[i].id; lista = listas[i]; }
-  }
-  return id ? { id, registro: registro.find(a => a.id === id && !a.revy) ?? null, lista } : null;
+  let id = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null;
+  if (abrirId) { try { id = (await pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`)).conversa.agente ?? null; } catch { /* conversa que não é desta pessoa: vale o endereço */ } }
+  if (!id || id === 'revy') return null;
+  return { id, registro: registro.find(a => a.id === id && !a.revy) ?? null, lista: await lerHist(id, true) };
 }
 // Cabeçalho do agente: avatar, nome, o que faz e o caminho para o Configurar. Agente apagado fica só com o nome.
 function pintarAgente() {
@@ -1154,10 +1149,22 @@ function pintarAgente() {
 }
 // O motor do agente mudou desde a última resposta desta conversa: a conversa no gateway e a do Claude Code são sessões
 // diferentes, então o histórico do outro motor não segue. A linha só avisa; ela não vai para o banco.
+const linhaDeMotor = () => elemento('p', `Daqui em diante, ${agenteFixo.nome} responde com ${modelos.find(m => m.ref === modeloAtual)?.nome ?? String(modeloAtual).split('/').pop()}.`, 'cv-aviso-motor');
 function avisarTrocaDeMotor(entrada) {
   if (!agenteFixo || typeof entrada.modelo !== 'string' || !modeloAtual || entrada.modelo === modeloAtual) return;
-  const nome = modelos.find(m => m.ref === modeloAtual)?.nome ?? modeloAtual.split('/').pop();
-  $('conversa').append(elemento('p', `Daqui em diante, ${agenteFixo.nome} responde com ${nome}.`, 'cv-aviso-motor'));
+  $('conversa').append(linhaDeMotor());
+}
+// O servidor recusou a rota (409): o motor do agente mudou no Configurar com esta aba aberta. Relê o agente, repinta e
+// avisa na conversa; devolve se o motor mudou de fato (então o envio pode ir de novo, pela rota nova).
+async function religarAgente(id, pendente) {
+  try {
+    const novo = (await pedir(`/api/agentes?id=${encodeURIComponent(agenteId)}`)).agentes[0];
+    if (!novo || novo.modelo === agenteFixo?.modelo) return false;
+    agenteFixo = novo; usarModelo(null, null); pintarAgente(); controles();
+    const andamento = emCurso.get(id); if (andamento) andamento.claudeCode = ehClaudeCode(modeloAtual);
+    const linha = linhaDeMotor(); if (pendente?.isConnected) pendente.before(linha); else $('conversa').append(linha);
+    return true;
+  } catch { return false; }
 }
 // A abertura pinta uma vez só: os pedidos saem juntos, e histórico, sugestões e conversa aparecem no mesmo quadro
 // (antes, cada resposta repintava a tela: sugestões fixas, as do servidor, as da tela de origem, e o histórico por último).
@@ -1170,7 +1177,7 @@ async function abrir() {
     skillsP.catch(() => {}); histP.catch(() => {});
     const dados = await agenteP;
     csrf = dados.csrf; agente = dados.agente;
-    const q0 = new URLSearchParams(location.search), resolvido = q0.get('agente') || q0.get('abrir') ? await resolverAgente(q0.get('agente'), q0.get('abrir'), histP) : null;
+    const q0 = new URLSearchParams(location.search), resolvido = q0.get('agente') || q0.get('abrir') ? await resolverAgente(q0.get('agente'), q0.get('abrir')) : null;
     if (resolvido) { agenteId = resolvido.id; agenteFixo = resolvido.registro; agenteApagado = !resolvido.registro; }
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
@@ -1259,10 +1266,12 @@ async function enviar(evento, daFila) {
   if (!daFila) { $('pedido').value = ''; escolher(null); }
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   const usuario = desenhar('user', texto, false, skill, anexos), pendente = digitando(), passos = acompanhar(pendente, id);
-  const viaClaudeCode = ehClaudeCode(modeloAtual);
-  emCurso.set(id, { abortar, pendente, passos, claudeCode: viaClaudeCode }); controles(); persistir();
+  emCurso.set(id, { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) }); controles(); persistir();
   try {
-    const r = await pedir(rotaDaMensagem(modeloAtual), viaClaudeCode ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const envio = () => pedir(rotaDaMensagem(modeloAtual), ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    let r;
+    try { r = await envio(); }
+    catch (e) { if (agenteId && e.status === 409 && /^Este agente responde pel/.test(e.message) && await religarAgente(id, pendente)) r = await envio(); else throw e; }
     limparFechando();
     // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
     if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }
