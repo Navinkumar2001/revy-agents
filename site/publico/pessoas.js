@@ -129,7 +129,7 @@ function timesheet(p) {
   const rUsuario = el('label', null, 'Login (e-mail)'); rUsuario.htmlFor = 'ts-usuario';
   const usuario = el('input'); usuario.id = 'ts-usuario'; usuario.type = 'email'; usuario.autocomplete = 'off'; usuario.value = digitado.usuario || p.timesheet?.usuario || '';
   const rToken = el('label', null, 'Token'); rToken.htmlFor = 'ts-token';
-  const token = el('input'); token.id = 'ts-token'; token.type = 'password'; token.autocomplete = 'off'; token.placeholder = p.timesheet ? 'Token salvo' : ''; token.value = digitado.token ?? '';
+  const token = el('input'); token.id = 'ts-token'; token.type = 'password'; token.autocomplete = 'off'; token.placeholder = p.tokenSalvo ? 'Token salvo' : ''; token.value = digitado.token ?? '';
   const gravar = el('button', 'primary-button', 'Salvar login'); gravar.id = 'ts-salvar'; gravar.type = 'button';
   const linha = el('div', 'telegram-linha'); linha.append(token, gravar);
   if (p.timesheet) { const tirar = el('button', 'text-button', 'Tirar'); tirar.id = 'ts-tirar'; tirar.type = 'button'; tirar.addEventListener('click', () => gravarTimesheet(p.id, { usuario: null }, 'Login do timesheet tirado.')); linha.append(tirar); }
@@ -137,8 +137,8 @@ function timesheet(p) {
   gravar.addEventListener('click', () => gravarTimesheet(p.id, { usuario: usuario.value.trim(), ...(token.value.trim() && { token: token.value.trim() }) }, 'Login do timesheet salvo.'));
   for (const c of [usuario, token]) c.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gravar.click(); } });
   bloco.append(rUsuario, usuario, rToken, linha);
-  // O dono sempre pode lançar e alterar horas; o interruptor é do colaborador e só vale com login salvo.
-  if (p.papel !== 'dono' && p.timesheet) {
+  // Escondido até a entrega 7 (aprovação pelo dono): hoje nada lê `timesheetAcoes`. A API segue aceitando o campo.
+  if (false && p.papel !== 'dono' && p.timesheet) {
     const chave = el('label', 'chave'), caixa = el('input'); caixa.type = 'checkbox'; caixa.id = 'ts-acoes'; caixa.setAttribute('role', 'switch'); caixa.checked = p.timesheetAcoes;
     const texto = el('span'); texto.append(el('b', null, 'Pode lançar e alterar horas'));
     chave.append(caixa, el('span', 'chave-trilho'), texto); chave.children[1].setAttribute('aria-hidden', 'true');
@@ -156,7 +156,7 @@ async function gravarTimesheet(id, corpo, ok) {
     const d = await pedir('/api/pessoas/timesheet', { pessoa: id, ...corpo });
     dados.pessoas = dados.pessoas.map(x => (x.id === id ? d.pessoa : x));
     timesheetOcupado = false;
-    if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); $('ts-nota').textContent = ok; }
+    if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); $('ts-nota').textContent = d.aviso || ok; }
   } catch (e) { timesheetOcupado = false; if ($('ts-nota')) { $('ts-nota').classList.add('erro'); $('ts-nota').textContent = e.message; } }
 }
 // Agentes que a pessoa usa (a Revy é de todos e não entra). Cada troca grava na hora, sem passar pela barra Salvar.

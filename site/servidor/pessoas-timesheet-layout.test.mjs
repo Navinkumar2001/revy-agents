@@ -20,7 +20,7 @@ async function subir(t, env) {
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009' }, ana: { numero: '+5551900000001' } }));
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
   const chamadas = [];
-  const s = criarServidor({ raiz, senha: 'x', env, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, reiniciar: async (...a) => { chamadas.push(['reiniciar', a[0]]); }, gerarConfig: () => async () => { chamadas.push(['gerarConfig']); } });
+  const s = criarServidor({ raiz, senha: 'x', env, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, reiniciar: async (...a) => { chamadas.push(['reiniciar', a[0]]); }, regenerarConfig: async () => { chamadas.push(['gerarConfig']); } });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   return { raiz, chamadas, url: `http://127.0.0.1:${s.address().port}` };
 }
@@ -56,11 +56,8 @@ test('salvar o login da Ana manda usuario e token, e o token não volta', { skip
   assert.equal(await page.locator('#ts-token').getAttribute('placeholder'), 'Token salvo');
   assert.ok(!(await page.content()).includes('segredo-123'));
   assert.ok(!(await readFile(arquivoPessoas(raiz), 'utf8')).includes('segredo-123'));
-  // Interruptor do colaborador: grava timesheetAcoes sem mexer no token.
-  await page.locator('#ts-acoes').check({ force: true });
-  await page.waitForFunction(() => document.querySelector('#ts-nota')?.textContent.includes('lançar'));
-  assert.deepEqual(posts[1], { pessoa: 'ana', usuario: 'ana@exemplo.com', timesheetAcoes: true });
-  assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
+  // O interruptor de lançar horas fica escondido até a entrega 7.
+  assert.equal(await page.locator('#ts-acoes').count(), 0);
 });
 
 test('o dono não vê o interruptor de lançar horas', { skip: !CHROME }, async (t) => {
