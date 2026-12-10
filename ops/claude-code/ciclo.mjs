@@ -508,9 +508,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // O gh da VPS enxerga o repo? (hoje não enxerga o AcmeLabs/repo-travado)
+  // Alcança e diz se é privado e de quem: a esteira recusa na criação o repo que o destinoPermitido recusaria na PR.
   async function alcancaRepo(slug) {
-    const g = await executar("gh", ["repo", "view", String(slug), "--json", "name"], { cwd: raiz, ambiente: GH });
-    return g.status === 0 ? { ok: true } : { erro: fim(g.stderr || g.stdout, 300) || "o gh não alcança o repo" };
+    const g = await executar("gh", ["repo", "view", String(slug), "--json", "isPrivate,owner"], { cwd: raiz, ambiente: GH });
+    if (g.status !== 0) return { erro: fim(g.stderr || g.stdout, 300) || "o gh não alcança o repo" };
+    let j = null; try { j = JSON.parse(g.stdout); } catch { /* resposta estranha: privado e dono ficam desconhecidos */ }
+    return { ok: true, privado: j?.isPrivate === true, dono: typeof j?.owner?.login === "string" ? j.owner.login : null };
   }
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.

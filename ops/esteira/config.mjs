@@ -61,6 +61,16 @@ export function validarEsteira(v) {
 
 const donoDe = (repo) => String(repo).split("/")[0].toLowerCase();
 
+// Mesmo critério do destinoPermitido do ciclo para o push da branch: repo privado de um dono permitido (`donosMain`,
+// fora de `orgsBarradas`). `alcance`: o que o ciclo.alcancaRepo devolveu.
+export const MSG_REPO_RECUSADO = (repo) => `Repo público ou de terceiros: a esteira não empurra para ${repo}.`;
+export function repoRecebePush(alcance, regras) {
+  const dono = String(alcance?.dono ?? "").toLowerCase();
+  if (alcance?.privado !== true || !dono) return false;
+  if ((regras?.orgsBarradas ?? []).some((o) => String(o).toLowerCase() === dono)) return false;
+  return (regras?.donosMain ?? []).some((d) => String(d).toLowerCase() === dono);
+}
+
 export function podeMandarNaMain(repo, regras) {
   const dono = donoDe(repo);
   if (!dono || !String(repo).includes("/")) return false;

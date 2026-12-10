@@ -45,7 +45,7 @@ const PR = "https://github.com/gacherubini/x/pull/1";
 
 // Esteira com banco de teste, home e workspace temporários e um `rodarEtapa` falso: `rodar[etapa](o, chamada)` faz o
 // papel do claude (grava arquivos na pasta do card, pergunta) e o sinal de abort derruba a rodada como o execucao faz.
-function montar(t, banco, { skills = SKILLS, esteira = {}, contas = null, rodar = {}, alcanca = { ok: true }, ciclo = {}, checar = [], uso = {}, ...extra } = {}) {
+function montar(t, banco, { skills = SKILLS, esteira = {}, contas = null, rodar = {}, alcanca = { ok: true, privado: true, dono: "gacherubini" }, ciclo = {}, checar = [], uso = {}, ...extra } = {}) {
   const raiz = pasta(t, "est-raiz-"), home = pasta(t, "est-home-");
   mkdirSync(join(raiz, "config"), { recursive: true });
   const repos = [{ repo: "gacherubini/x", projeto: "x" }, { repo: "gacherubini/gustavo-brain", projeto: "brain" }];
@@ -135,6 +135,22 @@ test("criarCard: o gh não alcança o repo dá 400 sem card nem conversa; o gust
   const brain = await m.esteira.criarCard({ ...PEDIDO, repo: "gacherubini/gustavo-brain" });
   assert.equal(brain.projeto, "brain");
   assert.deepEqual(m.alcances, ["gacherubini/x"]);
+  await m.esteira.ocioso();
+});
+
+// Revisão final, I4: o critério do push (privado, de um dono de donosMain, fora de orgsBarradas) vale já na criação.
+test("criarCard: repo público ou de outro dono dá 400 antes de criar card; o do brain nem consulta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const alcanca of [{ ok: true, privado: false, dono: "gacherubini" }, { ok: true, privado: true, dono: "outra" }, { ok: true, privado: true, dono: "AcmeLabs" }, { ok: true, privado: true, dono: null }]) {
+    const m = montar(t, banco, { alcanca });
+    await assert.rejects(m.esteira.criarCard(PEDIDO), (e) => e.status === 400 && e.message === "Repo público ou de terceiros: a esteira não empurra para gacherubini/x.");
+    assert.deepEqual(await listarCards(banco), []);
+    assert.deepEqual(m.regs, []);
+  }
+  const m = montar(t, banco, { alcanca: { ok: true, privado: false, dono: "outra" } });
+  const brain = await m.esteira.criarCard({ ...PEDIDO, repo: "gacherubini/gustavo-brain" });
+  assert.equal(brain.projeto, "brain");
+  assert.deepEqual(m.alcances, []);
   await m.esteira.ocioso();
 });
 
@@ -249,6 +265,27 @@ test("pergunta expirada: o processo é abortado, o card não muda e a resposta r
   assert.equal(reaberta.sessao, m.chamadas[0].sessao);
   assert.ok(reaberta.texto.startsWith("Respostas:"));
   assert.match(reaberta.texto, /"Q\?":"sim"/);
+});
+
+// Revisão final, M1: a resposta que reabre a etapa só vale se o card ainda é do despacho que ela leu.
+test("resposta que reabre: outro despacho pegou o card no meio, a etapa não revive", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let roubar = null;
+  const espiao = { consultar: async (sql, v) => {
+    if (roubar && /^update esteira_cards set despacho = \$2, sessao = /.test(sql)) { const n = roubar; roubar = null; await mudar(banco, n, { despacho: randomUUID() }); }
+    return banco.consultar(sql, v);
+  } };
+  const m = montar(t, espiao, { rodar: { grill: async (o) => { if (o.primeira) { await o.aoPergunta({ id: "q1", perguntas: [] }); await nunca(); } PADRAO.grill(o); } } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
+  m.timers[0].fn();
+  await m.esteira.ocioso();
+  roubar = card.numero;
+  const r = await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Q?": "sim" } });
+  await m.esteira.ocioso();
+  assert.equal(roubar, null, "o gancho rodou");
+  assert.notEqual(r.reaberta, true);
+  assert.equal(m.chamadas.length, 1);
 });
 
 test("concluir com um despacho velho não muda o card", { skip: semBanco }, async (t) => {
@@ -561,6 +598,18 @@ test("sem PAINEL_DOMINIO o corpo da PR não tem a linha Card:", { skip: semBanco
   assert.doesNotMatch(m.entregas[0].corpo, /Card:/);
   assert.doesNotMatch(corpoDaPR({ conversa: "c" }, SPEC, { comando: "npm test" }, { dominio: " " }), /Card:/);
   assert.match(corpoDaPR({ conversa: "c" }, SPEC, { comando: "npm test" }, { dominio: "p.x" }), /Card: https:\/\/p\.x\/conversa\?abrir=c\n$/);
+});
+
+// Revisão final, M2: o spec vem do modelo; o corpo da PR passa pela máscara de segredos antes do gh.
+test("corpo da PR passa pela máscara: chave privada no spec não chega ao GitHub", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const chave = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----";
+  await cardEm(m, banco, {}, { spec: `# Spec\n\nUsa a chave ${chave} no deploy.\n\n## Critérios de aceite\n\n1. Exporta.\n   Como verificar: clicar.\n` });
+  await rodada(m);
+  assert.equal(m.entregas.length, 1);
+  assert.doesNotMatch(m.entregas[0].corpo, /BEGIN OPENSSH PRIVATE KEY|b3BlbnNzaC1rZXktdjEAAAAA/);
+  assert.match(m.entregas[0].corpo, /## Summary/);
 });
 
 test("checagem vermelha 3 vezes com a mesma saída: trava com 'a mesma falha 3 vezes'; cada volta é sessão nova com a falha no fim do texto", { skip: semBanco }, async (t) => {

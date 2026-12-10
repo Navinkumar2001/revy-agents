@@ -621,8 +621,12 @@ test('alcancaRepo: o erro do gh volta com o texto dele', async (t) => {
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 1, stdout: '', stderr: 'Could not resolve to a Repository' }) });
   const r = await cl.alcancaRepo('AcmeLabs/repo-travado');
   assert.match(r.erro, /Could not resolve to a Repository/);
-  const ok = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 0, stdout: '{"name":"x"}', stderr: '' }) });
-  assert.deepEqual(await ok.alcancaRepo('gacherubini/x'), { ok: true });
+  const vistos = [];
+  const ok = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async (cmd, args) => { vistos.push(args); return { status: 0, stdout: '{"isPrivate":true,"owner":{"login":"gacherubini"}}', stderr: '' }; } });
+  assert.deepEqual(await ok.alcancaRepo('gacherubini/x'), { ok: true, privado: true, dono: 'gacherubini' });
+  assert.equal(vistos[0][vistos[0].indexOf('--json') + 1], 'isPrivate,owner');
+  const publico = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 0, stdout: '{"isPrivate":false,"owner":{"login":"outra"}}', stderr: '' }) });
+  assert.deepEqual(await publico.alcancaRepo('outra/x'), { ok: true, privado: false, dono: 'outra' });
 });
 
 test('commitarCard: commita o que restou sem empurrar; sem mudança, mudou false', async (t) => {

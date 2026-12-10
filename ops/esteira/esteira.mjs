@@ -18,7 +18,7 @@ import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro } from "../comum/util.mjs";
 import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudar } from "./cards.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
-import { ESTEIRA_PADRAO, ehOBrain, podeMandarNaMain } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, podeMandarNaMain, repoRecebePush } from "./config.mjs";
 import { COM_O_DONO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 import { avaliarVolta } from "./freios.mjs";
 import { gravarComandos, lerComandos, pastaDeTrabalho, publicar } from "./pasta.mjs";
@@ -437,7 +437,8 @@ export function criarEsteira({
       return c;
     }
     if (!(await aindaDono(numero, despacho))) return null;
-    const corpo = corpoDaPR(card, spec, r, { dominio: env?.PAINEL_DOMINIO });
+    // Spec e saída da checagem vêm do modelo e do repo: nada de segredo do painel no corpo público da PR.
+    const corpo = mascarar(corpoDaPR(card, spec, r, { dominio: env?.PAINEL_DOMINIO }), segredosPadrao());
     const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(card.titulo), corpo });
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
     const c = await mudar(banco, numero, { ...zerados, estado: "pr-pronta", pr: e.pr, motivo: null }, { despacho });
@@ -639,6 +640,8 @@ export function criarEsteira({
     if (!ehOBrain(item.repo)) {
       const a = await ciclo.alcancaRepo(item.repo);
       if (!a?.ok) throw erro(400, `O gh da VPS não alcança ${item.repo}. Sem isso não sai PR.`);
+      // Público ou de terceiros: o push da branch seria recusado só na PR, depois do pipeline inteiro.
+      if (!repoRecebePush(a, lerCliente(raiz).esteira)) throw erro(400, MSG_REPO_RECUSADO(item.repo));
     }
     // A vaga é conferida antes de criar e fica reservada até o grill ocupá-la: sem card nem conversa soltos no 409.
     const chave = Symbol("reserva");
@@ -689,7 +692,8 @@ export function criarEsteira({
     const card = await lerCard(banco, numero);
     if (!card || card.estado !== "grill" || !COM_O_DONO.includes(card.etapa)) return { entregue: false };
     let reaberto;
-    try { reaberto = await iniciar(card, card.etapa, { retomar: true, texto }); }
+    // `dono`: o despacho lido aqui. Se outro despacho (cancelar, recuperar) pegou o card no meio, a etapa não revive.
+    try { reaberto = await iniciar(card, card.etapa, { retomar: true, texto, dono: card.despacho ?? undefined }); }
     catch (e) {
       if (vivas.has(numero) && e?.status === 409 && e.message !== OUTRO_CARD) return entregar(numero, texto);
       // Sem vaga: a resposta não ficou com ninguém, então sai do registro e pode ser mandada de novo.
