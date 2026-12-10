@@ -920,3 +920,15 @@ test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nad
   assert.equal(vistos[0].primeira, false);
   assert.deepEqual(vistos[0].extraDirs, ['/w/estado/esteira/7']);
 });
+
+test('enviar numa conversa com etapa da esteira rodando dá 503 e não roda', async (t) => {
+  const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  let soltar, chamadas = 0;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { chamadas++; await new Promise((r) => { soltar = r; }); return ok(o); } });
+  const etapa = cc.rodarEtapa({ card: CARD, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' }), (e) => e.status === 503 && e.message === 'Essa conversa está numa etapa da esteira agora.');
+  assert.equal(chamadas, 1);
+  soltar(); await etapa;
+  assert.deepEqual(cc.andamento('gustavo'), []);
+});

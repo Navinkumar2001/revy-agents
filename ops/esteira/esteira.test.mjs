@@ -391,3 +391,89 @@ test("resposta que não reabre por falta de vaga sai do registro e pode ser mand
   await m.esteira.ocioso();
   assert.equal((await lerCard(banco, a.numero)).estado, "spec-para-aprovar");
 });
+
+// --- rodada de correção 1 ---
+test("cancelar enquanto o concluir publica: o card fica cancelado e nada roda de novo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let soltar;
+  const preso = new Promise((r) => { soltar = r; });
+  const syncs = [];
+  const m = montar(t, banco, { sincronizar: async (o) => { syncs.push(o); await preso; return { status: "feito" }; } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(() => syncs.length === 1);
+  await m.esteira.cancelar(card.numero);
+  soltar();
+  await m.esteira.ocioso();
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "cancelado");
+  assert.equal(c.despacho, null);
+  assert.equal(m.chamadas.length, 1, "produto não rodou");
+});
+
+test("o concluir que perdeu o card não abre a etapa seguinte nem trava por skill (despacho guardado no iniciar)", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: nunca } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(() => m.chamadas.length === 1);
+  const vivo = await lerCard(banco, card.numero);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+  assert.equal(await m.esteira.iniciar(vivo, "produto", { dono: vivo.despacho }), null);
+  rmSync(join(m.home, ".claude", "skills", "to-spec"), { recursive: true, force: true });
+  assert.equal(await m.esteira.iniciar(vivo, "produto", { dono: vivo.despacho }), null);
+  await m.esteira.ocioso();
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "cancelado");
+  assert.equal(m.chamadas.length, 1);
+  assert.equal(m.esteira.vivo(card.numero), false);
+});
+
+test("aprovar duas vezes, ou aprovar e pedir mudança juntos: só um vale, o outro dá 409", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const a = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const dois = await Promise.allSettled([m.esteira.aprovar(a.numero), m.esteira.aprovar(a.numero)]);
+  assert.deepEqual(dois.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(dois.find((r) => r.status === "rejected").reason.status, 409);
+  assert.equal((await tipos(banco, a.numero, "aprovado")).length, 1);
+
+  const b = await m.esteira.criarCard({ ...PEDIDO, pedido: "Outro" });
+  await m.esteira.ocioso();
+  const antes = m.chamadas.length;
+  const juntos = await Promise.allSettled([m.esteira.aprovar(b.numero), m.esteira.pedirMudanca(b.numero, "muda")]);
+  assert.deepEqual(juntos.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(juntos.find((r) => r.status === "rejected").reason.status, 409);
+  await m.esteira.ocioso();
+  const fb = await lerCard(banco, b.numero);
+  if (juntos[0].status === "fulfilled") {
+    assert.equal(fb.estado, "na-fila");
+    assert.equal(m.chamadas.length, antes);
+  } else {
+    assert.equal(fb.estado, "spec-para-aprovar");
+    assert.equal(m.chamadas.length, antes + 1);
+  }
+});
+
+test("resposta a uma pergunta que o card nunca fez: 400 e sai do registro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  await assert.rejects(m.esteira.responder({ numero: card.numero, id: "inventada", respostas: { x: 1 } }), (e) => e.status === 400);
+  assert.equal((await tipos(banco, card.numero, "resposta")).length, 0);
+});
+
+test("resposta que reabre numa etapa sem a skill de abertura: reaberta false com o motivo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: async (o) => { await o.aoPergunta({ id: "q1", perguntas: [] }); await nunca(); } } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
+  m.timers[0].fn();
+  await m.esteira.ocioso();
+  rmSync(join(m.home, ".claude", "skills", "grilling"), { recursive: true, force: true });
+  const r = await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { x: 1 } });
+  assert.equal(r.reaberta, false);
+  assert.match(r.motivo, /^Falta a skill grilling/);
+  assert.equal(m.chamadas.length, 1);
+});

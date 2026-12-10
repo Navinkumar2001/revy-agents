@@ -21,6 +21,7 @@ export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aq
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
 export const PRAZO_DA_PERGUNTA = 30 * 60_000;
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
+const MUDOU = "O card mudou; recarregue.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -136,10 +137,10 @@ export function criarEsteira({
   function encerrar(entrada, motivo) {
     if (entrada.encerrada) return [];
     entrada.encerrada = motivo;
-    soltar(entrada);
-    const ids = fecharPerguntas(entrada);
+    // Aborta antes de soltar as perguntas: a resposta null que elas recebem não vira um deny no stdin de quem já morre.
     entrada.parar.abort();
-    return ids;
+    soltar(entrada);
+    return fecharPerguntas(entrada);
   }
 
   async function travar(numero, motivo, despacho) {
@@ -198,8 +199,9 @@ export function criarEsteira({
   }
 
   // `texto`: o pedido no lugar do pedidoDaEtapa (resposta que reabre, motivo de etapa incompleta). `substituir`: a rodada
-  // do próprio card que está concluindo e passa a vaga para a etapa seguinte.
-  async function iniciar(card, etapa, { retomar = false, texto = null, substituir = null } = {}) {
+  // do próprio card que está concluindo e passa a vaga para a etapa seguinte. `dono`: o despacho dessa rodada; com ele,
+  // toda escrita só vale se ela ainda é a dona do card (cancelado no meio do concluir não revive nem roda de novo).
+  async function iniciar(card, etapa, { retomar = false, texto = null, substituir = null, dono } = {}) {
     const numero = card.numero;
     const atual = vivas.get(numero);
     if (atual && atual !== substituir) throw erro(409, "Este card já tem uma etapa rodando.");
@@ -209,7 +211,7 @@ export function criarEsteira({
     const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
-      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do gustavo-kit.`);
+      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do gustavo-kit.`, dono);
       return null;
     }
     for (const outra of conferirVaga(numero, comGustavo, freiosDe(card.agente))) encerrar(outra, "preemptada");
@@ -226,7 +228,8 @@ export function criarEsteira({
       const falha = ultimaChecagem?.dados?.ok === false ? ultimaChecagem.dados.saida ?? null : null;
       const despacho = randomUUID();
       const sessao = retomar && card.sessao ? card.sessao : randomUUID();
-      const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comGustavo ? "grill" : "fazendo", motivo: null, retomarEm: null });
+      const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comGustavo ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
+      if (!gravado && dono !== undefined) { soltar(entrada); return null; }
       if (!gravado) throw erro(404, "Card não encontrado.");
       await anotar(numero, "etapa", { etapa, despacho, nova: !retomar });
       if (entrada.encerrada) {
@@ -268,7 +271,8 @@ export function criarEsteira({
     if (!p.ok) {
       await anotar(numero, "incompleta", { etapa, motivo: p.motivo });
       if (await jaReabriu(numero, etapa)) return travar(numero, `A etapa ${etapa} não fechou duas vezes: ${p.motivo}.`, despacho);
-      return iniciar(dono, etapa, { retomar: true, substituir: entrada, texto: `[Painel: a etapa ainda não fechou: ${p.motivo}. Termine o que falta antes de encerrar.]` });
+      if (entrada?.encerrada) return null;
+      return iniciar(dono, etapa, { retomar: true, substituir: entrada, dono: despacho, texto: `[Painel: a etapa ainda não fechou: ${p.motivo}. Termine o que falta antes de encerrar.]` });
     }
     let atual = dono;
     if (etapa === "grill") {
@@ -289,7 +293,8 @@ export function criarEsteira({
     const prox = seguinte({ ...atual, etapa }, ligadasDe(atual.agente));
     if (prox === "aprovacao") return mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao" }, { despacho });
     if (COM_O_GUSTAVO.includes(prox)) {
-      try { return await iniciar(atual, prox, { substituir: entrada }); }
+      if (entrada?.encerrada) return null;
+      try { return await iniciar(atual, prox, { substituir: entrada, dono: despacho }); }
       catch (e) { return travar(numero, `Não consegui abrir a etapa ${prox}: ${e.message}`, despacho); }
     }
     return atual;
@@ -345,19 +350,28 @@ export function criarEsteira({
       viva.resolver({ answers: respostas });
       return { entregue: true };
     }
+    // Pergunta que o card nunca fez: a resposta sai do registro.
+    if (!(await eventos(banco, numero)).some((e) => e.tipo === "pergunta" && e.dados?.id === id)) {
+      await desfazerResposta(banco, numero, id);
+      throw erro(400, "Essa pergunta não existe neste card.");
+    }
     // O processo já não espera esta pergunta (encerrado depois do prazo ou cedido a outro card): a etapa reabre com --resume.
     const texto = `Respostas: ${JSON.stringify(respostas)}`;
     if (vivas.has(numero)) return entregar(numero, texto);
     const card = await lerCard(banco, numero);
     if (!card || card.estado !== "grill" || !COM_O_GUSTAVO.includes(card.etapa)) return { entregue: false };
-    try { await iniciar(card, card.etapa, { retomar: true, texto }); }
+    let reaberto;
+    try { reaberto = await iniciar(card, card.etapa, { retomar: true, texto }); }
     catch (e) {
       if (vivas.has(numero) && e?.status === 409 && e.message !== OUTRO_CARD) return entregar(numero, texto);
       // Sem vaga: a resposta não ficou com ninguém, então sai do registro e pode ser mandada de novo.
       await desfazerResposta(banco, numero, id);
       throw e;
     }
-    return { entregue: true, reaberta: true };
+    if (reaberto) return { entregue: true, reaberta: true };
+    // A etapa não reabriu (travou na conferência das skills): diz por quê, sem fingir que reabriu.
+    const depois = await lerCard(banco, numero);
+    return { entregue: true, reaberta: false, ...(depois?.estado === "travou" && { motivo: depois.motivo }) };
   }
 
   // Para a etapa viva: entra no turno (com `agora`, interrompe e manda, sem await entre os dois). Card parado: guarda.
@@ -392,18 +406,26 @@ export function criarEsteira({
     return card;
   }
 
+  // Aprovar e pedir mudança gravam só sobre o card que leram (o despacho lido troca de dono): dois cliques, ou aprovar e
+  // pedir mudança juntos, e só um vale; o outro leva 409.
   async function aprovar(numero) {
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
+    const c = await mudar(banco, card.numero, { estado: "na-fila", etapa: "dev", motivo: null, despacho: randomUUID() }, { despacho: card.despacho });
+    if (!c) throw erro(409, MUDOU);
     await anotar(card.numero, "aprovado", {});
-    return mudar(banco, card.numero, { estado: "na-fila", etapa: "dev", motivo: null });
+    return c;
   }
 
   async function pedirMudanca(numero, texto) {
     if (typeof texto !== "string" || !texto.trim() || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
+    conferirVaga(card.numero, true, freiosDe(card.agente));
+    const despacho = randomUUID();
+    const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho });
+    if (!dono) throw erro(409, MUDOU);
     await anotar(card.numero, "mensagem", { texto });
     await naConversa(card, "user", texto);
-    return iniciar(card, "produto");
+    return (await iniciar(dono, "produto", { dono: despacho })) ?? (await lerCard(banco, card.numero));
   }
 
   async function cancelar(numero) {

@@ -519,3 +519,14 @@ test('matarArvoreDoClaude: no scope para a unidade com o sufixo .scope; fora del
   matarArvoreDoClaude({ filho, unidade: 'brain-claude-abc', escopo: false, executar: () => chamadas.push('x') });
   assert.equal(chamadas.length, 1);
 });
+
+test('pergunta respondida depois do abort: nada de deny no stdin do processo que morre', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'registro.jsonl'), ac = new AbortController();
+  await assert.rejects(rodar(base({
+    cwd: dir, esteira: true, sinal: ac.signal, matar: () => {},
+    aoPergunta: async () => { ac.abort(); return null; },
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: PERGUNTA }, { dormir: 400 }, { escrever: RES() }] }),
+  })), (e) => e.cancelado === true);
+  const reg = lerRegistro(registro);
+  assert.equal(reg.linhas.filter((l) => JSON.parse(l).type === 'control_response').length, 0);
+});

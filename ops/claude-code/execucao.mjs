@@ -155,7 +155,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       let resp = null;
       try { resp = aoPergunta ? await aoPergunta({ id, perguntas: input.questions }) : null; } catch { resp = null; }
       perguntasAbertas--; armar();
-      if (terminou) return;
+      // Abortado (preempção, prazo, cancelar): nada vai ao stdin de um processo que está morrendo.
+      if (terminou || abortado || sinal?.aborted) return;
       responder(id, resp?.answers ? { behavior: "allow", updatedInput: { ...input, answers: resp.answers } } : { behavior: "deny", message: "o dono não respondeu" });
     };
     // Só a esteira tem controle: a linha é lida uma vez para achar `control_request` e `result`.

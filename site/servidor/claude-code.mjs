@@ -40,6 +40,7 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
+const NA_ESTEIRA = 'Essa conversa está numa etapa da esteira agora.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // `livre`: conversa liberada (repo-travado incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
 // `leitura`: a conversa não foi liberada . `brain`: a conversa é do próprio
@@ -141,6 +142,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
+    // A conversa de um card com etapa rodando: uma mensagem comum disputaria a mesma sessão do claude.
+    if (etapas.has(id)) throw erro(503, NA_ESTEIRA);
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
@@ -347,7 +350,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
-    etapas.set(id, { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa });
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    etapas.set(id, registro);
     try {
       const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
@@ -357,7 +361,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } catch (e) {
       if (e?.limite) guardarUso(e.janelas);
       throw e;
-    } finally { passo({ tipo: 'fim' }); etapas.delete(id); }
+    } finally { passo({ tipo: 'fim' }); if (etapas.get(id) === registro) etapas.delete(id); }
   }
 
   function cancelar({ conversa, pessoa }) {
