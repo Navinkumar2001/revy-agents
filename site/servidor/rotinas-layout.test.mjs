@@ -48,8 +48,11 @@ test('desligado: /rotinas dá 404 e o item Rotinas do trilho segue abrindo a se�
   assert.equal((await fetch(url + '/rotinas', { headers: { cookie } })).status, 404);
   const item = p.locator('a[data-s="rotinas"]');
   assert.equal(await item.getAttribute('href'), '/mapa#rotinas');
-  // Antes do primeiro /api/estado o clique não faz nada: tenta até a seção abrir.
-  for (let i = 0; i < 30 && !(await p.locator('#painel.on').count()); i++) { await item.click(); await p.waitForTimeout(150); }
+  // Casca da entrega 2: Rotinas mora no menu do perfil. Antes do primeiro /api/estado o clique não faz nada: tenta até a seção abrir.
+  for (let i = 0; i < 30 && !(await p.locator('#painel.on').count()); i++) {
+    if (!(await item.isVisible())) await p.click('#eu-botao');
+    await item.click(); await p.waitForTimeout(150);
+  }
   assert.equal(await p.evaluate(() => location.pathname), '/mapa');
   assert.equal(await p.locator('#painel.on').count(), 1);
 });
