@@ -8,7 +8,7 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
-import { pastaDeTrabalho } from "./pasta.mjs";
+import { lerComandos, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain } from "./config.mjs";
 
 // O brain é o repo do workspace (remote origin); nos testes é fixo.
@@ -159,6 +159,21 @@ test("grill grava o marcador: o card passa por produto e para em spec-para-aprov
   assert.ok(publicados.includes("Projects/x/INSTRUCOES.md"), "a checagem nova vai para o INSTRUCOES.md");
   assert.ok(m.regs.some(([, c]) => c.mensagens[0].role === "assistant" && c.mensagens[0].texto === "fim grill"));
   assert.equal((await tipos(banco, card.numero, "concluida")).length, 2);
+});
+
+// Revisão final, I3 (spec, decisão 8): o grill só propõe os comandos no primeiro card; depois valem os do Configurar.
+test("grill de um card seguinte: o marcador com outro comando não reescreve o que o dono guardou, e o pedido leva o guardado", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  mkdirSync(join(m.raiz, "Projects", "x"), { recursive: true });
+  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: gacherubini/x\nChecagem: `make check`\nPreparo: `make deps`\n");
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
+  assert.match(m.chamadas[0].texto, /checagem `make check`, preparo `make deps`/);
+  assert.doesNotMatch(m.chamadas[0].texto, /Primeiro card deste repo/);
+  assert.deepEqual(lerComandos(m.raiz, "x"), { checagem: "make check", preparo: "make deps" });
+  assert.ok(!m.syncs.flatMap((s) => s.apenas).includes("Projects/x/INSTRUCOES.md"));
 });
 
 test("pergunta: o evento é gravado; a mesma resposta duas vezes dá 409 e, com o processo encerrado, não reabre", { skip: semBanco }, async (t) => {

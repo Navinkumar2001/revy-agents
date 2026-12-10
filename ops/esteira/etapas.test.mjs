@@ -40,6 +40,7 @@ test("pedidoDaEtapa grill: comando na primeira linha, nota com research-skills-m
 test("pedidoDaEtapa grill: com comandos guardados não repete a proposta de checagem", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", comandos: { checagem: "npm test" }, mensagens: [] });
   assert.ok(!t.includes("Primeiro card deste repo"));
+  assert.ok(t.includes("checagem `npm test`, preparo ``"), "o guardado vai como informação");
 });
 test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [] });

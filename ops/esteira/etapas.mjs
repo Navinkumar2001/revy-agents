@@ -84,7 +84,8 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, falha }
   const nota = NOTA_DA_ESTEIRA(pasta, etapa, card);
   let notaFinal = nota;
   if (etapa === "grill" && vazio(comandos) === false) {
-    notaFinal = nota.split("\n").filter((l) => !l.startsWith("Primeiro card deste repo")).join("\n");
+    notaFinal = nota.split("\n").filter((l) => !l.startsWith("Primeiro card deste repo")).join("\n")
+      + `\nComandos guardados deste repo (o dono edita no Configurar; o painel ignora os do bloco): checagem \`${comandos.checagem ?? ""}\`, preparo \`${comandos.preparo ?? ""}\`. Não pergunte sobre eles.`;
   }
   if (skill) {
     if (SONDA.comandoAbre) partes.push(`/${skill}`);

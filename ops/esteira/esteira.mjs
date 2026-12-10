@@ -370,8 +370,10 @@ export function criarEsteira({
       const m = lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8"));
       atual = await mudar(banco, numero, { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela }, { despacho });
       if (!atual) return null;
+      // Spec, decisão 8: o grill propõe os comandos só no primeiro card do repo; depois eles são do Configurar e o
+      // marcador não reescreve o que o dono editou.
       const guardados = lerComandos(raiz, atual.projeto);
-      if (m.checagem !== guardados.checagem || m.preparo !== guardados.preparo) {
+      if (!guardados.checagem && (m.checagem !== guardados.checagem || m.preparo !== guardados.preparo)) {
         try { await gravarComandos(raiz, atual.projeto, atual.repo, { checagem: m.checagem, preparo: m.preparo }, { sincronizar }); }
         catch (e) { await anotar(numero, "aviso", { texto: `Não gravei os comandos de checagem: ${e.message}` }); }
       }
