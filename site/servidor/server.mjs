@@ -894,8 +894,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.
           if (r.aprovacao.estado === 'aceito' && r.aprovacao.tipo === 'liberar') { liberarAcao(raiz,r.aprovacao.cron,r.aprovacao.tool); await gravarNoGit([relativo.crons]); }
           // Pedido do Telegram ou do WhatsApp: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.
-          // Pedido de colaborador (aprovador): a conversa de quem pediu continua, ou ele recebe o aviso de recusa.
-          if (r.aprovacao.aprovador) Promise.resolve().then(() => retomarColaborador(r.aprovacao,dados.decisao)).catch(() => console.error('Painel: a conversa de quem pediu não foi retomada.'));
+          // Pedido de colaborador (aprovador) ou de agente delegado (conversa): a conversa de quem pediu continua, ou ele recebe o aviso de recusa.
+          if (r.aprovacao.aprovador || r.aprovacao.conversa) Promise.resolve().then(() => retomarColaborador(r.aprovacao,dados.decisao)).catch(() => console.error('Painel: a conversa de quem pediu não foi retomada.'));
           const canalDoPedido = r.aprovacao.aprovador ? 'nenhum' : caminhoDaDecisao(r.aprovacao);
           if (['telegram','whatsapp'].includes(canalDoPedido)) Promise.resolve().then(() => retomar(r.aprovacao,dados.decisao)).catch(() => console.error(`Painel: o agente não retomou a conversa do ${canalDoPedido === 'whatsapp' ? 'WhatsApp' : 'Telegram'}.`));
           return json(200,{aprovacao:publica(r.aprovacao)});

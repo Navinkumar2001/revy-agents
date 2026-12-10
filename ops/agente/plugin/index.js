@@ -118,13 +118,16 @@ export default {
       return undefined;
     });
 
+    // Para o agente delegado: de onde veio a conversa da Revy (ops/agente/delegacao.mjs). Sem o módulo, o pedido segue como painel.
+    const delegacao = modulo("agente/delegacao.mjs").catch(() => null);
     const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs")])
       .then(([a, b, r, c, p, push, s, ap, br, se, ag]) => {
         const abrir = b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR });
         return { ...a, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
       });
     // Pedido novo também vai por push para quem está sem o painel aberto (ops/operacao/push.mjs). Falhar aqui não muda a decisão.
-    const avisarPorPush = (a, pessoa, pedido) => a.push.avisar(pessoa, { titulo: "Precisa da sua aprovação", corpo: `${pedido.titulo}${pedido.onde ? ` · ${pedido.onde}` : ""}`, url: pedido.sessao ? `/conversa?abrir=${encodeURIComponent(pedido.sessao)}` : "/conversa", tag: `aprov-${pedido.id}` })
+    // Pedido de colaborador ou de um agente delegado: a conversa dele o dono não abre, então o aviso leva à Equipe (a página inicial), onde ele decide.
+    const avisarPorPush = (a, pessoa, pedido) => a.push.avisar(pessoa, { titulo: "Precisa da sua aprovação", corpo: `${pedido.titulo}${pedido.onde ? ` · ${pedido.onde}` : ""}`, url: pedido.aprovador || pedido.conversa ? "/" : pedido.sessao ? `/conversa?abrir=${encodeURIComponent(pedido.sessao)}` : "/conversa", tag: `aprov-${pedido.id}` })
       .catch((e) => api.logger?.warn?.(`brain-tetos: push do pedido falhou: ${e?.message}`));
     aprovacao.catch((erro) => api.logger?.error?.(`brain-tetos: aprovação desligada, ops/aprovacao/aprovacao.mjs ou ops/comum/banco.mjs não carregou (ação com efeito fica barrada): ${erro?.message}`));
     // No gancho de tool o OpenClaw pode não mandar `channel`: o canal vem em `requester.channel`, e `channelId` pode
@@ -183,7 +186,9 @@ export default {
         const destino = canal === "telegram" ? { chat: ctx.chatId ?? daChave(ctx)?.[2] ?? ctx.senderId ?? ctx.requester?.senderId, conta: ctx.accountId ?? ctx.requester?.accountId }
           : canal === "whatsapp" ? { chat: ctx.chatId ?? ctx.senderId ?? ctx.requester?.senderId ?? daChave(ctx)?.[2], conta: ctx.accountId ?? ctx.requester?.accountId } : null;
         // Quem não é dono pede ao dono: o pedido segue a entrada e a chamada, e só o painel dele decide (ops/aprovacao/retomar-pedido.mjs retoma a conversa).
-        const r = await a.avaliarChamada(a.registro, { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), agentes: a.lerAgentes(WORKSPACE), chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
+        const dl = await delegacao;
+        // `lerAgentes` é lida só quando o aviso ao dono precisa do nome do agente: arquivo quebrado não barra o pedido.
+        const r = await a.avaliarChamada(a.registro, { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), lerAgentes: () => a.lerAgentes(WORKSPACE), raiz: WORKSPACE, chaveDaSessao: dl?.chaveDaSessao, destinoDaChave: dl?.destinoDaChave, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
         const aprovador = r.aprovador;
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.

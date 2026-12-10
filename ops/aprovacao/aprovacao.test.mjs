@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -402,7 +402,7 @@ test("sem aprovador: o dono segue casando por chave, sem campo aprovador", async
   assert.equal((await conferir(e, { agente: "gustavo", chave: "k1", sessao: "s1", ...envio }, agora + 3)).passa, true);
 });
 
-test("aprovadorDe: colaborador (Revy ou agente) tem o dono como aprovador; dono e desconhecido, ninguém", () => {
+test("aprovadorDe: colaborador (Revy ou agente) e entrada desconhecida têm o dono como aprovador; o dono, ninguém", () => {
   const pessoas = { gustavo: { dono: true }, ana: {}, bia: { dono: false } };
   assert.equal(aprovadorDe(pessoas, "ana"), "gustavo");
   assert.equal(aprovadorDe(pessoas, "ana--financas"), "gustavo");
@@ -447,4 +447,108 @@ test("avaliarChamada: sem entrada lança e não grava pedido", async () => {
     await assert.rejects(avaliarChamada(e, { entrada, pessoas, chamada: { chave: "k", sessao: "s", ...envio } }, 1000));
   }
   assert.equal(e.linhas.size, 0);
+});
+
+// ---- Fix wave da entrega 7: o dono e o agente dele delegado ----
+
+const CHAVE_TG = "agent:gustavo:telegram:direct:555";
+const SESSAO_DEL = "0f3a9c1e-1111-4222-8333-444455556666";
+const fiacao = (chave) => ({ raiz: "/r", chaveDaSessao: (raiz, entrada, sessao) => (entrada === "gustavo--financas" && sessao === SESSAO_DEL ? chave : null), destinoDaChave: (k) => { const m = /:telegram:direct:(\d+)$/.exec(k ?? ""); return m ? { canal: "telegram", destino: m[1] } : null; } });
+const donos = { gustavo: { dono: true }, ana: {} };
+const chamadaDel = { chave: SESSAO_DEL, sessao: SESSAO_DEL, ...envio };
+
+test("I1a: o agente delegado do dono grava a conversa da Revy, o canal e o destino no pedido", async () => {
+  const e = estado();
+  const r = await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...fiacao(CHAVE_TG) }, 1000);
+  assert.equal(r.aprovador, null);
+  assert.equal(r.aprovacao.conversa, CHAVE_TG);
+  assert.equal(r.aprovacao.canal, "telegram");
+  assert.deepEqual(r.aprovacao.destino, { chat: "555" });
+  assert.equal(r.aprovacao.agente, "gustavo--financas");
+  assert.equal(r.aprovacao.chave, SESSAO_DEL);
+});
+
+test("I1a: conversa de outra pessoa ou sem chave guardada não vira conversa do pedido", async () => {
+  const e = estado();
+  const outra = await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...fiacao("agent:ana:telegram:direct:999") }, 1000);
+  assert.equal(outra.aprovacao.conversa, undefined);
+  assert.equal(outra.aprovacao.canal, null);
+  const sem = await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, sessao: "outra" }, ...fiacao(CHAVE_TG) }, 2000);
+  assert.equal(sem.aprovacao.conversa, undefined);
+  // a Revy da pessoa não guarda conversa: a chave dela já é a conversa
+  const revy = await avaliarChamada(e, { entrada: "gustavo", pessoas: donos, agentes: {}, chamada: { chave: CHAVE_TG, sessao: "s", ...envio }, ...fiacao(CHAVE_TG) }, 3000);
+  assert.equal(revy.aprovacao.conversa, undefined);
+});
+
+test("I1b: pedido com conversa decide por 'delegado'; o painel recebe o caminho sem a conversa", async () => {
+  const e = estado();
+  const r = await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...fiacao(CHAVE_TG) }, 1000);
+  assert.equal(caminhoDaDecisao(r.aprovacao), "delegado");
+  assert.equal(publica(r.aprovacao).caminho, "delegado");
+  assert.ok(!JSON.stringify(publica(r.aprovacao)).includes(CHAVE_TG));
+  assert.equal(caminhoDaDecisao({ cron: "c1", conversa: CHAVE_TG }), "rotina");
+});
+
+test("I1d: o 'sim' do dono na Revy decide o pedido do agente dele nascido naquela conversa, o mais recente", async () => {
+  const e = estado();
+  const f = fiacao(CHAVE_TG);
+  const antigo = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "A" } }, ...f }, 1000)).aprovacao;
+  const novo = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "B" } }, ...f }, 2000)).aprovacao;
+  assert.equal((await alvoDoSim(e, "gustavo", CHAVE_TG, 3000)).id, novo.id);
+  // outra conversa, outra pessoa e pedido de colaborador não casam
+  assert.equal(await alvoDoSim(e, "gustavo", "agent:gustavo:telegram:direct:777", 3000), null);
+  assert.equal(await alvoDoSim(e, "ana", CHAVE_TG, 3000), null);
+  const d = await decidir(e, { id: novo.id, agente: "gustavo", decisao: "aceitar" }, 3000);
+  assert.equal(d.aprovacao.estado, "aceito");
+  assert.equal((await alvoDoSim(e, "gustavo", CHAVE_TG, 3001)).id, antigo.id);
+});
+
+test("I1d: o canal só decide pedido de agente da própria pessoa quando ele tem conversa; o pedido de colaborador continua do dono", async () => {
+  const e = estado();
+  const comConversa = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...fiacao(CHAVE_TG) }, 1000)).aprovacao;
+  const semConversa = (await conferir(e, { agente: "gustavo--financas", chave: "k", sessao: "s", ...envio }, 1000)).aprovacao;
+  assert.deepEqual(await decidir(e, { id: semConversa.id, agente: "gustavo", decisao: "aceitar" }, 1500), { erro: "Pedido não encontrado." });
+  assert.deepEqual(await decidir(e, { id: comConversa.id, agente: "ana", decisao: "aceitar" }, 1500), { erro: "Pedido não encontrado." });
+  assert.equal((await decidir(e, { id: comConversa.id, agente: "gustavo", decisao: "aceitar" }, 1500)).aprovacao.estado, "aceito");
+  const dela = (await conferir(e, { agente: "ana--financas", chave: "k", sessao: "s", ...envio, aprovador: "gustavo", conversa: "agent:ana:telegram:direct:1" }, 1000)).aprovacao;
+  assert.deepEqual(await decidir(e, { id: dela.id, agente: "gustavo", decisao: "aceitar" }, 1500), { erro: "Pedido não encontrado." });
+});
+
+test("I1f: pedido vencido do agente do dono, com conversa, entra na lista de avisos de vencimento", async () => {
+  const e = estado();
+  const r = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...fiacao(CHAVE_TG) }, 1000)).aprovacao;
+  const sem = (await conferir(e, { agente: "gustavo--financas", chave: "k", sessao: "s", ...envio }, 1000)).aprovacao;
+  assert.deepEqual((await vencidosSemAviso(e, 1000 + VALIDADE_MS + 1)).map((x) => x.id), [r.id]);
+  assert.ok(sem.id);
+});
+
+test("I2: o 'sim' e a nota de rotina de gustavo acham o pedido gravado na entrada gustavo--financas", async () => {
+  const e = estado(), agora = 4_000_000;
+  const daRotina = (await conferir(e, { agente: "gustavo--financas", chave: "rotina-s", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x" }, cron: "c1" }, agora)).aprovacao;
+  await conferir(e, { agente: "ana--financas", chave: "rotina-t", sessao: "t", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "y" }, cron: "c2" }, agora);
+  assert.equal((await alvoDoSim(e, "gustavo", "dm", agora)).id, daRotina.id);
+  assert.match(await notaDosPedidosDeRotina(e, "gustavo", agora), /Você quer mandar um e-mail para x/);
+  assert.doesNotMatch(await notaDosPedidosDeRotina(e, "gustavo", agora), /para y/);
+  assert.equal((await decidir(e, { id: daRotina.id, agente: "gustavo", decisao: "aceitar" }, agora)).aprovacao.estado, "aceito");
+  // pedido comum de agente, sem cron nem conversa, não é alvo do sim da Revy
+  const comum = (await conferir(e, { agente: "gustavo--financas", chave: "k", sessao: "s", ...envio }, agora)).aprovacao;
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora), null);
+  assert.ok(comum.id);
+});
+
+test("I8: registro de agentes ilegível não impede o pedido do dono nem o aviso ao dono do colaborador", async () => {
+  const e = estado();
+  const quebrado = () => { throw new Error("agentes.json quebrado"); };
+  const dono = await avaliarChamada(e, { entrada: "gustavo", pessoas: donos, lerAgentes: quebrado, chamada: { chave: "k", sessao: "s", ...envio } }, 1000);
+  assert.equal(dono.passa, false);
+  assert.equal(dono.nova, true);
+  assert.equal(dono.aprovacao.estado, "pendente");
+  const delegado = await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, lerAgentes: quebrado, chamada: chamadaDel, ...fiacao(CHAVE_TG) }, 1000);
+  assert.equal(delegado.nova, true);
+  const colaborador = await avaliarChamada(e, { entrada: "ana--financas", pessoas: donos, lerAgentes: quebrado, chamada: { chave: "k", sessao: "s", ...envio } }, 1000);
+  assert.equal(colaborador.nova, true);
+  assert.match(colaborador.avisoAoDono, /^Ana pediu pelo financas: /);
+  let leituras = 0;
+  await avaliarChamada(e, { entrada: "gustavo", pessoas: donos, lerAgentes: () => { leituras++; return {}; }, chamada: { chave: "k2", sessao: "s", ...envio } }, 1000);
+  assert.equal(leituras, 0);
 });

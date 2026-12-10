@@ -8,16 +8,22 @@ import { conferir, decidir, registroEmMemoria, VALIDADE_MS } from "./aprovacao.m
 
 const SESSAO = "0f3a9c1e-1111-4222-8333-444455556666";
 const CHAVE_ANA = "agent:ana:telegram:direct:123";
+const CHAVE_GUSTAVO = "agent:gustavo:telegram:direct:555";
 const envio = { toolName: "composio__GMAIL_SEND_EMAIL", params: { recipient_email: "joao@x.com", subject: "Oi", body: "x" } };
 
 function montar() {
   const raiz = mkdtempSync(join(tmpdir(), "retomar-"));
   mkdirSync(join(raiz, "config"), { recursive: true });
-  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ["financas"] } }));
+  // O destino da conversa tem de ser o do cadastro: Telegram pelo id (módulo de várias pessoas ligado) e WhatsApp pelo número.
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 555 } }, ana: { agentes: ["financas"], telegram: { id: 123 }, numero: "+5511999999999" } }));
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" } } }));
   const pasta = join(raiz, "privado", "ana", "agentes", "financas", "delegacoes", "sessoes");
   mkdirSync(pasta, { recursive: true });
   writeFileSync(join(pasta, `${SESSAO}.chave`), CHAVE_ANA);
+  const dele = join(raiz, "privado", "gustavo", "agentes", "financas", "delegacoes", "sessoes");
+  mkdirSync(dele, { recursive: true });
+  writeFileSync(join(dele, `${SESSAO}.chave`), CHAVE_GUSTAVO);
   return raiz;
 }
 const aprovacaoDe = (extra) => ({ id: "a1", agente: "ana--financas", chave: SESSAO, sessao: SESSAO, titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito", aprovador: "gustavo", ...extra });
@@ -50,9 +56,9 @@ test("aprovado, Revy da própria ana no canal: a chave do pedido já é a da con
 
 test("recusado: avisa a pessoa fora da conversa e não roda o agente", async () => {
   const raiz = montar(), rodou = [], enviados = [];
-  await retomarPedido({ raiz, aprovacao: aprovacaoDe({ estado: "recusado" }), decisao: "recusar", rodar: async (a) => { rodou.push(a); }, enviar: { enviarAoDono: async (t) => enviados.push(["dono", t]), enviarPeloZap: async (d, t) => enviados.push([d, t]) } });
+  await retomarPedido({ raiz, aprovacao: aprovacaoDe({ estado: "recusado" }), decisao: "recusar", rodar: async (a) => { rodou.push(a); }, enviar: { enviarAoDono: async (t) => enviados.push(["dono", t]), enviarPeloZap: async (d, t) => enviados.push([d, t]), enviarAPessoa: async (a, t) => enviados.push(["pessoa", a.pessoa, a.chat, t]) } });
   assert.equal(rodou.length, 0);
-  assert.deepEqual(enviados, [["dono", "O gustavo não aprovou: mandar um e-mail para joao@x.com."]]);
+  assert.deepEqual(enviados, [["pessoa", "ana", 123, "O gustavo não aprovou: mandar um e-mail para joao@x.com."]]);
 });
 
 test("sem chave nem destino: não faz nada", async () => {
@@ -68,7 +74,7 @@ test("avisarVencidos: pedido vencido do colaborador avisa uma vez e some da list
   const raiz = montar(), registro = registroEmMemoria(), agora = 50_000_000, enviados = [];
   const a = (await conferir(registro, { agente: "ana--financas", chave: SESSAO, sessao: SESSAO, ...envio, aprovador: "gustavo" }, agora)).aprovacao;
   const dono = (await conferir(registro, { agente: "gustavo", chave: "k", sessao: "s", ...envio }, agora)).aprovacao;
-  const enviar = { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async (d, t) => enviados.push(t) };
+  const enviar = { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async (d, t) => enviados.push(t), enviarAPessoa: async (a, t) => enviados.push(t) };
   assert.deepEqual(await avisarVencidos({ registro, raiz, enviar, agora: agora + 1000 }), []);
   assert.equal(enviados.length, 0);
   const depois = agora + VALIDADE_MS + 1000;
@@ -88,4 +94,56 @@ test("chave de outra pessoa na conversa: nada é retomado", async () => {
   const raiz = montar(), rodou = [];
   await retomarPedido({ raiz, aprovacao: aprovacaoDe({ chave: "agent:bia:telegram:direct:999", sessao: "x" }), decisao: "aceitar", rodar: async (a) => { rodou.push(a); } });
   assert.equal(rodou.length, 0);
+});
+
+// ---- Fix wave: o dono e o agente dele (I1) e o destino do cadastro (I4) ----
+
+const doDono = (extra) => ({ id: "d1", agente: "gustavo--financas", chave: SESSAO, sessao: SESSAO, conversa: CHAVE_GUSTAVO, canal: "telegram", destino: { chat: "555" }, titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito", ...extra });
+
+test("I1c: aprovado pelo dono, o pedido do agente dele (sem aprovador) retoma a Revy na conversa guardada, sem 'O undefined'", async () => {
+  const raiz = montar(), chamadas = [];
+  await retomarPedido({ raiz, aprovacao: doDono({ chave: "outra", sessao: "sem-arquivo" }), decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
+  assert.equal(chamadas.length, 1);
+  const argv = chamadas[0], val = (o) => argv[argv.indexOf(o) + 1];
+  assert.equal(val("--agent"), "gustavo");
+  assert.equal(val("--session-key"), CHAVE_GUSTAVO);
+  assert.equal(val("--reply-to"), "555");
+  assert.match(val("--message"), /^Você aprovou "mandar um e-mail para joao@x.com". Peça de novo a Finanças com perguntar_ao_agente/);
+  assert.doesNotMatch(val("--message"), /undefined/);
+});
+
+test("I1c: recusado pelo dono, ele recebe o aviso fora da conversa", async () => {
+  const raiz = montar(), rodou = [], enviados = [];
+  await retomarPedido({ raiz, aprovacao: doDono({ estado: "recusado" }), decisao: "recusar", rodar: async (a) => { rodou.push(a); }, enviar: { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async () => {} } });
+  assert.equal(rodou.length, 0);
+  assert.deepEqual(enviados, ["Você não aprovou: mandar um e-mail para joao@x.com."]);
+});
+
+test("I1f: pedido do agente do dono que venceu avisa o dono pelo canal da conversa, uma vez", async () => {
+  const raiz = montar(), registro = registroEmMemoria(), agora = 60_000_000, enviados = [];
+  const r = (await conferir(registro, { agente: "gustavo--financas", chave: SESSAO, sessao: SESSAO, ...envio, conversa: CHAVE_GUSTAVO, canal: "telegram", destino: { chat: "555" } }, agora)).aprovacao;
+  const enviar = { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async () => {} };
+  assert.deepEqual(await avisarVencidos({ registro, raiz, enviar, agora: agora + VALIDADE_MS + 1000 }), [r.id]);
+  assert.deepEqual(enviados, ['O pedido "mandar um e-mail para joao@x.com" venceu antes da aprovação. Peça de novo se ainda precisar.']);
+  assert.deepEqual(await avisarVencidos({ registro, raiz, enviar, agora: agora + VALIDADE_MS + 2000 }), []);
+});
+
+test("I4: conversa do Telegram com chat que não é o cadastrado da pessoa não é retomada nem avisada", async () => {
+  const raiz = montar(), rodou = [], enviados = [];
+  const enviar = { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async (d, t) => enviados.push(t), enviarAPessoa: async (a, t) => enviados.push(t) };
+  for (const decisao of ["aceitar", "recusar"])
+    await retomarPedido({ raiz, aprovacao: aprovacaoDe({ conversa: "agent:ana:telegram:direct:999", chave: "x", sessao: "y" }), decisao, rodar: async (a) => { rodou.push(a); }, enviar });
+  // o chat do dono não vale para ana
+  await retomarPedido({ raiz, aprovacao: aprovacaoDe({ chave: "agent:ana:telegram:direct:555", sessao: "y" }), decisao: "aceitar", rodar: async (a) => { rodou.push(a); }, enviar });
+  assert.deepEqual([rodou.length, enviados.length], [0, 0]);
+});
+
+test("I4: WhatsApp só no número cadastrado da pessoa, em qualquer das duas formas", async () => {
+  const raiz = montar(), rodou = [];
+  const rodar = async (a) => { rodou.push(a); };
+  await retomarPedido({ raiz, aprovacao: aprovacaoDe({ conversa: "agent:ana:whatsapp:direct:+5511888888888", chave: "x" }), decisao: "aceitar", estado: {}, rodar });
+  assert.equal(rodou.length, 0);
+  await retomarPedido({ raiz, aprovacao: aprovacaoDe({ conversa: "agent:ana:whatsapp:direct:+551199999999", chave: "x" }), decisao: "aceitar", estado: {}, rodar });
+  await retomarPedido({ raiz, aprovacao: aprovacaoDe({ conversa: "agent:ana:whatsapp:direct:+5511999999999", chave: "x" }), decisao: "aceitar", estado: {}, rodar });
+  assert.equal(rodou.length, 2);
 });

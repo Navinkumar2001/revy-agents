@@ -248,6 +248,7 @@ Regras:
 3. O resto você mesma responde.
 4. Nome de agente que não está nesta lista: chame perguntar_ao_agente do mesmo jeito; ela responde o que dizer.
 5. Repasse o texto que a tool devolver sem mudar.
+6. Quando a pessoa aprovar ("sim") um pedido que um agente fez, chame perguntar_ao_agente de novo com o mesmo pedido.
 `);
 }
 

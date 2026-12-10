@@ -455,6 +455,7 @@ test("sincronizar gera o EQUIPE.md da Revy só com os agentes da pessoa, e o apa
   const equipe = readFileSync(join(r, "privado", "ana", "EQUIPE.md"), "utf8");
   assert.ok(equipe.includes('- Finanças (perguntar_ao_agente com agente "financas"): Cuida das contas.'));
   assert.ok(equipe.startsWith("# Sua equipe\n\nVocê é a Revy de ana."));
+  assert.ok(equipe.includes('\n6. Quando a pessoa aprovar ("sim") um pedido que um agente fez, chame perguntar_ao_agente de novo com o mesmo pedido.\n'));
   assert.ok(!equipe.includes("Vendas"));
   assert.ok(readFileSync(join(r, "privado", "ana", "AGENTS.md"), "utf8").startsWith("Leia EQUIPE.md antes de responder.\n\n# AGENTS.md"));
   assert.ok(!readFileSync(join(r, "privado", "ana", "agentes", id, "AGENTS.md"), "utf8").includes("EQUIPE.md"));

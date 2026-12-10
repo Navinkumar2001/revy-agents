@@ -3,31 +3,23 @@
 // entrada e hash, ops/aprovacao/aprovacao.mjs). Recusado ou vencido, a pessoa recebe o aviso fora da conversa.
 import { chaveDaSessao, destinoDaChave, argvDeEntrega, rodarNoGateway } from "../agente/delegacao.mjs";
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada, REVY } from "../agente/agentes.mjs";
-import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
-import { enviarWhatsapp, numeroParaEnvio } from "../canal/whatsapp.mjs";
+import { numeroParaEnvio } from "../canal/whatsapp.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
-import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { acaoDoTitulo, marcarAvisado, vencidosSemAviso } from "./aprovacao.mjs";
-import { enviarForaDaConversa } from "./fora-da-conversa.mjs";
+import { enviosDoMotor } from "./envios-do-motor.mjs";
+import { destinoEhDaPessoa, enviarForaDaConversa } from "./fora-da-conversa.mjs";
 
-// Os mesmos envios que o gancho do plugin entrega a enviarForaDaConversa, para quem roda fora do gateway (painel e timer).
-export function enviosDoMotor(raiz, { ambiente = process.env } = {}) {
-  return {
-    enviarAoDono: async (texto) => {
-      const cfg = configDoTelegram(ambiente, lerPessoas(raiz));
-      if (!cfg) throw new Error("Telegram não configurado");
-      await enviarTelegram(cfg, { para: "dono", texto });
-    },
-    enviarPeloZap: (destino, texto) => enviarWhatsapp(destino, texto, { raiz, env: ambiente }),
-  };
-}
+export { enviosDoMotor };
 
-// A conversa da pessoa: a chave do próprio pedido (Revy dela no canal) ou a da sessão delegada (agente dela).
+// A conversa da pessoa: a que o pedido do agente guardou (`conversa`), a chave do próprio pedido (Revy dela no canal) ou a da
+// sessão delegada. Só a conversa da própria pessoa, com o destino do cadastro dela: chave de outra pessoa ou número que não é o
+// dela não é retomado nem recebe aviso.
 function conversaDe(raiz, r) {
-  const chave = destinoDaChave(r.chave) ? r.chave : chaveDaSessao(raiz, r.agente, r.sessao);
+  const pessoa = pessoaDaEntrada(r.agente ?? "");
+  const chave = r.conversa ?? (destinoDaChave(r.chave) ? r.chave : chaveDaSessao(raiz, r.agente, r.sessao));
   const alvo = destinoDaChave(chave);
-  // Só a conversa da própria pessoa: chave de outra pessoa não é retomada nem recebe aviso.
-  return alvo && String(chave).startsWith(`agent:${pessoaDaEntrada(r.agente)}:`) ? { chave, ...alvo } : null;
+  if (!alvo || !String(chave).startsWith(`agent:${pessoa}:`) || !destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
+  return { chave, ...alvo };
 }
 
 async function avisarNoCanal(raiz, r, { canal, destino }, texto, enviar, estado) {
@@ -38,18 +30,19 @@ async function avisarNoCanal(raiz, r, { canal, destino }, texto, enviar, estado)
 export async function retomarPedido({ raiz, aprovacao: r, decisao, rodar = rodarNoGateway(raiz), enviar = enviosDoMotor(raiz), estado }) {
   const conversa = conversaDe(raiz, r);
   if (!conversa) return;
-  const dono = r.aprovador, acao = acaoDoTitulo(r.titulo);
-  if (decisao !== "aceitar") return avisarNoCanal(raiz, r, conversa, `O ${dono} não aprovou: ${acao}.`, enviar, estado);
+  // Sem `aprovador`, quem decidiu foi o próprio dono, sobre o pedido de um agente dele.
+  const quem = r.aprovador ? `O ${r.aprovador}` : "Você", acao = acaoDoTitulo(r.titulo);
+  if (decisao !== "aceitar") return avisarNoCanal(raiz, r, conversa, `${quem} não aprovou: ${acao}.`, enviar, estado);
   const pessoa = pessoaDaEntrada(r.agente), agente = agenteDaEntrada(r.agente);
-  let aviso = `O ${dono} aprovou "${acao}". Pode fazer agora.`;
+  let aviso = `${quem} aprovou "${acao}". Pode fazer agora.`;
   if (agente !== REVY) {
     const nome = lerAgentes(raiz)[agente]?.nome ?? agente;
-    aviso = `O ${dono} aprovou "${acao}". Peça de novo a ${nome} com perguntar_ao_agente para fazer agora, e mande à pessoa: "O ${dono} aprovou. ${nome} vai fazer agora."`;
+    aviso = `${quem} aprovou "${acao}". Peça de novo a ${nome} com perguntar_ao_agente para fazer agora, e mande à pessoa: "${r.aprovador ? `O ${r.aprovador} aprovou` : "Aprovado"}. ${nome} vai fazer agora."`;
   }
   await rodar(argvDeEntrega(raiz, { pessoa, chave: conversa.chave, canal: conversa.canal, destino: conversa.destino, aviso, estado }));
 }
 
-// Passo do timer: pedido de colaborador que venceu sem o dono responder. A troca para `avisado` é o desempate: um só envia.
+// Passo do timer: pedido de colaborador (ou de agente delegado, com conversa) que venceu sem o dono responder. A troca para `avisado` é o desempate: um só envia.
 export async function avisarVencidos({ registro, raiz, enviar = enviosDoMotor(raiz), agora = Date.now(), estado }) {
   const avisados = [];
   for (const r of await vencidosSemAviso(registro, agora)) {

@@ -749,3 +749,20 @@ test('aprovações: pedido de colaborador sobe para o dono, e decidir retoma a c
  await new Promise(r=>setTimeout(r,20));
  assert.deepEqual(chamadas,[[dela.id,'aceitar']]); assert.deepEqual(canal,[]);
 });
+
+test('aprovações: pedido do agente do dono (com conversa, sem aprovador) decide por POST e retoma a conversa, não o retomar do canal', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{gustavo:{dono:true},ana:{agentes:['financas']}}); await writeFile(join(raiz,'.env'),'x');
+ const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
+ const envio={toolName:'composio__GMAIL_SEND_EMAIL',params:{recipient_email:'joao@x.com',subject:'Oi',body:'x'}};
+ const dele=(await conferir(estado,{agente:'gustavo--financas',chave:'11111111-2222-3333-4444-555555555555',sessao:'11111111-2222-3333-4444-555555555555',...envio,conversa:'agent:gustavo:telegram:direct:555',canal:'telegram',destino:{chat:'555'}})).aprovacao;
+ const chamadas=[], canal=[];
+ const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado,retomar:async(r)=>{canal.push(r.id);},retomarColaborador:async(r,d)=>{chamadas.push([r.id,d]);}}); const headers=await sessao();
+ const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
+ const sino=await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json();
+ assert.deepEqual(sino.aprovacoes.map(a=>[a.id,a.caminho,a.aprovador]),[[dele.id,'delegado',null]]);
+ assert.ok(!JSON.stringify(sino).includes('agent:gustavo:telegram'));
+ const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
+ assert.equal((await decidir({id:dele.id,decisao:'aceitar'})).status,200);
+ await new Promise(r=>setTimeout(r,20));
+ assert.deepEqual(chamadas,[[dele.id,'aceitar']]); assert.deepEqual(canal,[]);
+});
