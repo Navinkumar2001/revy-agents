@@ -35,3 +35,6 @@ test("ehOBrain", () => {
   assert.equal(ehOBrain("GacheRubini/Gustavo-Brain"), true);
   assert.equal(ehOBrain("gacherubini/x"), false);
 });
+test("repo repetido (sem diferenciar maiúscula) dá 400", () => {
+  assert.throws(() => validarEsteira({ repos: [{ repo: "a/b", projeto: "p" }, { repo: "A/B", projeto: "q" }] }), status400("Repo repetido: A/B."));
+});

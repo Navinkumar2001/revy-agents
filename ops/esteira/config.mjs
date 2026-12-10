@@ -30,9 +30,13 @@ export function validarEsteira(v) {
   if (v.repos !== undefined) {
     if (!Array.isArray(v.repos)) throw erro(400, "Os repos da esteira devem ser uma lista.");
     if (v.repos.length > MAX_REPOS) throw erro(400, `A esteira aceita no máximo ${MAX_REPOS} repos.`);
+    const vistos = new Set();
     repos = v.repos.map((r) => {
       if (!objeto(r) || typeof r.repo !== "string" || !REPO.test(r.repo.trim())) throw erro(400, `Repo inválido: ${objeto(r) ? String(r.repo) : String(r)}.`);
       if (typeof r.projeto !== "string" || !SLUG.test(r.projeto)) throw erro(400, `Projeto inválido: ${String(r.projeto)}.`);
+      const chave = r.repo.trim().toLowerCase();
+      if (vistos.has(chave)) throw erro(400, `Repo repetido: ${r.repo.trim()}.`);
+      vistos.add(chave);
       const item = { repo: r.repo.trim(), projeto: r.projeto };
       if (r.conta !== undefined) {
         if (typeof r.conta !== "string" || !r.conta.trim()) throw erro(400, `Conta inválida: ${String(r.conta)}.`);

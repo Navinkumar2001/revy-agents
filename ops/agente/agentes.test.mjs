@@ -94,3 +94,16 @@ test("esteira: salvar sem o bloco mantém o gravado; trocar de modelo ou mandar 
   salvarAgente(r, id, { ...ok, nome: "Dev3" });
   assert.equal(lerAgentes(r)[id].esteira, undefined);
 });
+
+test("esteira gravada inválida lê como o padrão e avisa; a válida volta igual", (t) => {
+  const r = tmp(); const av = []; t.mock.method(console, "warn", (m) => av.push(m));
+  const valida = { ...ESTEIRA_PADRAO, freios: { ...ESTEIRA_PADRAO.freios, voltas: 7 } };
+  const base = { nome: "Dev", personagem: "carreira", faz: "", instrucoes: "", modelo: "claude", contas: [] };
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { ruim: { ...base, esteira: { freios: { voltas: 999 }, repos: "lixo" } }, boa: { ...base, esteira: valida } } }));
+  const lidos = lerAgentes(r);
+  assert.deepEqual(lidos.ruim.esteira, ESTEIRA_PADRAO);
+  assert.deepEqual(lidos.boa.esteira, valida);
+  assert.ok(av.some((m) => m.includes("ruim")));
+  salvarAgente(r, "ruim", { ...base, nome: "Dev2" });
+  assert.deepEqual(lerAgentes(r).ruim.esteira, ESTEIRA_PADRAO);
+});
