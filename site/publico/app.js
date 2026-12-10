@@ -36,14 +36,14 @@ function nomePessoa(id) {return estado.pessoas.find(p=>p.id===id)?.nome || id;}
 // O perfil em foco: a pessoa escolhida, ou a dona do cron escolhido. Filtra rotinas, erros e atividade.
 function pessoaSelecionada() {
   if(!selecionado)return null;
-  if(selecionado.tipo==='pessoa')return estado.agentes?null:selecionado.id;   // agente não é pessoa: erros e atividade não trazem o agente, ficam sem filtro
+  if(selecionado.tipo==='pessoa')return selecionado.agente?null:selecionado.id;   // agente não é pessoa: erros e atividade não trazem o agente, ficam sem filtro
   return selecionado.tipo==='cron'?estado.crons.find(c=>c.id===selecionado.id)?.pessoa??null:null;
 }
 // O agente em foco: só com agentes no estado, o escolhido no anel. Filtra as rotinas (o agente de cada uma está no estado).
-function agenteSelecionado() {return estado.agentes&&selecionado?.tipo==='pessoa'?selecionado.id:null;}
+function agenteSelecionado() {return estado.agentes&&selecionado?.tipo==='pessoa'&&selecionado.agente?selecionado.id:null;}
 function itemSelecionado() {
   if(!selecionado)return null;
-  return {fonte:estado.conexoes,cron:estado.crons,skill:estado.skills,pessoa:estado.agentes??estado.pessoas}[selecionado.tipo]?.find(i=>i.id===selecionado.id)||null;
+  return {fonte:estado.conexoes,cron:estado.crons,skill:estado.skills,pessoa:selecionado.agente?estado.agentes:estado.pessoas}[selecionado.tipo]?.find(i=>i.id===selecionado.id)||null;
 }
 const falhou=(item)=>item.estado==='falha recente'||item.resultado==='falha';
 const relogio=v=>new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v));
@@ -63,7 +63,7 @@ function desenharDetalhe(item,tipo) {
   const d=$('detalhe');d.replaceChildren();
   $('tipo-selecao').textContent={fonte:'Fonte do escritório',cron:'Tarefa agendada',skill:'Repertório do agente',pessoa:item.personagem?'Agente':'Perfil da pessoa'}[tipo];
   const titulo=elemento('h3');
-  if(tipo==='pessoa'&&item.personagem){const av=elemento('span');av.innerHTML=avatarHtml(item,96);ajustarAvatares(av);titulo.append(av.firstElementChild);}   // avatarHtml escapa o nome
+  if(tipo==='pessoa'&&item.personagem){const av=elemento('span');av.innerHTML=avatarHtml(item,96,'deco');ajustarAvatares(av);titulo.append(av.firstElementChild);}   // avatarHtml escapa o nome
   else if(tipo==='pessoa')titulo.append(elemento('span',item.nome[0],'avatar'));
   else if(tipo==='fonte')titulo.append(pastilha(item.id,item.modelo,item.estado==='não configurado'?'off':'',item.marca));
   else {const p=elemento('i',undefined,'ponto');p.style.setProperty('--c',falhou(item)?'var(--red)':COR_TIPO[tipo]);titulo.append(p);}
@@ -157,7 +157,7 @@ function liberarNaRotina(item) {
   caixa.append(msg);return caixa;
 }
 function selecionar(item,tipo,noMapa=true) {
-  selecionado={id:item.id,tipo};
+  selecionado={id:item.id,tipo,agente:!!item.personagem};   // pessoa e agente dividem o tipo pessoa; a lista Pessoas não traz agente
   if(noMapa)mapa.selecionar(tipo,item.id);
   desenharDetalhe(item,tipo);$('ficha').classList.add('on');
   renderSecao(false);

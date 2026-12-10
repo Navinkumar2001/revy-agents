@@ -24,6 +24,10 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
     lista[id] = { nome: i === 0 ? 'Finanças' : 'Agente ' + i, personagem: i === 0 ? 'financas' : PERSONAGENS[i % PERSONAGENS.length], faz: i === 0 ? 'Cuida do <dinheiro>.' : 'Faz coisas.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' };
   }
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: lista }));
+  // cinco rotinas sem agente (giram em volta da Revy, espalhadas) e uma por agente
+  const crons = [1, 2, 3, 4, 5].map(i => ({ id: 'solta-' + i, pessoa: 'ana', horario: '0 8 * * *' }));
+  for (const id of Object.keys(lista)) crons.push({ id: 'de-' + id, pessoa: 'ana', agente: id, horario: '0 9 * * *' });
+  await writeFile(join(raiz, relativo.crons), JSON.stringify(crons));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); let navegador; t.after(async () => { await navegador?.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
@@ -55,11 +59,11 @@ test('15 agentes a 1920x1000: nenhum par de rostos vizinhos se cruza', { skip: !
   }
   // rótulos: nenhum par se cruza e nenhum cobre rosto (o próprio ou o de outro); o rótulo AGENTES também fica livre
   for (let i = 0; i < cs.length; i++) {
-    for (let j = i + 1; j < cs.length; j++) assert.ok(!cruzaCaixas(cs[i].rotulo, cs[j].rotulo), `rótulos de ${cs[i].id} e ${cs[j].id} se cruzam`);
-    for (const c of cs) assert.ok(!cruzaCirculo(cs[i].rotulo, c), `rótulo de ${cs[i].id} cobre o rosto de ${c.id}`);
+    if (cs[i].rotulo) for (let j = i + 1; j < cs.length; j++) if (cs[j].rotulo) assert.ok(!cruzaCaixas(cs[i].rotulo, cs[j].rotulo), `rótulos de ${cs[i].id} e ${cs[j].id} se cruzam`);
+    if (cs[i].rotulo) for (const c of cs) assert.ok(!cruzaCirculo(cs[i].rotulo, c), `rótulo de ${cs[i].id} cobre o rosto de ${c.id}`);
   }
   const [ax, ay, aw, ah] = nums(await p.locator('#mapa').getAttribute('data-anel')), anel = { x: ax, y: ay, w: aw, h: ah };
-  for (const c of cs) { assert.ok(!cruzaCirculo(anel, c), `rótulo AGENTES cobre o rosto de ${c.id}`); assert.ok(!cruzaCaixas(anel, c.rotulo), `rótulo AGENTES cobre o rótulo de ${c.id}`); }
+  for (const c of cs) { assert.ok(!cruzaCirculo(anel, c), `rótulo AGENTES cobre o rosto de ${c.id}`); assert.ok(!c.rotulo || !cruzaCaixas(anel, c.rotulo), `rótulo AGENTES cobre o rótulo de ${c.id}`); }
 });
 
 test('buscar "finan" seleciona pessoa:financas e a ficha liga para a conversa e a configuração', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -83,4 +87,46 @@ test('celular 390x844 com 15 agentes: rostos e rótulos ficam dentro do canvas',
     assert.ok(c.x - c.r >= 0 && c.x + c.r <= 390, `rosto de ${c.id} fora do canvas: x ${c.x}`);
     if (c.rotulo) assert.ok(c.rotulo.x >= 0 && c.rotulo.x + c.rotulo.w <= 390, `rótulo de ${c.id} fora do canvas: x ${c.rotulo.x} largura ${c.rotulo.w}`);
   }
+});
+
+const rotinas = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-id^="cron:"][data-caixa]')].map(li => li.dataset.caixa))
+  .then(l => l.map(c => { const [x, y, r] = nums(c); return { x, y, r }; }));
+const semRotuloSobreRotina = async (p, esperadas) => {
+  const cs = await caixas(p), rs = await rotinas(p);
+  assert.equal(rs.length, esperadas, 'rotinas expostas na lista');
+  for (const c of cs) if (c.rotulo) for (const r of rs) assert.ok(!cruzaCirculo(c.rotulo, r), `rótulo de ${c.id} cai sobre a rotina em (${r.x}, ${r.y})`);
+  return cs;
+};
+
+test('rotinas: nenhum rótulo de agente cobre uma rotina, a 1920 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+  const grande = await subir(t);
+  const cg = await semRotuloSobreRotina(grande, 19);
+  assert.ok(cg.some(c => c.rotulo), 'a 1920 ainda sobra nome visível');
+  const pequeno = await subir(t, { largura: 390, altura: 844 });
+  await semRotuloSobreRotina(pequeno, 19);
+});
+
+test('com 5 agentes a 1920 os nomes que cabem não cobrem rotinas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { agentes: 5 });
+  await p.waitForTimeout(500);
+  const cs = await caixas(p), rs = await rotinas(p);
+  assert.ok(rs.length >= 5);
+  for (const c of cs) if (c.rotulo) for (const r of rs) assert.ok(!cruzaCirculo(c.rotulo, r), `rótulo de ${c.id} cai sobre uma rotina`);
+});
+
+test('a busca ignora acento: "financas" acha Finanças', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.fill('#busca', 'financas');
+  await p.waitForSelector('#ficha.on');
+  assert.equal(await p.locator('#detalhe a[href="/conversa?agente=financas"]').count(), 1);
+});
+
+test('/mapa#pessoas: escolher uma pessoa mantém a ficha aberta depois da leitura seguinte', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.goto(p.url().replace(/#.*$/, '') + '#pessoas'); await p.reload();
+  await p.locator('button.linha[data-k="pessoa:ana"]').click();
+  await p.waitForSelector('#ficha.on');
+  assert.match(await p.locator('#detalhe').textContent(), /ana/i);
+  await p.waitForTimeout(6000);   // a leitura roda a cada 5 s
+  assert.equal(await p.locator('#ficha.on').count(), 1);
 });

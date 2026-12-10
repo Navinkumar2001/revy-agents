@@ -1,6 +1,7 @@
 // Mapa do painel em canvas: os mesmos nós em quatro vistas, com a troca animada entre elas.
 // Tudo que muda a sensação fica em T.
 import { iconeFonte, marcaFonte } from './galaxia.mjs';
+import { PERSONAGENS } from './personagens.mjs';
 
 const T = { MORPH: 950, ESCADA: 300, CAM: 5.5, FADE: 9, GIRO: .11, DERIVA: 2.4, PULSOS: 12, APAGADO: .09, ZOOM_VOO: 1.6, ONDA: 1600 };
 // Cores do canvas: os papéis da Revy lidos do CSS (revy-tokens.css), relidos quando o tema troca (evento revy-tema).
@@ -29,7 +30,8 @@ export const passoDasRotinas = irmaos => Math.min(1.15, Math.PI / Math.max(1, ir
 export const rotuloDoAnel = estado => Array.isArray(estado.agentes) ? 'AGENTES' : 'PESSOAS';
 export const anguloDoAnel = (i, n) => -Math.PI / 2 + ((i + .5) / Math.max(1, n)) * TAU;
 const RAIO_ROSTO = 19 / 15;   // o rosto pede mais chão que a letra
-const rostoDe = personagem => /^[a-z0-9_-]+$/.test(personagem ?? '') ? '/personagens/' + personagem + '-rosto.png' : null;
+const rostoDe = personagem => '/personagens/' + (PERSONAGENS.includes(personagem) ? personagem : 'revy') + '-rosto.png';   // desconhecido cai na Revy, como avatarHtml
+const sem = t => String(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export function ligacoes(estado) {
   const fontes = new Set(estado.conexoes.map(f => f.id));
@@ -86,6 +88,7 @@ function desenhoDaFonte(id, modelo, imagem) {
 export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   const g = cv.getContext('2d'), RM = matchMedia('(prefers-reduced-motion:reduce)').matches;
   let nos = [], elos = [], rotuloAnel = 'PESSOAS', pessoas = [], crons = [], skills = [], fontes = [], ordem = [], porChave = new Map();
+  let gravarLi = false, tLi = -1e9;   // os data-* da lista acessível se renovam a cada 200 ms, não a cada quadro
   let W = 1, H = 1, base = 1, dens = 1, hex = null, vista = 'orbitas', giro = 0, vGiro = 0, curva = 1, agora = 0, luz = RM ? 1 : 0;
   let mov = !RM, nomes = null, filtro = null, sel = null, hov = null, foc = null, seguir = false, aberto = false, ox = 0, oy = 0, arr = null, primeira = true;
   lerCores(); addEventListener('revy-tema', () => { lerCores(); hex = null; });
@@ -97,11 +100,14 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   const ausente = n => n.item.estado === 'não configurado';
 
   // ── vistas: cada uma só diz onde cada nó mora ─────────────────────────────
+  // Com agentes as rotinas ficam mais longe (255 em vez de 205): os nomes dos rostos saem pelo lado de fora do anel
+  // e precisam de chão antes delas.
+  const raioRotinas = () => rotuloAnel === 'AGENTES' ? 255 : 205;
   const angP = i => anguloDoAnel(i, pessoas.length);
   const LUGAR = {
     orbitas(n) {
       if (n.tipo === 'pessoa') return pol(125, angP(n.i));
-      if (n.tipo === 'cron') return pol(205, (n.dono ? angP(n.dono.i) : Math.PI / 2) + (n.k - (n.irmaos - 1) / 2) * passoDasRotinas(n.irmaos));
+      if (n.tipo === 'cron') return pol(raioRotinas(), (n.dono ? angP(n.dono.i) : Math.PI / 2) + (n.k - (n.irmaos - 1) / 2) * passoDasRotinas(n.irmaos));
       if (n.tipo === 'skill') { const filas = skills.length > 22 ? 2 : 1, fila = n.i % filas; return pol(295 + fila * 52, (n.i / skills.length) * TAU + fila * .09 - 1.2); }
       return pol(430, (n.i / fontes.length) * TAU - Math.PI / 2 + Math.PI / fontes.length);
     },
@@ -137,7 +143,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       const chave = tipo + ':' + item.id, n = antes.get(chave) || { tipo, chave, a: primeira ? 1 : 0, s: 1, x: 0, y: 0, d: 1, fx: 0, fy: 0, fd: 1, t0: performance.now(), fase: novo.size * 1.7, onda: -1e9 };
       n.item = item; n.id = item.id; n.nome = item.nome || item.id; n.viz = new Set(); novo.set(chave, n);
       if (tipo === 'fonte') n.desenho = desenhoDaFonte(item.id, item.modelo, item.marca);
-      if (tipo === 'pessoa' && item.personagem && !n.rosto) { const src = rostoDe(item.personagem); if (src) { n.rosto = new Image(); n.rosto.src = src; } }
+      if (tipo === 'pessoa' && item.personagem && !n.rosto) { n.rosto = new Image(); n.rosto.src = rostoDe(item.personagem); }
       return n;
     };
     const agente = pegar('agente', { id: 'agente', nome: estado.centro || 'Agente' });
@@ -188,13 +194,13 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   function guias() {
     const [cx, cy] = tela(0, 0), k = cam.z * base, foco = sel || hov;
     g.lineWidth = 1; g.font = `600 ${Math.max(9, 10 * Math.sqrt(cam.z))}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
-    if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, rotuloAnel, COR.pessoa, pessoas.length], [205, 'ROTINAS', COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, 'FONTES', COR.fonte, fontes.length]]) {
+    if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, rotuloAnel, COR.pessoa, pessoas.length], [raioRotinas(), 'ROTINAS', COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, 'FONTES', COR.fonte, fontes.length]]) {
       // órbita sem nenhum nó fica tracejada e apagada: o lugar existe, só está vazio
       g.globalAlpha = guia.orbitas * (tem ? .16 : .08); g.strokeStyle = P.muted; if (!tem) g.setLineDash([3, 7]); g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); g.setLineDash([]);
       // com rostos o anel está coberto por eles: o rótulo desce para dentro dele, onde não há rosto
       const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14, ly = cy - (rot === 'AGENTES' ? r - 58 : r) * k;
-      if (rot === 'AGENTES' && w > r * k * 1.3) { cv.removeAttribute('data-anel'); continue; }   // celular: o rótulo é mais largo que o miolo do anel e cobriria os rostos
-      if (rot === 'AGENTES') cv.dataset.anel = [cx - w / 2, ly - 8, w, 16].map(v => Math.round(v)).join(' ');
+      if (rot === 'AGENTES' && w > r * k * 1.3) { if (gravarLi) cv.removeAttribute('data-anel'); continue; }   // celular: o rótulo é mais largo que o miolo do anel e cobriria os rostos
+      if (rot === 'AGENTES' && gravarLi) cv.dataset.anel = [cx - w / 2, ly - 8, w, 16].map(v => Math.round(v)).join(' ');
       g.globalAlpha = guia.orbitas; g.fillStyle = P.bg; g.fillRect(cx - w / 2, ly - 8, w, 16);
       g.globalAlpha = guia.orbitas * (foco ? .25 : tem ? .85 : .4); g.fillStyle = cor; g.fillText(texto, cx, ly + 4);
     }
@@ -210,6 +216,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   }
   function quadro(ms) {
     const dt = Math.min(.05, (ms - agora) / 1000 || 0); agora = ms;
+    gravarLi = ms - tLi >= 200; if (gravarLi) tLi = ms;
     const foco = sel || hov, vivo = mov && !RM;
     vGiro = aprox(vGiro, vivo && !sel ? T.GIRO : 0, 3, dt); giro += vGiro * dt;
     curva = aprox(curva, CURVA[vista], 4, dt); luz = aprox(luz, 1, 1.4, dt);
@@ -271,24 +278,32 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       else if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
       const apertado = n.tipo === 'pessoa' && n.rosto && pessoas.length > 1 && 4 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8 < 56;   // cordas curtas: o nome não cabe no anel
       const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && !apertado && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
+      n.rotStr = null;
       if (rotulo && n.a > .5) {
         const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
         g.font = grande ? `650 ${12 * Math.sqrt(k)}px Manrope,sans-serif` : `500 ${10.5 * Math.sqrt(k)}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
         // rótulo embaixo do nó; na roda ele escorrega para fora do círculo
-        let nome = n.nome;
-        // rosto no anel: o rótulo sai radialmente para fora, os vizinhos se alternam em duas filas e cada um cabe em duas cordas
+        let nome = n.nome, escondido = false;
+        // rosto no anel: o rótulo sai radialmente para fora, os vizinhos se alternam em duas filas e cada um cabe em duas cordas;
+        // e termina antes da faixa das rotinas: se nem encurtado cabe, o nome só aparece no foco
         const face = n.tipo === 'pessoa' && n.rosto && guia.orbitas > .99 && guia.roda < .01 && pessoas.length > 1;
-        if (face) { const max = 4 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8; while (nome.length > 1 && g.measureText(nome).width > max) nome = nome.slice(0, -2).trimEnd() + '…'; }
-        const w = g.measureText(nome).width, h = Math.hypot(n.x, n.y) || 1, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q;
-        let tx = x + dx * (r + 10 + w / 2), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
-        if (face) {   // caixa (w+8 x 15) encostada na tangente do rosto, na direção radial; a fila de fora sobe 16 px
-          const ux = n.x / h, uy = n.y / h, d = r + 6 + Math.abs(ux) * (w / 2 + 4) + Math.abs(uy) * 7.5 + (n.i % 2) * 16;
-          tx = x + ux * d; ty = y + uy * d + 3.5;
-          if (n.li) n.li.dataset.rotulo = [tx - w / 2 - 4, ty - 11, w + 8, 15].map(v => Math.round(v * 10) / 10).join(' ');
+        const h = Math.hypot(n.x, n.y) || 1, ux = n.x / h, uy = n.y / h;
+        const pos = w => { const d = r + 6 + Math.abs(ux) * (w / 2 + 4) + Math.abs(uy) * 7.5 + (n.i % 2) * 16; return [x + ux * d, y + uy * d + 3.5]; };
+        if (face && n !== foco) {
+          const max = 4 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8, [cx0, cy0] = tela(0, 0), banda = raioRotinas() * cam.z * base - RAIO.cron * k * 1.5 - 3;
+          const cabe = w => { const [tx, ty] = pos(w); return [-1, 1].every(sx => [ty - 11, ty + 4].every(yy => Math.hypot(tx + sx * (w / 2 + 4) - cx0, yy - cy0) <= banda)); };
+          while (nome.length > 1 && (g.measureText(nome).width > max || !cabe(g.measureText(nome).width))) nome = nome.slice(0, -2).trimEnd() + '…';
+          escondido = nome.length < 4 || !cabe(g.measureText(nome).width);
         }
-        g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(nome, tx, ty);
+        const w = g.measureText(nome).width, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q;
+        let tx = x + dx * (r + 10 + w / 2), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
+        if (face) { [tx, ty] = pos(w); n.rotStr = escondido ? null : [tx - w / 2 - 4, ty - 11, w + 8, 15].map(v => Math.round(v * 10) / 10).join(' '); }
+        if (!escondido) { g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(nome, tx, ty); }
       }
-      if (n.tipo === 'pessoa' && n.rosto && !(ms - n.tli < 200)) { n.tli = ms; if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`); if (n.li) { n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); if (apertado && n !== foco) n.li.removeAttribute('data-rotulo'); } }   // caixa do rosto na lista acessível
+      if (gravarLi && ((n.tipo === 'pessoa' && n.rosto) || n.tipo === 'cron')) {   // caixa do rosto e da rotina na lista acessível
+        if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`);
+        if (n.li) { n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); if (n.rotStr) n.li.dataset.rotulo = n.rotStr; else n.li.removeAttribute('data-rotulo'); }
+      }
     }
     g.globalAlpha = 1;
     requestAnimationFrame(quadro);
@@ -322,7 +337,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     focar(tipo, id) { foc = tipo ? porChave.get(tipo + ':' + id) || null : null; hov = foc; },
     destacar(tipo) { filtro = tipo || null; },
     abrirPainel(v) { aberto = !!v; },
-    buscar(q) { q = q.trim().toLowerCase(); return q.length < 2 ? null : nos.find(n => n.tipo !== 'agente' && n.nome.toLowerCase().includes(q)) || null; },
+    buscar(q) { q = sem(q.trim()); return q.length < 2 ? null : nos.find(n => n.tipo !== 'agente' && sem(n.nome).includes(q)) || null; },
     get nomes() { return !!nomes; }, set nomes(v) { nomes = !!v; },
     get movimento() { return mov; }, set movimento(v) { mov = !!v; },
     get reduzido() { return RM; }
