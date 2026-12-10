@@ -144,11 +144,11 @@ test('tela Pessoas: salvar e adicionar não apagam timesheet de ninguém', async
  const raiz = await fixture(t);
  await writeFile(arquivoPessoas(raiz), JSON.stringify({
   gustavo: { dono: true },
-  ana: { numero: '+5551900000001', timesheet: { usuario: 'u@x.com', id: 7, tokenId: 't-1' }, timesheetAcoes: true, extra: { a: 1 } },
+  ana: { numero: '+5551900000001', timesheet: { usuario: 'u@x.com', id: '11111111-2222-4333-8444-555555555555', tokenId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }, timesheetAcoes: true, extra: { a: 1 } },
  }));
  salvarPessoa(raiz, { pessoa: 'ana', papel: 'colaborador', desenvolvedor: false, liberado: [] }, AGORA);
  adicionarPessoa(raiz, { nome: 'Bia', celular: '(51) 90000-0002' }, AGORA);
- assert.deepEqual(lerPessoas(raiz).ana.timesheet, { usuario: 'u@x.com', id: 7, tokenId: 't-1' });
+ assert.deepEqual(lerPessoas(raiz).ana.timesheet, { usuario: 'u@x.com', id: '11111111-2222-4333-8444-555555555555', tokenId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' });
  assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
 });
 
