@@ -186,7 +186,7 @@ async function main() {
   console.log(`claude: ${versao}; spawn: ${CLAUDE.cmd} (shell=${CLAUDE.shell}); plataforma ${process.platform}; cwd ${cwd}`);
 
   const rs = [];
-  for (const modo of ["dontAsk", "manual"]) { rs.push(await testePergunta(modo, cwd)); console.log(resumoPergunta(rs.at(-1))); }
+  for (const modo of ["dontAsk", "manual", "default"]) { rs.push(await testePergunta(modo, cwd)); console.log(resumoPergunta(rs.at(-1))); }
   // Q1: modo em que a pergunta chegou como control_request sem outros prompts.
   const bom = rs.find((r) => r.pedidos.some((p) => p.ferramenta === "AskUserQuestion") && r.pedidos.every((p) => p.ferramenta === "AskUserQuestion"));
   if (!bom) console.warn("AVISO: nenhum modo deixou so o AskUserQuestion como control_request; usando dontAsk como reserva (o Q1 fica sem resposta limpa).");
