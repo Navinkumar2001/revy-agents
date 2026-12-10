@@ -75,6 +75,9 @@ export default {
     api.on("before_tool_call", observa((p, ev, ctx) => gravar(p, ctx, p.m.eventoDeTool("inicio", ev))));
     // Nome do print/PDF do navegador sem pasta: devolve params que o OpenClaw junta aos da chamada.
     api.on("before_tool_call", async (ev) => { try { return (await passos).m.arquivoDoNavegador(ev ?? {}); } catch { return undefined; } });
+    // perguntar_ao_agente: a chave da sessão real entra nos params (a tool só entrega a agente da própria pessoa).
+    // Params devolvidos juntam aos da chamada; os outros ganchos devolvem só block ou undefined.
+    api.on("before_tool_call", async (ev, ctx) => { try { return (await modulo("agente/delegacao.mjs")).paramsComChave(ev ?? {}, ctx ?? {}); } catch { return undefined; } });
     api.on("after_tool_call", observa((p, ev, ctx) => {
       gravar(p, ctx, p.m.eventoDeTool("fim", ev));
       const print = p.m.eventoDePrint(ev);

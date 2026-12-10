@@ -442,6 +442,30 @@ test("sincronizar cria as pastas dos agentes do colaborador, e acesso tirado ou 
   assert.equal(existsSync(join(r, "privado", "zeca", "agentes", id, "AGENTE.md")), true);
 });
 
+test("sincronizar gera o EQUIPE.md da Revy só com os agentes da pessoa, e o apaga sem agentes", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  registrar(r, { pessoa: "bia" });
+  definirPapel(r, "gustavo", "dono");
+  const { id } = criarAgente(r, AGENTE);
+  criarAgente(r, { ...AGENTE, nome: "Vendas", personagem: "vendas", faz: "Cuida do funil." });
+  definirAgentesDaPessoa(r, "ana", [id]);
+  sincronizar(r);
+  const equipe = readFileSync(join(r, "privado", "ana", "EQUIPE.md"), "utf8");
+  assert.ok(equipe.includes('- Finanças (perguntar_ao_agente com agente "financas"): Cuida das contas.'));
+  assert.ok(equipe.startsWith("# Sua equipe\n\nVocê é a Revy de ana."));
+  assert.ok(!equipe.includes("Vendas"));
+  assert.ok(readFileSync(join(r, "privado", "ana", "AGENTS.md"), "utf8").startsWith("Leia EQUIPE.md antes de responder.\n\n# AGENTS.md"));
+  assert.ok(!readFileSync(join(r, "privado", "ana", "agentes", id, "AGENTS.md"), "utf8").includes("EQUIPE.md"));
+  assert.equal(existsSync(join(r, "privado", "bia", "EQUIPE.md")), false);
+  assert.ok(!readFileSync(join(r, "privado", "bia", "AGENTS.md"), "utf8").includes("EQUIPE.md"));
+  definirAgentesDaPessoa(r, "ana", []);
+  sincronizar(r);
+  assert.equal(existsSync(join(r, "privado", "ana", "EQUIPE.md")), false);
+  assert.ok(!readFileSync(join(r, "privado", "ana", "AGENTS.md"), "utf8").includes("EQUIPE.md"));
+});
+
 test("sincronizar remove a pasta do agente apagado também na área do colaborador", () => {
   const r = raiz();
   registrar(r, { pessoa: "gustavo" });

@@ -106,9 +106,9 @@ function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, n
   const ts = regrasDoTimesheet(p, contas.includes("timesheet") && servidoresTs.includes(p), !soLeitura, servidoresTs);
   allow.push(...ts.allow);
   deny.push(...ts.deny);
-  // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não aciona a
+  // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não delega a outro agente, não aciona a
   // prospecção nem roda script, que têm efeito fora sem "sim".
-  deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`);
+  deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
   return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }

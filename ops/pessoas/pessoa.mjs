@@ -229,6 +229,28 @@ export function juntarDiario(pasta) {
   return pedacos.length;
 }
 
+// EQUIPE.md da Revy: quem ela pode chamar com perguntar_ao_agente. Sem agentes o arquivo sai, e o AGENTS.md
+// da pessoa (copiar, com a linha de LINHA_EQUIPE só quando há equipe) deixa de mandar lê-lo.
+const LINHA_EQUIPE = "Leia EQUIPE.md antes de responder.\n\n";
+function sincronizarEquipe(pasta, pessoa, agentes, ids) {
+  const arquivo = join(pasta, "EQUIPE.md");
+  if (ids.length === 0) { rmSync(arquivo, { force: true }); return; }
+  const lista = ids.map((id) => `- ${agentes[id].nome} (perguntar_ao_agente com agente "${id}"): ${agentes[id].faz}`).join("\n");
+  writeFileSync(arquivo, `# Sua equipe
+
+Você é a Revy de ${pessoa}. Estes agentes trabalham com você:
+
+${lista}
+
+Regras:
+1. Mensagem que começa com o nome de um agente desta lista ("<Nome>, ...", "<Nome>: ..."): passe direto para ele com perguntar_ao_agente, sem responder antes.
+2. Assunto que é claramente de um deles: passe para ele.
+3. O resto você mesma responde.
+4. Nome de agente que não está nesta lista: chame perguntar_ao_agente do mesmo jeito; ela responde o que dizer.
+5. Repasse o texto que a tool devolver sem mudar.
+`);
+}
+
 export const donoDe = (registro) => Object.keys(registro).sort().find((n) => registro[n]?.dono === true);
 
 export function sincronizar(raiz) {
@@ -241,7 +263,9 @@ export function sincronizar(raiz) {
   let agentes = null, erroAgentes = null;
   try { agentes = lerAgentes(raiz); } catch (err) { erroAgentes = err; }
   for (const pessoa of pessoas) {
-    copiar(raiz, join(base, pessoa), pessoa);
+    const equipe = agentes && registro[pessoa] ? agentesDaPessoa(registro[pessoa], agentes) : [];
+    copiar(raiz, join(base, pessoa), pessoa, equipe.length ? LINHA_EQUIPE : "");
+    if (agentes && registro[pessoa]) sincronizarEquipe(join(base, pessoa), pessoa, agentes, equipe);
     if (agentes && registro[pessoa]) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes, agentesDaPessoa(registro[pessoa], agentes), registro[pessoa], donoDe(registro));
     juntarDiario(join(base, pessoa));
   }

@@ -865,7 +865,7 @@ test("nome de pessoa com -- não entra na config", () => {
 
 test("agentes: o agente nega as tools do brain que criam rotina, rodam script ou acionam a prospecção; a Revy não", () => {
   const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
-  const negadas = ["brain_gustavo__propor_cron", "brain_gustavo__prospeccao_*", "brain_gustavo__rodar"];
+  const negadas = ["brain_gustavo__propor_cron", "brain_gustavo__prospeccao_*", "brain_gustavo__rodar", "brain_gustavo__perguntar_ao_agente"];
   const d = c.agents.entries["gustavo--financas"].tools.deny;
   for (const t of negadas) assert.ok(d.includes(t), `agente nega ${t}`);
   assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("brain_gustavo__*"));
