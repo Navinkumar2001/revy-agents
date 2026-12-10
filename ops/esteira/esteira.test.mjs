@@ -529,7 +529,7 @@ test("tique: card na fila roda o Dev, a checagem passa e a PR abre; o corpo tem 
   assert.match(entrega.corpo, /^## Summary\n\nExporta o relatório\.\n/);
   assert.match(entrega.corpo, /## Acceptance criteria\n\n1\. Exporta em CSV\. \(QA comes in a later delivery\)\n {3}Como verificar: clicar em Exportar\./);
   assert.match(entrega.corpo, /## Checks\n\n`npm test` passed/);
-  assert.ok(entrega.corpo.includes(`Card: https://painel.exemplo.com/conversa?id=${card.conversa}`));
+  assert.ok(entrega.corpo.includes(`Card: https://painel.exemplo.com/conversa?abrir=${card.conversa}`));
   assert.equal((await tipos(banco, card.numero, "checagem")).length, 1);
 });
 
@@ -541,7 +541,7 @@ test("sem PAINEL_DOMINIO o corpo da PR não tem a linha Card:", { skip: semBanco
   assert.equal(m.entregas.length, 1);
   assert.doesNotMatch(m.entregas[0].corpo, /Card:/);
   assert.doesNotMatch(corpoDaPR({ conversa: "c" }, SPEC, { comando: "npm test" }, { dominio: " " }), /Card:/);
-  assert.match(corpoDaPR({ conversa: "c" }, SPEC, { comando: "npm test" }, { dominio: "p.x" }), /Card: https:\/\/p\.x\/conversa\?id=c\n$/);
+  assert.match(corpoDaPR({ conversa: "c" }, SPEC, { comando: "npm test" }, { dominio: "p.x" }), /Card: https:\/\/p\.x\/conversa\?abrir=c\n$/);
 });
 
 test("checagem vermelha 3 vezes com a mesma saída: trava com 'a mesma falha 3 vezes'; cada volta é sessão nova com a falha no fim do texto", { skip: semBanco }, async (t) => {

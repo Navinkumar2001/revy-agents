@@ -111,7 +111,7 @@ export function corpoDaPR(card, spec, checagem, { dominio = "" } = {}) {
   } else partes.push(`None listed in the spec. (${QA_DEPOIS})`);
   partes.push("", "## Checks", "", `\`${checagem?.comando ?? ""}\` passed`);
   const d = String(dominio ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-  if (d && card?.conversa) partes.push("", `Card: https://${d}/conversa?id=${card.conversa}`);
+  if (d && card?.conversa) partes.push("", `Card: https://${d}/conversa?abrir=${encodeURIComponent(card.conversa)}`);
   return partes.join("\n") + "\n";
 }
 
