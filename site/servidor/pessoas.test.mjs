@@ -4,10 +4,10 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { adicionarPessoa, salvarPessoa } from './pessoas.mjs';
+import { adicionarPessoa, salvarPessoa, salvarAgentesDaPessoa } from './pessoas.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
-import { arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
+import { arquivoAgentes, arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 
 const AGORA = Date.parse('2026-10-19T15:00:00Z');
 async function fixture(t) {
@@ -344,4 +344,35 @@ test('/api/pessoas/telegram recusa sem gravar: dono do bot, id de outro, id tort
   for (const id of ['@ana', '-5', '1.5', '', '007', '1234567890123456', 990000000002]) assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id })).status, 400, String(id));
   assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ze', id: '990000000005' })).status, 404);
   assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+});
+
+// Agentes de cada pessoa (entrega 6): grava, regenera e volta atrás se o gateway recusar.
+async function comAgentes(t) {
+ const raiz = await fixture(t);
+ const ag = { nome: 'Finanças', personagem: 'financas', faz: 'x', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' };
+ await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: ag, agenda: { ...ag, nome: 'Agenda', personagem: 'agenda' } } }));
+ return raiz;
+}
+
+test('salvarAgentesDaPessoa grava a lista e regenera a config', async t => {
+ const raiz = await comAgentes(t); let n = 0;
+ const r = await salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: ['financas'], regenerar: async () => { n++; } });
+ assert.equal(n, 1);
+ assert.deepEqual(lerPessoas(raiz).ana.agentes, ['financas']);
+ assert.deepEqual(r.pessoa.agentes, ['financas']); assert.deepEqual(r.mexidos, [relativo.pessoas]);
+});
+
+test('gateway recusou o acesso: config/pessoas.json volta byte a byte', async t => {
+ const raiz = await comAgentes(t), antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: ['financas'], regenerar: async () => { throw new Error('não'); } }),
+  e => e.status === 500 && e.message === 'O gateway recusou a mudança; nada foi salvo.');
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+});
+
+test('acesso do dono: 400; pessoa que não existe: 404; formato errado: 400', async t => {
+ const raiz = await comAgentes(t), regenerar = async () => {};
+ await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'gustavo', agentes: 'todos', regenerar }), e => e.status === 400 && e.message === 'O dono usa todos os agentes.');
+ await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'zé', agentes: [], regenerar }), e => e.status === 404);
+ await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: 'financas', regenerar }), e => e.status === 400);
+ await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: [1], regenerar }), e => e.status === 400);
 });
