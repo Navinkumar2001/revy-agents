@@ -17,9 +17,10 @@ const ROTINAS = { rotinas: [
   { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
 ] };
 
-async function subir(t, { caminho, largura = 1280, altura = 900, rotas } = {}) {
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: desenvolvedor ? { desenvolvedor: true } : {} }));
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
@@ -66,6 +67,20 @@ test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar mand
   assert.equal(posts.length, 1);
   assert.equal(posts[0].rota, 'criar'); assert.ok(posts[0].csrf);
   assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
+});
+
+test('módulo desenvolvedor desligado: sem a ideia "Desenvolver código" e o Configurar do Desenvolvedor sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ligado = await subir(t, { caminho: '/agentes/novo' });
+  await ligado.p.waitForSelector('.agente-form .ideias-rapidas');
+  assert.equal(await ligado.p.getByRole('button', { name: 'Desenvolver código' }).count(), 1);
+  const novo = await subir(t, { caminho: '/agentes/novo', desenvolvedor: false });
+  await novo.p.waitForSelector('.agente-form .ideias-rapidas');
+  assert.equal(await novo.p.getByRole('button', { name: 'Desenvolver código' }).count(), 0);
+  assert.equal(await novo.p.getByRole('button', { name: 'Acompanhar as vendas' }).count(), 1);
+  const conf = await subir(t, { caminho: '/agente?id=desenvolvedor', desenvolvedor: false });
+  await conf.p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await conf.p.locator('[data-af=nome]').inputValue(), 'Desenvolvedor');
+  assert.equal(await conf.p.locator('.esteira-config').count(), 0);
 });
 
 test('Novo: erro do servidor aparece e o botão volta', { skip: !CHROME, timeout: 60000 }, async t => {

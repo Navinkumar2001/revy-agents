@@ -269,6 +269,7 @@ test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
 
 test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async (t) => {
   const raiz = await fixture(t);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
   const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, repos: [], freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     'desenvolvedor-2': { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
@@ -279,6 +280,23 @@ test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async 
   assert.equal('esteira' in lista.find((a) => a.id === 'agenda'), false);
   assert.equal('esteira' in lista.find((a) => a.id === 'revy'), false);
   assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'desenvolvedor-2').agentes[0].esteira, bloco);
+});
+
+// Revisão final, I1: desligado, a lista e o Configurar não levam `esteira` (conversa, seções e Quadro saem dele) e o
+// formulário não oferece a ideia "Desenvolver código". O bloco gravado fica.
+test('módulo desenvolvedor desligado: sem esteira na lista nem no agente, opções com desenvolvedor false', async (t) => {
+  const raiz = await fixture(t);
+  const bloco = { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
+  } }));
+  assert.equal('esteira' in estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev'), false);
+  assert.equal('esteira' in estadoAgentes(raiz, 'gustavo', 'dev').agentes[0], false);
+  assert.equal(opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).desenvolvedor, false);
+  assert.ok(JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.dev.esteira, 'o bloco gravado fica');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
+  assert.ok(estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev').esteira);
+  assert.equal(opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).desenvolvedor, true);
 });
 
 test('opcoesDoAgente: traz skills, projetos, comandos dos repos da esteira e o padrão', async (t) => {

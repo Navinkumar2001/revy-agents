@@ -21,6 +21,10 @@ export const IDEIAS = [
   { rotulo: 'Desenvolver código', personagem: 'trabalho', nome: 'Desenvolvedor', faz: 'Leva um pedido de código até a PR: grill, spec, código e checagem.', instrucoes: 'Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.', contas: ['github', 'navegador'], modelo: 'claude', esteira: {} },
 ];
 
+// Ideia com esteira (o Desenvolvedor) só com o módulo `desenvolvedor` ligado (`opcoes.desenvolvedor`). O data-i é o índice em IDEIAS.
+export const ideiasHtml = (opcoes) => IDEIAS.map((d, i) => (d.esteira && opcoes?.desenvolvedor !== true ? ''
+  : `<button type="button" data-i="${i}">${escapar(d.rotulo)}</button>`)).join('');
+
 export function aplicarIdeia(estado, ideia, opcoes) {
   const contas = ideia.contas.map((t) => opcoes.contas.find((c) => c.toolkit === t || c.id === t)?.id).filter(Boolean);
   // Modelo e esteira valem os da ideia; sem eles, voltam ao padrão do formulário (a ideia anterior não deixa resto).
@@ -73,7 +77,7 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar }) {
   raiz.classList.add('agente-form');
   raiz.innerHTML = `<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
 <div class="af-bloco vidro"><h2>Quem ele é</h2>
-${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${IDEIAS.map((d, i) => `<button type="button" data-i="${i}">${escapar(d.rotulo)}</button>`).join('')}</div>`}
+${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${ideiasHtml(opcoes)}</div>`}
 <label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>
 <label class="campo-m">O que ele faz<input data-af="faz" maxlength="160" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
 <label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label></div>
