@@ -15,7 +15,8 @@ import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
 import { cronsDe, ehDono, gravarDireto, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
-import { paraPerfil } from "../pessoas/pessoa.mjs";
+import { agentesDaPessoa, lerPessoas, paraPerfil } from "../pessoas/pessoa.mjs";
+import { lerAgentes } from "../agente/agentes.mjs";
 import { TIPOS } from "./fatos.mjs";
 import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
 import { executar } from "../skills/scripts-execucao.mjs";
@@ -409,7 +410,10 @@ const TOOLS = [
 
 // BRAIN_MCP_SO=prospeccao: o Claude Code do painel só enxerga as tools da prospecção. Outro valor, ignora.
 const SO_PROSPECCAO = process.env.BRAIN_MCP_SO === "prospeccao";
-const visivel = (t) => !SO_PROSPECCAO || t.name.startsWith("prospeccao_");
+// perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
+// Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
+const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
+const visivel = (t) => (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (t.name !== "perguntar_ao_agente" || temEquipe());
 
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");

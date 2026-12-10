@@ -191,12 +191,17 @@ function registrarLog(base, err) {
 
 export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500, entregar = entregarNoCanal(raiz) } = {}) {
   if (typeof agente !== "string" || !agente.trim() || typeof pedido !== "string" || !pedido.trim()) return "Diga o agente e o pedido.";
+  // Agente não passa pedido a outro agente: a chave de uma entrada de agente (agent:pessoa--agente:...) recusa antes de gravar qualquer coisa.
+  if (typeof chave === "string" && /^agent:[^:]+--/.test(chave)) return "Agente não passa pedido a outro agente.";
   const alvo = alvoDaDelegacao(raiz, pessoa, agente);
   if (!alvo.ok) return alvo.texto;
   // Até o plugin travar a chave (hook before_tool_call), ela vem do modelo: só vale a da Revy desta pessoa.
   if (typeof chave !== "string" || !chave.startsWith(`agent:${pessoa}:`)) chave = undefined;
   const pasta = pastaDasDelegacoes(raiz, pessoa, alvo.id);
   mkdirSync(join(pasta, "sessoes"), { recursive: true });
+  // As delegações não vão para o git do workspace (a pasta agentes/ da pessoa, como em sincronizarAgentes).
+  const ignorar = join(raiz, "privado", pessoa, "agentes", ".gitignore");
+  if (!existsSync(ignorar)) writeFileSync(ignorar, "*\n");
   limparVelhos(pasta);
   varrerParados(raiz, pessoa, entregar);
   const andamento = emAndamento(raiz, pessoa);

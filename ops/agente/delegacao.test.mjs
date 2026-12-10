@@ -393,3 +393,26 @@ test("I7: varrerTodos deixa em paz o pedido recente e o que ainda tem processo (
   assert.equal(varrerTodos(raiz, { entregar: async () => { throw new Error("não devia entregar"); } }), 0);
   rmSync(raiz, { recursive: true });
 });
+
+test("m3: delegar cria privado/<pessoa>/agentes/.gitignore com * e não sobrescreve o que já existe", async () => {
+  const raiz = montar();
+  const arq = join(raiz, "privado", "ana", "agentes", ".gitignore");
+  await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
+  assert.equal(readFileSync(arq, "utf8"), "*\n");
+  writeFileSync(arq, "*\n!x\n");
+  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:8" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
+  assert.equal(readFileSync(arq, "utf8"), "*\n!x\n");
+  rmSync(raiz, { recursive: true });
+});
+
+test("m4: chave de uma entrada de agente recusa a delegação antes de gravar qualquer coisa", async () => {
+  const raiz = montar();
+  let n = 0;
+  for (const chave of ["agent:ana--financas:main", "agent:ana--trabalho:explicit:x"])
+    assert.equal(await delegar({ ...entrada, raiz, chave }, { iniciar: () => { n++; return filhoFalso(); }, esperarMs: 10, intervaloMs: 5 }), "Agente não passa pedido a outro agente.");
+  assert.equal(n, 0);
+  assert.equal(existsSync(join(raiz, "privado")), false);
+  // a Revy da pessoa segue delegando
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:123" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 }), "Finanças está cuidando disso, te aviso aqui.");
+  rmSync(raiz, { recursive: true });
+});
