@@ -1,0 +1,142 @@
+// Rotas do painel para a esteira do Desenvolvedor (/api/esteira/*). Só montam as respostas: quem decide é o criarEsteira
+// (ops/esteira/esteira.mjs). Cada função devolve o corpo JSON ou lança erro(status, mensagem); o server.mjs cuida de
+// dono, CSRF e origem, e do 404 com o módulo desligado.
+import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { lerAgentes } from "../../ops/agente/agentes.mjs";
+import { lerCliente } from "../../ops/comum/cliente.mjs";
+import { erro } from "../../ops/comum/util.mjs";
+import { cardDaConversa, eventos, listarCards } from "../../ops/esteira/cards.mjs";
+import { podeMandarNaMain } from "../../ops/esteira/config.mjs";
+import { gravarComandos, pastaDeTrabalho } from "../../ops/esteira/pasta.mjs";
+
+export const ROTAS_POST_ESTEIRA = Object.freeze([
+  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
+  "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/comandos",
+]);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "seguranca", "pr"];
+const SEMPRE = new Set(["aprovacao", "pr"]);
+const LIMITE_COMANDO = 1000;
+
+// Perguntas do card sem resposta gravada, na ordem em que foram feitas. Vale também depois de um restart (vem do diário).
+function perguntasAbertas(lidos) {
+  const respondidas = new Set(lidos.filter((e) => e.tipo === "resposta").map((e) => e.dados?.id));
+  return lidos.filter((e) => e.tipo === "pergunta" && !respondidas.has(e.dados?.id)).map((e) => ({ id: e.dados?.id, perguntas: e.dados?.perguntas ?? [] }));
+}
+
+async function perguntaDo(banco, card) {
+  if (card.estado !== "grill") return null;
+  return perguntasAbertas(await eventos(banco, card.numero)).at(-1) ?? null;
+}
+
+function etapasDoCard(card, esteira) {
+  const ligadas = esteira?.etapas ?? {};
+  const enxuto = card.tamanho === "pequeno" || card.tipo === "refactor";
+  const atual = ORDEM.indexOf(card.etapa);
+  const terminou = card.estado === "feito" || card.estado === "pr-pronta";
+  return ORDEM.map((etapa, i) => {
+    let estado;
+    if (!SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
+    else if (enxuto && (etapa === "produto" || etapa === "design")) estado = "pulada";
+    else if (etapa === "design" && card.tela === false) estado = "pulada";
+    else if (terminou) estado = "feita";
+    else if (i === atual) estado = "agora";
+    else estado = atual >= 0 && i < atual ? "feita" : "falta";
+    return { etapa, estado };
+  });
+}
+
+function lerArquivo(pasta, nome) {
+  try { return readFileSync(join(pasta, nome), "utf8"); } catch { return ""; }
+}
+
+export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincronizar }) {
+  const resumo = async (c) => {
+    const pergunta = c.estado === "grill" ? await perguntaDo(banco, c) : null;
+    return {
+      numero: c.numero, titulo: c.titulo, repo: c.repo, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
+      motivo: c.motivo, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
+      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null,
+    };
+  };
+
+  async function cards(consulta) {
+    const agente = consulta.get("agente");
+    const lista = await listarCards(banco, agente ? { agente } : {});
+    return { cards: await Promise.all(lista.map(resumo)) };
+  }
+
+  async function card(consulta) {
+    const conversa = consulta.get("conversa") ?? "";
+    if (!UUID.test(conversa)) throw erro(400, "Conversa inválida.");
+    const c = await cardDaConversa(banco, conversa.toLowerCase());
+    if (!c) throw erro(404, "Conversa não encontrada.");
+    const bloco = lerAgentes(raiz)[c.agente]?.esteira ?? null;
+    const pasta = c.limpoEm ? null : pastaDeTrabalho(raiz, c.numero);
+    return {
+      card: await resumo(c),
+      etapas: etapasDoCard(c, bloco),
+      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "" },
+      perguntaAberta: await perguntaDo(banco, c),
+      podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, lerCliente(raiz).esteira),
+    };
+  }
+
+  async function esperando() {
+    const itens = [];
+    for (const c of await listarCards(banco, { estados: ["grill", "spec-para-aprovar", "travou"] })) {
+      const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou" : (await perguntaDo(banco, c)) ? "pergunta" : null;
+      if (tipo) itens.push({ numero: c.numero, titulo: c.titulo, tipo, conversa: c.conversa });
+    }
+    return { itens };
+  }
+
+  async function vps(dono) {
+    let rotinas = [];
+    try { rotinas = (await banco.consultar("select sessao, cron, pessoa, criada from rotinas_em_execucao order by criada")).rows; } catch { /* banco fora: só as conversas */ }
+    return { conversas: claudeCode.andamento(dono), rotinas };
+  }
+
+  async function comandos(d) {
+    const { projeto, repo, checagem, preparo } = d;
+    for (const v of [projeto, repo, checagem, preparo]) if (typeof v !== "string" || v.length > LIMITE_COMANDO) throw erro(400, "Dados inválidos.");
+    if (/[\r\n]/.test(checagem + preparo + repo + projeto)) throw erro(400, "O comando precisa caber numa linha.");
+    const conhecido = Object.values(lerAgentes(raiz)).some((a) => a.esteira?.repos?.some((r) => r.projeto === projeto && r.repo === repo));
+    if (!conhecido) throw erro(400, "Esse projeto e repo não estão na esteira.");
+    try {
+      const r = await gravarComandos(raiz, projeto, repo, { checagem, preparo }, { sincronizar });
+      return { ok: true, commit: r?.status ?? null };
+    } catch (e) { throw e?.status ? e : erro(400, e?.message ?? "Não consegui gravar."); }
+  }
+
+  // Erro sem status (ciclo, gh) vira 409 com a frase dele; os com status (403 de repo sem envio direto) passam como estão.
+  const como409 = (e) => { throw e?.status ? e : erro(409, e?.message ?? "Não consegui concluir."); };
+
+  return {
+    // Corpo da resposta, ou undefined se o caminho não é desta tela.
+    async ler(caminho, consulta, { dono }) {
+      if (caminho === "/api/esteira/cards") return cards(consulta);
+      if (caminho === "/api/esteira/card") return card(consulta);
+      if (caminho === "/api/esteira/esperando") return esperando();
+      if (caminho === "/api/esteira/vps") return vps(dono);
+      return undefined;
+    },
+    async escrever(caminho, d, { dono }) {
+      switch (caminho) {
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo, pedido: d.pedido, conta: d.conta ?? null }) };
+        case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas });
+        case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true });
+        case "/api/esteira/aprovar": return { card: await esteira.aprovar(d.numero) };
+        case "/api/esteira/mudar": return { card: await esteira.pedirMudanca(d.numero, d.texto) };
+        case "/api/esteira/cancelar": return { card: await esteira.cancelar(d.numero) };
+        case "/api/esteira/main": {
+          try { return { card: await esteira.mandarNaMain(d.numero) }; } catch (e) { return como409(e); }
+        }
+        case "/api/esteira/comandos": return comandos(d);
+        default: return undefined;
+      }
+    },
+  };
+}
