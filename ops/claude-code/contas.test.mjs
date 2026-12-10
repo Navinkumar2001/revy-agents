@@ -187,6 +187,20 @@ test('removerConta não apaga o histórico compartilhado: o link projects sai, o
   assert.equal(readFileSync(conversa, 'utf8'), 'historico');
 });
 
+test('removerConta mantém as skills e o histórico pessoais, mesmo com os links dentro da conta', () => {
+  const r = raiz(), home = casa();
+  adicionarConta(r, 'trabalho', { home });
+  const skill = join(home, '.claude', 'skills', 'x', 'SKILL.md');
+  const conversa = join(home, '.claude', 'projects', 'p.txt');
+  mkdirSync(join(home, '.claude', 'skills', 'x'), { recursive: true });
+  writeFileSync(skill, 'skill');
+  writeFileSync(conversa, 'historico');
+  removerConta(r, 'trabalho', { home });
+  assert.equal(existsSync(join(home, '.claude-contas', 'trabalho')), false);
+  assert.equal(readFileSync(skill, 'utf8'), 'skill');
+  assert.equal(readFileSync(conversa, 'utf8'), 'historico');
+});
+
 test('removerConta de conta que não é padrão mantém o padrão', () => {
   const r = raiz(), home = casa();
   adicionarConta(r, 'trabalho', { home });
