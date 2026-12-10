@@ -263,9 +263,11 @@ export function sincronizar(raiz) {
   let agentes = null, erroAgentes = null;
   try { agentes = lerAgentes(raiz); } catch (err) { erroAgentes = err; }
   for (const pessoa of pessoas) {
-    const equipe = agentes && registro[pessoa] ? agentesDaPessoa(registro[pessoa], agentes) : [];
-    copiar(raiz, join(base, pessoa), pessoa, equipe.length ? LINHA_EQUIPE : "");
-    if (agentes && registro[pessoa]) sincronizarEquipe(join(base, pessoa), pessoa, agentes, equipe);
+    const equipe = agentes && registro[pessoa] ? agentesDaPessoa(registro[pessoa], agentes) : null;
+    // a linha do AGENTS.md vale exatamente quando o EQUIPE.md existe depois da sincronização (sem agentes.json legível, o arquivo fica como está)
+    const temEquipe = equipe ? equipe.length > 0 : existsSync(join(base, pessoa, "EQUIPE.md"));
+    copiar(raiz, join(base, pessoa), pessoa, temEquipe ? LINHA_EQUIPE : "");
+    if (equipe) sincronizarEquipe(join(base, pessoa), pessoa, agentes, equipe);
     if (agentes && registro[pessoa]) sincronizarAgentes(raiz, join(base, pessoa), pessoa, agentes, agentesDaPessoa(registro[pessoa], agentes), registro[pessoa], donoDe(registro));
     juntarDiario(join(base, pessoa));
   }

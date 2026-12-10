@@ -491,8 +491,23 @@ test("sincronizar com agentes.json quebrado ainda copia as pessoas, não mexe na
   writeFileSync(join(r, "AGENTS.md"), "# AGENTS.md v2\n");
   assert.throws(() => sincronizar(r), /agentes.json/);
   assert.equal(readFileSync(join(r, "privado", "ana", "AGENTS.md"), "utf8"), "# AGENTS.md v2\n");
-  assert.equal(readFileSync(join(r, "privado", "gustavo", "AGENTS.md"), "utf8"), "# AGENTS.md v2\n");
+  assert.equal(readFileSync(join(r, "privado", "gustavo", "AGENTS.md"), "utf8"), "Leia EQUIPE.md antes de responder.\n\n# AGENTS.md v2\n");
   assert.equal(readFileSync(join(r, "privado", "gustavo", "agentes", id, "AGENTS.md"), "utf8").includes("v1"), true);
+});
+
+test("sincronizar com agentes.json quebrado mantém a linha do EQUIPE.md só se o arquivo existe", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  registrar(r, { pessoa: "ana" });
+  definirPapel(r, "gustavo", "dono");
+  const { arquivo } = criarAgente(r, AGENTE);
+  sincronizar(r);
+  writeFileSync(join(r, arquivo), "{quebrado");
+  assert.throws(() => sincronizar(r), /agentes.json/);
+  assert.equal(existsSync(join(r, "privado", "gustavo", "EQUIPE.md")), true);
+  assert.ok(readFileSync(join(r, "privado", "gustavo", "AGENTS.md"), "utf8").startsWith("Leia EQUIPE.md antes de responder.\n\n"));
+  assert.equal(existsSync(join(r, "privado", "ana", "EQUIPE.md")), false);
+  assert.ok(!readFileSync(join(r, "privado", "ana", "AGENTS.md"), "utf8").includes("EQUIPE.md"));
 });
 
 test("sincronizar com agentes.json quebrado lança sem apagar pasta de agente", () => {
