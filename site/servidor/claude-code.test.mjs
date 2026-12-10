@@ -6,6 +6,9 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
+import { definirBrain } from '../../ops/esteira/config.mjs';
+
+definirBrain('gacherubini/gustavo-brain');
 import { mcpDaComposioDoAgente } from '../../ops/claude-code/composio-agente.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';

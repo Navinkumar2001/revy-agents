@@ -19,7 +19,7 @@ import { erro } from "../comum/util.mjs";
 import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudar } from "./cards.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { ESTEIRA_PADRAO, ehOBrain, podeMandarNaMain } from "./config.mjs";
-import { COM_O_GUSTAVO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { COM_O_DONO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 import { avaliarVolta } from "./freios.mjs";
 import { gravarComandos, lerComandos, pastaDeTrabalho, publicar } from "./pasta.mjs";
 
@@ -128,7 +128,7 @@ export function criarEsteira({
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
-  // numero -> rodada viva { numero, etapa, comGustavo, parar, controle, despacho, encerrada }. Uma reserva da criação
+  // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
   // (chave Symbol) conta como etapa com o Gustavo trabalhando; a do tique (chave = número do card) segura a vaga dele
   // enquanto a checagem da base roda.
   const vivas = new Map();
@@ -161,15 +161,15 @@ export function criarEsteira({
 
   // Vagas: no máximo `freios.processos` vivos, 1 em segundo plano e 1 com o Gustavo. A outra etapa com o Gustavo parada numa
   // pergunta cede a vaga (devolvida para quem chama encerrar); trabalhando, recusa. Síncrona: quem chama ocupa a vaga sem await.
-  function conferirVaga(numero, comGustavo, freios) {
+  function conferirVaga(numero, comDono, freios) {
     const outras = [...vivas.values()].filter((v) => v.numero !== numero);
     let ceder = [];
-    if (comGustavo) {
-      ceder = outras.filter((v) => v.comGustavo);
+    if (comDono) {
+      ceder = outras.filter((v) => v.comDono);
       if (ceder.some((v) => v.reserva || !temPergunta(v))) throw erro(409, OUTRO_CARD);
     }
     const resto = outras.filter((v) => !ceder.includes(v));
-    if (resto.length >= freios.processos || (!comGustavo && resto.some((v) => !v.comGustavo))) throw erro(409, SEM_VAGA);
+    if (resto.length >= freios.processos || (!comDono && resto.some((v) => !v.comDono))) throw erro(409, SEM_VAGA);
     return ceder;
   }
 
@@ -293,17 +293,17 @@ export function criarEsteira({
     if (atual && atual !== substituir) throw erro(409, "Este card já tem uma etapa rodando.");
     // O processo anterior do card (encerrado, mas ainda fechando) e um novo na mesma sessão nunca rodam juntos.
     if (fechando(numero)) throw erro(409, FECHANDO);
-    const comGustavo = COM_O_GUSTAVO.includes(etapa);
+    const comDono = COM_O_DONO.includes(etapa);
     // Skills antes da vaga (leitura síncrona do disco): faltando a de abertura, o card trava sem encerrar outro card.
     const faltam = skillsQueFaltam(etapa, { conta: card.conta ?? "pessoal", home });
     const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
-      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do gustavo-kit.`, dono);
+      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do kit de skills.`, dono);
       return null;
     }
-    for (const outra of conferirVaga(numero, comGustavo, freiosDe(card.agente))) encerrar(outra, "preemptada");
-    const entrada = { numero, etapa, comGustavo, parar: new AbortController(), controle: null, despacho: null, encerrada: null };
+    for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
+    const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null };
     vivas.set(numero, entrada);
     try {
       for (const n of faltam) await anotar(numero, "aviso", { texto: `Falta a skill ${n} na VPS; a etapa ${etapa} roda sem ela.` });
@@ -316,7 +316,7 @@ export function criarEsteira({
       const falha = ultimaChecagem?.dados?.ok === false ? ultimaChecagem.dados.saida ?? null : null;
       const despacho = randomUUID();
       const sessao = retomar && card.sessao ? card.sessao : randomUUID();
-      const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comGustavo ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
+      const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
       if (!gravado && dono !== undefined) { soltar(entrada); return null; }
       if (!gravado) throw erro(404, "Card não encontrado.");
       await anotar(numero, "etapa", { etapa, despacho, nova: !retomar });
@@ -330,7 +330,7 @@ export function criarEsteira({
       const cmds = lerComandos(raiz, gravado.projeto);
       const inicial = pedidoDaEtapa({ card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, falha });
       let pedido = texto ?? inicial;
-      if (texto && mensagens.length) pedido += `\n\nMensagens do Gustavo:\n${mensagens.map((m) => `- ${m}`).join("\n")}`;
+      if (texto && mensagens.length) pedido += `\n\nMensagens do dono:\n${mensagens.map((m) => `- ${m}`).join("\n")}`;
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
       rodada(gravado, etapa, entrada, { texto: pedido, sessao, primeira: !(retomar && card.sessao), pasta, recomeco });
       return gravado;
@@ -383,7 +383,7 @@ export function criarEsteira({
     await anotar(numero, "concluida", { etapa });
     const prox = seguinte({ ...atual, etapa }, ligadasDe(atual.agente));
     if (prox === "aprovacao") return mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao" }, { despacho });
-    if (COM_O_GUSTAVO.includes(prox)) {
+    if (COM_O_DONO.includes(prox)) {
       if (entrada?.encerrada) return null;
       try { return await iniciar(atual, prox, { substituir: entrada, dono: despacho }); }
       catch (e) { return travar(numero, `Não consegui abrir a etapa ${prox}: ${e.message}`, despacho); }
@@ -486,7 +486,7 @@ export function criarEsteira({
     const ms = t.getTime();
     for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
-      if ([...vivas.values()].some((v) => !v.comGustavo)) return;
+      if ([...vivas.values()].some((v) => !v.comDono)) return;
       const conta = card.conta ?? "pessoal";
       let registro = null;
       try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
@@ -499,25 +499,25 @@ export function criarEsteira({
       }
       // Daqui até a reserva não há await: a conferência das vagas e a ocupação são uma coisa só.
       const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "dev";
-      const comGustavo = COM_O_GUSTAVO.includes(etapa);
+      const comDono = COM_O_DONO.includes(etapa);
       const vivos = [...vivas.values()];
-      if (vivos.some((v) => !v.comGustavo)) return;
+      if (vivos.some((v) => !v.comDono)) return;
       const fechandoFora = [...rodando.keys()].filter((n) => !vivas.has(n)).length;
       if (vivos.length + fechandoFora >= freiosDe(card.agente).processos) continue;
       if (vivas.has(card.numero) || fechando(card.numero)) continue;
       // Etapa com o Gustavo só entra com a vaga dele livre: o tique nunca tira o Gustavo de outro card.
-      if (comGustavo && vivos.some((v) => v.comGustavo)) continue;
-      const reserva = { numero: card.numero, etapa, comGustavo, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
+      if (comDono && vivos.some((v) => v.comDono)) continue;
+      const reserva = { numero: card.numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
       vivas.set(card.numero, reserva);
       const dono = randomUUID();
       let tomado = null;
       try {
-        tomado = await mudar(banco, card.numero, { estado: comGustavo ? "grill" : "fazendo", despacho: dono, motivo: null, retomarEm: null }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
+        tomado = await mudar(banco, card.numero, { estado: comDono ? "grill" : "fazendo", despacho: dono, motivo: null, retomarEm: null }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
       } finally { if (!tomado || reserva.encerrada) soltar(reserva); }
       if (!tomado || reserva.encerrada) continue;
       reserva.despacho = dono;
-      acompanhar(partir(tomado, etapa, reserva, dono, !comGustavo && etapa === "dev" && tomado.tipo === "refactor" && tomado.volta === 0));
-      if (!comGustavo) return;
+      acompanhar(partir(tomado, etapa, reserva, dono, !comDono && etapa === "dev" && tomado.tipo === "refactor" && tomado.volta === 0));
+      if (!comDono) return;
     }
   }
 
@@ -546,15 +546,15 @@ export function criarEsteira({
   // Só com a vaga do Gustavo livre (nunca preempta), e só se o card segue em grill, com o mesmo dono e sem pergunta aberta
   // (com pergunta, quem reabre é a resposta).
   async function reabrirPresos() {
-    const gustavoOcupado = () => [...vivas.values()].some((v) => v.comGustavo);
+    const donoOcupado = () => [...vivas.values()].some((v) => v.comDono);
     for (const numero of [...presos]) {
-      if (gustavoOcupado()) return;
+      if (donoOcupado()) return;
       if (vivas.has(numero) || fechando(numero)) continue;
       const card = await lerCard(banco, numero);
-      if (!card || card.estado !== "grill" || !card.despacho || !COM_O_GUSTAVO.includes(card.etapa)
+      if (!card || card.estado !== "grill" || !card.despacho || !COM_O_DONO.includes(card.etapa)
         || (await situacao(numero, card.despacho)).pergunta) { presos.delete(numero); continue; }
       // Sem await daqui até a vaga do iniciar: a conferência vale.
-      if (gustavoOcupado() || vivas.has(numero) || fechando(numero)) continue;
+      if (donoOcupado() || vivas.has(numero) || fechando(numero)) continue;
       try { await iniciar(card, card.etapa, { retomar: card.retomar, dono: card.despacho }); presos.delete(numero); }
       catch (e) {
         if (e?.status === 409) continue;
@@ -589,8 +589,8 @@ export function criarEsteira({
       // A sessão gravada só é a da etapa se ela começou com este despacho; senão vale o `retomar` que o card já tinha.
       const retomar = comecou || card.retomar === true;
       const novo = randomUUID();
-      const comGustavo = card.estado === "grill" && COM_O_GUSTAVO.includes(card.etapa);
-      if (!comGustavo) {
+      const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
+      if (!comDono) {
         const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
         if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
         continue;
@@ -641,7 +641,7 @@ export function criarEsteira({
     // A vaga é conferida antes de criar e fica reservada até o grill ocupá-la: sem card nem conversa soltos no 409.
     const chave = Symbol("reserva");
     conferirVaga(chave, true, esteira.freios);
-    vivas.set(chave, { numero: chave, comGustavo: true, reserva: true });
+    vivas.set(chave, { numero: chave, comDono: true, reserva: true });
     let card;
     try {
       const escolhida = contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined, projeto: item.conta });
@@ -685,7 +685,7 @@ export function criarEsteira({
     const texto = `Respostas: ${JSON.stringify(respostas)}`;
     if (vivas.has(numero)) return entregar(numero, texto);
     const card = await lerCard(banco, numero);
-    if (!card || card.estado !== "grill" || !COM_O_GUSTAVO.includes(card.etapa)) return { entregue: false };
+    if (!card || card.estado !== "grill" || !COM_O_DONO.includes(card.etapa)) return { entregue: false };
     let reaberto;
     try { reaberto = await iniciar(card, card.etapa, { retomar: true, texto }); }
     catch (e) {
@@ -761,7 +761,7 @@ export function criarEsteira({
     const viva = vivas.get(card.numero);
     if (viva) encerrar(viva, "cancelada");
     // Sem despacho: o fim de qualquer rodada antiga não grava mais nada.
-    const c = await mudar(banco, card.numero, { estado: "cancelado", despacho: null, motivo: "cancelado pelo Gustavo" });
+    const c = await mudar(banco, card.numero, { estado: "cancelado", despacho: null, motivo: "cancelado pelo dono" });
     await anotar(card.numero, "cancelado", {});
     return c;
   }

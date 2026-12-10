@@ -13,7 +13,7 @@ export const SKILLS_DA_ETAPA = Object.freeze({
 });
 // Vêm dentro do binário do claude: não existem como arquivo.
 export const EMBUTIDAS = Object.freeze(["run", "security-review"]);
-export const COM_O_GUSTAVO = Object.freeze(["grill", "produto", "design"]);
+export const COM_O_DONO = Object.freeze(["grill", "produto", "design"]);
 export const EM_SEGUNDO_PLANO = Object.freeze(["dev", "qa", "review"]);
 
 // Respostas 4 e 5 da sonda (docs/superpowers/ledgers/2026-12-10-desenvolvedor-1-sonda.md): `/skill` como mensagem abre a
@@ -38,7 +38,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     return [
-      "Você está na etapa Grill do painel. Pergunte ao Gustavo só com a ferramenta AskUserQuestion, nunca em texto solto.",
+      "Você está na etapa Grill do painel. Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
       "Antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
       '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"checagem":"<comando>","preparo":"<comando ou vazio>"} -->',
@@ -93,7 +93,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, falha }
   if (notaFinal) partes.push(notaFinal);
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
-  if (msgs.length) partes.push("Mensagens do Gustavo:\n" + msgs.map((m) => `- ${m}`).join("\n"));
+  if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));
   if (etapa === "dev" && falha) partes.push(`A checagem anterior falhou. Saída:\n${falha}`);
   return partes.join("\n\n");
 }

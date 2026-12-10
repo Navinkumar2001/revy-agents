@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESTEIRA_PADRAO, ETAPAS, ehOBrain, podeMandarNaMain, validarEsteira } from "./config.mjs";
+import { ESTEIRA_PADRAO, ETAPAS, definirBrain, ehOBrain, podeMandarNaMain, slugDoRemote, validarEsteira } from "./config.mjs";
 
 const regras = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"] };
 const status400 = (msg) => (e) => e.status === 400 && (!msg || e.message === msg);
@@ -30,10 +30,23 @@ test("podeMandarNaMain: dono liberado, org barrada não, sem diferenciar maiúsc
   assert.equal(podeMandarNaMain("outro/x", regras), false);
   assert.equal(podeMandarNaMain("gacherubini/x", { donosMain: ["gacherubini"], orgsBarradas: ["gacherubini"] }), false);
 });
-test("ehOBrain", () => {
-  assert.equal(ehOBrain("gacherubini/gustavo-brain"), true);
-  assert.equal(ehOBrain("GacheRubini/Gustavo-Brain"), true);
-  assert.equal(ehOBrain("gacherubini/x"), false);
+test("ehOBrain: o brain injetado ou o definido; sem brain nada é o brain", () => {
+  assert.equal(ehOBrain("Dono/Meu-Brain", { brain: "dono/meu-brain" }), true);
+  assert.equal(ehOBrain("dono/x", { brain: "dono/meu-brain" }), false);
+  assert.equal(ehOBrain("dono/meu-brain", { brain: null }), false);
+  assert.equal(ehOBrain(undefined, { brain: "dono/meu-brain" }), false);
+  definirBrain("dono/meu-brain");
+  assert.equal(ehOBrain("DONO/meu-brain"), true);
+  definirBrain(null);
+  assert.equal(ehOBrain("dono/meu-brain"), false);
+  definirBrain();
+});
+
+test("slugDoRemote: https e ssh do github", () => {
+  assert.equal(slugDoRemote("https://github.com/Dono/Brain.git\n"), "dono/brain");
+  assert.equal(slugDoRemote("git@github.com:dono/brain.git"), "dono/brain");
+  assert.equal(slugDoRemote("ssh://git@github.com/dono/brain"), "dono/brain");
+  assert.equal(slugDoRemote("https://exemplo.com/x/y.git"), null);
 });
 test("repo repetido (sem diferenciar maiúscula) dá 400", () => {
   assert.throws(() => validarEsteira({ repos: [{ repo: "a/b", projeto: "p" }, { repo: "A/B", projeto: "q" }] }), status400("Repo repetido: A/B."));

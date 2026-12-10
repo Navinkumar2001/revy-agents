@@ -9,6 +9,10 @@ import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { pastaDeTrabalho } from "./pasta.mjs";
+import { definirBrain } from "./config.mjs";
+
+// O brain é o repo do workspace (remote origin); nos testes é fixo.
+definirBrain("gacherubini/gustavo-brain");
 
 const SKILLS = ["grilling", "research-skills-matt", "domain-modeling", "to-spec", "to-tickets", "frontend-design", "prototype", "codebase-design",
   "implement", "tdd", "ponytail", "diagnosing-bugs", "receiving-code-review"];
@@ -377,7 +381,7 @@ test("aprovar leva a na-fila na etapa dev; pedir mudança roda produto de novo c
   await m.esteira.ocioso();
   const produto = m.chamadas.at(-1);
   assert.equal(produto.etapa, "produto");
-  assert.match(produto.texto, /Mensagens do Gustavo:\n- Inclua PDF também/);
+  assert.match(produto.texto, /Mensagens do dono:\n- Inclua PDF também/);
   assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
   const aprovado = await m.esteira.aprovar(card.numero);
   assert.equal(aprovado.estado, "na-fila");

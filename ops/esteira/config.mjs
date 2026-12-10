@@ -1,5 +1,7 @@
 // Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas ligadas, repos, freios e as regras de main/brain.
+import { spawnSync } from "node:child_process";
 import { erro } from "../comum/util.mjs";
+import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
 export const ESTEIRA_PADRAO = Object.freeze({
@@ -66,4 +68,26 @@ export function podeMandarNaMain(repo, regras) {
   return (regras?.donosMain ?? []).some((d) => String(d).toLowerCase() === dono);
 }
 
-export function ehOBrain(repo) { return typeof repo === "string" && repo.toLowerCase() === "gacherubini/gustavo-brain"; }
+// O brain é o repo do próprio workspace: o slug "dono/nome" vem do remote origin dele, lido uma vez. Sem remote legível,
+// nada é o brain (e avisa uma vez). `definirBrain(slug)` troca o valor (teste); `definirBrain()` volta a ler do git.
+let brainSlug;
+export function definirBrain(slug) { brainSlug = slug === undefined ? undefined : slug === null ? null : String(slug).toLowerCase(); }
+export function slugDoRemote(url) {
+  const m = String(url ?? "").trim().match(/github\.com[:/]+([^/\s:]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}
+function brainDoWorkspace() {
+  if (brainSlug !== undefined) return brainSlug;
+  let slug = null;
+  try {
+    const r = spawnSync("git", ["-C", raizDoWorkspace(), "remote", "get-url", "origin"], { encoding: "utf8", timeout: 5000 });
+    if (r.status === 0) slug = slugDoRemote(r.stdout);
+  } catch { /* sem git: cai no aviso */ }
+  if (!slug) console.warn("esteira: não consegui ler o remote origin do workspace; nenhum repo conta como o brain");
+  return (brainSlug = slug);
+}
+export function ehOBrain(repo, { brain } = {}) {
+  if (typeof repo !== "string") return false;
+  const alvo = brain === undefined ? brainDoWorkspace() : brain && String(brain).toLowerCase();
+  return !!alvo && repo.toLowerCase() === alvo;
+}
