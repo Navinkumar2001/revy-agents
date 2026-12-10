@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -551,4 +551,37 @@ test("I8: registro de agentes ilegível não impede o pedido do dono nem o aviso
   let leituras = 0;
   await avaliarChamada(e, { entrada: "gustavo", pessoas: donos, lerAgentes: () => { leituras++; return {}; }, chamada: { chave: "k2", sessao: "s", ...envio } }, 1000);
   assert.equal(leituras, 0);
+});
+
+// ---- Round 2 ----
+
+test("I-a: nota dos pedidos de agente da conversa: pendente ou aceito e não usado; some depois de usado, vencido ou em outra conversa", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG), agentes = { financas: { nome: "Finanças" } };
+  assert.equal(await notaDosPedidosDelegados(e, "gustavo", CHAVE_TG, 1000, agentes), "");
+  const r = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000)).aprovacao;
+  const nota = await notaDosPedidosDelegados(e, "gustavo", CHAVE_TG, 2000, agentes);
+  assert.match(nota, /Finanças: Você quer mandar um e-mail para joao@x\.com\?\./);
+  assert.ok(nota.includes('Se a pessoa aprovou ("sim"), chame perguntar_ao_agente de novo com agente "financas" e o mesmo pedido.'));
+  assert.equal(await notaDosPedidosDelegados(e, "gustavo", "agent:gustavo:telegram:direct:777", 2000, agentes), "");
+  assert.equal(await notaDosPedidosDelegados(e, "ana", CHAVE_TG, 2000, agentes), "");
+  await decidir(e, { id: r.id, agente: "gustavo", decisao: "aceitar" }, 3000);
+  assert.match(await notaDosPedidosDelegados(e, "gustavo", CHAVE_TG, 4000), /já aprovado.*agente "financas"/);
+  assert.equal(await notaDosPedidosDelegados(e, "gustavo", CHAVE_TG, 3000 + USO_MS + 1), "");
+  await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 5000);
+  assert.equal(await notaDosPedidosDelegados(e, "gustavo", CHAVE_TG, 6000), "");
+});
+
+test("M-b: ida e volta do dono com o agente delegado: pedido, sim pela Revy, aceite, refazer passa e o pedido fica usado", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG);
+  const pede = (agora) => avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, agora);
+  const primeiro = await pede(1000);
+  assert.equal(primeiro.passa, false);
+  assert.equal(primeiro.aprovacao.conversa, CHAVE_TG);
+  const alvo = await alvoDoSim(e, "gustavo", CHAVE_TG, 1500);
+  assert.equal(alvo.id, primeiro.aprovacao.id);
+  assert.equal((await decidir(e, { id: alvo.id, agente: "gustavo", decisao: "aceitar" }, 2000)).aprovacao.estado, "aceito");
+  const outra = await pede(3000);
+  assert.equal(outra.passa, true);
+  assert.equal((await lerAprovacao(e, alvo.id)).estado, "usado");
+  assert.equal((await pede(4000)).passa, false);
 });

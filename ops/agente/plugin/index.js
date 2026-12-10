@@ -271,7 +271,12 @@ export default {
         const canal = canalDe(ctx);
         if (!doMensageiro(canal) || ctx.jobId || !ctx.agentId) return undefined;
         const a = await aprovacao, nota = await a.notaDosPedidosDeRotina(a.registro, a.entradaDe(ctx));
-        return nota ? { appendSystemContext: nota } : undefined;
+        // Pedido de agente que a pessoa recebeu direto no canal: a Revy precisa saber o que fazer com o "sim" (ops/aprovacao/aprovacao.mjs).
+        let agentes = {};
+        try { agentes = a.lerAgentes(WORKSPACE); } catch { /* sem nomes: vale o id */ }
+        const delegados = await a.notaDosPedidosDelegados(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), agentes);
+        const texto = [nota, delegados].filter(Boolean).join("\n\n");
+        return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });
     // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o

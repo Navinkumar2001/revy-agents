@@ -408,6 +408,21 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
     'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.'].join("\n");
 }
 
+// O pedido de um agente da pessoa chega a ela direto pelo canal, fora da sessão da Revy. Esta nota diz à Revy, na conversa onde nasceu,
+// o que fazer quando a pessoa responde "sim": pedir de novo ao agente. Só pedido desta conversa, pendente ou aceito e ainda não usado.
+export async function notaDosPedidosDelegados(registro, entrada, chave, agora = Date.now(), agentes = {}) {
+  if (!chave || typeof entrada !== "string") return "";
+  const pessoa = pessoaDaEntrada(entrada);
+  const abertos = (await todas(registro, agora)).filter((r) => r.conversa === chave && !r.aprovador && pessoaDaEntrada(r.agente ?? "") === pessoa
+    && (r.estado === "pendente" || (r.estado === "aceito" && agora - r.decidido <= USO_MS)));
+  if (!abertos.length) return "";
+  const linhas = abertos.slice(-3).map((r) => {
+    const id = agenteDaEntrada(r.agente), nome = agentes[id]?.nome ?? id;
+    return `- ${nome}: ${r.titulo}${r.estado === "aceito" ? " (já aprovado)" : ""}. Se a pessoa aprovou ("sim"), chame perguntar_ao_agente de novo com agente "${id}" e o mesmo pedido.`;
+  });
+  return ["Pedidos de agentes seus que esperam o \"sim\" desta pessoa (ela recebeu a pergunta direto no canal, fora desta conversa):", ...linhas].join("\n");
+}
+
 // Resposta do Telegram: "sim" e "não" e as variações curtas; o resto não decide.
 export function respostaDeTexto(texto) {
   const t = String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
