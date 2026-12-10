@@ -154,3 +154,11 @@ test("juntar: o caminho do pedido sobrevive só se for telegram ou whatsapp", ()
   assert.equal(caminhoDe('whatsapp'), 'whatsapp');
   assert.equal(caminhoDe('outro'), undefined);
 });
+
+test('juntar: etapa da esteira vira divisor; pergunta fica guardada e o início zera', () => {
+  const e = juntar(novoPassos(), [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'pergunta', id: 'q1', perguntas: [{ question: 'x' }] }]);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok, p.divisor]), [['Dev começou', true, true]]);
+  assert.deepEqual(e.perguntas, [{ id: 'q1', perguntas: [{ question: 'x' }] }]);
+  juntar(e, [{ tipo: 'inicio' }]);
+  assert.deepEqual(e.perguntas, []);
+});
