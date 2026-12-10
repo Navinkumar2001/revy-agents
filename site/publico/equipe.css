@@ -1,0 +1,61 @@
+/* Tela Equipe: página larga em duas colunas (a equipe e o que espera o "sim"). Valores do mockup agentes-fiel. */
+html:has(body.casa),body.casa{height:auto;overflow:auto}
+.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px 124px;font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) url(/fundo.svg);background-attachment:fixed}
+.casa::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
+.casa *{box-sizing:border-box}
+.casa [hidden]{display:none!important}
+.casa a{color:inherit;text-decoration:none}
+.casa h1,.casa h2,.casa p{margin:0}
+.casa h1{font-size:clamp(30px,2.6vw,42px);font-weight:650;letter-spacing:-.035em;line-height:1.2;text-wrap:balance}
+.casa h2{font-size:20px;font-weight:650;letter-spacing:-.025em}
+.casa .acao{font-size:14px;padding:9px 14px}
+.casa .brand-chip{width:32px;height:32px;border-radius:8px}
+.casa .brand-chip img,.casa .brand-chip svg{width:18px;height:18px}
+[data-theme=light] .brand-chip.light{background:var(--surface);border-color:var(--line)}
+
+.duas{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,24vw,460px);gap:40px;align-items:start}
+.duas>aside{position:sticky;top:16px}
+.duas>section>h1:first-child{margin:0 0 22px}
+.duas>aside>h2:first-child{margin:25px 0 22px;line-height:25px}
+@media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside{position:static}}
+
+/* avatar do agente */
+.ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);color:var(--ink);overflow:hidden}
+.ag-av img{width:100%;height:100%;object-fit:cover;display:block}
+.ag-av.redondo{border-radius:50%}
+
+.equipe{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.ag{position:relative;border-radius:16px;padding:22px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;color:inherit;transition:border-color .2s,transform .3s var(--mola);animation:sobe .45s var(--mola) both;animation-delay:calc(var(--i,0)*40ms)}
+.ag:hover{border-color:var(--line-forte);transform:translateY(-2px)}
+.ag .ag-av{border:0;border-radius:0;background:radial-gradient(closest-side,var(--raised),transparent);transition:transform .35s var(--mola)}
+.ag:hover .ag-av{transform:translateY(-3px) scale(1.03)}
+.ag b{font-size:21px;font-weight:650;letter-spacing:-.025em}
+.ag .faz{color:var(--muted);font-size:14px;line-height:1.6;flex:1}
+.ag .contas{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.novo{border:1px dashed var(--line-forte);background:none;backdrop-filter:none;justify-content:center;color:var(--muted)}
+.novo .mais{width:160px;height:160px;border-radius:50%;border:1px dashed var(--line-forte);display:grid;place-items:center}
+.novo .mais svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.novo b{color:var(--ink)}
+
+/* Esperando você: uma linha por pedido, com o rosto de quem pediu */
+.espera{display:flex;flex-direction:column;gap:12px}
+.espera .nada{color:var(--muted);font-size:15px}
+.aviso{border-radius:16px;padding:16px;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;align-items:start}
+.aviso .quem{display:flex;flex-direction:column}
+.aviso .quem strong{font-size:15px;font-weight:650}
+.aviso .quem small{color:var(--muted);font-size:13px}
+.aviso p{margin-top:4px;font-size:15px;line-height:1.55;color:var(--text)}
+.aviso>.ag-av{grid-row:span 2}
+.aviso>p{grid-column:2}
+
+@media(max-width:700px){
+  .casa{padding:20px 12px 64px}
+  .equipe{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ag{padding:14px 10px 16px;gap:8px}
+  .ag .ag-av,.novo .mais{width:96px!important;height:96px!important}
+  .ag b{font-size:18px}
+  .ag .faz{font-size:13px;line-height:1.5}
+}
+@media(prefers-reduced-motion:reduce){.ag{animation:none}.ag:hover .ag-av{transform:none}}
+:root:not([data-theme=light]) .ag .ag-av{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 16%,transparent),transparent)}
+:root:not([data-theme=light]) .ag-av.redondo{background:color-mix(in srgb,var(--text) 18%,var(--surface))}
