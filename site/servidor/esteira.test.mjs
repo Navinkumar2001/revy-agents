@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { readFileSync, existsSync } from 'node:fs';
+import { tiqueSeLigado } from './esteira.mjs';
+import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
 const UUID = '11111111-2222-4333-8444-555555555555';
@@ -128,4 +131,64 @@ test('com o módulo ligado e sem esteira injetada, o servidor monta a real e a e
   assert.equal(typeof s.esteira.criarCard, 'function');
   assert.equal(typeof s.esteira.recuperar, 'function');
   assert.equal(typeof s.esteira.tique, 'function');
+});
+
+async function comAgenteDev(raiz) {
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, repos: [{ repo: 'gacherubini/app', projeto: 'app' }], freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' } } }));
+}
+
+test('comandos: par fora da esteira e quebra de linha dão 400; o caminho feliz grava e devolve 200', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const sincronizadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]), sincronizar: async (a) => { sincronizadas.push(a); return { status: 'ok' }; } });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const bom = { projeto: 'app', repo: 'gacherubini/app', checagem: 'npm test', preparo: 'npm ci' };
+  assert.equal((await post(url, '/api/esteira/comandos', dono, csrf, { ...bom, repo: 'outro/repo' })).status, 400);
+  assert.equal((await post(url, '/api/esteira/comandos', dono, csrf, { ...bom, checagem: 'a\nb' })).status, 400);
+  assert.equal(sincronizadas.length, 0);
+  const r = await post(url, '/api/esteira/comandos', dono, csrf, bom);
+  assert.equal(r.status, 200);
+  assert.equal(sincronizadas.length, 1);
+  assert.match(readFileSync(join(raiz, 'Projects', 'app', 'INSTRUCOES.md'), 'utf8'), /Checagem: `npm test`/);
+});
+
+test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pasta nada é criado', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const sem = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  assert.deepEqual(sem.arquivos, { decisoes: '', spec: '' });
+  assert.equal(existsSync(pastaEsteira(raiz)), false);
+  const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
+  await writeFile(join(pasta, 'spec.md'), '# Spec'); await writeFile(join(pasta, 'decisoes.md'), 'dec');
+  const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec' });
+  assert.equal(r.card.numero, 7);
+  assert.equal(r.perguntaAberta, null);
+  assert.equal(r.podeMandarNaMain, true);
+  const est = Object.fromEntries(r.etapas.map((e) => [e.etapa, e.estado]));
+  assert.deepEqual([est.grill, est.design, est.qa, est.pr], ['feita', 'pulada', 'pulada', 'feita']);
+});
+
+test('main: o texto do erro comum passa pela máscara de segredos', async (t) => {
+  const raiz = await fixture(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([], { mandarNaMain: new Error('falhou com ghp_abcdefghijklmnopqrstuvwxyz0123456789AB') }) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const r = await post(url, '/api/esteira/main', dono, csrf, { numero: 1 });
+  assert.equal(r.status, 409);
+  assert.doesNotMatch((await r.json()).erro, /ghp_abcdefghijkl/);
+});
+
+test('tiqueSeLigado: com o módulo desligado em runtime nada é despachado', async (t) => {
+  const raiz = await fixture(t); const chamadas = [];
+  const esteira = { tique: () => { chamadas.push('tique'); return 1; } };
+  assert.equal(tiqueSeLigado(esteira, raiz), 1);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: false } }));
+  assert.equal(tiqueSeLigado(esteira, raiz), null);
+  assert.deepEqual(chamadas, ['tique']);
 });

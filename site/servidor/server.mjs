@@ -28,7 +28,7 @@ import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
 import { segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
-import { criarRotasEsteira, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { criarRotasEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
 import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
@@ -1225,7 +1225,7 @@ function iniciar() {
       servidor.on('close', () => { fechado = true; clearInterval(relogio); });
       Promise.resolve().then(() => esteira.recuperar()).catch((e) => console.error(`Painel: a esteira não recuperou: ${e?.message ?? e}`)).then(() => {
         if (fechado) return;
-        relogio = setInterval(() => { esteira.tique(); }, 60_000);
+        relogio = setInterval(() => { tiqueSeLigado(esteira, raizDoPainel); }, 60_000);
         relogio.unref();
       });
     }

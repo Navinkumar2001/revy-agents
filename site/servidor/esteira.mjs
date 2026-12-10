@@ -2,13 +2,15 @@
 // (ops/esteira/esteira.mjs). Cada função devolve o corpo JSON ou lança erro(status, mensagem); o server.mjs cuida de
 // dono, CSRF e origem, e do 404 com o módulo desligado.
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { lerAgentes } from "../../ops/agente/agentes.mjs";
-import { lerCliente } from "../../ops/comum/cliente.mjs";
+import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
+import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
+import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { cardDaConversa, eventos, listarCards } from "../../ops/esteira/cards.mjs";
 import { podeMandarNaMain } from "../../ops/esteira/config.mjs";
-import { gravarComandos, pastaDeTrabalho } from "../../ops/esteira/pasta.mjs";
+import { gravarComandos } from "../../ops/esteira/pasta.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
@@ -52,6 +54,12 @@ function lerArquivo(pasta, nome) {
   try { return readFileSync(join(pasta, nome), "utf8"); } catch { return ""; }
 }
 
+// O relógio do painel chama isto a cada minuto: com o módulo desligado em runtime, nada é despachado.
+export function tiqueSeLigado(esteira, raiz) {
+  if (!esteira || !moduloLigado("desenvolvedor", raiz)) return null;
+  return esteira.tique();
+}
+
 export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincronizar }) {
   const resumo = async (c) => {
     const pergunta = c.estado === "grill" ? await perguntaDo(banco, c) : null;
@@ -74,7 +82,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     const c = await cardDaConversa(banco, conversa.toLowerCase());
     if (!c) throw erro(404, "Conversa não encontrada.");
     const bloco = lerAgentes(raiz)[c.agente]?.esteira ?? null;
-    const pasta = c.limpoEm ? null : pastaDeTrabalho(raiz, c.numero);
+    // Só lê: a pasta não é criada por uma consulta.
+    const caminho = join(pastaEsteira(raiz), String(c.numero));
+    const pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
@@ -112,7 +122,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
   }
 
   // Erro sem status (ciclo, gh) vira 409 com a frase dele; os com status (403 de repo sem envio direto) passam como estão.
-  const como409 = (e) => { throw e?.status ? e : erro(409, e?.message ?? "Não consegui concluir."); };
+  const como409 = (e) => { throw e?.status ? e : erro(409, mascarar(e?.message ?? "Não consegui concluir.", segredosPadrao())); };
 
   return {
     // Corpo da resposta, ou undefined se o caminho não é desta tela.
