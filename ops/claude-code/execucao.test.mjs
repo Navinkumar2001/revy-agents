@@ -450,3 +450,60 @@ test('rodar: silencioMax corta o filho calado; pergunta aberta pausa o relógio'
   }));
   assert.equal(r.texto, 'fim');
 });
+
+// --- rodada de correção 1: árvore, close antes do erro, tempoMax fora da esteira, enviar depois do fim ---
+const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('silêncio mata a árvore: o neto do claude some junto', async (t) => {
+  const dir = pasta(t), arq = join(dir, 'neto.pid');
+  await assert.rejects(rodar(base({ cwd: dir, esteira: true, silencioMax: 600, env: falso({ roteiro: [{ esperarStdin: 'user' }, { neto: arq }, { dormir: 20_000 }] }) })), /sem responder/);
+  const pid = Number(readFileSync(arq, 'utf8'));
+  t.after(() => { try { process.kill(pid); } catch { /* já morreu */ } });
+  for (let i = 0; i < 20 && vivo(pid); i++) await esperar(100);
+  assert.equal(vivo(pid), false);
+});
+
+test('silêncio só rejeita depois do close do filho; sem close, depois de esperaDoFechamento', async (t) => {
+  const dir = pasta(t);
+  let filhoVisto = null, fechadoNaRejeicao = null;
+  await assert.rejects(
+    rodar(base({
+      cwd: dir, esteira: true, silencioMax: 150,
+      matar: ({ filho }) => { filhoVisto = filho; setTimeout(() => filho.kill(), 300); },
+      env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 20_000 }] }),
+    })).catch((e) => { fechadoNaRejeicao = filhoVisto.exitCode !== null || filhoVisto.signalCode !== null; throw e; }),
+    /sem responder/,
+  );
+  assert.equal(fechadoNaRejeicao, true);
+  const ini = Date.now();
+  let f2 = null;
+  await assert.rejects(rodar(base({
+    cwd: dir, esteira: true, silencioMax: 100, esperaDoFechamento: 250,
+    matar: ({ filho }) => { f2 = filho; },
+    env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 20_000 }] }),
+  })), /sem responder/);
+  assert.ok(Date.now() - ini >= 300);
+  f2.kill();
+  await new Promise((ok) => f2.on('close', ok));
+});
+
+test('fora da esteira vale o tempoMax (mensagem de sempre) e o silencioMax é ignorado', async (t) => {
+  const dir = pasta(t);
+  await assert.rejects(rodar(base({ cwd: dir, tempoMax: 200, env: falso({ linhas: [RES(), RES()], dormir: 600 }) })), /passou do tempo máximo/);
+  const r = await rodar(base({ cwd: dir, silencioMax: 100, env: falso({ linhas: [RES('ok')], dormir: 400 }) }));
+  assert.equal(r.texto, 'ok');
+});
+
+test('esteira não tem teto de relógio: tempoMax é ignorado enquanto houver eventos', async (t) => {
+  const dir = pasta(t);
+  const r = await rodar(base({ cwd: dir, esteira: true, tempoMax: 100, silencioMax: 5000, env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 300 }, { escrever: RES('vivo') }] }) }));
+  assert.equal(r.texto, 'vivo');
+});
+
+test('enviar depois do stdin fechado devolve false e não conta', async (t) => {
+  const dir = pasta(t);
+  let c = null;
+  await rodar(base({ cwd: dir, esteira: true, aoControle: (x) => { c = x; }, env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES() }] }) }));
+  assert.equal(c.enviar('tarde'), false);
+});

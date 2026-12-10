@@ -1,9 +1,10 @@
 // Binário falso do `claude` para os testes: nunca fala com a Anthropic. Imprime stream-json gravado.
 // Controle por FALSO_CLAUDE (JSON): { linhas?: string[], arquivo?: caminho do .jsonl, escrever?: { "rel": "texto" },
 //   dormir?: ms, codigo?: n, stderr?: texto, login?: objeto do `auth status`, registro?: caminho onde gravar argv/stdin/env,
-//   roteiro?: passos { escrever: linha } | { esperarStdin: "user"|"control_response"|"control_request" } | { dormir: ms } }.
+//   roteiro?: passos { escrever: linha } | { esperarStdin: "user"|"control_response"|"control_request" } | { dormir: ms } | { neto: arquivo } (sobe um neto que dorme e grava o pid no arquivo) }.
 // Com `roteiro` o stdin é lido linha a linha; no fim dos passos espera o stdin fechar e sai. `esperarStdin` que
 // encontra o stdin já fechado sai com código 3 (é assim que um teste vê um fechamento cedo demais).
+import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +36,7 @@ if (cfg.roteiro) {
   (async () => {
     for (const passo of cfg.roteiro) {
       if (passo.escrever !== undefined) process.stdout.write(passo.escrever + "\n");
+      else if (passo.neto) { const n = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true }); writeFileSync(passo.neto, String(n.pid)); }
       else if (passo.dormir) await new Promise((r) => setTimeout(r, passo.dormir));
       else if (passo.esperarStdin) { const l = await proxima(passo.esperarStdin); if (l === null) { gravar(); process.stderr.write(`stdin fechou esperando ${passo.esperarStdin}`); process.exit(3); } }
     }
