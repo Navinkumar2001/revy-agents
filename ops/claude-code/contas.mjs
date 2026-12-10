@@ -1,7 +1,7 @@
 // Registro das contas do Claude Code: a `pessoal` é ~/.claude; as outras moram em ~/.claude-contas/<nome>
 // e aparecem no seletor do painel. Desligado o módulo contasClaude, vale só a pessoal.
 // Quem commita é a rota do servidor: as funções daqui devolvem `mexidos` para o `gravarNoGit`.
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { moduloLigado } from '../comum/cliente.mjs';
@@ -104,12 +104,26 @@ export function prepararPasta(nome, home = homedir()) {
 export const pastaDoOpencode = (home = homedir()) => join(home, '.claude-opencode');
 export const prepararPastaDoOpencode = (home = homedir()) => pastaComHistorico(pastaDoOpencode(home), home);
 
+function existe(caminho) {
+  try {
+    lstatSync(caminho);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function pastaComHistorico(pasta, home) {
   const projects = join(home, '.claude', 'projects');
   mkdirSync(projects, { recursive: true });
   mkdirSync(pasta, { recursive: true, mode: 0o700 });
   const link = join(pasta, 'projects');
   if (!existsSync(link)) symlinkSync(projects, link, 'junction');
+  // As skills também são as da pessoal. Se `skills` já existe (pasta de verdade ou link, até quebrado), fica como está.
+  const skills = join(home, '.claude', 'skills');
+  mkdirSync(skills, { recursive: true });
+  const linkSkills = join(pasta, 'skills');
+  if (!existe(linkSkills)) symlinkSync(skills, linkSkills, 'junction');
   return pasta;
 }
 

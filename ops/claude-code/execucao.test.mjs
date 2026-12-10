@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { argumentos, rodar } from './execucao.mjs';
+import { argumentos, comandoDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
@@ -12,7 +12,7 @@ const GRAVADO = readFileSync(new URL('./teste/fluxo-gravado.jsonl', import.meta.
 const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'cc-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return p; }
-const base = (extra = {}) => ({ bin: process.execPath, binArgs: [FALSO], texto: 'oi', sessao: SESSAO, primeira: true, settings: { permissions: { allow: [], deny: [] } }, ...extra });
+const base = (extra = {}) => ({ bin: process.execPath, binArgs: [FALSO], texto: 'oi', sessao: SESSAO, primeira: true, settings: { permissions: { allow: [], deny: [] } }, temSystemdRun: false, ...extra });
 
 test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a sessão, as outras retomam', () => {
   const a = argumentos({ sessao: SESSAO, primeira: true, settings: { x: 1 }, esforco: 'high' });
@@ -303,4 +303,53 @@ test('provedor: a chave do OpenCode vai ao filho com a base e o --model; o token
   assert.equal(comProvedor.args[comProvedor.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
   assert.equal(normal.temChaveApi, false, 'sem provedor a chave do painel segue fora');
   assert.equal(normal.base, null);
+});
+
+const PAINEL = { XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' };
+const cdc = (extra = {}) => comandoDoClaude({ bin: 'claude', binArgs: ['--x'], args: ['-p'], ambiente: { PATH: '/bin' }, teto: '2500M', unidade: 'brain-claude-x', plataforma: 'linux', temSystemdRun: true, envPainel: PAINEL, sondar: () => true, ...extra });
+reiniciarSondaSystemd();
+
+test('comandoDoClaude: no linux com systemd-run o claude roda num scope com teto, choom e sem o systemd do usuário', () => {
+  const r = cdc();
+  assert.equal(r.comando, 'systemd-run');
+  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'env', '-u', 'XDG_RUNTIME_DIR', '-u', 'DBUS_SESSION_BUS_ADDRESS', 'claude', '--x', '-p']);
+  assert.equal(r.env.XDG_RUNTIME_DIR, '/run/user/1000');
+  assert.equal(r.env.DBUS_SESSION_BUS_ADDRESS, 'unix:path=/run/user/1000/bus');
+  assert.equal(r.env.PATH, '/bin');
+});
+
+test('comandoDoClaude: conversa liberada (ambiente já com XDG_RUNTIME_DIR) não leva o env -u', () => {
+  const r = cdc({ ambiente: { PATH: '/bin', ...PAINEL } });
+  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'claude', '--x', '-p']);
+});
+
+test('comandoDoClaude: darwin, win32, sem systemd-run ou teto 0 rodam o binário direto', () => {
+  const ambiente = { PATH: '/bin' };
+  for (const extra of [{ plataforma: 'darwin' }, { plataforma: 'win32' }, { temSystemdRun: false }, { teto: '0' }, { teto: '' }, { envPainel: { PATH: '/bin' } }]) {
+    assert.deepEqual(cdc(extra), { comando: 'claude', args: ['--x', '-p'], env: ambiente });
+  }
+});
+
+test('comandoDoClaude: sonda recusada roda direto mesmo no linux com systemd-run e XDG, e avisa uma vez', (t) => {
+  reiniciarSondaSystemd();
+  const avisos = [];
+  t.mock.method(console, 'warn', (m) => avisos.push(m));
+  t.after(() => reiniciarSondaSystemd());
+  const sondar = () => ({ ok: false, motivo: 'Failed to set MemorySwapMax' });
+  assert.deepEqual(cdc({ sondar }), { comando: 'claude', args: ['--x', '-p'], env: { PATH: '/bin' } });
+  assert.equal(cdc({ sondar }).comando, 'claude');
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], /Failed to set MemorySwapMax/);
+});
+
+test('comandoDoClaude: a sonda roda uma vez só em duas chamadas; sonda aprovada mantém a forma com scope', (t) => {
+  reiniciarSondaSystemd();
+  t.after(() => reiniciarSondaSystemd());
+  const chamadas = [];
+  const sondar = (p) => { chamadas.push(p); return true; };
+  assert.equal(cdc({ sondar }).comando, 'systemd-run');
+  assert.equal(cdc({ sondar }).comando, 'systemd-run');
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].teto, '2500M');
+  assert.equal(chamadas[0].envPainel, PAINEL);
 });

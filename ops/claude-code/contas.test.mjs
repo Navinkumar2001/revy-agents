@@ -76,6 +76,31 @@ test('prepararPasta cria a pasta e o link projects para ~/.claude/projects', () 
   assert.equal(prepararPasta('trabalho', home), pasta);
 });
 
+test('prepararPasta liga skills a ~/.claude/skills (criando se faltar)', () => {
+  const home = casa();
+  const pasta = prepararPasta('trabalho', home);
+  const link = join(pasta, 'skills');
+  assert.equal(lstatSync(link).isSymbolicLink(), true);
+  assert.equal(realpathSync(link), realpathSync(join(home, '.claude', 'skills')));
+  assert.equal(prepararPasta('trabalho', home), pasta);
+});
+
+test('prepararPasta não mexe numa pasta skills de verdade', () => {
+  const home = casa();
+  const pasta = join(home, '.claude-contas', 'trabalho');
+  mkdirSync(join(pasta, 'skills'), { recursive: true });
+  writeFileSync(join(pasta, 'skills', 'minha.txt'), 'oi');
+  prepararPasta('trabalho', home);
+  assert.equal(lstatSync(join(pasta, 'skills')).isSymbolicLink(), false);
+  assert.equal(readFileSync(join(pasta, 'skills', 'minha.txt'), 'utf8'), 'oi');
+});
+
+test('prepararPasta da pessoal não cria link skills', () => {
+  const home = casa();
+  prepararPasta('pessoal', home);
+  assert.equal(existsSync(join(home, '.claude', 'skills')), false);
+});
+
 test('adicionarConta cria a pasta, entra no registro e grava JSON com 2 espaços e quebra no fim', () => {
   const r = raiz(), home = casa();
   const saida = adicionarConta(r, 'trabalho', { home });
@@ -159,6 +184,20 @@ test('removerConta não apaga o histórico compartilhado: o link projects sai, o
   writeFileSync(conversa, 'historico');
   removerConta(r, 'trabalho', { home });
   assert.equal(existsSync(join(home, '.claude-contas', 'trabalho')), false);
+  assert.equal(readFileSync(conversa, 'utf8'), 'historico');
+});
+
+test('removerConta mantém as skills e o histórico pessoais, mesmo com os links dentro da conta', () => {
+  const r = raiz(), home = casa();
+  adicionarConta(r, 'trabalho', { home });
+  const skill = join(home, '.claude', 'skills', 'x', 'SKILL.md');
+  const conversa = join(home, '.claude', 'projects', 'p.txt');
+  mkdirSync(join(home, '.claude', 'skills', 'x'), { recursive: true });
+  writeFileSync(skill, 'skill');
+  writeFileSync(conversa, 'historico');
+  removerConta(r, 'trabalho', { home });
+  assert.equal(existsSync(join(home, '.claude-contas', 'trabalho')), false);
+  assert.equal(readFileSync(skill, 'utf8'), 'skill');
   assert.equal(readFileSync(conversa, 'utf8'), 'historico');
 });
 
