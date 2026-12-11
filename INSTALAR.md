@@ -183,12 +183,19 @@ para no código `11`, na senha: é o esperado.
 |---|---|---|
 | `0` | Instalado. A última linha é `pronto: painel em http://127.0.0.1:<porta> (usuário <dono>)`. | Seções 6 e 7. |
 | `1` | Erro. A mensagem diz o que houve e, quase sempre, o que fazer. | Veja abaixo da tabela. |
-| `2` | Opção errada. Sai a linha `uso: ...`. | Confira o comando. |
+| `2` | Opção errada (`uso: ...`), pasta do `--workspace` recusada (`... Não mexi em nada. Escolha uma pasta vazia ...`) ou sem terminal (`sem terminal: ...`, no `senha` e no `--desinstalar --apagar-dados`). Leia a mensagem: ela diz qual. | Confira o comando, escolha outra pasta, ou peça à pessoa que rode no terminal dela. |
 | `10` | Falta pré-requisito: uma linha `falta <item>: <como>` para cada um. | Seção 2. Instale com o "pode" da pessoa e rode de novo. |
 | `11` | Falta a senha do painel. | **Pare.** Seção 5. |
 | `12` | O OpenClaw recusou a config do gateway. Saem até 20 linhas do erro, já sem segredo. | `falta o OpenClaw da instalação em ...`: rode o instalador de novo. Outra coisa: rode mais uma vez; se repetir, pare e passe as linhas à pessoa, para ela mandar a quem a convidou. Não edite o motor para contornar. |
 | `13` | Os serviços foram registrados, mas algo não respondeu em 4 minutos: `não ficou de pé: <gateway, painel, banco>; veja <log>`. | Veja abaixo da tabela. **Não abra o log**: ele não passa pela máscara. |
 | `14` | O git não tem nome e e-mail, que vão nos commits do workspace. | Pergunte à pessoa o nome e o e-mail. Com o "pode" dela, rode `git config --global user.name "<nome>"` e `git config --global user.email <email>`. Rode o instalador de novo com as opções que a mensagem repete. |
+
+**Linhas `aviso:` são normais.** Elas saem em toda rodada, o instalador segue e você também: conte à pessoa em uma frase e
+continue, não pare por elas.
+- `aviso: confira que o Docker abre no login; senão o banco não volta depois de reiniciar o computador`: a pessoa abre o
+  Docker Desktop, em Settings, e liga "Start Docker Desktop when you sign in". Sai sempre, mesmo com ela ligada.
+- `aviso: sem o Claude Code (claude), o Claude no Chat do painel não aparece`: o resto funciona sem ele.
+- `modelo: nenhum conectado ainda` e a frase `Conecte um modelo: ...`: é a seção 6, depois da senha.
 
 **Código `13`.** Espere um minuto (no Windows o agendador tenta de novo a cada minuto) e rode o instalador de novo. Se
 `banco` está na lista, confira o Docker. Para ver o que falta, estes dois, que não imprimem valores:
@@ -197,6 +204,11 @@ para no código `11`, na senha: é o esperado.
 node ops/operacao/servico.mjs estado --raiz "<workspace>"
 node ops/operacao/diagnostico.mjs --raiz "<workspace>"
 ```
+
+O `diagnostico.mjs` numa instalação local lê o `.env` do workspace e mostra só nomes, nunca valores, e não cobra nada
+da VPS (Telegram, backup, alerta, DeepSeek, Groq). Sem modelo conectado sai `aviso: modelo: Conecte um modelo...`: é
+normal até a seção 6, e não impede o `pronto`. `pendente` ou `erro` em `OPENCLAW_GATEWAY_TOKEN`, `BRAIN_DB_URL`,
+`openclaw-runtime` ou `banco` é real: rode o instalador de novo. Não peça à pessoa chave de Telegram, DeepSeek ou Groq.
 
 Se não bastar, pare. Peça à pessoa para abrir o log que a mensagem aponta no terminal ou no editor dela, e para não colar
 o conteúdo na conversa: ela conta o que viu, ou manda a quem a convidou.
@@ -274,7 +286,7 @@ node ops/agente/modelos.mjs chave anthropic      # Claude pela chave da API da A
 ```
 
 - Pede a chave, que não aparece na tela.
-- Deu certo: `chave gravada no .env (<VARIAVEL>); modelo padrão: <modelo>; gateway e painel reiniciados`.
+- Deu certo: `chave gravada no .env (<VARIAVEL>); modelo padrão: <modelo>; gateway e painel reiniciados`. O gateway leva até uns 30 segundos para responder depois dessa linha: não reinicie de novo; confira com os comandos do código `13` (seção 4).
 - `a chave tem caracteres que não esperava; confira e cole de novo`: ela copia de novo, sem espaço nem aspas.
 - `a chave está salva, mas não reiniciou: <nomes>. Rode: ...`: você roda
   `node ops/operacao/servico.mjs reiniciar <nomes> --raiz "<workspace>"`.
@@ -295,7 +307,7 @@ node ops/operacao/instalar.mjs --atualizar
 
 Busca a tag `estavel`, roda `git checkout --detach estavel` no motor (nunca `git pull`), `npm ci`, o OpenClaw da versão
 fixa, a migração do banco, e reinicia o gateway e o painel. No Windows para os cinco serviços durante a troca (o agente
-fica fora do ar uns minutos) e os religa no fim, dando certo ou não. Sai com 0 ou 1.
+fica fora do ar uns minutos) e os religa no fim, dando certo ou não. Sai com 0 ou 1. Depois de "reiniciados" o gateway leva até uns 30 segundos para responder: não reinicie de novo; confira com os comandos do código `13` (seção 4).
 
 | Mensagem | O que fazer |
 |---|---|
@@ -329,7 +341,7 @@ Para apagar os dados também, a pessoa roda, no terminal dela:
 node ops/operacao/instalar.mjs --desinstalar --apagar-dados
 ```
 
-Ele lista o que vai sumir e só apaga se ela digitar `apagar`. Some o workspace, o volume do banco (todas as conversas do
+Ele lista o que vai sumir e só apaga se ela digitar `apagar`. Sem terminal sai com `2`; com Ctrl-C, `130`; nos dois nada foi apagado. Some o workspace, o volume do banco (todas as conversas do
 painel), o `instalacao.json` e o perfil. A pasta do motor fica.
 
 O que ele apaga:
