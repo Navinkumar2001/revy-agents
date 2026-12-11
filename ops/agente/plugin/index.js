@@ -270,17 +270,26 @@ export default {
     const doMensageiro = (canal) => canal === "telegram" || canal === "whatsapp";
     // A pergunta de rotina chega à pessoa fora da sessão: sem esta nota, um "pq?" depois dela fica sem contexto.
     api.on("before_prompt_build", async (ev = {}, ctx = {}) => {
+      const canal = canalDe(ctx);
+      if (!doMensageiro(canal) || ctx.jobId || !ctx.agentId) return undefined;
+      const partes = [];
       try {
-        const canal = canalDe(ctx);
-        if (!doMensageiro(canal) || ctx.jobId || !ctx.agentId) return undefined;
         const a = await aprovacao, nota = await a.notaDosPedidosDeRotina(a.registro, a.entradaDe(ctx));
         // Pedido de agente que a pessoa recebeu direto no canal: a Revy precisa saber o que fazer com o "sim" (ops/aprovacao/aprovacao.mjs).
         let agentes = {};
         try { agentes = a.lerAgentes(WORKSPACE); } catch { /* sem nomes: vale o id */ }
-        const delegados = await a.notaDosPedidosDelegados(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), agentes);
-        const texto = [nota, delegados].filter(Boolean).join("\n\n");
-        return texto ? { appendSystemContext: texto } : undefined;
-      } catch { return undefined; }
+        partes.push(nota, await a.notaDosPedidosDelegados(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), agentes));
+      } catch { /* sem as notas de pedido, a do canal ainda vale */ }
+      // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
+      if (canal === "telegram") {
+        try {
+          const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
+          const [{ lerAgentes }, { notaDoDesenvolvedor }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
+          if (id) partes.push(notaDoDesenvolvedor({ agente: lerAgentes(WORKSPACE)[id], id, dominio: process.env.PAINEL_DOMINIO }));
+        } catch { /* sem a nota, o resto segue */ }
+      }
+      const texto = partes.filter(Boolean).join("\n\n");
+      return texto ? { appendSystemContext: texto } : undefined;
     });
     // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o
     // modelo ler a mensagem. O modelo vê o "sim" e refaz a chamada; o "não", e pergunta o que mudar.
