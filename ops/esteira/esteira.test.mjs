@@ -1632,3 +1632,15 @@ test("card que chega a pr-pronta gera um envio com a URL da conversa", { skip: s
   assert.ok(enviados[0].endsWith(`https://painel.exemplo.com/conversa?abrir=${card.conversa}`));
   assert.equal((await tipos(banco, card.numero, "aviso-falhou")).length, 0);
 });
+
+test("PAINEL_DOMINIO com esquema e barra: a PR e o aviso trazem a mesma URL limpa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const enviados = [];
+  const env = { PAINEL_DOMINIO: "https://x.com/" };
+  const m = montar(t, banco, { avisos: criarAvisos({ enviarAoDono: async (x) => { enviados.push(x); }, env }), env });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  const url = `https://x.com/conversa?abrir=${card.conversa}`;
+  assert.ok(m.entregas[0].corpo.includes(`Card: ${url}`));
+  assert.ok(enviados[0].endsWith(url));
+});

@@ -40,3 +40,20 @@ test("o motivo sai mascarado e a falha do envio vira { erro } sem lançar", asyn
   const b = criarAvisos({ enviarAoDono: async () => { throw new Error("Telegram não configurado"); }, env: {}, segredos: () => [] });
   assert.deepEqual(await b.depois("fazendo", { estado: "travou", titulo: "T", repo: "o/r", motivo: "m" }), { erro: "Telegram não configurado" });
 });
+
+test("domínio com esquema e barra final vira só o host", () => {
+  assert.equal(linkDoCard("abc", { PAINEL_DOMINIO: "https://X.com/" }), "https://x.com/conversa?abrir=abc");
+});
+
+test("só o motivo é mascarado, antes de cortar; título e link sobrevivem", async () => {
+  const segredo = "sk-ant-abcdefghijklmnopqrstuvwxyz0123456789";
+  const enviados = [];
+  const a = criarAvisos({ enviarAoDono: async (t) => { enviados.push(t); }, env: { PAINEL_DOMINIO: "p.com" }, segredos: () => [segredo] });
+  await a.depois("fazendo", { estado: "travou", titulo: "Título", repo: "o/r", conversa: "abc", motivo: `falhou com ${segredo} aqui` });
+  assert.ok(!enviados[0].includes(segredo));
+  assert.ok(enviados[0].startsWith("Travou: Título (o/r): falhou com "));
+  assert.ok(enviados[0].endsWith("https://p.com/conversa?abrir=abc"));
+  const meio = `${"a ".repeat(95)}${segredo}`;
+  await a.depois("fazendo", { estado: "travou", titulo: "T", repo: "o/r", motivo: meio });
+  assert.ok(!enviados[1].includes(segredo.slice(0, 12)), "nenhum prefixo do segredo sobra no corte");
+});
