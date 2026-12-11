@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { configDoTelegram, consultarBot, donoDoTelegram, enviarTelegram, markdownParaHtml, partirTexto } from "./telegram.mjs";
+import { configDoTelegram, consultarBot, donoDoTelegram, enviarTelegram, lerBot, sugestaoDeBot, markdownParaHtml, partirTexto } from "./telegram.mjs";
 
 const pessoas = {
   gustavo: { dono: true, telegram: { id: 555, grupo: -100123, topicos: { rotinas: 7, alertas: 9 } } },
@@ -196,4 +196,45 @@ test("consultarBot: token inválido, rede fora e tempo esgotado viram conectado:
   assert.deepEqual(await consultarBot("123:SEGREDO", { buscar: async () => { throw new Error("ECONNREFUSED 123:SEGREDO"); } }), { conectado: false, bot: null });
   const pendurado = (url, init) => new Promise((_, rejeita) => init.signal.addEventListener("abort", () => rejeita(init.signal.reason)));
   assert.deepEqual(await consultarBot("123:SEGREDO", { buscar: pendurado, tempoMs: 20 }), { conectado: false, bot: null });
+});
+
+const TOKEN_FALSO = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const resp = (status, corpo) => async () => ({ ok: status < 400, status, json: async () => corpo });
+
+test("lerBot: formato ruim não chama buscar", async () => {
+  let chamou = false;
+  const r = await lerBot("abc", { buscar: async () => { chamou = true; } });
+  assert.deepEqual(r, { ok: false, motivo: "formato" });
+  assert.equal(chamou, false);
+});
+
+test("lerBot: lê o bot e nunca devolve o token", async () => {
+  const r = await lerBot(TOKEN_FALSO, { buscar: resp(200, { ok: true, result: { id: 123456789, is_bot: true, username: "x_bot", can_manage_bots: true } }) });
+  assert.deepEqual(r, { ok: true, id: 123456789, usuario: "x_bot", podeCriarBots: true });
+  assert.ok(!JSON.stringify(r).includes(TOKEN_FALSO));
+});
+
+test("lerBot: 401, id diferente, não-bot e rede falham sem vazar o token", async () => {
+  const casos = [
+    [resp(401, { ok: false }), "recusado"],
+    [resp(200, { ok: true, result: { id: 999999999, is_bot: true } }), "recusado"],
+    [resp(200, { ok: true, result: { id: 123456789, is_bot: false } }), "recusado"],
+    [async (url) => { throw new Error(`falhou ${url}`); }, "rede"],
+  ];
+  for (const [buscar, motivo] of casos) {
+    const r = await lerBot(TOKEN_FALSO, { buscar });
+    assert.deepEqual(r, { ok: false, motivo });
+    assert.ok(!JSON.stringify(r).includes(TOKEN_FALSO));
+  }
+});
+
+test("sugestaoDeBot: @ válido, nome mantido e corte em 32", () => {
+  const fixo = () => Buffer.from([1, 2, 3, 4]);
+  const s = sugestaoDeBot({ id: "financas-pessoais", nome: "Finanças" }, fixo);
+  assert.match(s.usuario, /^[a-z][a-z0-9_]{3,27}_bot$/);
+  assert.equal(s.nome, "Finanças");
+  const longo = sugestaoDeBot({ id: "a".repeat(40), nome: "X" }, fixo);
+  assert.ok(longo.usuario.length <= 32);
+  assert.ok(longo.usuario.endsWith("_bot"));
+  assert.match(sugestaoDeBot({ id: "9-ana", nome: "A" }, fixo).usuario, /^[a-z]/);
 });
