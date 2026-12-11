@@ -1,0 +1,481 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, parse, relative } from "node:path";
+import { SAIDA } from "./instalar-comum.mjs";
+import { atualizar, desinstalar, exigirApagavel, pastaDoPerfil } from "./instalar-manutencao.mjs";
+import { principal } from "./instalar.mjs";
+import { CONJUNTO_LOCAL, estado as estadoDosServicos, parar as pararServicos, remover as removerServicos } from "./servico.mjs";
+
+function temporaria(t, prefixo) {
+  const pasta = mkdtempSync(join(tmpdir(), prefixo));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  return pasta;
+}
+
+const CLIENTE = { local: true, perfil: "revy", prefixoUnits: "revy-", rotuloMac: "dev.revy.", projetoBanco: "revy-banco" };
+const SENHA_DO_BANCO = "senha-do-banco-de-teste";
+const DESINSTALAR = "node ops/operacao/instalar.mjs --desinstalar";
+const PARAR = `parar ${CONJUNTO_LOCAL}`;
+const apagarSim = async () => "apagar";
+
+// Trava dos testes daqui para baixo: o desinstalar apaga de verdade, então tudo o que ele recebe é pasta temporária.
+function soTemporaria(...pastas) {
+  for (const p of pastas) {
+    const r = relative(tmpdir(), p);
+    assert.ok(r !== "" && !r.startsWith("..") && !isAbsolute(r), `fora da pasta temporária: ${p}`);
+  }
+}
+
+// Uma instalação pronta em pastas temporárias, com o ~/.openclaw padrão ao lado. Git, npm, docker e serviços são falsos.
+function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado } = {}) {
+  const motor = temporaria(t, "instalar-motor-");
+  writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { openclaw: "2026.9.6" } }));
+  const casa = casaDada ?? temporaria(t, "instalar-casa-");
+  const ordem = [];
+  const linhas = [];
+  const ws = wsDado ?? join(casa, "ws");
+  soTemporaria(motor, casa, ws);
+  mkdirSync(join(ws, "config"), { recursive: true });
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
+  writeFileSync(join(ws, ".env"), `BRAIN_DB_SENHA=${SENHA_DO_BANCO}\nBRAIN_DB_PORTA=5999\n`);
+  for (const p of [".openclaw", ".openclaw-revy"]) {
+    mkdirSync(join(casa, p));
+    writeFileSync(join(casa, p, "openclaw.json"), "{}");
+  }
+  mkdirSync(join(motor, "estado"), { recursive: true });
+  const arquivo = join(motor, "estado", "instalacao.json");
+  writeFileSync(arquivo, JSON.stringify({ workspace: ws, dono: "ana" }));
+  const docker = [];
+  const gits = [];
+  const dep = (troca = {}) => ({
+    motor, casa, plataforma: "win32", dormir: async () => {},
+    executar: (comando, args) => {
+      assert.equal(comando, "docker");
+      docker.push(args);
+      ordem.push(`docker ${args.slice(args.indexOf("-f") + 2).join(" ")}`);
+      return { status: 0, stdout: "", stderr: "" };
+    },
+    // HEAD numa versão e a tag estavel em outra: há o que puxar.
+    git: (args, { cwd }) => {
+      assert.equal(cwd, motor);
+      gits.push(args);
+      return { status: 0, stdout: args[0] === "rev-parse" ? (args[1] === "HEAD" ? "aaa\n" : "bbb\n") : "", stderr: "" };
+    },
+    npm: (args) => { ordem.push(`npm ${args.join(" ")}`); return { status: 0, stderr: "" }; },
+    runtime: () => { ordem.push("runtime"); return "em-dia"; },
+    reiniciar: (nomes) => { ordem.push(`reiniciar ${nomes}`); return nomes.map((nome) => ({ nome, mortos: [], subiu: true })); },
+    parar: (nomes) => { ordem.push(`parar ${nomes}`); return []; },
+    remover: () => { ordem.push("remover"); return { passos: [] }; },
+    estado: () => CONJUNTO_LOCAL.map((nome) => ({ nome, instalada: false })),
+    ler: async () => { throw new Error("não devia perguntar"); },
+    log: (l) => linhas.push(l),
+    erro: (l) => linhas.push(l),
+    ...troca,
+  });
+  const migra = { banco: () => ({ migrar: async () => { ordem.push("migrar"); } }) };
+  return { motor, casa, ws, arquivo, ordem, linhas, docker, gits, dep, migra, perfil: join(casa, ".openclaw-revy"), padrao: join(casa, ".openclaw", "openclaw.json") };
+}
+
+const tagJaPuxada = (args) => ({ status: 0, stdout: args[0] === "rev-parse" ? "aaa\n" : "", stderr: "" });
+
+test("--atualizar: tag estavel pelo puxarMotor, npm ci, runtime, migra e reinicia; nunca git pull", async (t) => {
+  const { ordem, linhas, gits, dep, migra, arquivo, ws } = instalada(t);
+  assert.equal(await atualizar(dep(migra)), SAIDA.ok);
+  assert.ok(gits.some((a) => a.join(" ") === "fetch -q --force origin tag estavel"));
+  assert.ok(gits.some((a) => a.join(" ") === "checkout -q --detach estavel"));
+  assert.ok(!gits.some((a) => a.includes("pull")));
+  assert.deepEqual(ordem, ["npm ci", "runtime", "migrar", "reiniciar gateway,painel"]);
+  assert.deepEqual(linhas, [
+    "motor: atualizado para a versão estável",
+    "npm ci: ok",
+    "OpenClaw 2026.9.6: em dia",
+    "banco: migrado",
+    "serviços: gateway e painel reiniciados",
+  ]);
+  assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), { workspace: ws, dono: "ana" });
+});
+
+test("--atualizar em dia: não roda npm ci nem reinicia com o runtime igual", async (t) => {
+  const { ordem, linhas, dep, migra } = instalada(t);
+  assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada })), SAIDA.ok);
+  assert.deepEqual(ordem, ["runtime"]);
+  assert.deepEqual(linhas, ["motor: já está na versão estável", "OpenClaw 2026.9.6: em dia"]);
+});
+
+test("--atualizar em dia com o runtime velho: troca o runtime e reinicia", async (t) => {
+  const { ordem, dep, migra } = instalada(t);
+  assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada, runtime: () => "instalado" })), SAIDA.ok);
+  assert.deepEqual(ordem, ["reiniciar gateway,painel"]);
+});
+
+test("--atualizar que não puxa: não atualizei com o motivo, código 1, nada mais roda", async (t) => {
+  const { motor, ordem, linhas, dep, migra } = instalada(t);
+  const falha = (quando) => (args) => ({ status: args[0] === quando ? 1 : 0, stdout: args[0] === "rev-parse" && quando !== "rev-parse" ? `${args[1]}\n` : "", stderr: "" });
+  for (const [quando, motivo] of [["fetch", "offline"], ["rev-parse", "sem-remoto"], ["checkout", "espera-o-git-sync"]]) {
+    assert.equal(await atualizar(dep({ ...migra, git: falha(quando) })), SAIDA.erro);
+    assert.equal(linhas.at(-1), `não atualizei: ${motivo}`);
+  }
+  mkdirSync(join(motor, ".git"));
+  writeFileSync(join(motor, ".git", "brain-sync-pausado"), "");
+  assert.equal(await atualizar(dep(migra)), SAIDA.erro);
+  assert.equal(linhas.at(-1), "não atualizei: pausado");
+  assert.deepEqual(ordem, []);
+});
+
+test("--atualizar roda o git na pasta do motor, sem pergunta de credencial e com prazo", async (t) => {
+  const { motor, dep, migra } = instalada(t);
+  const gits = [];
+  const executar = (comando, args, opcoes) => {
+    assert.equal(comando, "git");
+    gits.push(opcoes);
+    return { status: 0, stdout: args[0] === "rev-parse" ? `${args[1]}\n` : "", stderr: "" };
+  };
+  assert.equal(await atualizar(dep({ ...migra, executar, git: undefined })), SAIDA.ok);
+  assert.equal(gits.length, 4);
+  assert.ok(gits.every(({ cwd, env, timeout }) => cwd === motor && env.GIT_TERMINAL_PROMPT === "0" && timeout > 0));
+});
+
+test("--atualizar com serviço que não volta: diz qual, com o comando, e sai com 1", async (t) => {
+  const { linhas, dep, migra } = instalada(t);
+  const reiniciar = (nomes) => nomes.map((nome) => ({ nome, mortos: [], subiu: nome !== "painel" }));
+  assert.equal(await atualizar(dep({ ...migra, reiniciar })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "o motor está atualizado, mas não reiniciou: painel. Rode: node ops/operacao/servico.mjs reiniciar painel");
+  assert.equal(await atualizar(dep({ ...migra, reiniciar: () => { throw new Error("não consegui listar os processos"); } })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "o motor está atualizado, mas não reiniciou: gateway, painel. Rode: node ops/operacao/servico.mjs reiniciar gateway painel. não consegui listar os processos");
+});
+
+test("--atualizar que para no meio: diz onde, e a rodada seguinte termina mesmo com a tag já puxada", async (t) => {
+  const { motor, ordem, linhas, dep, migra } = instalada(t);
+  const npm = () => ({ status: 1, stderr: `npm error\nsem rede ${SENHA_DO_BANCO}\n\n` });
+  assert.equal(await atualizar(dep({ ...migra, npm })), SAIDA.erro);
+  assert.equal(linhas.at(-1), `o código novo já está no motor, mas a atualização parou: npm ci falhou (sem rede •••); rode npm ci na pasta ${motor}. Depois rode node ops/operacao/instalar.mjs --atualizar de novo`);
+  assert.deepEqual(ordem, []);
+  const semBanco = { banco: () => ({ migrar: async () => { throw Object.assign(new Error("Banco fora do ar. Avise o dono."), { status: 503 }); } }) };
+  assert.equal(await atualizar(dep({ ...semBanco, git: tagJaPuxada })), SAIDA.erro);
+  assert.match(linhas.at(-1), /a atualização parou: o banco não respondeu; confira se o Docker está aberto\. Depois rode/);
+  assert.deepEqual(ordem, ["npm ci", "runtime"]);
+  ordem.length = 0;
+  assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada })), SAIDA.ok);
+  assert.deepEqual(ordem, ["npm ci", "runtime", "migrar", "reiniciar gateway,painel"]);
+  ordem.length = 0;
+  assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada })), SAIDA.ok);
+  assert.deepEqual(ordem, ["runtime"]);
+});
+
+test("--atualizar com as variáveis de outro brain no shell: o reiniciar não as recebe", async (t) => {
+  const { ws, dep, migra } = instalada(t);
+  const recebidos = [];
+  const reiniciar = (nomes, o) => { recebidos.push(o); return nomes.map((nome) => ({ nome, subiu: true })); };
+  const ambiente = { PATH: "x", BRAIN_PERFIL: "outro", BRAIN_WORKSPACE: "/outro", OPENCLAW_STATE_DIR: "/outro" };
+  assert.equal(await atualizar(dep({ ...migra, reiniciar, ambiente })), SAIDA.ok);
+  assert.equal(recebidos[0].raiz, ws);
+  assert.equal(recebidos[0].ambiente.BRAIN_WORKSPACE, ws);
+  for (const k of ["BRAIN_PERFIL", "OPENCLAW_STATE_DIR"]) assert.equal(k in recebidos[0].ambiente, false);
+});
+
+test("--desinstalar: tira os serviços, apaga só ~/.openclaw-<perfil> e para o banco; workspace, volume e ~/.openclaw ficam", async (t) => {
+  const { ws, arquivo, perfil, padrao, ordem, linhas, docker, dep } = instalada(t);
+  for (let rodada = 0; rodada < 2; rodada++) { // a segunda não acha nada para tirar e também dá certo
+    ordem.length = 0;
+    assert.equal(await desinstalar({}, dep()), SAIDA.ok, linhas.join("\n"));
+    assert.deepEqual(ordem, [PARAR, "remover", PARAR, "docker stop"]);
+    assert.equal(existsSync(perfil), false);
+    assert.equal(existsSync(padrao), true);
+    assert.equal(existsSync(join(ws, "config", "cliente.json")), true);
+    assert.equal(existsSync(arquivo), true);
+    assert.deepEqual(docker.at(-1).slice(-1), ["stop"]);
+  }
+  const fim = ["banco: parado", `ficaram: ${ws}, volume revy-banco_dados e ${arquivo}; para apagar também: ${DESINSTALAR} --apagar-dados`];
+  assert.deepEqual(linhas, [
+    "serviços: removidos", `OpenClaw: apaguei ${perfil}`, ...fim,
+    "serviços: removidos", `OpenClaw: ${perfil} já não existia`, ...fim,
+  ]);
+});
+
+test("--desinstalar no Windows para as árvores antes de remover as tarefas; fora dele só remove", async (t) => {
+  const { ws, casa, ordem, dep } = instalada(t);
+  const recebidos = [];
+  const d = { remover: (o) => { ordem.push("remover"); recebidos.push(o); return { passos: [] }; } };
+  assert.equal(await desinstalar({}, dep(d)), SAIDA.ok);
+  assert.deepEqual(ordem.slice(0, 2), ["parar gateway,painel,timer,timer-lento,vigia", "remover"]);
+  assert.deepEqual(recebidos, [{ raiz: ws, casa }]);
+  ordem.length = 0;
+  assert.equal(await desinstalar({}, dep({ ...d, plataforma: "linux" })), SAIDA.ok);
+  assert.deepEqual(ordem, ["remover", "docker stop"]);
+});
+
+test("--desinstalar sem perfil no cliente.json, ou com perfil inválido, não apaga nada do OpenClaw", async (t) => {
+  for (const perfil of [undefined, "", "../.openclaw", "x/../../fora", "REVY"]) {
+    const { padrao, perfil: pasta, linhas, dep } = instalada(t, { cliente: { ...CLIENTE, perfil } });
+    assert.equal(await desinstalar({}, dep()), SAIDA.ok);
+    assert.equal(existsSync(padrao), true);
+    assert.equal(existsSync(pasta), true);
+    assert.ok(linhas.includes("sem perfil no cliente.json: não apaguei nada do OpenClaw"));
+  }
+});
+
+test("pastaDoPerfil: só a filha direta da casa com o nome do perfil", () => {
+  const casa = join(tmpdir(), "casa");
+  assert.equal(pastaDoPerfil(casa, "revy"), join(casa, ".openclaw-revy"));
+  for (const ruim of ["x/y", "x/../..", "/../.openclaw"]) assert.throws(() => pastaDoPerfil(casa, ruim), /perfil inválido/, ruim);
+});
+
+test("--apagar-dados: lista o que some e só apaga com 'apagar'; sem terminal, nada some", async (t) => {
+  const { ws, arquivo, perfil, padrao, ordem, linhas, docker, dep } = instalada(t);
+  const comCodigo = (codigo) => async () => { throw Object.assign(new Error("x"), { codigo }); };
+  const recusas = [
+    [async () => "nao", "não digitou apagar: nada foi apagado"],
+    [async () => "", "não digitou apagar: nada foi apagado"],
+    [comCodigo("SEM_TERMINAL"), `sem terminal: rode \`${DESINSTALAR} --apagar-dados\` no seu terminal; nada foi apagado`],
+    [comCodigo("CANCELADO"), "cancelado: nada foi apagado"],
+  ];
+  const lista = [`vai sumir: ${ws}`, "vai sumir: volume revy-banco_dados", `vai sumir: ${arquivo}`, `vai sumir: ${perfil}`];
+  for (const [ler, frase] of recusas) {
+    linhas.length = 0;
+    assert.equal(await desinstalar({ apagarDados: true }, dep({ ler })), SAIDA.erro);
+    assert.deepEqual(linhas, [...lista, frase]);
+    for (const p of [join(ws, ".env"), arquivo, perfil]) assert.equal(existsSync(p), true);
+    assert.deepEqual(ordem, []);
+  }
+  linhas.length = 0;
+  const perguntas = [];
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: async (p) => { perguntas.push(p); return "apagar"; } })), SAIDA.ok, linhas.join("\n"));
+  assert.deepEqual(perguntas, ["Para apagar, digite apagar: "]);
+  assert.deepEqual(docker.map((a) => a.slice(-2)), [["down", "-v"]]);
+  for (const p of [ws, arquivo, perfil]) assert.equal(existsSync(p), false);
+  assert.equal(existsSync(padrao), true);
+  assert.deepEqual(linhas.slice(lista.length), [
+    "serviços: removidos", `OpenClaw: apaguei ${perfil}`, "banco: apaguei o volume revy-banco_dados", `workspace: apaguei ${ws}`, "pronto: desinstalado",
+  ]);
+});
+
+test("--apagar-dados apaga o repositório git do workspace e não entra em link nem junção", async (t) => {
+  const { ws, perfil, dep } = instalada(t);
+  const fora = temporaria(t, "instalar-fora-");
+  writeFileSync(join(fora, "guarda.txt"), "fica");
+  // "junction" não pede permissão no Windows; nos outros sistemas o tipo é ignorado e vira link comum.
+  symlinkSync(fora, join(ws, "atalho"), "junction");
+  mkdirSync(join(ws, "Projects", "a"), { recursive: true });
+  symlinkSync(fora, join(ws, "Projects", "a", "outro"), "junction");
+  symlinkSync(fora, join(perfil, "atalho"), "junction");
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: ws }).status, 0);
+  assert.equal(spawnSync("git", ["add", "config"], { cwd: ws }).status, 0); // objeto do git é somente leitura no Windows
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim })), SAIDA.ok);
+  assert.equal(existsSync(ws), false);
+  assert.equal(existsSync(perfil), false);
+  assert.deepEqual(readdirSync(fora), ["guarda.txt"]);
+});
+
+test("exigirApagavel: recusa o motor, a casa, a raiz do disco, quem contém um deles e um link; aceita a pasta própria", (t) => {
+  const base = temporaria(t, "instalar-guarda-");
+  const casa = join(base, "casas", "ana");
+  const motor = join(base, "codigo", "motor");
+  const ws = join(casa, "brain");
+  for (const p of [casa, motor, ws]) mkdirSync(p, { recursive: true });
+  const caso = (p) => exigirApagavel(p, { motor, casa });
+  assert.doesNotThrow(() => caso(ws));
+  assert.doesNotThrow(() => caso(join(casa, "não-existe-mais")));
+  assert.doesNotThrow(() => caso(join(base, "cas"))); // começo igual do nome não é pasta de cima
+  const recusa = /^Error: não apago .*: é o motor, a sua pasta pessoal, a raiz do disco ou uma pasta que contém um deles; apague à mão o que for do brain$/;
+  for (const p of [motor, casa, join(base, "casas"), join(base, "codigo"), base, parse(base).root, `${ws}/..`]) assert.throws(() => caso(p), recusa, p);
+  if (process.platform === "win32") assert.throws(() => caso(casa.toUpperCase()), recusa);
+  assert.throws(() => caso("brain"), /^Error: não apago brain: o caminho não é absoluto$/);
+  symlinkSync(ws, join(base, "link"), "junction");
+  assert.throws(() => caso(join(base, "link")), /^Error: não apago .*: é um link; tire o link e rode de novo$/);
+  // Link no meio do caminho que leva à casa.
+  symlinkSync(join(base, "casas"), join(base, "atalho"), "junction");
+  assert.throws(() => caso(join(base, "atalho", "ana")), recusa);
+});
+
+test("--apagar-dados num workspace que é a casa: recusa antes de perguntar e nada muda", async (t) => {
+  const casa = temporaria(t, "instalar-casa-ws-");
+  const { arquivo, perfil, ordem, linhas, dep } = instalada(t, { casa, ws: casa });
+  assert.equal(await desinstalar({ apagarDados: true }, dep()), SAIDA.erro);
+  assert.match(linhas.at(-1), /^não apago /);
+  for (const p of [arquivo, perfil, join(casa, ".env")]) assert.equal(existsSync(p), true);
+  assert.deepEqual(ordem, []);
+});
+
+test("perfil que é link: recusa antes de mexer em qualquer coisa", async (t) => {
+  const { casa, perfil, padrao, ordem, linhas, dep } = instalada(t);
+  rmSync(perfil, { recursive: true });
+  symlinkSync(join(casa, ".openclaw"), perfil, "junction");
+  assert.equal(await desinstalar({}, dep()), SAIDA.erro);
+  assert.equal(linhas.at(-1), `não apago ${perfil}: é um link; tire o link e rode de novo`);
+  assert.deepEqual(ordem, []);
+  assert.equal(existsSync(padrao), true);
+});
+
+test("cliente.json que falta, não é local ou não diz os nomes: não mexe em nada, nem com os nomes padrão", async (t) => {
+  const { ws, perfil, ordem, linhas, dep, migra } = instalada(t);
+  const casos = [null, { ...CLIENTE, local: false }, { ...CLIENTE, prefixoUnits: undefined }, { ...CLIENTE, projetoBanco: "NÃO VALE" }];
+  for (const cliente of casos) {
+    if (cliente) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
+    else rmSync(join(ws, "config", "cliente.json"));
+    for (const acao of [() => desinstalar({}, dep()), () => desinstalar({ apagarDados: true }, dep()), () => atualizar(dep(migra))]) {
+      assert.equal(await acao(), SAIDA.erro);
+      assert.equal(linhas.at(-1), `config/cliente.json de ${ws} falta ou não diz quais são os serviços e o banco desta instalação: não mexi em nada. Conserte o arquivo; se ele sumiu, rode node ops/operacao/instalar.mjs, que o recria`);
+    }
+  }
+  assert.deepEqual(ordem, []);
+  assert.equal(existsSync(perfil), true);
+});
+
+test("perfil que é de outro motor deste computador: recusa, porque serviços e banco têm os mesmos nomes", async (t) => {
+  const { motor, perfil, ordem, linhas, dep } = instalada(t);
+  const barras = (p) => p.split("\\").join("/");
+  const outro = temporaria(t, "instalar-outro-motor-");
+  const geradaPor = (m) => writeFileSync(join(perfil, "openclaw.json"), JSON.stringify({ plugins: { load: { paths: [`${barras(m)}/ops/agente/plugin`] } } }));
+  geradaPor(outro);
+  for (const apagarDados of [false, true]) {
+    assert.equal(await desinstalar({ apagarDados }, dep()), SAIDA.erro);
+    assert.equal(linhas.at(-1), `${perfil} é da instalação do motor ${barras(outro)}, com os mesmos nomes de serviço e de banco: não mexi em nada. Desinstale por lá`);
+  }
+  assert.deepEqual(ordem, []);
+  // O de um motor que não existe mais (a pasta mudou de lugar) e o dele mesmo seguem.
+  geradaPor(join(outro, "sumiu"));
+  assert.equal(await desinstalar({}, dep()), SAIDA.ok);
+  mkdirSync(perfil);
+  geradaPor(motor);
+  assert.equal(await desinstalar({}, dep()), SAIDA.ok);
+  assert.equal(existsSync(perfil), false);
+});
+
+test("com as variáveis de outro brain no shell, só o que é deste workspace é parado, removido e apagado", async (t) => {
+  const { casa, ws, perfil, dep } = instalada(t);
+  const outroWs = temporaria(t, "instalar-outro-ws-");
+  mkdirSync(join(outroWs, "config"));
+  writeFileSync(join(outroWs, "config", "cliente.json"), JSON.stringify({ ...CLIENTE, perfil: "outro", prefixoUnits: "outro-", projetoBanco: "outro-banco" }));
+  const outroPerfil = join(casa, ".openclaw-outro");
+  mkdirSync(outroPerfil);
+  const deOutro = {
+    BRAIN_WORKSPACE: outroWs, BRAIN_RAIZ: outroWs, BRAIN_MOTOR: outroWs, BRAIN_PERFIL: "outro", BRAIN_DB_PROJETO: "outro-banco", BRAIN_DB_SENHA: "de-fora",
+    COMPOSE_PROJECT_NAME: "outro-banco", COMPOSE_FILE: "outro.yml", OPENCLAW_STATE_DIR: outroPerfil, OPENCLAW_CONFIG_PATH: join(outroPerfil, "openclaw.json"),
+    OPENCLAW_HOME: outroPerfil, OPENCLAW_PROFILE: "outro",
+  };
+  const antes = Object.fromEntries(Object.keys(deOutro).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, deOutro);
+  t.after(() => { for (const [k, v] of Object.entries(antes)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+
+  const servico = (raiz, nome) => `node.exe "C:\\motor\\ops\\operacao\\servico.mjs" rodar ${nome} --raiz "${raiz}"`;
+  const processos = [
+    [101, servico(ws, "gateway")], [102, servico(ws, "painel")], [103, "node openclaw.mjs --profile revy gateway"],
+    [201, servico(outroWs, "gateway")], [202, servico(outroWs, "timer")], [203, "node openclaw.mjs --profile outro gateway"], [204, "node openclaw.mjs gateway"],
+  ].map(([ProcessId, CommandLine]) => ({ ProcessId, CommandLine }));
+  const chamadas = [];
+  const sistema = (comando, args) => {
+    chamadas.push([comando, ...args]);
+    if (comando === "powershell") return { status: 0, stdout: JSON.stringify(processos), stderr: "" };
+    return { status: args[0] === "/Query" ? 1 : 0, stdout: "", stderr: "" };
+  };
+  // As funções de verdade do servico.mjs, com o sistema falso.
+  const comSistemaFalso = (fazer) => (...a) => fazer(...a.slice(0, -1), { ...a.at(-1), plataforma: "win32", executar: sistema });
+  const dockers = [];
+  const codigo = await desinstalar({ apagarDados: true }, dep({
+    parar: comSistemaFalso(pararServicos), remover: comSistemaFalso(removerServicos), estado: comSistemaFalso(estadoDosServicos), ler: apagarSim,
+    executar: (comando, args, { env }) => { dockers.push({ comando, args, env }); return { status: 0, stdout: "", stderr: "" }; },
+  }));
+  assert.equal(codigo, SAIDA.ok);
+
+  assert.deepEqual([...new Set(chamadas.filter(([c]) => c === "taskkill").map((c) => c[2]))].sort(), ["101", "102", "103"]);
+  const tarefas = chamadas.filter(([c]) => c === "schtasks").map((c) => c[c.indexOf("/TN") + 1]);
+  assert.ok(tarefas.length > 0 && tarefas.every((n) => n.startsWith("revy-")), tarefas.join(" "));
+  const [{ comando, args, env }, ...resto] = dockers;
+  assert.equal(comando, "docker");
+  assert.deepEqual(resto, []);
+  assert.equal(args[args.indexOf("--env-file") + 1], join(ws, ".env"));
+  assert.equal(env.BRAIN_DB_PROJETO, "revy-banco");
+  assert.equal(env.BRAIN_DB_SENHA, SENHA_DO_BANCO);
+  assert.equal(env.BRAIN_WORKSPACE, ws);
+  assert.ok(!Object.keys(env).some((k) => /^(COMPOSE|OPENCLAW)_/.test(k)));
+  assert.equal(existsSync(ws), false);
+  assert.equal(existsSync(perfil), false);
+  assert.equal(existsSync(outroPerfil), true);
+  assert.equal(existsSync(join(outroWs, "config", "cliente.json")), true);
+});
+
+const CONTINUA = (comando) => `resolva isso e rode ${comando} de novo: ele continua de onde parou`;
+
+test("serviço que não sai: para ali, nada é apagado e a rodada seguinte termina", async (t) => {
+  const { ws, perfil, arquivo, docker, linhas, dep } = instalada(t);
+  const presa = () => CONJUNTO_LOCAL.map((nome) => ({ nome, instalada: nome === "gateway" }));
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, estado: presa })), SAIDA.erro);
+  assert.deepEqual(linhas.slice(-3), ["não terminei: não removi revy-gateway", "nenhum dado foi apagado", CONTINUA(`${DESINSTALAR} --apagar-dados`)]);
+  for (const p of [ws, perfil, arquivo]) assert.equal(existsSync(p), true);
+  assert.deepEqual(docker, []);
+  let vezes = 0; // no macOS o launchd ainda lista o serviço por uns segundos
+  const demora = () => (++vezes < 3 ? presa() : []);
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, estado: demora })), SAIDA.ok);
+  assert.equal(existsSync(ws), false);
+});
+
+test("pasta do OpenClaw presa: diz o que já saiu e não apaga mais nada; rodar de novo termina", async (t) => {
+  const { ws, perfil, docker, linhas, dep } = instalada(t);
+  const apagar = async () => { throw new Error("EBUSY: resource busy or locked"); };
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, apagar })), SAIDA.erro);
+  assert.deepEqual(linhas.slice(-3), [
+    `não terminei: não apaguei ${perfil} por inteiro (EBUSY: resource busy or locked); feche o que estiver usando a pasta`,
+    "já feito: serviços: removidos",
+    CONTINUA(`${DESINSTALAR} --apagar-dados`),
+  ]);
+  assert.deepEqual(docker, []);
+  assert.equal(existsSync(ws), true);
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim })), SAIDA.ok);
+  for (const p of [ws, perfil]) assert.equal(existsSync(p), false);
+});
+
+test("Docker fora do ar: os serviços saem, o banco não parado é dito e, com --apagar-dados, volume e workspace ficam", async (t) => {
+  const { ws, arquivo, perfil, linhas, ordem, dep } = instalada(t);
+  const executar = () => ({ status: 1, stdout: "", stderr: `aviso\nCannot connect to the Docker daemon ${SENHA_DO_BANCO}\n\n` });
+  assert.equal(await desinstalar({}, dep({ executar })), SAIDA.erro);
+  assert.ok(ordem.includes("remover"));
+  assert.deepEqual(linhas.slice(-3), [
+    "não terminei: o banco não foi parado: Cannot connect to the Docker daemon •••; confira se o Docker está aberto",
+    `já feito: serviços: removidos; OpenClaw: apaguei ${perfil}`,
+    CONTINUA(DESINSTALAR),
+  ]);
+  const semDocker = () => ({ status: null, stdout: null, stderr: null, error: Object.assign(new Error("x"), { code: "ENOENT" }) });
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ executar: semDocker, ler: apagarSim })), SAIDA.erro);
+  assert.equal(linhas.at(-3), "não terminei: o volume revy-banco_dados não foi apagado: ENOENT; confira se o Docker está aberto");
+  for (const p of [join(ws, ".env"), arquivo]) assert.equal(existsSync(p), true);
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim })), SAIDA.ok);
+  for (const p of [ws, arquivo]) assert.equal(existsSync(p), false);
+});
+
+test("workspace apagado pela metade, já sem cliente.json e .env: a rodada seguinte só termina de apagar", async (t) => {
+  const { ws, arquivo, ordem, linhas, dep } = instalada(t);
+  const metade = async (pasta) => {
+    soTemporaria(pasta);
+    if (pasta !== ws) return rmSync(pasta, { recursive: true });
+    rmSync(join(ws, "config"), { recursive: true });
+    rmSync(join(ws, ".env"));
+    throw new Error("EBUSY: resource busy or locked");
+  };
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, apagar: metade })), SAIDA.erro);
+  assert.match(linhas.at(-3), /^não terminei: não apaguei .* por inteiro \(EBUSY/);
+  assert.match(linhas.at(-2), /^já feito: serviços: removidos; OpenClaw: apaguei .*; banco: apaguei o volume revy-banco_dados$/);
+  assert.equal(existsSync(arquivo), true);
+
+  ordem.length = 0;
+  linhas.length = 0;
+  assert.equal(await desinstalar({}, dep()), SAIDA.erro);
+  assert.deepEqual(linhas, [`falta só apagar ${ws}: rode ${DESINSTALAR} --apagar-dados`]);
+  linhas.length = 0;
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim })), SAIDA.ok);
+  assert.deepEqual(linhas, [`vai sumir: ${ws}`, `vai sumir: ${arquivo}`, `workspace: apaguei ${ws}`, "pronto: desinstalado"]);
+  assert.deepEqual(ordem, []);
+  for (const p of [ws, arquivo]) assert.equal(existsSync(p), false);
+});
+
+test("CLI: --desinstalar e --apagar-dados chegam ao desinstalar, e --atualizar ao atualizar", async (t) => {
+  const { ws, ordem, dep, migra } = instalada(t);
+  assert.equal(await principal(["--atualizar"], dep(migra)), SAIDA.ok);
+  assert.equal(ordem.at(-1), "reiniciar gateway,painel");
+  assert.equal(await principal(["--desinstalar"], dep()), SAIDA.ok);
+  assert.equal(existsSync(ws), true);
+  assert.equal(await principal(["--desinstalar", "--apagar-dados"], dep({ ler: apagarSim })), SAIDA.ok);
+  assert.equal(existsSync(ws), false);
+});
