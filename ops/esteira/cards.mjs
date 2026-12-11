@@ -1,0 +1,88 @@
+// Cards da esteira do Desenvolvedor e o diário de eventos (tabelas esteira_cards e esteira_eventos).
+// Toda função recebe o `banco` (ops/comum/banco.mjs) primeiro.
+
+const CAMPOS = {
+  agente: "agente", pessoa: "pessoa", repo: "repo", projeto: "projeto", conta: "conta", titulo: "titulo", pedido: "pedido",
+  tipo: "tipo", tamanho: "tamanho", tela: "tela", estado: "estado", motivo: "motivo", etapa: "etapa",
+  volta: "volta", semProgresso: "sem_progresso", subcard: "subcard", falhas: "falhas",
+  sessao: "sessao", despacho: "despacho", pid: "pid", retomarEm: "retomar_em", retomar: "retomar",
+  branch: "branch", pr: "pr", fim: "fim", limpoEm: "limpo_em",
+};
+const JSON_COLS = new Set(["falhas"]);
+
+const card = (r) => r && ({
+  numero: Number(r.numero), agente: r.agente, pessoa: r.pessoa, repo: r.repo, projeto: r.projeto, conta: r.conta,
+  titulo: r.titulo, pedido: r.pedido, tipo: r.tipo, tamanho: r.tamanho, tela: r.tela, estado: r.estado,
+  motivo: r.motivo, etapa: r.etapa, volta: r.volta, semProgresso: r.sem_progresso, subcard: r.subcard,
+  falhas: r.falhas, conversa: r.conversa, sessao: r.sessao, despacho: r.despacho, pid: r.pid,
+  retomarEm: r.retomar_em, retomar: r.retomar, branch: r.branch, pr: r.pr,
+  criado: r.criado, atualizado: r.atualizado, fim: r.fim, limpoEm: r.limpo_em,
+});
+
+const um = async (banco, sql, valores) => card((await banco.consultar(sql, valores)).rows[0] ?? null);
+
+export const criarCard = (banco, { agente, pessoa, repo, projeto, conta = null, titulo, pedido, conversa }) =>
+  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, titulo, pedido, conversa)
+             values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+    [agente, pessoa, repo, projeto, conta, titulo, pedido, conversa]);
+
+export const lerCard = (banco, numero) => um(banco, "select * from esteira_cards where numero = $1", [numero]);
+
+export const cardDaConversa = (banco, conversa) => um(banco, "select * from esteira_cards where conversa = $1", [conversa]);
+
+export async function listarCards(banco, { agente, estados } = {}) {
+  const onde = [];
+  const valores = [];
+  if (agente) { valores.push(agente); onde.push(`agente = $${valores.length}`); }
+  if (estados?.length) { valores.push(estados); onde.push(`estado = any($${valores.length})`); }
+  const { rows } = await banco.consultar(`select * from esteira_cards ${onde.length ? `where ${onde.join(" and ")}` : ""} order by numero`, valores);
+  return rows.map(card);
+}
+
+// Com `despacho`, só grava se a rodada ainda é a dona do card (decisão 29); senão devolve null e nada muda.
+// Com `de` (lista de estados), só grava se o card ainda está num deles: a guarda de quem pega o card sem despacho.
+export async function mudar(banco, numero, campos, { despacho, de } = {}) {
+  const sets = [];
+  const valores = [numero];
+  for (const [k, v] of Object.entries(campos ?? {})) {
+    const coluna = CAMPOS[k];
+    if (!coluna) throw new Error(`campo do card desconhecido: ${k}`);
+    valores.push(JSON_COLS.has(k) ? JSON.stringify(v) : v);
+    sets.push(`${coluna} = $${valores.length}`);
+  }
+  sets.push("atualizado = now()");
+  if ((campos?.estado === "feito" || campos?.estado === "cancelado") && campos.fim === undefined) sets.push("fim = now()");
+  let onde = "numero = $1";
+  if (despacho !== undefined) { valores.push(despacho); onde += ` and despacho = $${valores.length}`; }
+  if (de !== undefined) { valores.push(de); onde += ` and estado = any($${valores.length})`; }
+  return um(banco, `update esteira_cards set ${sets.join(", ")} where ${onde} returning *`, valores);
+}
+
+// false só quando o índice único de `resposta` recusa a segunda resposta à mesma pergunta.
+export async function evento(banco, numero, tipo, dados = {}) {
+  const r = await banco.consultar(
+    "insert into esteira_eventos (card, tipo, dados) values ($1, $2, $3) on conflict do nothing returning id",
+    [numero, tipo, JSON.stringify(dados)]);
+  return r.rows.length === 1;
+}
+
+// A resposta gravada que não chegou a ninguém (a etapa não reabriu por falta de vaga) sai, para poder ser mandada de novo.
+export async function desfazerResposta(banco, numero, id) {
+  await banco.consultar("delete from esteira_eventos where card = $1 and tipo = 'resposta' and dados->>'id' = $2", [numero, id]);
+}
+
+export async function eventos(banco, numero, { desde = 0 } = {}) {
+  const { rows } = await banco.consultar("select * from esteira_eventos where card = $1 and id > $2 order by id", [numero, desde]);
+  return rows.map((r) => ({ id: Number(r.id), card: Number(r.card), quando: r.quando, tipo: r.tipo, dados: r.dados }));
+}
+
+export const proximoNaFila = (banco, agora) =>
+  um(banco, `select * from esteira_cards where estado = 'na-fila' and (retomar_em is null or retomar_em <= $1)
+             order by numero limit 1`, [agora]);
+
+export async function vencidosParaLimpar(banco, agora, dias = 7) {
+  const { rows } = await banco.consultar(
+    `select * from esteira_cards where estado in ('feito', 'cancelado') and limpo_em is null
+       and fim < $1::timestamptz - make_interval(days => $2) order by numero`, [agora, dias]);
+  return rows.map(card);
+}

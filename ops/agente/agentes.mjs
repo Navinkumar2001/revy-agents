@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { arquivoAgentes, relativo } from "../comum/caminhos.mjs";
+import { ESTEIRA_PADRAO, validarEsteira } from "../esteira/config.mjs";
 import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
@@ -57,7 +58,8 @@ export function validarAgente(dados) {
   if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
   for (const c of dados.contas)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
-  return { nome, personagem: dados.personagem, faz, instrucoes, modelo: dados.modelo, contas: [...new Set(dados.contas)] };
+  const esteira = dados.modelo === "claude" && dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
+  return { nome, personagem: dados.personagem, faz, instrucoes, modelo: dados.modelo, contas: [...new Set(dados.contas)], ...esteira };
 }
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -78,10 +80,19 @@ function lerRaiz(raiz) {
 }
 const lerArquivo = (raiz) => lerRaiz(raiz).agentes ?? {};
 
+// Bloco `esteira` gravado à mão ou por versão antiga: inválido vale o padrão e avisa, nunca lança.
+function esteiraLida(id, bruto) {
+  try { return validarEsteira(bruto); } catch (e) {
+    console.warn(`config/agentes.json: esteira de ${id} inválida (${e.message}); vale o padrão`);
+    return structuredClone(ESTEIRA_PADRAO);
+  }
+}
+const comEsteiraLida = (id, a) => (objeto(a) && a.esteira !== undefined ? { ...a, esteira: esteiraLida(id, a.esteira) } : a);
+
 export function lerAgentes(raiz) {
   const gravado = lerArquivo(raiz);
   const { revy, ...brutos } = gravado;
-  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)));
+  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)).map(([id, v]) => [id, comEsteiraLida(id, v)]));
   const revyFinal = { ...REVY_PADRAO, ...(objeto(revy) ? revy : {}), contas: "todas" };
   return { [REVY]: revyFinal, ...outros };
 }
@@ -103,6 +114,8 @@ export function salvarAgente(raiz, id, dados) {
   const gravado = lerArquivo(raiz);
   if (id !== REVY && !Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
   const novo = validarAgente(dados);
+  // Quem não manda `esteira` (a tela Configurar antiga) não apaga o bloco gravado.
+  if (dados?.esteira === undefined && novo.modelo === "claude" && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };

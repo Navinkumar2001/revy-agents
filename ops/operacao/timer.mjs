@@ -23,7 +23,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet } from "../agente/config.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
-import { lerCliente } from "../comum/cliente.mjs";
+import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
+import { limpar as limparEsteira } from "../esteira/pasta.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo } from "../agente/modelo.mjs";
@@ -377,6 +378,12 @@ export function coletaDeFontesDoTimer(raiz, deps = {}) {
   };
 }
 
+// Apaga as pastas dos cards acabados há mais de 7 dias. O sync da rodada, logo depois, leva as remoções ao commit.
+export function esteiraLimpezaDoTimer(raiz) {
+  const abrirBanco = bancoPreguicoso({ raiz });
+  return async (agora) => limparEsteira(raiz, await abrirBanco(), new Date(agora), { sincronizar: () => ({ status: "limpo" }) });
+}
+
 // Cada passo tem o próprio try/catch: um que lança vira alerta e não impede o seguinte.
 // `parte` divide a rodada em duas (decisão de 24 out 2026): "rapida", a cada minuto, só o que alguém
 // espera (rotina no horário, rotina retomada depois do "sim", aviso de proposta nova) e a cópia das
@@ -389,7 +396,7 @@ export const PARTES = ["tudo", "rapida", "lenta"];
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }) }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -419,6 +426,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   // Tarefas do workspace antes do sync, para o commit da rodada já levar o que elas mexeram.
   const deTarefas = lenta && tarefas ? await passo("tarefas", () => tarefas(agora), null) : null;
   erros.push(...alertasDasTarefas(raiz, deTarefas));
+  // Antes do sync: as remoções da limpeza entram no commit da rodada.
+  if (lenta && esteiraLimpeza && moduloLigado("desenvolvedor", raiz)) await passo("esteira-limpeza", () => esteiraLimpeza(agora));
   const resultado = lenta ? await passo("sync", () => sync({ raiz, agora }), { status: "erro" }) : { status: "limpo", commits: [], retidos: [], alertas: [] };
   if (lenta) await passo("busca", busca);
   if (lenta && limpeza) await passo("limpeza", limpeza);

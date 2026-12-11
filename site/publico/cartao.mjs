@@ -57,8 +57,8 @@ export function passoNaLista(p) {
 // agente; "_Parado a pedido. O que já…_" e "_Parado a pedido. Não consegui…_" do Claude Code).
 export const paradoDe = m => m?.parado === true || (typeof m?.texto === 'string' && /^_Parado a pedido[._ ]/.test(m.texto));
 
-// Passo de texto (o modelo escrevendo entre passos) nunca conta.
-const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto);
+// Passo de texto (o modelo escrevendo entre passos) e divisor de etapa da esteira nunca contam.
+const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto && !p.divisor);
 
 export function fontesDoResumo(passos) {
   const feitos = daTool(passos);

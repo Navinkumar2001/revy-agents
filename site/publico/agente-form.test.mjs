@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previaHtml, aplicarIdeia, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
+import { previaHtml, aplicarIdeia, ideiasHtml, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
 
 const opcoes = {
   contas: [{ id: 'gmail-1', toolkit: 'gmail', apelido: 'pessoal', marca: '/marcas/composio/gmail.svg' }, { id: 'github', toolkit: 'github', apelido: '', marca: null }],
@@ -32,7 +32,31 @@ test('aplicarIdeia: sem Gmail nas opções, as contas ficam vazias', () => {
   assert.deepEqual(aplicarIdeia(vazio, IDEIAS.find((i) => i.rotulo === 'Organizar minha agenda'), semGmail).contas, []);
 });
 
-test('as quatro ideias e o limite das instruções', () => {
-  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['atendimento', 'agenda', 'vendas', 'divulgacao']);
+test('as ideias e o limite das instruções', () => {
+  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['atendimento', 'agenda', 'vendas', 'divulgacao', 'trabalho']);
   assert.equal(limiteInstrucoes, 4000);
+});
+
+test('aplicarIdeia: o Desenvolvedor leva modelo claude e esteira vazia', () => {
+  const ideia = IDEIAS.find((i) => i.rotulo === 'Desenvolver código');
+  const e = aplicarIdeia(vazio, ideia, opcoes);
+  assert.equal(e.modelo, 'claude'); assert.deepEqual(e.esteira, {});
+  assert.equal(ideia.instrucoes.split('\n').length, 4);
+});
+
+test('aplicarIdeia: Desenvolvedor e depois outra ideia tira o claude e a esteira', () => {
+  const dev = aplicarIdeia(vazio, IDEIAS.find((i) => i.rotulo === 'Desenvolver código'), opcoes);
+  const e = aplicarIdeia(dev, IDEIAS.find((i) => i.rotulo === 'Organizar minha agenda'), opcoes);
+  assert.equal('esteira' in e, false);
+  assert.equal(e.modelo, (opcoes.modelos.find((m) => m.disponivel) ?? opcoes.modelos[0]).id);
+});
+
+test('ideiasHtml: "Desenvolver código" só com o módulo desenvolvedor ligado; o data-i segue o índice de IDEIAS', () => {
+  const i = IDEIAS.findIndex((d) => d.esteira);
+  assert.ok(i >= 0);
+  assert.ok(!ideiasHtml({ ...opcoes, desenvolvedor: false }).includes('Desenvolver código'));
+  assert.ok(!ideiasHtml(opcoes).includes('Desenvolver código'));
+  const ligado = ideiasHtml({ ...opcoes, desenvolvedor: true });
+  assert.ok(ligado.includes(`data-i="${i}">Desenvolver código`));
+  assert.equal((ligado.match(/<button/g) ?? []).length, IDEIAS.length);
 });

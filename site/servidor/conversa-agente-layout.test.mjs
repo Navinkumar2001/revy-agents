@@ -27,16 +27,20 @@ const BANCO = [
   { id: ID(4), titulo: 'Trocou de motor', agente: 'financas', modelo: 'claude-code', esforco: 'high', mensagens: msg('motor') },
   { id: ID(5), titulo: 'Revisar o código', agente: 'codigo', modelo: 'claude-code', esforco: 'high', mensagens: msg('código') },
   { id: ID(6), titulo: 'De um agente apagado', agente: 'sumiu', mensagens: msg('sumiu') },
+  { id: ID(7), titulo: 'Fazer a tela X', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Fazer a tela X' }] },
+  { id: ID(8), titulo: 'Outro card', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Outro card' }] },
 ];
 
-async function subir(t, { comVoz = false, andamento = [] } = {}) {
+async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: comVoz ? { voz: true } : {} }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }) } }));
   const base = { personagem: 'financas', instrucoes: '', contas: [] };
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
     financas: { ...base, nome: 'Finanças', faz: 'Fecha o mês e cobra o que falta', modelo: 'openclaw', criadoEm: '2026-12-01T00:00:00Z' },
     codigo: { ...base, nome: 'Código', personagem: 'trabalho', faz: 'Revisa e escreve código', modelo: 'claude', criadoEm: '2026-12-02T00:00:00Z' },
+    'desenvolvedor-2': { ...base, nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', modelo: 'claude', criadoEm: '2026-12-03T00:00:00Z', esteira: { repos: [{ repo: 'gacherubini/app-a', projeto: 'app-a' }, { repo: 'gacherubini/app-b', projeto: 'app-b' }] } },
+    desenvolvedor: { ...base, nome: 'Dev sem esteira', personagem: 'trabalho', faz: 'Só conversa', modelo: 'claude', criadoEm: '2026-12-04T00:00:00Z' },
   } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
@@ -61,8 +65,8 @@ async function subir(t, { comVoz = false, andamento = [] } = {}) {
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento } = {}) {
-  const srv = await subir(t, { comVoz, andamento });
+async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor } = {}) {
+  const srv = await subir(t, { comVoz, andamento, desenvolvedor });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -73,6 +77,7 @@ async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false,
   const erros = [], posts = [], gets = [];
   p.on('pageerror', (e) => erros.push(e.message));
   p.on('request', (r) => { if (r.method() === 'POST') posts.push({ url: new URL(r.url()).pathname, corpo: JSON.parse(r.postData() || '{}') }); else gets.push(r.url().replace(srv.url, '')); });
+  await preparar?.(p);
   await p.goto(srv.url + caminho);
   await p.locator('#workspace:not(.carregando)').waitFor();
   return { ...srv, p, erros, posts, gets };
@@ -234,4 +239,260 @@ test('andamento de outro agente não entra na lista da Revy nem na de outro agen
   const dele = await abrirCom('/conversa?agente=financas');
   assert.deepEqual((await titulos(dele.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
   assert.equal(await dele.p.locator('.hist-item.respondendo').count(), 1);
+});
+
+// ---- esteira do Desenvolvedor: a conversa de um card, com as rotas /api/esteira stubadas no navegador ----
+const PERGUNTA = { id: 'p1', perguntas: [
+  { question: 'Qual abordagem?', header: 'Rota', multiSelect: false, options: [{ label: 'Nova rota', description: 'Cria /x' }, { label: 'Reusar', description: 'Usa /y' }] },
+  { question: 'Quais telas?', header: 'Telas', multiSelect: true, options: [{ label: 'Lista', description: '' }, { label: 'Detalhe', description: '' }] },
+] };
+const CARD = (extra = {}, card = {}) => ({
+  card: { numero: 7, titulo: 'Fazer a tela X', repo: 'gacherubini/app-a', estado: 'fazendo', etapa: 'dev', conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', pr: null, motivo: null, esperandoVoce: false, ...card },
+  etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'design', estado: 'pulada' }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }],
+  arquivos: { decisoes: '- escolhi A', spec: '# Spec\n\nFazer a tela.' }, perguntaAberta: null, podeMandarNaMain: false, ...extra,
+});
+// `estado.card` vale para GET /api/esteira/card; os POSTs respondem ok. `passos`: eventos que a conversa do card devolve.
+const stubEsteira = (estado) => async (p) => {
+  await p.route('**/api/esteira/**', (rota) => {
+    const r = rota.request();
+    return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(r.method() === 'GET' ? estado.card : { ok: true, entregue: true, card: estado.card.card }) });
+  });
+  if (estado.passos) await p.route('**/api/agente/passos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).searchParams.get('desde') === '-1' ? { pos: 0, eventos: [] } : { pos: 1, eventos: estado.passos }) }));
+};
+const DO_CARD = `/conversa?agente=desenvolvedor-2&abrir=${ID(7)}`;
+const ETAPA_RODANDO = [{ conversa: ID(7), texto: 'prompt da etapa', agente: 'desenvolvedor-2', card: 7, etapa: 'dev', desde: T }];
+
+test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andamento e os arquivos', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Grill ✓ Spec ✓ Aprovação ▸ Dev ○ PR');
+  assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Dev');
+  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['decisoes.md', 'spec.md']);
+  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+  assert.match(await r.p.locator('#esteira-ponta .es-arquivo').innerText(), /Fazer a tela\./);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: conversa comum do mesmo agente e agente sem esteira ficam sem faixa', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=codigo', { preparar: stubEsteira({ card: CARD() }) });
+  assert.equal(await r.p.locator('#faixa-esteira').isVisible(), false);
+  assert.equal(await r.p.locator('#esteira-repo-campo').isVisible(), false);
+  assert.equal(r.gets.some((g) => g.startsWith('/api/esteira')), false);
+});
+
+test('esteira: responder a pergunta com botões faz POST em /api/esteira/responder com as respostas', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) }) });
+  await r.p.locator('.es-pergunta').waitFor();
+  assert.equal(await r.p.locator('.es-grupo').count(), 2);
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
+  await r.p.locator('.es-opcao', { hasText: 'Lista' }).click();
+  await r.p.locator('.es-opcao', { hasText: 'Detalhe' }).click();
+  await r.p.locator('.es-pergunta button[type=submit]').click();
+  await r.p.waitForFunction(() => true);
+  const post = await (async () => { for (let i = 0; i < 50; i++) { const x = r.posts.find((q) => q.url === '/api/esteira/responder'); if (x) return x; await r.p.waitForTimeout(50); } })();
+  assert.deepEqual(post.corpo, { numero: 7, id: 'p1', respostas: { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Lista, Detalhe' } });
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: pergunta sem resposta não é enviada', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) }) });
+  await r.p.locator('.es-pergunta').waitFor();
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
+  await r.p.locator('.es-pergunta button[type=submit]').click();
+  await r.p.locator('#chat-erro').waitFor({ state: 'visible' });
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/responder'), false);
+});
+
+test('esteira: spec para aprovar vem renderizado, sem HTML do modelo, e Aprovar faz POST em /api/esteira/aprovar', sem, async (t) => {
+  const spec = '# Spec\n\n<img src=x onerror="window.__xss=1"> e **forte**';
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec } }, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) }) });
+  await r.p.locator('.es-spec').waitFor();
+  assert.equal(await r.p.locator('.es-spec img').count(), 0);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
+  assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).isVisible(), true);
+  assert.equal(await r.p.getByRole('button', { name: 'Cancelar' }).isVisible(), true);
+  await r.p.getByRole('button', { name: 'Aprovar' }).click();
+  await r.p.waitForFunction(() => true);
+  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/aprovar'); i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/aprovar').corpo, { numero: 7 });
+});
+
+test('esteira: Pedir mudança manda o texto para /api/esteira/mudar', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) }) });
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('Troque o botão');
+  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
+  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/mudar'); i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/mudar').corpo, { numero: 7, texto: 'Troque o botão' });
+});
+
+test('esteira: Mandar na main só existe quando o servidor permite', sem, async (t) => {
+  const sem_ = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: false }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gacherubini/app-a/pull/3' }) }) });
+  await sem_.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  assert.equal(await sem_.p.getByRole('button', { name: 'Mandar na main' }).count(), 0);
+  assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').getAttribute('href'), 'https://github.com/gacherubini/app-a/pull/3');
+  const com = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: true }, { estado: 'pr-pronta', etapa: 'pr' }) }) });
+  await com.p.getByRole('button', { name: 'Mandar na main' }).click();
+  await com.p.getByRole('button', { name: 'Confirmar: mandar na main?' }).waitFor();
+  await com.p.waitForTimeout(200);
+  assert.equal(com.posts.some((x) => x.url === '/api/esteira/main'), false);
+  await com.p.getByRole('button', { name: 'Confirmar: mandar na main?' }).click();
+  for (let i = 0; i < 50 && !com.posts.some((x) => x.url === '/api/esteira/main'); i++) await com.p.waitForTimeout(50);
+  assert.deepEqual(com.posts.find((x) => x.url === '/api/esteira/main').corpo, { numero: 7 });
+});
+
+test('esteira: mensagem com o card rodando vai para /api/esteira/mensagem, não para as rotas comuns', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }] }) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await r.p.locator('#pedido').fill('use o botão azul');
+  await r.p.locator('#enviar').click();
+  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/mensagem'); i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/mensagem').corpo, { numero: 7, texto: 'use o botão azul' });
+  assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false);
+  await r.p.locator('#conversa .cv-msg.user', { hasText: 'use o botão azul' }).waitFor();
+});
+
+test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Parar cancela o card', sem, async (t) => {
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }];
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('.cv-cartao-topo').click();
+  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Dev começou/);
+  assert.equal(await r.p.locator('#cancelar').isVisible(), true);
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
+  await r.p.locator('#cancelar').click();
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  await r.p.waitForTimeout(200);
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
+  await r.p.locator('#cancelar').click();
+  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
+  assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
+});
+
+test('esteira: Novo pedido num agente com esteira (id qualquer) cria o card com o repo escolhido; sem esteira não aparece', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: stubEsteira({ card: CARD() }) });
+  await r.p.locator('#esteira-repo').waitFor({ state: 'visible' });
+  assert.deepEqual(await r.p.locator('#esteira-repo option').allInnerTexts(), ['gacherubini/app-a', 'gacherubini/app-b']);
+  assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
+  await r.p.locator('#esteira-repo').selectOption('gacherubini/app-b');
+  await r.p.locator('#pedido').fill('Fazer a tela X');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', repo: 'gacherubini/app-b', pedido: 'Fazer a tela X' });
+  assert.equal(await r.p.locator('#esteira-repo').isVisible(), false);
+  assert.equal(r.posts.some((x) => x.url === '/api/agente/mensagem' || x.url === '/api/claude-code/mensagem'), false);
+  const sem_ = await abrir(t, '/conversa?agente=desenvolvedor', { preparar: stubEsteira({ card: CARD() }) });
+  await sem_.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await sem_.p.locator('#esteira-repo').isVisible(), false);
+  assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
+});
+
+test('esteira: o link da PR só vale para github.com', sem, async (t) => {
+  for (const pr of ['https://evil.example/gacherubini/app-a/pull/3', 'javascript:alert(1)', 'https://github.com.evil.example/x']) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'pr-pronta', etapa: 'pr', pr }) }) });
+    await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+    assert.equal(await r.p.locator('#faixa-esteira a').count(), 0, pr);
+  }
+});
+
+test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz POST', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
+  await r.p.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
+  await r.p.waitForTimeout(200);
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
+  await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).click();
+  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
+});
+
+test('esteira: o que a pessoa marcou ou escreveu na pergunta sobrevive à atualização do card', sem, async (t) => {
+  const estado = { card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) };
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
+  await r.p.locator('.es-pergunta').waitFor();
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
+  await r.p.locator('input[name=o1]').fill('Só a home');
+  estado.card = CARD({ perguntaAberta: PERGUNTA, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'pr', estado: 'agora' }] }, { estado: 'grill', etapa: 'grill' });
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ PR'));
+  assert.equal(await r.p.locator('input[name=q0][value="Reusar"]').isChecked(), true);
+  assert.equal(await r.p.locator('input[name=o1]').inputValue(), 'Só a home');
+});
+
+test('esteira: confirmação do Parar e texto da mudança não passam de um card para outro', sem, async (t) => {
+  const cards = { [ID(7)]: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }), [ID(8)]: CARD({}, { numero: 8, conversa: ID(8), estado: 'spec-para-aprovar', etapa: 'aprovacao' }) };
+  const preparar = async (p) => {
+    await p.route('**/api/esteira/**', (rota) => {
+      const r = rota.request(), u = new URL(r.url());
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(r.method() === 'GET' ? cards[u.searchParams.get('conversa')] : { ok: true }) });
+    });
+  };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
+  await r.p.locator('#cancelar').waitFor({ state: 'visible' });
+  await r.p.locator('#cancelar').click();
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('texto do card 7');
+  await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira') && !document.querySelector('#faixa-esteira').hidden && document.querySelector('#esteira-ponta .es-spec'));
+  assert.equal(await r.p.locator('#esteira-ponta .es-mudanca').count(), 0);
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  assert.equal(await r.p.locator('.es-mudanca textarea').inputValue(), '');
+  // A etapa do card 7 segue rodando na lista de andamento; voltando, o Parar não vem armado.
+  await r.p.locator('.hist-abrir', { hasText: 'Fazer a tela X' }).click();
+  await r.p.locator('#cancelar').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
+  await r.p.locator('#cancelar').click();
+  await r.p.waitForTimeout(300);
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
+});
+
+test('esteira: o cabeçalho ganha o link Quadro só no agente que tem esteira', sem, async (t) => {
+  const com = await abrir(t, '/conversa?agente=desenvolvedor-2');
+  assert.equal(await com.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).getAttribute('href'), '/quadro?agente=desenvolvedor-2');
+  const sem_ = await abrir(t, '/conversa?agente=desenvolvedor');
+  assert.equal(await sem_.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
+});
+
+// Revisão final, I1: com o módulo desligado o agente com esteira vira um agente Claude comum na conversa.
+test('módulo desenvolvedor desligado: sem Quadro, sem Novo pedido, sem faixa e sem chamada a /api/esteira', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await r.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
+  assert.equal(await r.p.locator('#esteira-repo-campo').isVisible(), false);
+  assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
+  const c = await abrir(t, DO_CARD, { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
+  await c.p.locator('#cabeca-agente').waitFor();
+  await c.p.waitForTimeout(300);
+  assert.equal(await c.p.locator('#faixa-esteira').isVisible(), false);
+  assert.equal([...r.gets, ...c.gets].some((g) => g.startsWith('/api/esteira')), false);
+  assert.deepEqual([...r.erros, ...c.erros], []);
+});
+
+// Revisão final, I2 (lado da página): o GET do card falhou (não 404) ou ainda não voltou: o envio não cai na rota comum.
+test('esteira: GET do card com erro numa conversa do agente com esteira: enviar mostra o aviso e não usa a rota comum', sem, async (t) => {
+  let falhar = true;
+  const preparar = async (p) => {
+    await p.route('**/api/esteira/**', (rota) => (falhar ? rota.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ erro: 'banco fora' }) })
+      : rota.fulfill({ contentType: 'application/json', body: JSON.stringify(rota.request().method() === 'GET' ? CARD() : { ok: true, entregue: true, card: CARD().card }) })));
+  };
+  const r = await abrir(t, DO_CARD, { preparar });
+  await r.p.locator('#cabeca-agente').waitFor();
+  for (let i = 0; i < 50 && !r.gets.some((g) => g.startsWith('/api/esteira/card')); i++) await r.p.waitForTimeout(50);
+  await r.p.waitForTimeout(200);
+  await r.p.locator('#pedido').fill('manda na main');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('#chat-erro').waitFor({ state: 'visible' });
+  assert.match(await r.p.locator('#chat-erro').innerText(), /conferir se esta conversa é de um card/);
+  assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false);
+  // Cada tentativa com o card em erro pede o card de novo: com o servidor de volta, o envio seguinte vai para o card.
+  falhar = false;
+  await r.p.locator('#enviar').click();
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false);
+  await r.p.locator('#enviar').click();
+  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/mensagem'); i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/mensagem').corpo, { numero: 7, texto: 'manda na main' });
+  assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false);
 });

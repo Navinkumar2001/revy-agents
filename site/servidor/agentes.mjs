@@ -1,6 +1,7 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
-import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, MODELOS_DO_AGENTE, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
@@ -9,18 +10,25 @@ import { FAZ_REVY } from '../publico/personagens.mjs';
 import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
 import { temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
-import { lerCliente } from '../../ops/comum/cliente.mjs';
+import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
+import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
+import { SKILLS_DA_ETAPA } from '../../ops/esteira/etapas.mjs';
+import { lerComandos } from '../../ops/esteira/pasta.mjs';
+import { lerContas } from '../../ops/claude-code/contas.mjs';
 
 // As contas Composio que `pessoa` (o dono) pode usar.
 const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
   .map((id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido }));
 
 // A Revy usa todas as contas que `pessoa` (o dono) pode usar; os outros agentes, as que guardam e que ainda existem no registro.
+// O bloco `esteira` só sai com o módulo `desenvolvedor` ligado: a conversa, o Configurar e o link do Quadro saem dele.
+// Desligado, o agente vira um agente Claude comum na tela (salvar sem `esteira` não apaga o bloco gravado).
 export function estadoAgentes(raiz, pessoa, id = null) {
+  const comEsteira = moduloLigado('desenvolvedor', raiz);
   const donas = lerDonas(raiz).contas;
   const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
@@ -31,7 +39,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), modelo: a.modelo, revy: id === REVY, quem: quem(id),
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), modelo: a.modelo, revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
     // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
     contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
       : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
@@ -55,7 +63,24 @@ export function opcoesDoAgente({ raiz, env, claudeLogado, pessoa }) {
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   const disponivel = { openclaw: true, 'claude-code': temClaudeCodeDeepseek(env), claude: lerCliente(raiz).terminal === true && claudeLogado === true };
-  return { contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS] };
+  return {
+    contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS],
+    // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
+    desenvolvedor: moduloLigado('desenvolvedor', raiz),
+    ...opcoesDaEsteira(raiz),
+  };
+}
+
+// O que a tela Configurar do Desenvolvedor precisa: skills por etapa, projetos do brain, contas do Claude e a checagem/preparo de cada projeto já na esteira.
+function opcoesDaEsteira(raiz) {
+  let projetos = [];
+  try { projetos = readdirSync(join(raiz, 'Projects'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch { /* sem Projects/ */ }
+  const comandos = {};
+  for (const a of Object.values(lerAgentes(raiz))) for (const r of a?.esteira?.repos ?? []) {
+    if (comandos[r.projeto]) continue;
+    try { comandos[r.projeto] = lerComandos(raiz, r.projeto); } catch { /* slug que o brain recusa */ }
+  }
+  return { skills: SKILLS_DA_ETAPA, projetos, comandos, contasClaude: lerContas(raiz).contas.map((c) => c.nome), esteiraPadrao: ESTEIRA_PADRAO };
 }
 
 const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };

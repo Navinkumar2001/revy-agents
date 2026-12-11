@@ -3,6 +3,7 @@ import { montarFormulario } from '/agente-form.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from '/personagens.mjs';
 import { marcaFonte } from '/galaxia.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
+import { montarEsteira } from '/esteira-config.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -55,9 +56,17 @@ ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" cla
 const retrato = raiz.querySelector('[data-re=retrato]');
 const pintarRetrato = (personagem) => { retrato.innerHTML = avatarHtml({ nome: agente.nome, personagem }, 120); ajustarAvatares(retrato); };
 const salvar = document.getElementById('salvar'), erro = document.getElementById('erro');
-const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
+let es = null;
+const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; es?.mostrar(e.modelo === 'claude'); } });
 // O aoMudar do primeiro desenho não conta como mudança.
 salvar.disabled = true;
+
+// Só o agente Claude com esteira (o Desenvolvedor) ganha as seções de como trabalha, repos e freios.
+if (inicial.modelo === 'claude' && inicial.esteira) {
+  const caixa = document.createElement('div'); caixa.id = 'esteira';
+  salvar.before(caixa);
+  es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
+}
 
 // As contas que sumiram ficam no fim do bloco de contas, junto das outras.
 const sumidasUl = document.getElementById('sumidas');
@@ -75,9 +84,18 @@ function aviso(texto) {
 }
 
 salvar.addEventListener('click', async () => {
-  f.travar(true); salvar.disabled = true; erro.hidden = true;
+  f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true;
   try {
-    await enviar('/api/agentes/salvar', csrf, { id, dados: f.estado() });
+    const mais = es?.estado();
+    await enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado() });
+    // A rota de comandos só aceita repo que já está salvo na esteira: vem depois do salvar do agente.
+    if (mais && f.estado().modelo === 'claude') {
+      for (const c of mais.comandos) {
+        try { await enviar('/api/esteira/comandos', csrf, c); }
+        catch (e) { e.parcial = `Salvo, mas a checagem de ${c.projeto} não foi gravada: ${e.message}`; throw e; }
+      }
+      es.salvo();
+    }
     // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
     const salvo = f.estado();
     agente = { ...agente, nome: salvo.nome.trim() };
@@ -86,9 +104,9 @@ salvar.addEventListener('click', async () => {
     const abrir = document.getElementById('apagar-abrir'); if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
     document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
     pintarRetrato(salvo.personagem);
-    f.travar(false); aviso('Salvo');
+    f.travar(false); es?.travar(false); aviso('Salvo');
   } catch (e) {
-    f.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
+    f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.parcial ?? e.message; erro.hidden = false;
   }
 });
 

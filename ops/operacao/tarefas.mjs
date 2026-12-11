@@ -1,9 +1,10 @@
 // Tarefas que o workspace declara em config/tarefas.json: scripts do cliente (ex.: tarefas/exemplo.mjs), fora do motor, rodados pela rodada lenta do timer no horário. `{ "<nome>": { "arquivo": "tarefas/x.mjs", "diarioAs": "06:00" | "cada": "1h", "env": ["VAR", ...] } }`. Mesmas regras de config/mcps.json (ops/agente/mcps-workspace.mjs). O script recebe só as variáveis declaradas, mais BRAIN_MOTOR e BRAIN_WORKSPACE, roda com cwd no workspace e importa do motor o que precisar; o que ele mexer vai no commit do git-sync da mesma rodada. Resultado no log das rotinas (estado/crons.log, linha com `tarefa` e sem `id`). Sem config/tarefas.json nada roda e nada é escrito.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
+import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { diaDe, limparFrase, registrarErro } from "../comum/erros.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
@@ -102,16 +103,10 @@ function executar(abs, { cwd, env, tempoMaxMs }) {
     let saida = "", erro = "", passou = false, filho;
     const cortar = (s) => (s.length > MAX_SAIDA ? s.slice(-MAX_SAIDA) : s);
     // No POSIX o filho lidera o próprio grupo, para o timeout matar também os netos que herdaram o stdio.
-    const grupo = process.platform !== "win32";
+    const grupo = lideraGrupo();
     try { filho = spawn(process.execPath, [abs], { cwd, env, windowsHide: true, detached: grupo, stdio: ["ignore", "pipe", "pipe"] }); }
     catch { return fim({ causa: "não iniciou", saida, erro }); }
-    const matar = () => {
-      try {
-        if (grupo) process.kill(-filho.pid, "SIGKILL");
-        else spawnSync("taskkill", ["/pid", String(filho.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      } catch { /* o grupo já acabou */ }
-      try { filho.kill("SIGKILL"); } catch { /* idem */ }
-    };
+    const matar = () => matarArvore(filho);
     let acabou = false;
     const concluir = (causa) => {
       if (acabou) return;

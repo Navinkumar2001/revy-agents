@@ -1,0 +1,68 @@
+// Roda o comando de checagem do repo depois de cada volta do Dev. Teto de tempo: passou, mata a árvore e conta como falha.
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
+import { portaoPadrao } from "../claude-code/ciclo.mjs";
+import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
+import { ehOBrain } from "./config.mjs";
+
+const MAX_SAIDA = 8000;
+const TEMPO_ESGOTADO = "tempo esgotado";
+const INTERROMPIDA = "checagem interrompida";
+
+export function assinaturaDaFalha(saida) {
+  const linhas = String(saida ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-20)
+    .map((l) => l.replace(/\/tmp\/[^\s'"]*/g, "").replace(/\d/g, "#"));
+  return createHash("sha1").update(linhas.join("\n")).digest("hex").slice(0, 12);
+}
+
+// `sinal` (card cancelado): mata a árvore e volta como interrompida.
+function rodarComando(comando, { cwd, env, limiteMs, sinal }) {
+  return new Promise((fim) => {
+    if (sinal?.aborted) return fim({ codigo: null, saida: "", passou: false, abortado: true });
+    let saida = "", passou = false, acabou = false, filho;
+    const cortar = (s) => (s.length > MAX_SAIDA ? s.slice(-MAX_SAIDA) : s);
+    const aoAbortar = () => { matarArvore(filho); concluir({ codigo: null, saida, passou: false, abortado: true }); };
+    const concluir = (r) => {
+      if (acabou) return;
+      acabou = true;
+      clearTimeout(relogio);
+      sinal?.removeEventListener("abort", aoAbortar);
+      try { filho?.stdout?.destroy(); filho?.stderr?.destroy(); } catch { /* já fechou */ }
+      fim(r);
+    };
+    try { filho = spawn(comando, { shell: true, cwd, env, windowsHide: true, detached: lideraGrupo(), stdio: ["ignore", "pipe", "pipe"] }); }
+    catch (e) { return fim({ codigo: 1, saida: String(e.message), passou: false }); }
+    const relogio = setTimeout(() => { passou = true; matarArvore(filho); concluir({ codigo: null, saida, passou: true }); }, Math.max(1, limiteMs));
+    sinal?.addEventListener("abort", aoAbortar, { once: true });
+    filho.stdout.on("data", (d) => { saida = cortar(saida + d); });
+    filho.stderr.on("data", (d) => { saida = cortar(saida + d); });
+    filho.on("error", (e) => concluir({ codigo: 1, saida: cortar(saida + e.message), passou }));
+    filho.on("close", (codigo) => concluir({ codigo, saida, passou }));
+  });
+}
+
+export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal }) {
+  const env = { ...ambienteDoFilho(process.env), ...ambiente };
+  const fimEm = Date.now() + tempoMs;
+  let acumulado = "";
+  for (const comando of [preparo, checagem]) {
+    if (!comando || !String(comando).trim()) continue;
+    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal });
+    if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA };
+    if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO };
+    acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
+    if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado) };
+  }
+  return { ok: true, saida: acumulado, assinatura: "" };
+}
+
+// Card do gustavo-brain: a checagem é o portão do próprio brain, no mesmo formato.
+export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao }) {
+  const r = await portao({ cwd, raiz });
+  if (r.ok) return { ok: true, saida: "", assinatura: "" };
+  const saida = String(r.erro ?? "").slice(-MAX_SAIDA);
+  return { ok: false, saida, assinatura: assinaturaDaFalha(saida) };
+}
+
+export const checagemDoCard = (card, opcoes) => (ehOBrain(card.repo) ? checagemDoBrain(opcoes) : rodarChecagem(opcoes));

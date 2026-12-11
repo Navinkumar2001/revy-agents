@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { argumentos, comandoDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
+import { argumentos, comandoDoClaude, matarArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
@@ -352,4 +352,222 @@ test('comandoDoClaude: a sonda roda uma vez só em duas chamadas; sonda aprovada
   assert.equal(chamadas.length, 1);
   assert.equal(chamadas[0].teto, '2500M');
   assert.equal(chamadas[0].envPainel, PAINEL);
+});
+
+// --- esteira: stdin aberto, perguntas pelo controle e corte por silêncio ---
+const RES = (r = 'ok') => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: r, session_id: SESSAO });
+const RES_ERRO = JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: SESSAO });
+const PERGUNTA = JSON.stringify({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: [{ question: 'Q?', options: [{ label: 'A' }] }] } } });
+const falso = (cfg) => ({ FALSO_CLAUDE: JSON.stringify(cfg) });
+const lerRegistro = (registro) => JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+
+test('argumentos esteira: sem --restricted, entrada em stream-json, prompts pelo host e tools com AskUserQuestion e Agent', () => {
+  const a = argumentos({ sessao: SESSAO, primeira: true, settings: {}, esteira: true });
+  assert.ok(!a.includes('--restricted'));
+  const par = (f) => a.slice(a.indexOf(f), a.indexOf(f) + 2);
+  assert.deepEqual(par('--input-format'), ['--input-format', 'stream-json']);
+  assert.deepEqual(par('--permission-prompts'), ['--permission-prompts', 'host']);
+  assert.deepEqual(par('--permission-prompt-tool'), ['--permission-prompt-tool', 'stdio']);
+  assert.deepEqual(par('--permission-mode'), ['--permission-mode', 'manual']);
+  assert.equal(a[a.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,AskUserQuestion,Agent');
+  assert.ok(a.includes('--strict-mcp-config'));
+});
+
+test('rodar esteira: o stdin começa com a linha user do texto e fecha no result', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const r = await rodar(base({ cwd: dir, esteira: true, texto: 'faz isso', env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: RES() }] }) }));
+  assert.equal(r.texto, 'ok');
+  const reg = lerRegistro(registro);
+  assert.ok(!reg.args.includes('--restricted') && reg.args.includes('--input-format'));
+  assert.deepEqual(JSON.parse(reg.linhas[0]), { type: 'user', message: { role: 'user', content: 'faz isso' } });
+  assert.equal(reg.fechou, true);
+});
+
+test('rodar esteira: AskUserQuestion chama aoPergunta e a resposta volta como allow com updatedInput.answers', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  let visto = null;
+  await rodar(base({
+    cwd: dir, esteira: true,
+    aoPergunta: async (p) => { visto = p; return { answers: { 'Q?': 'A' } }; },
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: PERGUNTA }, { esperarStdin: 'control_response' }, { escrever: RES() }] }),
+  }));
+  assert.equal(visto.id, 'q1');
+  assert.equal(visto.perguntas[0].question, 'Q?');
+  const resp = JSON.parse(lerRegistro(registro).linhas.find((l) => l.includes('control_response')));
+  assert.equal(resp.response.request_id, 'q1');
+  assert.equal(resp.response.response.behavior, 'allow');
+  assert.equal(resp.response.response.updatedInput.answers['Q?'], 'A');
+});
+
+test('rodar esteira: pergunta sem resposta vira deny, e outra ferramenta recebe allow com o input original', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const outra = JSON.stringify({ type: 'control_request', request_id: 'b1', request: { subtype: 'can_use_tool', tool_name: 'Skill', input: { skill: 'x' } } });
+  await rodar(base({
+    cwd: dir, esteira: true, aoPergunta: async () => null,
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: PERGUNTA }, { escrever: outra }, { esperarStdin: 'control_response' }, { esperarStdin: 'control_response' }, { escrever: RES() }] }),
+  }));
+  const resps = lerRegistro(registro).linhas.filter((l) => l.includes('control_response')).map((l) => JSON.parse(l).response);
+  const porId = Object.fromEntries(resps.map((x) => [x.request_id, x.response]));
+  assert.equal(porId.q1.behavior, 'deny');
+  assert.match(porId.q1.message, /o dono não respondeu/);
+  assert.equal(porId.b1.behavior, 'allow');
+  assert.deepEqual(porId.b1.updatedInput, { skill: 'x' });
+});
+
+// Sonda Q3: a `user` no meio do turno entra nele; o claude dá um `result` só. Antes a contagem esperava dois e o stdin
+// ficava aberto até o silêncio matar a etapa. `silencioMax` curto faz o código antigo falhar aqui em vez de travar.
+test('rodar esteira: enviar no meio do turno entra no mesmo turno; o único result fecha o stdin (sem result próprio)', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 3000,
+    aoControle: (c) => setTimeout(() => c.enviar('mais'), 50),
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { esperarStdin: 'user' }, { dormir: 100 }, { escrever: RES('um') }] }),
+  }));
+  assert.equal(r.texto, 'um');
+  const reg = lerRegistro(registro);
+  assert.equal(JSON.parse(reg.linhas[1]).message.content, 'mais');
+  assert.equal(reg.fechou, true);
+});
+
+test('rodar esteira: trecho gravado da sonda (pergunta no modo manual + mensagem no meio do turno) termina no único result', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  let c = null, mandou = false;
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 3000,
+    aoControle: (x) => { c = x; },
+    aoEvento: () => { if (!mandou && c) { mandou = true; c.enviar('also say the word banana'); } },
+    aoPergunta: async ({ perguntas }) => ({ answers: { [perguntas[0].question]: perguntas[0].options[0].label } }),
+    env: falso({ registro, sonda: 'pergunta-manual' }),
+  }));
+  assert.equal(r.completo, true);
+  const reg = lerRegistro(registro);
+  assert.equal(reg.linhas.filter((l) => JSON.parse(l).type === 'user').length, 2);
+  assert.equal(reg.fechou, true);
+});
+
+test('rodar esteira: trecho gravado do interrupt sem mensagem fecha o stdin no result do interrupt', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 3000,
+    aoControle: (c) => setTimeout(() => c.interromper(), 50),
+    env: falso({ registro, sonda: 'interrupt' }),
+  }));
+  assert.equal(r.completo, true);
+  assert.equal(lerRegistro(registro).fechou, true);
+});
+
+test('rodar esteira: result com queued_turn_count > 0 segura o stdin até o result seguinte', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const comFila = (txt, n) => JSON.stringify({ ...JSON.parse(RES(txt)), queued_turn_count: n });
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 3000,
+    aoControle: (c) => setTimeout(() => c.enviar('mais'), 50),
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { esperarStdin: 'user' }, { escrever: comFila('um', 1) }, { dormir: 100 }, { escrever: comFila('dois', 0) }] }),
+  }));
+  assert.equal(r.texto, 'dois');
+  assert.equal(lerRegistro(registro).fechou, true);
+});
+
+test('rodar esteira: interromper seguido de enviar no mesmo tick não fecha o stdin no result do interrupt', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const r = await rodar(base({
+    cwd: dir, esteira: true,
+    aoControle: (c) => setTimeout(() => { c.interromper(); c.enviar('outra'); }, 50),
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { esperarStdin: 'control_request' }, { escrever: RES_ERRO }, { esperarStdin: 'user' }, { escrever: RES('depois') }] }),
+  }));
+  assert.equal(r.texto, 'depois');
+  const reg = lerRegistro(registro);
+  assert.equal(JSON.parse(reg.linhas[1]).request.subtype, 'interrupt');
+  assert.equal(JSON.parse(reg.linhas[2]).message.content, 'outra');
+});
+
+test('rodar: silencioMax corta o filho calado; pergunta aberta pausa o relógio', async (t) => {
+  const dir = pasta(t);
+  await assert.rejects(rodar(base({ cwd: dir, esteira: true, silencioMax: 200, env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 500 }, { escrever: RES() }] }) })), /ficou 30 min sem responder/);
+  const r = await rodar(base({
+    cwd: dir, esteira: true, silencioMax: 200,
+    aoPergunta: () => new Promise((ok) => setTimeout(() => ok({ answers: { 'Q?': 'A' } }), 500)),
+    env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: PERGUNTA }, { esperarStdin: 'control_response' }, { escrever: RES('fim') }] }),
+  }));
+  assert.equal(r.texto, 'fim');
+});
+
+// --- rodada de correção 1: árvore, close antes do erro, tempoMax fora da esteira, enviar depois do fim ---
+const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('silêncio mata a árvore: o neto do claude some junto', async (t) => {
+  const dir = pasta(t), arq = join(dir, 'neto.pid');
+  await assert.rejects(rodar(base({ cwd: dir, esteira: true, silencioMax: 600, env: falso({ roteiro: [{ esperarStdin: 'user' }, { neto: arq }, { dormir: 20_000 }] }) })), /sem responder/);
+  const pid = Number(readFileSync(arq, 'utf8'));
+  t.after(() => { try { process.kill(pid); } catch { /* já morreu */ } });
+  for (let i = 0; i < 20 && vivo(pid); i++) await esperar(100);
+  assert.equal(vivo(pid), false);
+});
+
+test('silêncio só rejeita depois do close do filho; sem close, depois de esperaDoFechamento', async (t) => {
+  const dir = pasta(t);
+  let filhoVisto = null, fechadoNaRejeicao = null;
+  await assert.rejects(
+    rodar(base({
+      cwd: dir, esteira: true, silencioMax: 150,
+      matar: ({ filho }) => { filhoVisto = filho; setTimeout(() => filho.kill(), 300); },
+      env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 20_000 }] }),
+    })).catch((e) => { fechadoNaRejeicao = filhoVisto.exitCode !== null || filhoVisto.signalCode !== null; throw e; }),
+    /sem responder/,
+  );
+  assert.equal(fechadoNaRejeicao, true);
+  const ini = Date.now();
+  let f2 = null;
+  await assert.rejects(rodar(base({
+    cwd: dir, esteira: true, silencioMax: 100, esperaDoFechamento: 250,
+    matar: ({ filho }) => { f2 = filho; },
+    env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 20_000 }] }),
+  })), /sem responder/);
+  assert.ok(Date.now() - ini >= 300);
+  f2.kill();
+  await new Promise((ok) => f2.on('close', ok));
+});
+
+test('fora da esteira vale o tempoMax (mensagem de sempre) e o silencioMax é ignorado', async (t) => {
+  const dir = pasta(t);
+  await assert.rejects(rodar(base({ cwd: dir, tempoMax: 200, env: falso({ linhas: [RES(), RES()], dormir: 600 }) })), /passou do tempo máximo/);
+  const r = await rodar(base({ cwd: dir, silencioMax: 100, env: falso({ linhas: [RES('ok')], dormir: 400 }) }));
+  assert.equal(r.texto, 'ok');
+});
+
+test('esteira não tem teto de relógio: tempoMax é ignorado enquanto houver eventos', async (t) => {
+  const dir = pasta(t);
+  const r = await rodar(base({ cwd: dir, esteira: true, tempoMax: 100, silencioMax: 5000, env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 300 }, { escrever: RES('vivo') }] }) }));
+  assert.equal(r.texto, 'vivo');
+});
+
+test('enviar depois do stdin fechado devolve false e não conta', async (t) => {
+  const dir = pasta(t);
+  let c = null;
+  await rodar(base({ cwd: dir, esteira: true, aoControle: (x) => { c = x; }, env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES() }] }) }));
+  assert.equal(c.enviar('tarde'), false);
+});
+
+test('matarArvoreDoClaude: no scope para a unidade com o sufixo .scope; fora dele não chama o systemctl', () => {
+  const chamadas = [];
+  const filho = { pid: 2147483000, kill: () => {} };
+  matarArvoreDoClaude({ filho, unidade: 'brain-claude-abc', escopo: true, env: { X: '1' }, executar: (cmd, args, op) => chamadas.push({ cmd, args, op }) });
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].cmd, 'systemctl');
+  assert.deepEqual(chamadas[0].args, ['--user', 'stop', 'brain-claude-abc.scope']);
+  assert.equal(chamadas[0].op.timeout, 5000);
+  matarArvoreDoClaude({ filho, unidade: 'brain-claude-abc', escopo: false, executar: () => chamadas.push('x') });
+  assert.equal(chamadas.length, 1);
+});
+
+test('pergunta respondida depois do abort: nada de deny no stdin do processo que morre', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'registro.jsonl'), ac = new AbortController();
+  await assert.rejects(rodar(base({
+    cwd: dir, esteira: true, sinal: ac.signal, matar: () => {},
+    aoPergunta: async () => { ac.abort(); return null; },
+    env: falso({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: PERGUNTA }, { dormir: 400 }, { escrever: RES() }] }),
+  })), (e) => e.cancelado === true);
+  const reg = lerRegistro(registro);
+  assert.equal(reg.linhas.filter((l) => JSON.parse(l).type === 'control_response').length, 0);
 });

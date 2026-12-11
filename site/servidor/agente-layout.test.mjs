@@ -17,13 +17,17 @@ const ROTINAS = { rotinas: [
   { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
 ] };
 
-async function subir(t, { caminho, largura = 1280, altura = 900, rotas } = {}) {
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: desenvolvedor ? { desenvolvedor: true } : {} }));
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x'], criadoEm: '2026-12-01T00:00:00.000Z' },
+    desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } } } }));
+  await mkdir(join(raiz, 'Projects', 'x'), { recursive: true });
+  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: `npm ci`\n');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
@@ -37,6 +41,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas } = {}) {
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const posts = [];
   for (const rota of ['criar', 'salvar', 'apagar']) await ctx.route(`**/api/agentes/${rota}`, r => { posts.push({ rota, csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); r.fulfill({ json: { id: r.request().postDataJSON().id ?? 'vendas', ...(rota === 'apagar' ? { rotinasMovidas: 2 } : {}) } }); });
+  await ctx.route('**/api/esteira/comandos', r => { posts.push({ rota: 'comandos', ordem: posts.length, csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); r.fulfill({ json: { ok: true } }); });
   await ctx.route('**/api/rotinas', r => r.fulfill({ json: ROTINAS }));
   await ctx.route('**/api/rotinas/ligar', r => { posts.push({ rota: 'ligar', corpo: r.request().postDataJSON() }); r.fulfill({ json: {} }); });
   if (rotas) await rotas(ctx);
@@ -62,6 +67,20 @@ test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar mand
   assert.equal(posts.length, 1);
   assert.equal(posts[0].rota, 'criar'); assert.ok(posts[0].csrf);
   assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
+});
+
+test('módulo desenvolvedor desligado: sem a ideia "Desenvolver código" e o Configurar do Desenvolvedor sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ligado = await subir(t, { caminho: '/agentes/novo' });
+  await ligado.p.waitForSelector('.agente-form .ideias-rapidas');
+  assert.equal(await ligado.p.getByRole('button', { name: 'Desenvolver código' }).count(), 1);
+  const novo = await subir(t, { caminho: '/agentes/novo', desenvolvedor: false });
+  await novo.p.waitForSelector('.agente-form .ideias-rapidas');
+  assert.equal(await novo.p.getByRole('button', { name: 'Desenvolver código' }).count(), 0);
+  assert.equal(await novo.p.getByRole('button', { name: 'Acompanhar as vendas' }).count(), 1);
+  const conf = await subir(t, { caminho: '/agente?id=desenvolvedor', desenvolvedor: false });
+  await conf.p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await conf.p.locator('[data-af=nome]').inputValue(), 'Desenvolvedor');
+  assert.equal(await conf.p.locator('.esteira-config').count(), 0);
 });
 
 test('Novo: erro do servidor aparece e o botão volta', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -141,4 +160,55 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
   await p.waitForSelector('.nao-existe');
   assert.match(await p.locator('.nao-existe').textContent(), /Esse agente não existe mais\./);
   assert.equal(await p.locator('.nao-existe a').getAttribute('href'), '/');
+});
+
+test('Configurar o Desenvolvedor: três seções antes do Salvar, QA travado, comandos preenchidos e salvar em ordem', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
+  await p.waitForSelector('.esteira-config .es-repo');
+  assert.match(await p.locator('.es-nota').textContent(), /Roda com shell livre na VPS, sem sandbox\./);
+  const ordem = await p.evaluate(() => {
+    const sal = document.getElementById('salvar'), pos = (h) => [...document.querySelectorAll('h2')].find(x => x.textContent === h);
+    return ['Como ele trabalha', 'Repos', 'Freios'].map(h => !!pos(h) && !!(pos(h).compareDocumentPosition(sal) & Node.DOCUMENT_POSITION_FOLLOWING));
+  });
+  assert.deepEqual(ordem, [true, true, true]);
+  assert.equal(await p.getByRole('switch', { name: 'QA' }).isDisabled(), true);
+  assert.equal(await p.getByRole('switch', { name: 'QA' }).getAttribute('aria-checked'), 'false');
+  assert.equal(await p.getByRole('switch', { name: 'Código' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Código' }).getAttribute('aria-checked'), 'true');
+  assert.equal(await p.locator('.es-tag').count(), 4);
+  assert.equal(await p.locator('[data-es=checagem]').inputValue(), 'npm test');
+  assert.equal(await p.locator('[data-es=preparo]').inputValue(), 'npm ci');
+  assert.equal(await p.locator('#salvar').isDisabled(), true);
+  await p.locator('[data-es=checagem]').fill('npm run check');
+  assert.equal(await p.locator('#salvar').isDisabled(), false);
+  await p.locator('#salvar').click();
+  await p.waitForSelector('.toast');
+  const s = posts.find(x => x.rota === 'salvar'), c = posts.find(x => x.rota === 'comandos');
+  assert.equal(s.corpo.dados.esteira.repos[0].repo, 'gacherubini/x');
+  assert.equal(s.corpo.dados.esteira.etapas.qa, false);
+  assert.deepEqual(c.corpo, { projeto: 'x', repo: 'gacherubini/x', checagem: 'npm run check', preparo: 'npm ci' });
+  assert.ok(c.csrf); assert.ok(posts.indexOf(s) < posts.indexOf(c));
+});
+
+test('Configurar a Finanças e a Revy: sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const id of ['revy', 'financas']) {
+    const { p } = await subir(t, { caminho: `/agente?id=${id}` });
+    await p.waitForSelector('.agente-form [data-af=nome]');
+    assert.equal(await p.locator('.esteira-config').count(), 0);
+    assert.equal(await p.getByRole('heading', { name: 'Freios' }).count(), 0);
+  }
+});
+
+test('Configurar o Desenvolvedor: some com outro modelo, freio vazio não vira 0 e comando que falha avisa', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: async ctx => { await ctx.unroute('**/api/esteira/comandos'); await ctx.route('**/api/esteira/comandos', r => r.fulfill({ status: 400, json: { erro: 'Sem permissão.' } })); } });
+  await p.waitForSelector('.esteira-config .es-repo');
+  const freio = p.locator('[data-freio=voltas]');
+  await freio.fill('');
+  assert.equal(await freio.getAttribute('aria-invalid'), 'true');
+  await p.locator('[data-es=checagem]').fill('make');
+  await p.locator('#salvar').click();
+  await p.waitForSelector('#erro:not([hidden])');
+  assert.equal(await p.locator('#erro').textContent(), 'Salvo, mas a checagem de x não foi gravada: Sem permissão.');
+  await p.locator('[data-m=openclaw]').click();
+  assert.equal(await p.locator('.esteira-config').isVisible(), false);
 });

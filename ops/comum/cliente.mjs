@@ -13,7 +13,7 @@ import { raizDoWorkspace } from "./raizes.mjs";
 
 export const MODULOS = Object.freeze([
   "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
-  "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude",
+  "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor",
 ]);
 
 export const OCULTAVEIS = Object.freeze(["tela", "whatsapp", "telegram"]);
@@ -30,9 +30,11 @@ export const PADRAO_CLIENTE = Object.freeze({
   ocultar: Object.freeze([]),
   terminal: true,
   modulos: Object.freeze({}),
+  esteira: Object.freeze({ donosMain: Object.freeze(["gacherubini"]), orgsBarradas: Object.freeze(["AcmeLabs"]) }),
 });
 
 const texto = (v) => typeof v === "string" && v.trim() !== "";
+const listaDeTextos = (v) => Array.isArray(v) && v.every(texto);
 const REGRAS = {
   nome: texto,
   prefixoUnits: (v) => typeof v === "string" && /^[a-z][a-z0-9-]*-$/.test(v),
@@ -43,6 +45,7 @@ const REGRAS = {
   canalMotor: (v) => v === "estavel" || v === "main",
   terminal: (v) => typeof v === "boolean",
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
+  esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas),
   usuarioSsh: (v) => v === null || (typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v)),
 };
 
@@ -64,7 +67,7 @@ export function lerCliente(raiz = raizDoWorkspace(), { registrar = registrarErro
   const cliente = { ...PADRAO_CLIENTE };
   for (const [campo, valido] of Object.entries(REGRAS)) {
     if (!(campo in dado)) continue;
-    if (valido(dado[campo])) cliente[campo] = dado[campo];
+    if (valido(dado[campo])) cliente[campo] = campo === "esteira" ? { donosMain: [...dado[campo].donosMain], orgsBarradas: [...dado[campo].orgsBarradas] } : dado[campo];
     else avisar(`config/cliente.json: ${campo} inválido (${JSON.stringify(dado[campo])}); vale ${JSON.stringify(PADRAO_CLIENTE[campo])}`);
   }
   cliente.modulos = lerModulos(dado.modulos, avisar);

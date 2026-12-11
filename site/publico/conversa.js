@@ -10,6 +10,7 @@ import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fi
 import { agenteSoClaudeCode, bolinha, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escolhaDoAgente, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
+import { faixaHtml, perguntaHtml, respostasDoFormulario } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -109,8 +110,20 @@ function controles() {
   const rotuloEnviar = ocupada() ? 'Pôr na fila (Enter)' : 'Enviar (Enter)';
   $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() ? 'Pôr mensagem na fila' : 'Enviar mensagem');
   $('anexar').disabled = !livre || pend.length >= MAX_ANEXOS;
+  // Conversa de card ou "Novo pedido" (esteira do Desenvolvedor): o envio vai para a esteira, nunca para a fila.
+  const novo = modoNovoPedido();
+  $('esteira-repo-campo').hidden = !novo;
+  if (cardAtual || novo) {
+    const escrito = $('pedido').value.trim();
+    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : 'Escreva para o card…';
+    $('enviar').disabled = !podeEscrever || !escrito || (novo && !$('esteira-repo').value);
+    $('enviar').hidden = ocupada() && !escrito;
+    const rotuloCard = novo ? 'Enviar o novo pedido (Enter)' : 'Mandar para o card (Enter)';
+    $('enviar').title = rotuloCard; $('enviar').setAttribute('aria-label', novo ? 'Enviar novo pedido' : 'Mandar mensagem para o card');
+  }
   for (const id of ['criar-nome', 'criar-hora', 'criar-dias']) $(id).disabled = ocupada();
   $('cancelar').hidden = !ocupada();
+  repintarParar();
   // Parar já pedido: o botão espera a resposta (o Claude Code salva o que estava feito antes de responder).
   $('cancelar').disabled = Boolean(emCurso.get(conversa)?.cancelado);
   $('escolher-projeto').disabled = ocupada();
@@ -254,6 +267,8 @@ function persistir({ escolha = false } = {}) {
   if (!conversa) return;
   hist.ativa = conversa;
   if (escolha) guardarEscolhas();
+  // Conversa de card: quem grava as mensagens é o servidor (a esteira); salvar daqui apagaria o que ele escreveu.
+  if (cardAtual || cartoes.has(conversa)) { gravarHist(); renderHist(); return; }
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
     const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, agente: agenteId ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
@@ -263,6 +278,7 @@ function persistir({ escolha = false } = {}) {
   gravarHist(); renderHist();
 }
 function salvarEntrada(entrada, { forcar = false } = {}) {
+  if (cartoes.has(entrada.id)) return;
   const r = arquivar(hist.itens, entrada, { maxItens: MAX_HIST, maxMsgs: MAX_MSGS, forcar });
   hist.itens = r.itens;
   // A pergunta ainda sem resposta fica fora do banco: o servidor a grava junto com a resposta (conversas.registrar
@@ -980,6 +996,7 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
   const ultimo = rodando ? passos.findLastIndex(p => !p.texto) : -1;
   passos.forEach((p, i) => {
     if (p.texto) { const li = elemento('li', undefined, 'cv-passo-texto'); renderTexto(li, p.texto); ul.append(li); return; }
+    if (p.divisor) { ul.append(elemento('li', p.rotulo, 'cv-passo-divisor')); return; }
     const feito = p.ok !== undefined;
     const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
@@ -1036,7 +1053,7 @@ function repintarCartoes() { for (const c of $('conversa').querySelectorAll('.cv
 function conteudoDoCartao(t) {
   const dentro = elemento('div', undefined, 'cv-cartao-dentro');
   if (t.pensamento) { const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', 'Pensamento'), elemento('div', t.pensamento, 'cv-pensamento')); dentro.append(d); }
-  const passos = (t.passos ?? []).map(p => (p.texto ? p : { ...passoNaLista(p), ...(t.fim && { ok: p.ok !== false }) }));
+  const passos = (t.passos ?? []).map(p => (p.texto || p.divisor ? p : { ...passoNaLista(p), ...(t.fim && { ok: p.ok !== false }) }));
   if (passos.length) dentro.append(listaDePassos(passos, !t.fim, t.abertos, t.fechados));
   if (t.prints?.length) { const faixa = elemento('div', undefined, 'cv-prints'); for (const n of t.prints) faixa.append(quadro(n, 'Print do navegador')); dentro.append(faixa); }
   return dentro;
@@ -1145,7 +1162,7 @@ function pintarAgente() {
   cab.hidden = !agenteId;
   if (!agenteId) return;
   const a = agenteFixo ?? { nome: agenteId, personagem: 'revy', faz: '' };
-  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
+  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
   ajustarAvatares(cab);
   // Tela de abertura: o rosto e o nome do agente no lugar da marca da Revy.
   const inicio = $('chat-inicio');
@@ -1239,10 +1256,247 @@ async function abrir() {
     } else inicio();
     rolar(true);
     pintarGasto();
+    trocouConversa();
   } catch (e) { avisar(e.message); }
   controles();
   for (const e of $('historico').querySelectorAll('.hist-esqueleto')) e.remove(); // se a abertura falhou antes do renderHist
   $('workspace').classList.remove('carregando');
+}
+// ---- esteira do Desenvolvedor: a conversa de um card (rotas em site/servidor/esteira.mjs) ----
+// Com card aberto: faixa de etapas no topo, pergunta com botões, spec para aprovar e ações no fim da conversa. O envio vai
+// para /api/esteira/mensagem. Sem conversa aberta, num agente com `esteira`, o campo vira "Novo pedido". Texto vindo do modelo
+// entra sempre por textContent (renderTexto, elemento) ou escapado (esteira-conversa.mjs); nunca innerHTML cru.
+// Pedido de confirmação do Parar: { numero, conversa, timer }; vale só para o card e a conversa em que foi armado.
+let confirmandoParar = null;
+const timersDeConfirmacao = new Set();
+let numeroPintado = null; // card da última pintura da faixa
+let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, arquivoAberto = null, pedindoMudanca = false;
+const cartoes = new Set(); // conversas que são de card: o servidor grava as mensagens delas, a página não salva
+// Conversa de um agente com esteira: 'carregando' até o GET do card voltar, 'erro' se ele falhou (não 404), 'nao' no 404.
+// Enquanto não é 'nao', o envio nunca cai na rota comum: ela empurraria na branch padrão sem PR (revisão final, I2).
+const situacaoCard = new Map();
+const AVISO_CARD_CARREGANDO = 'Ainda conferindo se esta conversa é de um card. Tente de novo em instantes.';
+const AVISO_CARD_ERRO = 'Não consegui conferir se esta conversa é de um card. Tente de novo.';
+const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-pronta', 'travou']);
+const esteiraDoAgente = () => (Array.isArray(agenteFixo?.esteira?.repos) ? agenteFixo.esteira : null);
+const modoNovoPedido = () => Boolean(esteiraDoAgente() && !cardAtual && atuais.length === 0 && !somenteLeitura && !agenteApagado);
+function pintarRepos() {
+  const sel = $('esteira-repo'), repos = esteiraDoAgente()?.repos ?? [], antes = sel.value;
+  sel.replaceChildren(...repos.map(r => Object.assign(elemento('option', r.repo), { value: r.repo })));
+  if (repos.some(r => r.repo === antes)) sel.value = antes;
+}
+// Só links do GitHub viram link; qualquer outra coisa que o servidor mande fica sem href.
+function urlDaPr(pr) {
+  try { const u = new URL(pr); return u.protocol === 'https:' && u.hostname === 'github.com' ? u.href : null; } catch { return null; }
+}
+function botaoDeAcao(texto, classe, aoClicar) {
+  const b = elemento('button', texto, classe); b.type = 'button'; b.addEventListener('click', aoClicar); return b;
+}
+// Ação sem volta (main, cancelar): o primeiro clique pede confirmação no próprio botão por 5 s; só o segundo age.
+function botaoConfirmado(texto, confirmar, classe, aoConfirmar) {
+  let timer = null;
+  const b = botaoDeAcao(texto, classe, () => {
+    if (timer) { clearTimeout(timer); timersDeConfirmacao.delete(timer); timer = null; aoConfirmar(); return; }
+    b.textContent = confirmar; b.classList.add('confirmando');
+    timer = setTimeout(() => { timersDeConfirmacao.delete(timer); timer = null; b.textContent = texto; b.classList.remove('confirmando'); }, 5000);
+    timersDeConfirmacao.add(timer);
+  });
+  return b;
+}
+// Parar de uma etapa cancela o card: mesmo pedido de confirmação, no próprio botão.
+const pararArmado = () => Boolean(confirmandoParar && cardAtual && confirmandoParar.numero === cardAtual.card.numero && confirmandoParar.conversa === conversa);
+function desarmarParar() { if (confirmandoParar) clearTimeout(confirmandoParar.timer); confirmandoParar = null; }
+function repintarParar() {
+  const card = Boolean(cardAtual) && emCurso.get(conversa)?.card !== undefined, conf = $('parar-conf');
+  if (!card || !pararArmado()) desarmarParar();
+  const pedindo = card && pararArmado();
+  conf.hidden = !pedindo; conf.textContent = pedindo ? 'Confirmar: cancelar o card?' : '';
+  $('cancelar').classList.toggle('confirmando', pedindo);
+  const rotulo = card ? (pedindo ? 'Confirmar: cancelar o card?' : 'Cancelar card') : 'Parar';
+  $('cancelar').title = rotulo; $('cancelar').setAttribute('aria-label', rotulo);
+}
+// Guarda o que a pessoa já marcou ou escreveu na pergunta (e no pedido de mudança) para o repintar da leitura não apagar.
+function estadoDosCampos() {
+  const campos = [...$('esteira-ponta').querySelectorAll('.es-pergunta input, .es-mudanca textarea')];
+  const form = $('esteira-ponta').querySelector('.es-pergunta');
+  return { numero: numeroPintado, id: form?.dataset.id ?? null, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
+}
+function restaurarCampos(antes, raiz) {
+  for (const c of raiz.querySelectorAll('.es-pergunta input, .es-mudanca textarea')) {
+    const nome = c.name || 'mudanca';
+    for (const x of antes.valores) {
+      if (x.n !== nome) continue;
+      if (c.type === 'radio' || c.type === 'checkbox') { if (x.marcado && x.v === c.value) c.checked = true; }
+      else if (x.v && !c.value) c.value = x.v;
+    }
+  }
+}
+function pintarEsteira() {
+  const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
+  pintarRepos();
+  const antes = estadoDosCampos();
+  // Botões de confirmação armados num card não passam para outro; os campos só passam dentro do mesmo card.
+  if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; antes.valores = []; }
+  numeroPintado = c?.card.numero ?? null;
+  faixa.hidden = !c; ponta.replaceChildren(); ponta.hidden = true;
+  if (!c) { controles(); return; }
+  const { card, arquivos, perguntaAberta } = c;
+  faixa.innerHTML = faixaHtml(c.etapas); // escapado em esteira-conversa.mjs
+  const links = elemento('span', undefined, 'es-links');
+  for (const [chave, nome] of [['decisoes', 'decisoes.md'], ['spec', 'spec.md']]) {
+    if (!arquivos?.[chave]) continue;
+    const b = botaoDeAcao(nome, 'es-link', () => { arquivoAberto = arquivoAberto === chave ? null : chave; pintarEsteira(); });
+    b.setAttribute('aria-pressed', String(arquivoAberto === chave)); links.append(b);
+  }
+  if (urlDaPr(card.pr)) { const a = elemento('a', 'PR', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
+  if (links.childElementCount) faixa.append(links);
+  const ativo = card.estado !== 'feito' && card.estado !== 'cancelado';
+  if (arquivoAberto && arquivos?.[arquivoAberto]) {
+    const caixa = elemento('section', undefined, 'es-caixa es-arquivo'); caixa.setAttribute('aria-label', `${arquivoAberto}.md`);
+    renderTexto(caixa, arquivos[arquivoAberto]); ponta.append(caixa);
+  }
+  if (card.estado === 'travou') ponta.append(elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
+  if (card.estado === 'cancelado') ponta.append(elemento('p', 'Card cancelado.', 'es-nota'));
+  if (card.estado === 'feito') ponta.append(elemento('p', 'Card concluído.', 'es-nota'));
+  if (perguntaAberta?.id && Array.isArray(perguntaAberta.perguntas) && perguntaAberta.perguntas.length) {
+    const tpl = document.createElement('template'); tpl.innerHTML = perguntaHtml(perguntaAberta);
+    const form = tpl.content.firstElementChild, caixa = elemento('section', undefined, 'es-caixa');
+    if (antes.id === perguntaAberta.id) restaurarCampos(antes, form);
+    caixa.append(elemento('h3', 'O agente perguntou', 'es-titulo'), form); ponta.append(caixa);
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const respostas = respostasDoFormulario(new FormData(form), perguntaAberta.perguntas);
+      if (perguntaAberta.perguntas.some(p => !respostas[p.question])) return erroDoChat('Responda todas as perguntas antes de enviar.');
+      agirNoCard('/api/esteira/responder', { id: perguntaAberta.id, respostas });
+    });
+  }
+  if (card.estado === 'spec-para-aprovar') {
+    const caixa = elemento('section', undefined, 'es-caixa'); caixa.setAttribute('aria-label', 'Spec para aprovar');
+    caixa.append(elemento('h3', 'Spec para aprovar', 'es-titulo'));
+    const spec = elemento('div', undefined, 'es-spec'); renderTexto(spec, arquivos?.spec || 'O spec ainda não está na pasta do card.'); caixa.append(spec);
+    const acoes = elemento('div', undefined, 'es-acoes');
+    acoes.append(botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')), botaoDeAcao('Pedir mudança', 'es-secundario', () => { pedindoMudanca = !pedindoMudanca; pintarEsteira(); }));
+    caixa.append(acoes);
+    if (pedindoMudanca) {
+      const f = elemento('form', undefined, 'es-mudanca'), t = elemento('textarea'); t.rows = 3; t.maxLength = 4000; t.setAttribute('aria-label', 'O que mudar no spec'); t.placeholder = 'O que mudar no spec?';
+      const ok = elemento('button', 'Enviar mudança', 'primary-button'); ok.type = 'submit';
+      f.append(t, ok);
+      f.addEventListener('submit', e => { e.preventDefault(); if (t.value.trim()) { pedindoMudanca = false; agirNoCard('/api/esteira/mudar', { texto: t.value.trim() }); } });
+      restaurarCampos(antes, f);
+      caixa.append(f);
+    }
+    ponta.append(caixa);
+  }
+  const botoes = elemento('div', undefined, 'es-acoes');
+  if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
+  if (ativo) botoes.append(botaoConfirmado('Cancelar', 'Confirmar: cancelar o card?', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')));
+  if (botoes.childElementCount) ponta.append(botoes);
+  ponta.hidden = ponta.childElementCount === 0;
+  controles();
+  if (!ponta.hidden && pertoDoFim()) rolar();
+}
+// Ação sobre o card: o servidor decide; o resultado volta pela leitura seguinte (que também repinta os botões).
+async function agirNoCard(rota, extra = {}) {
+  const c = cardAtual; if (!c) return;
+  for (const b of $('esteira-ponta').querySelectorAll('button')) b.disabled = true;
+  try { await pedir(rota, { numero: c.card.numero, ...extra }); $('chat-erro').hidden = true; }
+  catch (e) { erroDoChat(e.message); }
+  await atualizarCard(true);
+}
+async function atualizarCard(forcar = false) {
+  const id = conversa;
+  if (!id || !esteiraDoAgente()) return;
+  let r;
+  if (!cardAtual && situacaoCard.get(id) !== 'nao') situacaoCard.set(id, 'carregando');
+  try { r = await pedir(`/api/esteira/card?conversa=${encodeURIComponent(id)}`); } catch (e) {
+    if (e.status !== 404) { if (situacaoCard.get(id) === 'carregando') situacaoCard.set(id, 'erro'); return; }
+    situacaoCard.set(id, 'nao');
+    if (!cardAtual && !forcar) return;
+    r = null;
+  }
+  if (r) situacaoCard.set(id, 'card');
+  if (conversa !== id) return;
+  definirCard(r, forcar);
+}
+function definirCard(r, forcar = false) {
+  const { csrf: _, ...dados } = r ?? {};
+  const ass = r ? JSON.stringify(dados) : '';
+  const mudouTudo = Boolean(r) !== Boolean(cardAtual);
+  cardAtual = r ? dados : null;
+  if (r) cartoes.add(conversa);
+  if (!r) { clearInterval(relogioCard); relogioCard = null; arquivoAberto = null; pedindoMudanca = false; }
+  else if (!relogioCard) relogioCard = setInterval(tiqueDoCard, 3000);
+  if (ass !== assinaturaCard || mudouTudo || forcar) { assinaturaCard = ass; pintarEsteira(); } else controles();
+  if (r && dados.card.atualizado !== atualizadoDoCard) { const primeira = atualizadoDoCard === null; atualizadoDoCard = dados.card.atualizado; if (!primeira) recarregarMensagens(); }
+  if (r && !ESTADOS_PARADOS.has(dados.card.estado) && !emCurso.has(conversa)) adotarAndamento();
+}
+async function tiqueDoCard() {
+  if (document.hidden || !cardAtual) return;
+  await atualizarCard();
+}
+// O servidor grava as falas do card (esteira.mjs); aqui só relê a lista e redesenha se a conversa aberta mudou.
+async function recarregarMensagens() {
+  const id = conversa, novo = await lerHist(agenteId, true);
+  if (conversa !== id || !novo.itens.length) return;
+  hist.itens = novo.itens;
+  const aberta = novo.itens.find(e => e.id === id);
+  const chave = ms => JSON.stringify(ms.map(({ role, texto }) => [role, texto]));
+  if (aberta && chave(aberta.mensagens) !== chave(atuais)) { mostrar(aberta); inicio(); controles(); rolar(true); }
+  renderHist();
+}
+// Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
+function trocouConversa() {
+  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; desarmarParar();
+  clearInterval(relogioCard); relogioCard = null;
+  pintarEsteira();
+  if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
+}
+// `daFila`: o item que esperava na fila desta conversa; não mexe no campo e, se falhar, volta para a fila.
+async function enviarAoCard(texto, agora = false, daFila = null) {
+  const c = cardAtual, id = conversa; if (!c) return;
+  $('chat-erro').hidden = true;
+  try { await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }) }); }
+  catch (e) { if (daFila) devolverAFila(id, daFila); return erroDoChat(e.message); }
+  if (!daFila) $('pedido').value = '';
+  atuais.push({ role: 'user', texto }); inicio(); desenhar('user', texto); controles();
+  atualizarCard(true);
+}
+// A conversa aberta pode ser de card mas o card ainda não chegou (carregando) ou o GET falhou: devolve o aviso, ou null.
+function cardIncerto() {
+  if (cardAtual || !conversa || !esteiraDoAgente()) return null;
+  if (cartoes.has(conversa)) return AVISO_CARD_CARREGANDO;
+  const s = situacaoCard.get(conversa);
+  if (s === 'carregando' || s === 'card') return AVISO_CARD_CARREGANDO;
+  if (s === 'erro') { atualizarCard(true); return AVISO_CARD_ERRO; }
+  return null;
+}
+async function criarPedido(pedido) {
+  const repo = $('esteira-repo').value;
+  if (!repo) return erroDoChat('Escolha o repo do pedido.');
+  $('chat-erro').hidden = true; $('enviar').disabled = true;
+  try {
+    const { card } = await pedir('/api/esteira/criar', { agente: agenteId, repo, pedido });
+    if (typeof card?.conversa !== 'string') throw new Error('O servidor não devolveu a conversa do card.');
+    const id = card.conversa.toLowerCase();
+    const lista = (await lerHist(agenteId, true)).itens; if (lista.length) hist.itens = lista;
+    if (!hist.itens.some(e => e.id === id)) hist.itens = [{ id, titulo: tituloDe([{ role: 'user', texto: pedido }]), quando: new Date().toISOString(), agente: agenteId, mensagens: [{ role: 'user', texto: pedido }] }, ...hist.itens];
+    cartoes.add(id); $('pedido').value = ''; retomar(id);
+  } catch (e) { erroDoChat(e.message); }
+  controles();
+}
+// Etapa rodando (andamento do servidor): os passos entram ao vivo na conversa do card, como os de uma conversa comum.
+function adotarEtapa(t) {
+  const id = t.conversa, pendente = digitando(false);
+  cartoes.add(id);
+  emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id), remoto: true, claudeCode: true, card: t.card });
+  if (id === conversa) { $('conversa').append(pendente); rolar(); controles(); }
+}
+async function terminarEtapa(id, t) {
+  if (emCurso.get(id) !== t) return;
+  emCurso.delete(id);
+  await t.passos.parar(); t.pendente.remove();
+  if (conversa === id) { await atualizarCard(true); recarregarMensagens(); }
+  controles();
 }
 // Quantas vezes o item da fila de cada conversa voltou por "ainda está respondendo" (ver o catch do enviar).
 const tentativasOcupada = new Map();
@@ -1251,6 +1505,15 @@ async function enviar(evento, daFila) {
   evento?.preventDefault();
   // Com a tela de voz aberta a conversa é dela: nada de turno de texto por baixo.
   if (voz?.ocupada?.()) return;
+  if (!daFila && (cardAtual || modoNovoPedido())) {
+    const escrito = $('pedido').value.trim();
+    if (!escrito || $('enviar').disabled) return;
+    return cardAtual ? enviarAoCard(escrito) : criarPedido(escrito);
+  }
+  // Item da fila numa conversa de card vai para o card; card ainda incerto: nem rota comum nem fila andando.
+  if (daFila && cardAtual) return enviarAoCard(daFila.texto, false, daFila);
+  const incerto = cardIncerto();
+  if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
   if (!daFila && ocupada()) { if (texto && !$('enviar').disabled) porNaFila(conversa, { texto, skill: skillEscolhida }); return; }
   if (ocupada() || !agente?.disponivel || (!texto && !pend.length) || (!daFila && $('enviar').disabled)) return;
@@ -1356,6 +1619,7 @@ function devolverAFila(id, item, motivo) {
 // "Agora": o que está no campo vai para a frente da fila e o turno em curso é parado (o mesmo Parar dos dois agentes).
 // Quando a resposta parada chega, `concluir` chama `seguirFila` e o primeiro item sai. Campo e fila vazios: só para.
 function agoraJa() {
+  if (cardAtual) { const texto = $('pedido').value.trim(); if (texto && !$('enviar').disabled) enviarAoCard(texto, true); return; }
   if (!ocupada() || emCurso.get(conversa)?.cancelado) return;
   const texto = $('pedido').value.trim();
   if (texto && !$('enviar').disabled) { filas.adiantar(conversa, { texto, skill: skillEscolhida }); $('pedido').value = ''; escolher(null); fecharSlash(); pintarFila(); }
@@ -1490,6 +1754,8 @@ async function adotarAndamento() {
   for (const t of andamento) {
     const id = t.conversa;
     if (typeof id !== 'string' || typeof t.texto !== 'string' || emCurso.has(id) || (t.agente ?? null) !== agenteId) continue;
+    // Etapa da esteira rodando: só os passos ao vivo. O texto de `andamento` é o prompt da etapa, não uma fala da pessoa.
+    if (t.card !== undefined) { adotarEtapa(t); continue; }
     const pergunta = { role: 'user', texto: t.texto, skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
     let entrada = hist.itens.find(e => e.id === id);
     // Modelo, esforço, conta e projeto do turno que está rodando: sem eles a conversa reabria no padrão (primeiro turno,
@@ -1515,7 +1781,7 @@ function vigiarRemotos() {
       vivos = new Set(r.andamento.map(a => a.conversa));
       motivos = new Map((r.falhas ?? []).map(f => [f.conversa, f.motivo]));
     } catch { return; }
-    for (const [id, t] of remotos) if (!vivos.has(id.toLowerCase())) terminarRemoto(id, t, motivos.get(id.toLowerCase()));
+    for (const [id, t] of remotos) if (!vivos.has(id.toLowerCase())) { if (t.card !== undefined) terminarEtapa(id, t); else terminarRemoto(id, t, motivos.get(id.toLowerCase())); }
   }, 2000);
 }
 // O servidor largou o turno: com resposta, ela já está no banco (conversas.registrar); sem, foi cancelado ou falhou
@@ -1558,6 +1824,7 @@ function nova() {
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
   hist.ativa = conversa; gravarHist(); renderHist();
+  trocouConversa();
   controles(); focarSemTeclado();
 }
 // No celular, focar a caixa abre o teclado e cobre a conversa: lá ela só ganha foco quando a pessoa toca.
@@ -1625,6 +1892,7 @@ function retomar(id) {
   inicio();
   hist.ativa = id; gravarHist(); renderHist();
   fecharGaveta(); pintarFila(); controles(); rolar(true); focarSemTeclado();
+  trocouConversa();
   seguirFila(id);
 }
 // Lixeira de cada item: esconde aquela conversa no banco. Se for a aberta, a tela vai para uma conversa nova antes.
@@ -1692,6 +1960,14 @@ $('cancelar').addEventListener('click', () => {
   const t = emCurso.get(conversa);
   if (!t) return;
   if (t.cancelado) return;
+  // Etapa da esteira: Parar cancela o card (o servidor encerra a etapa e o andamento some).
+  if (t.card !== undefined) {
+    if (!pararArmado()) { desarmarParar(); const a = { numero: cardAtual?.card.numero, conversa, timer: null }; a.timer = setTimeout(() => { if (confirmandoParar === a) confirmandoParar = null; repintarParar(); }, 5000); confirmandoParar = a; repintarParar(); return; }
+    desarmarParar();
+    t.cancelado = true; controles();
+    pedir('/api/esteira/cancelar', { numero: t.card }).catch(e => { t.cancelado = false; erroDoChat(e.message); controles(); }).then(() => atualizarCard(true));
+    return;
+  }
   t.cancelado = true; controles();
   const id = conversa;
   const enviado = t.resumindo ? Promise.resolve(null) : pedir(rotaDeCancelar(t.claudeCode), { conversa }).catch(e => { erroDoChat(e.message); return null; });

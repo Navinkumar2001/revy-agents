@@ -33,12 +33,16 @@ import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehCla
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
+import { ehOBrain } from '../../ops/esteira/config.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
+// Conversa de card: só a esteira fala nela. Uma mensagem comum rodaria o `fechar` com a escrita que a etapa liberou e
+// empurraria na branch padrão sem PR nem confirmação.
+export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // `livre`: conversa liberada (repo-travado incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
 // `leitura`: a conversa não foi liberada . `brain`: a conversa é do próprio
@@ -80,6 +84,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
+  // Etapas da esteira rodando agora, por conversa do card (só para o andamento e o emUso).
+  const etapas = new Map();
   const falhas = criarFalhas({ agora });
   const caches = new Map(), renovando = new Map();
   // A pasta da conta só vale com o módulo ligado e fora da pessoal; desligado, tudo roda como antes.
@@ -138,6 +144,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
+    // Conversa de card (marcada pelo rodarEtapa no estado do ciclo), com ou sem etapa rodando: nunca pela rota comum.
+    if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
@@ -309,6 +317,55 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); }
   }
 
+  // Etapa da esteira (Desenvolvedor): o mesmo preparo do `enviar` (conta, worktree do card, navegador, instruções e Composio
+  // do agente), com stdin aberto e sem --restricted (decisão 7: a única exceção ao modo da conversa comum). Sem `ocupados`
+  // nem o 503: a vez do card é do orquestrador (ops/esteira/esteira.mjs), que também segura o deploy com `durante`.
+  async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], aoPergunta, aoControle, sinal }) {
+    const id = String(card.conversa).toLowerCase();
+    const conta = card.conta ?? 'pessoal';
+    prepararConta(conta);
+    const envConta = ambienteDaConta(conta);
+    const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };
+    // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir.
+    let repo = null;
+    if (!ehOBrain(card.repo)) {
+      const nome = String(card.repo).split('/')[1];
+      const repoTravado = String(card.repo).toLowerCase() === REPO_TRAVADO.toLowerCase();
+      await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado });
+      repo = { nome, repoTravado, slug: card.repo };
+    }
+    // Liberada antes do preparar: o `escrita` que ele devolve já sai verdadeiro na primeira etapa.
+    if (ciclo.estadoDe(id)?.escrita !== true) ciclo.liberar({ conversa: id, ligar: true });
+    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero });
+    const agente = card.agente;
+    let mcpConfig = null;
+    const escolhido = ciclo.navegador(id);
+    if (escolhido !== 'nenhum' && (lerAgentes(raiz)[agente]?.contas ?? []).includes('navegador')) {
+      let vivo = false;
+      try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* fora do ar */ }
+      if (vivo) mcpConfig = configMcp(escolhido, { env, home });
+    }
+    const sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
+    const composio = agente && agente !== REVY ? mcpDaComposioDoAgente({ raiz, dono: card.pessoa, agente, env }) : {};
+    if (composio.composio) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...composio } };
+    const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, composio: Boolean(mcpConfig?.mcpServers.composio), node: process.execPath, script: HOOK, reposDir });
+    const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
+    passo({ tipo: 'inicio' });
+    passo({ tipo: 'etapa', etapa });
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    etapas.set(id, registro);
+    try {
+      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+        aoSessao: () => ciclo.iniciou(id) });
+      ciclo.iniciou(id);
+      guardarUso(r?.janelas);
+      return r;
+    } catch (e) {
+      if (e?.limite) guardarUso(e.janelas);
+      throw e;
+    } finally { passo({ tipo: 'fim' }); if (etapas.get(id) === registro) etapas.delete(id); }
+  }
+
   function cancelar({ conversa, pessoa }) {
     const t = ocupados.get(`${pessoa}:${String(conversa).toLowerCase()}`);
     if (!t) return false;
@@ -318,7 +375,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return true;
   }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
-  const andamento = (pessoa) => [...ocupados.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, agente }) => ({ conversa, texto, desde, modelo, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }) }));
+  // As etapas da esteira entram com o card e a etapa: a conversa do card adota o turno como qualquer outro.
+  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
 
   // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
   async function liberar({ conversa, ligar }) {
@@ -340,7 +398,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // Pede ao CLI (prompt mínimo, modelo barato) o uso corrente das janelas da conta. Uma por conta de cada vez.
   const atualizando = new Map();
   // A conta tem algo rodando agora (um turno ou a leitura do uso)? Renomear ou remover espera acabar.
-  const emUso = (conta) => atualizando.has(conta) || [...ocupados.values()].some((t) => t.conta === conta);
+  const emUso = (conta) => atualizando.has(conta) || [...ocupados.values(), ...etapas.values()].some((t) => t.conta === conta);
   function atualizarLimites(conta) {
     if (atualizando.has(conta)) return atualizando.get(conta);
     const envConta = ambienteDaConta(conta);
@@ -362,5 +420,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return promessa;
   }
 
-  return { estado, enviar, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), liberar, escrita, navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
+  return { ciclo, estado, enviar, rodarEtapa, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), liberar, escrita, navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
 }

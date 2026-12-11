@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { ambienteDoFilho, ambienteLivre } from './ambiente.mjs';
 
 const chavesDoEnvExample = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8')
@@ -29,4 +30,13 @@ test('ambienteLivre: passa tudo, menos chave de API', () => {
   const e = ambienteLivre(cheio);
   for (const k of ['PATH', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'GH_TOKEN', 'PAINEL_SENHA']) assert.equal(e[k], cheio[k], k);
   for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN_API_KEY', 'SEM_VALOR']) assert.equal(Object.hasOwn(e, k), false, k);
+});
+
+// Revisão final, M9: cada processo do painel deixava uma cc-gh-vazio-* no /tmp. Agora ela sai no `exit`.
+test('pastaGhVazia: a mesma pasta no processo, e ela some quando o processo termina', () => {
+  const modulo = new URL('./ambiente.mjs', import.meta.url).href;
+  const codigo = `const m = await import(${JSON.stringify(modulo)}); const a = m.pastaGhVazia(); if (a !== m.pastaGhVazia()) process.exit(2); console.log(a);`;
+  const pasta = execFileSync(process.execPath, ['--input-type=module', '-e', codigo], { encoding: 'utf8' }).trim();
+  assert.match(pasta, /cc-gh-vazio-/);
+  assert.equal(existsSync(pasta), false);
 });

@@ -25,7 +25,10 @@ import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { criarCanalWhatsapp } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
-import { lerPassos } from '../../ops/agente/passos.mjs';
+import { lerPassos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
+import { segredosPadrao } from '../../ops/comum/mascara.mjs';
+import { criarEsteira } from '../../ops/esteira/esteira.mjs';
+import { criarRotasEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
 import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
@@ -47,7 +50,7 @@ import { lerAvisos, marcarLidos } from '../../ops/operacao/avisos.mjs';
 import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
-import { criarClaudeCode } from './claude-code.mjs';
+import { criarClaudeCode, DO_CARD } from './claude-code.mjs';
 import { pararEscoposOrfaos } from '../../ops/claude-code/escopos.mjs';
 import { adicionarConta, contaEfetiva, lerContas, prepararPasta, removerConta, renomearConta } from '../../ops/claude-code/contas.mjs';
 import { moverLimites } from '../../ops/claude-code/limites.mjs';
@@ -87,6 +90,8 @@ const PAGINAS = {
   '/canal-whatsapp': 'canal-whatsapp.html',
   // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
   '/rotinas': 'rotinas.html',
+  // Quadro do Desenvolvedor (entrega 1): só com o módulo desenvolvedor, lido a cada pedido, e só o dono.
+  '/quadro': 'quadro.html',
   // Criar e configurar agente: só o dono (a API recusa os outros); o trilho acende a Equipe.
   '/agentes/novo': 'agente-novo.html', '/agente': 'agente.html',
 };
@@ -130,7 +135,7 @@ const ESPECULACAO = JSON.stringify({
 // O trilho de seções é um só: cada página traz a marca <!--trilho--> e o servidor encaixa trilho.html,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas', '/agentes/novo': 'equipe', '/agente': 'equipe' };
+const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/conversa': 'conversa', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/vps': 'tela', '/whatsapp': 'whatsapp', '/canal-whatsapp': 'canal-whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
 async function pagina(arquivo, caminho, dono = false, fila = false, canal = false, rotinas = false, ocultar = []) {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
   if (!html.includes('<!--trilho-->')) return html;
@@ -244,12 +249,24 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
 }
 
 export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }) }) {
+  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
   // Conversa em andamento segura o deploy automático (ops/operacao/ocupado.mjs); sem `ocupacao` (testes) não marca nada.
   const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
+  // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
+  // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
+  const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
+  const esteira = moduloLigado('desenvolvedor', raiz)
+    ? (esteiraInjetada ?? criarEsteira({
+        raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude,
+        // Os passos da etapa vão para o mesmo registro das conversas comuns (/api/agente/passos).
+        registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
+      }))
+    : null;
+  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, sincronizar }) : null;
+  const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   const renovarCanal = () => {
     if (!conferirTelegram || canal.lendo || agora() - canal.quando < 60_000) return;
     canal.lendo = true;
@@ -435,7 +452,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|agentes|pessoas|perfil|consumo|canal-whatsapp)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|agentes|esteira|pessoas|perfil|consumo|canal-whatsapp)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -514,6 +531,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!cron) throw erro(404,'Rotina não encontrada.');
             resposta.setHeader('Cache-Control','no-store');
             return json(200,detalheDaRotina(cron));
+          }
+          // Esteira do Desenvolvedor: só o dono; com o módulo desligado a rota não existe.
+          if (caminho.startsWith('/api/esteira/')) {
+            if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            const corpo = await rotasEsteira.ler(caminho,new URL(pedido.url,'http://localhost').searchParams,{dono:dono()});
+            if (corpo === undefined) return json(404,{erro:'Página não encontrada.'});
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,{...corpo,csrf});
           }
           // Tela Equipe: os agentes do dono e as contas de cada um. Só o dono.
           if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...await opcoesAgente(),csrf}); }
@@ -671,7 +697,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/apagar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha'];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/apagar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -834,6 +860,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const { mexidos, ...r } = await salvarAgentesDaPessoa({ raiz, pessoa: dados.pessoa, agentes: dados.agentes, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), agora: agora() });
           return json(200,{ ...r, commit: await gravarNoGit(mexidos) });
         }
+        if (caminho.startsWith('/api/esteira/')) {
+          if (!ehDono()) throw erro(403,'Só o dono.'); dono();
+          return json(200,await rotasEsteira.escrever(caminho,dados,{dono:dono()}));
+        }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
           // Modelo sem chave ou sem terminal não vale: a mesma lista de disponibilidade que a tela recebe em /api/agentes/opcoes.
@@ -989,6 +1019,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/claude-code/mensagem') {
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
+          // Conversa de card: só a esteira fala nela (o claude-code.mjs também recusa pela marca do ciclo).
+          if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           const quem = dono();
           // Com `agente`: o modelo e o esforço vêm do registro e os do navegador são ignorados.
           const motor = await motorDaConversa(dados,quem,'claude-code');
@@ -1111,6 +1143,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');
       }
+      if (caminho === '/quadro') {
+        if (!esteiraLigada()) return terminar(404, 'Página não encontrada.');
+        if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o quadro.');
+      }
       const ocultar = lerCliente(raiz).ocultar;
       if (ocultar.includes(TRILHO_ATIVO[caminho])) return terminar(404, 'Página não encontrada.');
       if (PAGINAS[caminho]) {
@@ -1149,6 +1185,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     socket.once('close', () => { const set = telasAbertas.get(token); set?.delete(socket); if (set?.size === 0) telasAbertas.delete(token); });
   });
   servidor.on('close', () => clearInterval(varrerTelas));
+  servidor.esteira = esteira;
   // Voz: fecha as chamadas abertas (e a conexão com o gateway) quando o painel para. O SIGTERM do deploy chama isto direto.
   servidor.on('close', () => { voz.encerrarTodas().catch(() => {}); });
   servidor.encerrarVoz = () => voz.encerrarTodas().catch(() => {});
@@ -1190,6 +1227,18 @@ function iniciar() {
     // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
     claudeCode.limpar().catch(() => {});
     setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();
+    // Esteira (módulo desenvolvedor): os scopes órfãos já pararam acima; só então o recuperar reabre as etapas, e só depois
+    // o relógio do despachante começa. O servidor ao fechar para o relógio.
+    if (servidor.esteira) {
+      const esteira = servidor.esteira;
+      let relogio = null, fechado = false;
+      servidor.on('close', () => { fechado = true; clearInterval(relogio); });
+      Promise.resolve().then(() => esteira.recuperar()).catch((e) => console.error(`Painel: a esteira não recuperou: ${e?.message ?? e}`)).then(() => {
+        if (fechado) return;
+        relogio = setInterval(() => { tiqueSeLigado(esteira, raizDoPainel); }, 60_000);
+        relogio.unref();
+      });
+    }
     servidor.on('error', () => {
       console.error('Painel: não foi possível abrir a porta local.');
       process.exitCode = 1;

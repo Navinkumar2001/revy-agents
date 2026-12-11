@@ -6,6 +6,7 @@ import { criarFluxo } from "./fluxo.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 import { ambienteDoFilho, ambienteLivre } from "./ambiente.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
@@ -18,15 +19,25 @@ export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_A
 // mandar fazer continua preso às outras tools e às permissões da sessão.
 export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill";
 export const TOOLS_LEITURA = "Read,Glob,Grep,Skill";
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null }) {
+// Etapas da esteira (Desenvolvedor): um `claude` por etapa, stdin aberto, perguntas pelo protocolo de controle.
+// Valores da sonda da Task 4 (PC, 2.1.341); a coluna da VPS está pendente: se mudar, muda aqui, numa linha.
+// `manual`: o AskUserQuestion chega como control_request e o resto sai das regras do --settings.
+export const MODO_DA_ESTEIRA = "manual";
+// O `interrupt` termina o turno com um `result` (error_during_execution, is_error): conta como o da mensagem interrompida.
+export const INTERRUPT_GERA_RESULT = true;
+// Sonda Q3 (PC e VPS): uma `user` enviada com o turno rodando entra nesse mesmo turno (um `result` só, num_turns maior).
+// Só ganha `result` próprio o pedido inicial e a primeira mensagem depois de um `interrupt`. O `result` traz
+// `queued_turn_count`: num `result` comum ele manda (é o que o claude ainda tem na fila); sem o campo, vale a contagem.
+export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false }) {
   return [
-    "-p", "--output-format", "stream-json", "--verbose",
-    "--restricted", "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", JSON.stringify(mcpConfig)] : []),
-    "--tools", leitura ? TOOLS_LEITURA : TOOLS,
+    "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose",
+    ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", JSON.stringify(mcpConfig)] : []),
+    "--tools", esteira ? TOOLS_ESTEIRA : leitura ? TOOLS_LEITURA : TOOLS,
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...(modelo ? ["--model", modelo] : []),
     ...(sistema ? ["--append-system-prompt", sistema] : []),
-    "--permission-mode", "dontAsk", "--permission-prompts", "none",
+    ...(esteira ? ["--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--permission-mode", MODO_DA_ESTEIRA] : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
     "--settings", JSON.stringify(settings ?? {}),
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
     ...(esforco ? ["--effort", esforco] : []),
@@ -75,13 +86,23 @@ export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, 
   };
 }
 
+// Scope do systemd: `systemctl --user stop` derruba tudo o que está no cgroup. Fora dele, a árvore de processos.
+// O nome leva `.scope`: sem sufixo o systemctl procura um `.service` que não existe.
+export function matarArvoreDoClaude({ filho, unidade, escopo, env, executar = spawnSync }) {
+  if (escopo) { try { executar("systemctl", ["--user", "stop", `${unidade}.scope`], { env, timeout: 5_000, stdio: "ignore" }); } catch { /* o filho cai abaixo */ } }
+  matarArvore(filho);
+}
+
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
 // `provedor` ({ baseUrl, chave, modelo }): o Claude Code fala com outra API no formato da Anthropic (OpenCode Go). A chave
 // entra depois da limpeza do SEM_CHAVE e o token OAuth do painel sai, para nada cair na assinatura por engano.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, tempoMax = 30 * 60_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
+// `esteira`: o prompt vai como linha `user` e o stdin fica aberto até o último `result` (contagem acima de rodar). `aoControle({ enviar, interromper })`
+// recebe os dois comandos logo depois do spawn. `silencioMax`: sem linha no stdout por esse tempo, o filho morre; o relógio
+// fica parado enquanto uma pergunta espera resposta (`aoPergunta({ id, perguntas })` devolve `{ answers }` ou null).
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
@@ -96,26 +117,76 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       ambiente.ANTHROPIC_API_KEY = provedor.chave;
     }
     let filho;
+    const unidade = `brain-claude-${randomUUID()}`;
     const comando = comandoDoClaude({
-      bin, binArgs, teto, unidade: `brain-claude-${randomUUID()}`, temSystemdRun, ambiente,
-      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? null, sistema }),
+      bin, binArgs, teto, unidade, temSystemdRun, ambiente,
+      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? null, sistema }),
     });
-    try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); } catch (e) { return falha(e); }
+    try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo({ cwd });
-    let resto = "", erros = "", terminou = false, abortado = false;
-    const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); sinal?.removeEventListener("abort", aoAbortar); f(); };
+    let cortado = null, entradaFechada = false, resto = "", erros = "", terminou = false, abortado = false;
+    const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
     // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.
-    const aoAbortar = () => { abortado = true; filho.kill(); };
-    const relogio = setTimeout(() => { filho.kill(); fim(() => falha(new Error("o Claude Code passou do tempo máximo"))); }, tempoMax);
+    const matarTudo = () => matar({ filho, unidade, escopo: comando.comando === "systemd-run", env: comando.env });
+    const aoAbortar = () => { abortado = true; matarTudo(); };
+    // Estourou o relógio: mata a árvore e só rejeita depois do `close` (a próxima mensagem não começa com o filho
+    // ainda mexendo na worktree); se o `close` nunca vier, rejeita depois de `esperaDoFechamento`.
+    const cortar = (msg) => {
+      if (terminou || cortado) return;
+      cortado = msg;
+      matarTudo();
+      setTimeout(() => fim(() => falha(new Error(msg))), esperaDoFechamento).unref();
+    };
+    // `pendentes`: quantos `result` ainda vêm. `interrompendo`: mandou `interrupt` e o result dele ainda não chegou.
+    let relogio = null, perguntasAbertas = 0, pendentes = esteira ? 1 : 0, interrompendo = false, contouDepois = false;
+    // Esteira: só o silêncio (sem teto de relógio). Demais usos: teto de relógio como sempre, sem silêncio.
+    const armar = () => {
+      if (!esteira || cortado) return;
+      clearTimeout(relogio);
+      if (terminou || perguntasAbertas > 0) return;
+      relogio = setTimeout(() => cortar("o Claude Code ficou 30 min sem responder"), silencioMax);
+    };
+    const total = esteira ? null : setTimeout(() => cortar("o Claude Code passou do tempo máximo"), tempoMax);
     sinal?.addEventListener("abort", aoAbortar, { once: true });
     let avisouSessao = false;
-    const emitir = (l) => { const eventos = fluxo.linha(l); if (!avisouSessao && fluxo.sessao()) { avisouSessao = true; try { aoSessao(fluxo.sessao()); } catch { /* idem */ } } for (const e of eventos) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
+    const escrever = (o) => { if (!filho.stdin.destroyed && filho.stdin.writable) filho.stdin.write(JSON.stringify(o) + "\n"); };
+    const usuario = (t) => escrever({ type: "user", message: { role: "user", content: t } });
+    const responder = (id, resposta) => escrever({ type: "control_response", response: { subtype: "success", request_id: id, response: resposta } });
+    const aoPedido = async (o) => {
+      const id = o.request_id, r = o.request ?? {}, input = r.input ?? {};
+      if (r.tool_name !== "AskUserQuestion") return responder(id, { behavior: "allow", updatedInput: input });
+      perguntasAbertas++; armar();
+      let resp = null;
+      try { resp = aoPergunta ? await aoPergunta({ id, perguntas: input.questions }) : null; } catch { resp = null; }
+      perguntasAbertas--; armar();
+      // Abortado (preempção, prazo, cancelar): nada vai ao stdin de um processo que está morrendo.
+      if (terminou || abortado || sinal?.aborted) return;
+      responder(id, resp?.answers ? { behavior: "allow", updatedInput: { ...input, answers: resp.answers } } : { behavior: "deny", message: "o dono não respondeu" });
+    };
+    // Só a esteira tem controle: a linha é lida uma vez para achar `control_request` e `result`.
+    const controle = (l) => {
+      if (!esteira || !l) return;
+      let o; try { o = JSON.parse(l); } catch { return; }
+      if (o?.type === "control_request" && o.request?.subtype === "can_use_tool") aoPedido(o);
+      else if (o?.type === "result") {
+        const fila = typeof o.queued_turn_count === "number" ? o.queued_turn_count : null;
+        const doInterrupt = interrompendo && INTERRUPT_GERA_RESULT;
+        interrompendo = false; contouDepois = false;
+        pendentes--;
+        // Result comum com o campo: o claude diz o que falta. Result do interrupt: a mensagem mandada junto talvez ainda
+        // não tenha sido lida, então o campo só pode segurar o stdin aberto, nunca fechar antes da contagem.
+        if (fila !== null) pendentes = doInterrupt ? Math.max(pendentes, fila) : fila;
+        if (pendentes <= 0 && !entradaFechada) { entradaFechada = true; filho.stdin.end(); }
+      }
+    };
+    const emitir = (l) => { controle(l); const eventos = fluxo.linha(l); if (!avisouSessao && fluxo.sessao()) { avisouSessao = true; try { aoSessao(fluxo.sessao()); } catch { /* idem */ } } for (const e of eventos) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
     filho.stdout.setEncoding("utf8");
-    filho.stdout.on("data", (p) => { resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
+    filho.stdout.on("data", (p) => { armar(); resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });
     filho.on("error", (e) => fim(() => falha(e)));
     filho.on("close", (codigo) => fim(() => {
       if (abortado) return falha(cancelado());
+      if (cortado) return falha(new Error(cortado));
       emitir(resto);
       const r = fluxo.resultado();
       // Sem `result`, mas com o limite da assinatura recusado no fluxo: o erro leva o limite para o painel dizer quando volta.
@@ -125,6 +196,26 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       ok(r);
     }));
     filho.stdin.on("error", () => {});
-    filho.stdin.end(texto);
+    if (!esteira) filho.stdin.end(texto);
+    else {
+      usuario(texto);
+      try {
+        aoControle({
+          // Com o turno rodando a mensagem entra nele e não conta; depois do `interrupt` a primeira abre turno próprio.
+          enviar: (t) => {
+            if (entradaFechada || terminou) return false;
+            if (interrompendo && !contouDepois) { pendentes++; contouDepois = true; }
+            usuario(t); return true;
+          },
+          interromper: () => {
+            if (entradaFechada || terminou) return;
+            if (!INTERRUPT_GERA_RESULT) pendentes--;
+            interrompendo = true; contouDepois = false;
+            escrever({ type: "control_request", request_id: `interromper-${randomUUID()}`, request: { subtype: "interrupt" } });
+          },
+        });
+      } catch { /* quem chamou não derruba o filho */ }
+    }
+    armar();
   });
 }

@@ -24,6 +24,7 @@ import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { podeMandarNaMain } from "../esteira/config.mjs";
 
 const DIA = 86_400_000;
 // Mensagem do commit de um pedido parado no meio (`guardar`).
@@ -197,13 +198,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // repo: null (brain) ou { nome, repoTravado? }. Devolve onde o Claude roda.
   // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o Gustavo cita uma PR dele na conversa liberada.
-  async function preparar({ conversa, repo = null, titulo = "", pr = null }) {
+  // `card`: número do card da esteira (rodarEtapa). Fica gravado: a rota comum recusa a conversa dali em diante.
+  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
     if (e.nome !== undefined && !repo) repo = e.nome === null ? null : { nome: e.nome, repoTravado: e.repoTravado };
     e.nome = repo?.nome ?? null; e.repoTravado = Boolean(repo?.repoTravado);
     if (repo?.slug && !e.slug) e.slug = repo.slug;
+    if (card != null) e.card = card;
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
@@ -349,7 +352,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { ok: true, slug: d.slug };
   }
 
-  async function abrirOuAtualizarPR(wt, e, resumo) {
+  // `entrega` (cards da esteira): PR pronta para review (sem --draft), com título e corpo do card; PR já aberta para a head é
+  // reaproveitada e só tem o corpo atualizado. Sem `entrega`, o PR rascunho de sempre.
+  async function abrirOuAtualizarPR(wt, e, resumo, entrega = null) {
     // repo-travado: só com a escrita liberada (fechar já confere) e só para a URL explícita; o clone segue sem push.
     const ub = e.repoTravado === true;
     if (!ub && (ehRepoTravado(wt) || ehRepoTravado(e.principal))) return { erro: "repo-travado fora do fluxo liberado: não empurrei." };
@@ -375,22 +380,35 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (/rejected|non-fast-forward|fetch first/i.test(p.stderr)) return { erro: `A branch ${remota} andou no GitHub e tem commits que esta conversa não tem. Nada foi forçado: o trabalho ficou na branch local ${e.branch}. Integre à mão (git pull na branch) ou abra uma conversa nova a partir da PR.` };
       return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
     }
-    if (e.pr?.url) return { pr: e.pr.url }; // PR existente do Gustavo, fixada na conversa
-    if (e.prAberta) return { pr: e.prAberta };
+    const atualizar = async (url) => {
+      if (!entrega) return { pr: url };
+      const u = await executar("gh", ["pr", "edit", url, "--repo", repo, "--body", entrega.corpo], { cwd: e.principal, ambiente: GH });
+      return u.status === 0 ? { pr: url } : { erro: `A branch foi empurrada, mas não consegui atualizar a PR ${url}: ${fim(u.stderr || u.stdout, 300)}` };
+    };
+    if (e.pr?.url) return atualizar(e.pr.url); // PR existente do Gustavo, fixada na conversa
+    if (e.prAberta && entrega) {
+      // Cartão: a PR guardada pode ter sido mergeada ou fechada desde a última entrega; nesse caso abre-se outra.
+      const estado = await estadoDaPR(e.prAberta);
+      if (estado === "mergeada" || estado === "fechada") { delete e.prAberta; gravar(e); }
+    }
+    if (e.prAberta) return atualizar(e.prAberta);
     if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${remota}.` };
     const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
-    if (lista.status === 0 && lista.stdout.trim()) return { pr: lista.stdout.trim() };
-    const c = await executar("gh", ["pr", "create", "--repo", repo, "--draft", "--base", e.padrao, "--head", remota, "--title", mensagemDeCommit(resumo), "--body", ""], { cwd: e.principal, ambiente: GH });
-    if (c.status !== 0) return { erro: `A branch foi empurrada, mas o PR rascunho falhou: ${fim(c.stderr, 300)}` };
-    return { pr: c.stdout.trim().split("\n").pop() };
+    if (lista.status === 0 && lista.stdout.trim()) return atualizar(lista.stdout.trim());
+    const titulo = entrega ? entrega.titulo : mensagemDeCommit(resumo);
+    const c = await executar("gh", ["pr", "create", "--repo", repo, ...(entrega ? [] : ["--draft"]), "--base", e.padrao, "--head", remota, "--title", titulo, "--body", entrega ? entrega.corpo : ""], { cwd: e.principal, ambiente: GH });
+    const url = c.stdout.trim().split("\n").pop();
+    if (c.status !== 0 || (entrega && !/^https:\/\/\S+$/.test(url))) return { erro: `A branch foi empurrada, mas ${entrega ? "a PR" : "o PR rascunho"} falhou: ${fim(c.stderr || c.stdout, 300)}` };
+    return { pr: url };
   }
 
   // Repo pessoal sem PR fixada: o commit da conversa vai direto para a padrão do origin (rebase se ela andou, nunca force).
   // Qualquer impedimento volta ao PR rascunho, com aviso.
-  async function enviarNaPadrao(e, resumo) {
+  async function enviarNaPadrao(e, resumo, { semPR = false } = {}) {
     const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);
     if (!dest.ok) return { erro: dest.erro };
     const volta = async (motivo) => {
+      if (semPR) return { erro: `Não enviei para a ${e.padrao}: ${motivo}.` };
       const r = await abrirOuAtualizarPR(e.worktree, e, resumo);
       return r.pr ? { ...r, aviso: `Não enviei para a ${e.padrao}: ${motivo}. Abri o PR rascunho.` } : r;
     };
@@ -417,6 +435,85 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     e.base = alvo; gravar(e);
     const commit = (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim();
     return { main: e.padrao, commit };
+  }
+
+  // Cards da esteira (Desenvolvedor). O Claude nunca empurra: quem empurra e abre a PR é o servidor.
+  // Commit do que restou na worktree do card; nunca empurra. `mudou` diz se a volta gerou commit.
+  async function commitarCard({ conversa, resumo = "" }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return { mudou: false };
+    try {
+      const antes = (await gitWt(e, ["rev-parse", "HEAD"])).stdout.trim();
+      await commitar(e, resumo);
+      const depois = (await exigirWt(e, ["rev-parse", "HEAD"])).trim();
+      if (depois === antes) return { mudou: false };
+      return { mudou: true, commit: (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim() };
+    } catch (erro) { return { mudou: false, erro: String(erro?.message ?? erro) }; }
+  }
+
+  // Empurra a branch do card e abre a PR pronta (ou reaproveita a que já existe). Nunca merge, nunca enviarNaPadrao; no brain
+  // vai pelo origin do brain, sem portão nem juntarNoBrain. Sem URL de PR volta { erro }: o card não vira pr-pronta.
+  async function entregarCard({ conversa, titulo, corpo }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return { erro: "Não achei a worktree deste card." };
+    if (e.escrita !== true) return { erro: "Card sem escrita liberada." };
+    try {
+      await commitar(e, titulo);
+      const r = await abrirOuAtualizarPR(e.worktree, e, titulo, { titulo: String(titulo), corpo: String(corpo ?? "") });
+      if (!r.pr) return { erro: r.erro ?? "A PR não foi aberta." };
+      if (r.pr !== e.prAberta) { e.prAberta = r.pr; gravar(e); }
+      return { pr: r.pr };
+    } catch (erro) { return { erro: String(erro?.message ?? erro) }; }
+  }
+
+  // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca o repo-travado. Sem cair em PR rascunho:
+  // qualquer impedimento volta como { erro }. Empurrou, a PR do card é fechada com um comentário.
+  async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
+    const RECUSA = { erro: "Este repo não aceita envio direto na main." };
+    let e = ler(conversa);
+    if (!e?.branch) return { erro: "Não achei a worktree deste card." };
+    if (e.escrita !== true) return { erro: "Card sem escrita liberada." };
+    // Card parado em pr-pronta por 7 dias perde a worktree na limparParadas; a branch fica, então o preparar a recria.
+    if (!e.worktree || !existsSync(e.worktree)) {
+      try { await preparar({ conversa }); } catch (x) { return { erro: `Não consegui recriar a worktree deste card: ${String(x?.message ?? x)}` }; }
+      e = ler(conversa);
+    }
+    if (e.repoTravado || ehRepoTravado(e.principal) || ehRepoTravado(e.worktree)) return RECUSA;
+    try {
+      const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);
+      if (!dest.ok) return { erro: dest.erro };
+      const slug = dest.slug ?? e.slug;
+      if (!slug || !podeMandarNaMain(slug, cliente?.esteira)) return RECUSA;
+      await commitar(e, resumo);
+      const r = await enviarNaPadrao(e, resumo, { semPR: true });
+      if (r.erro) return r;
+      let pr = e.pr?.url ?? e.prAberta;
+      if (!pr) {
+        const l = await executar("gh", ["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
+        if (l.status === 0 && l.stdout.trim()) pr = l.stdout.trim();
+      }
+      if (pr) {
+        const f = await executar("gh", ["pr", "close", pr, "--repo", slug, "--comment", `Merged by push to ${e.padrao}.`], { cwd: e.principal, ambiente: GH });
+        if (f.status !== 0) return { ...r, aviso: `Enviei para a ${e.padrao}, mas não consegui fechar a PR: ${fim(f.stderr || f.stdout, 200)}` };
+      }
+      return r;
+    } catch (erro) { return { erro: String(erro?.message ?? erro) }; }
+  }
+
+  // Estado da PR no GitHub. Erro do gh dá null: quem chama tenta de novo depois.
+  async function estadoDaPR(pr) {
+    const g = await executar("gh", ["pr", "view", String(pr), "--json", "state"], { cwd: raiz, ambiente: GH });
+    if (g.status !== 0) return null;
+    try { return { OPEN: "aberta", MERGED: "mergeada", CLOSED: "fechada" }[JSON.parse(g.stdout).state] ?? null; } catch { return null; }
+  }
+
+  // O gh da VPS enxerga o repo? (hoje não enxerga o AcmeLabs/repo-travado)
+  // Alcança e diz se é privado e de quem: a esteira recusa na criação o repo que o destinoPermitido recusaria na PR.
+  async function alcancaRepo(slug) {
+    const g = await executar("gh", ["repo", "view", String(slug), "--json", "isPrivate,owner"], { cwd: raiz, ambiente: GH });
+    if (g.status !== 0) return { erro: fim(g.stderr || g.stdout, 300) || "o gh não alcança o repo" };
+    let j = null; try { j = JSON.parse(g.stdout); } catch { /* resposta estranha: privado e dono ficam desconhecidos */ }
+    return { ok: true, privado: j?.isPrivate === true, dono: typeof j?.owner?.login === "string" ? j.owner.login : null };
   }
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
@@ -502,5 +599,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

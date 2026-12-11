@@ -40,6 +40,16 @@ async function pendentes() {
   return [];
 }
 
+// Cards do Desenvolvedor que esperam o Gustavo. Módulo desligado (404), colaborador (403) ou rede fora: nada a mostrar.
+async function esperandoCards() {
+  try {
+    const r = await fetch('/api/esteira/esperando', { cache: 'no-store' });
+    if (r.ok) return (await r.json()).itens ?? [];
+  } catch {}
+  return [];
+}
+const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou' };
+
 function quando(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
   return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.round(m / 60)} h`;
@@ -49,7 +59,7 @@ let csrf = null;
 async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf); }
 
 const equipe = document.getElementById('equipe'), espera = document.getElementById('espera');
-const [lista, todas] = await Promise.all([agentes(), pendentes()]);
+const [lista, todas, doQuadro] = await Promise.all([agentes(), pendentes(), esperandoCards()]);
 let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
 // Só o dono cria agente: com a lista de verdade o cartão "Novo agente" aparece; colaborador (só a Revy) não o vê.
@@ -61,6 +71,13 @@ function desenhar() {
   for (const p of abertas) contagem[dono(p)] = (contagem[dono(p)] || 0) + 1;
   equipe.querySelectorAll('a.ag:not(.novo)').forEach((e) => e.remove());
   equipe.insertAdjacentHTML('afterbegin', lista.map((a, i) => cartao(a, i, contagem[a.id] || 0)).join(''));
+  const cardsEsperando = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]).map((i) => {
+    const a = document.createElement('a');
+    a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
+    const q = document.createElement('div'); q.className = 'q';
+    const p = document.createElement('p'); p.textContent = `${FRASE_CARD[i.tipo]}: ${i.titulo ?? ''}`;
+    q.append(p); a.append(q); return a;
+  });
   espera.innerHTML = abertas.length ? abertas.map((p) => {
     const a = porId[dono(p)] ?? { id: 'revy', nome: 'Agente apagado', personagem: 'revy' };
     const alheio = Boolean(p.aprovador); // pedido de um colaborador: quem decide é o dono, e ele não abre a conversa do outro (o do agente delegado, `delegado`, também não tem conversa aberta aqui)
@@ -68,7 +85,8 @@ function desenhar() {
     const titulo = tituloDoPedido(p, a.nome);
     const acoes = aguarda ? `<small>Esperando o ${esc(p.aprovador)}</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Ver na conversa</a>`}`;
     return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
-  }).join('') : '<p class="nada">Nada esperando por você.</p>';
+  }).join('') : (cardsEsperando.length ? '' : '<p class="nada">Nada esperando por você.</p>');
+  espera.append(...cardsEsperando);
   ajustarAvatares(); for (const c of equipe.querySelectorAll("a.ag[data-i]")) c.style.setProperty("--i", c.dataset.i);
 }
 desenhar();

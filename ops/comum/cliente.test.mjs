@@ -91,8 +91,8 @@ test("modulos que não é objeto vale tudo desligado e os outros campos continua
   assert.equal(erros.length, 1);
 });
 
-test("MODULOS tem as 12 peças da fase 2 e as contas do Claude", () => {
-  assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude"]);
+test("MODULOS tem as 14 peças: as 12 da fase 2, as contas do Claude e o desenvolvedor", () => {
+  assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor"]);
   assert.ok(Object.isFrozen(MODULOS));
 });
 
@@ -108,4 +108,14 @@ test("terminal: padrão ligado; só aceita booleano", () => {
   assert.equal(lerCliente(pastaVazia()).terminal, true);
   assert.equal(lerCliente(pastaCom({ terminal: false })).terminal, false);
   assert.equal(lerCliente(pastaCom({ terminal: "não" }), { registrar: () => {} }).terminal, true);
+});
+
+test("esteira: sem o campo vale o padrão; válido é lido; inválido cai no padrão", () => {
+  const padrao = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"] };
+  assert.deepEqual(lerCliente(pastaVazia()).esteira, padrao);
+  assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [] } })).esteira, { donosMain: ["a"], orgsBarradas: [] });
+  const erros = [];
+  const c = lerCliente(pastaCom({ esteira: { donosMain: "x", orgsBarradas: [] } }), { registrar: (_, e) => erros.push(e) });
+  assert.deepEqual(c.esteira, padrao);
+  assert.equal(erros.length, 1);
 });

@@ -3,6 +3,8 @@
 // `aprovacoes` são os pedidos de "sim" do turno (ops/aprovacao/aprovacao.mjs), um por id. `prints`, os prints de
 // acompanhamento do navegador (arquivos/prints/), em ordem; o último é o quadro ao vivo.
 // `envoltos` guarda os tool_call que saíram da lista porque a tool de dentro já aparece (eventos chegam repetidos).
+import { rotuloDaEtapa } from './esteira-conversa.mjs';
+
 export const novoPassos = () => ({ passos: [], pensamento: '', fim: false, aprovacoes: [], prints: [], envoltos: [] });
 export const PRINT = /^prints\/print-[\w-]+\.(png|jpeg)$/;
 export const MAX_PRINTS = 20;
@@ -10,11 +12,14 @@ export const MAX_TEXTO = 8000;
 
 export function juntar(estado, eventos) {
   for (const e of eventos ?? []) {
-    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; }
+    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; }
     else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
     else if (e.tipo === 'aprovacao') { const a = aprovacaoValida(e); if (a) estado.aprovacoes = [...estado.aprovacoes.filter(x => x.id !== a.id), a]; }
     else if (e.tipo === 'pensamento' && typeof e.texto === 'string') estado.pensamento = estado.pensamento ? `${estado.pensamento}\n\n${e.texto}` : e.texto;
     else if (e.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) estado.passos.push({ id: `texto-${estado.passos.length}`, texto: e.texto.slice(0, MAX_TEXTO), ok: true });
+    // Etapa da esteira: divisor na lista de passos. Pergunta do card: guardada para quem quiser montar o cartão.
+    else if (e.tipo === 'etapa' && typeof e.etapa === 'string') estado.passos.push({ id: `etapa-${estado.passos.length}`, rotulo: `${rotuloDaEtapa(e.etapa)} começou`, ok: true, divisor: true });
+    else if (e.tipo === 'pergunta' && typeof e.id === 'string' && Array.isArray(e.perguntas)) estado.perguntas = [...(estado.perguntas ?? []).filter(x => x.id !== e.id), { id: e.id, perguntas: e.perguntas }];
     else if (e.tipo === 'fim') estado.fim = true;
     else if (e.tipo === 'passo' && !(estado.envoltos ??= []).includes(e.id)) {
       const p = estado.passos.find(x => x.id && (x.id === e.id || x.juntos?.includes(e.id)));

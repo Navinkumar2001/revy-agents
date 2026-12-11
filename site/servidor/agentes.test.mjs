@@ -266,3 +266,50 @@ test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
   const r = await fetch(url + '/api/pessoas/agentes', { method: 'POST', headers: { ...colab, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'ana', agentes: [] }) });
   assert.equal(r.status, 403);
 });
+
+test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async (t) => {
+  const raiz = await fixture(t);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, repos: [], freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    'desenvolvedor-2': { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
+    agenda: { nome: 'Agenda', personagem: 'agenda', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-02T00:00:00.000Z' },
+  } }));
+  const lista = estadoAgentes(raiz, 'gustavo').agentes;
+  assert.deepEqual(lista.find((a) => a.id === 'desenvolvedor-2').esteira, bloco);
+  assert.equal('esteira' in lista.find((a) => a.id === 'agenda'), false);
+  assert.equal('esteira' in lista.find((a) => a.id === 'revy'), false);
+  assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'desenvolvedor-2').agentes[0].esteira, bloco);
+});
+
+// Revisão final, I1: desligado, a lista e o Configurar não levam `esteira` (conversa, seções e Quadro saem dele) e o
+// formulário não oferece a ideia "Desenvolver código". O bloco gravado fica.
+test('módulo desenvolvedor desligado: sem esteira na lista nem no agente, opções com desenvolvedor false', async (t) => {
+  const raiz = await fixture(t);
+  const bloco = { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
+  } }));
+  assert.equal('esteira' in estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev'), false);
+  assert.equal('esteira' in estadoAgentes(raiz, 'gustavo', 'dev').agentes[0], false);
+  assert.equal(opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).desenvolvedor, false);
+  assert.ok(JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.dev.esteira, 'o bloco gravado fica');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
+  assert.ok(estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev').esteira);
+  assert.equal(opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).desenvolvedor, true);
+});
+
+test('opcoesDoAgente: traz skills, projetos, comandos dos repos da esteira e o padrão', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'Projects', 'x'), { recursive: true }); await mkdir(join(raiz, 'Projects', 'y'), { recursive: true });
+  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: `npm ci`\n');
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } },
+  } }));
+  const o = opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' });
+  assert.deepEqual(o.comandos, { x: { checagem: 'npm test', preparo: 'npm ci' } });
+  assert.deepEqual(o.projetos, ['x', 'y']);
+  assert.deepEqual(o.skills.dev, ['implement', 'tdd', 'ponytail', 'diagnosing-bugs', 'receiving-code-review']);
+  assert.equal(o.esteiraPadrao.freios.voltas, 5);
+  assert.equal(o.esteiraPadrao.etapas.dev, true);
+});

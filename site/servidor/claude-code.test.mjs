@@ -6,6 +6,9 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
+import { definirBrain } from '../../ops/esteira/config.mjs';
+
+definirBrain('gacherubini/gustavo-brain');
 import { mcpDaComposioDoAgente } from '../../ops/claude-code/composio-agente.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
@@ -33,7 +36,7 @@ function cicloFalso(extra = {}) {
   return {
     chamadas,
     estadoDe: (c) => estados.get(c) ?? null,
-    preparar: async ({ conversa, repo }) => { chamadas.push(['preparar', repo]); const iniciada = estados.get(conversa)?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada, ...(estados.get(conversa)?.parado && { parado: true }) }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
+    preparar: async ({ conversa, repo, card = null }) => { chamadas.push(['preparar', repo]); const antes = estados.get(conversa), iniciada = antes?.iniciada ?? false; estados.set(conversa, { nome: repo?.nome ?? null, repoTravado: Boolean(repo?.repoTravado), iniciada, ...(antes?.parado && { parado: true }), ...((card ?? antes?.card) != null && { card: card ?? antes.card }) }); return { cwd: extra.cwd ?? '/w', branch: 'claude/7d4c1f0e', ub: Boolean(repo?.repoTravado), primeira: !iniciada, escrita: extra.escrita ?? true }; },
     iniciou: (c) => { estados.get(c).iniciada = true; },
     parou: (c) => { estados.get(c).parado = true; },
     consumirParado: (c) => { const e = estados.get(c); const v = e?.parado === true; if (e) delete e.parado; return v; },
@@ -873,4 +876,77 @@ test('andamento do Claude Code traz o agente do turno', async (t) => {
   for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(cc.andamento('ana')[0].agente, 'financas');
   soltar(); await turno;
+});
+
+// Etapa da esteira: um `result` fecha o stdin, que fica aberto até lá (o claude-falso espera a linha `user`).
+const RESULTADO_ETAPA = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'grill fechado', session_id: CONVERSA });
+const CARD = { numero: 7, conversa: CONVERSA, pessoa: 'gustavo', agente: 'dev', repo: 'gacherubini/x', conta: 'pessoal', titulo: 'Botão de exportar' };
+
+test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json e a pasta do card em --add-dir; andamento lista a etapa', async (t) => {
+  const raiz = pasta(t), registro = join(raiz, 'registro.jsonl'), trabalho = join(raiz, 'estado', 'esteira', '7');
+  mkdirSync(trabalho, { recursive: true });
+  const liberados = [], clones = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => { liberados.push(o); return { escrita: o.ligar }; } };
+  let durante = null;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, binario: process.execPath, binArgs: [FALSO], env: {}, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o); },
+    rodar: (o) => { durante = cc.andamento('gustavo'); return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: RESULTADO_ETAPA }] }) } }); } });
+  const r = await cc.rodarEtapa({ card: CARD, etapa: 'grill', texto: '/grilling\n\nPedido do card', sessao: CONVERSA, primeira: true, extraDirs: [trabalho], aoPergunta: async () => null, aoControle: () => {}, sinal: new AbortController().signal });
+  assert.equal(r.texto, 'grill fechado');
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+  assert.ok(!reg.args.includes('--restricted'), 'a esteira roda sem --restricted');
+  assert.equal(reg.args[reg.args.indexOf('--input-format') + 1], 'stream-json');
+  assert.ok(reg.args.some((a, i) => a === '--add-dir' && reg.args[i + 1] === trabalho), 'a pasta do card vai em --add-dir');
+  assert.equal(reg.args[reg.args.indexOf('--session-id') + 1], CONVERSA);
+  assert.equal(JSON.parse(reg.linhas[0]).message.content, '/grilling\n\nPedido do card');
+  assert.deepEqual(liberados, [{ conversa: CONVERSA, ligar: true }]);
+  assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', { nome: 'x', repoTravado: false, slug: 'gacherubini/x' }]]);
+  assert.equal(clones[0].nome, 'x'); assert.equal(clones[0].repo, 'gacherubini/x');
+  assert.equal(durante.length, 1);
+  const { card, etapa, conversa, texto, agente } = durante[0];
+  assert.deepEqual({ card, etapa, conversa, texto, agente }, { card: 7, etapa: 'grill', conversa: CONVERSA, texto: '/grilling\n\nPedido do card', agente: 'dev' });
+  assert.deepEqual(cc.andamento('gustavo'), []);
+  assert.deepEqual(cc.andamento('ana'), []);
+  const passos = lerPassos(raiz, CONVERSA, 0).eventos;
+  assert.deepEqual(passos.slice(0, 2).map((e) => e.tipo), ['inicio', 'etapa']);
+  assert.equal(passos[1].etapa, 'grill');
+  assert.equal(passos.at(-1).tipo, 'fim');
+});
+
+test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nada', async (t) => {
+  const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [], vistos = [];
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async (o) => { clones.push(o); }, rodar: async (o) => { vistos.push(o); return ok(o); } });
+  await cc.rodarEtapa({ card: { ...CARD, repo: 'gacherubini/gustavo-brain' }, etapa: 'produto', texto: '/to-spec', sessao: CONVERSA, primeira: false, extraDirs: ['/w/estado/esteira/7'], sinal: new AbortController().signal });
+  assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', null]]);
+  assert.deepEqual(clones, []);
+  assert.equal(vistos[0].esteira, true);
+  assert.equal(vistos[0].livre, true);
+  assert.equal(vistos[0].primeira, false);
+  assert.deepEqual(vistos[0].extraDirs, ['/w/estado/esteira/7']);
+});
+
+test('enviar numa conversa com etapa da esteira rodando dá 409 e não roda', async (t) => {
+  const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  let soltar, chamadas = 0;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { chamadas++; await new Promise((r) => { soltar = r; }); return ok(o); } });
+  const etapa = cc.rodarEtapa({ card: CARD, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' }), (e) => e.status === 409 && e.message === 'Essa conversa é de um card da esteira; fale pelo card.');
+  assert.equal(chamadas, 1);
+  soltar(); await etapa;
+  assert.deepEqual(cc.andamento('gustavo'), []);
+});
+
+// Revisão final, I2: card parado (pr-pronta, travou, spec-para-aprovar) não tem etapa viva, mas a escrita já foi liberada.
+// Uma mensagem comum rodaria o fechar e empurraria na padrão sem PR: a marca do card no ciclo recusa sempre.
+test('enviar numa conversa de card sem etapa viva dá 409, não roda nem fecha', async (t) => {
+  const raiz = pasta(t);
+  let fechou = 0, chamadas = 0;
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }), fechar: async () => { fechou++; return { mudou: true, main: 'main', commit: 'abc' }; } };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { chamadas++; return ok(o); } });
+  await cc.rodarEtapa({ card: CARD, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.equal(chamadas, 1);
+  assert.equal(ciclo.estadoDe(CONVERSA).card, 7);
+  await assert.rejects(cc.enviar({ texto: 'manda isso', conversa: CONVERSA, pessoa: 'gustavo' }), (e) => e.status === 409 && e.message === 'Essa conversa é de um card da esteira; fale pelo card.');
+  assert.equal(chamadas, 1);
+  assert.equal(fechou, 0);
 });

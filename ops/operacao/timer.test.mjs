@@ -883,3 +883,23 @@ test("I7: a rodada rápida varre as delegações paradas de todas as pessoas, a 
   const r = await rodada({ raiz: pc, agora, parte: "rapida", delegacoes: () => { throw new Error("pasta ilegível"); } });
   assert.ok(r.alertas.some((e) => /delegacoes: pasta ilegível/.test(e.detalhe)));
 });
+
+test("rodada lenta: esteira-limpeza só com o módulo desenvolvedor ligado, só na lenta e antes do sync", async () => {
+  const { pc } = montar();
+  mkdirSync(join(pc, "config"), { recursive: true });
+  const ordem = [];
+  const esteiraLimpeza = async () => { ordem.push("limpeza"); };
+  const base = { agora: Date.parse("2026-12-10T12:00:00Z"), busca: async () => {}, esteiraLimpeza };
+  const comModulos = (modulos) => writeFileSync(join(pc, "config", "cliente.json"), JSON.stringify({ modulos }));
+  comModulos({});
+  await rodada({ raiz: pc, parte: "lenta", ...base });
+  assert.deepEqual(ordem, []);
+  comModulos({ desenvolvedor: true });
+  await rodada({ raiz: pc, parte: "rapida", ...base });
+  assert.deepEqual(ordem, []);
+  // O sync da rodada lenta vê a pasta pendente: a limpeza precisa ter rodado antes.
+  const lenta = await rodada({ raiz: pc, parte: "lenta", ...base, esteiraLimpeza: async () => { ordem.push("limpeza"); writeFileSync(join(pc, "marca-da-limpeza.md"), "x\n"); } });
+  assert.deepEqual(ordem, ["limpeza"]);
+  assert.equal(git(pc, "ls-files", "marca-da-limpeza.md"), "marca-da-limpeza.md");
+  assert.notEqual(lenta.sync.status, "erro");
+});

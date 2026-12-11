@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { cardDaConversa, criarCard, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, vencidosParaLimpar } from "./cards.mjs";
+
+const novo = (banco, extra = {}) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/x", projeto: "x", titulo: "T", pedido: "P", conversa: randomUUID(), ...extra });
+const DIA = 24 * 3600 * 1000;
+
+test("criar e ler: nasce em grill, etapa grill, volta 0, retomar false", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  assert.equal(c.estado, "grill");
+  assert.equal(c.etapa, "grill");
+  assert.equal(c.volta, 0);
+  assert.equal(c.retomar, false);
+  assert.equal(c.tela, null);
+  assert.deepEqual(c.falhas, {});
+  assert.deepEqual(await lerCard(banco, c.numero), c);
+  assert.equal(await lerCard(banco, 99999), null);
+  assert.equal((await listarCards(banco, { agente: "dev", estados: ["grill"] })).length, 1);
+  assert.equal((await listarCards(banco, { agente: "dev", estados: ["feito"] })).length, 0);
+});
+
+test("cardDaConversa acha o card pela conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const conversa = randomUUID();
+  const c = await novo(banco, { conversa });
+  await novo(banco);
+  assert.equal((await cardDaConversa(banco, conversa)).numero, c.numero);
+  assert.equal(await cardDaConversa(banco, randomUUID()), null);
+});
+
+test("mudar com despacho de outra rodada devolve null e nada muda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  await mudar(banco, c.numero, { despacho: "b" });
+  assert.equal(await mudar(banco, c.numero, { estado: "fazendo" }, { despacho: "a" }), null);
+  assert.equal((await lerCard(banco, c.numero)).estado, "grill");
+  assert.equal((await mudar(banco, c.numero, { estado: "fazendo", semProgresso: 1 }, { despacho: "b" })).estado, "fazendo");
+  assert.equal((await lerCard(banco, c.numero)).semProgresso, 1);
+});
+
+test("mudar com `de`: só grava se o card está num dos estados", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  assert.equal(await mudar(banco, c.numero, { estado: "fazendo" }, { de: ["na-fila"] }), null);
+  assert.equal((await lerCard(banco, c.numero)).estado, "grill");
+  assert.equal((await mudar(banco, c.numero, { estado: "na-fila" }, { de: ["grill", "fazendo"] })).estado, "na-fila");
+});
+
+test("mudar para feito grava fim; tela e retomar gravam", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  const m = await mudar(banco, c.numero, { tela: false, retomar: true });
+  assert.equal(m.tela, false);
+  assert.equal(m.retomar, true);
+  assert.equal(m.fim, null);
+  const f = await mudar(banco, c.numero, { estado: "feito" });
+  assert.ok(f.fim instanceof Date);
+});
+
+test("estado fora dos 8 dá erro do banco", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  await assert.rejects(mudar(banco, c.numero, { estado: "inventado" }), /check/);
+});
+
+test("proximoNaFila pula retomar_em no futuro e devolve o mais antigo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const agora = new Date();
+  const a = await novo(banco);
+  const b = await novo(banco);
+  const c = await novo(banco);
+  await mudar(banco, a.numero, { estado: "na-fila", retomarEm: new Date(agora.getTime() + DIA) });
+  await mudar(banco, b.numero, { estado: "na-fila" });
+  await mudar(banco, c.numero, { estado: "na-fila" });
+  assert.equal((await proximoNaFila(banco, agora)).numero, b.numero);
+  assert.equal((await proximoNaFila(banco, new Date(agora.getTime() + 2 * DIA))).numero, a.numero);
+});
+
+test("vencidosParaLimpar devolve só o feito antigo e some depois de limpoEm", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const agora = new Date();
+  const velho = await novo(banco);
+  const recente = await novo(banco);
+  await mudar(banco, velho.numero, { estado: "feito", fim: new Date(agora.getTime() - 8 * DIA) });
+  await mudar(banco, recente.numero, { estado: "cancelado", fim: new Date(agora.getTime() - DIA) });
+  assert.deepEqual((await vencidosParaLimpar(banco, agora)).map((x) => x.numero), [velho.numero]);
+  await mudar(banco, velho.numero, { limpoEm: agora });
+  assert.deepEqual(await vencidosParaLimpar(banco, agora), []);
+});
+
+test("resposta duas vezes ao mesmo id: só a primeira grava; outro card grava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = await novo(banco);
+  const b = await novo(banco);
+  assert.equal(await evento(banco, a.numero, "resposta", { id: "p1", texto: "sim" }), true);
+  assert.equal(await evento(banco, a.numero, "resposta", { id: "p1", texto: "não" }), false);
+  assert.equal((await eventos(banco, a.numero)).filter((e) => e.tipo === "resposta").length, 1);
+  assert.equal(await evento(banco, b.numero, "resposta", { id: "p1" }), true);
+  assert.equal(await evento(banco, a.numero, "pergunta", { id: "p1" }), true);
+  assert.equal(await evento(banco, a.numero, "pergunta", { id: "p1" }), true);
+});
+
+test("respostas simultâneas à mesma pergunta: exatamente uma vale", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = await novo(banco);
+  const r = await Promise.all(Array.from({ length: 5 }, (_, i) => evento(banco, a.numero, "resposta", { id: "p9", texto: String(i) })));
+  assert.equal(r.filter(Boolean).length, 1);
+  assert.equal((await eventos(banco, a.numero)).length, 1);
+});
+
+test("eventos respeita desde e a ordem", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = await novo(banco);
+  await evento(banco, a.numero, "x", { n: 1 });
+  await evento(banco, a.numero, "x", { n: 2 });
+  const todos = await eventos(banco, a.numero);
+  assert.deepEqual(todos.map((e) => e.dados.n), [1, 2]);
+  assert.deepEqual((await eventos(banco, a.numero, { desde: todos[0].id })).map((e) => e.dados.n), [2]);
+});

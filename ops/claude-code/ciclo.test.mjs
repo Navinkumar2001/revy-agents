@@ -588,3 +588,215 @@ test('brain: junção só de Skills/ não promete deploy; config/ promete', asyn
   r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.juntou, true); assert.equal(r.deploy, true);
 });
+
+// --- Entrega do card (Task 10) ---
+const URL_PR = 'https://github.com/gacherubini/crm/pull/9';
+function entrega(t, { lista = '', saida = {}, extra = {} } = {}) {
+  const gh = [];
+  const exe = async (cmd, args, o) => {
+    if (cmd !== 'gh') return executar(cmd, args, o);
+    gh.push(args);
+    const chave = `${args[0]} ${args[1]}`;
+    if (saida[chave]) return saida[chave];
+    return { status: 0, stdout: chave === 'pr list' ? lista : chave === 'pr create' ? `${URL_PR}\n` : '', stderr: '' };
+  };
+  return { ...pessoal(t, { executar: exe, ...extra }), gh };
+}
+const comando = (gh, a, b) => gh.filter((x) => x[0] === a && x[1] === b);
+
+test('estadoDaPR: MERGED, CLOSED, OPEN e erro do gh', async (t) => {
+  const estados = { MERGED: 'mergeada', CLOSED: 'fechada', OPEN: 'aberta' };
+  for (const [gh, esperado] of Object.entries(estados)) {
+    const c = tudo(t);
+    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 0, stdout: JSON.stringify({ state: gh }), stderr: '' }) });
+    assert.equal(await cl.estadoDaPR(URL_PR), esperado);
+  }
+  const c = tudo(t);
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 1, stdout: '', stderr: 'rede caiu' }) });
+  assert.equal(await cl.estadoDaPR(URL_PR), null);
+});
+
+test('alcancaRepo: o erro do gh volta com o texto dele', async (t) => {
+  const c = tudo(t);
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 1, stdout: '', stderr: 'Could not resolve to a Repository' }) });
+  const r = await cl.alcancaRepo('AcmeLabs/repo-travado');
+  assert.match(r.erro, /Could not resolve to a Repository/);
+  const vistos = [];
+  const ok = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async (cmd, args) => { vistos.push(args); return { status: 0, stdout: '{"isPrivate":true,"owner":{"login":"gacherubini"}}', stderr: '' }; } });
+  assert.deepEqual(await ok.alcancaRepo('gacherubini/x'), { ok: true, privado: true, dono: 'gacherubini' });
+  assert.equal(vistos[0][vistos[0].indexOf('--json') + 1], 'isPrivate,owner');
+  const publico = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 0, stdout: '{"isPrivate":false,"owner":{"login":"outra"}}', stderr: '' }) });
+  assert.deepEqual(await publico.alcancaRepo('outra/x'), { ok: true, privado: false, dono: 'outra' });
+});
+
+test('commitarCard: commita o que restou sem empurrar; sem mudança, mudou false', async (t) => {
+  const { origem, cl } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  assert.deepEqual(await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' }), { mudou: false });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  assert.equal(r.mudou, true); assert.equal(r.commit, git(p.cwd, 'rev-parse', '--short=7', 'HEAD'));
+  assert.equal(git(p.cwd, 'log', '-1', '--format=%s'), 'Add m');
+  assert.equal(git(origem, 'branch', '--list', p.branch), '');
+});
+
+test('entregarCard: empurra a branch e abre a PR pronta (sem --draft) com o corpo; main intacta', async (t) => {
+  const { origem, cl, gh } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'Adds m.txt.' });
+  assert.deepEqual(r, { pr: URL_PR });
+  assert.ok(git(origem, 'ls-tree', '--name-only', p.branch).split('\n').includes('m.txt'));
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+  const [criar] = comando(gh, 'pr', 'create');
+  assert.ok(!criar.includes('--draft'));
+  assert.equal(criar[criar.indexOf('--body') + 1], 'Adds m.txt.');
+  assert.equal(criar[criar.indexOf('--title') + 1], 'Add m');
+  assert.equal(criar[criar.indexOf('--repo') + 1], 'gacherubini/crm');
+  assert.equal(comando(gh, 'pr', 'edit').length, 0);
+});
+
+test('entregarCard: já existe PR para a branch → gh pr edit no corpo e a mesma URL', async (t) => {
+  const url = 'https://github.com/gacherubini/crm/pull/3';
+  const { cl, gh } = entrega(t, { lista: `${url}\n` });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'Novo corpo' });
+  assert.deepEqual(r, { pr: url });
+  assert.equal(comando(gh, 'pr', 'create').length, 0);
+  const [edit] = comando(gh, 'pr', 'edit');
+  assert.equal(edit[2], url); assert.equal(edit[edit.indexOf('--body') + 1], 'Novo corpo');
+});
+
+test('entregarCard: gh pr create falha → { erro } com o motivo do gh, nunca { pr }', async (t) => {
+  const { cl } = entrega(t, { saida: { 'pr create': { status: 1, stdout: '', stderr: 'GraphQL: nope' } } });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.equal(r.pr, undefined); assert.match(r.erro, /GraphQL: nope/);
+});
+
+test('entregarCard: push rejeitado → { erro } "andou no GitHub" e o gh não é chamado', async (t) => {
+  const { origem, cl, gh, outro, clonar } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  clonar(); git(outro, 'checkout', '-q', '-b', p.branch); writeFileSync(join(outro, 'z.txt'), 'z\n'); git(outro, 'add', '-A'); git(outro, 'commit', '-q', '-m', 'outro'); git(outro, 'push', '-q', 'origin', p.branch);
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.match(r.erro, /andou no GitHub/); assert.equal(r.pr, undefined);
+  assert.equal(gh.length, 0);
+  assert.ok(!git(origem, 'ls-tree', '--name-only', p.branch).split('\n').includes('m.txt'));
+});
+
+test('mandarNaPadrao: repo-travado é recusado, nenhum push', async (t) => {
+  const { origem, cl, gh } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'AcmeLabs/repo-travado', repoTravado: true }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'] } } });
+  assert.deepEqual(r, { erro: 'Este repo não aceita envio direto na main.' });
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes); assert.equal(gh.length, 0);
+});
+
+test('mandarNaPadrao: repo de org barrada é recusado antes de qualquer push', async (t) => {
+  const { origem, cl } = entrega(t, { extra: { verificarDestino: async () => ({ ok: true, slug: 'AcmeLabs/crm' }) } });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'AcmeLabs/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'] } } });
+  assert.match(r.erro, /não aceita envio direto/);
+  assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+});
+
+test('mandarNaPadrao: gacherubini/x → main do origin recebe o commit e a PR é fechada', async (t) => {
+  const url = 'https://github.com/gacherubini/crm/pull/3';
+  const { origem, cl, gh } = entrega(t, { lista: `${url}\n` });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'] } }, resumo: 'Add m' });
+  assert.equal(r.main, 'main'); assert.equal(r.commit, git(origem, 'rev-parse', '--short=7', 'main'));
+  assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
+  const [fechar] = comando(gh, 'pr', 'close');
+  assert.equal(fechar[2], url); assert.equal(fechar[fechar.indexOf('--comment') + 1], 'Merged by push to main.');
+  assert.equal(comando(gh, 'pr', 'create').length, 0);
+});
+
+// Revisão final, M5: card em pr-pronta parado 7 dias perde a worktree na limpeza; o Mandar na main a recria pela branch.
+test('mandarNaPadrao: worktree do card removida pela limpeza volta pelo preparar e o commit chega na main', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { origem, cl } = entrega(t, { extra: { agora: () => agora } });
+  cl.liberar({ conversa: CONVERSA, ligar: true });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card', card: 7 });
+  assert.equal(cl.estadoDe(CONVERSA).card, 7);
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  assert.ok(!existsSync(p.cwd));
+  assert.equal(cl.estadoDe(CONVERSA).card, 7, 'a marca do card sobrevive à limpeza');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: [] } } });
+  assert.equal(r.erro, undefined);
+  assert.equal(r.main, 'main');
+  assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
+});
+
+test('mandarNaPadrao: push recusado na main volta { erro }, sem PR rascunho', async (t) => {
+  const { origem, cl, gh } = entrega(t);
+  writeFileSync(join(origem, 'hooks', 'pre-receive'), '#!/bin/sh\nwhile read o n ref; do\n  if [ "$ref" = "refs/heads/main" ]; then echo "main protegida" >&2; exit 1; fi\ndone\nexit 0\n', { mode: 0o755 });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: [] } } });
+  assert.match(r.erro, /recusou/); assert.equal(r.main, undefined);
+  assert.equal(comando(gh, 'pr', 'create').length, 0); assert.equal(comando(gh, 'pr', 'close').length, 0);
+});
+
+test('entregarCard no brain: usa o origin do brain, sem portão nem junção', async (t) => {
+  const c = tudo(t);
+  const origem = join(c.tmp, 'brain-origin.git'); mkdirSync(origem); git(origem, 'init', '-q', '--bare', '-b', 'main');
+  git(c.raiz, 'remote', 'add', 'origin', origem); git(c.raiz, 'push', '-q', 'origin', 'feat/vps');
+  const gh = []; let portaoChamado = 0;
+  const exe = async (cmd, args, o) => cmd === 'gh' ? (gh.push(args), { status: 0, stdout: args[1] === 'list' ? '' : 'https://github.com/gacherubini/gustavo-brain/pull/5\n', stderr: '' }) : executar(cmd, args, o);
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe, portao: async () => { portaoChamado++; return { ok: true }; }, verificarDestino: async () => ({ ok: true, slug: 'gacherubini/gustavo-brain' }) });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: null, titulo: 'card do brain' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const antes = git(c.raiz, 'rev-parse', 'HEAD');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+  assert.equal(r.pr, 'https://github.com/gacherubini/gustavo-brain/pull/5', JSON.stringify(r));
+  assert.equal(portaoChamado, 0);
+  assert.equal(git(c.raiz, 'rev-parse', 'HEAD'), antes, 'o checkout do brain não recebeu junção');
+  assert.ok(git(origem, 'ls-tree', '--name-only', p.branch).split('\n').includes('m.txt'));
+  const [criar] = comando(gh, 'pr', 'create'); assert.ok(!criar.includes('--draft'));
+});
+
+test('entregarCard e mandarNaPadrao: sem escrita liberada recusam sem chamar git nem gh', async (t) => {
+  const { origem, cl, gh } = entrega(t);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const mainAntes = git(origem, 'rev-parse', 'main');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'x', corpo: 'y' }), { erro: 'Card sem escrita liberada.' });
+  assert.deepEqual(await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: [] } } }), { erro: 'Card sem escrita liberada.' });
+  assert.equal(gh.length, 0);
+  assert.equal(git(origem, 'branch', '--list', p.branch), ''); assert.equal(git(origem, 'rev-parse', 'main'), mainAntes);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '?? m.txt');
+});
+
+test('entregarCard: prAberta mergeada é descartada e uma PR nova é aberta; aberta é reaproveitada', async (t) => {
+  const saida = {};
+  const { cl, gh } = entrega(t, { saida });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'a', corpo: 'b' }), { pr: URL_PR });
+  // PR ainda aberta: reaproveitada com edit, sem create novo.
+  saida['pr view'] = { status: 0, stdout: '{"state":"OPEN"}', stderr: '' };
+  writeFileSync(join(p.cwd, 'n.txt'), '2\n');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'a', corpo: 'c' }), { pr: URL_PR });
+  assert.equal(comando(gh, 'pr', 'create').length, 1); assert.equal(comando(gh, 'pr', 'edit').length, 1);
+  // PR mergeada: descartada, nova PR criada.
+  saida['pr view'] = { status: 0, stdout: '{"state":"MERGED"}', stderr: '' };
+  const nova = 'https://github.com/gacherubini/crm/pull/12';
+  saida['pr create'] = { status: 0, stdout: `${nova}\n`, stderr: '' };
+  writeFileSync(join(p.cwd, 'o.txt'), '3\n');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'a', corpo: 'd' }), { pr: nova });
+  assert.equal(comando(gh, 'pr', 'create').length, 2);
+  assert.equal(cl.estadoDe(CONVERSA).prAberta, nova);
+});
