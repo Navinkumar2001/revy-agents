@@ -75,7 +75,8 @@ function deQuem(pasta, daqui) {
 export function exigirNomesGravados(instalacao, nomesDe, { ws, campos = NOMES_DA_INSTALACAO, depois = "rode de novo" }) {
   if (!temNomesGravados(instalacao)) return;
   const agora = nomesEscritos(nomesDe);
-  const mudaram = campos.filter((campo) => instalacao[campo] !== agora[campo]);
+  // O registro de antes de o "local" ser anotado só tem os quatro nomes: o "local" dele não se compara.
+  const mudaram = campos.filter((campo) => instalacao[campo] !== agora[campo] && !(campo === "local" && instalacao.local === undefined));
   if (!mudaram.length) return;
   const diferencas = mudaram.map((campo) => `${campo} era ${JSON.stringify(instalacao[campo]) ?? "vazio"} e agora ${agora[campo] === undefined ? "falta ou não vale" : `é ${JSON.stringify(agora[campo])}`}`);
   const conserto = mudaram.map((campo) => (instalacao[campo] === undefined ? `tire "${campo}"` : `ponha "${campo}": ${JSON.stringify(instalacao[campo])}`));

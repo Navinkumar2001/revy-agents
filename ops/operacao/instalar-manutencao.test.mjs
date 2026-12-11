@@ -675,6 +675,15 @@ test("cada nome trocado, tirado ou inválido é dito com o valor de antes, e nad
   assert.deepEqual(ordem, []);
 });
 
+test("registro de antes de anotar o local (só os quatro nomes): o local: true do cliente.json passa, e o que falta é dito", async (t) => {
+  const { ws, linhas, dep, migra, anotar } = instalada(t);
+  anotar({ local: undefined });
+  assert.equal(await atualizar(dep(migra)), SAIDA.ok, linhas.at(-1));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ ...CLIENTE, local: undefined }));
+  assert.equal(await atualizar(dep(migra)), SAIDA.erro);
+  assert.match(linhas.at(-1), /^config\/cliente\.json de .+ falta ou não diz quais são os serviços e o banco/);
+});
+
 test("perfil cuja config não aponta este motor: a pasta fica, o resto da desinstalação segue e a saída diz onde ela está", async (t) => {
   const configs = ["{}", JSON.stringify({ plugins: { load: { paths: ["C:/x/ops/tetos-plugin"] } } }), '{"plugins": ', null];
   for (const config of configs) for (const apagarDados of [false, true]) {
