@@ -137,7 +137,7 @@ document.getElementById('apagar-nao').addEventListener('click', () => dlg.close(
 
 // ---- Quem fala com ele (acesso por pessoa) ----
 // Bloco à parte: o dono vê todas as pessoas e liga ou desliga o agente para cada uma (grava na hora).
-// O dono e a Revy não têm troca: o dono usa todos os agentes e todos falam com a Revy.
+// O dono e a Revy não têm troca: o dono usa todos os agentes e todos falam com a Revy. Aparece como "Sempre ligado" (cadeado), não como chave apagada.
 const CANAIS = {
   telegram: { nome: 'Telegram', marca: () => marcaFonte('telegram') },
   whatsapp: { nome: 'WhatsApp', marca: () => ({ vb: '0 0 24 24', miolo: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 20l1.3-4.2A8 8 0 1 1 8.4 18.8Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 9.5c.4 2.4 2.1 4.1 5 5l1.2-1.3-1.8-1-.8.6c-.9-.4-1.5-1-1.9-1.9l.6-.8-1-1.8Z"/>' }) },
@@ -150,7 +150,11 @@ function quemFalaHtml(pessoas, todosIds) {
   const linhas = [...pessoas].sort((a, b) => (b.papel === 'dono') - (a.papel === 'dono')).map((p) => {
     const fixa = p.papel === 'dono' || ehRevy, liga = fixa || p.agentes === 'todos' || (Array.isArray(p.agentes) && p.agentes.includes(id));
     const canais = (agente.quem.find((q) => q.pessoa === p.id)?.canais ?? [...(p.whatsapp ? ['whatsapp'] : []), ...(p.telegram ? ['telegram'] : [])]).map(canalHtml).join('');
-    return `<li><div class="quem-linha"><strong>${escapar(p.nome)}</strong><span class="canais">${canais}</span><button type="button" class="troca" role="switch" data-p="${escapar(p.id)}" aria-checked="${liga}" aria-label="${escapar(p.nome)}"${fixa ? ' disabled' : ''}></button></div></li>`;
+    const dica = p.papel === 'dono' ? 'Sempre ligado para você' : 'Todo mundo fala com a Revy';
+    const chave = fixa
+      ? `<span class="fixo" title="${dica}" aria-label="${escapar(p.nome)}: ${dica}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Sempre ligado</span>`
+      : `<button type="button" class="troca" role="switch" data-p="${escapar(p.id)}" aria-checked="${liga}" aria-label="${escapar(p.nome)}"></button>`;
+    return `<li><div class="quem-linha"><strong>${escapar(p.nome)}</strong><span class="canais">${canais}</span>${chave}</div></li>`;
   }).join('');
   return `<h2>Quem fala com ele</h2><ul class="quem-lista" id="quem-lista">${linhas}</ul>${ehRevy ? '' : '<a class="acao fantasma" id="quem-liberar" href="/pessoas">+ Liberar para outra pessoa</a>'}<p class="erro" id="erro-quem" role="alert" hidden></p>`;
 }
