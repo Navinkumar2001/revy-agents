@@ -142,6 +142,12 @@ test('celular 390x844: o aviso fica acima da barra do trilho, com o recuo da ár
   const css = await readFile(new URL('../publico/casca.css', import.meta.url), 'utf8');
   assert.match(css, /\.toast\{[^}]*bottom:calc\([^}]*env\(safe-area-inset-bottom\)/, 'o pé do aviso soma o recuo da área segura');
   await foto(cel.p, 'toast-390-claro.png');
+  // A altura da barra mora numa variável só; mudou a barra, o aviso acompanha.
+  await cel.p.evaluate(() => document.documentElement.style.setProperty('--trilho-alto', '100px'));
+  const [aviso2, barra2] = [await caixa(cel.p, '.toast'), await caixa(cel.p, '#trilho')];
+  assert.ok(Math.abs(barra2.bottom - barra2.top - 100) <= 0.5, `a barra segue --trilho-alto (${barra2.bottom - barra2.top})`);
+  assert.ok(Math.abs(barra2.top - 12 - aviso2.bottom) <= 0.5, `o aviso fica 12 px acima da barra mais alta (fundo ${aviso2.bottom}, topo ${barra2.top})`);
+  assert.doesNotMatch(css, /\.toast\{[^}]*bottom:calc\(\d+px/, 'sem altura de barra fixa no pé do aviso');
   const pc = await abrir(t, '/', { largura: 1440, altura: 900 });
   await pc.p.locator('#trilho').waitFor();
   await avisar(pc.p, 'Salvo.', { ms: 60_000 });
