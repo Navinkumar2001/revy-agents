@@ -21,7 +21,7 @@ const ESTADO = { ok: { t: 'tudo certo', k: 'st-ok' }, espera: { t: 'espera você
 function cartao(a, i, n) {
   const est = ESTADO[n ? 'espera' : 'ok'];
   const contas = Array.isArray(a.contas) && a.contas.length ? `<span class="contas" aria-label="Contas que usa">${pastilhas(a.contas)}</span>` : '';
-  const config = lista === SO_REVY ? '' : `<a class="ag-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg></a>`;
+  const config = lista === SO_REVY ? '' : `<a class="ag-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg></a>`;
   return `<div class="ag-caixa" data-i="${i}">${config}<a class="ag vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" data-i="${i}">${n ? `<span class="cracha" aria-label="${n} esperando você">${n}</span>` : ''}${avatarHtml(a, 160)}<b>${esc(a.nome)}</b><span class="faz">${esc(a.faz || '')}</span>${contas}<span class="tag ${est.k}"><i class="ponto"></i>${est.t}</span></a></div>`;
 }
 
@@ -88,7 +88,7 @@ function desenhar() {
     const alheio = Boolean(p.aprovador); // pedido de um colaborador: quem decide é o dono, e ele não abre a conversa do outro (o do agente delegado, `delegado`, também não tem conversa aberta aqui)
     const aguarda = alheio && lista === SO_REVY; // o colaborador vê o próprio pedido; decidir daria 403
     const titulo = tituloDoPedido(p, a.nome);
-    const acoes = aguarda ? `<small>Esperando o ${esc(p.aprovador)}</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Ver na conversa</a>`}`;
+    const acoes = aguarda ? `<small>Esperando o ${esc(p.aprovador)}</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
     return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);

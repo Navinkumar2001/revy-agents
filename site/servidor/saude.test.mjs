@@ -231,25 +231,25 @@ test('saúde: sem o canal ativo a lista é a de hoje, mesmo com estado do canal 
   }
 });
 
-test('saúde: com o canal ativo, a linha Canal WhatsApp vem depois do Telegram e traz o texto do estado lido', async t => {
+test('saúde: com o canal ativo, a linha WhatsApp da Revy vem depois do Telegram e traz o texto do estado lido', async t => {
   const { TEXTOS } = await import('./canal-whatsapp.mjs');
   const r = raizZap(t, ATIVO);
   const e = await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: EMAIL, canalWhatsapp: 'desconectado' });
   assert.deepEqual(e.saude.itens.map(i => i.id), ['agente', 'telegram', 'canal-whatsapp', 'rotinas', 'avisos']);
-  assert.deepEqual(item(e.saude, 'canal-whatsapp'), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'problema', texto: TEXTOS.desconectado.texto });
+  assert.deepEqual(item(e.saude, 'canal-whatsapp'), { id: 'canal-whatsapp', nome: 'WhatsApp da Revy', estado: 'problema', texto: TEXTOS.desconectado.texto });
   assert.equal(e.saude.estado, 'problema');
-  assert.deepEqual(await zap(r, { canalWhatsapp: 'conectado' }), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'ok', texto: TEXTOS.conectado.texto });
+  assert.deepEqual(await zap(r, { canalWhatsapp: 'conectado' }), { id: 'canal-whatsapp', nome: 'WhatsApp da Revy', estado: 'ok', texto: TEXTOS.conectado.texto });
   assert.deepEqual((await zap(r, { canalWhatsapp: 'reconectando' })).estado, 'atencao');
   assert.equal((await zap(r, { canalWhatsapp: 'indisponivel' })).texto, TEXTOS.indisponivel.texto);
   // Sem leitura (ainda não conferiu, ou deu erro): vale só a ausência de falha.
-  assert.deepEqual(await zap(r, {}), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'ok', texto: 'Sem falha detectada' });
+  assert.deepEqual(await zap(r, {}), { id: 'canal-whatsapp', nome: 'WhatsApp da Revy', estado: 'ok', texto: 'Sem falha detectada' });
 });
 
 test('saúde: o canal falhando no agente manda sobre o que foi lido; agente fora do ar deixa sem informação', async t => {
   const r = raizZap(t, ATIVO);
   const falha = await zap(r, { canalWhatsapp: 'conectado', buscar: falhando('whatsapp') });
-  assert.deepEqual(falha, { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'problema', texto: 'Desconectado. É preciso ler o QR code de novo.' });
-  assert.deepEqual(await zap(r, { canalWhatsapp: 'conectado', buscar: caido }), { id: 'canal-whatsapp', nome: 'Canal WhatsApp', estado: 'sem-informacao', texto: 'Sem informação' });
+  assert.deepEqual(falha, { id: 'canal-whatsapp', nome: 'WhatsApp da Revy', estado: 'problema', texto: 'Desconectado. É preciso ler o QR code de novo.' });
+  assert.deepEqual(await zap(r, { canalWhatsapp: 'conectado', buscar: caido }), { id: 'canal-whatsapp', nome: 'WhatsApp da Revy', estado: 'sem-informacao', texto: 'Sem informação' });
   // Outra parte do agente instável: não dá para afirmar nada do canal, nem o que foi lido antes.
   assert.equal((await zap(r, { canalWhatsapp: 'conectado', buscar: falhando('telegram') })).estado, 'sem-informacao');
   // A falha do próprio canal não deixa o Telegram sem informação por engano: o Telegram segue a regra de hoje.

@@ -510,7 +510,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   const itens = [
     ['agente', 'Agente', agente],
     ['telegram', 'Telegram', telegram],
-    ...(comZap ? [['canal-whatsapp', 'Canal WhatsApp', zap]] : []),
+    ...(comZap ? [['canal-whatsapp', 'WhatsApp da Revy', zap]] : []),
     ['rotinas', 'Rotinas automáticas', rotinas],
     ['avisos', 'Avisos', avisos],
   ].filter(([id]) => !lerCliente(raiz).ocultar.includes(id)).map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));

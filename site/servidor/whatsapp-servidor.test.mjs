@@ -85,7 +85,10 @@ test('o item WhatsApp do trilho aparece só para o dono', async t => {
   assert.match(dono, /<a href="\/vps" data-s="tela">/);
   const pg = await fetch(url + '/whatsapp', { headers: { cookie } });
   assert.equal(pg.status, 200);
-  assert.match(await pg.text(), /data-s="whatsapp" aria-current="page"/);
+  const html = await pg.text();
+  assert.match(html, /data-s="whatsapp" aria-current="page"/);
+  // A página tem o nome do item do menu: Prospecção, não "WhatsApp" (que é o canal da Revy).
+  assert.match(html, /<title>Prospecção · Revy<\/title>/); assert.match(html, /<h1>Prospecção<\/h1>/);
   await gravar(relativo.pessoas, { ana: {} });
   const colab = await (await fetch(url + '/projetos', { headers: { cookie } })).text();
   assert.ok(!colab.includes('href="/whatsapp"')); assert.ok(!colab.includes('href="/vps"'));
