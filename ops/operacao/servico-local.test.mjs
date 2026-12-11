@@ -7,7 +7,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import {
-  CONJUNTO_LOCAL, dentroDeServico, ehDoServico, estado, instalar, listarProcessos, montarTarefas, parar, pausar, registros, reiniciar, remover, retomar, rodar, unitDoServico,
+  CONJUNTO_LOCAL, dentroDeServico, ehDoServico, estado, instalar, listarProcessos, montarTarefas, parar, pausar, registros, reiniciar, remover, retomar, rodar, tirarTravaDoGit, unitDoServico,
 } from "./servico.mjs";
 
 const NODE = "C:\\Runtimes\\node24\\node.exe";
@@ -284,6 +284,29 @@ test("dentroDeServico: acha o serviço acima deste processo, só se é deste wor
   assert.equal(em("C:\\outro", 13), null);
   assert.equal(em(ws, 20), null);
   assert.equal(em(ws, 99), null);
+});
+
+test("trava do git que um serviço morto deixou: sai só em instalação local, sem processo dela e sem git nenhum rodando", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const trava = join(ws, ".git", "index.lock");
+  const porPs = (linhas) => ({ status: 0, stdout: linhas.map((l, i) => `${i + 10} 1 ${l}`).join("\n"), stderr: "" });
+  const porPowerShell = (linhas) => ({ status: 0, stdout: JSON.stringify(linhas.map((CommandLine, i) => ({ ProcessId: i + 10, ParentProcessId: 1, CommandLine }))), stderr: "" });
+  const unix = (raiz, nome) => `/usr/bin/node --env-file=${raiz.split("\\").join("/")}/.env /opt/motor/ops/operacao/servico.mjs rodar ${nome}`;
+  for (const [plataforma, resposta, servico] of [["win32", porPowerShell, (raiz, nome) => linhaDoServico(nome, raiz)], ["linux", porPs, unix], ["darwin", porPs, (raiz, nome) => unix(raiz, nome).replace(raiz.split("\\").join("/") + "/.env", join(raiz, ".env"))]]) {
+    const com = (linhas, raiz = ws) => tirarTravaDoGit({ raiz, plataforma, executar: () => (linhas ? resposta(linhas) : { status: 1, stdout: "", stderr: "" }) });
+    assert.equal(tirarTravaDoGit({ raiz: ws, plataforma, executar: () => assert.fail("sem trava não há o que olhar") }), false);
+    writeFileSync(trava, "");
+    for (const vivos of [[servico(ws, "timer")], ["node openclaw.mjs --profile revy gateway"], ['"C:\\Program Files\\Git\\cmd\\git.exe" commit'], ["git status"], ["/usr/bin/git commit"], null]) {
+      assert.equal(com(vivos), false, `${plataforma}: ${vivos}`);
+      assert.equal(existsSync(trava), true);
+    }
+    assert.equal(com([servico("/outro", "timer"), "node openclaw.mjs --profile outro gateway", "node digit.js", "/opt/git/editor"]), true, plataforma);
+    assert.equal(existsSync(trava), false);
+    const naoLocal = workspaceLocal({ perfil: "revy" });
+    writeFileSync(join(naoLocal, ".git", "index.lock"), "");
+    assert.equal(com([], naoLocal), false);
+    assert.equal(existsSync(join(naoLocal, ".git", "index.lock")), true);
+  }
 });
 
 test("dentroDeServico no Linux: o cgroup deste processo diz a unit, mesmo solto do pai; só vale a deste workspace", () => {

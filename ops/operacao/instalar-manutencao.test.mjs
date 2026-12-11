@@ -90,6 +90,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado, motor: mo
     npm: (args) => { ordem.push(`npm ${args.join(" ")}`); return { status: 0, stderr: "" }; },
     runtime: ({ forcar } = {}) => { ordem.push(forcar ? "runtime à força" : "runtime"); return "em-dia"; },
     dentroDe: () => null,
+    tirarTrava: ({ raiz }) => { assert.equal(raiz, ws); return false; },
     pausar: () => { ordem.push("pausar"); },
     retomar: () => { ordem.push("retomar"); return []; },
     reiniciar: (nomes) => { ordem.push(`reiniciar ${nomes}`); return nomes.map((nome) => ({ nome, mortos: [], subiu: true })); },
@@ -854,4 +855,22 @@ test("--atualizar sem serviço registrado, depois de um --desinstalar: manda rod
   assert.equal(linhas.at(-1), "não atualizei: os serviços desta instalação não estão registrados. Rode node ops/operacao/instalar.mjs, que os registra, e depois o --atualizar de novo");
   assert.deepEqual([ordem, gits], [[], []]);
   assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), { ...registro, desinstalado: true });
+});
+
+test("a trava do git sai depois de os serviços pararem: no --atualizar do Windows e no --desinstalar que deixa o workspace", async (t) => {
+  const { ws, ordem, linhas, dep, migra } = instalada(t);
+  const tirarTrava = () => { ordem.push("trava"); return true; };
+  const TIREI = `git do workspace: tirei a trava que um serviço deixou ao parar (${join(ws, ".git", "index.lock")})`;
+  assert.equal(await atualizar(dep({ ...migra, tirarTrava })), SAIDA.ok);
+  assert.deepEqual(ordem.slice(0, 3), ["pausar", "trava", "npm ci"]);
+  assert.ok(linhas.includes(TIREI));
+  ordem.length = 0;
+  assert.equal(await atualizar(dep({ ...migra, tirarTrava, plataforma: "linux" })), SAIDA.ok);
+  assert.ok(!ordem.includes("trava")); // lá os serviços seguem de pé
+  ordem.length = 0;
+  assert.equal(await desinstalar({}, dep({ tirarTrava })), SAIDA.ok);
+  assert.deepEqual(ordem, [PARAR, "remover", PARAR, "trava", "docker stop"]);
+  ordem.length = 0;
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ tirarTrava, ler: apagarSim })), SAIDA.ok);
+  assert.ok(!ordem.includes("trava"));
 });

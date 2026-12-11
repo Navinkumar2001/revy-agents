@@ -678,11 +678,40 @@ export function retomar({ raiz, plataforma = process.platform, executar = execut
   return CONJUNTO_LOCAL.filter((nome) => !mudarTarefa(raiz, nome, "/ENABLE", executar));
 }
 
-// Os processos do macOS, no formato do listarProcessos.
-function processosDoMac(executar) {
+// Os processos vivos: do PowerShell no Windows, do ps nos outros.
+function processosLocais({ plataforma, executar }) {
+  if (plataforma === "win32") return listarProcessos({ executar, local: true });
   const r = executar("ps", ["-axo", "pid=,ppid=,command="]);
   if (r.status !== 0) throw new Error(`não consegui listar os processos: ${(r.stderr ?? "").trim()}`);
   return (r.stdout ?? "").split("\n").map((l) => l.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/)).filter(Boolean).map(([, pid, pai, linha]) => ({ pid: Number(pid), pai: Number(pai), linha }));
+}
+
+// Diz qual serviço local deste workspace a linha de um processo é, ou undefined.
+function reconhecedor(raiz, plataforma) {
+  const { perfil } = lerCliente(raiz);
+  // O plist e a unit não passam --raiz: neles o workspace está no --env-file.
+  const envFile = `--env-file=${plataforma === "linux" ? posix.join(barra(raiz), ".env") : join(raiz, ".env")} `;
+  const doServico = (n, linha) => (plataforma === "win32" ? ehDoServico(n, linha, raiz) : ehDoServico(n, linha) && linha.includes(envFile));
+  return (linha) => CONJUNTO_LOCAL.find((n) => doServico(n, linha)) ?? (perfil && ehGatewayOrfao(perfil, linha) ? "gateway" : undefined);
+}
+
+// O programa é o git, com ou sem pasta e aspas na frente.
+const EH_GIT = /^(?:"[^"]*[\\/]git(?:\.exe)?"|(?:\S*[\\/])?git(?:\.exe)?)(?:\s|$)/i;
+
+// Serviço morto no meio de um commit deixa .git/index.lock, e daí em diante todo commit do workspace falha. Apaga a trava que
+// sobrou depois de parar os serviços, só em instalação local e só se não há processo dela vivo nem git nenhum rodando, que
+// pode ser o da pessoa. Devolve se apagou; nunca lança.
+export function tirarTravaDoGit({ raiz, plataforma = process.platform, executar = executarDeVerdade }) {
+  const trava = join(raiz, ".git", "index.lock");
+  if (!lerCliente(raiz).local || !existsSync(trava)) return false;
+  try {
+    const daqui = reconhecedor(raiz, plataforma);
+    if (processosLocais({ plataforma, executar }).some(({ linha }) => daqui(linha) || EH_GIT.test(linha))) return false;
+    rmSync(trava);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // O serviço deste workspace de dentro do qual este processo roda (o chat do painel, um comando do agente), ou null. Quem
@@ -694,17 +723,14 @@ export function dentroDeServico({ raiz, plataforma = process.platform, executar 
     try { texto = cgroup(); } catch { /* sistema sem cgroup: não é uma unit do systemd */ }
     return CONJUNTO_LOCAL.find((n) => texto.split(/[/\n]/).includes(`${UNIT_PREFIXO(raiz)}${n}.service`)) ?? null;
   }
-  const mac = plataforma === "darwin";
-  const peloNome = mac && CONJUNTO_LOCAL.find((n) => ambiente.XPC_SERVICE_NAME === LABEL_MAC(raiz) + n);
+  const peloNome = plataforma === "darwin" && CONJUNTO_LOCAL.find((n) => ambiente.XPC_SERVICE_NAME === LABEL_MAC(raiz) + n);
   if (peloNome) return peloNome;
-  // O plist não passa --raiz: lá o workspace está no --env-file.
-  const doServico = (n, linha) => (mac ? ehDoServico(n, linha) && linha.includes(`--env-file=${join(raiz, ".env")} `) : ehDoServico(n, linha, raiz));
-  const { perfil } = lerCliente(raiz);
-  const porPid = new Map((mac ? processosDoMac(executar) : listarProcessos({ executar, local: true })).map((p) => [p.pid, p]));
+  const daqui = reconhecedor(raiz, plataforma);
+  const porPid = new Map(processosLocais({ plataforma, executar }).map((p) => [p.pid, p]));
   const vistos = new Set();
   for (let p = porPid.get(pidProprio); p && !vistos.has(p.pid); p = porPid.get(p.pai)) {
     vistos.add(p.pid);
-    const nome = CONJUNTO_LOCAL.find((n) => doServico(n, p.linha)) ?? (perfil && ehGatewayOrfao(perfil, p.linha) ? "gateway" : undefined);
+    const nome = daqui(p.linha);
     if (nome) return nome;
   }
   return null;

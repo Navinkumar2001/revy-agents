@@ -19,7 +19,7 @@ import { instalarRuntime, pastaDoRuntime, rodarNpm, runtimeEmDia, versaoFixa } f
 import { nomesEscritos } from "./instalar-workspace.mjs";
 import {
   CONJUNTO_LOCAL, dentroDeServico, estado as estadoDosServicos, parar as pararServicos, pausar as pausarServicos, registros as registrosDosServicos,
-  reiniciar as reiniciarServicos, remover as removerServicos, retomar as retomarServicos,
+  reiniciar as reiniciarServicos, remover as removerServicos, retomar as retomarServicos, tirarTravaDoGit,
 } from "./servico.mjs";
 
 const TETO_GIT_MS = 120_000;
@@ -66,6 +66,11 @@ const gitDoMotor = (executar) => (args, { cwd }) => {
 function exigirDeFora(ws, dentroDe) {
   const servico = dentroDe({ raiz: ws });
   if (servico) throw new Error(`este comando para os serviços e está rodando de dentro de um deles (${servico}): cairia junto, no meio. Não mexi em nada. Rode num terminal seu`);
+}
+
+// Depois de parar os serviços: um deles pode ter caído no meio de um commit.
+function destravarGit(ws, { tirarTrava, log }) {
+  if (tirarTrava({ raiz: ws })) log(`git do workspace: tirei a trava que um serviço deixou ao parar (${join(ws, ".git", "index.lock")})`);
 }
 
 // O código já puxado vira o que roda: dependências, runtime e migrações. `completa` é false quando só o runtime pode estar
@@ -117,7 +122,7 @@ export async function atualizar(dep = {}) {
     npm = (args) => rodarNpm(args, { cwd: motor, executar }),
     runtime = (opcoes) => instalarRuntime({ motor, executar, ...opcoes }),
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar, ambiente }),
-    reiniciar = reiniciarServicos, pausar = pausarServicos, retomar = retomarServicos, registros = registrosDosServicos, dentroDe = dentroDeServico,
+    reiniciar = reiniciarServicos, pausar = pausarServicos, retomar = retomarServicos, registros = registrosDosServicos, dentroDe = dentroDeServico, tirarTrava = tirarTravaDoGit,
   } = dep;
   const instalacao = lerInstalacao({ motor });
   if (!instalacao) {
@@ -173,6 +178,7 @@ export async function atualizar(dep = {}) {
         if (parar) {
           pausar({ raiz: ws, ambiente: limpo });
           log("serviços: parados durante a troca");
+          destravarGit(ws, { tirarTrava, log });
         }
         await trocar();
       } catch (e) {
@@ -251,6 +257,7 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
   const { motor = raizDoMotor(), casa = homedir(), plataforma = process.platform, ambiente = process.env, executar = spawnSync, ler = lerEscondido, dormir = dormirDeVerdade, log = console.log, erro = console.error } = dep;
   const {
     parar = pararServicos, remover = removerServicos, estado = estadoDosServicos, registros = registrosDosServicos, dentroDe = dentroDeServico, apagar = apagarPasta,
+    tirarTrava = tirarTravaDoGit,
     donoDoBanco = (projeto) => donoDoBancoNoDocker(projeto, { executar }),
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar, ambiente }),
   } = dep;
@@ -320,6 +327,7 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
     if (!soFaltaApagar) {
       await tirarServicos(ws, { motor, casa, plataforma, ambiente, prefixo: cliente.prefixoUnits, parar, remover, estado, dormir });
       fiz("serviços: removidos");
+      if (!apagarDados) destravarGit(ws, { tirarTrava, log });
 
       if (!perfil) log("sem perfil no cliente.json: não apaguei nada do OpenClaw");
       else if (!doPerfil) log(`OpenClaw: ${perfil} já não existia`);
