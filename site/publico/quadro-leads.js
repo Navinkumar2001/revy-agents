@@ -278,12 +278,12 @@ $('busca-form').addEventListener('submit', async (e) => {
   try {
     const { avisos } = await pedir(rota('buscar'), { nicho: $('busca-nicho').value, cidade: $('busca-cidade').value });
     const linhas = avisos.length ? ['A busca começou, mas atenção:', ...avisos] : [];
+    if (naJanela()) $('busca-cidade').value = ''; // fechada e reaberta, a cidade já é a da próxima busca
     if (!naJanela()) avisar(...linhas);
     else if (linhas.length) {
       $('busca-avisos').replaceChildren(...linhas.map((l) => el('p', '', l)));
       $('busca-avisos').hidden = false; botao.hidden = true; $('busca-fechar').focus();
     } else $('busca').close();
-    $('busca-cidade').value = '';
     ler();
   } catch (falha) {
     if (naJanela()) mostrarFalha('busca-erro', falha.message);

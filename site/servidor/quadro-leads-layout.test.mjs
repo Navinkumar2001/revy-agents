@@ -248,6 +248,20 @@ test("painel ou janela fechados antes da resposta: a falha e os avisos aparecem 
   assert.match(await buscarEFechar(), /A busca não começou[\s\S]*pausado/);
 });
 
+test("Buscar fechado e reaberto antes da resposta: a cidade escolhida na janela nova fica", sem, async (t) => {
+  const { pagina, estado } = await abrir(t);
+  const cidade = pagina.locator("#busca-cidade"), segura = estado.antes.buscar = porta();
+  await botao(pagina, "Buscar").click();
+  await pagina.locator("#busca-nicho").selectOption("marmoraria");
+  await pagina.locator("#busca-enviar").click();
+  await pagina.locator("#busca-fechar").click();
+  await botao(pagina, "Buscar").click();
+  await cidade.selectOption("Canoas");
+  segura.abrir();
+  await pagina.locator("#ultima-busca", { hasText: "Buscando agora" }).waitFor({ state: "attached" });
+  assert.equal(await cidade.inputValue(), "Canoas");
+});
+
 test("o foco volta ao botão depois de Assumir", sem, async (t) => {
   const { pagina, estado } = await abrir(t);
   await card(pagina, "Loja Exemplo Três").click();
