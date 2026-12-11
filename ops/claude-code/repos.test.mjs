@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acharRepo, atualizarRepoTravado, garantirClone, PUSHURL_INVALIDA } from './repos.mjs';
+import { acharRepo, atualizarRepoTravado, garantirClone, pastaDoRepo, PUSHURL_INVALIDA } from './repos.mjs';
 
 const apelidos = { 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: ['repo travado'] }, crm: { repo: 'gacherubini/crm-exemplo', apelidos: ['crm'] } };
 const local = ['loja-exemplo', 'site'];
@@ -125,4 +125,64 @@ test('repo-travado: falha no pull não derruba a conversa', async () => {
   assert.deepEqual(await atualizarRepoTravado({ pasta: '/r/repo-travado', executar: falha }), { ok: false, motivo: 'fatal: Not possible to fast-forward, aborting.' });
   const quebra = async () => { throw new Error('spawn git ENOENT'); };
   assert.deepEqual(await atualizarRepoTravado({ pasta: '/r/repo-travado', executar: quebra }), { ok: false, motivo: 'spawn git ENOENT' });
+});
+
+// ---------- cards da esteira: qualquer repo (repo livre) ----------
+test('pastaDoRepo: dono de donosMain fica com o nome; os outros ganham <dono minúsculo>--<nome>', async () => {
+  assert.equal(pastaDoRepo('acme/App', { donos: ['dono1'] }), 'acme--App');
+  assert.equal(pastaDoRepo('Dono1/x', { donos: ['dono1'] }), 'x');
+  assert.equal(pastaDoRepo('ACME/app', { donos: [] }), 'acme--app');
+  assert.equal(pastaDoRepo('AcmeLabs/repo-travado', { donos: [] }), 'repo-travado', 'o repo-travado fica na pasta de sempre (as travas por nome valem)');
+  assert.equal(pastaDoRepo('dono1/.github', { donos: ['dono1'] }), 'dono1--.github', 'nome que não vira pasta sozinho ganha o dono');
+  const maior = `${'a'.repeat(39)}/${'b'.repeat(100)}`, longo = pastaDoRepo(maior, { donos: [] });
+  assert.equal(longo, `${'a'.repeat(39)}--${'b'.repeat(100)}`);
+  assert.equal(await garantirClone({ card: true, repo: maior, nome: longo, reposDir: '/r', ...falso() }), `/r/${longo}`, 'o maior slug válido ainda cabe numa pasta');
+  for (const ruim of ['-x/y', 'a/../b', 'a/b --upload-pack', 'git@evil:x/y', 'a/b/c', '', null, 'a/.', 'a/..'])
+    assert.throws(() => pastaDoRepo(ruim, { donos: ['a'] }), /repo inválido/, String(ruim));
+});
+
+function remotoFalso(url, existentes = []) {
+  const chamadas = [];
+  const executar = async (cmd, args) => {
+    chamadas.push([cmd, ...args]);
+    if (args.includes('--get')) return url === null ? { status: 1, stdout: '', stderr: '' } : { status: 0, stdout: `${url}\n`, stderr: '' };
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  return { chamadas, executar, existe: (p) => existentes.includes(p) };
+}
+
+test('garantirClone de card: clona qualquer repo válido com gh, nunca slug hostil', async () => {
+  const f = falso();
+  assert.equal(await garantirClone({ card: true, repo: 'acme/app', nome: 'acme--app', reposDir: '/r', ...f }), '/r/acme--app');
+  assert.deepEqual(f.chamadas, [['gh', 'repo', 'clone', 'acme/app', '/r/acme--app']]);
+  for (const ruim of ['-x/y', 'a/../b', 'a/b --upload-pack', 'git@evil:x/y', null]) {
+    const g = falso();
+    await assert.rejects(garantirClone({ card: true, repo: ruim, nome: 'x', reposDir: '/r', ...g }), /repo inválido/, String(ruim));
+    assert.equal(g.chamadas.length, 0, String(ruim));
+  }
+});
+
+test('garantirClone de card: pasta que já existe tem que ser do mesmo repo', async () => {
+  for (const url of ['https://github.com/acme/app.git', 'git@github.com:ACME/App.git', 'https://github.com/acme/app']) {
+    const f = remotoFalso(url, ['/r/acme--app']);
+    assert.equal(await garantirClone({ card: true, repo: 'acme/app', nome: 'acme--app', reposDir: '/r', ...f }), '/r/acme--app', url);
+    assert.ok(!f.chamadas.some((c) => c[0] === 'gh'), 'não clona de novo');
+    const get = f.chamadas.find((c) => c.includes('--get'));
+    assert.deepEqual(get.slice(0, 3), ['git', '-C', '/r/acme--app']);
+    assert.deepEqual(get.slice(-3), ['config', '--get', 'remote.origin.url']);
+  }
+  const outro = remotoFalso('https://github.com/dono1/app.git', ['/r/app']);
+  await assert.rejects(garantirClone({ card: true, repo: 'acme/app', nome: 'app', reposDir: '/r', ...outro }), (e) => e.message === 'A pasta app em ~/repos é de outro repo (dono1/app).');
+  const semRemoto = remotoFalso(null, ['/r/app']);
+  await assert.rejects(garantirClone({ card: true, repo: 'acme/app', nome: 'app', reposDir: '/r', ...semRemoto }), /A pasta app em ~\/repos é de outro repo/);
+  // github.com/acme/app no meio de outra URL não passa por um clone do acme/app.
+  for (const url of ['https://evil.example/github.com/acme/app.git', 'ext::sh -c id github.com/acme/app']) {
+    const f = remotoFalso(url, ['/r/acme--app']);
+    await assert.rejects(garantirClone({ card: true, repo: 'acme/app', nome: 'acme--app', reposDir: '/r', ...f }), /é de outro repo/, url);
+  }
+});
+
+test('garantirClone sem card segue só com os repos permitidos', async () => {
+  await assert.rejects(garantirClone({ nome: 'x', repo: 'outro/x', reposDir: '/r', ...falso() }), /não permitido/);
+  await assert.rejects(garantirClone({ nome: 'acme--app', repo: 'acme/app', reposDir: '/r', ...falso() }), /não permitido/);
 });

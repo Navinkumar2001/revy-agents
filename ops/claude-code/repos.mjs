@@ -1,13 +1,16 @@
 // Repos em ~/repos/<nome>: achar o que a mensagem cita e clonar na primeira vez.
-// Só a conta gacherubini e o AcmeLabs/repo-travado. O repo-travado nasce com push desligado (pushurl inválido).
+// Conversa comum: só a conta gacherubini e o AcmeLabs/repo-travado. Card da esteira: qualquer repo (pastaDoRepo).
+// O repo-travado nasce com push desligado (pushurl inválido).
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
+import { repoValido, slugDoRemote } from "../esteira/config.mjs";
 
 export const REPO_TRAVADO = "AcmeLabs/repo-travado";
 export const PUSHURL_INVALIDA = "no-push://repo-travado-somente-leitura";
-const NOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+// Até 141: cabe a pasta de card do maior slug válido, <dono de 39>--<nome de 100> (pastaDoRepo).
+const NOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,140}$/;
 const PERMITIDO = /^(?:gacherubini\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|AcmeLabs\/repo-travado)$/;
 
 export const pastaDeRepos = (env = process.env) => env.CLAUDE_REPOS_DIR?.trim() || join(homedir(), "repos");
@@ -38,15 +41,43 @@ export function acharRepo(texto, { local = [], apelidos = {} } = {}) {
   return null;
 }
 
+// Pasta do card em ~/repos. Dono em `donos` (os donosMain do cliente) fica com o nome, como na conversa comum; os outros
+// ganham `<dono minúsculo>--<nome>`, para `acme/app` e `<dono>/app` nunca dividirem a pasta. O repo-travado fica na
+// pasta de sempre (as travas por nome valem ali). Nome que não vira pasta sozinho (`.github`) também ganha o dono.
+// Colisão que sobrar (`<dono>/acme--app`) para no garantirClone: a pasta que existe tem que ter o mesmo origin.
+export function pastaDoRepo(slug, { donos = [] } = {}) {
+  const s = repoValido(slug);
+  if (!s) throw new Error("repo inválido");
+  if (s.toLowerCase() === REPO_TRAVADO.toLowerCase()) return "repo-travado";
+  const [dono, nome] = s.split("/");
+  const doDono = (donos ?? []).some((d) => String(d).toLowerCase() === dono.toLowerCase());
+  const pasta = doDono && NOME.test(nome) ? nome : `${dono.toLowerCase()}--${nome}`;
+  if (!NOME.test(pasta)) throw new Error("repo inválido");
+  return pasta;
+}
+
+// origin de um clone do GitHub: só https, ssh e scp-like do próprio github.com (o slugDoRemote sozinho acha
+// "github.com/dono/nome" no meio de qualquer URL).
+const ORIGIN_GITHUB = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)[^/\s]+\/[^/\s]+$/i;
+
 // Garante a pasta clonada. `executar(cmd, args)` e `existe(caminho)` são injetáveis.
-export async function garantirClone({ nome, repo, reposDir, executar, existe = existsSync, repoTravado = false }) {
+// `card`: o repo do card da esteira. Vale qualquer slug que passe em `repoValido`; a pasta que já existe tem que ter o
+// origin no mesmo repo, senão o card trabalharia no clone de outro.
+export async function garantirClone({ nome, repo, reposDir, executar, existe = existsSync, repoTravado = false, card = false }) {
   if (typeof nome !== "string" || !NOME.test(nome) || nome === "..") throw new Error("nome de repo inválido");
   const pasta = join(reposDir, nome).replace(/\\/g, "/");
   const ehUB = repoTravado || repo === REPO_TRAVADO || nome === "repo-travado";
+  const slug = card ? repoValido(repo) : repo;
+  if (card && !slug) throw new Error("repo inválido");
   if (!existe(pasta)) {
-    if (!repo || !PERMITIDO.test(repo)) throw new Error(`repo não permitido: só gacherubini e ${REPO_TRAVADO}`);
-    const r = await executar("gh", ["repo", "clone", repo, pasta]);
-    if (r.status !== 0) throw new Error(`não consegui clonar ${repo}`);
+    if (!card && (!repo || !PERMITIDO.test(repo))) throw new Error(`repo não permitido: só gacherubini e ${REPO_TRAVADO}`);
+    const r = await executar("gh", ["repo", "clone", slug, pasta]);
+    if (r.status !== 0) throw new Error(`não consegui clonar ${slug}`);
+  } else if (card) {
+    const r = await executar("git", ["-C", pasta, ...TRAVAS_GIT, "config", "--get", "remote.origin.url"], { ambiente: ambienteGit() });
+    const url = r.status === 0 ? String(r.stdout).trim() : "";
+    const lido = ORIGIN_GITHUB.test(url) ? slugDoRemote(url) : null;
+    if (lido !== slug.toLowerCase()) throw new Error(`A pasta ${nome} em ~/repos é de outro repo (${lido ?? (url ? "fora do GitHub" : "sem origin")}).`);
   }
   if (ehUB) {
     const r = await executar("git", ["-C", pasta, "config", "remote.origin.pushurl", PUSHURL_INVALIDA]);

@@ -24,7 +24,7 @@ import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
-import { podeMandarNaMain } from "../esteira/config.mjs";
+import { podeMandarNaMain, repoRecebePush, repoValido } from "../esteira/config.mjs";
 
 const DIA = 86_400_000;
 // Mensagem do commit de um pedido parado no meio (`guardar`).
@@ -57,12 +57,21 @@ const GH = ambienteGit(SEM_PROMPT);
 // Para onde o servidor pode empurrar: o remoto de fetch e o de push têm que ser o MESMO repo github.com/gacherubini/<nome>
 // (e o esperado, se a conversa sabe qual é). Fecha o caminho "gravar o remoto do repo-travado no .git/config".
 // Âncora no começo: só https, ssh e scp-like do próprio github.com (sem âncora, ".../github.com/gacherubini/x" em qualquer URL passava).
+// `qualquerDono` (cards da esteira): qualquer dono, mas o `esperado` (o slug gravado no card) é obrigatório e fetch e push
+// têm que ser ele; quem decide se o servidor pode empurrar é a permissão do gh (destinoPermitido).
 const GITHUB = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
-export function destinoDoRemoto(urlFetch, urlPush, esperado = null) {
+export function destinoDoRemoto(urlFetch, urlPush, esperado = null, { qualquerDono = false } = {}) {
   const ler = (u) => { const m = GITHUB.exec(String(u ?? "").trim()); return m ? { dono: m[1].toLowerCase(), nome: m[2].toLowerCase() } : null; };
   const f = ler(urlFetch), p = ler(urlPush);
   if (/repo-travado/i.test(String(urlFetch)) || /repo-travado/i.test(String(urlPush))) return { ok: false, motivo: "é o repo-travado (só leitura)" };
   if (!f || !p) return { ok: false, motivo: "o remoto não é um repo do GitHub" };
+  if (qualquerDono) {
+    const alvo = repoValido(esperado);
+    if (!alvo) return { ok: false, motivo: "a conversa não sabe qual repo esperar" };
+    const baixo = alvo.toLowerCase();
+    if (`${f.dono}/${f.nome}` !== baixo || `${p.dono}/${p.nome}` !== baixo) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
+    return { ok: true, slug: alvo };
+  }
   if (f.dono !== "gacherubini" || p.dono !== "gacherubini") return { ok: false, motivo: "o dono do remoto não é gacherubini" };
   if (f.nome !== p.nome) return { ok: false, motivo: "o remoto de push é outro repo" };
   if (esperado && String(esperado).toLowerCase() !== `gacherubini/${f.nome}`) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
@@ -201,13 +210,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // repo: null (brain) ou { nome, repoTravado? }. Devolve onde o Claude roda.
   // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o Gustavo cita uma PR dele na conversa liberada.
   // `card`: número do card da esteira (rodarEtapa). Fica gravado: a rota comum recusa a conversa dali em diante.
-  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null }) {
+  // `slug`: o repo esperado quando `repo` é null (card do brain); o push do card confere o remoto contra ele.
+  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
     if (e.nome !== undefined && !repo) repo = e.nome === null ? null : { nome: e.nome, repoTravado: e.repoTravado };
     e.nome = repo?.nome ?? null; e.repoTravado = Boolean(repo?.repoTravado);
-    if (repo?.slug && !e.slug) e.slug = repo.slug;
+    const esperado = repo?.slug ?? slug;
+    if (esperado && !e.slug) e.slug = esperado;
     if (card != null) e.card = card;
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
@@ -337,15 +348,28 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } finally { rmSync(trava, { force: true }); }
   }
 
-  // Antes de qualquer push: o remoto de verdade (fetch e push) e o repo ser PRIVADO e de gacherubini (gh repo view). O resultado
-  // fica na conversa (e.visto); o remoto é conferido a cada push, porque o .git/config pode ter mudado.
-  // `fresco`: ignora o cache e.visto (o push na padrão confere private+dono a cada vez; um repo pode virar público no meio).
+  // Antes de qualquer push: o remoto de verdade (fetch e push) e o que o gh do servidor diz do repo. O resultado fica na
+  // conversa (e.visto); o remoto é conferido a cada push, porque o .git/config pode ter mudado.
+  //  - conversa comum: repo PRIVADO e de gacherubini;
+  //  - card da esteira (e.card): o remoto tem que ser o repo do card (e.slug), de qualquer dono, e o gh do servidor tem que
+  //    poder escrever nele (ADMIN, MAINTAIN ou WRITE) com ele fora do arquivo. Público ou privado.
+  // `fresco`: ignora o cache e.visto (o push na padrão confere a cada vez; um repo pode virar público ou perder o acesso no meio).
   async function destinoPermitido(e, fresco = false) {
     const f = await git(e.principal, ["config", "--get", "remote.origin.url"]);
     const p = await git(e.principal, ["remote", "get-url", "--push", "origin"]);
-    const d = destinoDoRemoto(f.stdout.trim(), p.stdout.trim(), e.slug);
+    const card = e.card != null;
+    const d = destinoDoRemoto(f.stdout.trim(), p.stdout.trim(), e.slug, { qualquerDono: card });
     if (!d.ok) return { ok: false, erro: `Remoto não confere (${d.motivo}): commit ficou local em ${e.branch}.` };
-    if (fresco || e.visto !== d.slug) {
+    if (card && (fresco || e.visto !== d.slug)) {
+      const g = await executar("gh", ["repo", "view", d.slug, "--json", "viewerPermission,isArchived"], { cwd: e.principal, ambiente: GH });
+      let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como sem permissão */ }
+      const alcance = { ok: g.status === 0 && j !== null && typeof j === "object", permissao: typeof j?.viewerPermission === "string" ? j.viewerPermission : null, arquivado: j?.isArchived === true };
+      if (!repoRecebePush(alcance)) {
+        if (alcance.ok && alcance.arquivado) return { ok: false, erro: `O repo ${d.slug} está arquivado no GitHub: commit ficou local em ${e.branch}.` };
+        return { ok: false, erro: `O GitHub do servidor não pode empurrar para ${d.slug} (permissão: ${alcance.permissao || "desconhecida"}): commit ficou local em ${e.branch}.` };
+      }
+      e.visto = d.slug; gravar(e);
+    } else if (!card && (fresco || e.visto !== d.slug)) {
       const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
       if (g.status !== 0 || j?.isPrivate !== true || String(j?.owner?.login ?? "").toLowerCase() !== "gacherubini") return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
@@ -583,12 +607,18 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // O gh da VPS enxerga o repo? (hoje não enxerga o AcmeLabs/repo-travado)
-  // Alcança e diz se é privado e de quem: a esteira recusa na criação o repo que o destinoPermitido recusaria na PR.
+  // Alcança e diz o que o destinoPermitido do card vai olhar (permissão e arquivado), mais privado e dono. `slug` é o
+  // nameWithOwner do GitHub (a grafia de lá): é ele que o card grava e de que sai a pasta do clone. Slug que não passa em
+  // `repoValido` não chega ao gh.
   async function alcancaRepo(slug) {
-    const g = await executar("gh", ["repo", "view", String(slug), "--json", "isPrivate,owner"], { cwd: raiz, ambiente: GH });
+    const pedido = repoValido(slug);
+    if (!pedido) return { erro: "repo inválido" };
+    const g = await executar("gh", ["repo", "view", pedido, "--json", "isPrivate,owner,viewerPermission,isArchived,nameWithOwner"], { cwd: raiz, ambiente: GH });
     if (g.status !== 0) return { erro: fim(g.stderr || g.stdout, 300) || "o gh não alcança o repo" };
-    let j = null; try { j = JSON.parse(g.stdout); } catch { /* resposta estranha: privado e dono ficam desconhecidos */ }
-    return { ok: true, privado: j?.isPrivate === true, dono: typeof j?.owner?.login === "string" ? j.owner.login : null };
+    let j = null; try { j = JSON.parse(g.stdout); } catch { /* resposta estranha: cai no erro abaixo */ }
+    const nome = repoValido(j?.nameWithOwner);
+    if (!nome) return { erro: "o gh não devolveu o nome do repo" };
+    return { ok: true, privado: j.isPrivate === true, dono: typeof j.owner?.login === "string" ? j.owner.login : null, permissao: typeof j.viewerPermission === "string" && j.viewerPermission ? j.viewerPermission : null, arquivado: j.isArchived === true, slug: nome };
   }
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
