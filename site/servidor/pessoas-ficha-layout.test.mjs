@@ -77,6 +77,7 @@ test('o painel da ficha não ganha anel de foco nas bordas', { skip: !CHROME, ti
 for (const [nome, largura, pessoa] of [['1440', 1440, 'chefe'], ['390', 390, 'chefe'], ['1440-colab', 1440, 'ana']]) {
   test(`fotos ${nome}`, { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
     const p = await subir(t, { largura, pessoa });
+    await p.setViewportSize({ width: largura, height: 2600 });
     await p.waitForTimeout(500);
     await foto(p, `${process.env.FOTO ?? 'depois'}-${nome}`);
   });
@@ -106,4 +107,47 @@ test('dono: as contas ligadas aparecem uma por e-mail, acima da busca de novo ap
 test('colaborador: sem a lista de contas do escritório', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { pessoa: 'ana' });
   assert.equal(await p.locator('#contas-pessoa').isVisible(), false);
+});
+
+test('o registro de uso: por dia, recolhido, com as seguidas juntas e o detalhe na linha', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana' });
+  const linhas = p.locator('#uso .uso-linha');
+  await linhas.first().waitFor();
+  assert.deepEqual(await p.locator('#uso .uso-dia h4').allTextContents(), ['Hoje', 'Ontem']);
+  assert.equal(await linhas.count(), 5, 'só as 5 mais recentes');
+  // 4 consultas seguidas ao mesmo app viram uma linha com a contagem; a escrita fica à parte.
+  const gmail = linhas.filter({ hasText: 'Consultou' }).first();
+  assert.match(await gmail.locator('summary').textContent(), /4 vezes/);
+  assert.equal(await gmail.locator('.uso-detalhe li').count(), 4);
+  assert.equal(await gmail.locator('.uso-detalhe').isVisible(), false, 'detalhe fechado');
+  await gmail.locator('summary').click();
+  assert.equal(await gmail.locator('.uso-detalhe').isVisible(), true);
+  assert.match(await gmail.locator('.uso-detalhe').first().textContent(), /GMAIL_FETCH_EMAILS/);
+  // Uma linha só por ação: nenhuma quebra em duas dentro do resumo no desktop.
+  const alturas = await linhas.locator('summary').evaluateAll(l => l.map(s => s.getBoundingClientRect().height));
+  assert.ok(alturas.every(h => h < 64), `linhas curtas: ${alturas}`);
+  const mais = p.locator('#uso-mais');
+  assert.equal(await mais.textContent(), 'Ver mais (4)');
+  await mais.click();
+  assert.equal(await linhas.count(), 9);
+  assert.deepEqual(await p.locator('#uso .uso-dia h4').allTextContents(), ['Hoje', 'Ontem', '7 de dezembro', '5 de dezembro', '4 de dezembro', '3 de dezembro']);
+  assert.equal(await mais.textContent(), 'Ver menos');
+  await mais.click();
+  assert.equal(await linhas.count(), 5);
+  // Atualizar continua lendo de novo.
+  await p.click('#uso-atualizar');
+  await linhas.first().waitFor();
+  assert.equal(await linhas.count(), 5);
+});
+
+test('celular de 390 px: a ficha não rola para o lado, com contas e registro abertos', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 390, pessoa: 'chefe' });
+  await p.locator('#contas-pessoa .linha-conta').first().waitFor();
+  await p.locator('#uso .uso-linha').first().waitFor();
+  await p.locator('#uso-mais').click();
+  for (const s of await p.locator('#uso .uso-linha summary').all()) await s.click();
+  const { rolagem, largura } = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth, largura: document.documentElement.clientWidth }));
+  assert.ok(rolagem <= largura, `scrollWidth ${rolagem} > ${largura}`);
+  const fora = await p.evaluate(() => [...document.querySelectorAll('.ficha *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.elenco')).map(e => e.tagName + '.' + e.className).slice(0, 5));
+  assert.deepEqual(fora, []);
 });
