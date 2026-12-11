@@ -2093,3 +2093,26 @@ test("ignorarComentario grava o evento, nada mais; comentariosPendentes fica vaz
   assert.equal(c.volta, 0);
   await assert.rejects(m.esteira.ignorarComentario({ numero: card.numero, id: "ic-9" }), (e) => e.status === 404);
 });
+
+test("vigiarPRs: o card sai de pr-pronta durante a leitura; o comentário do dono não é marcado e entra quando a PR volta a ficar pronta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const gh = falsoGitHub({ comentarios: [COMENTARIO("ic-1", "gacherubini", "Troque o rótulo")] });
+  const m = montar(t, banco, { github: gh });
+  const card = await naPR(m, banco);
+  // Outra escrita (o Atender de outro comentário, por exemplo) leva o card para a fila enquanto o gh responde.
+  const lerComentarios = gh.comentarios;
+  gh.comentarios = async (a) => { await mudar(banco, card.numero, { estado: "na-fila", etapa: "dev" }); return lerComentarios(a); };
+  const t0 = Date.now();
+  await m.esteira.vigiarPRs(t0);
+  assert.equal((await tipos(banco, card.numero, "comentario-dono")).length, 0, "o devolver perdeu: nada marcado");
+  assert.equal((await tipos(banco, card.numero, "volta")).length, 0);
+  assert.equal((await lerCard(banco, card.numero)).volta, 0);
+  gh.comentarios = lerComentarios;
+  await mudar(banco, card.numero, { estado: "pr-pronta" });
+  await m.esteira.vigiarPRs(t0 + 6 * MIN);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "na-fila");
+  assert.equal(c.volta, 1);
+  assert.deepEqual((await tipos(banco, card.numero, "comentario-dono")).map((e) => e.dados.id), ["ic-1"]);
+  assert.deepEqual((await tipos(banco, card.numero, "volta")).map((e) => e.dados.itens), [[`Troque o rótulo (${PR}#ic-1)`]]);
+});

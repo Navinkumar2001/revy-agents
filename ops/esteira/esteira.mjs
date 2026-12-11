@@ -943,10 +943,12 @@ export function criarEsteira({
       try { registrarPasso(card.conversa, { tipo: "comentario", ...dados }); } catch { /* sem passo, o comentário segue no evento */ }
     }
     if (doDono.length) {
-      // Todos os comentários do dono desta leitura numa volta só; o CI fica para a próxima leitura.
-      for (const c of doDono) await evento(banco, numero, "comentario-dono", dadosDoComentario(c));
+      // Todos os comentários do dono desta leitura numa volta só; o CI fica para a próxima leitura. Só ficam vistos depois da
+      // volta gravada: se outra escrita tirou o card de pr-pronta durante a leitura, nada é marcado e a próxima leitura com
+      // a PR pronta os devolve.
       const itens = doDono.map((c) => `${c.local ? `${c.local} ` : ""}${textoDoComentario(c)} (${c.url})`);
-      await devolver(card, "comentario", itens, "comentário seu na PR", naPR(card), assinaturaDaEtapa("comentario", doDono.map((c) => c.id)));
+      const c = await devolver(card, "comentario", itens, "comentário seu na PR", naPR(card), assinaturaDaEtapa("comentario", doDono.map((x) => x.id)));
+      if (c) for (const x of doDono) await evento(banco, numero, "comentario-dono", dadosDoComentario(x));
       return;
     }
     const runs = await github.runsDoCommit({ slug: alvo.slug, branch: pr.branch, sha: pr.sha });
