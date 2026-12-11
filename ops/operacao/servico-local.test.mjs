@@ -279,12 +279,39 @@ test("dentroDeServico: acha o serviço acima deste processo, só se é deste wor
     { ProcessId: 20, ParentProcessId: 21, CommandLine: "um laço: o pai morreu e o número dele foi reusado" },
     { ProcessId: 21, ParentProcessId: 20, CommandLine: "outro" },
   ];
-  const em = (raiz, pidProprio, plataforma = "win32") => dentroDeServico({ raiz: ws, plataforma, executar: sistema(processos(raiz)).executar, pidProprio });
+  const em = (raiz, pidProprio) => dentroDeServico({ raiz: ws, plataforma: "win32", executar: sistema(processos(raiz)).executar, pidProprio });
   assert.equal(em(ws, 13), "painel");
   assert.equal(em("C:\\outro", 13), null);
   assert.equal(em(ws, 20), null);
   assert.equal(em(ws, 99), null);
-  assert.equal(em(ws, 13, "linux"), null);
+});
+
+test("dentroDeServico no Linux: o cgroup deste processo diz a unit, mesmo solto do pai; só vale a deste workspace", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const executar = () => assert.fail("basta ler o cgroup");
+  const em = (cgroup) => dentroDeServico({ raiz: ws, plataforma: "linux", executar, cgroup: () => cgroup });
+  const unit = (nome) => `0::/user.slice/user-1000.slice/user@1000.service/app.slice/${nome}\n`;
+  assert.equal(em(unit("revy-painel.service")), "painel");
+  assert.equal(em(unit("revy-timer-lento.service")), "timer-lento");
+  for (const fora of [unit("brain-painel.service"), unit("outro-revy-painel.service"), unit("org.gnome.Terminal.slice/vte-spawn-1.scope"), ""]) assert.equal(em(fora), null, fora);
+  assert.equal(dentroDeServico({ raiz: ws, plataforma: "linux", executar, cgroup: () => { throw new Error("ENOENT"); } }), null);
+});
+
+test("dentroDeServico no macOS: pelo nome que o launchd põe no ambiente ou pelo serviço acima deste processo, só o deste workspace", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const servico = (nome, raiz) => `/usr/local/bin/node --env-file=${join(raiz, ".env")} /opt/motor/ops/operacao/servico.mjs rodar ${nome}`;
+  const ps = (raiz) => `    1     0 /sbin/launchd\n   10     1 ${servico("painel", raiz)}\n   11    10 node server.mjs\n   12    11 claude\n   13    12 node ops/operacao/instalar.mjs --atualizar\n   30     1 openclaw --profile revy gateway\n   31    30 node instalar.mjs\n   40     1 -zsh\n`;
+  const em = (raiz, pidProprio, ambiente = {}) => dentroDeServico({
+    raiz: ws, plataforma: "darwin", pidProprio, ambiente,
+    executar: (comando, args) => { assert.deepEqual([comando, ...args], ["ps", "-axo", "pid=,ppid=,command="]); return { status: 0, stdout: ps(raiz), stderr: "" }; },
+  });
+  assert.equal(em(ws, 13), "painel");
+  assert.equal(em("/outro", 13), null);
+  assert.equal(em(ws, 31), "gateway");
+  assert.equal(em(ws, 40), null);
+  assert.equal(em(ws, 40, { XPC_SERVICE_NAME: "dev.revy.gateway" }), "gateway");
+  assert.equal(em(ws, 40, { XPC_SERVICE_NAME: "dev.outro.gateway" }), null);
+  assert.throws(() => dentroDeServico({ raiz: ws, plataforma: "darwin", pidProprio: 1, ambiente: {}, executar: () => ({ status: 1, stdout: "", stderr: "negado" }) }), /não consegui listar os processos: negado/);
 });
 
 test("reiniciar local sem nome: só gateway e painel (não há tarefa do túnel)", () => {

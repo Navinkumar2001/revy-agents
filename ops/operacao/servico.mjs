@@ -678,16 +678,33 @@ export function retomar({ raiz, plataforma = process.platform, executar = execut
   return CONJUNTO_LOCAL.filter((nome) => !mudarTarefa(raiz, nome, "/ENABLE", executar));
 }
 
+// Os processos do macOS, no formato do listarProcessos.
+function processosDoMac(executar) {
+  const r = executar("ps", ["-axo", "pid=,ppid=,command="]);
+  if (r.status !== 0) throw new Error(`não consegui listar os processos: ${(r.stderr ?? "").trim()}`);
+  return (r.stdout ?? "").split("\n").map((l) => l.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/)).filter(Boolean).map(([, pid, pai, linha]) => ({ pid: Number(pid), pai: Number(pai), linha }));
+}
+
 // O serviço deste workspace de dentro do qual este processo roda (o chat do painel, um comando do agente), ou null. Quem
-// vai parar os serviços cairia junto com ele. Só no Windows, onde parar é matar a árvore.
-export function dentroDeServico({ raiz, plataforma = process.platform, executar = executarDeVerdade, pidProprio = process.pid }) {
-  if (plataforma !== "win32") return null;
+// vai parar os serviços cairia junto com ele: no Windows a parada mata a árvore do serviço, no Linux o systemd mata o cgroup
+// inteiro da unit e no macOS o launchd mata o grupo de processos.
+export function dentroDeServico({ raiz, plataforma = process.platform, executar = executarDeVerdade, pidProprio = process.pid, ambiente = process.env, cgroup = () => readFileSync("/proc/self/cgroup", "utf8") }) {
+  if (plataforma === "linux") {
+    let texto = "";
+    try { texto = cgroup(); } catch { /* sistema sem cgroup: não é uma unit do systemd */ }
+    return CONJUNTO_LOCAL.find((n) => texto.split(/[/\n]/).includes(`${UNIT_PREFIXO(raiz)}${n}.service`)) ?? null;
+  }
+  const mac = plataforma === "darwin";
+  const peloNome = mac && CONJUNTO_LOCAL.find((n) => ambiente.XPC_SERVICE_NAME === LABEL_MAC(raiz) + n);
+  if (peloNome) return peloNome;
+  // O plist não passa --raiz: lá o workspace está no --env-file.
+  const doServico = (n, linha) => (mac ? ehDoServico(n, linha) && linha.includes(`--env-file=${join(raiz, ".env")} `) : ehDoServico(n, linha, raiz));
   const { perfil } = lerCliente(raiz);
-  const porPid = new Map(listarProcessos({ executar, local: true }).map((p) => [p.pid, p]));
+  const porPid = new Map((mac ? processosDoMac(executar) : listarProcessos({ executar, local: true })).map((p) => [p.pid, p]));
   const vistos = new Set();
   for (let p = porPid.get(pidProprio); p && !vistos.has(p.pid); p = porPid.get(p.pai)) {
     vistos.add(p.pid);
-    const nome = CONJUNTO_LOCAL.find((n) => ehDoServico(n, p.linha, raiz)) ?? (perfil && ehGatewayOrfao(perfil, p.linha) ? "gateway" : undefined);
+    const nome = CONJUNTO_LOCAL.find((n) => doServico(n, p.linha)) ?? (perfil && ehGatewayOrfao(perfil, p.linha) ? "gateway" : undefined);
     if (nome) return nome;
   }
   return null;
