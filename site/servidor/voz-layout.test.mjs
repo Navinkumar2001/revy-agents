@@ -20,24 +20,27 @@ const CHROME = encontrarChrome();
 const FOTOS = process.env.VOZ_FOTOS;
 const T = Date.parse('2026-11-11T15:00:00Z'); // a hora do servidor de teste
 const GOOGLE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
-const FALTA_CHAVE = 'A voz ainda não está pronta: falta a chave do Gemini (GEMINI_API_KEY) no .env do servidor. Depois de colocar, reinicie o gateway e o painel.';
+// A linha que o dono lê; o técnico (variável, .env, gateway) vai no "Detalhes" fechado, para quem instalou.
+const NAO_PRONTA = 'A voz ainda não está pronta. Avise quem instalou a Revy.';
+const FALTA_CHAVE = 'Falta a chave do Gemini (GEMINI_API_KEY) no .env do servidor. Depois de colocar, reinicie o gateway e o painel.';
 const ID_PEDIDO = 'a1b2c3d4e5f60718';
 const TITULO = 'Responder o e-mail “Cronograma do Projeto Alfa”';
 
 test('a frase do que falta, o mapa dos erros e as contas pequenas da tela', () => {
   const f = fraseDaFalta(['GEMINI_API_KEY']);
-  assert.equal(f.status, 'Falta a chave do Gemini');
+  assert.equal(f.status, 'Falta configurar a voz');
+  assert.equal(f.texto, NAO_PRONTA);
   assert.equal(f.partes.map((p) => (typeof p === 'string' ? p : p.codigo)).join(''), FALTA_CHAVE);
   assert.deepEqual(f.partes.filter((p) => typeof p !== 'string'), [{ codigo: 'GEMINI_API_KEY' }]);
   // sem a lista, a frase fala da chave (o caso comum); o token do gateway entra quando é ele que falta
-  assert.equal(fraseDaFalta([]).status, 'Falta a chave do Gemini');
+  assert.equal(fraseDaFalta([]).status, 'Falta configurar a voz');
   const token = fraseDaFalta(['OPENCLAW_GATEWAY_TOKEN']);
-  assert.equal(token.status, 'Falta o token do gateway');
+  assert.equal(token.status, 'Falta configurar a voz');
   assert.ok(token.partes.some((p) => p.codigo === 'OPENCLAW_GATEWAY_TOKEN'));
   const duas = fraseDaFalta(['GEMINI_API_KEY', 'OPENCLAW_GATEWAY_TOKEN']);
   assert.ok(duas.partes.filter((p) => typeof p !== 'string').length === 2);
   // o 503 de "o gateway recusou a sessão" vira a frase do gateway; as outras mensagens passam sem pilha
-  assert.deepEqual(quadroDoErroDeIniciar('A conversa por voz não está disponível agora. Tente de novo em instantes.'), { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Falta reiniciar o gateway', texto: 'O gateway ainda não carregou a voz. Reinicie o gateway.' });
+  assert.deepEqual(quadroDoErroDeIniciar('A conversa por voz não está disponível agora. Tente de novo em instantes.'), { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Falta reiniciar o agente', texto: NAO_PRONTA, partes: ['O gateway ainda não carregou a voz. Reinicie o gateway.'] });
   assert.equal(quadroDoErroDeIniciar('O agente está iniciando. Tente de novo em um minuto.').texto, 'O agente está iniciando. Tente de novo em um minuto.');
   assert.equal(quadroDoErroDeIniciar('x'.repeat(500)).texto, 'Tente de novo em instantes.');
   assert.equal(quadroDoErroDeMicrofone({ name: 'NotAllowedError' }).status, 'O microfone está bloqueado');
@@ -206,8 +209,11 @@ test('ligado, sem chave: Falar abre a tela "não pronta" com a frase da chave; n
   await p.locator('#voz').waitFor();
   await p.locator('#voz').click();
   assert.equal(await dado(p), 'nao-pronta');
-  assert.equal(await p.locator('#voz-falta').textContent(), FALTA_CHAVE);
-  assert.equal(await p.locator('#voz-estado').textContent(), 'Falta a chave do Gemini');
+  assert.equal(await p.locator('#voz-falta').textContent(), NAO_PRONTA);
+  assert.equal(await p.locator('#voz-estado').textContent(), 'Falta configurar a voz');
+  assert.equal(await p.locator('#voz-detalhes').evaluate((d) => d.open), false, 'Detalhes começa fechado');
+  assert.equal(await p.locator('#voz-detalhes summary').textContent(), 'Detalhes');
+  assert.equal(await p.locator('#voz-detalhes p').textContent(), FALTA_CHAVE);
   assert.equal(await p.locator('#voz-encerrar').textContent(), 'Fechar');
   assert.equal(await escondido(p, '#voz-orbe'), true);
   assert.equal(await p.evaluate(() => window.__gum), 0);
@@ -269,13 +275,15 @@ test('erros claros, sem pilha: microfone bloqueado, gateway sem voz e navegador 
   await negado.p.waitForFunction(() => document.querySelector('#voz-tela').dataset.estado === 'sem-suporte');
   assert.equal(await negado.p.locator('#voz-estado').textContent(), 'O microfone está bloqueado');
   assert.match(await negado.p.locator('#voz-falta').textContent(), /^Libere o microfone para este site/);
+  assert.equal(await escondido(negado.p, '#voz-detalhes'), true, 'sem detalhe técnico, sem Detalhes');
   assert.equal(negado.estado.pedidos.filter((x) => x.endsWith('/voz/iniciar')).length, 0);
 
   const gateway = await abrir(t, { voz: vozFalsa({ falhaIniciar: erro(503, 'A conversa por voz não está disponível agora. Tente de novo em instantes.') }) });
   await gateway.p.locator('#voz').click();
   await gateway.p.waitForFunction(() => document.querySelector('#voz-tela').dataset.estado === 'nao-pronta');
-  assert.equal(await gateway.p.locator('#voz-estado').textContent(), 'Falta reiniciar o gateway');
-  assert.equal(await gateway.p.locator('#voz-falta').textContent(), 'O gateway ainda não carregou a voz. Reinicie o gateway.');
+  assert.equal(await gateway.p.locator('#voz-estado').textContent(), 'Falta reiniciar o agente');
+  assert.equal(await gateway.p.locator('#voz-falta').textContent(), NAO_PRONTA);
+  assert.equal(await gateway.p.locator('#voz-detalhes p').textContent(), 'O gateway ainda não carregou a voz. Reinicie o gateway.');
   assert.equal(await trilhasFim(gateway.p), true); // o microfone já tinha sido aberto: solta
   assert.equal(gateway.estado.sockGoogle.length, 0);
 
@@ -619,7 +627,7 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
     await r.p.locator('#voz-aprovacao').waitFor({ state: 'visible' });
     assert.equal(await semRolagem(r.p), true, 'tela');
     for (const sel of ['#voz-encerrar', '#voz-aprovacao', '[data-decidir="aceitar"]', '[data-decidir="recusar"]', '#voz-estado']) assert.equal(await dentroDaTela(r.p, sel), true, sel);
-    for (const sel of ['#voz-teto', '#voz-falta', '#voz-sinal']) assert.equal(await escondido(r.p, sel), true, sel);
+    for (const sel of ['#voz-teto', '#voz-falta', '#voz-detalhes', '#voz-sinal']) assert.equal(await escondido(r.p, sel), true, sel);
     assert.equal(await r.p.locator('#voz-tela').evaluate((n) => n.getAnimations({ subtree: true }).length), 0);
     // nada fica cortado embaixo: o Encerrar termina dentro da altura
     assert.equal(await r.p.locator('#voz-encerrar').evaluate((n) => n.getBoundingClientRect().bottom <= innerHeight), true);
