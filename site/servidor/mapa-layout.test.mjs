@@ -13,7 +13,7 @@ import { criarServidor } from './server.mjs';
 const CHROME = encontrarChrome();
 const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
 
-async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas } = {}) {
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -21,7 +21,7 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas }
   const lista = {};
   for (let i = 0; i < agentes; i++) {
     const id = i === 0 ? 'financas' : 'agente' + i;
-    lista[id] = { nome: i === 0 ? 'Finanças' : 'Agente ' + i, personagem: i === 0 ? 'financas' : PERSONAGENS[i % PERSONAGENS.length], faz: i === 0 ? 'Cuida do <dinheiro>.' : 'Faz coisas.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' };
+    lista[id] = { nome: nomes[i] ?? (i === 0 ? 'Finanças' : 'Agente ' + i), personagem: i === 0 ? 'financas' : PERSONAGENS[i % PERSONAGENS.length], faz: i === 0 ? 'Cuida do <dinheiro>.' : 'Faz coisas.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' };
   }
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: lista }));
   // cinco rotinas sem agente (giram em volta da Revy, espalhadas) e uma por agente
@@ -230,4 +230,21 @@ test('Mapa sem barra de abas: Consumo, Saúde, Erros e Atividade seguem no menu 
     assert.equal(await p.locator('#secao-titulo').textContent(), titulo);
   }
   if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'mapa-secao-direta-1440.png') });
+});
+
+// Os textos que o canvas desenha em 300 ms.
+const textosDesenhados = p => p.evaluate(() => new Promise(ok => {
+  const proto = CanvasRenderingContext2D.prototype, original = proto.fillText, vistos = new Set();
+  proto.fillText = function (texto, ...resto) { vistos.add(String(texto)); return original.call(this, texto, ...resto); };
+  setTimeout(() => { proto.fillText = original; ok([...vistos]); }, 300);
+}));
+
+test('nome de agente nunca sai cortado: o inteiro cabe ao lado ou em cima do rosto, ou some, a 1440 e a 390', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { agentes: 2, largura, altura, rotinas: ROTINAS_LONGAS, nomes: ['Finanças', 'Desenvolvedor'] });
+    const textos = await textosDesenhados(p);
+    assert.deepEqual(textos.filter(x => x.endsWith('…')), [], `a ${largura}, nenhum nome cortado`);
+    assert.ok(textos.includes('Desenvolvedor'), `a ${largura}, o nome inteiro do Desenvolvedor acha lugar`);
+    await rotulosLimpos(p, largura, 'repouso');
+  }
 });
