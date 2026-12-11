@@ -224,16 +224,20 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   // Nome embaixo do nó; na roda ele escorrega para fora do círculo. A caixa não passa da borda do canvas (no celular as
   // fontes da beirada perdiam metade do nome) e não cobre rosto, rotina, o centro, o AGENTES nem um nome já posto. Fora
   // da roda, se embaixo não cabe, o nome inteiro tenta ir para o lado e depois para cima do nó; sem lugar livre ele só
-  // aparece no foco, nunca cortado. O do próprio foco sai sempre.
+  // aparece no foco, nunca cortado. O do próprio foco sai sempre. O lugar escolhido fica em n.lugar e é o primeiro a ser
+  // testado no quadro seguinte: com a Esfera girando, o nome só muda de lugar quando o dele fica ocupado, sem ir e voltar.
   function nomear({ n, x, y, r, al }, k, foco, postos) {
     const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
     g.font = grande ? `650 ${12 * Math.sqrt(k)}px Manrope,sans-serif` : `500 ${10.5 * Math.sqrt(k)}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
     const h = Math.hypot(n.x, n.y) || 1, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q, w = g.measureText(n.nome).width;
-    const posicao = (lado, acima) => { const tx = clamp(x + lado * w + dx * (r + 10 + w / 2), w / 2 + 4, W - w / 2 - 4), ty = acima ? y - r - 6 : y + dy * (r + 15 * Math.sqrt(k)) + 4 * q; return { tx, ty, b: { x: tx - w / 2 - 4, y: ty - 11, w: w + 8, h: 15 } }; };
+    const posicao = (lado, acima) => { const tx = clamp(x + lado * w + dx * (r + 10 + w / 2), w / 2 + 4, W - w / 2 - 4), ty = acima ? y - r - 6 : y + dy * (r + 15 * Math.sqrt(k)) + 4 * q; return { acima, tx, ty, b: { x: tx - w / 2 - 4, y: ty - 11, w: w + 8, h: 15 } }; };
     const livre = b => circulos.every(c => c.n === n || retocaCirculo(b.x, b.y, b.w, b.h, c)) && [anelBox, ...postos].every(o => !o || !cruzaCaixa(b, o));
     const lados = q > .01 ? [0] : [0, -.25, .25, -.5, .5], lugares = [...lados.map(l => posicao(l, false)), ...(q > .01 ? [] : lados.map(l => posicao(l, true)))];
-    const pos = lugares.find(l => livre(l.b)) ?? (n === foco ? lugares[0] : null);
+    // o lugar de antes primeiro; ocupado, os do mesmo lado (embaixo ou em cima) antes dos do outro
+    const antes = lugares[n.lugar], ordem = antes ? [antes, ...lugares.filter(l => l.acima === antes.acima), ...lugares.filter(l => l.acima !== antes.acima)] : lugares;
+    const pos = ordem.find(l => livre(l.b)) ?? (n === foco ? lugares[0] : null);
     if (!pos) return;
+    n.lugar = lugares.indexOf(pos);
     const b = pos.b; postos.push(b); n.rotStr = [b.x, b.y, b.w, b.h].map(v => Math.round(v * 10) / 10).join(' ');
     g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(b.x, b.y, b.w, b.h); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(n.nome, pos.tx, pos.ty);
   }
@@ -308,10 +312,11 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       const rotulo = n === foco || viz || n.tipo === 'agente' || (!foco && !apertado && (n.tipo !== 'cron' || falhou(n)) && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
       vistos.push({ n, x, y, r, al, rotulo: rotulo && n.a > .5 });
     }
-    // nomes por cima dos nós, nesta ordem: o do foco, o do centro, os rostos e o resto; quem chega antes fica com o lugar
+    // nomes por cima dos nós, nesta ordem: o do foco, o do centro, os rostos e o resto, e no mesmo grupo o da frente
+    // antes do de trás; quem chega antes fica com o lugar
     const postos = [], vez = v => v.n === foco ? 0 : v.n.tipo === 'agente' ? 1 : v.n.tipo === 'pessoa' ? 2 : 3;
     for (const v of vistos) v.n.rotStr = null;
-    for (const v of vistos.filter(v => v.rotulo).sort((a, b) => vez(a) - vez(b))) nomear(v, k, foco, postos);
+    for (const v of vistos.filter(v => v.rotulo).sort((a, b) => vez(a) - vez(b) || b.n.d - a.n.d)) nomear(v, k, foco, postos);
     if (gravarLi) for (const { n, x, y, r } of vistos) if (n.tipo === 'agente') { if (n.rotStr) cv.dataset.centro = n.rotStr; else cv.removeAttribute('data-centro'); }   // o centro não está na lista
     else {   // caixa do rosto e da rotina, e a do nome de qualquer nó, na lista acessível
       if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`);

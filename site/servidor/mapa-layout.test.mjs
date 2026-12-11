@@ -13,7 +13,7 @@ import { criarServidor } from './server.mjs';
 const CHROME = encontrarChrome();
 const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
 
-async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [] } = {}) {
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [], movimento = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -37,7 +37,7 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, 
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
   navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: movimento ? 'no-preference' : 'reduce' });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage(); await p.goto(url + '/mapa'); await p.waitForSelector('#nos-do-mapa li[data-id^="pessoa:"]', { state: 'attached' });
   await p.waitForFunction(() => document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"][data-caixa]').length >= 1);
@@ -256,5 +256,36 @@ test('rotina com falha mostra o nome no repouso, sem cobrir rosto nem outro nome
     const p = await subir(t, { agentes: 2, largura, altura, rotinas: ROTINAS_LONGAS, nomes: ['Finanças', 'Desenvolvedor'], falhas: ['caixa'] });
     const rs = await rotulosLimpos(p, largura, 'repouso');
     assert.deepEqual(rs.filter(r => r.id.startsWith('cron:')).map(r => r.id), ['cron:caixa'], `a ${largura}, só a rotina com falha tem nome`);
+  }
+});
+
+// Por 4 s, cada quadro do canvas: o instante e, por texto, o [x, y] onde ele foi desenhado. Quadro sem texto (outro
+// requestAnimationFrame) fica de fora.
+const quadrosDesenhados = p => p.evaluate(() => new Promise(ok => {
+  const proto = CanvasRenderingContext2D.prototype, original = proto.fillText, raf = window.requestAnimationFrame, quadros = [];
+  let atual = null;
+  window.requestAnimationFrame = cb => raf.call(window, ms => { atual = new Map(); quadros.push([ms, atual]); cb(ms); });
+  proto.fillText = function (texto, x, y, ...resto) { atual?.set(String(texto), [x, y]); return original.call(this, texto, x, y, ...resto); };
+  setTimeout(() => { proto.fillText = original; window.requestAnimationFrame = raf; ok(quadros.filter(([, m]) => m.size).map(([ms, m]) => [ms, [...m]])); }, 4000);
+}));
+
+// Um nome pode trocar de lado (embaixo ou em cima do nó) quando o lado dele fica ocupado, mas não ir e voltar: com o
+// lugar escolhido de novo a cada quadro, o nome pulava para cima e voltava para baixo a cada nó que passava.
+// Roda com movimento (sem reducedMotion), porque é o giro da Esfera que move os nós.
+test('Esfera girando: o nome de um nó não fica trocando de lado entre embaixo e em cima, a 1440 e a 390', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { agentes: 5, largura, altura, rotinas: ROTINAS_LONGAS, movimento: true });
+    await p.evaluate(() => document.querySelector('#vistas [data-v="esfera"]').click());   // a 390 o menu de vistas fica escondido
+    await p.waitForTimeout(2500);
+    const quadros = (await quadrosDesenhados(p)).map(([ms, q]) => ({ ms, q: new Map(q) }));
+    assert.ok(quadros.length > 60, `a ${largura}, quadros amostrados: ${quadros.length}`);
+    const lados = new Map();   // texto → instantes em que o nome visível desceu ou subiu de um quadro para o seguinte
+    for (let i = 1; i < quadros.length; i++) for (const [texto, [, y]] of quadros[i].q) {
+      const antes = quadros[i - 1].q.get(texto);
+      if (antes && Math.abs(y - antes[1]) > 6) lados.set(texto, [...(lados.get(texto) ?? []), Math.round(quadros[i].ms)]);
+    }
+    // trocar de lado de novo em menos de 1 s é ir e voltar; antes do conserto a volta vinha uns 330 ms depois
+    const vaiEVolta = [...lados].filter(([, ts]) => ts.some((ms, i) => i && ms - ts[i - 1] < 1000)).map(([texto, ts]) => `${texto} em ${ts.join(', ')} ms`);
+    assert.deepEqual(vaiEVolta, [], `a ${largura}, nome que troca de lado e volta (${quadros.length} quadros)`);
   }
 });
