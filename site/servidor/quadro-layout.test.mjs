@@ -59,6 +59,18 @@ async function abrir(t, { largura = 1440, cards = CARDS, vps = VPS, relogio = fa
   await p.locator('#colunas .coluna').first().waitFor();
   return { p, estado, ...srv };
 }
+test('card no Claude Code (DeepSeek) diz o modelo e nenhuma conta; o do Claude Code segue com a conta', sem, async (t) => {
+  const ds = card(5, 'fazendo', { titulo: 'No DeepSeek', conta: null, modelo: 'claude-code-deepseek', modeloNome: 'Claude Code (DeepSeek)' });
+  const cc = card(6, 'fazendo', { titulo: 'Na assinatura', conta: 'trabalho', modelo: 'claude-code', modeloNome: 'Claude Code' });
+  const { p, estado } = await abrir(t, { cards: [ds, cc] });
+  const meta = (titulo) => p.locator('.card', { hasText: titulo }).locator('.meta').innerText();
+  assert.match(await meta('No DeepSeek'), /Claude Code \(DeepSeek\)/);
+  assert.doesNotMatch(await meta('No DeepSeek'), /pessoal/);
+  assert.match(await meta('Na assinatura'), /trabalho/);
+  assert.doesNotMatch(await meta('Na assinatura'), /DeepSeek/);
+  assert.equal(estado.erros, undefined);
+});
+
 const naColuna = (p, id) => p.locator(`[data-coluna="${id}"] .card .titulo`).allTextContents();
 
 test('seis colunas na ordem, cada card na sua, com o motivo do que travou', sem, async (t) => {

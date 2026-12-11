@@ -915,14 +915,54 @@ test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json
   assert.equal(passos.at(-1).tipo, 'fim');
 });
 
-test('rodarEtapa: o modelo do card vai ao rodar e ao andamento; card sem modelo ou com valor fora da lista roda sem --model', async (t) => {
+test('rodarEtapa: o modelo do card vai ao rodar e ao andamento; Claude Code, card antigo sem modelo ou valor fora da lista rodam sem --model', async (t) => {
   const raiz = pasta(t), recebidos = [], registros = [];
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
   let cc;
-  cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.modelo); registros.push(cc.andamento('gustavo')[0].modeloClaude); return ok(o); } });
-  for (const modelo of ['opus', null, undefined, '--dangerously-skip-permissions', 'gpt-5']) await cc.rodarEtapa({ card: { ...CARD, modelo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
-  assert.deepEqual(recebidos, ['opus', null, null, null, null]);
-  assert.deepEqual(registros, ['opus', null, null, null, null]);
+  cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.modelo); registros.push(cc.andamento('gustavo')[0]); return ok(o); } });
+  for (const modelo of ['opus', 'claude-code', null, undefined, '--dangerously-skip-permissions', 'gpt-5']) await cc.rodarEtapa({ card: { ...CARD, modelo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(recebidos, ['opus', null, null, null, null, null]);
+  assert.deepEqual(registros.map((r) => r.modeloClaude), ['opus', null, null, null, null, null]);
+  assert.deepEqual(registros.map((r) => r.modelo), Array(6).fill('claude-code'));
+});
+
+test('rodarEtapa: o esforço do card vai ao rodar e ao andamento; card antigo sem esforço roda sem --effort', async (t) => {
+  const raiz = pasta(t), recebidos = [], registros = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  let cc;
+  cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.esforco); registros.push(cc.andamento('gustavo')[0].esforco); return ok(o); } });
+  for (const esforco of ['max', null, undefined]) await cc.rodarEtapa({ card: { ...CARD, modelo: 'claude-code', esforco }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(recebidos, ['max', undefined, undefined]);
+  assert.deepEqual(registros, ['max', undefined, undefined]);
+});
+
+test('rodarEtapa com claude-code-deepseek: provedor do OpenCode, pasta própria, sem conta, login nem limite da assinatura', async (t) => {
+  const raiz = pasta(t), chamadas = [], durante = [], gravados = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  let cc;
+  cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: ' oc-x ' }, estadoPassos: () => raiz, login: async () => { throw new Error('a esteira não confere login'); }, ciclo, clonar: async () => {},
+    limites: { gravar: (...a) => gravados.push(a), ler: () => ({}) },
+    rodar: async (o) => { chamadas.push(o); durante.push(cc.andamento('gustavo')[0]); return { ...(await ok(o)), janelas: { cincoHoras: { uso: 0.5 } } }; } });
+  await cc.rodarEtapa({ card: { ...CARD, conta: 'trabalho', modelo: 'claude-code-deepseek', esforco: 'max' }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x' });
+  assert.equal(chamadas[0].modelo, null);
+  assert.equal(chamadas[0].esforco, 'max');
+  const dir = chamadas[0].env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/');
+  assert.ok(dir.endsWith('/casa/.claude-opencode'), dir);
+  assert.deepEqual(gravados, [], 'o uso não vai para a conta de ninguém');
+  const { modelo, modeloClaude, esforco, conta } = durante[0];
+  assert.deepEqual({ modelo, modeloClaude, esforco, conta }, { modelo: 'claude-code-deepseek', modeloClaude: null, esforco: 'max', conta: undefined });
+});
+
+test('rodarEtapa com claude-code-deepseek sem OPENCODE_API_KEY: falha com a frase da chave, sem preparar nem rodar na conta', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  await assert.rejects(cc.rodarEtapa({ card: { ...CARD, modelo: 'claude-code-deepseek', esforco: 'high' }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal }),
+    (e) => e.message === 'O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS.');
+  assert.deepEqual(chamadas, []);
+  assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), []);
+  assert.deepEqual(cc.andamento('gustavo'), []);
 });
 
 test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nada', async (t) => {

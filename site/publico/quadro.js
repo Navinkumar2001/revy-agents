@@ -38,7 +38,8 @@ function cartao(c) {
   if (c.estado === 'feito' || c.estado === 'cancelado') meta.append(el('span', 'tag', ESTADO_FIM[c.estado]));
   else if (c.etapa) meta.append(el('span', 'tag', rotuloDaEtapa(c.etapa)));
   if (Number.isFinite(c.volta) && c.volta > 0) meta.append(el('span', 'volta', `volta ${c.volta} de ${maxVoltas}`));
-  meta.append(el('span', 'conta', c.conta || 'pessoal'));
+  // O DeepSeek não usa conta: o card diz o modelo, nunca a conta pessoal.
+  meta.append(el('span', 'conta', c.modelo === 'claude-code-deepseek' ? c.modeloNome || 'Claude Code (DeepSeek)' : c.conta || 'pessoal'));
   const quando = desde(c.atualizado);
   if (quando) meta.append(el('span', 'quando', quando));
   a.append(meta);
