@@ -1,7 +1,8 @@
 // Aviso que some sozinho (toast): o jeito único de o painel dizer que algo deu certo. Erro de campo fica junto do campo.
 // O estilo `.toast` mora em casca.css; o contêiner é um `role="status"` para o leitor de tela anunciar texto e ação.
 // `acao` ({ texto, fazer }) põe um botão no aviso (Desfazer); com o mouse em cima ou o foco nele, o prazo para.
-// `aoSumir` roda quando o aviso vai embora no prazo, sem a ação.
+// `aoSumir(motivo)` roda quando o aviso vai embora sem a ação: 'prazo', ou 'saida' quando a página sai ou a aba some
+// (encerrarPendentes: quem grava nessa hora usa fetch com keepalive, porque a página pode não voltar).
 // Aviso com `aoSumir` guarda algo pendente (o Desfazer de apagar): não é trocado. O que chega enquanto ele está na tela
 // espera na fila e aparece depois, na ordem; sem pendência, o aviso novo troca o anterior na hora.
 let atual = null;
@@ -11,6 +12,18 @@ const fila = [];
 export function mostrarAviso(texto, opcoes = {}) {
   if (pendente || fila.length) { fila.push([texto, opcoes]); return; }
   mostrar(texto, opcoes);
+}
+
+// Sair da página ou esconder a aba fecha a janela do Desfazer: o que estava pendente (na tela e na fila) grava agora.
+export function encerrarPendentes() {
+  const naFila = fila.filter(([, o]) => o.aoSumir);
+  fila.splice(0, fila.length, ...fila.filter(([, o]) => !o.aoSumir));
+  if (pendente) atual?.('saida');
+  for (const [, o] of naFila) o.aoSumir('saida');
+}
+if (typeof document !== 'undefined') {
+  addEventListener('pagehide', encerrarPendentes);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') encerrarPendentes(); });
 }
 
 function andar() {
@@ -41,7 +54,7 @@ function mostrar(texto, { ms = 2600, acao, aoSumir } = {}) {
     if (!t.isConnected) return;
     clearTimeout(prazo); t.remove();
     if (atual === sumir) { atual = null; pendente = false; }
-    if (motivo !== 'acao') aoSumir?.();
+    if (motivo !== 'acao') aoSumir?.(motivo);
     if (motivo !== 'trocado') andar();
   };
   const esperar = () => { clearTimeout(prazo); prazo = setTimeout(() => sumir('prazo'), ms); };

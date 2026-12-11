@@ -2019,14 +2019,15 @@ function retomar(id) {
   seguirFila(id);
 }
 // Apagar some da lista na hora e só vai ao banco (que só esconde: a linha fica) quando o aviso com Desfazer vai embora,
-// em 6 s; outro aviso que chegue espera na fila (toast.mjs). Fechar a página antes disso não apaga nada. Enquanto espera, a releitura não traz de
-// volta (`ocultando`, lá em cima).
+// em 6 s; outro aviso que chegue espera na fila (toast.mjs). Sair da página ou esconder a aba antes disso grava na hora,
+// com keepalive e fora da corrente `gravando`. Enquanto espera, a releitura não traz de volta (`ocultando`, lá em cima).
 function apagarComDesfazer(texto, ids, antes) {
   for (const id of ids) ocultando.add(id);
   const soltar = () => { for (const id of ids) ocultando.delete(id); };
+  const ocultarJa = () => fetch('/api/conversas/ocultar', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ ids }) }).catch(() => {}).finally(soltar);
   mostrarAviso(texto, { ms: 6000,
     acao: { texto: 'Desfazer', fazer: () => { soltar(); devolver(antes, ids); } },
-    aoSumir: () => { enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); } });
+    aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); } });
 }
 // Desfazer: as conversas voltam ao lugar de antes; as que chegaram nesse meio-tempo ficam no topo.
 function devolver(antes, ids) {

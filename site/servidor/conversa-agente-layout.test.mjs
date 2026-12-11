@@ -55,7 +55,8 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   };
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
-  const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+  const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
+  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
@@ -64,7 +65,7 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   const s = criarServidor({ raiz, ...(voz && { voz }), ...(banco && { banco }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
-  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, iniciosDaVoz, travar: (f) => { segurar = f; } };
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, ocultadas, iniciosDaVoz, travar: (f) => { segurar = f; } };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
@@ -203,6 +204,32 @@ test('lixeira de um item: "Conversa apagada · Desfazer"; o teclado alcança o D
   await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
   await r.p.waitForTimeout(300);
   assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
+});
+
+// Sair da página fecha a janela do Desfazer: o que estava pendente (o da tela e o da fila) é gravado na saída.
+test('apagar e sair da página antes dos 6 s: a exclusão sai na saída, a da fila também', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa');
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  await r.p.locator('#hist-limpar').click();
+  await r.p.waitForTimeout(1000);
+  assert.deepEqual(r.ocultadas, []);
+  await r.p.goto(r.url + '/mapa');
+  await r.p.waitForTimeout(500);
+  assert.deepEqual(r.ocultadas, [[ID(2)], [ID(1)]]);
+});
+
+test('aba escondida antes dos 6 s: a exclusão é gravada e o aviso sai', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  await r.p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await r.p.waitForTimeout(500);
+  assert.equal(ocultar(r).length, 1);
+  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
+  assert.equal(await r.p.locator('.toast').count(), 0);
+  assert.deepEqual(r.erros, []);
 });
 
 test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece depois dele', { ...sem, timeout: 90_000 }, async (t) => {
