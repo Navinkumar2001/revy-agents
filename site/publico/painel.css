@@ -221,20 +221,21 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 .contas-app h4{margin:0 0 8px;font-size:13px;font-weight:650;display:flex;align-items:center;gap:6px}
 .contas-n:not(:empty){min-width:18px;padding:1px 6px;border-radius:9px;background:var(--raised);color:var(--muted);font-size:11px;font-weight:650;text-align:center}
 .contas-lista{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.conta{padding:10px 8px 10px 12px;border-radius:10px;background:var(--poco);border:1px solid transparent}
+.conta{position:relative;padding:10px 8px 10px 14px;border-radius:10px;background:var(--poco);border:1px solid transparent}
 .conta.sem-dona{border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
 .conta.editando{border-color:var(--line)}
-.conta-topo{display:flex;align-items:flex-start;gap:8px}
-.conta-nomes{flex:1;min-width:0;display:grid;gap:5px}
-.conta-nomes strong{font-size:13px;font-weight:650;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.conta-sub{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-.conta-email{min-width:0;max-width:100%;color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conta-topo{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.conta-nomes{flex:1;min-width:0;display:grid;gap:3px}
+.conta-cabeca{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.conta-cabeca strong{min-width:0;font-size:13.5px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.conta-email,.conta-repetida{min-width:0;max-width:100%;color:var(--muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.conta-repetida{font-size:11px;opacity:.85}
 .conta-dona{display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 7px;border-radius:999px;font-size:11px;font-weight:650;line-height:1.5}
 .conta-dona::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .dona-empresa{color:var(--cyan);background:color-mix(in srgb,var(--text-muted) 10%,transparent)}
 .dona-minha{color:var(--claro);background:color-mix(in srgb,var(--text) 12%,transparent)}
 .dona-nenhuma{color:var(--amber);background:color-mix(in srgb,var(--warn) 12%,transparent)}
-.conta-icones{flex:none;display:flex;gap:2px;margin-top:-3px}
+.conta-icones{flex:none;display:flex;gap:2px;margin:-4px -2px 0 0}
 .conta-icone{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:color .15s,background .15s}
 .conta-icone svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .conta-icone:hover{color:var(--ink);background:var(--hover)}

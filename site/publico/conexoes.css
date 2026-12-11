@@ -9,7 +9,27 @@
 .bloco .linhas{margin-top:4px}
 #nova.bloco{padding:16px 18px 18px}
 .conexoes-lista .linha:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:8px}
-.conexoes-lista .contas-app{flex:1 0 100%;margin:0 0 14px}
+/* Uma entrada por conta (e-mail). Fechada: marcas dos apps, nome, rostos e seta. Aberta: as ligações dela numa trilha à esquerda. */
+.conexoes-lista>li{display:block}
+.conexoes-lista .linha-conta{width:100%}
+.marcas{display:flex;flex:none;align-items:center}
+.marcas .brand-chip{margin-left:-12px;box-shadow:0 0 0 2px var(--surface)}
+.marcas .brand-chip:first-child{margin-left:0}
+.casa .linha small{font-size:13px}
+.seta{flex:none;width:9px;height:9px;margin:0 6px 0 2px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s var(--mola,ease)}
+.linha-conta[aria-expanded=true] .seta{transform:rotate(-135deg) translate(-2px,-2px)}
+.linha-conta[aria-expanded=true] strong{color:var(--claro)}
+.conta-painel{display:grid;gap:8px;margin:0 0 16px 20px;padding-left:18px;border-left:2px solid var(--line)}
+.conta-painel .contas-app{margin:0;border:0;padding:0}
+.conta-painel .contas-lista{gap:0}
+.conta-painel .conta{padding:12px 8px 12px 14px}
+.conta-painel .conta-topo{align-items:center}
+.conta-painel .brand-chip{flex:none;width:32px;height:32px;border-radius:8px}
+.conta-painel .brand-chip img,.conta-painel .brand-chip svg{width:18px;height:18px}
+.conta-painel .conta-icones{margin:0}
+.conta-painel .conta-cabeca strong{font-size:14px}
+@media(max-width:700px){.conta-painel{margin-left:6px;padding-left:12px}.marcas .brand-chip{margin-left:-14px}}
+@media(prefers-reduced-motion:reduce){.seta{transition:none}}
 .conexoes-vazio{color:var(--muted);font-size:15px;padding:14px 0}
 .usam{display:flex;align-items:center;flex:none}
 .usam .ag-av{border-radius:50%;margin-left:-6px;border:2px solid var(--surface)}
