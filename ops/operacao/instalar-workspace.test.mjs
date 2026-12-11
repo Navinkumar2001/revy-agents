@@ -305,11 +305,15 @@ test("identidade: vazio com terminal pergunta o que falta e grava", async (t) =>
   assert.deepEqual(JSON.parse(readFileSync(join(ws, "config", "identidade-git.json"), "utf8")), { padrao: { nome: "Ana Maria", email: "ana@exemplo.com" }, repos: {} });
 });
 
-test("instalacao.json grava { workspace, dono }; outro workspace no mesmo motor é recusado", (t) => {
+test("instalacao.json grava o workspace, o dono e os nomes escritos no cliente.json; outro workspace no mesmo motor é recusado", (t) => {
   const motor = temporaria(t, "instalar-motor-");
   const ws = temporaria(t);
   gravarInstalacao(motor, { workspace: ws, dono: "jose-da-silva" });
   assert.deepEqual(JSON.parse(readFileSync(arquivoDaInstalacao(motor), "utf8")), { workspace: ws, dono: "jose-da-silva" });
+  mkdirSync(join(ws, "config"), { recursive: true });
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ local: true, perfil: "jose", prefixoUnits: "jose-", rotuloMac: "NÃO VALE" }));
+  gravarInstalacao(motor, { workspace: ws, dono: "jose-da-silva" });
+  assert.deepEqual(JSON.parse(readFileSync(arquivoDaInstalacao(motor), "utf8")), { workspace: ws, dono: "jose-da-silva", perfil: "jose", prefixoUnits: "jose-" });
   gravarInstalacao(motor, { workspace: ws, dono: "jose-da-silva" });
   const outro = temporaria(t);
   assert.throws(() => gravarInstalacao(motor, { workspace: outro, dono: "jose-da-silva" }), (e) => {

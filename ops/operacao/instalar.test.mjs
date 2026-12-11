@@ -15,6 +15,7 @@ import {
 } from "./instalar.mjs";
 
 const SENHA = "senha-bem-longa";
+const NOMES = { perfil: "revy", prefixoUnits: "revy-", rotuloMac: "dev.revy.", projetoBanco: "revy-banco" }; // os do modelo
 const MODELO_JSON = (ws) => join(ws, "config", "modelo.json");
 
 function temporaria(t, prefixo) {
@@ -81,7 +82,7 @@ test("sem senha: prepara tudo na ordem da spec e para com 11 e a frase própria;
     "config do gateway: válida",
     FALTA_SENHA,
   ]);
-  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "ana" });
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "ana", ...NOMES });
 });
 
 test("com senha: registra os serviços, espera a saúde e imprime a URL e o conecte um modelo", async (t) => {
@@ -146,7 +147,7 @@ test("rodar de novo sem --workspace e sem --dono fica no mesmo workspace e no pr
   assert.equal(await instalar({}, dep()), SAIDA.faltaSenha);
   assert.ok(linhas.includes(`workspace: ${ws}`));
   assert.ok(linhas.includes("dono: e2e"));
-  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e" });
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e", ...NOMES });
   assert.equal(existsSync(join(casa, "brain")), false);
 });
 
@@ -166,7 +167,7 @@ test("motor que já instala outro workspace: para com 1 antes de qualquer passo 
   assert.deepEqual(linhas, [`este motor já instala ${ws}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, num workspace com nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)`]);
   assert.equal(existsSync(outro), false);
   assert.deepEqual(ordem, []);
-  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e" });
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e", ...NOMES });
 });
 
 // Outra instalação deste computador, com os nomes do modelo.
@@ -232,12 +233,73 @@ test("serviços, perfil e banco deste mesmo motor e workspace, ou de pastas que 
   }
 });
 
+// Um ~/.openclaw-revy com esta config (texto), ou sem config nenhuma.
+function porPerfil(casa, config) {
+  mkdirSync(join(casa, ".openclaw-revy"));
+  if (config !== undefined) writeFileSync(join(casa, ".openclaw-revy", "openclaw.json"), config);
+}
+const configDoPerfil = (motor) => JSON.stringify({ plugins: { load: { paths: [`${motor.split("\\").join("/")}/ops/agente/plugin`] } } });
+
+test("pasta do perfil que já tem a config de outro OpenClaw: recusa antes de criar qualquer coisa, e a config fica como estava", async (t) => {
+  for (const config of ["{}", JSON.stringify({ plugins: { load: { paths: ["C:/meu/plugin"] } } }), '{"meia": ']) {
+    const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
+    porPerfil(casa, config);
+    assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.erro);
+    assert.equal(linhas.at(-1), `${join(casa, ".openclaw-revy")} já existe e não é desta instalação: pode ser de outro OpenClaw seu. Não mexi em nada. Use outro "perfil" no config/cliente.json deste workspace ou, se essa pasta não serve mais, mude o nome dela`);
+    assert.equal(readFileSync(join(casa, ".openclaw-revy", "openclaw.json"), "utf8"), config);
+    assert.equal(existsSync(ws), false);
+    assert.equal(lerInstalacao({ motor }), null);
+    assert.deepEqual(ordem, []);
+  }
+});
+
+test("pasta do perfil sem config, de um motor que não existe mais ou deste motor: instala; a config que estragou depois de instalar também passa", async (t) => {
+  for (const config of [() => undefined, ({ casa }) => configDoPerfil(join(casa, "motor-que-sumiu")), ({ motor }) => configDoPerfil(motor)]) {
+    const b = bancada(t);
+    porPerfil(b.casa, config(b));
+    assert.equal(await instalar({ workspace: b.ws }, b.dep()), SAIDA.faltaSenha, b.linhas.at(-1));
+    writeFileSync(join(b.casa, ".openclaw-revy", "openclaw.json"), '{"meia": ');
+    assert.equal(await instalar({}, b.dep()), SAIDA.faltaSenha, b.linhas.at(-1));
+  }
+});
+
+test("nome trocado no cliente.json depois de instalar: o instalar recusa, e aceita depois do --desinstalar, menos o do banco", async (t) => {
+  const { motor, ws, ordem, linhas, dep } = bancada(t);
+  assert.equal(await instalar({ workspace: ws, dono: "ana" }, dep()), SAIDA.faltaSenha);
+  const arquivo = join(ws, "config", "cliente.json");
+  const cliente = JSON.parse(readFileSync(arquivo, "utf8"));
+  const com = (campos) => writeFileSync(arquivo, JSON.stringify({ ...cliente, ...campos }));
+  com({ prefixoUnits: "ana-" });
+  ordem.length = 0;
+  assert.equal(await instalar({}, dep()), SAIDA.erro);
+  assert.equal(linhas.at(-1), `os nomes em ${arquivo} não são os desta instalação: prefixoUnits era "revy-" e agora é "ana-". Não mexi em nada. Nesse arquivo, ponha "prefixoUnits": "revy-" e rode de novo; para trocar de nome, depois disso rode node ops/operacao/instalar.mjs --desinstalar`);
+  assert.deepEqual(ordem, []);
+  writeFileSync(join(motor, "estado", "instalacao.json"), JSON.stringify({ ...lerInstalacao({ motor }), desinstalado: true }));
+  com({ projetoBanco: "ana-banco" });
+  assert.equal(await instalar({}, dep()), SAIDA.erro);
+  assert.match(linhas.at(-1), /projetoBanco era "revy-banco" e agora é "ana-banco"/);
+  com({ prefixoUnits: "ana-" });
+  assert.equal(await instalar({}, dep()), SAIDA.faltaSenha, linhas.at(-1));
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "ana", ...NOMES, prefixoUnits: "ana-" });
+});
+
+test("Docker que não responde, ou banco num disco que não responde: não instala por cima do que não dá para saber de quem é", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  const executar = () => ({ status: null, stdout: null, stderr: null, error: Object.assign(new Error("x"), { code: "ETIMEDOUT" }) });
+  assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "não deu para ver se já existe um banco revy-banco: ETIMEDOUT. Não mexi em nada; confira se o Docker está aberto");
+  const longe = process.platform === "win32" ? `${[..."ZYXWVUTSRQPONMLKJIHG"].find((l) => !existsSync(`${l}:\\`))}:\\brain` : "/mnt/disco-que-nao-existe/brain";
+  assert.equal(await instalar({ workspace: ws }, dep({ donoDoBanco: () => ({ motor: longe, workspace: longe }) })), SAIDA.erro);
+  assert.equal(linhas.at(-1), `o banco revy-banco aponta para ${longe}, num disco que não responde: não dá para saber de quem é. Não mexi em nada. Ligue o disco e rode de novo`);
+  assert.equal(existsSync(ws), false);
+});
+
 test("volume do banco que ficou de outra vez e workspace sem a senha dele: recusa antes de criar; com a senha no .env, segue", async (t) => {
   const { ws, linhas, dep } = bancada(t);
   // O docker de verdade não roda: container nenhum, volume sim.
   const executar = (comando, args) => {
     assert.equal(comando, "docker");
-    return args[0] === "volume" ? { status: 0, stdout: "[]", stderr: "" } : { status: 1, stdout: "", stderr: "no such object" };
+    return args[0] === "volume" ? { status: 0, stdout: "[]", stderr: "" } : { status: 1, stdout: "", stderr: "Error response from daemon: No such container: x" };
   };
   assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.erro);
   assert.equal(linhas.at(-1), "já existe um banco revy-banco, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Instale no workspace de antes (--workspace <pasta>) ou, se não precisa mais desses dados, apague com docker rm -f revy-banco-banco-1 e docker volume rm revy-banco_dados");
@@ -539,7 +601,7 @@ test("CLI senha: 0 gravada, 1 sem instalação, 2 sem terminal, 130 no Ctrl-C, c
 test("CLI: --workspace e --dono chegam ao instalar", async (t) => {
   const { motor, ws, dep } = bancada(t);
   assert.equal(await principal(["--workspace", ws, "--dono", "José"], dep()), SAIDA.faltaSenha);
-  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "jose" });
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "jose", ...NOMES });
 });
 
 test("CLI: opção desconhecida, valor faltando ou mistura mostram o uso no stderr com 2 e não instalam", async (t) => {

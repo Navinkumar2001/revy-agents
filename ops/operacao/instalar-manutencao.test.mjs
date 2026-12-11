@@ -22,6 +22,11 @@ const SENHA_DO_BANCO = "senha-do-banco-de-teste";
 const DESINSTALAR = "node ops/operacao/instalar.mjs --desinstalar";
 const PARAR = `parar ${CONJUNTO_LOCAL}`;
 const apagarSim = async () => "apagar";
+const { local: _, ...NOMES } = CLIENTE; // os que o instalar anota
+
+// A config que o gateway.sh grava no perfil: o plugin fica no motor de quem o usa.
+const configDoPerfil = (motor) => JSON.stringify({ plugins: { load: { paths: [`${motor.split("\\").join("/")}/ops/agente/plugin`] } } });
+const semNada = { status: 1, stdout: "", stderr: "Error response from daemon: No such container: x" };
 
 // Trava dos testes daqui para baixo: o desinstalar apaga de verdade, então tudo o que ele recebe é pasta temporária.
 function soTemporaria(...pastas) {
@@ -50,14 +55,17 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado } = {}) {
   mkdirSync(join(ws, "config"), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
   writeFileSync(join(ws, ".env"), `BRAIN_DB_SENHA=${SENHA_DO_BANCO}\nBRAIN_DB_PORTA=5999\n`);
-  for (const p of [".openclaw", ".openclaw-revy"]) {
+  for (const [p, config] of [[".openclaw", "{}"], [".openclaw-revy", configDoPerfil(motor)]]) {
     mkdirSync(join(casa, p));
-    writeFileSync(join(casa, p, "openclaw.json"), "{}");
+    writeFileSync(join(casa, p, "openclaw.json"), config);
   }
   porRuntime(motor, "2026.9.6");
   mkdirSync(join(motor, "estado"), { recursive: true });
   const arquivo = join(motor, "estado", "instalacao.json");
-  writeFileSync(arquivo, JSON.stringify({ workspace: ws, dono: "ana" }));
+  const { local: _local, ...nomes } = cliente;
+  const registro = { workspace: ws, dono: "ana", ...nomes };
+  const anotar = (campos = {}) => writeFileSync(arquivo, JSON.stringify({ ...registro, ...campos }));
+  anotar();
   const docker = [];
   const gits = [];
   const dep = (troca = {}) => ({
@@ -65,7 +73,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado } = {}) {
     registros: () => [],
     executar: (comando, args) => {
       assert.equal(comando, "docker");
-      if (args.includes("inspect")) return { status: 1, stdout: "", stderr: "no such object" };
+      if (args.includes("inspect")) return semNada;
       docker.push(args);
       ordem.push(`docker ${args.slice(args.indexOf("-f") + 2).join(" ")}`);
       return { status: 0, stdout: "", stderr: "" };
@@ -91,13 +99,13 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado } = {}) {
     ...troca,
   });
   const migra = { banco: () => ({ migrar: async () => { ordem.push("migrar"); } }) };
-  return { motor, casa, ws, arquivo, ordem, linhas, docker, gits, dep, migra, perfil: join(casa, ".openclaw-revy"), padrao: join(casa, ".openclaw", "openclaw.json") };
+  return { motor, casa, ws, arquivo, registro, anotar, ordem, linhas, docker, gits, dep, migra, perfil: join(casa, ".openclaw-revy"), padrao: join(casa, ".openclaw", "openclaw.json") };
 }
 
 const tagJaPuxada = (args) => ({ status: 0, stdout: args[0] === "rev-parse" ? "aaa\n" : "", stderr: "" });
 
 test("--atualizar: tag estavel pelo puxarMotor, npm ci, runtime, migra e reinicia; nunca git pull", async (t) => {
-  const { ordem, linhas, gits, dep, migra, arquivo, ws } = instalada(t);
+  const { ordem, linhas, gits, dep, migra, arquivo, registro } = instalada(t);
   assert.equal(await atualizar(dep(migra)), SAIDA.ok);
   assert.ok(gits.some((a) => a.join(" ") === "fetch -q --force origin tag estavel"));
   assert.ok(gits.some((a) => a.join(" ") === "checkout -q --detach estavel"));
@@ -111,7 +119,7 @@ test("--atualizar: tag estavel pelo puxarMotor, npm ci, runtime, migra e reinici
     "banco: migrado",
     "serviços: gateway e painel reiniciados",
   ]);
-  assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), { workspace: ws, dono: "ana" });
+  assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), registro);
 });
 
 test("--atualizar fora do Windows: troca com os serviços de pé e só reinicia no fim", async (t) => {
@@ -133,14 +141,14 @@ test("--atualizar em dia: não roda npm ci nem reinicia com o runtime igual", as
 });
 
 test("--atualizar em dia com o runtime velho: para os serviços, troca o runtime e religa; se a troca falha, religa também", async (t) => {
-  const { motor, ordem, linhas, dep, migra } = instalada(t);
+  const { motor, ordem, linhas, dep, migra, anotar } = instalada(t);
   porRuntime(motor, "2026.1.1");
   const runtime = () => { ordem.push("runtime"); return "instalado"; };
   const falha = () => { throw new Error("npm não instalou o OpenClaw 2026.9.6: EBUSY"); };
   assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada, runtime: falha })), SAIDA.erro);
   assert.deepEqual(ordem, ["pausar", "retomar", "reiniciar gateway,painel"]);
   assert.equal(linhas.at(-1), "a atualização parou: npm não instalou o OpenClaw 2026.9.6: EBUSY. Os serviços foram religados. Depois rode node ops/operacao/instalar.mjs --atualizar de novo");
-  writeFileSync(join(motor, "estado", "instalacao.json"), JSON.stringify({ workspace: lerInstalacao({ motor }).workspace, dono: "ana" }));
+  anotar();
   ordem.length = 0;
   assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada, runtime })), SAIDA.ok);
   assert.deepEqual(ordem, ["pausar", "runtime", "retomar", "reiniciar gateway,painel"]);
@@ -170,8 +178,8 @@ test("--atualizar que falha depois de parar os serviços: eles voltam, e a mensa
 });
 
 test("--atualizar cortado no meio com as tarefas desligadas: a rodada seguinte religa mesmo sem internet", async (t) => {
-  const { arquivo, ws, ordem, linhas, dep, migra } = instalada(t);
-  writeFileSync(arquivo, JSON.stringify({ workspace: ws, dono: "ana", atualizando: true }));
+  const { arquivo, anotar, ordem, linhas, dep, migra } = instalada(t);
+  anotar({ atualizando: true });
   assert.equal(await atualizar(dep({ ...migra, git: () => ({ status: 1, stdout: "", stderr: "" }) })), SAIDA.erro);
   assert.deepEqual(ordem, ["retomar", "reiniciar gateway,painel"]);
   assert.equal(linhas.at(-1), "não atualizei: offline. Os serviços foram religados");
@@ -301,7 +309,8 @@ test("--desinstalar no Windows para as árvores antes de remover as tarefas; for
 
 test("--desinstalar sem perfil no cliente.json, ou com perfil inválido, não apaga nada do OpenClaw", async (t) => {
   for (const perfil of [undefined, "", "../.openclaw", "x/../../fora", "REVY"]) {
-    const { padrao, perfil: pasta, linhas, dep } = instalada(t, { cliente: { ...CLIENTE, perfil } });
+    const { padrao, perfil: pasta, linhas, dep, anotar } = instalada(t, { cliente: { ...CLIENTE, perfil } });
+    anotar({ perfil: undefined });
     assert.equal(await desinstalar({}, dep()), SAIDA.ok);
     assert.equal(existsSync(padrao), true);
     assert.equal(existsSync(pasta), true);
@@ -402,7 +411,8 @@ test("perfil que é link: recusa antes de mexer em qualquer coisa", async (t) =>
 });
 
 test("cliente.json que falta, não é local ou não diz os nomes: não mexe em nada, nem com os nomes padrão", async (t) => {
-  const { ws, perfil, ordem, linhas, dep, migra } = instalada(t);
+  const { ws, perfil, ordem, linhas, dep, migra, anotar } = instalada(t);
+  anotar({ perfil: undefined, prefixoUnits: undefined, rotuloMac: undefined, projetoBanco: undefined });
   const casos = [null, { ...CLIENTE, local: false }, { ...CLIENTE, prefixoUnits: undefined }, { ...CLIENTE, projetoBanco: "NÃO VALE" }];
   for (const cliente of casos) {
     if (cliente) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
@@ -418,9 +428,8 @@ test("cliente.json que falta, não é local ou não diz os nomes: não mexe em n
 
 test("perfil, serviço ou banco de outra instalação com os mesmos nomes: desinstalar e atualizar recusam, mesmo sem a pasta do perfil", async (t) => {
   const { motor, ws, perfil, ordem, linhas, dep, migra } = instalada(t);
-  const barras = (p) => p.split("\\").join("/");
   const outro = temporaria(t, "instalar-outro-motor-");
-  const geradaPor = (m) => writeFileSync(join(perfil, "openclaw.json"), JSON.stringify({ plugins: { load: { paths: [`${barras(m)}/ops/agente/plugin`] } } }));
+  const geradaPor = (m) => writeFileSync(join(perfil, "openclaw.json"), configDoPerfil(m));
   geradaPor(outro);
   for (const apagarDados of [false, true]) {
     assert.equal(await desinstalar({ apagarDados }, dep()), SAIDA.erro);
@@ -445,10 +454,10 @@ test("perfil, serviço ou banco de outra instalação com os mesmos nomes: desin
   assert.equal(linhas.at(-1), `o banco revy-banco é de outra instalação deste computador (workspace ${outroWs}, motor ${outro}). Não mexi em nada. Desinstale por lá`);
   assert.deepEqual(ordem, []);
   mkdirSync(perfil);
-  // O de um motor que não existe mais (a pasta mudou de lugar) e o dele mesmo seguem.
+  // O de um motor que não existe mais não impede o resto, mas fica; o dele mesmo sai.
   geradaPor(join(outro, "sumiu"));
   assert.equal(await desinstalar({}, dep()), SAIDA.ok);
-  mkdirSync(perfil);
+  assert.equal(existsSync(perfil), true);
   geradaPor(motor);
   assert.equal(await desinstalar({}, dep()), SAIDA.ok);
   assert.equal(existsSync(perfil), false);
@@ -487,7 +496,7 @@ test("com as variáveis de outro brain no shell, só o que é deste workspace é
   const codigo = await desinstalar({ apagarDados: true }, dep({
     parar: comSistemaFalso(pararServicos), remover: comSistemaFalso(removerServicos), estado: comSistemaFalso(estadoDosServicos), ler: apagarSim,
     executar: (comando, args, { env }) => {
-      if (args.includes("inspect")) return { status: 1, stdout: "", stderr: "" };
+      if (args.includes("inspect")) return semNada;
       dockers.push({ comando, args, env });
       return { status: 0, stdout: "", stderr: "" };
     },
@@ -592,4 +601,137 @@ test("CLI: --desinstalar e --apagar-dados chegam ao desinstalar, e --atualizar a
   assert.equal(existsSync(ws), true);
   assert.equal(await principal(["--desinstalar", "--apagar-dados"], dep({ ler: apagarSim })), SAIDA.ok);
   assert.equal(existsSync(ws), false);
+});
+
+// ---- só sai o que se prova que é daqui ----
+const FICOU = (perfil) => `OpenClaw: ${perfil} ficou, porque não dá para provar que é desta instalação; se for, apague à mão`;
+
+test("perfil trocado no cliente.json depois de instalar: recusa antes de mexer, e o ~/.openclaw-dev de outra pessoa fica", async (t) => {
+  const { casa, ws, perfil, ordem, linhas, dep, migra } = instalada(t);
+  const pessoal = join(casa, ".openclaw-dev");
+  mkdirSync(pessoal);
+  writeFileSync(join(pessoal, "openclaw.json"), JSON.stringify({ plugins: { load: { paths: ["C:/meu/plugin"] } } }));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ ...CLIENTE, perfil: "dev" }));
+  for (const acao of [() => desinstalar({}, dep()), () => desinstalar({ apagarDados: true }, dep()), () => atualizar(dep(migra))]) {
+    assert.equal(await acao(), SAIDA.erro);
+    assert.equal(linhas.at(-1), `os nomes em ${join(ws, "config", "cliente.json")} não são os desta instalação: perfil era "revy" e agora é "dev". Não mexi em nada. Nesse arquivo, ponha "perfil": "revy" e rode de novo`);
+  }
+  assert.deepEqual(ordem, []);
+  for (const p of [pessoal, perfil]) assert.equal(existsSync(p), true);
+});
+
+test("cada nome trocado, tirado ou inválido é dito com o valor de antes, e nada é tocado", async (t) => {
+  const { ws, ordem, linhas, dep, migra } = instalada(t);
+  for (const [campo, novo, agora] of [["prefixoUnits", "novo-", 'é "novo-"'], ["rotuloMac", "dev.novo.", 'é "dev.novo."'], ["projetoBanco", "novo-banco", 'é "novo-banco"'], ["projetoBanco", "NÃO VALE", "falta ou não vale"], ["perfil", undefined, "falta ou não vale"]]) {
+    writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ ...CLIENTE, [campo]: novo }));
+    for (const acao of [() => desinstalar({}, dep()), () => atualizar(dep(migra))]) {
+      assert.equal(await acao(), SAIDA.erro);
+      assert.ok(linhas.at(-1).includes(`: ${campo} era "${NOMES[campo]}" e agora ${agora}. Não mexi em nada. Nesse arquivo, ponha "${campo}": "${NOMES[campo]}" e rode de novo`), linhas.at(-1));
+    }
+  }
+  assert.deepEqual(ordem, []);
+});
+
+test("perfil cuja config não aponta este motor: a pasta fica, o resto da desinstalação segue e a saída diz onde ela está", async (t) => {
+  const configs = ["{}", JSON.stringify({ plugins: { load: { paths: ["C:/x/ops/tetos-plugin"] } } }), '{"plugins": ', null];
+  for (const config of configs) for (const apagarDados of [false, true]) {
+    const { ws, perfil, linhas, ordem, dep } = instalada(t);
+    const arquivo = join(perfil, "openclaw.json");
+    if (config === null) rmSync(arquivo);
+    else writeFileSync(arquivo, config);
+    writeFileSync(join(perfil, "guarda.txt"), "fica");
+    assert.equal(await desinstalar({ apagarDados }, dep({ ler: apagarSim })), SAIDA.ok, linhas.join("\n"));
+    assert.equal(existsSync(join(perfil, "guarda.txt")), true, String(config));
+    assert.ok(linhas.includes(FICOU(perfil)), linhas.join("\n"));
+    assert.equal(linhas.includes(`vai ficar: ${perfil}`), apagarDados);
+    assert.ok(!linhas.includes(`vai sumir: ${perfil}`));
+    assert.ok(ordem.includes("remover"));
+    assert.equal(existsSync(ws), !apagarDados);
+  }
+});
+
+const ROTULOS = ({ ws, motor }) => ({ "com.docker.compose.project.environment_file": join(ws, ".env"), "com.docker.compose.project.config_files": join(motor, "ops", "comum", "banco", "compose.yml") });
+// Docker falso: `rotulos` do container (null sem container), `volume` se o volume existe, `mudo` se não responde.
+const dockerCom = ({ rotulos = null, volume = false, mudo = false }, rodados) => (comando, args) => {
+  if (mudo) return { status: null, stdout: null, stderr: null, error: Object.assign(new Error("x"), { code: "ETIMEDOUT" }) };
+  if (args[0] === "inspect") return rotulos ? { status: 0, stdout: JSON.stringify(rotulos), stderr: "" } : semNada;
+  if (args[0] === "volume") return volume ? { status: 0, stdout: "[]", stderr: "" } : { status: 1, stdout: "[]", stderr: "Error response from daemon: get x: no such volume" };
+  rodados.push(args.at(-1));
+  return { status: 0, stdout: "", stderr: "" };
+};
+
+test("banco sem dono que se prove: o volume nunca é apagado nem o container parado, a pessoa é avisada e o resto segue", async (t) => {
+  for (const docker of [{ volume: true }, { rotulos: {} }, { rotulos: ROTULOS({ ws: join(tmpdir(), "ws-que-sumiu"), motor: join(tmpdir(), "motor-que-sumiu") }) }]) {
+    const { ws, perfil, linhas, dep } = instalada(t);
+    const rodados = [];
+    const d = () => dep({ ler: apagarSim, executar: dockerCom(docker, rodados) });
+    assert.equal(await desinstalar({}, d()), SAIDA.ok, linhas.join("\n"));
+    assert.ok(linhas.includes("banco: não mexi no revy-banco, porque não dá para provar que é desta instalação; se for, pare com docker stop revy-banco-banco-1"), linhas.join("\n"));
+    assert.equal(await desinstalar({ apagarDados: true }, d()), SAIDA.ok);
+    assert.ok(linhas.includes("vai ficar: volume revy-banco_dados"));
+    assert.ok(linhas.includes("banco: não mexi no revy-banco, porque não dá para provar que é desta instalação; se for, apague com docker rm -f revy-banco-banco-1 e docker volume rm revy-banco_dados"));
+    assert.deepEqual(rodados, []);
+    for (const p of [ws, perfil]) assert.equal(existsSync(p), false);
+  }
+});
+
+test("banco que os rótulos dizem ser daqui: sai, com o motor ou o workspace no mesmo lugar", async (t) => {
+  const { motor, ws, dep } = instalada(t);
+  const rodados = [];
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, executar: dockerCom({ rotulos: ROTULOS({ ws, motor }) }, rodados) })), SAIDA.ok);
+  assert.deepEqual(rodados, ["-v"]);
+});
+
+test("Docker que estoura o prazo: o volume não é apagado e a rodada seguinte, com ele de volta, termina", async (t) => {
+  const { motor, ws, arquivo, linhas, dep } = instalada(t);
+  const rodados = [];
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, executar: dockerCom({ mudo: true }, rodados) })), SAIDA.erro);
+  assert.ok(linhas.includes("volume revy-banco_dados: o Docker não respondeu; só apago se der para saber que é desta instalação"));
+  assert.ok(!linhas.includes("vai sumir: volume revy-banco_dados"));
+  assert.equal(linhas.at(-3), "não terminei: o volume revy-banco_dados não foi apagado: ETIMEDOUT; confira se o Docker está aberto");
+  assert.deepEqual(rodados, []);
+  for (const p of [join(ws, ".env"), arquivo]) assert.equal(existsSync(p), true);
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, executar: dockerCom({ rotulos: ROTULOS({ ws, motor }) }, rodados) })), SAIDA.ok);
+  assert.deepEqual(rodados, ["-v"]);
+});
+
+test("instalacao.json sem os nomes: nada se prova por eles; serviços e workspace saem, perfil e volume ficam", async (t) => {
+  const { motor, ws, perfil, arquivo, linhas, dep } = instalada(t);
+  writeFileSync(arquivo, JSON.stringify({ workspace: ws, dono: "ana" }));
+  const rodados = [];
+  const executar = dockerCom({ rotulos: ROTULOS({ ws, motor }) }, rodados);
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, executar })), SAIDA.ok);
+  assert.ok(linhas.includes(FICOU(perfil)));
+  assert.deepEqual(rodados, []);
+  assert.equal(existsSync(perfil), true);
+  assert.equal(existsSync(ws), false);
+});
+
+test("perfil apagado pela metade, já sem a config que prova o dono: a rodada seguinte termina", async (t) => {
+  const { perfil, linhas, dep } = instalada(t);
+  writeFileSync(join(perfil, "preso.txt"), "x");
+  const metade = async (pasta) => { soTemporaria(pasta); rmSync(join(pasta, "openclaw.json")); throw new Error("EBUSY: resource busy or locked"); };
+  assert.equal(await desinstalar({}, dep({ apagar: metade })), SAIDA.erro);
+  assert.equal(await desinstalar({}, dep()), SAIDA.ok);
+  assert.equal(existsSync(perfil), false);
+  assert.ok(linhas.includes(`OpenClaw: apaguei ${perfil}`));
+});
+
+// Uma pasta num disco que não está ligado agora.
+const discoDesligado = () => (process.platform === "win32" ? `${[..."ZYXWVUTSRQPONMLKJIHG"].find((l) => !existsSync(`${l}:\\`))}:\\brain` : "/mnt/disco-que-nao-existe/brain");
+
+test("dono num disco que não responde é desconhecido: o perfil e o volume ficam, e serviço que aponta para lá faz recusar", async (t) => {
+  const longe = discoDesligado();
+  const { perfil, ordem, linhas, dep, migra } = instalada(t);
+  writeFileSync(join(perfil, "openclaw.json"), configDoPerfil(longe));
+  const registros = () => [{ rotulo: "revy-gateway", motor: longe, workspace: longe }];
+  for (const acao of [() => desinstalar({}, dep({ registros })), () => atualizar(dep({ ...migra, registros }))]) {
+    assert.equal(await acao(), SAIDA.erro);
+    assert.equal(linhas.at(-1), `o serviço revy-gateway aponta para ${longe}, num disco que não responde: não dá para saber de quem é. Não mexi em nada. Ligue o disco e rode de novo`);
+  }
+  assert.deepEqual(ordem, []);
+  const rodados = [];
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, executar: dockerCom({ rotulos: ROTULOS({ ws: longe, motor: longe }) }, rodados) })), SAIDA.ok);
+  assert.deepEqual(rodados, []);
+  assert.equal(existsSync(perfil), true);
 });

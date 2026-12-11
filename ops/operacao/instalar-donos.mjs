@@ -1,14 +1,16 @@
 // De quem são os nomes de uma instalação local: a pasta ~/.openclaw-<perfil>, os serviços e o banco. Os workspaces saem do
 // mesmo modelo, com os mesmos nomes, e duas instalações no mesmo computador usariam a mesma pasta, os mesmos serviços e o
-// mesmo volume: uma derrubaria a outra, e desinstalar uma apagaria os dados da outra. Aqui só se lê.
+// mesmo volume: uma derrubaria a outra, e desinstalar uma apagaria os dados da outra. Aqui só se lê, e só é daqui o que se
+// prova: dono que não dá para saber não é daqui nem de outra, e quem apaga deixa no lugar.
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, parse, resolve } from "node:path";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerInstalacao } from "../comum/raizes.mjs";
 import { lerJson } from "../comum/util.mjs";
-import { NOMES_PROPRIOS } from "./instalar-workspace.mjs";
+import { ABRA_O_DOCKER, ultimaLinha } from "./instalar-comum.mjs";
+import { NOMES_DA_INSTALACAO, NOMES_PROPRIOS, nomesEscritos } from "./instalar-workspace.mjs";
 
 const TETO_DOCKER_MS = 15_000;
 const DESINSTALE_POR_LA = "Desinstale por lá";
@@ -26,41 +28,102 @@ export function pastaDoPerfil(casa, perfil) {
   return pasta;
 }
 
-// Pasta que não é a daqui. A que não existe mais não é de ninguém: o motor ou o workspace mudou de lugar, ou foi apagado.
-const deOutro = (pasta, daqui) => Boolean(pasta) && existsSync(pasta) && !mesmaPasta(pasta, daqui);
+// Onde o macOS e o Linux montam disco externo e de rede.
+const MONTAGEM = /^(\/Volumes\/[^/]+|\/mnt\/[^/]+|\/media\/[^/]+\/[^/]+|\/run\/media\/[^/]+\/[^/]+)/;
+
+// Disco desligado ou de rede fora do ar, ou pasta que o sistema não deixa olhar: não dá para dizer se a pasta existe.
+export function foraDeAlcance(pasta) {
+  try {
+    statSync(pasta);
+    return false;
+  } catch (e) {
+    if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return true;
+    return !existsSync(resolve(pasta).match(MONTAGEM)?.[1] ?? parse(resolve(pasta)).root);
+  }
+}
+
+// De quem é o caminho que uma config, um serviço ou um container aponta: "daqui", "outra", "sumiu" (o motor ou o workspace
+// mudou de lugar ou foi apagado), "fora" (fora de alcance) ou null sem caminho.
+function deQuem(pasta, daqui) {
+  if (!pasta) return null;
+  if (mesmaPasta(pasta, daqui)) return "daqui";
+  if (existsSync(pasta)) return "outra";
+  return foraDeAlcance(pasta) ? "fora" : "sumiu";
+}
+
+// Lança se o cliente.json em `nomesDe` não tem os nomes anotados na instalação: com outro nome, o que foi instalado ficaria
+// para trás e o que é de outro brain seria atingido. Instalação sem nomes anotados passa, e nada dela se prova por eles.
+export function exigirNomesGravados(instalacao, nomesDe, { ws, campos = NOMES_DA_INSTALACAO, depois = "rode de novo" }) {
+  if (!temNomesGravados(instalacao)) return;
+  const agora = nomesEscritos(nomesDe);
+  const mudaram = campos.filter((campo) => instalacao[campo] !== agora[campo]);
+  if (!mudaram.length) return;
+  const diferencas = mudaram.map((campo) => `${campo} era ${JSON.stringify(instalacao[campo]) ?? "vazio"} e agora ${agora[campo] === undefined ? "falta ou não vale" : `é ${JSON.stringify(agora[campo])}`}`);
+  const conserto = mudaram.map((campo) => (instalacao[campo] === undefined ? `tire "${campo}"` : `ponha "${campo}": ${JSON.stringify(instalacao[campo])}`));
+  throw new Error(`os nomes em ${join(ws, "config", "cliente.json")} não são os desta instalação: ${diferencas.join("; ")}. Não mexi em nada. Nesse arquivo, ${conserto.join(", ")} e ${depois}`);
+}
+
+export const temNomesGravados = (instalacao) => NOMES_DA_INSTALACAO.some((campo) => instalacao?.[campo] !== undefined);
 
 function recusar(oQue, { motor, workspace }, saida) {
   const ws = workspace ?? lerInstalacao({ motor })?.workspace;
   throw new Error(`${oQue} é de outra instalação deste computador (${[ws && `workspace ${ws}`, motor && `motor ${resolve(motor)}`].filter(Boolean).join(", ")}). Não mexi em nada. ${saida}`);
 }
 
-// O gateway.sh grava na config do perfil o caminho do plugin, que fica no motor de quem usa o perfil.
-function motorDoPerfil(pasta) {
+const recusarFora = (oQue, pasta) => {
+  throw new Error(`${oQue} aponta para ${pasta}, num disco que não responde: não dá para saber de quem é. Não mexi em nada. Ligue o disco e rode de novo`);
+};
+
+// A pasta do perfil e de quem ela é: null se não existe, senão { dono, motor, config }. `dono` é o do deQuem, ou
+// "desconhecido" se a config não aponta o motor de um brain. O gateway.sh grava nela o caminho do plugin, que fica no motor
+// de quem usa o perfil.
+export function donoDoPerfil(pasta, { motor }) {
+  if (!existsSync(pasta)) return null;
   const FIM = "/ops/agente/plugin";
-  const caminhos = lerJson(join(pasta, "openclaw.json"))?.plugins?.load?.paths;
-  return (Array.isArray(caminhos) ? caminhos : []).find((p) => typeof p === "string" && p.endsWith(FIM))?.slice(0, -FIM.length) ?? null;
+  const arquivo = join(pasta, "openclaw.json");
+  const dado = lerJson(arquivo);
+  const caminhos = dado?.plugins?.load?.paths;
+  const doPerfil = (Array.isArray(caminhos) ? caminhos : []).find((p) => typeof p === "string" && p.endsWith(FIM))?.slice(0, -FIM.length) ?? null;
+  return { dono: deQuem(doPerfil, motor) ?? "desconhecido", motor: doPerfil, config: dado ? "lida" : existsSync(arquivo) ? "ilegível" : "falta" };
+}
+
+// Instalar grava a config na pasta do perfil: a que já tem uma só serve se for daqui, ou de um motor que não existe mais.
+// Config estragada de perfil que esta instalação já anotou também: o gateway a refaz.
+function exigirPerfilLivre(pasta, achado, anotado) {
+  if (achado.config === "falta" || ["daqui", "sumiu"].includes(achado.dono) || (anotado && achado.config === "ilegível")) return;
+  if (achado.dono === "fora") recusarFora(pasta, achado.motor);
+  throw new Error(`${pasta} já existe e não é desta instalação: pode ser de outro OpenClaw seu. Não mexi em nada. Use outro "perfil" no config/cliente.json deste workspace ou, se essa pasta não serve mais, mude o nome dela`);
 }
 
 // Lança se a pasta do perfil ou um serviço com os nomes de `nomesDe` (a pasta que tem o config/cliente.json) é de outra
-// instalação. `registros` é o do servico.mjs. `instalando` troca o conselho do fim da frase.
+// instalação. `registros` é o do servico.mjs. `instalando` troca o conselho do fim da frase e não aceita perfil sem dono.
 export function exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalando = false }) {
   const saida = instalando ? COMO_INSTALAR : DESINSTALE_POR_LA;
   const { perfil } = lerCliente(nomesDe);
   const pasta = perfil && pastaDoPerfil(casa, perfil);
-  const doPerfil = pasta && motorDoPerfil(pasta);
-  if (deOutro(doPerfil, motor)) recusar(pasta, { motor: doPerfil }, saida);
+  const achado = pasta && donoDoPerfil(pasta, { motor });
+  if (achado?.dono === "outra") recusar(pasta, { motor: achado.motor }, saida);
+  if (achado && instalando) exigirPerfilLivre(pasta, achado, lerInstalacao({ motor })?.perfil === perfil);
   for (const r of registros({ raiz: nomesDe, casa })) {
     if (!r.motor && !r.workspace) throw new Error(`o serviço ${r.rotulo} já existe e não é de um brain. Não mexi em nada. ${saida}`);
-    if (deOutro(r.motor, motor) || deOutro(r.workspace, ws)) recusar(`o serviço ${r.rotulo}`, r, saida);
+    const donos = [[r.motor, deQuem(r.motor, motor)], [r.workspace, deQuem(r.workspace, ws)]];
+    if (donos.some(([, dono]) => dono === "outra")) recusar(`o serviço ${r.rotulo}`, r, saida);
+    const fora = donos.find(([, dono]) => dono === "fora");
+    if (fora) recusarFora(`o serviço ${r.rotulo}`, fora[0]);
   }
 }
 
-// O banco que já existe com este nome: null se não há (ou o Docker não responde), senão de qual motor e workspace o
-// container subiu. Só com o volume, sem container, os dois são null.
+// O banco que já existe com este nome: null se o Docker diz que não há, senão de qual motor e workspace o container subiu.
+// Os dois são null só com o volume, sem container, e quando o Docker não responde (`semResposta`, com o que ele disse).
 export function donoDoBancoNoDocker(projeto, { executar = spawnSync } = {}) {
   const docker = (args) => executar("docker", args, { encoding: "utf8", timeout: TETO_DOCKER_MS, windowsHide: true });
+  const naoHa = (r) => r.status !== null && /no such (object|container|volume)/i.test(String(r.stderr ?? ""));
   const r = docker(["inspect", "--type", "container", "-f", "{{json .Config.Labels}}", containerDoBanco({ projetoBanco: projeto })]);
-  if (r.status !== 0) return docker(["volume", "inspect", `${projeto}_dados`]).status === 0 ? { motor: null, workspace: null } : null;
+  if (r.status !== 0) {
+    const volume = naoHa(r) ? docker(["volume", "inspect", `${projeto}_dados`]) : r;
+    if (volume.status === 0) return { motor: null, workspace: null };
+    return naoHa(volume) ? null : { motor: null, workspace: null, semResposta: ultimaLinha(volume) };
+  }
   let rotulos = {};
   try { rotulos = JSON.parse(r.stdout) ?? {}; } catch { /* sem rótulo que sirva: dono desconhecido */ }
   const arquivo = (nome) => String(rotulos[`com.docker.compose.project.${nome}`] ?? "").split(",")[0];
@@ -69,17 +132,32 @@ export function donoDoBancoNoDocker(projeto, { executar = spawnSync } = {}) {
   return { motor, workspace: env ? dirname(env) : null };
 }
 
-// O banco é de quem tem a senha, que fica no .env do workspace: com o workspace igual, o motor pode ser outro.
-const bancoDeOutro = (dono, { motor, ws }) => (dono.workspace && existsSync(dono.workspace) ? !mesmaPasta(dono.workspace, ws) : deOutro(dono.motor, motor));
+// De quem é o banco que o `donoDoBanco` achou, como o deQuem, ou "desconhecido". Ele é de quem tem a senha, que fica no .env
+// do workspace: com o workspace igual, o motor pode ser outro.
+export function situacaoDoBanco(achado, { motor, ws }) {
+  if (!achado) return null;
+  const peloWs = deQuem(achado.workspace, ws);
+  if (peloWs && peloWs !== "sumiu") return peloWs;
+  const peloMotor = deQuem(achado.motor, motor);
+  return peloMotor && peloMotor !== "sumiu" ? peloMotor : "desconhecido";
+}
 
-// Lança se o banco com o nome de `nomesDe` é de outra instalação ou, instalando, se este workspace não tem a senha dele.
+// Lança se o banco com o nome de `nomesDe` é de outra instalação ou, instalando, se não dá para saber de quem é ou este
+// workspace não tem a senha dele. Devolve o que o `donoDoBanco` achou.
 export function exigirBancoDaqui(nomesDe, { motor, ws, donoDoBanco, instalando = false }) {
   const { projetoBanco } = lerCliente(nomesDe);
-  const dono = donoDoBanco(projetoBanco);
-  if (!dono) return;
-  if (bancoDeOutro(dono, { motor, ws })) recusar(`o banco ${projetoBanco}`, dono, instalando ? COMO_INSTALAR : DESINSTALE_POR_LA);
+  const achado = donoDoBanco(projetoBanco);
+  if (!achado) return null;
+  const dono = situacaoDoBanco(achado, { motor, ws });
+  if (dono === "outra") recusar(`o banco ${projetoBanco}`, achado, instalando ? COMO_INSTALAR : DESINSTALE_POR_LA);
+  if (!instalando) return achado;
+  if (achado.semResposta) throw new Error(`não deu para ver se já existe um banco ${projetoBanco}: ${achado.semResposta}. Não mexi em nada; ${ABRA_O_DOCKER}`);
+  if (dono === "fora") recusarFora(`o banco ${projetoBanco}`, achado.workspace ?? achado.motor);
   const { BRAIN_DB_SENHA, BRAIN_DB_URL } = lerVariaveis(ws);
-  if (instalando && !BRAIN_DB_SENHA && !BRAIN_DB_URL) {
-    throw new Error(`já existe um banco ${projetoBanco}, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Instale no workspace de antes (--workspace <pasta>) ou, se não precisa mais desses dados, apague com docker rm -f ${containerDoBanco({ projetoBanco })} e docker volume rm ${projetoBanco}_dados`);
+  if (!BRAIN_DB_SENHA && !BRAIN_DB_URL) {
+    throw new Error(`já existe um banco ${projetoBanco}, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Instale no workspace de antes (--workspace <pasta>) ou, se não precisa mais desses dados, apague com ${apagarBancoNaMao(projetoBanco)}`);
   }
+  return achado;
 }
+
+export const apagarBancoNaMao = (projeto) => `docker rm -f ${containerDoBanco({ projetoBanco: projeto })} e docker volume rm ${projeto}_dados`;

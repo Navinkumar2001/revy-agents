@@ -8,9 +8,10 @@ import { createInterface } from "node:readline/promises";
 import { dirname, join, resolve } from "node:path";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { primeiraLivre, portaLivre } from "../comum/portas.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
-import { gravarAtomico } from "../comum/util.mjs";
+import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { definirPapel, donoDe, lerPessoas, registrar, sincronizar } from "../pessoas/pessoa.mjs";
 import { slugDaPessoa } from "../pessoas/pessoa-base.mjs";
 
@@ -182,6 +183,15 @@ function dadosDaUrl(url) {
 }
 
 export const NOMES_PROPRIOS = "nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)";
+export const NOMES_DA_INSTALACAO = Object.freeze(["perfil", "prefixoUnits", "rotuloMac", "projetoBanco"]);
+
+// Os nomes que o config/cliente.json de `pasta` traz escritos e válidos. O que falta não vira o padrão do lerCliente
+// ("brain-", "brain-banco"), que pode ser o nome de outro brain deste computador.
+export function nomesEscritos(pasta) {
+  const cliente = lerCliente(pasta);
+  const escrito = lerJson(join(pasta, "config", "cliente.json")) ?? {};
+  return Object.fromEntries(NOMES_DA_INSTALACAO.filter((campo) => escrito[campo] !== undefined && escrito[campo] === cliente[campo]).map((campo) => [campo, cliente[campo]]));
+}
 
 // Um motor instala um workspace só (R1): lança se este já instala outro. No Windows c:\x e C:\X são a mesma pasta.
 export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.platform } = {}) {
@@ -193,10 +203,10 @@ export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.pl
   }
 }
 
-// Estado da instalação no motor.
+// Estado da instalação no motor, com os nomes em uso: é por eles que o --desinstalar prova o que é desta instalação.
 export function gravarInstalacao(motor, { workspace, dono }) {
   exigirMesmoWorkspace(motor, workspace);
-  gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono }, null, 2) + "\n");
+  gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono, ...nomesEscritos(workspace) }, null, 2) + "\n");
 }
 
 const TETO_COMMIT_MS = 60_000;

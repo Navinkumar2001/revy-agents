@@ -4,15 +4,19 @@ import { existsSync, lstatSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
-import { lerCliente } from "../comum/cliente.mjs";
+import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosDoEnv, segredosDoProcesso } from "../comum/mascara.mjs";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { lerEscondido } from "../comum/terminal.mjs";
-import { gravarAtomico, lerJson } from "../comum/util.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
-import { caminhoReal, dobrarCaixa, donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, pastaDoPerfil } from "./instalar-donos.mjs";
+import {
+  apagarBancoNaMao, caminhoReal, dobrarCaixa, donoDoBancoNoDocker, donoDoPerfil, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, pastaDoPerfil, situacaoDoBanco,
+  temNomesGravados,
+} from "./instalar-donos.mjs";
 import { instalarRuntime, pastaDoRuntime, rodarNpm, versaoDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
+import { nomesEscritos } from "./instalar-workspace.mjs";
 import {
   CONJUNTO_LOCAL, dentroDeServico, estado as estadoDosServicos, parar as pararServicos, pausar as pausarServicos, registros as registrosDosServicos,
   reiniciar as reiniciarServicos, remover as removerServicos, retomar as retomarServicos,
@@ -31,12 +35,13 @@ function anotarInstalacao(motor, campos) {
   gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ ...lerInstalacao({ motor }), ...campos }, null, 2) + "\n");
 }
 
-// O cliente.json desta instalação, com os nomes de serviço e de banco escritos nele. Faltando um, o lerCliente daria o
-// padrão ("brain-", "brain-banco"), e parar ou apagar por ele atingiria outro brain deste computador.
-function clienteDaInstalacao(ws) {
+// O cliente.json desta instalação, com os nomes de serviço e de banco escritos nele e iguais aos anotados ao instalar.
+function clienteDaInstalacao(instalacao) {
+  const ws = resolve(instalacao.workspace);
   const cliente = lerCliente(ws);
-  const escrito = lerJson(join(ws, "config", "cliente.json")) ?? {};
-  if (cliente.local !== true || ["prefixoUnits", "rotuloMac", "projetoBanco"].some((campo) => escrito[campo] !== cliente[campo])) {
+  const nomes = nomesEscritos(ws);
+  if (cliente.local === true) exigirNomesGravados(instalacao, ws, { ws });
+  if (cliente.local !== true || ["prefixoUnits", "rotuloMac", "projetoBanco"].some((campo) => nomes[campo] === undefined)) {
     throw new Error(`config/cliente.json de ${ws} falta ou não diz quais são os serviços e o banco desta instalação: não mexi em nada. Conserte o arquivo; se ele sumiu, rode node ops/operacao/instalar.mjs, que o recria`);
   }
   return cliente;
@@ -116,7 +121,7 @@ export async function atualizar(dep = {}) {
     return SAIDA.erro;
   };
   try {
-    clienteDaInstalacao(ws);
+    clienteDaInstalacao(instalacao);
     exigirNomesDaqui(ws, { motor, ws, casa, registros });
     exigirDeFora(ws, dentroDe);
     const limpo = ambienteDaInstalacao(ws, { motor, ambiente });
@@ -227,7 +232,8 @@ async function semConfirmacao(ler, comando) {
 }
 
 // Tira os serviços e o perfil do OpenClaw e para o banco. Com `apagarDados`, e só depois de a pessoa confirmar, apaga também
-// o volume, o workspace e o instalacao.json. Para no primeiro passo que falha, diz o que já saiu e rodar de novo termina.
+// o volume, o workspace e o instalacao.json. A pasta do perfil e o volume só saem se for provado que são daqui; sem isso
+// ficam, a mensagem diz onde, e o resto segue. Para no primeiro passo que falha, diz o que já saiu e rodar de novo termina.
 // Devolve um código de SAIDA e nunca lança.
 export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
   const { motor = raizDoMotor(), casa = homedir(), plataforma = process.platform, ambiente = process.env, executar = spawnSync, ler = lerEscondido, dormir = dormirDeVerdade, log = console.log, erro = console.error } = dep;
@@ -260,18 +266,28 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
   };
   let comecou = false;
   try {
-    const cliente = soFaltaApagar ? null : clienteDaInstalacao(ws);
+    const cliente = soFaltaApagar ? null : clienteDaInstalacao(instalacao);
+    const temNomes = temNomesGravados(instalacao);
     const volume = cliente && `${cliente.projetoBanco}_dados`;
+    let banco = null;
     const perfil = cliente?.perfil ? pastaDoPerfil(casa, cliente.perfil) : null;
     if (perfil) recusarLink(perfil);
     if (cliente) {
       exigirNomesDaqui(ws, { motor, ws, casa, registros });
-      exigirBancoDaqui(ws, { motor, ws, donoDoBanco });
+      banco = exigirBancoDaqui(ws, { motor, ws, donoDoBanco });
       exigirDeFora(ws, dentroDe);
     }
+    // Uma rodada que parou apagando o perfil já pode ter levado a config que prova de quem ele é.
+    const doPerfil = perfil && donoDoPerfil(perfil, { motor });
+    const apagaPerfil = Boolean(doPerfil) && temNomes && (doPerfil.dono === "daqui" || (instalacao.apagandoPerfil === true && doPerfil.config === "falta"));
+    const bancoDaqui = () => !banco || situacaoDoBanco(banco, { motor, ws }) === "daqui";
+    const apagaVolume = () => !banco || (temNomes && bancoDaqui());
     if (apagarDados) {
       exigirApagavel(ws, { motor, casa });
-      for (const some of [ws, volume && `volume ${volume}`, arquivo, perfil]) if (some) log(`vai sumir: ${some}`);
+      for (const some of [ws, volume && apagaVolume() && `volume ${volume}`, arquivo, apagaPerfil && perfil]) if (some) log(`vai sumir: ${some}`);
+      if (volume && banco?.semResposta) log(`volume ${volume}: o Docker não respondeu; só apago se der para saber que é desta instalação`);
+      else if (volume && !apagaVolume()) log(`vai ficar: volume ${volume}`);
+      if (doPerfil && !apagaPerfil) log(`vai ficar: ${perfil}`);
       const recusa = await semConfirmacao(ler, comando);
       if (recusa) {
         erro(recusa);
@@ -285,16 +301,27 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
       fiz("serviços: removidos");
 
       if (!perfil) log("sem perfil no cliente.json: não apaguei nada do OpenClaw");
-      else if (!existsSync(perfil)) log(`OpenClaw: ${perfil} já não existia`);
+      else if (!doPerfil) log(`OpenClaw: ${perfil} já não existia`);
+      else if (!apagaPerfil) log(`OpenClaw: ${perfil} ficou, porque não dá para provar que é desta instalação; se for, apague à mão`);
       else {
+        anotarInstalacao(motor, { apagandoPerfil: true });
         await apagarInteira(perfil);
+        anotarInstalacao(motor, { apagandoPerfil: undefined });
         fiz(`OpenClaw: apaguei ${perfil}`);
       }
 
-      abrirDoWorkspace(ws).parar({ apagarVolume: apagarDados });
-      fiz(apagarDados ? `banco: apaguei o volume ${volume}` : "banco: parado");
+      if (banco?.semResposta) banco = exigirBancoDaqui(ws, { motor, ws, donoDoBanco }); // os serviços levaram um tempo para sair
+      if (banco?.semResposta) throw new Error(`${apagarDados ? `o volume ${volume} não foi apagado` : "o banco não foi parado"}: ${banco.semResposta}; ${ABRA_O_DOCKER}`);
+      if (apagarDados ? apagaVolume() : bancoDaqui()) {
+        abrirDoWorkspace(ws).parar({ apagarVolume: apagarDados });
+        fiz(apagarDados ? `banco: apaguei o volume ${volume}` : "banco: parado");
+      } else {
+        const naMao = apagarDados ? `apague com ${apagarBancoNaMao(cliente.projetoBanco)}` : `pare com docker stop ${containerDoBanco(cliente)}`;
+        log(`banco: não mexi no ${cliente.projetoBanco}, porque não dá para provar que é desta instalação; se for, ${naMao}`);
+      }
     }
     if (!apagarDados) {
+      anotarInstalacao(motor, { desinstalado: true });
       log(`ficaram: ${ws}, volume ${volume} e ${arquivo}; para apagar também: ${base} --apagar-dados`);
       return SAIDA.ok;
     }
