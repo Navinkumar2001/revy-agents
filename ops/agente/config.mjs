@@ -31,6 +31,8 @@ import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot }
 import { contasDoColaborador, lerDonas } from "../conexoes/composio-donas.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
+// Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
+export const PRAZO_MCP_MS = 60_000;
 export const VOZ_PADRAO = "Charon";
 export const MODELO_VOZ = "gemini-3.8-live";
 export const INSTRUCOES_VOZ = [
@@ -425,7 +427,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // ficam vivos até o gateway reiniciar: 7 conversas, 35 processos e 2 GB (9 nov 2026). Saem depois de
     // 60 min sem uso: subir os servidores de novo custa 6 a 10 s no gateway, e com 15 min a primeira pergunta
     // depois de uma pausa pagava isso.
-    mcp: { sessionIdleTtlMs: 60 * 60_000, servers },
+    mcp: { sessionIdleTtlMs: 60 * 60_000, servers: Object.fromEntries(Object.entries(servers).map(([nome, s]) => [nome, { ...s, requestTimeoutMs: PRAZO_MCP_MS }])) },
     models: CATALOGO_MODELOS,
 
     // Tool Search no modo directory: as tools do próprio OpenClaw ficam à vista; as de MCP

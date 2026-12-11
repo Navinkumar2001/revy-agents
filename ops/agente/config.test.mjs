@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
+import { PRAZO_MCP_MS, agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
@@ -20,6 +20,7 @@ function servidorBrain(pessoa) {
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
     env: { BRAIN_PESSOA: pessoa, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", OPENCODE_API_KEY: "${OPENCODE_API_KEY}" },
+    requestTimeoutMs: PRAZO_MCP_MS,
   };
 }
 
@@ -140,6 +141,7 @@ test("o navegador (Playwright) é do dono com token; sem token não entra, e os 
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs"],
     env: { BRAIN_PESSOA: "gustavo", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+    requestTimeoutMs: PRAZO_MCP_MS,
   });
   assert.ok(config.agents.entries.gustavo.tools.allow.includes("playwright__*"));
   assert.ok(!config.agents.entries.gustavo.tools.deny.includes("playwright__*"));
@@ -480,6 +482,7 @@ test("github_escrita: só entra com token e só para o dono; os outros e a refle
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],
     env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
+    requestTimeoutMs: PRAZO_MCP_MS,
   });
   assert.ok(c.agents.entries.gustavo.tools.allow.includes("github_escrita__*"));
   assert.ok(c.agents.entries.ana.tools.deny.includes("github_escrita__*"));
@@ -1005,7 +1008,7 @@ test("timesheet: sem TS_MCP_URL (lista vazia) não há servidor nem tool", () =>
 
 test("timesheet: o servidor de cada pessoa usa a URL e o token dela, por referência", () => {
   const s = comTs(pessoasTs).mcp.servers;
-  assert.deepEqual(s.timesheet_ana, { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: "Bearer ${TS_TOKEN_ANA}" } });
+  assert.deepEqual(s.timesheet_ana, { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: "Bearer ${TS_TOKEN_ANA}" }, requestTimeoutMs: PRAZO_MCP_MS });
   assert.equal(s.timesheet_bia, undefined);
 });
 
@@ -1182,4 +1185,10 @@ test("fora do modo local nada muda: groq, áudio e busca parallel-free", () => {
   assert.deepEqual(c.plugins.entries.groq, { enabled: true });
   assert.equal(c.tools.media.models[0].provider, "groq");
   assert.deepEqual(c.tools.web.search, { enabled: true, provider: "parallel-free" });
+});
+
+test("todo servidor MCP tem prazo próprio: sem ele o OpenClaw desiste da lista em 1,5 s", () => {
+  const { servers } = montarConfig({ gustavo, ana }, { linear: { url: "https://mcp.linear.app/mcp", login: "oauth", tools: ["list_issues"] } }).mcp;
+  assert.ok(Object.keys(servers).length >= 4);
+  for (const [nome, s] of Object.entries(servers)) assert.equal(s.requestTimeoutMs, PRAZO_MCP_MS, nome);
 });
