@@ -142,13 +142,16 @@ function fimDoRetorno(retorno) {
   return "";
 }
 
-// `retorno`: { origem: "checagem"|"qa"|"review"|"decisao", itens }. `falha` (texto da checagem) segue valendo como atalho.
+// As voltas do QA, do Review e da decisão do dono: a fase em que o Dev olha o card inteiro.
+const DA_CONFERENCIA = ["qa", "review", "decisao"];
+// `retorno`: { origem: "checagem"|"qa"|"review"|"decisao", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
+// segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro }) {
   const partes = [];
   const skill = ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
-  const cardInteiro = etapa === "dev" && (inteiro ?? ["qa", "review", "decisao"].includes(volta?.origem));
+  const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
   const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro });
   let notaFinal = nota;
   if (etapa === "grill" && vazio(comandos) === false) {
@@ -168,8 +171,11 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
   if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));
   if (etapa === "dev" && volta) {
-    const fim = fimDoRetorno(volta);
-    if (fim) partes.push(fim);
+    // Os itens que seguem abertos vêm antes da saída da checagem que falhou depois deles.
+    for (const r of [volta.pendente, volta]) {
+      const fim = r ? fimDoRetorno(r) : "";
+      if (fim) partes.push(fim);
+    }
   }
   return partes.join("\n\n");
 }
@@ -338,11 +344,22 @@ export function lerDiscordancias(textoFinal) {
   return [...String(textoFinal ?? "").matchAll(/^\s*Discordo de (R\d+)\s*:\s*(.+)$/gim)].map((m) => ({ achado: m[1].toUpperCase(), motivo: m[2].trim() }));
 }
 
+const verde = (e) => e.tipo === "checagem" && e.dados?.ok === true;
 // Os `dados` do último evento `volta`, a menos que uma checagem verde tenha vindo depois (a volta já foi atendida).
+// Volta da checagem com uma volta do QA, do Review ou do dono ainda aberta antes dela (nenhuma verde no meio): essa vai em
+// `pendente`, para o Dev não perder os itens dela.
 export function ultimoRetorno(eventos = []) {
-  let i = -1;
-  eventos.forEach((e, k) => { if (e.tipo === "volta") i = k; });
+  const i = eventos.findLastIndex((e) => e.tipo === "volta");
   if (i < 0) return null;
-  if (eventos.slice(i + 1).some((e) => e.tipo === "checagem" && e.dados?.ok === true)) return null;
-  return eventos[i].dados ?? null;
+  if (eventos.slice(i + 1).some(verde)) return null;
+  const dados = eventos[i].dados ?? null;
+  if (dados?.origem !== "checagem") return dados;
+  for (let k = i - 1; k >= 0 && !verde(eventos[k]); k--) {
+    const e = eventos[k];
+    if (e.tipo === "volta" && DA_CONFERENCIA.includes(e.dados?.origem)) return { ...dados, pendente: e.dados };
+  }
+  return dados;
 }
+
+// A volta do Review que o Dev pode contestar: a última, ou a que segue aberta por baixo de uma checagem vermelha.
+export const voltaDoReview = (retorno) => [retorno, retorno?.pendente].find((r) => r?.origem === "review") ?? null;

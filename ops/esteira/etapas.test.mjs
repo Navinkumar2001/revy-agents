@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, semDescartados, ultimoRetorno, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, semDescartados, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -206,6 +206,25 @@ test("ultimoRetorno: a volta vale até uma checagem verde", () => {
   assert.deepEqual(ultimoRetorno([volta, { tipo: "checagem", dados: { ok: false } }]), volta.dados);
   assert.equal(ultimoRetorno([volta, { tipo: "checagem", dados: { ok: true } }]), null);
   assert.equal(ultimoRetorno([]), null);
+});
+test("ultimoRetorno: checagem vermelha na fase de QA e Review leva a volta deles que ainda não fechou em pendente", () => {
+  const qa = { tipo: "volta", dados: { origem: "qa", itens: [{ numero: 2 }] } };
+  const vermelha = { tipo: "volta", dados: { origem: "checagem", itens: ["FAIL x"] } };
+  const naoPassou = { tipo: "checagem", dados: { ok: false } };
+  assert.deepEqual(ultimoRetorno([qa, naoPassou, vermelha]), { origem: "checagem", itens: ["FAIL x"], pendente: qa.dados });
+  assert.deepEqual(ultimoRetorno([qa, naoPassou, vermelha, naoPassou, vermelha]).pendente, qa.dados, "segue aberta depois de duas vermelhas");
+  // Uma checagem verde fechou a volta do QA: a vermelha seguinte vai sozinha.
+  assert.deepEqual(ultimoRetorno([qa, { tipo: "checagem", dados: { ok: true } }, vermelha]), vermelha.dados);
+  assert.deepEqual(ultimoRetorno([vermelha]), vermelha.dados);
+  const review = { tipo: "volta", dados: { origem: "review", itens: [{ id: "R1" }] } };
+  assert.equal(voltaDoReview(ultimoRetorno([review, naoPassou, vermelha])), review.dados);
+  assert.equal(voltaDoReview(ultimoRetorno([qa, naoPassou, vermelha])), null);
+});
+test("pedidoDaEtapa dev: volta da checagem com a do QA pendente leva os dois, o critério antes da saída, e olha o card inteiro", () => {
+  const retorno = { origem: "checagem", itens: ["FAIL x.test"], pendente: { origem: "qa", itens: [{ numero: 2, titulo: "Empty", evidencia: "crashed" }] } };
+  const p = pedidoDaEtapa({ card: { pedido: "x", subcard: 1 }, etapa: "dev", pasta: "/p", mensagens: [], retorno });
+  assert.match(p, /O QA reprovou estes critérios[^\n]*:\n- C2 \[fail\] Empty — evidence: crashed\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test$/);
+  assert.ok(p.includes("corrija o que voltou, em qualquer ticket do spec"));
 });
 test("pedidoDaEtapa qa abre com ABERTURA_DO_QA e a nota cita run e o formato", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x", tela: true }, etapa: "qa", pasta: "/p", comandos: { preparo: "npm ci" }, mensagens: [] });

@@ -22,7 +22,7 @@ import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, podeMandarNaMain, qaBarrado, repoRecebePush } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, pedidoDaEtapa,
-  pronta, seguinte, semDescartados, ultimoRetorno,
+  pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { apagarPerfilQueSobrou, gravarComandos, lerComandos, pastaDeTrabalho, pastasDoNavegador, publicar } from "./pasta.mjs";
@@ -217,10 +217,12 @@ function limiteDaConta(registro, agoraMs) {
   return cheias.length ? Math.max(...cheias.map((j) => j.renovaEm)) : null;
 }
 
-// As discordâncias do Dev (`Discordo de R<n>: ...` na resposta final) que casam com um achado do Review que voltou.
+// As discordâncias do Dev (`Discordo de R<n>: ...` na resposta final) que casam com um achado do Review que voltou (ainda
+// aberto, mesmo com uma checagem vermelha depois dele).
 function discordanciasDe(resultado, retorno) {
-  if (retorno?.origem !== "review") return [];
-  const itens = Array.isArray(retorno.itens) ? retorno.itens : [];
+  const review = voltaDoReview(retorno);
+  if (!review) return [];
+  const itens = Array.isArray(review.itens) ? review.itens : [];
   const final = resultado?.textos?.length ? resultado.textos.at(-1) : resultado?.texto;
   const vistos = new Set();
   const casadas = [];
@@ -610,7 +612,8 @@ export function criarEsteira({
       if (c) await anotar(numero, "freio", { motivo: v.motivo });
       return c;
     }
-    // Falhou: a próxima volta é uma sessão nova, com a saída da checagem no pedido (o iniciar lê o último evento volta).
+    // Falhou: a próxima volta é uma sessão nova, com a saída da checagem no pedido (o iniciar lê o último evento volta) e,
+    // na fase de QA e Review, os itens da volta deles que ainda não fechou (ultimoRetorno).
     if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: false, motivo: null }, { despacho });
     // Passou. Ticket que não é o último fecha aqui e os freios zeram (I4); o último segue para o QA e o Review, que olham
     // todos os critérios, e os freios seguem contando até o Review passar.

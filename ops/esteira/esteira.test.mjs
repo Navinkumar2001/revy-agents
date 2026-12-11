@@ -1114,6 +1114,46 @@ test("QA com C2 fail: volta à fila na etapa dev com volta 1 e o evento volta; o
   assert.deepEqual(fim.falhas, {});
 });
 
+// Revisão final, FI1: a checagem vermelha no meio da fase de QA e Review não apaga o que o QA devolveu.
+test("QA com C2 fail e a volta do Dev deixa a checagem vermelha: o Dev seguinte recebe o C2 e a saída da checagem", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let qa = 0;
+  const m = montar(t, banco, { etapas: TUDO, checar: [{ ok: true, saida: "ok", assinatura: "" }, vermelha("FAIL x.test")], rodar: {
+    qa: (o) => escrever(o, "qa.md", QA(++qa === 1 ? { 1: "pass", 2: "fail" } : { 1: "pass", 2: "pass" })),
+  } });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await rodada(m);
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "dev"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "dev", "dev", "qa", "review"]);
+  const depoisDaVermelha = m.chamadas[3];
+  assert.equal(depoisDaVermelha.primeira, true);
+  assert.match(depoisDaVermelha.texto, /O QA reprovou estes critérios[^\n]*:\n- C2 \[fail\] Critério 2 — evidence: visto no teste 2\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test$/);
+  assert.match(depoisDaVermelha.texto, /corrija o que voltou, em qualquer ticket do spec/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("Review com R1 bloqueante e a volta do Dev deixa a checagem vermelha: o Dev seguinte ainda pode discordar de R1", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let dev = 0;
+  const R1 = "- R1 [blocking] src/a.mjs:12 — falta tratar o arquivo vazio";
+  const m = montar(t, banco, { etapas: TUDO, checar: [{ ok: true, saida: "ok", assinatura: "" }, vermelha("FAIL x.test")], rodar: {
+    dev: () => (++dev === 3 ? { texto: "olhei", textos: ["Consertei o teste.\nDiscordo de R1: o vazio nunca chega aqui"], erro: null } : PADRAO.dev()),
+    review: (o) => escrever(o, "review.md", REVIEW(R1)),
+  } });
+  const card = await cardEm(m, banco);
+  for (let i = 0; i < 3; i++) await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "review", "dev", "dev"]);
+  assert.match(m.chamadas[4].texto, /O Review achou estes bloqueantes[^\n]*:\n- R1 \[blocking\] src\/a\.mjs:12 — falta tratar o arquivo vazio\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test$/);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.motivo, "O Dev discorda do achado R1. Decida no card.");
+  const [disc] = await tipos(banco, card.numero, "discordancia");
+  assert.deepEqual(disc.dados.achados, [{ achado: "R1", motivo: "o vazio nunca chega aqui", local: "src/a.mjs:12", texto: "falta tratar o arquivo vazio" }]);
+});
+
 test("Review com R1 [blocking] três vezes no mesmo arquivo: trava com 'a mesma falha 3 vezes'", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let n = 0;
