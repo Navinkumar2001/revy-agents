@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESCRITA, ESTEIRA_PADRAO, ETAPAS, MODELOS_DA_ESTEIRA, MSG_REPO_RECUSADO, definirBrain, ehOBrain, modeloValido, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, modelosDaEsteira, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -144,13 +144,34 @@ test("reposDoPedido: slug hostil não sai", () => {
   assert.deepEqual(reposDoPedido(undefined), []);
 });
 
-test("MODELOS_DA_ESTEIRA e modeloValido: o padrão da conta (null) ou um ref da lista", () => {
-  assert.deepEqual(MODELOS_DA_ESTEIRA.map((m) => m.ref), ["fable", "opus", "sonnet", "haiku"]);
-  for (const m of MODELOS_DA_ESTEIRA) assert.equal(typeof m.nome, "string");
-  assert.equal(modeloValido(null), true);
-  assert.equal(modeloValido(undefined), true);
-  for (const m of ["fable", "opus", "sonnet", "haiku"]) assert.equal(modeloValido(m), true, m);
-  for (const m of ["gpt", "", "Sonnet", " sonnet", "--model", 7, {}]) assert.equal(modeloValido(m), false, String(m));
+test("modelosDaEsteira: o Claude Code e, só com a chave do OpenCode, o Claude Code (DeepSeek); nunca o OpenClaw", () => {
+  assert.deepEqual(modelosDaEsteira({}), [{ ref: "claude-code", nome: "Claude Code", esforcos: ["low", "medium", "high", "xhigh", "max"], padrao: "high" }]);
+  assert.deepEqual(modelosDaEsteira({ OPENCODE_API_KEY: "  " }).map((m) => m.ref), ["claude-code"]);
+  const com = modelosDaEsteira({ OPENCODE_API_KEY: "oc" });
+  assert.deepEqual(com.map((m) => [m.ref, m.nome, m.padrao]), [["claude-code", "Claude Code", "high"], ["claude-code-deepseek", "Claude Code (DeepSeek)", "high"]]);
+  assert.deepEqual(com[1].esforcos, ["low", "medium", "high", "xhigh", "max"]);
+});
+
+test("escolhaDoCard: sem modelo, o Claude Code no esforço padrão; fora da lista, 400; DeepSeek sem chave, 400 com a frase da chave", () => {
+  const env = { OPENCODE_API_KEY: "oc" };
+  assert.deepEqual(escolhaDoCard({}, {}), { modelo: "claude-code", esforco: "high" });
+  assert.deepEqual(escolhaDoCard({ modelo: null, esforco: null }, {}), { modelo: "claude-code", esforco: "high" });
+  assert.deepEqual(escolhaDoCard({ modelo: "claude-code", esforco: "max" }, {}), { modelo: "claude-code", esforco: "max" });
+  assert.deepEqual(escolhaDoCard({ modelo: "claude-code-deepseek" }, env), { modelo: "claude-code-deepseek", esforco: "high" });
+  assert.deepEqual(escolhaDoCard({ modelo: "claude-code-deepseek", esforco: "low" }, env), { modelo: "claude-code-deepseek", esforco: "low" });
+  for (const modelo of ["opus", "fable", "opencode-go/deepseek-v4.1-flash", "anthropic/claude-opus-5-5", "", "Claude-Code", 7, {}]) {
+    assert.throws(() => escolhaDoCard({ modelo }, env), status400("Modelo inválido."), String(modelo));
+  }
+  for (const esforco of ["off", "minimal", "", "MAX", 3]) {
+    assert.throws(() => escolhaDoCard({ modelo: "claude-code", esforco }, env), status400("Esforço indisponível para esse modelo."), String(esforco));
+  }
+  assert.throws(() => escolhaDoCard({ modelo: "claude-code-deepseek" }, {}), status400("O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS."));
+});
+
+test("aliasAntigo: os aliases dos cards de antes de 11 dez continuam valendo só na execução", () => {
+  assert.deepEqual(ALIASES_ANTIGOS, ["fable", "opus", "sonnet", "haiku"]);
+  for (const m of ["fable", "opus", "sonnet", "haiku"]) assert.equal(aliasAntigo(m), true, m);
+  for (const m of [null, undefined, "claude-code", "claude-code-deepseek", "gpt", "", "Sonnet", " sonnet", "--model", 7, {}]) assert.equal(aliasAntigo(m), false, String(m));
 });
 
 test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {

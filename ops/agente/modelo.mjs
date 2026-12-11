@@ -40,6 +40,7 @@ export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude Code', esforcos: 
 // porque o Bearer (ANTHROPIC_AUTH_TOKEN) é recusado (medido em 7 dez 2026). Só aparece com OPENCODE_API_KEY no ambiente.
 export const CLAUDE_CODE_DEEPSEEK = { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: claude, padrao: 'high', contexto: 400000 };
 export const PROVEDOR_CLAUDE_CODE_DEEPSEEK = { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'OPENCODE_API_KEY' };
+export const SEM_CHAVE_DO_DEEPSEEK = `O Claude Code (DeepSeek) precisa da ${PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave} no .env da VPS.`;
 export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref || ref === CLAUDE_CODE_DEEPSEEK.ref;
 export const temClaudeCodeDeepseek = (env = process.env) => Boolean(env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim());
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');

@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
+import { CLAUDE_CODE_DEEPSEEK } from "../agente/modelo.mjs";
 import { contaEfetiva, lerContas, pastaDaConta } from "../claude-code/contas.mjs";
 import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
 import { lerLimites } from "../claude-code/limites.mjs";
@@ -20,7 +21,7 @@ import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, list
 import { linkDoCard } from "./avisos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, modeloValido, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, pedidoDaEtapa,
   pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
@@ -865,7 +866,8 @@ export function criarEsteira({
       if ([...vivas.values()].some((v) => !v.comDono)) return;
       const conta = card.conta ?? "pessoal";
       let registro = null;
-      try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
+      // O DeepSeek roda na chave do OpenCode: o limite da assinatura não o segura.
+      if (card.modelo !== CLAUDE_CODE_DEEPSEEK.ref) try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
       const renova = limiteDaConta(registro, ms);
       if (renova !== null) {
         const voltaEm = new Date(renova);
@@ -1135,14 +1137,15 @@ export function criarEsteira({
   }
 
   // O repo do card: o do corpo; senão, o único que o pedido nomeia; senão, nenhum, e o card nasce com a pergunta do repo
-  // no diário, sem vaga e sem grill. `conta` e `modelo` ficam no card até o fim.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null }) {
+  // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
     if (typeof pedido !== "string" || !pedido.trim() || pedido.length > LIMITE_PEDIDO) throw erro(400, "Pedido inválido.");
     if (conta !== null && conta !== undefined && (typeof conta !== "string" || !conta.trim())) throw erro(400, "Conta inválida.");
-    if (!modeloValido(modelo)) throw erro(400, "Modelo inválido.");
+    const escolha = escolhaDoCard({ modelo, esforco }, env);
+    const semConta = escolha.modelo === CLAUDE_CODE_DEEPSEEK.ref;
     let slug = null, opcoes = [];
     if (repo !== null && repo !== undefined && !(typeof repo === "string" && !repo.trim())) {
       slug = repoValido(repo);
@@ -1165,11 +1168,11 @@ export function criarEsteira({
     }
     let card;
     try {
-      const escolhida = contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined });
+      const escolhida = semConta ? { conta: null, aviso: null } : contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined });
       const titulo = pedido.trim().split(/\r?\n/)[0].trim().slice(0, 70);
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido }] });
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, modelo: modelo ?? null, titulo, pedido, conversa });
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa });
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
       else await evento(banco, card.numero, "pergunta", { id: `${PREFIXO_DO_REPO}${randomUUID()}`, painel: true, perguntas: [perguntaDoRepo(opcoes)] });

@@ -132,6 +132,15 @@ test("card nasce sem repo nem projeto e guarda o modelo", { skip: semBanco }, as
   assert.equal((await lerCard(banco, m.numero)).modelo, "sonnet");
 });
 
+test("card guarda o esforço escolhido no Novo pedido; sem ele, null", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await criarCard(banco, { agente: "dev", pessoa: "gustavo", titulo: "T", pedido: "P", conversa: randomUUID(), modelo: "claude-code-deepseek", esforco: "max" });
+  assert.deepEqual([c.modelo, c.esforco], ["claude-code-deepseek", "max"]);
+  assert.equal((await lerCard(banco, c.numero)).esforco, "max");
+  assert.equal((await criarCard(banco, { agente: "dev", pessoa: "gustavo", titulo: "T", pedido: "P", conversa: randomUUID() })).esforco, null);
+  assert.equal((await mudar(banco, c.numero, { esforco: "low" })).esforco, "low");
+});
+
 test("mudar grava repo, projeto e modelo", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const c = await novo(banco);

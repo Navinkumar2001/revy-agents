@@ -1,6 +1,7 @@
 // Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas, freios, modelos e as regras de repo, push, main e brain.
 import { spawnSync } from "node:child_process";
 import { erro } from "../comum/util.mjs";
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, SEM_CHAVE_DO_DEEPSEEK, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
@@ -72,14 +73,24 @@ export function podeMandarNaMain(repo, regras) {
   return (regras?.donosMain ?? []).some((d) => String(d).toLowerCase() === dono);
 }
 
-// Modelo do card, gravado na criação: null usa o padrão da conta do Claude. Os refs são aliases do `claude --model`.
-export const MODELOS_DA_ESTEIRA = Object.freeze([
-  Object.freeze({ ref: "fable", nome: "Fable" }),
-  Object.freeze({ ref: "opus", nome: "Opus" }),
-  Object.freeze({ ref: "sonnet", nome: "Sonnet" }),
-  Object.freeze({ ref: "haiku", nome: "Haiku" }),
-]);
-export const modeloValido = (m) => m === null || m === undefined || MODELOS_DA_ESTEIRA.some((x) => x.ref === m);
+// Modelo e esforço do card, gravados na criação: os mesmos `claude` do seletor da conversa. O Claude Code roda na conta do
+// card, sem --model; o Claude Code (DeepSeek) só existe com a chave do OpenCode no ambiente. O OpenClaw (DeepSeek V4.1
+// Flash) não entra: a esteira é o `claude` CLI num worktree.
+const DA_ESTEIRA = [CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK];
+export const modelosDaEsteira = (env = process.env) =>
+  DA_ESTEIRA.filter((m) => m !== CLAUDE_CODE_DEEPSEEK || temClaudeCodeDeepseek(env)).map(({ ref, nome, esforcos, padrao }) => ({ ref, nome, esforcos: [...esforcos], padrao }));
+// Sem modelo, o Claude Code; sem esforço, o padrão do modelo. O resto dá 400.
+export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
+  const m = DA_ESTEIRA.find((x) => x.ref === (modelo ?? CLAUDE_CODE.ref));
+  if (!m) throw erro(400, "Modelo inválido.");
+  if (m === CLAUDE_CODE_DEEPSEEK && !temClaudeCodeDeepseek(env)) throw erro(400, SEM_CHAVE_DO_DEEPSEEK);
+  const e = esforco ?? m.padrao;
+  if (!m.esforcos.includes(e)) throw erro(400, "Esforço indisponível para esse modelo.");
+  return { modelo: m.ref, esforco: e };
+}
+// Aliases do `claude --model` dos cards de antes de 11 dez: continuam rodando com eles, mas não são mais oferecidos.
+export const ALIASES_ANTIGOS = Object.freeze(["fable", "opus", "sonnet", "haiku"]);
+export const aliasAntigo = (m) => ALIASES_ANTIGOS.includes(m);
 
 // Repos que o pedido nomeia sem dúvida, na ordem do texto e sem repetir (sem diferenciar maiúscula):
 // - URL do GitHub (https://github.com/dono/nome, com ou sem .git, /pull/<n>, /tree/...) sempre conta;

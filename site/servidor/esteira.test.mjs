@@ -75,30 +75,38 @@ test('criar: sem CSRF dá 403; com CSRF chama criarCard com o dono como pessoa',
   const r = await post(url, '/api/esteira/criar', dono, csrf, corpo);
   assert.equal(r.status, 200);
   assert.deepEqual((await r.json()).card, { numero: 1 });
-  assert.deepEqual(chamadas, [['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: null, modelo: null }]]);
+  assert.deepEqual(chamadas, [['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: null, modelo: null, esforco: null }]]);
 });
 
-test('criar: sem repo vai repo null; conta e modelo do corpo são repassados', async (t) => {
+test('criar: sem repo vai repo null; conta, modelo e esforço do corpo são repassados', async (t) => {
   const raiz = await fixture(t), chamadas = [];
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
   assert.equal((await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido: 'faça' })).status, 200);
-  assert.equal((await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido: 'faça', repo: 'a/b', conta: 'pessoal', modelo: 'opus' })).status, 200);
+  assert.equal((await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido: 'faça', repo: 'a/b', conta: 'pessoal', modelo: 'claude-code-deepseek', esforco: 'max' })).status, 200);
   assert.deepEqual(chamadas, [
-    ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: null, pedido: 'faça', conta: null, modelo: null }],
-    ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: 'pessoal', modelo: 'opus' }],
+    ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: null, pedido: 'faça', conta: null, modelo: null, esforco: null }],
+    ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: 'pessoal', modelo: 'claude-code-deepseek', esforco: 'max' }],
   ]);
 });
 
-test('opcoes: o dono recebe os modelos e as contas; colaborador 403; módulo desligado 404', async (t) => {
+test('opcoes: o dono recebe os modelos do Claude Code e as contas; colaborador 403; módulo desligado 404', async (t) => {
   const raiz = await fixture(t);
-  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]), env: { OPENCODE_API_KEY: 'oc' } });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
   const r = await (await fetch(url + '/api/esteira/opcoes', { headers: dono })).json();
-  assert.deepEqual(r.modelos.map((m) => m.ref), ['fable', 'opus', 'sonnet', 'haiku']);
+  const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
+  assert.deepEqual(r.modelos, [
+    { ref: 'claude-code', nome: 'Claude Code', esforcos: claude, padrao: 'high' },
+    { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: claude, padrao: 'high' },
+  ]);
   assert.ok(r.contas.includes('pessoal'));
-  assert.deepEqual(r.padrao, { conta: 'pessoal', modelo: null });
+  assert.deepEqual(r.padrao, { conta: 'pessoal', modelo: 'claude-code', esforco: 'high' });
+  // Sem a chave do OpenCode no ambiente do painel, o DeepSeek não aparece.
+  const semChave = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]), env: {} });
+  const s = await (await fetch(semChave.url + '/api/esteira/opcoes', { headers: await semChave.entrar('gustavo', 'senha-do-gustavo-1') })).json();
+  assert.deepEqual(s.modelos.map((m) => m.ref), ['claude-code']);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
   assert.equal((await fetch(url + '/api/esteira/opcoes', { headers: colab })).status, 403);
   const off = await fixture(t, { ligado: false });
@@ -181,7 +189,7 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   const avisos = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'aviso', dados: { texto: `a${i + 1}` } }));
   const eventosDoCard = [...avisos, { id: 8, card: 7, quando: 'q8', tipo: 'checagem', dados: { ok: true, semTestes: true, comando: null } }];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [{ ...linha, projeto: 'app', modelo: 'opus' }] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [{ ...linha, projeto: 'app', modelo: 'claude-code-deepseek', esforco: 'max' }] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const sem = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -193,7 +201,7 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', design: false });
   assert.equal(r.card.numero, 7);
-  assert.deepEqual([r.card.projeto, r.card.modelo], ['app', 'opus']);
+  assert.deepEqual([r.card.projeto, r.card.modelo, r.card.esforco], ['app', 'claude-code-deepseek', 'max']);
   assert.deepEqual(r.avisos, [{ texto: 'a7', em: 'q7' }, { texto: 'a6', em: 'q6' }, { texto: 'a5', em: 'q5' }, { texto: 'a4', em: 'q4' }, { texto: 'a3', em: 'q3' }]);
   assert.equal(r.perguntaAberta, null);
   assert.equal(r.podeMandarNaMain, true);
