@@ -8,6 +8,7 @@ import { existsSync, writeFileSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { raizDoMotor } from "../../comum/raizes.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const ia = process.argv.indexOf("--saida");
@@ -16,7 +17,7 @@ const is = process.argv.indexOf("--so");
 const SO = is > 0 ? process.argv[is + 1] : null;
 const CASOS_AVULSOS = ["interrupt-e-mensagem", "qa-review"];
 // `--so qa-review`: casos 6-8 (skills de QA e review), com o vendor/superpowers em --plugin-dir; grava em fluxo-qa-review.jsonl.
-const MOTOR = resolve(AQUI, "..", "..", "..");
+const MOTOR = raizDoMotor();
 const PLUGIN_SUPERPOWERS = join(MOTOR, "vendor", "superpowers");
 if (is > 0 && !CASOS_AVULSOS.includes(SO)) { console.error(`--so precisa de um destes: ${CASOS_AVULSOS.join(", ")}`); process.exit(2); }
 const SAIDA = resolve(ia > 0 ? process.argv[ia + 1] : join(AQUI, SO ? `fluxo-${SO}.jsonl` : "fluxo-entrada.jsonl"));
