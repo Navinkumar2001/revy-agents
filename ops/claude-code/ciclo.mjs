@@ -30,6 +30,8 @@ const DIA = 86_400_000;
 // Mensagem do commit de um pedido parado no meio (`guardar`).
 const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
+// Quantos arquivos novos não rastreados o descartarMudancas lista para o evento do card.
+const MAX_NOVOS = 20;
 // Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
 // Branch local de uma conversa: a antiga claude/<8 hex> ou <prefixoBranch do cliente>/<assunto>-<8 hex>.
@@ -466,6 +468,33 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { erro: String(erro?.message ?? erro) }; }
   }
 
+  // QA e Review não mudam código (Review Focus 1 da entrega 2): o que deixarem em arquivo rastreado vai para um stash com o
+  // `rotulo`, e o card segue com o código que passou na checagem. Arquivo novo não rastreado fica onde está: volta só a
+  // lista (até 20 nomes) para o evento do card. `descartou` = algum arquivo rastreado tinha mudado.
+  async function descartarMudancas({ conversa, rotulo }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return { descartou: false, novos: [] };
+    try {
+      if (typeof rotulo !== "string" || !rotulo.trim()) throw new Error("rótulo do stash vazio");
+      conferirPonteiro(e);
+      const st = await gitWt(e, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+      if (st.status !== 0) throw new Error(`git status falhou: ${fim(st.stderr || st.stdout, 400)}`);
+      const partes = st.stdout.split("\0");
+      let rastreados = 0;
+      const novos = [];
+      for (let i = 0; i < partes.length; i++) {
+        const linha = partes[i];
+        if (linha.length < 4) continue;
+        const xy = linha.slice(0, 2);
+        if (xy === "??") novos.push(linha.slice(3));
+        else rastreados++;
+        if (xy[0] === "R" || xy[0] === "C") i++; // o -z põe a origem do rename na entrada seguinte
+      }
+      if (rastreados) await exigirWt(e, ["stash", "push", "-m", rotulo.trim()], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      return { descartou: rastreados > 0, novos: novos.slice(0, MAX_NOVOS), ...(novos.length > MAX_NOVOS && { maisNovos: novos.length - MAX_NOVOS }) };
+    } catch (erro) { return { descartou: false, novos: [], erro: String(erro?.message ?? erro) }; }
+  }
+
   // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca o repo-travado. Sem cair em PR rascunho:
   // qualquer impedimento volta como { erro }. Empurrou, a PR do card é fechada com um comentário.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
@@ -599,5 +628,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, descartarMudancas, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

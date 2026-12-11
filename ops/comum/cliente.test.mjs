@@ -111,11 +111,26 @@ test("terminal: padrão ligado; só aceita booleano", () => {
 });
 
 test("esteira: sem o campo vale o padrão; válido é lido; inválido cai no padrão", () => {
-  const padrao = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"] };
+  const padrao = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] };
   assert.deepEqual(lerCliente(pastaVazia()).esteira, padrao);
-  assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [] } })).esteira, { donosMain: ["a"], orgsBarradas: [] });
+  assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [] } })).esteira, { donosMain: ["a"], orgsBarradas: [], qaBarrado: ["AcmeLabs/repo-travado"] });
   const erros = [];
   const c = lerCliente(pastaCom({ esteira: { donosMain: "x", orgsBarradas: [] } }), { registrar: (_, e) => erros.push(e) });
   assert.deepEqual(c.esteira, padrao);
   assert.equal(erros.length, 1);
+});
+
+test("esteira.qaBarrado: opcional (sem ele vale o padrão e o resto do arquivo fica); lista lida; inválida derruba o bloco para o padrão", () => {
+  const avisos = [];
+  const sem = lerCliente(pastaCom({ esteira: { donosMain: ["a", "b"], orgsBarradas: ["Org"] } }), { registrar: (_, e) => avisos.push(e) });
+  assert.deepEqual(sem.esteira, { donosMain: ["a", "b"], orgsBarradas: ["Org"], qaBarrado: ["AcmeLabs/repo-travado"] });
+  assert.equal(avisos.length, 0, "sem o campo não é erro");
+  assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: ["dono/repo"] } })).esteira.qaBarrado, ["dono/repo"]);
+  assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: [] } })).esteira.qaBarrado, []);
+  for (const ruim of ["AcmeLabs/repo-travado", [""], [1], null]) {
+    const erros = [];
+    const c = lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: ruim } }), { registrar: (_, e) => erros.push(e) });
+    assert.deepEqual(c.esteira, { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] }, JSON.stringify(ruim));
+    assert.equal(erros.length, 1);
+  }
 });

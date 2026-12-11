@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESTEIRA_PADRAO, ETAPAS, definirBrain, ehOBrain, podeMandarNaMain, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ESTEIRA_PADRAO, ETAPAS, definirBrain, ehOBrain, podeMandarNaMain, qaBarrado, slugDoRemote, validarEsteira } from "./config.mjs";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { lerCliente } from "../comum/cliente.mjs";
 
 const regras = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"] };
 const status400 = (msg) => (e) => e.status === 400 && (!msg || e.message === msg);
@@ -55,4 +59,16 @@ test("slugDoRemote: https e ssh do github", () => {
 });
 test("repo repetido (sem diferenciar maiúscula) dá 400", () => {
   assert.throws(() => validarEsteira({ repos: [{ repo: "a/b", projeto: "p" }, { repo: "A/B", projeto: "q" }] }), status400("Repo repetido: A/B."));
+});
+
+test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {
+  const regras = lerCliente(mkdtempSync(join(tmpdir(), "qa-barrado-"))).esteira;
+  assert.equal(qaBarrado("AcmeLabs/repo-travado", regras), "O QA do repo-travado precisa do ambiente de teste na VPS (ponto 6 do spec de 8 dez), que ainda não existe. Quando existir, tire o repo de esteira.qaBarrado em config/cliente.json e clique em Retomar.");
+  assert.equal(qaBarrado("AcmeLabs/repo-travado", regras), qaBarrado("AcmeLabs/repo-travado", regras));
+  assert.equal(qaBarrado("gacherubini/x", regras), null);
+  assert.equal(qaBarrado("AcmeLabs/outro", regras), null);
+  assert.match(qaBarrado("Dono/Loja", { qaBarrado: ["dono/loja"] }), /^O QA do loja precisa do ambiente de teste na VPS \(ponto 6/);
+  assert.equal(qaBarrado("gacherubini/x", { qaBarrado: [] }), null);
+  assert.equal(qaBarrado("gacherubini/x", undefined), null);
+  assert.equal(qaBarrado("", regras), null);
 });

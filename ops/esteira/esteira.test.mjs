@@ -735,7 +735,7 @@ test("mandarNaMain: AcmeLabs dá 403 sem chamar o mandarNaPadrao; erro do mandar
   await assert.rejects(m.esteira.mandarNaMain(x.numero), (e) => e.status === 409 && e.message === "a main andou no GitHub");
   assert.equal(chamados.length, 1);
   assert.equal(chamados[0].conversa, x.conversa);
-  assert.deepEqual(chamados[0].cliente.esteira, { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"] });
+  assert.deepEqual(chamados[0].cliente.esteira, { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] });
   assert.equal((await lerCard(banco, x.numero)).estado, "pr-pronta");
   resposta = { main: "main", commit: "abc1234" };
   assert.equal((await m.esteira.mandarNaMain(x.numero)).estado, "feito");

@@ -32,15 +32,19 @@ export const portaDoPc = (env = process.env) => lerPorta(env.NAVEGADOR_PC_PORTA,
 // Porta do CDP (loopback) do Chromium da VPS, mantido pelo serviço <prefixoUnits>navegador.
 export const portaCdpVps = (env = process.env) => lerPorta(env.NAVEGADOR_VPS_CDP_PORTA, PORTA_CDP_PADRAO);
 
+// O Chromium do MCP roda fora do sandbox do Claude Code: bloqueia painel, gateway e noVNC.
+// O Playwright casa origem exata (esquema + host + porta) e não olha redirecionamento: é filtro, não fronteira.
+export function origensBloqueadas(env = process.env) {
+  const painel = Number(env.PAINEL_PORT) || PORTA_PAINEL_PADRAO;
+  return [...new Set([painel, 18789, 6080])]
+    .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`]).join(";");
+}
+
 // Config de MCP (vai em --mcp-config) para o navegador escolhido; `nenhum` não leva MCP.
 export function configMcp(id, { motor = raizDoMotor(), env = process.env, home = homedir(), node = process.execPath } = {}) {
   if (id === "nenhum") return null;
   if (id === "vps-playwright") {
-    const painel = Number(env.PAINEL_PORT) || PORTA_PAINEL_PADRAO;
-    // O Chromium do MCP roda fora do sandbox do Claude Code: bloqueia painel, gateway e noVNC.
-    // O Playwright casa origem exata (esquema + host + porta) e não olha redirecionamento: é filtro, não fronteira.
-    const bloqueadas = [...new Set([painel, 18789, 6080])]
-      .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`]).join(";");
+    const bloqueadas = origensBloqueadas(env);
     return { mcpServers: { navegador: {
       command: node,
       args: [join(motor, "node_modules", "@playwright", "mcp", "cli.js"),
@@ -53,6 +57,22 @@ export function configMcp(id, { motor = raizDoMotor(), env = process.env, home =
   }
   if (id === "pc-playwright") return { mcpServers: { navegador: { type: "http", url: `http://127.0.0.1:${portaDoPc(env)}/mcp` } } };
   throw new Error(`navegador desconhecido: ${id}`);
+}
+
+// Navegador da etapa de QA da esteira (decisão 2 de 10 dez): o MCP lança o próprio Chromium, headless e sem sandbox
+// (o AppArmor da VPS barra userns sem privilégio, como em ops/operacao/navegador-vps.mjs). Nunca --cdp-endpoint: o QA
+// não usa o Chromium compartilhado. Filho do `claude`, ele mora no scope da etapa e morre com ele. `perfil` é temporário
+// (quem chama apaga no fim); `saida` recebe os prints sem nome (com nome, o MCP grava na raiz do workspace).
+export function configMcpDoQa({ saida, perfil, motor = raizDoMotor(), env = process.env, node = process.execPath }) {
+  if (!saida || !perfil) throw new Error("configMcpDoQa precisa de saida e perfil");
+  return { mcpServers: { navegador: {
+    command: node,
+    args: [join(motor, "node_modules", "@playwright", "mcp", "cli.js"),
+      "--browser", "chromium", "--headless", "--no-sandbox",
+      "--user-data-dir", perfil,
+      "--output-dir", saida,
+      "--blocked-origins", origensBloqueadas(env)],
+  } } };
 }
 
 // Pede http://127.0.0.1:<porta><caminho>; erro de rede ou 1000 ms sem resposta é fora do ar.

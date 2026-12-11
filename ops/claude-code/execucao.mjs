@@ -93,6 +93,23 @@ export function matarArvoreDoClaude({ filho, unidade, escopo, env, executar = sp
   matarArvore(filho);
 }
 
+// Fim de uma etapa da esteira: o que o `claude` deixou vivo (MCP, Chromium do QA, servidor de dev) cai junto.
+// Assíncrono (o `close` roda no laço do painel): `systemctl --user stop` com spawn e teto de 5 s. Fora do scope, no POSIX,
+// o sinal vai para o grupo que o filho liderava; no Windows não há grupo nem systemd, e o taskkill síncrono não roda aqui.
+// Nunca rejeita: devolve quando o systemctl sai, falha ou estoura o teto.
+export function pararArvoreDoClaude({ filho, unidade, escopo, env, executar = spawn, plataforma = process.platform }) {
+  if (escopo) {
+    return new Promise((pronto) => {
+      let p;
+      try { p = executar("systemctl", ["--user", "stop", `${unidade}.scope`], { env, timeout: 5_000, stdio: "ignore", windowsHide: true }); } catch { return pronto(); }
+      p.once("error", () => pronto());
+      p.once("close", () => pronto());
+    });
+  }
+  if (lideraGrupo(plataforma) && filho?.pid) { try { process.kill(-filho.pid, "SIGKILL"); } catch { /* o grupo já acabou */ } }
+  return Promise.resolve();
+}
+
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
@@ -102,7 +119,9 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // `esteira`: o prompt vai como linha `user` e o stdin fica aberto até o último `result` (contagem acima de rodar). `aoControle({ enviar, interromper })`
 // recebe os dois comandos logo depois do spawn. `silencioMax`: sem linha no stdout por esse tempo, o filho morre; o relógio
 // fica parado enquanto uma pergunta espera resposta (`aoPergunta({ id, perguntas })` devolve `{ answers }` ou null).
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
+// Na esteira, o `close` chama `parar` uma vez e só resolve ou rejeita depois dele: quem chamou recebe a etapa com o scope
+// já parado. `matar` (síncrono) segue para o corte e o cancelamento.
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
@@ -184,7 +203,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     filho.stdout.on("data", (p) => { armar(); resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });
     filho.on("error", (e) => fim(() => falha(e)));
-    filho.on("close", (codigo) => fim(() => {
+    const decidir = (codigo) => {
       if (abortado) return falha(cancelado());
       if (cortado) return falha(new Error(cortado));
       emitir(resto);
@@ -194,6 +213,12 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       if (!r.completo && codigo !== 0) return falha(comLimite(new Error(erros.trim().split("\n").pop() || `o claude saiu com código ${codigo}`)));
       if (!r.completo) return falha(comLimite(new Error("o fluxo do Claude Code acabou sem resultado")));
       ok(r);
+    };
+    filho.on("close", (codigo) => fim(() => {
+      if (!esteira) return decidir(codigo);
+      let parado;
+      try { parado = Promise.resolve(parar({ filho, unidade, escopo: comando.comando === "systemd-run", env: comando.env })); } catch { parado = Promise.resolve(); }
+      parado.catch(() => {}).then(() => { try { decidir(codigo); } catch (e) { falha(e); } });
     }));
     filho.stdin.on("error", () => {});
     if (!esteira) filho.stdin.end(texto);

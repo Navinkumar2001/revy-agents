@@ -78,6 +78,16 @@ export function podeMandarNaMain(repo, regras) {
   return (regras?.donosMain ?? []).some((d) => String(d).toLowerCase() === dono);
 }
 
+// Repo em `esteira.qaBarrado` (cliente.json): o card trava ao chegar no QA e a etapa nunca começa (decisão 1 de 10 dez).
+// Devolve o motivo para o card, ou null fora da lista. Quem usa é o `iniciar` da esteira.
+export function qaBarrado(repo, regras) {
+  const alvo = String(repo ?? "").toLowerCase();
+  const achado = alvo ? (regras?.qaBarrado ?? []).find((r) => String(r).toLowerCase() === alvo) : undefined;
+  if (!achado) return null;
+  const nome = String(achado).split("/").pop();
+  return `O QA do ${nome} precisa do ambiente de teste na VPS (ponto 6 do spec de 8 dez), que ainda não existe. Quando existir, tire o repo de esteira.qaBarrado em config/cliente.json e clique em Retomar.`;
+}
+
 // O brain é o repo do próprio workspace: o slug "dono/nome" vem do remote origin dele, lido uma vez. Sem remote legível,
 // nada é o brain (e avisa uma vez). `definirBrain(slug)` troca o valor (teste); `definirBrain()` volta a ler do git.
 let brainSlug;

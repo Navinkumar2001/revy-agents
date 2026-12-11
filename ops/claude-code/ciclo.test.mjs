@@ -640,6 +640,49 @@ test('commitarCard: commita o que restou sem empurrar; sem mudança, mudou false
   assert.equal(git(origem, 'branch', '--list', p.branch), '');
 });
 
+// Review Focus 1 da entrega 2: QA e Review não mudam código; o motor guarda o que eles deixaram (só rastreado) num stash.
+test('descartarMudancas: arquivo rastreado mudado vai para um stash com o rótulo; o novo não rastreado só volta na lista', async (t) => {
+  const { cl } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  const head = git(p.cwd, 'rev-parse', 'HEAD');
+  writeFileSync(join(p.cwd, 'a.txt'), 'mexido pelo QA\n');
+  writeFileSync(join(p.cwd, 'novo.txt'), 'servidor de dev\n');
+  const r = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: qa' });
+  assert.equal(r.descartou, true);
+  assert.deepEqual(r.novos, ['novo.txt']);
+  assert.equal(r.erro, undefined);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '?? novo.txt', 'rastreado limpo; o novo fica onde está');
+  assert.equal(readFileSync(join(p.cwd, 'a.txt'), 'utf8'), 'um\n');
+  assert.equal(git(p.cwd, 'rev-parse', 'HEAD'), head, 'nada commitado');
+  assert.match(git(p.cwd, 'stash', 'list'), /card 7: qa/);
+});
+
+test('descartarMudancas: worktree limpo ou só com arquivo novo não cria stash', async (t) => {
+  const { cl } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  assert.deepEqual(await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: review' }), { descartou: false, novos: [] });
+  assert.equal(git(p.cwd, 'stash', 'list'), '');
+  for (let i = 0; i < 22; i++) writeFileSync(join(p.cwd, `print-${String(i).padStart(2, '0')}.txt`), 'x');
+  const r = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: review' });
+  assert.equal(r.descartou, false);
+  assert.equal(r.novos.length, 20);
+  assert.equal(r.maisNovos, 2);
+  assert.equal(git(p.cwd, 'stash', 'list'), '');
+  assert.equal(git(p.cwd, 'status', '--porcelain').split('\n').length, 22, 'os novos continuam no worktree');
+});
+
+test('descartarMudancas: arquivo rastreado apagado ou renomeado também conta; sem worktree volta descartou false', async (t) => {
+  const { cl } = entrega(t);
+  assert.deepEqual(await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'x' }), { descartou: false, novos: [] });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  git(p.cwd, 'mv', 'a.txt', 'b.txt');
+  const r = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: qa' });
+  assert.equal(r.descartou, true);
+  assert.deepEqual(r.novos, []);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+  assert.equal(existsSync(join(p.cwd, 'a.txt')), true);
+});
+
 test('entregarCard: empurra a branch e abre a PR pronta (sem --draft) com o corpo; main intacta', async (t) => {
   const { origem, cl, gh } = entrega(t);
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });

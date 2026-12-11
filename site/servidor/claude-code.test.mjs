@@ -950,3 +950,77 @@ test('enviar numa conversa de card sem etapa viva dá 409, não roda nem fecha',
   assert.equal(chamadas, 1);
   assert.equal(fechou, 0);
 });
+
+// ---------- Task 5 da entrega 2: o QA com o Chromium próprio da etapa ----------
+// Raiz com o agente `dev` do card; `navegador` nas contas dele só quando pedido.
+function raizDoDev(t, { comNavegador }) {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
+    dev: { nome: 'Dev', personagem: 'ideias', faz: 'Código.', instrucoes: '', modelo: 'claude-code', contas: comNavegador ? ['navegador'] : [] },
+  } }));
+  return raiz;
+}
+// Roda a etapa com o claude-falso e devolve o --mcp-config e o --settings que ele recebeu, mais quantas vezes a sonda rodou.
+async function etapaComFalso(t, { comNavegador, etapa = 'qa', navegador }) {
+  const raiz = raizDoDev(t, { comNavegador }), registro = join(raiz, 'registro.jsonl');
+  const ciclo = { ...cicloFalso({ cwd: raiz, navegador: 'vps-playwright' }), liberar: () => ({ escrita: true }) };
+  let sondas = 0;
+  const disponiveis = async (o) => { sondas++; return sondaDe(true, true)(o); };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, binario: process.execPath, binArgs: [FALSO], env: {}, disponiveis, clonar: async () => {}, reposDir: join(raiz, 'repos'),
+    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: RESULTADO_ETAPA }] }) } }) });
+  const r = await cc.rodarEtapa({ card: CARD, etapa, texto: '/verification-before-completion', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, ...(navegador && { navegador }) });
+  const { args } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+  const i = args.indexOf('--mcp-config');
+  return { r, sondas, raiz, mcp: i < 0 ? null : JSON.parse(args[i + 1]), settings: JSON.parse(args[args.indexOf('--settings') + 1]) };
+}
+const pastasDoQa = (t) => { const base = join(pasta(t), 'estado', 'esteira', '7'); return { saida: join(base, 'prints'), perfil: join(base, 'navegador-perfil') }; };
+
+for (const comNavegador of [false, true]) {
+  test(`rodarEtapa qa com navegador: Chromium próprio, sem --cdp-endpoint nem sonda, perfil apagado no fim (agente ${comNavegador ? 'com' : 'sem'} a conta navegador)`, async (t) => {
+    const nav = pastasDoQa(t);
+    const { r, sondas, mcp, settings } = await etapaComFalso(t, { comNavegador, navegador: nav });
+    assert.equal(r.texto, 'grill fechado');
+    const { args } = mcp.mcpServers.navegador;
+    assert.ok(args.includes('--headless'));
+    assert.equal(args[args.indexOf('--user-data-dir') + 1], nav.perfil);
+    assert.equal(args[args.indexOf('--output-dir') + 1], nav.saida);
+    assert.ok(!args.includes('--cdp-endpoint'), 'o QA nunca pega o Chromium compartilhado');
+    assert.ok(!JSON.stringify(mcp).includes('cdp-endpoint'));
+    assert.equal(sondas, 0, 'nem olha se o navegador compartilhado está no ar');
+    assert.ok(settings.permissions.allow.includes('mcp__navegador__*'));
+    assert.equal(existsSync(nav.perfil), false, 'o perfil some no fim da etapa');
+    assert.equal(existsSync(nav.saida), true, 'os prints ficam');
+  });
+}
+
+test('rodarEtapa sem navegador, conversa em vps-playwright e agente com a conta: o --cdp-endpoint aparece como hoje (dev)', async (t) => {
+  const { mcp, sondas } = await etapaComFalso(t, { comNavegador: true, etapa: 'dev' });
+  assert.ok(mcp.mcpServers.navegador.args.includes('--cdp-endpoint'));
+  assert.equal(sondas, 1);
+});
+
+test('rodarEtapa qa sem navegador (card sem tela): nenhum navegador, nem o compartilhado', async (t) => {
+  const { mcp, sondas, settings } = await etapaComFalso(t, { comNavegador: true, etapa: 'qa' });
+  assert.equal(mcp, null);
+  assert.equal(sondas, 0);
+  assert.ok(!settings.permissions.allow.includes('mcp__navegador__*'));
+});
+
+test('rodarEtapa: dev e review nunca recebem o navegador do QA, mesmo com navegador passado', async (t) => {
+  for (const etapa of ['dev', 'review']) {
+    const nav = pastasDoQa(t);
+    const { mcp } = await etapaComFalso(t, { comNavegador: false, etapa, navegador: nav });
+    assert.equal(mcp, null, `${etapa} sem MCP do QA`);
+    assert.equal(existsSync(nav.perfil), false, `${etapa} não cria o perfil`);
+  }
+});
+
+test('rodarEtapa qa: o perfil some mesmo quando a etapa falha', async (t) => {
+  const raiz = raizDoDev(t, { comNavegador: false }), nav = pastasDoQa(t);
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { assert.ok(existsSync(nav.perfil)); writeFileSync(join(nav.perfil, 'Cookies'), 'x'); throw new Error('caiu'); } });
+  await assert.rejects(cc.rodarEtapa({ card: CARD, etapa: 'qa', texto: 'x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, navegador: nav }), /caiu/);
+  assert.equal(existsSync(nav.perfil), false);
+  assert.equal(existsSync(nav.saida), true);
+});

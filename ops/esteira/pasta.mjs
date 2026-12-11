@@ -29,6 +29,21 @@ export function pastaDeTrabalho(raiz, numero) {
   return pasta;
 }
 
+// Navegador da etapa de QA (Chromium próprio): os prints ficam (o painel e a PR mostram); o perfil é temporário,
+// apagado pelo rodarEtapa no fim da etapa. Só os caminhos: quem roda a etapa cria as pastas.
+export function pastasDoNavegador(raiz, numero) {
+  const base = join(pastaEsteira(raiz), String(exigirNumero(numero)));
+  return { saida: join(base, "prints"), perfil: join(base, "navegador-perfil") };
+}
+
+// Perfil que sobrou de uma etapa interrompida (deploy, queda do painel): o recuperar apaga antes de retomar o card.
+export function apagarPerfilQueSobrou(raiz, numero) {
+  const { perfil } = pastasDoNavegador(raiz, numero);
+  if (!existsSync(perfil)) return false;
+  rmSync(perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  return true;
+}
+
 export const pastaNoBrain = (card) => `Projects/${exigirProjeto(card.projeto)}/esteira/${exigirNumero(card.numero)}-${slugDoNome(card.titulo)}`;
 
 const commit = (r) => (r?.status === "ocupado" ? "pendente" : r?.status === "limpo" ? "sem-mudanca" : "feito");

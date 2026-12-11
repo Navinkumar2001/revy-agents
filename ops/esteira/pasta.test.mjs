@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard, eventos, mudar } from "./cards.mjs";
-import { gravarComandos, lerComandos, limpar, pastaDeTrabalho, pastaNoBrain, publicar } from "./pasta.mjs";
+import { apagarPerfilQueSobrou, gravarComandos, lerComandos, limpar, pastaDeTrabalho, pastaNoBrain, pastasDoNavegador, publicar } from "./pasta.mjs";
 
 const DIA = 24 * 3600 * 1000;
 const raizTemp = () => { const r = mkdtempSync(join(tmpdir(), "pasta-")); mkdirSync(join(r, "Projects"), { recursive: true }); return r; };
@@ -19,6 +19,21 @@ test("pastaNoBrain usa o slug do título; pastaDeTrabalho cria a pasta", () => {
   assert.ok(existsSync(pastaDeTrabalho(raiz, 7)));
   assert.throws(() => pastaNoBrain({ ...card, projeto: "../x" }));
   assert.throws(() => pastaDeTrabalho(raiz, "../x"));
+});
+
+test("pastasDoNavegador: prints e perfil dentro da pasta do card; apagarPerfilQueSobrou leva só o perfil", () => {
+  const raiz = raizTemp();
+  const { saida, perfil } = pastasDoNavegador(raiz, 7);
+  assert.equal(saida, join(raiz, "estado", "esteira", "7", "prints"));
+  assert.equal(perfil, join(raiz, "estado", "esteira", "7", "navegador-perfil"));
+  assert.equal(existsSync(saida), false, "só os caminhos, sem criar");
+  assert.throws(() => pastasDoNavegador(raiz, "../x"));
+  assert.equal(apagarPerfilQueSobrou(raiz, 7), false);
+  mkdirSync(join(perfil, "Default"), { recursive: true }); writeFileSync(join(perfil, "Default", "Cookies"), "x");
+  mkdirSync(saida, { recursive: true }); writeFileSync(join(saida, "c1-tela.png"), "png");
+  assert.equal(apagarPerfilQueSobrou(raiz, 7), true);
+  assert.equal(existsSync(perfil), false);
+  assert.equal(existsSync(join(saida, "c1-tela.png")), true);
 });
 
 test("publicar copia só o que existe e commita exatamente esses caminhos", async () => {
