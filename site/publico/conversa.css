@@ -489,7 +489,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-etapa.agora{color:var(--ink);font-weight:650}
 .es-etapa.agora .es-marca{color:var(--claro)}
 .es-links{display:flex;gap:6px;margin-left:auto}
-.es-onde{font:600 12px var(--mono);color:var(--text-muted);overflow-wrap:anywhere}
+.es-onde{font:500 12.5px/1.4 Manrope,system-ui,sans-serif;color:var(--text-muted);overflow-wrap:anywhere}
 .es-avisos-lista{display:grid;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
 .es-avisos-lista li{position:relative;padding-left:16px}
 .es-avisos-lista li::before{content:'';position:absolute;left:2px;top:.6em;width:6px;height:6px;border-radius:50%;background:var(--warn)}
@@ -511,6 +511,11 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-opcao-desc{font-size:12.5px;color:var(--text-muted)}
 .es-outro{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-muted)}
 .es-outro input{flex:1;min-width:0}
+/* "Outro" (pergunta do repo, discordância, retomar): campo como os outros do painel, é por ele que se digita um repo fora das opções. */
+.editor-page .es-outro input{min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);caret-color:var(--claro);font:14px/1.5 Manrope,system-ui,sans-serif}
+.editor-page .es-outro input::placeholder{color:var(--text-muted)}
+.editor-page .es-outro input:focus,.editor-page .es-outro input:focus-visible{outline:0;box-shadow:var(--anel-campo);border-color:var(--claro)}
+@media (max-width:760px){.editor-page .es-outro input{font-size:16px}}
 .es-acoes{display:flex;flex-wrap:wrap;gap:8px}
 .es-mudanca{display:grid;gap:8px}
 .editor-page .es-mudanca textarea{display:block;width:100%;min-height:88px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);caret-color:var(--claro);font:15px/1.6 Manrope,system-ui,sans-serif;resize:vertical}

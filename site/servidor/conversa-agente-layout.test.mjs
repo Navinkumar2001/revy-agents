@@ -450,17 +450,23 @@ test('esteira: na conversa do card, modelo e conta ficam travados com os do card
   assert.equal(await r.p.locator('#escolher-conta').isDisabled(), true);
   assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'trabalho');
   assert.equal(await r.p.locator('#escolher-conta').getAttribute('title'), 'Fixo neste card');
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'gacherubini/app-a · projeto app-a');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a · projeto app-a');
+  assert.match(await r.p.locator('#faixa-esteira .es-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   // Modelo nulo é o padrão da conta.
   const padrao = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: null, conta: 'pessoal' }) }) });
   await padrao.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await padrao.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
   assert.equal(await padrao.p.locator('#esteira-modelo option:checked').innerText(), 'Padrão da conta');
   assert.equal(await padrao.p.locator('#esteira-modelo').isDisabled(), true);
-  assert.equal(await padrao.p.locator('#faixa-esteira .es-onde').innerText(), 'gacherubini/app-a');
+  assert.equal(await padrao.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a');
   assert.deepEqual([...r.erros, ...padrao.erros], []);
 });
 
+// Cada seletor vem depois da última mensagem do dono na conversa (a ponta do card fica no fim, não acima do pedido).
+const depoisDoPedido = (p, seletores) => p.evaluate((sels) => {
+  const msgs = document.querySelectorAll('#conversa .cv-msg.user'), ultima = msgs[msgs.length - 1];
+  return sels.map((s) => Boolean(ultima.compareDocumentPosition(document.querySelector(s)) & Node.DOCUMENT_POSITION_FOLLOWING));
+}, seletores);
 const PERGUNTA_DO_REPO = { id: 'repo-1f2e', perguntas: [{ header: 'Repo', question: 'Em qual repo é este pedido?', multiSelect: false, options: [{ label: 'acme/app' }, { label: 'acme/site' }] }] };
 
 test('esteira: card sem repo mostra a pergunta do repo com as opções e o Outro; o texto digitado vai para /api/esteira/responder', sem, async (t) => {
@@ -469,7 +475,13 @@ test('esteira: card sem repo mostra a pergunta do repo com as opções e o Outro
   assert.match(await r.p.locator('.es-pergunta legend').innerText(), /Em qual repo é este pedido\?/);
   assert.deepEqual(await r.p.locator('.es-opcao-rotulo').allInnerTexts(), ['acme/app', 'acme/site']);
   assert.equal(await r.p.locator('.es-outro input').count(), 1);
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'repo a escolher');
+  // "Outro" é o único jeito de digitar um repo fora das opções: tem cara de campo (borda e cantos de 10px).
+  const campo = await r.p.locator('.es-outro input').evaluate((e) => { const c = getComputedStyle(e); return { borda: c.borderTopWidth, estilo: c.borderTopStyle, raio: c.borderTopLeftRadius }; });
+  assert.deepEqual(campo, { borda: '1px', estilo: 'solid', raio: '10px' });
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: a escolher');
+  // O pedido do dono vem antes da pergunta e do Cancelar card.
+  await r.p.locator('#conversa .cv-msg.user').first().waitFor();
+  assert.deepEqual(await depoisDoPedido(r.p, ['.es-pergunta', '.es-cancelar']), [true, true]);
   await r.p.locator('.es-outro input').fill('acme/novo');
   await r.p.locator('.es-pergunta button[type=submit]').click();
   const post = await esperarPost(r, '/api/esteira/responder');
@@ -482,6 +494,16 @@ test('esteira: os avisos do card aparecem como texto, do mais novo ao mais velho
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ avisos }) }) });
   await r.p.locator('.es-avisos').waitFor();
   assert.deepEqual(await r.p.locator('.es-avisos li').allInnerTexts(), avisos.map((a) => a.texto));
+  // Os avisos e o Cancelar card ficam depois do pedido; uma mensagem nova para o card entra antes deles.
+  await r.p.locator('#conversa .cv-msg.user').first().waitFor();
+  assert.deepEqual(await depoisDoPedido(r.p, ['.es-avisos', '.es-cancelar']), [true, true]);
+  await r.p.locator('#pedido').fill('Use a cor da marca');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => [...document.querySelectorAll('#conversa .cv-msg.user')].some((m) => m.textContent.includes('Use a cor da marca')));
+  assert.equal(await r.p.evaluate(() => {
+    const nova = [...document.querySelectorAll('#conversa .cv-msg.user')].find((m) => m.textContent.includes('Use a cor da marca'));
+    return Boolean(nova.compareDocumentPosition(document.getElementById('esteira-ponta')) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }), true);
   assert.equal(await r.p.locator('.es-avisos img').count(), 0);
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
   const sem_ = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ avisos: [] }) }) });

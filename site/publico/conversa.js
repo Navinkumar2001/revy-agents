@@ -1369,7 +1369,7 @@ function pintarEsteira() {
   const { card, arquivos, perguntaAberta } = c;
   faixa.innerHTML = faixaHtml(c.etapas); // escapado em esteira-conversa.mjs
   // Onde o card trabalha, fixo desde a escolha do repo. Sem repo, a pergunta do repo está aberta na ponta.
-  const onde = elemento('span', card.repo ? `${card.repo}${card.projeto ? ` · projeto ${card.projeto}` : ''}` : 'repo a escolher', 'es-onde');
+  const onde = elemento('span', `Repo: ${card.repo ? `${card.repo}${card.projeto ? ` · projeto ${card.projeto}` : ''}` : 'a escolher'}`, 'es-onde');
   onde.title = 'Repo e projeto deste card'; faixa.append(onde);
   const links = elemento('span', undefined, 'es-links');
   for (const [chave, nome] of [['decisoes', 'decisoes.md'], ['spec', 'spec.md']]) {
@@ -1798,8 +1798,16 @@ function mostrarFila(abrir) {
   filaAberta = abrir ? 0 : -1; pintarFila();
   if (abrir) $('fila-envio').querySelector('.cv-fila-item.aberto .cv-fila-agora')?.focus();
 }
-// A fila fica sempre depois da última mensagem: o que entra na conversa depois dela a empurra para o fim.
-new MutationObserver(() => { const lista = $('fila-envio'); if (lista.nextElementSibling) $('conversa').append(lista); }).observe($('conversa'), { childList: true });
+// A ponta do card (pergunta, avisos, ações) e a fila ficam sempre depois da última mensagem. O que entra depois da ponta vai
+// para antes dela (mover a ponta recarregaria o iframe da tela do Design), e a fila volta para o fim.
+new MutationObserver((mudancas) => {
+  const raiz = $('conversa'), ponta = $('esteira-ponta'), lista = $('fila-envio');
+  for (const m of mudancas) for (const n of m.addedNodes) {
+    if (n === ponta || n === lista || n.parentNode !== raiz) continue;
+    if (ponta.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) raiz.insertBefore(n, ponta);
+  }
+  if (lista.nextElementSibling) raiz.append(lista);
+}).observe($('conversa'), { childList: true });
 // A resposta pode ter se perdido no caminho (celular com a tela apagada) depois que o servidor já
 // gravou a troca no histórico. Se o banco tem mais do que a tela, a tela adota a versão de lá; sem isso,
 // o próximo salvar regravaria a conversa sem a troca.
