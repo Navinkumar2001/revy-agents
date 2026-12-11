@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
+import { PLUGIN_GROQ, PLUGIN_PARALLEL, agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, pluginsInstalados, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
@@ -1158,4 +1158,30 @@ test("agentesComBot: só agente com bot válido e variável não vazia; bot repe
   assert.equal(avisos.length, 1);
   assert.match(avisos[0], /vendas/);
   assert.ok(!avisos[0].includes(TOKEN_FALSO));
+});
+
+const local = (extra) => montarConfig({ ana: { dono: true } }, {}, undefined, {}, Date.now(), false, false, {}, [], {}, false, true, {}, [], [], { local: true, ...extra });
+test("local sem plugins de fora: sem busca na web, sem groq e sem áudio; web_fetch fica", () => {
+  const c = local({});
+  assert.deepEqual(c.tools.web.search, { enabled: false });
+  assert.equal(c.tools.web.fetch.enabled, true);
+  assert.equal(c.tools.media, undefined);
+  assert.equal(c.plugins.entries.groq, undefined);
+});
+test("local com a chave da Groq mas sem o plugin registrado: a Groq fica de fora (R2)", () => {
+  const c = local({ groq: true, plugins: [] });
+  assert.equal(c.plugins.entries.groq, undefined);
+  assert.equal(c.tools.media, undefined);
+});
+test("local com o plugin da Groq registrado e a chave: Groq e áudio entram; parallel registrado liga a busca", () => {
+  const c = local({ groq: true, plugins: [PLUGIN_GROQ, PLUGIN_PARALLEL] });
+  assert.deepEqual(c.plugins.entries.groq, { enabled: true });
+  assert.equal(c.tools.media.models[0].provider, "groq");
+  assert.equal(c.tools.web.search.enabled, true);
+});
+test("pluginsInstalados lê as chaves de plugins.installs do perfil", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "anterior-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "openclaw.json"), JSON.stringify({ plugins: { installs: { groq: {}, parallel: {} } } }));
+  assert.deepEqual(pluginsInstalados(join(dir, "openclaw.json")), ["groq", "parallel"]);
+  assert.deepEqual(pluginsInstalados(join(dir, "nao-existe.json")), []);
 });

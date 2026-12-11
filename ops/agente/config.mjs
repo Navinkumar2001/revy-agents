@@ -13,6 +13,7 @@
 // Com modulos.telegramAgentes ligado, o bot de cada agente vira uma conta do Telegram com bindings para a entrada do agente.
 //
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PORTA_GATEWAY_PADRAO, portaDoGateway } from "../comum/portas.mjs";
 import { pathToFileURL } from "node:url";
@@ -178,8 +179,25 @@ export function agentesComBot(agentes, env = process.env, avisar = console.warn)
 // comBot: saída de agentesComBot. Com modulos.telegramAgentes e um dono com Telegram, cada agente da lista vira uma conta
 // do Telegram (agente-<id>) para o dono e quem usa o agente, com bindings para a entrada pessoa--agente. Sem nenhuma
 // conta de agente, a config é a de antes.
+// Chaves de plugins.installs dos plugins de fora (confira num openclaw.json de perfil com os dois instalados).
+export const PLUGIN_GROQ = "groq";
+export const PLUGIN_PARALLEL = "parallel";
+
+// Chaves de plugins.installs do openclaw.json em `arquivo`. Arquivo ausente ou ruim: [].
+export function pluginsInstalados(arquivo) {
+  try {
+    return Object.keys(JSON.parse(readFileSync(arquivo, "utf8"))?.plugins?.installs ?? {});
+  } catch {
+    return [];
+  }
+}
+
 export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
   validar(pessoas);
+  // Modo local (R2): plugin de fora só entra se já está registrado no perfil; a Groq pede também a chave.
+  const { local = false, plugins: instalados = [], groq = false } = opcoes;
+  const comParallel = !local || instalados.includes(PLUGIN_PARALLEL);
+  const comGroq = !local || (instalados.includes(PLUGIN_GROQ) && groq === true);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
   if (Object.keys(externas).length && !nomes.some((p) => pessoas[p].dono === true)) throw new Error("integração ativa exige um perfil escolhido como dono");
@@ -447,13 +465,13 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       // pago, com BRAVE_API_KEY a Brave. DuckDuckGo fica instalado de reserva.
       // web_fetch recusa host privado, loopback e LAN (ssrfPolicy padrão, explícito aqui).
       web: {
-        search: { enabled: true, provider: process.env.BRAVE_API_KEY?.trim() ? "brave" : process.env.PARALLEL_API_KEY?.trim() ? "parallel" : "parallel-free" },
+        search: comParallel ? { enabled: true, provider: process.env.BRAVE_API_KEY?.trim() ? "brave" : process.env.PARALLEL_API_KEY?.trim() ? "parallel" : "parallel-free" } : { enabled: false },
         fetch: { enabled: true, ssrfPolicy: { dangerouslyAllowPrivateNetwork: false } },
       },
-      media: {
+      ...(comGroq ? { media: {
         models: [{ provider: "groq", model: "whisper-large-v3-turbo", capabilities: ["audio"] }],
         audio: { enabled: true, language: "pt" },
-      },
+      } } : {}),
     },
 
     agents: {
@@ -568,7 +586,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       load: { paths: ["${BRAIN_MOTOR}/ops/agente/plugin"] },
       entries: {
         "memory-core": { config: { dreaming: { enabled: false } } },
-        groq: { enabled: true },
+        ...(comGroq ? { groq: { enabled: true } } : {}),
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
         ...(zap ? { whatsapp: { enabled: true } } : {}),
       },
@@ -606,10 +624,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
+  const a = args.indexOf("--anterior");
+  const anterior = a >= 0 && args[a + 1] ? resolve(args[a + 1]) : null;
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env) }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, plugins: anterior ? pluginsInstalados(anterior) : [], groq: !!process.env.GROQ_API_KEY?.trim() }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);
