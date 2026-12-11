@@ -4,7 +4,8 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { abrir, comandoDeParar, comandoDeSubir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
+import { abrir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
+import { comandoDeParar, comandoDeSubir } from "./banco-compose.mjs";
 import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
 
 test("URL: ambiente primeiro; senão só a linha BRAIN_DB_URL do .env", (t) => {

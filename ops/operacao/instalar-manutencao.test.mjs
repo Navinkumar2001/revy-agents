@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, parse, relative } from "node:path";
-import { lerInstalacao } from "../comum/raizes.mjs";
-import { SAIDA } from "./instalar-comum.mjs";
+import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
+import { SAIDA, SEM_INSTALACAO } from "./instalar-comum.mjs";
 import { pastaDoPerfil } from "./instalar-donos.mjs";
 import { atualizar, desinstalar, exigirApagavel } from "./instalar-manutencao.mjs";
 import { principal } from "./instalar.mjs";
@@ -104,6 +104,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado, motor: mo
   return { motor, casa, ws, arquivo, registro, anotar, ordem, linhas, docker, gits, dep, migra, perfil: join(casa, ".openclaw-revy"), padrao: join(casa, ".openclaw", "openclaw.json") };
 }
 
+const RETOMAR = "se esta janela fechar antes do fim, rode node ops/operacao/instalar.mjs --atualizar de novo: ele termina a troca e liga os serviços";
 const tagJaPuxada = (args) => ({ status: 0, stdout: args[0] === "rev-parse" ? "aaa\n" : "", stderr: "" });
 
 test("--atualizar: tag estavel pelo puxarMotor, npm ci, runtime, migra e reinicia; nunca git pull", async (t) => {
@@ -115,6 +116,7 @@ test("--atualizar: tag estavel pelo puxarMotor, npm ci, runtime, migra e reinici
   assert.deepEqual(ordem, ["pausar", "npm ci", "runtime", "migrar", "retomar", "reiniciar gateway,painel"]);
   assert.deepEqual(linhas, [
     "motor: atualizado para a versão estável",
+    RETOMAR,
     "serviços: parados durante a troca",
     "npm ci: ok",
     "OpenClaw 2026.9.6: em dia",
@@ -246,10 +248,10 @@ test("--atualizar com serviço que não volta: diz qual, com o comando, e sai co
 });
 
 test("--atualizar que para no meio: diz onde, e a rodada seguinte termina mesmo com a tag já puxada", async (t) => {
-  const { motor, ordem, linhas, dep, migra } = instalada(t);
+  const { ordem, linhas, dep, migra } = instalada(t);
   const npm = () => ({ status: 1, stderr: `npm error\nsem rede ${SENHA_DO_BANCO}\n\n` });
   assert.equal(await atualizar(dep({ ...migra, npm })), SAIDA.erro);
-  assert.equal(linhas.at(-1), `o código novo já está no motor, mas a atualização parou: npm ci falhou (sem rede •••); rode npm ci na pasta ${motor}, porque sem isso o gateway e o painel podem não abrir. Os serviços foram religados. Depois rode node ops/operacao/instalar.mjs --atualizar de novo`);
+  assert.equal(linhas.at(-1), `o código novo já está no motor, mas a atualização parou: npm ci falhou (sem rede •••), e sem ele o gateway e o painel podem não abrir. Os serviços foram religados. Depois rode node ops/operacao/instalar.mjs --atualizar de novo`);
   assert.deepEqual(ordem, ["pausar", "retomar", "reiniciar gateway,painel"]);
   ordem.length = 0;
   const semBanco = { banco: () => ({ migrar: async () => { throw Object.assign(new Error("Banco fora do ar. Avise o dono."), { status: 503 }); } }) };
@@ -746,4 +748,26 @@ test("dono num disco que não responde é desconhecido: o perfil e o volume fica
   assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, executar: dockerCom({ rotulos: ROTULOS({ ws: longe, motor: longe }) }, rodados) })), SAIDA.ok);
   assert.deepEqual(rodados, []);
   assert.equal(existsSync(perfil), true);
+});
+
+test("como retomar sai na tela antes de parar os serviços", async (t) => {
+  const { linhas, dep, migra } = instalada(t);
+  let antes;
+  assert.equal(await atualizar(dep({ ...migra, pausar: () => { antes = [...linhas]; } })), SAIDA.ok);
+  assert.ok(antes.includes(RETOMAR), antes.join("\n"));
+});
+
+// O npm ci esvazia o node_modules antes de encher: com a janela fechada ali, estes comandos têm de abrir sem pacote nenhum.
+test("o motor sem node_modules: --atualizar, --desinstalar e o instalar ainda abrem", (t) => {
+  const copia = temporaria(t, "instalar-copia-");
+  cpSync(join(raizDoMotor(), "ops"), join(copia, "ops"), { recursive: true, filter: (p) => !p.endsWith(".test.mjs") });
+  cpSync(join(raizDoMotor(), "package.json"), join(copia, "package.json"));
+  soTemporaria(copia);
+  assert.equal(lerInstalacao({ motor: copia }), null); // sem instalação, nenhum dos dois passa da primeira conferência
+  const env = Object.fromEntries(Object.entries(process.env).filter(([nome]) => !/^(BRAIN|OPENCLAW)_/.test(nome)));
+  for (const args of [["--atualizar"], ["--desinstalar"], ["senha"]]) {
+    const r = spawnSync(process.execPath, [join(copia, "ops", "operacao", "instalar.mjs"), ...args], { cwd: copia, env, encoding: "utf8" });
+    assert.equal(r.stderr.trim(), SEM_INSTALACAO);
+    assert.equal(r.status, SAIDA.erro);
+  }
 });

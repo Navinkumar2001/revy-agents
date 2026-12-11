@@ -2,7 +2,7 @@
 // processos filhos e o Postgres do workspace.
 import { spawnSync } from "node:child_process";
 import { ambienteLocal } from "../comum/ambiente-local.mjs";
-import { abrir, comandoDeParar, comandoDeSubir, migrar, saude, urlDoBanco } from "../comum/banco.mjs";
+import { comandoDeParar, comandoDeSubir } from "../comum/banco-compose.mjs";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { ambienteComRaizes, raizDoMotor } from "../comum/raizes.mjs";
 
@@ -36,14 +36,19 @@ export function ambienteDaInstalacao(workspace, { motor, ambiente }) {
   return ambienteComRaizes(workspace, { env, motor });
 }
 
+// O banco.mjs importa o pg: só entra na hora de falar com o banco, porque os comandos da instalação têm de abrir sem o
+// node_modules (um npm ci cortado no meio o deixa vazio).
+const comPg = () => import("../comum/banco.mjs");
+
 // O Postgres deste workspace, com a URL só do .env dele. `subir` volta quando o banco responde; `parar` guarda os dados, a
 // não ser com `apagarVolume`.
-export function bancoDoWorkspace(workspace, { motor = raizDoMotor(), executar = spawnSync, abrirBanco = abrir, dormir = dormirDeVerdade, limiteMs = TETO_BANCO_MS, ambiente = process.env } = {}) {
+export function bancoDoWorkspace(workspace, { motor = raizDoMotor(), executar = spawnSync, abrirBanco, dormir = dormirDeVerdade, limiteMs = TETO_BANCO_MS, ambiente = process.env } = {}) {
   const comBanco = async (fazer) => {
-    const banco = abrirBanco(urlDoBanco({ raiz: workspace, env: {} }));
-    try { return await fazer(banco); } finally { await banco.fechar().catch(() => {}); }
+    const pg = await comPg();
+    const banco = (abrirBanco ?? pg.abrir)(pg.urlDoBanco({ raiz: workspace, env: {} }));
+    try { return await fazer(banco, pg); } finally { await banco.fechar().catch(() => {}); }
   };
-  const responde = () => comBanco(saude);
+  const responde = () => comBanco((banco, { saude }) => saude(banco));
   // Roda o compose deste workspace; se falha, lança `falhou` com o fim do que o docker disse.
   const compose = ({ args, env }, falhou, { timeout } = {}) => {
     const r = executar("docker", args, { cwd: workspace, env: { ...ambienteDaInstalacao(workspace, { motor, ambiente }), ...env }, encoding: "utf8", timeout, maxBuffer: MAX_SAIDA, windowsHide: true });
@@ -51,7 +56,7 @@ export function bancoDoWorkspace(workspace, { motor = raizDoMotor(), executar = 
   };
   return {
     saude: responde,
-    migrar: () => comBanco((banco) => migrar(banco)),
+    migrar: () => comBanco((banco, { migrar }) => migrar(banco)),
     async subir() {
       const cliente = lerCliente(workspace);
       compose(comandoDeSubir({ workspace, projeto: cliente.projetoBanco }), "o docker não subiu o banco");

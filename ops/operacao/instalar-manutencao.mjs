@@ -64,8 +64,7 @@ function exigirDeFora(ws, dentroDe) {
 async function trocarVersao(ws, { motor, completa, npm, runtime, abrirDoWorkspace, log }) {
   if (completa) {
     const r = npm(["ci"]);
-    // Sem o node_modules este script nem abre: o conserto tem de ser o npm ci à mão.
-    if (r.status !== 0) throw new Error(`npm ci falhou (${ultimaLinha(r)}); rode npm ci na pasta ${motor}, porque sem isso o gateway e o painel podem não abrir`);
+    if (r.status !== 0) throw new Error(`npm ci falhou (${ultimaLinha(r)}), e sem ele o gateway e o painel podem não abrir`);
     log("npm ci: ok");
   }
   const feito = runtime();
@@ -146,6 +145,7 @@ export async function atualizar(dep = {}) {
     }
 
     anotarInstalacao(motor, { atualizando: true });
+    log("se esta janela fechar antes do fim, rode node ops/operacao/instalar.mjs --atualizar de novo: ele termina a troca e liga os serviços");
     // Ctrl-C derruba o npm, mas não este processo, que ainda precisa religar os serviços.
     const segurar = () => {};
     process.on("SIGINT", segurar);
