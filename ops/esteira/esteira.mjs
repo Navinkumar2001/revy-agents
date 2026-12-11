@@ -16,7 +16,8 @@ import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro } from "../comum/util.mjs";
-import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudar } from "./cards.mjs";
+import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes } from "./cards.mjs";
+import { linkDoCard } from "./avisos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, podeMandarNaMain, qaBarrado, repoRecebePush } from "./config.mjs";
 import {
@@ -235,7 +236,7 @@ function discordanciasDe(resultado, retorno) {
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, env = process.env, home = homedir(),
-  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA,
+  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -265,6 +266,18 @@ export function criarEsteira({
   const ligadasDe = (agente) => esteiraDe(agente)?.etapas ?? ESTEIRA_PADRAO.etapas;
   const temPergunta = (entrada) => [...(perguntas.get(entrada.numero)?.values() ?? [])].some((p) => p.entrada === entrada);
   const soltar = (entrada) => { if (vivas.get(entrada.numero) === entrada) vivas.delete(entrada.numero); };
+  // Toda troca de estado do card passa por aqui: o aviso do Telegram sai quando o card ENTRA em pr-pronta ou travou (o estado de
+  // antes vem do próprio UPDATE). O card já mudou; o envio não é esperado nem repetido, e a falha vira o evento aviso-falhou.
+  const mudar = async (bancoDe, numero, campos, opcoes) => {
+    const r = await mudarComAntes(bancoDe, numero, campos, opcoes);
+    if (!r) return null;
+    if (avisos && r.antes !== r.depois.estado && (r.depois.estado === "pr-pronta" || r.depois.estado === "travou")) {
+      acompanhar(Promise.resolve().then(() => avisos.depois(r.antes, r.depois)).then(
+        (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+        (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+    }
+    return r.depois;
+  };
   const anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados).catch((e) => console.error(`esteira: evento ${tipo} do card ${numero} falhou: ${e.message}`));
   const naConversa = async (card, role, texto) => {
     try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()) }] }); }
@@ -644,6 +657,7 @@ export function criarEsteira({
       decisoes: decisoesDe(lidos).filter((x) => x.decisao === "descartar"),
       checagem: checagemVerde,
       dominio: env?.PAINEL_DOMINIO,
+      link: linkDoCard(card.conversa, env) ?? "",
     }), segredosPadrao());
     const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(card.titulo), corpo });
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);

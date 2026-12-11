@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
+import { criarAvisos } from "./avisos.mjs";
 import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { lerComandos, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
@@ -292,7 +293,7 @@ test("resposta que reabre: outro despacho pegou o card no meio, a etapa não rev
   const banco = await bancoDeTeste(t, { migrado: true });
   let roubar = null;
   const espiao = { consultar: async (sql, v) => {
-    if (roubar && /^update esteira_cards set despacho = \$2, sessao = /.test(sql)) { const n = roubar; roubar = null; await mudar(banco, n, { despacho: randomUUID() }); }
+    if (roubar && /update esteira_cards set despacho = \$2, sessao = /.test(sql)) { const n = roubar; roubar = null; await mudar(banco, n, { despacho: randomUUID() }); }
     return banco.consultar(sql, v);
   } };
   const m = montar(t, espiao, { rodar: { grill: async (o) => { if (o.primeira) { await o.aoPergunta({ id: "q1", perguntas: [] }); await nunca(); } PADRAO.grill(o); } } });
@@ -1596,4 +1597,38 @@ test("QA no limite da conta: volta à fila na etapa qa com retomarEm; depois del
   assert.equal(m.chamadas[2].primeira, false);
   assert.equal(m.chamadas[2].sessao, m.chamadas[1].sessao);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+// --- Entrega 2, Task 7: aviso no Telegram quando o card entra em pr-pronta ou travou ---
+test("card que trava pelo freio grava travou mesmo com o Telegram fora; o aviso vira o evento aviso-falhou e não repete", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let tentativas = 0;
+  const avisos = criarAvisos({ enviarAoDono: async () => { tentativas++; throw new Error("Telegram não configurado"); }, env: {} });
+  const m = montar(t, banco, { avisos, checar: [vermelha("FAIL x.test"), vermelha("FAIL x.test"), vermelha("FAIL x.test")] });
+  const card = await cardEm(m, banco);
+  for (let i = 0; i < 3; i++) await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(tentativas, 1);
+  const falhas = await tipos(banco, card.numero, "aviso-falhou");
+  assert.equal(falhas.length, 1);
+  assert.equal(falhas[0].dados.erro, "Telegram não configurado");
+  // Só o motivo muda: o card já estava em travou, nenhum aviso novo.
+  await mudar(banco, card.numero, { motivo: "outro" });
+  await m.esteira.ocioso();
+  assert.equal(tentativas, 1);
+});
+
+test("card que chega a pr-pronta gera um envio com a URL da conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const enviados = [];
+  const avisos = criarAvisos({ enviarAoDono: async (x) => { enviados.push(x); }, env: { PAINEL_DOMINIO: "painel.exemplo.com" } });
+  const m = montar(t, banco, { avisos, env: { PAINEL_DOMINIO: "painel.exemplo.com" } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(enviados.length, 1);
+  assert.match(enviados[0], /^PR pronta: /);
+  assert.ok(enviados[0].endsWith(`https://painel.exemplo.com/conversa?abrir=${card.conversa}`));
+  assert.equal((await tipos(banco, card.numero, "aviso-falhou")).length, 0);
 });
