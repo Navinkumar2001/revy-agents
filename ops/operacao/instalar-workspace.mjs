@@ -138,12 +138,21 @@ export async function prepararEnv(workspace, { livre = portaLivre, aleatorio = r
   const portas = {};
   portas.gateway = await porta("BRAIN_GATEWAY_PORTA", 18800);
   portas.painel = await porta("PAINEL_PORT", 8787);
-  portas.banco = await porta("BRAIN_DB_PORTA", 5434);
-  if (!atual.OPENCLAW_GATEWAY_TOKEN) novos.OPENCLAW_GATEWAY_TOKEN = aleatorio(32).toString("hex");
+  const url = atual.BRAIN_DB_URL ? dadosDaUrl(atual.BRAIN_DB_URL) : null;
   const avisos = [];
+  // A porta do banco e a da URL são a mesma: com a URL válida e sem BRAIN_DB_PORTA, a porta sai da URL, sem sorteio.
+  if (url && !atual.BRAIN_DB_PORTA) {
+    novos.BRAIN_DB_PORTA = String(url.porta);
+    usadas.push(url.porta);
+    portas.banco = url.porta;
+  } else {
+    portas.banco = await porta("BRAIN_DB_PORTA", 5434);
+    if (url && atual.BRAIN_DB_PORTA && portas.banco !== url.porta) avisos.push(AVISO_PORTA);
+  }
+  if (!atual.OPENCLAW_GATEWAY_TOKEN) novos.OPENCLAW_GATEWAY_TOKEN = aleatorio(32).toString("hex");
   // Senha e URL do banco nunca podem discordar: a que existe dá a outra; as duas existindo e diferentes, nada muda.
   if (atual.BRAIN_DB_URL) {
-    const daUrl = senhaDaUrl(atual.BRAIN_DB_URL);
+    const daUrl = url?.senha ?? null;
     if (!atual.BRAIN_DB_SENHA && daUrl) novos.BRAIN_DB_SENHA = daUrl;
     else if (daUrl === null || atual.BRAIN_DB_SENHA !== daUrl) avisos.push(AVISO_BANCO);
   } else {
@@ -156,12 +165,13 @@ export async function prepararEnv(workspace, { livre = portaLivre, aleatorio = r
 }
 
 const AVISO_BANCO = "BRAIN_DB_SENHA e BRAIN_DB_URL não batem; confira o .env";
+const AVISO_PORTA = "BRAIN_DB_PORTA e BRAIN_DB_URL não batem; confira o .env";
 
-// Senha decodificada da URL do Postgres; URL inválida ou sem senha dá null.
-function senhaDaUrl(url) {
+// Senha decodificada (null se vazia) e porta (5432 se a URL não traz) da URL do Postgres; URL inválida dá null.
+function dadosDaUrl(url) {
   try {
-    const senha = decodeURIComponent(new URL(url).password);
-    return senha || null;
+    const u = new URL(url);
+    return { senha: decodeURIComponent(u.password) || null, porta: Number(u.port || 5432) };
   } catch {
     return null;
   }

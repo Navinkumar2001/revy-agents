@@ -107,6 +107,7 @@ test(".env mínimo: só os nomes da spec, segredos em hex, portas livres; o que 
 });
 
 const AVISO_BANCO = "BRAIN_DB_SENHA e BRAIN_DB_URL não batem; confira o .env";
+const AVISO_PORTA = "BRAIN_DB_PORTA e BRAIN_DB_URL não batem; confira o .env";
 // aleatorio que conta as chamadas: a senha do banco nunca pode sair dele quando já existe na URL ou no .env
 function contador() {
   const tamanhos = [];
@@ -123,7 +124,48 @@ test("senha do banco: só a URL existe, a senha sai dela, decodificada, sem gera
   assert.deepEqual(tamanhos, [32]);
   assert.ok(r.gerados.includes("BRAIN_DB_SENHA"));
   assert.ok(!r.gerados.includes("BRAIN_DB_URL"));
+  assert.equal(lerVariaveis(ws).BRAIN_DB_PORTA, "5999");
+  assert.ok(r.gerados.includes("BRAIN_DB_PORTA"));
+  assert.equal(r.portas.banco, 5999);
   assert.deepEqual(r.avisos, []);
+});
+
+test("porta do banco: a URL sem porta vale 5432, sem sortear porta livre", async (t) => {
+  const ws = temporaria(t);
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_URL=postgres://brain:abc@127.0.0.1/brain\nBRAIN_GATEWAY_PORTA=18800\nPAINEL_PORT=8787\n");
+  const r = await prepararEnv(ws, { livre: async () => { throw new Error("não devia procurar porta"); } });
+  assert.equal(lerVariaveis(ws).BRAIN_DB_PORTA, "5432");
+  assert.equal(r.portas.banco, 5432);
+});
+
+test("porta do banco: só a porta existe, a URL sai dela; porta e URL diferentes dão aviso sem valores", async (t) => {
+  const ws = temporaria(t);
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=cafe01\nBRAIN_DB_PORTA=5999\n");
+  const r = await prepararEnv(ws, { livre: async () => true });
+  assert.equal(lerVariaveis(ws).BRAIN_DB_URL, "postgres://brain:cafe01@127.0.0.1:5999/brain");
+  assert.equal(r.portas.banco, 5999);
+
+  const dif = temporaria(t);
+  const env = "BRAIN_DB_SENHA=cafe01\nBRAIN_DB_URL=postgres://brain:cafe01@127.0.0.1:5999/brain\nBRAIN_DB_PORTA=5434\n";
+  writeFileSync(join(dif, ".env"), env);
+  const d = await prepararEnv(dif, { livre: async () => true });
+  assert.deepEqual(d.avisos, [AVISO_PORTA]);
+  assert.ok(readFileSync(join(dif, ".env"), "utf8").includes(env));
+  assert.ok(!d.gerados.includes("BRAIN_DB_PORTA") && !d.gerados.includes("BRAIN_DB_URL"));
+  assert.ok(!JSON.stringify(d.avisos).match(/5999|5434/));
+
+  const igual = temporaria(t);
+  writeFileSync(join(igual, ".env"), "BRAIN_DB_SENHA=cafe01\nBRAIN_DB_URL=postgres://brain:cafe01@127.0.0.1:5999/brain\nBRAIN_DB_PORTA=5999\n");
+  assert.deepEqual((await prepararEnv(igual, { livre: async () => true })).avisos, []);
+});
+
+test("banco: URL inválida não escreve nada do banco e dá um aviso só", async (t) => {
+  const ws = temporaria(t);
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_URL=isso nao e url\n");
+  const r = await prepararEnv(ws, { livre: async () => true });
+  assert.equal(lerVariaveis(ws).BRAIN_DB_URL, "isso nao e url");
+  assert.equal(lerVariaveis(ws).BRAIN_DB_SENHA, undefined);
+  assert.deepEqual(r.avisos, [AVISO_BANCO]);
 });
 
 test("senha do banco: só a senha existe, a URL sai dela", async (t) => {
