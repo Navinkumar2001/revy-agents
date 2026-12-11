@@ -332,3 +332,20 @@ test("critério com número repetido (1. 1. 1.): o spec não vale; o produto rec
   writeFileSync(join(p, "qa.md"), "## Criteria\n- C1 [pass] a — evidence: ok\n");
   assert.deepEqual(pronta("qa", p), { ok: false, travar: true, motivo: "critério 1 repetido no spec.md; numere os critérios em sequência (1, 2, 3) e clique em Retomar" });
 });
+test("pedidoDaEtapa dev: volta do CI leva o fim do log; a dos comentários leva os itens; as duas olham o card inteiro", () => {
+  const card = { pedido: "x", subcard: 1 };
+  const ci = pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "ci", itens: ["log do run 1\nexit 1", "log do run 2"] } });
+  assert.ok(ci.endsWith("O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\nlog do run 1\nexit 1\n\nlog do run 2"), ci);
+  assert.ok(ci.includes("corrija o que voltou, em qualquer ticket do spec"));
+  const c = pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "comentario", itens: ["a.mjs:3 troque o nome (https://x/1)"] } });
+  assert.ok(c.endsWith("Comentários na PR para atender:\n- a.mjs:3 troque o nome (https://x/1)"), c);
+  assert.ok(c.includes("corrija o que voltou, em qualquer ticket do spec"));
+});
+test("ultimoRetorno: checagem vermelha depois de uma volta do CI ou dos comentários leva essa volta em pendente", () => {
+  const vermelha = { tipo: "volta", dados: { origem: "checagem", itens: ["FAIL x"] } };
+  const naoPassou = { tipo: "checagem", dados: { ok: false } };
+  for (const origem of ["ci", "comentario"]) {
+    const v = { tipo: "volta", dados: { origem, itens: ["item"] } };
+    assert.deepEqual(ultimoRetorno([v, naoPassou, vermelha]).pendente, v.dados, origem);
+  }
+});

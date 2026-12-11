@@ -1,8 +1,8 @@
 // Orquestrador da esteira do Desenvolvedor: cria o card, roda cada etapa (um `claude` por etapa, pelo claudeCode.rodarEtapa),
 // leva as perguntas ao Gustavo e traz as respostas, e conclui a etapa. O estado durável fica no banco (cards.mjs); aqui só
 // ficam, em memória, os processos vivos deste painel e as perguntas que esperam resposta.
-// O `tique` é o despachante: tira da fila a etapa em segundo plano (Dev -> checagem -> PR) e vigia as PRs fechadas no GitHub;
-// o `recuperar` roda na subida do painel.
+// O `tique` é o despachante: tira da fila a etapa em segundo plano (Dev -> checagem -> PR), vigia as PRs fechadas no GitHub
+// e, nas abertas, o CI e os comentários (vigiarPRs); o `recuperar` roda na subida do painel.
 // Toda escrita que vem do fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (decisão 29).
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -26,6 +26,8 @@ import {
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { apagarPerfilQueSobrou, gravarComandos, lerComandos, pastaDeTrabalho, pastasDoNavegador, publicar } from "./pasta.mjs";
+import { numeroDaPR } from "./vigia.mjs";
+import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
@@ -37,6 +39,15 @@ const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de nov
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
+// O gh da VPS roda o CI de novo (`gh run rerun --failed`, escopo workflow): conferido na VPS em 11 dez, portão da entrega 4.
+export const RODAR_CI_DE_NOVO = true;
+const SEM_RERUN = "O gh da VPS não tem permissão para rodar o CI de novo; a falha voltou direto ao Dev.";
+const JA_DECIDIDO = "Esse comentário já foi decidido.";
+// Texto de um comentário que vai ao Dev ou à mensagem: cortado para caber no LIMITE_MENSAGEM com o resto da frase.
+const LIMITE_COMENTARIO = 3000;
+const ALCANCE_MS = 60 * 60_000;
+const COMENTARIOS_VISTOS = ["comentario-dono", "comentario-terceiro"];
+const COMENTARIOS_DECIDIDOS = ["comentario-atendido", "comentario-ignorado"];
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function numeroDoCard(numero) {
   const n = Number(numero);
@@ -176,11 +187,11 @@ function fotoAnterior(lidos, etapa) {
   return null;
 }
 
-// O card já está na fase de QA e Review: houve começo de QA ou Review depois da última troca de ticket. O Dev então olha o
-// card inteiro, mesmo depois de uma checagem vermelha.
+// O card já está na fase de QA e Review: houve começo de QA ou Review, ou a PR, depois da última troca de ticket. O Dev
+// então olha o card inteiro, mesmo depois de uma checagem vermelha.
 function faseDeConferencia(lidos) {
   const desde = lidos.findLastIndex((e) => e.tipo === "subcard");
-  return lidos.slice(desde + 1).some((e) => e.tipo === "etapa" && (e.dados?.etapa === "qa" || e.dados?.etapa === "review"));
+  return lidos.slice(desde + 1).some((e) => e.tipo === "pr" || (e.tipo === "etapa" && (e.dados?.etapa === "qa" || e.dados?.etapa === "review")));
 }
 
 // O qa.md, review.md ou design.html de antes de um começo novo da etapa vira <etapa>-volta-<volta>.<ext> (com -2, -3 se
@@ -241,7 +252,7 @@ function discordanciasDe(resultado, retorno) {
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, env = process.env, home = homedir(),
-  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null,
+  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -254,6 +265,9 @@ export function criarEsteira({
   const fechando = (numero) => (rodando.get(numero) ?? 0) > 0;
   // numero -> última vez que o vigiarFechadas perguntou ao GitHub.
   const vigiados = new Map();
+  // numero -> última leitura do vigiarPRs; repo -> { alcance, ate }: o alcancaRepo guardado por 1 h.
+  const lidasPR = new Map();
+  const alcances = new Map();
   const mandando = new Set();
   // `numero:achado` com decisão em andamento (decidirAchado).
   const decidindo = new Set();
@@ -738,7 +752,7 @@ export function criarEsteira({
         return seguir(card, etapa, despacho, entrada);
       }
       const ids = falhos.map((c) => `C${c.numero}`);
-      return devolver(card, "qa", falhos, `QA: ${ids.length > 1 ? `critérios ${emLista(ids)} falharam` : `critério ${ids[0]} falhou`}`, despacho);
+      return devolver(card, "qa", falhos, `QA: ${ids.length > 1 ? `critérios ${emLista(ids)} falharam` : `critério ${ids[0]} falhou`}`, { despacho });
     }
     const { achados } = lerReview(readFileSync(join(pasta, "review.md"), "utf8"));
     const bloqueantes = semDescartados(achados.filter((a) => a.bloqueante), descartadosDe(await eventos(banco, numero)));
@@ -747,15 +761,16 @@ export function criarEsteira({
       return seguir(card, etapa, despacho, entrada);
     }
     const ids = bloqueantes.map((a) => a.id);
-    return devolver(card, "review", bloqueantes, `Review: ${ids.length > 1 ? `achados ${emLista(ids)} bloqueantes` : `achado ${ids[0]} bloqueante`}`, despacho);
+    return devolver(card, "review", bloqueantes, `Review: ${ids.length > 1 ? `achados ${emLista(ids)} bloqueantes` : `achado ${ids[0]} bloqueante`}`, { despacho });
   }
 
-  // Volta devolvida pelo QA ou pelo Review: conta nos freios e o card volta ao Dev com os itens (evento volta). Travado
-  // pelo freio, fica na etapa dev: o Retomar leva os mesmos itens ao Dev.
-  async function devolver(card, origem, itens, motivo, despacho) {
-    const v = avaliarVolta(card, { ok: false, origem, assinatura: assinaturaDaEtapa(origem, itens) }, freiosDe(card.agente));
+  // Volta devolvida pelo QA, pelo Review, pelo CI ou por comentário na PR: conta nos freios e o card volta ao Dev com os
+  // itens (evento volta). Travado pelo freio, fica na etapa dev: o Retomar leva os mesmos itens ao Dev. `guarda`: as opções
+  // do mudar (o despacho da rodada, ou o estado pr-pronta para o vigia).
+  async function devolver(card, origem, itens, motivo, guarda, assinatura = assinaturaDaEtapa(origem, itens)) {
+    const v = avaliarVolta(card, { ok: false, origem, assinatura }, freiosDe(card.agente));
     const travou = v.estado === "travou";
-    const c = await mudar(banco, card.numero, { ...v.campos, etapa: "dev", retomar: false, estado: travou ? "travou" : "na-fila", motivo: travou ? v.motivo : motivo }, { despacho });
+    const c = await mudar(banco, card.numero, { ...v.campos, etapa: "dev", retomar: false, estado: travou ? "travou" : "na-fila", motivo: travou ? v.motivo : motivo }, guarda);
     if (!c) return null;
     await anotar(card.numero, "volta", { origem, itens });
     if (travou) await anotar(card.numero, "freio", { motivo: v.motivo });
@@ -862,6 +877,99 @@ export function criarEsteira({
     }
   }
 
+  // Só quem ainda está em pr-pronta, com o mesmo despacho, volta ao Dev pelo vigia ou pelo Atender.
+  const naPR = (card) => ({ despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
+  const dadosDoComentario = (c) => ({ id: c.id, autor: c.autor, texto: c.texto, url: c.url, local: c.local ?? null });
+  const textoDoComentario = (c) => {
+    const s = String(c.texto ?? "").trim();
+    return s.length > LIMITE_COMENTARIO ? `${s.slice(0, LIMITE_COMENTARIO)}…` : s;
+  };
+
+  async function alcanceDoRepo(repo, ms) {
+    const guardado = alcances.get(repo);
+    if (guardado && ms < guardado.ate) return guardado.alcance;
+    let alcance;
+    try { alcance = await ciclo.alcancaRepo(repo); } catch (e) { alcance = { erro: String(e?.message ?? e) }; }
+    alcances.set(repo, { alcance, ate: ms + ALCANCE_MS });
+    return alcance;
+  }
+
+  // PR aberta de um card pr-pronta (spec da entrega 4): comentários novos e o CI do commit da cabeça, no máximo uma leitura a
+  // cada 5 min por card. Só lê o GitHub; a única escrita é o rerun dos jobs que falharam. Comentário de terceiro fica no
+  // card esperando o Atender ou o Ignorar do dono: o texto dele não entra em pedido nenhum antes disso.
+  async function vigiarPRs(quando = agora()) {
+    if (!github) return;
+    const ms = new Date(quando instanceof Date ? quando.getTime() : quando).getTime();
+    const prontas = await listarCards(banco, { estados: ["pr-pronta"] });
+    for (const n of lidasPR.keys()) if (!prontas.some((c) => c.numero === n)) lidasPR.delete(n);
+    for (const card of prontas) {
+      if (!card.pr) continue;
+      const ultima = lidasPR.get(card.numero);
+      if (ultima !== undefined && ms - ultima < VIGIA_MS) continue;
+      lidasPR.set(card.numero, ms);
+      try { await vigiarPR(card, ms); }
+      catch (e) { console.error(`esteira: vigia do CI e dos comentários do card ${card.numero} falhou: ${e?.message ?? e}`); }
+    }
+  }
+
+  async function vigiarPR(card, ms) {
+    const numero = card.numero;
+    if (!ehOBrain(card.repo)) {
+      const alcance = await alcanceDoRepo(card.repo, ms);
+      if (!alcance?.ok) {
+        const texto = `O gh da VPS não alcança ${card.repo}: o vigia não lê esta PR.`;
+        const ultimo = (await eventos(banco, numero)).findLast((e) => e.tipo === "aviso")?.dados?.texto;
+        if (ultimo !== texto) await anotar(numero, "aviso", { texto });
+        return;
+      }
+    }
+    // O slug de toda chamada ao gh sai da URL da PR, não do card.repo.
+    const alvo = numeroDaPR(card.pr);
+    if (!alvo) return;
+    const pr = await github.lerPR(alvo);
+    // Fechada ou mergeada: quem tira o card de pr-pronta é o vigiarFechadas.
+    if (!pr || pr.estado !== "OPEN") return;
+    // Sem a lista ou sem saber quem é o dono, nada é marcado como visto: a próxima leitura tenta de novo.
+    const lista = await github.comentarios(alvo);
+    if (!Array.isArray(lista)) return;
+    const eu = await github.quemSouEu();
+    if (!eu) return;
+    const lidos = await eventos(banco, numero);
+    const vistos = new Set(lidos.filter((e) => COMENTARIOS_VISTOS.includes(e.tipo)).map((e) => e.dados?.id));
+    const { doDono, deTerceiros } = separarComentarios(lista, { vistos, eu });
+    for (const c of deTerceiros) {
+      const dados = dadosDoComentario(c);
+      await evento(banco, numero, "comentario-terceiro", dados);
+      try { registrarPasso(card.conversa, { tipo: "comentario", ...dados }); } catch { /* sem passo, o comentário segue no evento */ }
+    }
+    if (doDono.length) {
+      // Todos os comentários do dono desta leitura numa volta só; o CI fica para a próxima leitura.
+      for (const c of doDono) await evento(banco, numero, "comentario-dono", dadosDoComentario(c));
+      const itens = doDono.map((c) => `${c.local ? `${c.local} ` : ""}${textoDoComentario(c)} (${c.url})`);
+      await devolver(card, "comentario", itens, "comentário seu na PR", naPR(card), assinaturaDaEtapa("comentario", doDono.map((c) => c.id)));
+      return;
+    }
+    const runs = await github.runsDoCommit({ slug: alvo.slug, branch: pr.branch, sha: pr.sha });
+    if (!Array.isArray(runs)) return;
+    const rerun = new Map(lidos.filter((e) => e.tipo === "ci-rerun" && e.dados?.sha === pr.sha).map((e) => [e.dados.id, e.dados.resultado]));
+    const ci = avaliarCI({ runs, rerun, podeRodarDeNovo: rodarCiDeNovo });
+    if (ci.acao === "rodar-de-novo") {
+      for (const id of ci.ids) {
+        const r = await github.rodarDeNovo({ slug: alvo.slug, id });
+        await anotar(numero, "ci-rerun", { sha: pr.sha, id, resultado: r?.ok ? "ok" : "falhou" });
+      }
+      return;
+    }
+    if (ci.acao !== "voltar") return;
+    const logs = [];
+    for (const id of ci.ids) logs.push(await github.logDaFalha({ slug: alvo.slug, id }));
+    // A leitura do log leva tempo: a PR mergeada ou fechada nesse meio não devolve o card.
+    if ((await ciclo.estadoDaPR(card.pr)) !== "aberta") return;
+    if (!rodarCiDeNovo && !lidos.some((e) => e.tipo === "aviso" && e.dados?.texto === SEM_RERUN)) await anotar(numero, "aviso", { texto: SEM_RERUN });
+    await anotar(numero, "ci-falhou", { sha: pr.sha, ids: ci.ids });
+    await devolver(card, "ci", logs, "o CI quebrou de novo depois de uma nova tentativa", naPR(card), assinaturaDaEtapa("ci", logs));
+  }
+
   // Só com a vaga do Gustavo livre (nunca preempta), e só se o card segue em grill, com o mesmo dono e sem pergunta aberta
   // (com pergunta, quem reabre é a resposta).
   async function reabrirPresos() {
@@ -892,6 +1000,8 @@ export function criarEsteira({
         await vigiarFechadas(t);
         await reabrirPresos();
         await despachar(t);
+        // Por último: o card que o vigia devolve à fila espera o próximo tique.
+        await vigiarPRs(t);
       } catch (e) { console.error(`esteira: tique falhou: ${e?.message ?? e}`); }
       finally { tiqueVivo = null; }
     })());
@@ -1185,6 +1295,54 @@ export function criarEsteira({
     return (await iniciar(c, etapa, { retomar: true, dono: despacho })) ?? (await lerCard(banco, numero));
   }
 
+  // [Atender] e [Ignorar] de um comentário de terceiro que o vigia gravou. Dois cliques ao mesmo tempo: o segundo leva 409 aqui;
+  // depois, o evento gravado responde pelo 409.
+  async function decidirComentario(numero, id, decidir) {
+    numero = numeroDoCard(numero);
+    if (typeof id !== "string" || !id || id.length > 200) throw erro(400, "Comentário inválido.");
+    const chave = `${numero}:comentario:${id}`;
+    if (decidindo.has(chave)) throw erro(409, JA_DECIDIDO);
+    decidindo.add(chave);
+    try {
+      const card = await lerCard(banco, numero);
+      if (!card) throw erro(404, "Card não encontrado.");
+      const lidos = await eventos(banco, numero);
+      if (lidos.some((e) => COMENTARIOS_DECIDIDOS.includes(e.tipo) && e.dados?.id === id)) throw erro(409, JA_DECIDIDO);
+      const comentario = lidos.find((e) => e.tipo === "comentario-terceiro" && e.dados?.id === id)?.dados;
+      if (!comentario) throw erro(404, "Este card não tem esse comentário.");
+      return await decidir(card, comentario);
+    } finally { decidindo.delete(chave); }
+  }
+
+  // Com a PR pronta, o card volta ao Dev com o comentário; em outro estado, ele vai como mensagem do dono (etapa viva ou a próxima).
+  function atenderComentario({ numero, id } = {}) {
+    return decidirComentario(numero, id, async (card, c) => {
+      await evento(banco, card.numero, "comentario-atendido", { id });
+      const texto = textoDoComentario(c);
+      if (card.estado === "pr-pronta") {
+        const item = `${c.autor}${c.local ? ` em ${c.local}` : ""}: ${texto} (${c.url})`;
+        const v = await devolver(card, "comentario", [item], `comentário de ${c.autor} que você mandou atender`, naPR(card), assinaturaDaEtapa("comentario", [id]));
+        if (v) return v;
+      }
+      await mensagem({ numero: card.numero, texto: `Comentário de ${c.autor} na PR, que o dono mandou atender: ${texto}` });
+      return (await lerCard(banco, card.numero)) ?? card;
+    });
+  }
+
+  function ignorarComentario({ numero, id } = {}) {
+    return decidirComentario(numero, id, async (card) => {
+      await evento(banco, card.numero, "comentario-ignorado", { id });
+      return card;
+    });
+  }
+
+  // Os comentários de terceiros que esperam o Atender ou o Ignorar.
+  async function comentariosPendentes(numero) {
+    const lidos = await eventos(banco, numeroDoCard(numero));
+    const decididos = new Set(lidos.filter((e) => COMENTARIOS_DECIDIDOS.includes(e.tipo)).map((e) => e.dados?.id));
+    return lidos.filter((e) => e.tipo === "comentario-terceiro" && !decididos.has(e.dados?.id)).map((e) => dadosDoComentario(e.dados ?? {}));
+  }
+
   // Espera as rodadas e expirações em segundo plano (testes e desligamento).
   async function ocioso() { while (emVoo.size) await Promise.allSettled([...emVoo]); }
 
@@ -1192,7 +1350,7 @@ export function criarEsteira({
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
-    criarCard, iniciar, concluir, responder, mensagem, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, recuperar,
-    mandarNaMain, ocioso, vivo, perguntaAberta,
+    criarCard, iniciar, concluir, responder, mensagem, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
+    mandarNaMain, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, perguntaAberta,
   };
 }

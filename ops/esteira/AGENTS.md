@@ -5,14 +5,16 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 
 ## Entradas
 
-- `esteira.mjs`: `criarEsteira(...)`, o orquestrador. `tique` despacha a fila em segundo plano (Dev, checagem, PR) e vigia PRs
-  fechadas; `recuperar` roda quando o painel sobe. O painel o chama a cada 60 s (`tiqueSeLigado`, `site/servidor/server.mjs`).
+- `esteira.mjs`: `criarEsteira(...)`, o orquestrador. `tique` despacha a fila em segundo plano (Dev, checagem, PR), vigia PRs
+  fechadas e, nas abertas, o CI e os comentários (`vigiarPRs`); `recuperar` roda quando o painel sobe. O painel o chama a cada 60 s (`tiqueSeLigado`, `site/servidor/server.mjs`).
 - `config.mjs`: `ETAPAS`, `ESTEIRA_PADRAO` (etapas ligadas, repos, freios), `validarEsteira`, `ehOBrain`.
 - `etapas.mjs`: ordem das etapas, skills de cada uma (`SKILLS_DA_ETAPA`) e quando uma etapa está pronta. Funções puras.
 - `cards.mjs`: cards e diário de eventos no Postgres (`esteira_cards`, `esteira_eventos`). Toda função recebe o `banco` primeiro.
 - `freios.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
 - `checagem.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo.
 - `pasta.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace.
+- `vigia.mjs`: leitura do GitHub com o gh do servidor (PR, runs, log, comentários); a única escrita é o rerun do CI.
+- `vigia-regras.mjs`: quando repetir o CI ou devolver ao Dev, e quem escreveu cada comentário. Funções puras.
 - `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
@@ -21,6 +23,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos e as perguntas esperando resposta.
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `esteira.mjs`).
 - O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge; PR é o fim do trabalho.
+- Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono. O vigia nunca comenta no GitHub.
 - Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`); o dono reabre a etapa com Retomar.
 - Etapas e freios são config, não código: mudar o padrão em `config.mjs` e em `config.test.mjs` juntos.
 

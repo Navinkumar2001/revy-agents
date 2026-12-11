@@ -144,12 +144,14 @@ function fimDoRetorno(retorno) {
   if (retorno.origem === "qa") return `O QA reprovou estes critérios (corrija e a checagem roda de novo):\n${lista}`;
   if (retorno.origem === "review") return `O Review achou estes bloqueantes; ${DISCORDAR}:\n${lista}`;
   if (retorno.origem === "decisao") return `O dono decidiu sobre os achados:\n${lista}`;
+  if (retorno.origem === "ci") return `O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\n${itens.join("\n\n")}`;
+  if (retorno.origem === "comentario") return `Comentários na PR para atender:\n${lista}`;
   return "";
 }
 
-// As voltas do QA, do Review e da decisão do dono: a fase em que o Dev olha o card inteiro.
-const DA_CONFERENCIA = ["qa", "review", "decisao"];
-// `retorno`: { origem: "checagem"|"qa"|"review"|"decisao", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
+// As voltas do QA, do Review, da decisão do dono e as da PR (CI e comentários): a fase em que o Dev olha o card inteiro.
+const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario"];
+// `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior }) {
@@ -385,8 +387,8 @@ export function lerDiscordancias(textoFinal) {
 
 const verde = (e) => e.tipo === "checagem" && e.dados?.ok === true;
 // Os `dados` do último evento `volta`, a menos que uma checagem verde tenha vindo depois (a volta já foi atendida).
-// Volta da checagem com uma volta do QA, do Review ou do dono ainda aberta antes dela (nenhuma verde no meio): essa vai em
-// `pendente`, para o Dev não perder os itens dela.
+// Volta da checagem com uma volta do QA, do Review, do dono, do CI ou dos comentários ainda aberta antes dela (nenhuma
+// verde no meio): essa vai em `pendente`, para o Dev não perder os itens dela.
 export function ultimoRetorno(eventos = []) {
   const i = eventos.findLastIndex((e) => e.tipo === "volta");
   if (i < 0) return null;
