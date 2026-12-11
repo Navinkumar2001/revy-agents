@@ -2,7 +2,7 @@
 // agrupadas por e-mail, registro de uso agrupado por dia e recolhido, e sem rolagem horizontal no celular.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -30,11 +30,11 @@ const USO = [
   { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('03', '12:00') },
 ];
 
-async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana' } = {}) {
+async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aprovacoes, pessoas } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'pessoas-ficha-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ chefe: { dono: true, numero: '+5551900000009' }, ana: { numero: '+5551900000001' } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas ?? { chefe: { dono: true, numero: '+5551900000009' }, ana: { numero: '+5551900000001' } }));
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } } }));
   definirSenha(raiz, 'chefe', 'senha-do-chefe-123');
   const rede = async (u, o) => {
@@ -47,7 +47,7 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana' } = {})
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
   const uso = { listar: async () => USO };
-  const s = criarServidor({ raiz, senha: 'x', env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }) });
+  const s = criarServidor({ raiz, senha: 'x', env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), ...(aprovacoes && { aprovacoes }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
@@ -62,6 +62,7 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana' } = {})
   await page.request.post(url + '/api/composio/atualizar', { headers: { 'x-painel-csrf': csrf }, data: {} });
   await page.goto(`${url}/pessoas?pessoa=${pessoa}`);
   await page.waitForSelector('#ficha:not([hidden]) #ficha-nome:not(:empty)');
+  page.raiz = raiz;
   return page;
 }
 
@@ -150,4 +151,62 @@ test('celular de 390 px: a ficha não rola para o lado, com contas e registro ab
   assert.ok(rolagem <= largura, `scrollWidth ${rolagem} > ${largura}`);
   const fora = await p.evaluate(() => [...document.querySelectorAll('.ficha *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.elenco')).map(e => e.tagName + '.' + e.className).slice(0, 5));
   assert.deepEqual(fora, []);
+});
+
+test('colaborador: contas da equipe por e-mail com caixa por app, "Pode agir sem aprovação" e sem a opção Dono; salva e grava', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana' });
+  const lista = p.locator('#contas-equipe-lista');
+  await lista.locator('.conta-caixa').first().waitFor();
+  assert.equal(await p.locator('#contas-equipe').isVisible(), true);
+  // dois e-mails; a@x.com tem Gmail (as duas ligações numa caixa) e Agenda; b@x.com, só Gmail. Nada marcado: ana não tem agentes.
+  assert.deepEqual((await lista.locator('.linha-conta strong').allTextContents()).sort(), ['pessoal', 'trabalho']);
+  const caixas = lista.locator('input[type=checkbox]');
+  assert.equal(await caixas.count(), 3);
+  assert.deepEqual(await caixas.evaluateAll(cs => cs.map(c => c.checked)), [false, false, false]);
+  assert.equal(await p.locator('[data-papel=dono]').isVisible(), false, 'um dono por instalação');
+  assert.equal(await p.locator('#chave-agir').isVisible(), true);
+  assert.match(await p.locator('#agir-explica').textContent(), /sem o seu cartão/);
+  await lista.locator('.linha-conta', { hasText: 'pessoal' }).locator('xpath=..').locator('.conta-caixa', { hasText: 'Gmail' }).click();
+  await p.locator('#chave-agir .chave-trilho').click();
+  assert.equal(await p.locator('#barra').isVisible(), true);
+  await p.click('#salvar');
+  await p.locator('#salvo:not(:empty)').waitFor();
+  const ficha = JSON.parse(await readFile(join(p.raiz, 'config', 'pessoas.json'), 'utf8')).ana;
+  assert.deepEqual([ficha.contas, ficha.agirSemAprovacao], [['g1', 'g2'], true]);
+  assert.equal(await p.locator('#agir-sem-aprovacao').isChecked(), true);
+});
+
+test('dono: a ficha fica como era, sem contas da equipe nem "agir sem aprovação"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'chefe' });
+  await p.locator('#contas-pessoa .linha-conta').first().waitFor();
+  assert.equal(await p.locator('#contas-equipe').isVisible(), false);
+  assert.equal(await p.locator('#chave-agir').isVisible(), false);
+  assert.equal(await p.locator('[data-papel=dono]').isVisible(), true);
+});
+
+test('celular de 390 px: a lista de contas da equipe não rola para o lado', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 390, pessoa: 'ana' });
+  await p.locator('#contas-equipe-lista .conta-caixa').first().waitFor();
+  const { rolagem, largura } = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth, largura: document.documentElement.clientWidth }));
+  assert.ok(rolagem <= largura, `scrollWidth ${rolagem} > ${largura}`);
+});
+
+test('colaborador com "agir sem aprovação": a ficha lista, só para ler, o que ele confirmou sem o dono', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { registroEmMemoria, avaliarChamada, decidir } = await import('../../ops/aprovacao/aprovacao.mjs');
+  // hora real: as outras rotas do painel leem os pedidos com Date.now(), e um pedido antigo venceria
+  const agora = Date.now(), aprovacoes = registroEmMemoria(), pessoas = { chefe: { dono: true, numero: '+5551900000009' }, ana: { numero: '+5551900000001', agirSemAprovacao: true } };
+  const envio = (subject) => ({ toolName: 'composio_ana--financas__GMAIL_SEND_EMAIL', params: { recipient_email: 'x@y.com', subject } });
+  const a = await avaliarChamada(aprovacoes, { entrada: 'ana', pessoas, agentes: {}, chamada: { chave: 'k1', sessao: 's', ...envio('A') } }, agora - 120_000);
+  await decidir(aprovacoes, { id: a.aprovacao.id, pessoa: 'ana', decisao: 'aceitar' }, agora - 110_000);
+  await avaliarChamada(aprovacoes, { entrada: 'ana', pessoas, agentes: {}, chamada: { chave: 'k2', sessao: 's', ...envio('B') } }, agora - 60_000);
+  const p = await subir(t, { pessoa: 'ana', aprovacoes, pessoas });
+  const linhas = p.locator('#sozinha-lista .pedido');
+  await linhas.first().waitFor();
+  assert.equal(await linhas.count(), 2);
+  assert.deepEqual(await linhas.locator('.res').allTextContents(), ['Esperando a pessoa', 'Confirmou']);
+  assert.match(await linhas.first().textContent(), /pela Revy/);
+  assert.equal(await p.locator('#sozinha button:not(#sozinha-atualizar)').count(), 0, 'só leitura: sem Aceitar nem Recusar');
+  assert.match(await p.locator('#agir-explica').textContent(), /scripts que rodam um programa no computador do escritório/);
+  const dono = await subir(t, { pessoa: 'chefe', aprovacoes, pessoas });
+  assert.equal(await dono.locator('#sozinha').isVisible(), false);
 });

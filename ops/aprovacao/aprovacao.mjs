@@ -288,11 +288,14 @@ export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? "
 
 // Quem aprova o que `entrada` pede: o dono, para todo mundo que não é dono (colaborador cadastrado ou pessoa que nem
 // está no registro: falha fechada). Sem nenhum dono no registro (instalação de uma pessoa só), ninguém: o fluxo de sempre.
-// `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
+// Colaborador com `agirSemAprovacao` na ficha também fica sem aprovador, na Revy e nos agentes (`pessoa--agente`): o pedido
+// não vai ao dono e segue o fluxo do próprio dono (o "sim" de quem pediu). A config continua negando a ele shell,
+// navegador e github_escrita (ops/agente/config.mjs). `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
 export function aprovadorDe(pessoas, entrada) {
   const dono = donoDe(pessoas ?? {});
   if (!dono) return null;
-  return pessoas[pessoaDaEntrada(entrada ?? "")]?.dono === true ? null : dono;
+  const perfil = pessoas[pessoaDaEntrada(entrada ?? "")];
+  return perfil?.dono === true || perfil?.agirSemAprovacao === true ? null : dono;
 }
 
 // A chamada com efeito de uma entrada (Revy `ana` ou agente `ana--financas`), pronta para o plugin: o pedido fica gravado
@@ -372,6 +375,11 @@ export const daSessao = async (registro, sessao, agora = Date.now()) => (await t
 // O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
 export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (r.agente === agente || r.aprovador === agente) && r.estado === "pendente");
 // A tela Equipe: o que espera o "sim" de qualquer entrada da pessoa (Revy e agentes).
+// Pedidos de `pessoa` que ela mesma decide (sem aprovador: colaborador com agirSemAprovacao), do mais novo ao mais antigo.
+// Só para o dono ver na ficha: decidir continua recusando o dono nesses pedidos. Rotina e "quer liberar?" ficam de fora.
+export const confirmadosSemDono = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora))
+  .filter((r) => !r.aprovador && !r.cron && r.tipo !== "liberar" && pessoaDaEntrada(r.agente ?? "") === pessoa)
+  .reverse().map((r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), titulo: r.titulo, onde: r.onde ?? null, criado: r.criado, estado: r.estado, decidido: r.decidido ?? null }));
 export const pendentesDaPessoa = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (pessoaDaEntrada(r.agente ?? "") === pessoa || r.aprovador === pessoa) && r.estado === "pendente");
 // Pedido de colaborador que venceu sem resposta e ainda não foi avisado (o timer avisa a pessoa; ops/aprovacao/retomar-pedido.mjs).
 export const vencidosSemAviso = async (registro, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (r.aprovador || r.conversa) && r.estado === "expirado" && !r.avisado);

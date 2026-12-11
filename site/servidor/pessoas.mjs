@@ -1,5 +1,5 @@
-// Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor e
-// exceções por tool. Só o dono chega aqui (o servidor confere antes). Número não sai:
+// Adaptador HTTP da tela Pessoas -> ops/pessoas/pessoa.mjs e ops/aprovacao/permissoes.mjs: papel, marca desenvolvedor,
+// exceções por tool, contas da equipe e "agir sem aprovação". Só o dono chega aqui (o servidor confere antes). Número não sai:
 // a tela só diz se a pessoa tem Telegram ligado.
 import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, registrar, sincronizar } from '../../ops/pessoas/pessoa.mjs';
 import { variavelDoToken } from '../../ops/pessoas/pessoa-base.mjs';
@@ -19,6 +19,7 @@ import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
 import { donoDoTelegram } from '../../ops/canal/telegram.mjs';
+import { EMPRESA, contasDoColaborador, lerDonas } from '../../ops/conexoes/composio-donas.mjs';
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const MAX_LIBERACOES = 1000;
@@ -28,6 +29,13 @@ function registro(raiz) {
 }
 
 // `registro` inteiro: quem é o dono do bot decide se o id do Telegram desta pessoa se edita. O id nunca sai.
+// Contas da equipe que o colaborador pode receber pelos agentes: a lista da ficha ou, sem ela, a união dos agentes dele
+// (contasDoColaborador). null quando o registro de contas ou de agentes não se lê: a tela esconde a lista e não a envia.
+const donasDasContas = raiz => Object.fromEntries(Object.entries(lerDonas(raiz).contas).map(([id, c]) => [id, c.dona]));
+function contasDaFicha(raiz, perfil) {
+  try { return contasDoColaborador(perfil, lerAgentes(raiz), donasDasContas(raiz)); } catch { return null; }
+}
+
 const daPessoa = (raiz, id, perfil, agora, registro) => ({
   id,
   nome: nomeDe(raiz, id),
@@ -37,6 +45,8 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   timesheet: perfil.timesheet?.usuario ? { usuario: perfil.timesheet.usuario } : null,
   tokenSalvo: Boolean(lerVariaveis(raiz)[variavelDoToken(id)]?.trim()),
   timesheetAcoes: perfil.timesheetAcoes === true,
+  agirSemAprovacao: perfil.agirSemAprovacao === true,
+  contas: perfil.dono === true ? null : contasDaFicha(raiz, perfil),
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   // Só com o canal ativo (lido a cada pedido); o número em si nunca sai.
   ...(whatsappAtivo(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
@@ -73,7 +83,9 @@ export function pessoaValida(raiz, pessoa) {
   return pessoa;
 }
 
-// { pessoa, papel, desenvolvedor, liberado: [{ tool, modo, ate? }] }. Validade vazia vira "sem validade".
+// { pessoa, papel, desenvolvedor, liberado: [{ tool, modo, ate? }], contas?, agirSemAprovacao? }. Validade vazia vira "sem
+// validade". `contas` ausente ou null fica como está; lista grava só as contas que são da equipe (id de conta que saiu ou
+// que é "Só minha" cai fora). `agirSemAprovacao` ausente fica como está.
 export function salvarPessoa(raiz, dados, agora = Date.now()) {
   const pessoa = pessoaValida(raiz, dados.pessoa);
   if (!Array.isArray(dados.liberado) || dados.liberado.length > MAX_LIBERACOES) throw erro(400, 'Lista de liberações inválida.');
@@ -83,7 +95,14 @@ export function salvarPessoa(raiz, dados, agora = Date.now()) {
     return { tool, modo: l.modo, ...(ate ? { ate } : {}) };
   });
   if (typeof dados.desenvolvedor !== 'boolean') throw erro(400, 'Marca de desenvolvedor inválida.');
-  try { definirPermissoes(raiz, pessoa, { papel: dados.papel, desenvolvedor: dados.desenvolvedor, liberado }); }
+  if (dados.agirSemAprovacao !== undefined && typeof dados.agirSemAprovacao !== 'boolean') throw erro(400, 'Confira a opção de agir sem aprovação: é ligada ou desligada.');
+  let contas;
+  if (dados.contas !== undefined && dados.contas !== null) {
+    if (!Array.isArray(dados.contas) || dados.contas.length > MAX_LIBERACOES || !dados.contas.every(c => typeof c === 'string')) throw erro(400, 'Lista de contas inválida.');
+    const donas = donasDasContas(raiz);
+    contas = [...new Set(dados.contas)].filter(id => donas[id] === EMPRESA).sort();
+  }
+  try { definirPermissoes(raiz, pessoa, { papel: dados.papel, desenvolvedor: dados.desenvolvedor, liberado, contas, agirSemAprovacao: dados.agirSemAprovacao }); }
   catch (e) { throw erro(e.status ?? 400, e.message.replace(/^[a-z][a-z0-9-]*: /, '')); }
   const todos = lerPessoas(raiz);
   return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos) };

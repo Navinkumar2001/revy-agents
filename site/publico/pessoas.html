@@ -52,6 +52,7 @@
 <button type="button" class="papel" role="radio" data-papel="colaborador" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><b>Colaborador</b><span>Usa o que você liberar</span></button>
 </div>
 <label class="chave" id="chave-dev"><input type="checkbox" id="desenvolvedor" role="switch" aria-describedby="dev-explica"><span class="chave-trilho" aria-hidden="true"></span><span><b>Pode aprovar automações</b><span id="dev-explica">Algumas skills rodam um pequeno programa no computador do escritório, como a que fecha o mês. Antes de valer, alguém da área de tecnologia confere e aprova. Ligue só para essa pessoa; para o resto da equipe, deixe desligado.</span></span></label>
+<label class="chave" id="chave-agir" hidden><input type="checkbox" id="agir-sem-aprovacao" role="switch" aria-describedby="agir-explica"><span class="chave-trilho" aria-hidden="true"></span><span><b>Pode agir sem aprovação</b><span id="agir-explica">O que ela pedir para enviar ou mudar sai sem o seu cartão: ela mesma confirma, como você faz. Vale também para os scripts que rodam um programa no computador do escritório.</span></span></label>
 </section>
 
 <section class="bloco" id="agentes-pessoa" aria-labelledby="agentes-titulo" hidden>
@@ -64,6 +65,11 @@
 <h3 id="apps-titulo">O que pode usar</h3>
 <p id="apps-dono" class="tudo" hidden>Como dono, usa todas as conexões do escritório.</p>
 <ul id="contas-pessoa" class="contas-pessoa" aria-label="Contas conectadas" hidden></ul>
+<div id="contas-equipe" class="contas-equipe" hidden>
+<h4 id="contas-equipe-titulo">Contas da equipe</h4>
+<p class="dica">Chegam a esta pessoa só pelos agentes que também têm a conta. As contas "Só minha" nunca aparecem aqui.</p>
+<ul id="contas-equipe-lista" class="contas-pessoa" aria-labelledby="contas-equipe-titulo"></ul>
+</div>
 <dl class="legenda" id="apps-legenda"><div><dt>Só ler</dt><dd>o agente consulta para esta pessoa, mas não envia nem muda nada.</dd></div><div><dt>Ler e fazer</dt><dd>também pode enviar e alterar, sempre pedindo um "sim" antes de cada envio.</dd></div></dl>
 <label class="busca-apps" id="busca-apps" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input type="search" id="filtro-apps" placeholder="Buscar aplicativo" aria-label="Buscar aplicativo" aria-controls="apps" autocomplete="off" spellcheck="false"><span class="busca-conta" id="busca-conta" aria-live="polite"></span></label>
 <ul id="apps" class="apps"></ul>
@@ -75,6 +81,13 @@
 <div class="barra-botoes"><button id="descartar" class="text-button" type="button">Descartar</button><button id="salvar" class="primary-button" type="button">Salvar</button></div>
 </div>
 <p id="salvo" class="salvo" role="status"></p>
+
+<section class="bloco" id="sozinha" aria-labelledby="sozinha-titulo" hidden>
+<div class="bloco-cabeca"><h3 id="sozinha-titulo">Confirmou sem você</h3><button id="sozinha-atualizar" class="text-button" type="button">Atualizar</button></div>
+<p class="dica">Pedidos que a própria pessoa confirmou, sem o seu cartão, nos últimos 7 dias. Só para ver: quem decide é ela.</p>
+<p id="sozinha-aviso" class="aviso" role="status" hidden></p>
+<ul id="sozinha-lista" class="sozinha"></ul>
+</section>
 
 <section class="bloco" aria-labelledby="uso-titulo">
 <div class="bloco-cabeca"><h3 id="uso-titulo">O que fez por último</h3><button id="uso-atualizar" class="text-button" type="button">Atualizar</button></div>

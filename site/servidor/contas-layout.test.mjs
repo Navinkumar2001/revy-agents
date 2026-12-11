@@ -66,7 +66,7 @@ async function abrir(t, { largura, ligado = true } = {}) {
 for (const largura of [1440, 390]) test(`contas do Gmail na ficha da fonte a ${largura} px`, { skip: !CHROME }, async (t) => {
   const page = await abrir(t, { largura });
   await page.waitForSelector('.contas-lista li');
-  assert.deepEqual(await page.$$eval('.contas-lista li', (ls) => ls.map((l) => l.textContent.includes('Empresa'))), [true, true]);
+  assert.deepEqual(await page.$$eval('.contas-lista li', (ls) => ls.map((l) => l.textContent.includes('Da equipe'))), [true, true]);
   assert.equal(await page.locator('.contas-n').textContent(), '2');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem horizontal');
 });

@@ -64,6 +64,7 @@
 .pessoas .papel:hover{border-color:var(--revy-cinza);background:var(--raised)}
 .pessoas .papel[aria-checked=true]{border-color:var(--claro);background:var(--hover)}
 .pessoas .papel[aria-checked=true] svg{color:var(--claro)}
+.pessoas .papel[hidden]{display:none}
 
 /* Chave liga/desliga do desenvolvedor. */
 .chave{position:relative;display:inline-flex;align-items:center;gap:12px;margin-top:16px;cursor:pointer}
@@ -97,6 +98,19 @@
 .contas-pessoa .marcas .brand-chip:first-child{margin-left:0}
 .contas-pessoa .tag{flex:none;font-size:13px;padding:3px 9px;border:1px solid var(--line);border-radius:8px;color:var(--c,var(--muted))}
 .contas-pessoa .vazio{padding:12px 0}
+/* Contas da equipe do colaborador: a linha da conta e, embaixo, uma caixa de marcar por app. */
+.contas-equipe{margin:0 0 18px}
+.contas-equipe[hidden]{display:none}
+.contas-equipe h4{margin:0;font-size:14px;font-weight:650}
+.contas-equipe .dica{margin:4px 0 0}
+.contas-equipe .contas-pessoa{margin:8px 0 0}
+.contas-equipe .linha{padding:12px 0 8px}
+.conta-caixas{display:flex;flex-wrap:wrap;gap:8px;padding:0 0 12px}
+.conta-caixa{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:4px 14px 4px 6px;border-radius:10px;background:var(--poco);border:1px solid var(--line);font-size:14px;font-weight:600;cursor:pointer;transition:border-color .2s,background .2s}
+.conta-caixa:hover{border-color:var(--revy-cinza);background:var(--raised)}
+.conta-caixa:has(input:checked){border-color:var(--claro)}
+.conta-caixa input{width:18px;height:18px;margin:0 0 0 6px;accent-color:var(--claro);cursor:pointer}
+.conta-caixa .brand-chip{width:30px;height:30px}.conta-caixa .brand-chip svg,.conta-caixa .brand-chip img{width:16px;height:16px}
 /* Busca na lista: mesmo cartão dos apps, lupa azul, letras achadas grifadas no nome. */
 .busca-apps{display:flex;align-items:center;gap:10px;margin-bottom:10px;min-height:48px;padding:0 14px;border-radius:12px;background:var(--poco);border:1px solid var(--line);cursor:text;transition:border-color .2s,background .2s}
 .busca-apps[hidden]{display:none}
@@ -155,6 +169,13 @@
 .res.erro{color:var(--red);border-color:color-mix(in srgb,var(--error) 40%,transparent)}
 .res.barrado{color:var(--amber);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
 
+/* Confirmou sem você: o que a pessoa decidiu sozinha, uma linha por pedido, só leitura. */
+#sozinha[hidden]{display:none}
+.sozinha{list-style:none;margin:10px 0 0;padding:0}
+.sozinha>li{border-top:1px solid var(--line)}.sozinha>li:first-child{border-top:0}
+.sozinha .pedido{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:52px;padding:8px 0;font-size:14px}
+.sozinha .oque{min-width:0;display:grid;gap:2px}.sozinha .oque b{font-weight:600;overflow-wrap:anywhere}.sozinha .oque small{font-size:13px;color:var(--muted)}
+.sozinha time{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(max-width:860px){.corpo{grid-template-columns:minmax(0,1fr);gap:20px}.corpo>*{min-width:0}.elenco ul{position:static;display:flex;overflow-x:auto;gap:8px}.elenco button{min-width:180px}}
 @media(max-width:700px){
   .pessoas{margin:0 auto;padding:24px 16px;overflow:visible;flex-shrink:0}
@@ -164,6 +185,7 @@
   .barra-salvar{bottom:80px}
   .uso-linha summary{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px}.uso-linha summary time{grid-column:2;grid-row:2}.uso-linha summary .res{grid-column:3;grid-row:1/span 2}
   .uso .oque{white-space:normal}
+  .sozinha .pedido{grid-template-columns:minmax(0,1fr) auto}.sozinha .pedido time{grid-column:1;grid-row:2}.sozinha .pedido .res{grid-column:2;grid-row:1/span 2}
 }
 @media(prefers-reduced-motion:reduce){.novo-form{animation:none}.chave-trilho::after{transition:none}}
 #ficha-telegram label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}

@@ -75,8 +75,8 @@ test('painel: a lista migra para "empresa"; a conta pessoal de um dono não apar
   assert.deepEqual(vistoPorAna.map(c => c.id), ['gmail_empresa', 'gmail_antiga']);
   // o estado da tela também: cada app lista as contas com apelido e dona
   const email = async p => (await (await p.get('/api/estado')).json()).conexoes.find(c => c.id === 'email');
-  assert.deepEqual((await email(gustavo)).contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Empresa'], ['gmail_antiga@x.com', 'Empresa'], ['Pessoal do Gustavo', 'Gustavo']]);
-  assert.deepEqual((await email(ana)).contas.map(c => c.donaNome), ['Empresa', 'Empresa']);
+  assert.deepEqual((await email(gustavo)).contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Da equipe'], ['gmail_antiga@x.com', 'Da equipe'], ['Pessoal do Gustavo', 'Gustavo']]);
+  assert.deepEqual((await email(ana)).contas.map(c => c.donaNome), ['Da equipe', 'Da equipe']);
   assert.equal((await email(gustavo)).nota, 'via Composio · 3 contas');
   // Ana não mexe na conta pessoal do Gustavo (para ela a conta nem existe)
   assert.equal((await ana.post('/api/composio/renomear', { id: 'gmail_pessoal', apelido: 'Roubada' })).status, 404);
@@ -124,7 +124,7 @@ test('pessoas ligado: a ficha do Gmail traz as contas com a dona', async t => {
   await g.post('/api/composio/atualizar');
   const email = (await (await g.get('/api/estado')).json()).conexoes.find(c => c.id === 'email');
   assert.equal(email.toolkit, 'gmail');
-  assert.deepEqual(email.contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Empresa'], ['gmail_antiga@x.com', 'Empresa']]);
+  assert.deepEqual(email.contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Da equipe'], ['gmail_antiga@x.com', 'Da equipe']]);
 });
 
 const SALVA = [{ toolkit: 'gmail', conta: 'a@x.com', id: 'gmail_empresa', apelido: 'Contato', dona: 'empresa' }, { toolkit: 'gmail', conta: 'g@x.com', id: 'gmail_pessoal', apelido: 'Pessoal', dona: 'gustavo' }];
