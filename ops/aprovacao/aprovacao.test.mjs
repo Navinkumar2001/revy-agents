@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -437,6 +437,38 @@ test("agirSemAprovacao: a escrita da Composio e a ação do timesheet não vão 
   assert.deepEqual(await decidir(e, { id: email.aprovacao.id, pessoa: "chefe", decisao: "aceitar" }, 1001), { erro: "Pedido não encontrado." });
   assert.equal((await decidir(e, { id: email.aprovacao.id, pessoa: "ana", decisao: "aceitar" }, 1002)).aprovacao.estado, "aceito");
   assert.equal((await avaliarChamada(e, { entrada: "ana--financas", pessoas, agentes, chamada: { chave: "k", sessao: "s", ...envio } }, 1003)).passa, true);
+});
+
+test("agirSemAprovacao vale para script de nível 3: o sim da própria pessoa libera a execução, que conta para soltar o script", async () => {
+  const e = estado(), pessoas = { chefe: { dono: true }, ana: { agirSemAprovacao: true } };
+  const sim = { titulo: "Rodar o script fechamento/fechar", onde: "Script de skill (roda na máquina)", detalhes: [["Entrada", "{}"]] };
+  const chamada = { chave: "k", sessao: "s", toolName: "brain_ana__rodar", params: { skill: "fechamento", acao: "fechar", entrada: {} }, sim };
+  const pedido = await avaliarChamada(e, { entrada: "ana", pessoas, agentes: {}, chamada }, 1000);
+  assert.equal(pedido.passa, false);
+  assert.equal(pedido.aprovador, null);
+  assert.equal(pedido.aprovacao.titulo, sim.titulo);
+  assert.deepEqual(await decidir(e, { id: pedido.aprovacao.id, pessoa: "chefe", decisao: "aceitar" }, 1001), { erro: "Pedido não encontrado." });
+  await decidir(e, { id: pedido.aprovacao.id, pessoa: "ana", decisao: "aceitar" }, 1002);
+  // passa com o id do pedido: é o que o plugin usa para chamar contarScript (ops/agente/plugin/index.js)
+  const depois = await avaliarChamada(e, { entrada: "ana", pessoas, agentes: {}, chamada }, 1003);
+  assert.deepEqual([depois.passa, depois.id], [true, pedido.aprovacao.id]);
+  // sem a marca, o mesmo pedido vai ao dono
+  const semMarca = await avaliarChamada(estado(), { entrada: "ana", pessoas: { chefe: { dono: true }, ana: {} }, agentes: {}, chamada }, 1000);
+  assert.equal(semMarca.aprovador, "chefe");
+});
+
+test("confirmadosSemDono: só os pedidos sem aprovador da pessoa, do mais novo ao mais antigo, sem rotina", async () => {
+  const e = estado(), agentes = { financas: { nome: "Finanças" } };
+  const com = { chefe: { dono: true }, ana: { agirSemAprovacao: true }, bia: {} };
+  await avaliarChamada(e, { entrada: "ana--financas", pessoas: com, agentes, chamada: { chave: "k1", sessao: "s", ...envio } }, 1000);
+  await avaliarChamada(e, { entrada: "ana", pessoas: com, agentes, chamada: { chave: "k2", sessao: "s", ...envio, params: { ...envio.params, subject: "B" } } }, 2000);
+  await avaliarChamada(e, { entrada: "ana", pessoas: { ...com, ana: {} }, agentes, chamada: { chave: "k3", sessao: "s", ...envio, params: { ...envio.params, subject: "C" } } }, 3000);
+  await avaliarChamada(e, { entrada: "bia", pessoas: com, agentes, chamada: { chave: "k4", sessao: "s", ...envio } }, 4000);
+  await conferir(e, { agente: "ana", chave: "k5", sessao: "s", ...envio, params: { ...envio.params, subject: "D" }, cron: "rotina" }, 5000);
+  const lista = await confirmadosSemDono(e, "ana", 6000);
+  assert.deepEqual(lista.map((r) => [r.agente, r.criado, r.estado]), [["revy", 2000, "pendente"], ["financas", 1000, "pendente"]]);
+  assert.deepEqual(Object.keys(lista[0]).sort(), ["agente", "criado", "decidido", "estado", "id", "onde", "titulo"]);
+  assert.deepEqual(await confirmadosSemDono(e, "bia", 6000), []);
 });
 
 test("timesheet: a ação pedida por ana gera aprovação com aprovador gustavo", async () => {
