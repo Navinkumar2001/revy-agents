@@ -134,7 +134,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   // caixa (x, y, w, h) toca o círculo c?
   const cruzaCaixa = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const retocaCirculo = (x, y, w, h, c) => Math.hypot(Math.max(x, Math.min(c.x, x + w)) - c.x, Math.max(y, Math.min(c.y, y + h)) - c.y) >= c.r;
-  let circulos = [], anelBox = null;   // rostos e rotinas na tela, e a caixa do rótulo AGENTES, relidos a cada quadro
+  let circulos = [], anelBox = null;   // rostos, rotinas, centro e ícones de fonte e skill na tela, e a caixa do rótulo AGENTES, relidos a cada quadro
   const lugar = n => n.tipo === 'agente' ? { x: 0, y: 0, d: 1 } : LUGAR[vista](n);
 
   // ── dados: reaproveita os nós entre leituras para o movimento não recomeçar ─
@@ -261,7 +261,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (sel && seguir) { alvo.x = sel.x; alvo.y = sel.y; }
     cam.x = aprox(cam.x, alvo.x, T.CAM, dt); cam.y = aprox(cam.y, alvo.y, T.CAM, dt); cam.z = aprox(cam.z, alvo.z, T.CAM * .8, dt);
 
-    { const kk = Math.pow(cam.z, .55) * base * dens; circulos = nos.filter(m => (m.tipo === 'pessoa' && m.rosto) || m.tipo === 'cron' || m.tipo === 'agente').map(m => { const [cx, cy] = tela(m.x, m.y); return { n: m, x: cx, y: cy, r: m.tipo === 'cron' ? RAIO.cron * kk * m.d * 1.25 : m.tipo === 'agente' ? RAIO.agente * kk * 1.15 : raioDe(m, kk) }; }); }
+    { const kk = Math.pow(cam.z, .55) * base * dens; circulos = nos.filter(m => m.rosto || m.tipo !== 'pessoa').map(m => { const [cx, cy] = tela(m.x, m.y); return { n: m, x: cx, y: cy, r: m.tipo === 'cron' ? RAIO.cron * kk * m.d * 1.25 : m.tipo === 'agente' ? RAIO.agente * kk * 1.15 : raioDe(m, kk) }; }); }
     fundo(); guias();
     g.lineCap = 'round';
     for (const e of elos) {
@@ -318,10 +318,10 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     for (const v of vistos) v.n.rotStr = null;
     for (const v of vistos.filter(v => v.rotulo).sort((a, b) => vez(a) - vez(b) || b.n.d - a.n.d)) nomear(v, k, foco, postos);
     if (gravarLi) for (const { n, x, y, r } of vistos) if (n.tipo === 'agente') { if (n.rotStr) cv.dataset.centro = n.rotStr; else cv.removeAttribute('data-centro'); }   // o centro não está na lista
-    else {   // caixa do rosto e da rotina, e a do nome de qualquer nó, na lista acessível
+    else {   // caixa do rosto, da rotina e do ícone de fonte e skill, e a do nome de qualquer nó, na lista acessível
       if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`);
       if (n.li) {
-        if ((n.tipo === 'pessoa' && n.rosto) || n.tipo === 'cron') n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' ');
+        if (n.rosto || n.tipo !== 'pessoa') n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' ');
         if (n.rotStr) n.li.dataset.rotulo = n.rotStr; else n.li.removeAttribute('data-rotulo');
       }
     }

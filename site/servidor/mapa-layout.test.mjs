@@ -13,7 +13,7 @@ import { criarServidor } from './server.mjs';
 const CHROME = encontrarChrome();
 const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
 
-async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [], movimento = false } = {}) {
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [], movimento = false, skills = [] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -29,6 +29,7 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, 
   const crons = [1, 2, 3, 4, 5].map(i => ({ id: 'solta-' + i, pessoa: 'ana', horario: i === 1 ? '0 8 */2 * *' : '0 8 * * *' }));
   for (const id of Object.keys(lista)) crons.push({ id: 'de-' + id, pessoa: 'ana', agente: id, horario: '0 9 * * *' });
   await writeFile(join(raiz, relativo.crons), JSON.stringify(rotinas ?? crons));
+  if (skills.length) await writeFile(join(raiz, 'SKILLS.md'), ['| Skill | Faz |', '|---|---|', ...skills.map(s => `| \`${s}\` | Faz ${s} |`), ''].join('\n'));
   if (falhas.length) await writeFile(arquivoCronsLog(raiz), falhas.map(id => JSON.stringify({ quando: new Date(Date.now() - 3600000).toISOString(), id, pessoa: 'ana', destino: 'rotinas', entregue: false, erro: 'entrega falhou' })).join('\n') + '\n');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
@@ -288,5 +289,31 @@ test('Esfera girando: o nome de um nó não fica trocando de lado entre embaixo 
     // trocar de lado de novo em menos de 1 s é ir e voltar; antes do conserto a volta vinha uns 330 ms depois
     const vaiEVolta = [...lados].filter(([, ts]) => ts.some((ms, i) => i && ms - ts[i - 1] < 1000)).map(([texto, ts]) => `${texto} em ${ts.join(', ')} ms`);
     assert.deepEqual(vaiEVolta, [], `a ${largura}, nome que troca de lado e volta (${quadros.length} quadros)`);
+  }
+});
+
+// Ícones de fonte e de skill: nenhum nome à mostra cai em cima de um (o do próprio nó não conta).
+const icones = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-caixa]')].filter(li => /^(fonte|skill):/.test(li.dataset.id)).map(li => ({ id: li.dataset.id, caixa: li.dataset.caixa })))
+  .then(l => l.map(({ id, caixa }) => { const [x, y, r] = nums(caixa); return { id, x, y, r }; }));
+const longeDosIcones = async (p, largura, estado) => {
+  await p.waitForTimeout(500);
+  const rs = await rotulos(p), is = await icones(p);
+  assert.ok(is.some(i => i.id.startsWith('fonte:')) && is.some(i => i.id.startsWith('skill:')), `a ${largura}, ${estado}: as fontes e as skills expõem a caixa`);
+  const cobertos = rs.flatMap(r => is.filter(i => i.id !== r.id && cruzaCirculo(r, i)).map(i => `${r.id} sobre ${i.id}`));
+  assert.deepEqual(cobertos, [], `a ${largura}, ${estado}: nome sobre ícone de fonte ou skill`);
+};
+
+test('nenhum nome cobre o ícone de uma fonte ou de uma skill: repouso, seleção e Esfera, a 1440 e a 390', { skip: !CHROME, timeout: 120000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { agentes: 2, largura, altura, rotinas: ROTINAS_LONGAS, nomes: ['Finanças', 'Desenvolvedor'], skills: ['relatorio', 'resumo-da-semana', 'cobrar-faturas'] });
+    await longeDosIcones(p, largura, 'repouso');
+    await p.locator('#nos-do-mapa li[data-id="pessoa:revy"] button').focus();
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('#ficha.on');
+    await longeDosIcones(p, largura, 'seleção');
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => document.querySelector('#vistas [data-v="esfera"]').click());
+    await p.waitForTimeout(1500);
+    await longeDosIcones(p, largura, 'Esfera');
   }
 });
