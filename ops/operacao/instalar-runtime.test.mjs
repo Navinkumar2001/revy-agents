@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, renameSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { versaoFixa, pastaDoRuntime, runtimeEmDia, versaoDoRuntime, acharNpm, rodarNpm, instalarRuntime } from "./instalar-runtime.mjs";
 
@@ -115,4 +115,84 @@ test("troca cortada entre os dois nomes: o velho volta para o lugar antes de qua
 test("npm que falha: lança com a última linha, nada de 'em-dia'", () => {
   const executar = () => ({ status: 1, stderr: "a\nERR 404\n" });
   assert.throws(() => instalarRuntime({ motor: motorTemporario(), node: "/n/node", npm: "/n/npm-cli.js", executar }), /npm não instalou o OpenClaw 2026\.9\.6: ERR 404/);
+});
+
+// rename falso: falha com `codigo` quando a origem é uma das pastas de `falhaDe` (runtime, runtime.novo, runtime.velho), `vezes`
+// vezes cada (Infinity: sempre); o resto é o rename de verdade.
+const renomearQue = (codigo, { falhaDe, vezes = Infinity }) => {
+  const falhas = new Map();
+  const pastas = [falhaDe].flat();
+  return (de, para) => {
+    const n = falhas.get(de) ?? 0;
+    if (pastas.some((p) => de.endsWith(`${sep}${p}`)) && n < vezes) {
+      falhas.set(de, n + 1);
+      throw Object.assign(new Error(`${codigo}: operation not permitted, rename '${de}' -> '${para}'`), { code: codigo });
+    }
+    renameSync(de, para);
+  };
+};
+
+test("EPERM e EBUSY na troca: tenta de novo com espera e troca (R7)", () => {
+  for (const codigo of ["EPERM", "EBUSY"]) {
+    const motor = motorTemporario("2026.9.6", "2026.1.1");
+    const esperas = [];
+    const renomear = renomearQue(codigo, { falhaDe: "runtime", vezes: 3 });
+    assert.equal(instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: npmQue(0), renomear, dormir: (ms) => esperas.push(ms) }), "instalado");
+    assert.equal(esperas.length, 3, codigo);
+    assert.ok(esperas.every((ms) => ms > 0 && ms <= 2_000));
+    assert.equal(runtimeEmDia(motor), true);
+  }
+});
+
+test("EPERM que não passa: o OpenClaw de antes fica no lugar e a frase diz por quê e o que fazer (R7)", () => {
+  for (const falhaDe of ["runtime", "runtime.novo"]) {
+    const motor = motorTemporario("2026.9.6", "2026.1.1");
+    const esperas = [];
+    const renomear = renomearQue("EPERM", { falhaDe });
+    assert.throws(
+      () => instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: npmQue(0), renomear, dormir: (ms) => esperas.push(ms) }),
+      (e) => {
+        assert.doesNotMatch(e.message, /operation not permitted/);
+        assert.match(e.message, /OpenClaw de antes continua no lugar e funcionando/);
+        assert.match(e.message, /antivírus/);
+        assert.match(e.message, /janela aberta na pasta/);
+        assert.match(e.message, /rode o comando de novo/);
+        return true;
+      },
+      falhaDe,
+    );
+    assert.ok(esperas.length >= 3, falhaDe);
+    assert.equal(versaoDoRuntime(motor), "2026.1.1", falhaDe);
+    assert.equal(readFileSync(join(motor, "runtime", ".completo"), "utf8"), "2026.1.1\n");
+  }
+});
+
+test("EPERM na primeira instalação, sem OpenClaw de antes: não promete um que não existe (R7)", () => {
+  const motor = motorTemporario("2026.9.6");
+  const renomear = renomearQue("EPERM", { falhaDe: "runtime.novo" });
+  assert.throws(
+    () => instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: npmQue(0), renomear, dormir: () => {} }),
+    (e) => !/de antes/.test(e.message) && /antivírus/.test(e.message) && /rode o comando de novo/.test(e.message),
+  );
+});
+
+test("EPERM também ao pôr o de antes de volta: a frase diz onde ele ficou, e a próxima rodada o devolve (R7)", () => {
+  const motor = motorTemporario("2026.9.6", "2026.1.1");
+  const renomear = renomearQue("EPERM", { falhaDe: ["runtime.novo", "runtime.velho"] });
+  assert.throws(
+    () => instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: npmQue(0), renomear, dormir: () => {} }),
+    (e) => e.message.includes(join(motor, "runtime.velho")) && /volta para o lugar/.test(e.message) && !/continua no lugar/.test(e.message),
+  );
+  // A próxima rodada põe o de antes no lugar antes do npm; com o npm falhando, é ele que fica.
+  assert.throws(() => instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: npmQue(1) }), /cortado/);
+  assert.equal(versaoDoRuntime(motor), "2026.1.1");
+});
+
+test("erro de troca que não é de arquivo preso não se repete (R7)", () => {
+  const motor = motorTemporario("2026.9.6", "2026.1.1");
+  const esperas = [];
+  const renomear = renomearQue("ENOSPC", { falhaDe: "runtime" });
+  assert.throws(() => instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: npmQue(0), renomear, dormir: (ms) => esperas.push(ms) }), /ENOSPC/);
+  assert.equal(esperas.length, 0);
+  assert.equal(versaoDoRuntime(motor), "2026.1.1");
 });
