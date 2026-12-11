@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 // Decide, depois de cada volta (Dev+checagem, QA ou Review), se o card segue, passa ou trava. Ordem dos freios: mesma falha, sem progresso, voltas.
-// origem "checagem": ok passa (contarProgresso s� vale com ok; vermelha sempre conta); sem diff soma semProgresso (se contarProgresso), com diff zera.
+// origem "checagem": ok passa (contarProgresso só vale com ok; vermelha sempre conta); sem diff soma semProgresso (se contarProgresso), com diff zera.
 // origem "qa"/"review": sempre uma volta devolvida; soma volta e falhas, não mexe em semProgresso.
 export function avaliarVolta(card, { ok, mudou, assinatura, origem = "checagem", contarProgresso = true }, freios) {
   const volta = card.volta ?? 0;
