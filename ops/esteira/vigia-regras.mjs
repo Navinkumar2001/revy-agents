@@ -21,7 +21,7 @@ export function separarComentarios(comentarios = [], { vistos = new Set(), eu = 
   const deTerceiros = [];
   for (const c of comentarios) {
     if (vistos.has(c.id) || !String(c.texto ?? "").trim()) continue;
-    const meu = !c.bot && String(c.autor ?? "").toLowerCase() === String(eu).toLowerCase();
+    const meu = !c.bot && typeof eu === "string" && eu !== "" && typeof c.autor === "string" && c.autor !== "" && c.autor.toLowerCase() === eu.toLowerCase();
     (meu ? doDono : deTerceiros).push(c);
   }
   return { doDono, deTerceiros };
