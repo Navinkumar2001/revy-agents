@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
-import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
+import { arquivoAgentes, arquivoComposioContas, arquivoCronsLog, relativo } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
 const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
 
-async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [] } = {}) {
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -29,6 +29,7 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, 
   const crons = [1, 2, 3, 4, 5].map(i => ({ id: 'solta-' + i, pessoa: 'ana', horario: i === 1 ? '0 8 */2 * *' : '0 8 * * *' }));
   for (const id of Object.keys(lista)) crons.push({ id: 'de-' + id, pessoa: 'ana', agente: id, horario: '0 9 * * *' });
   await writeFile(join(raiz, relativo.crons), JSON.stringify(rotinas ?? crons));
+  if (falhas.length) await writeFile(arquivoCronsLog(raiz), falhas.map(id => JSON.stringify({ quando: new Date(Date.now() - 3600000).toISOString(), id, pessoa: 'ana', destino: 'rotinas', entregue: false, erro: 'entrega falhou' })).join('\n') + '\n');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); let navegador; t.after(async () => { await navegador?.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
@@ -246,5 +247,13 @@ test('nome de agente nunca sai cortado: o inteiro cabe ao lado ou em cima do ros
     assert.deepEqual(textos.filter(x => x.endsWith('…')), [], `a ${largura}, nenhum nome cortado`);
     assert.ok(textos.includes('Desenvolvedor'), `a ${largura}, o nome inteiro do Desenvolvedor acha lugar`);
     await rotulosLimpos(p, largura, 'repouso');
+  }
+});
+
+test('rotina com falha mostra o nome no repouso, sem cobrir rosto nem outro nome, a 1440 e a 390', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { agentes: 2, largura, altura, rotinas: ROTINAS_LONGAS, nomes: ['Finanças', 'Desenvolvedor'], falhas: ['caixa'] });
+    const rs = await rotulosLimpos(p, largura, 'repouso');
+    assert.deepEqual(rs.filter(r => r.id.startsWith('cron:')).map(r => r.id), ['cron:caixa'], `a ${largura}, só a rotina com falha tem nome`);
   }
 });

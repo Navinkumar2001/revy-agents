@@ -303,9 +303,9 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       const apertado = n.tipo === 'pessoa' && n.rosto && pessoas.length > 1 && 2 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8 < 44;   // cordas curtas: o nome não cabe no anel
       // rotina só mostra o nome no foco dela ou com o agente dela selecionado (o zoom afasta as rotinas): em volta de um
       // rosto elas ficam a poucos pixels umas das outras, e no hover ou no foco do agente os nomes longos caíam uns sobre
-      // os outros e sobre os rostos
+      // os outros e sobre os rostos. A rotina com falha mantém o nome, para o ponto vermelho dizer qual é
       const viz = foco && foco.viz.has(n) && (n.tipo !== 'cron' || sel === foco);
-      const rotulo = n === foco || viz || n.tipo === 'agente' || (!foco && !apertado && n.tipo !== 'cron' && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
+      const rotulo = n === foco || viz || n.tipo === 'agente' || (!foco && !apertado && (n.tipo !== 'cron' || falhou(n)) && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
       vistos.push({ n, x, y, r, al, rotulo: rotulo && n.a > .5 });
     }
     // nomes por cima dos nós, nesta ordem: o do foco, o do centro, os rostos e o resto; quem chega antes fica com o lugar
