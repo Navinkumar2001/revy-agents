@@ -72,7 +72,7 @@ test("cada nicho tem as próprias categorias", () => {
 });
 
 // Passa no salvar (nenhum grupo repetido) e ainda assim leva anos num nome comprido: várias repetições seguidas.
-const PESADA = `${"\\w*".repeat(12)}!`;
+const PESADA = `${"\\w*".repeat(10)}!`;
 test("expressão pesada demais para no limite de tempo, com uma frase que diz o nicho", () => {
   const n = nicho("pesado", PESADA, "nunca");
   n.nome = "Pet shop";

@@ -294,7 +294,7 @@ const csvDe = (nomes) => ["title,category,place_id,review_count,review_rating,ph
 
 test("expressão pesada demais: a busca falha dizendo o nicho, nada entra na fila e a próxima busca roda", { skip: semBanco, timeout: 30_000 }, async (t) => {
   const exec = falso({ csv: csvDe(["a".repeat(200), "Marmoraria Dois"]) });
-  const { b, buscas } = await preparar(t, { exec, nicho: { ...MARMORARIA, entra: [`${"\\w*".repeat(12)}!`] } });
+  const { b, buscas } = await preparar(t, { exec, nicho: { ...MARMORARIA, entra: [`${"\\w*".repeat(10)}!`] } });
   const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
   await esperarEstado(b, id, "falhou");
   const [busca] = await buscas.ultimas("vendas", 1);

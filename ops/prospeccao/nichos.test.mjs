@@ -19,6 +19,15 @@ test("grupo repetido com repetição ou escolha dentro é recusado em qualquer p
   }
 });
 
+test("sinais demais ou número alto são recusados: compilar a expressão já travaria o painel", () => {
+  const v = (n, s) => s.repeat(n), recusa = (r, frase) => assert.throws(() => validarNicho({ ...base, corta: [r] }), (e) => e.status === 400 && e.message.startsWith("O campo corta ") && frase.test(e.message), r);
+  // Nenhum limite de tempo interrompe o V8 enquanto ele compila: `a?` 60 vezes e 60 letras parou o processo por 54 s.
+  for (const r of [v(60, "a?") + v(60, "a"), v(60, "\\w?") + "a", v(11, "a{0,3}"), v(11, "a*"), v(11, "a+?"), v(6, "a+") + v(5, "(?:b|c)"), v(39, "(a|)") + v(40, "a"), `(${v(11, "a|")}b)`]) recusa(r, /sinais demais.*Divida em duas/);
+  for (const r of ["a{51}", "a{2,51}", "a{51,}", "(ab){1,999}"]) recusa(r, /repetição acima de 50/);
+  // O `?` de `(?:` e o de preguiça não contam, nem sinal escapado ou entre colchetes, nem a escolha fora de parênteses.
+  for (const r of [v(10, "a?") + "b", v(10, "a+?"), v(10, "(?:ab)?"), v(10, "(?=ab)") + v(10, "c*"), v(20, "\\?") + "[*+?{}|]+", v(60, "a|") + "b", v(5, "a+") + v(5, "(b|c)"), "a{50}", "a{0,50}"]) assert.ok(validarNicho({ ...base, corta: [r] }), r);
+});
+
 test("expressão comum passa: escolha sem repetição em volta, sinal escapado ou entre colchetes, chave que é só texto", () => {
   // As formas das expressões em uso: lista de palavras, colchetes com acento, letra opcional, grupo no fim e borda de palavra.
   const emUso = ["pedra|sob medida|vidr|lou[çc]a|t[áa]bua", "pe[çc]a(s|is)|lou[çc]as|p[õo]e?s?|rest", "pedr[áa]|vidros?\\b|caixa para loja", "aut[óo]|\\baut\\b|fot[óo]x|pe[çc]a(l|is)", "\\bl[óo]ia", "ra[çc][ãa]o|loja de"];

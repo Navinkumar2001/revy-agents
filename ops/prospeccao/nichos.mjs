@@ -13,29 +13,38 @@ export const LISTAS_PADRAO = Object.freeze({ franquias: [], regiao: [], cidades:
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const texto = (v, max) => typeof v === "string" && v.length <= max;
 
+// Varre a expressão (bem escrita) pulando o que está escapado ou entre colchetes, e devolve o que recusar nela, se houver.
 // Um grupo repetido (`*`, `+`, `{`) com repetição ou escolha dentro, em qualquer profundidade, pode levar horas num nome
-// comprido. Varre a expressão (que já compila) pulando o que está escapado ou entre colchetes.
+// comprido. E muitos sinais em sequência (`a?a?a?…`, `(a|)(a|)…`) travam o V8 já ao compilar, quando nenhum limite de tempo
+// interrompe: por isso o teto de sinais, que conta também a escolha entre parênteses.
+const MAX_SINAIS = 10;
+const MAX_VEZES = 50;
 const REPETE = /[*+?]|\{\d+(?:,\d*)?\}/y;
 const ABRE = /\((?:\?(?:<[=!]|<[^>]*>|[=!]|[a-z-]*:))?/y;
-function repeteDemais(r) {
+function pesadaDemais(r) {
   const aqui = (re, i) => { re.lastIndex = i; return re.exec(r)?.[0]; };
   const grupos = [false]; // por nível aberto: já tem repetição ou escolha dentro?
+  let sinais = 0;
   let fechou = null; // o grupo que acabou de fechar, para ver se o que vem depois o repete
   for (let i = 0; i < r.length; i++) {
     const grupo = fechou;
     fechou = null;
     const repete = aqui(REPETE, i);
     if (repete) {
-      if (grupo && repete !== "?") return true;
+      if (grupo && repete !== "?") return { problema: "um trecho entre parênteses que se repete e já tem repetição ou escolha (|) dentro", saida: "Tire o sinal (* + ou {}) de depois do parêntese, ou escreva cada palavra numa linha." };
+      if (repete.match(/\d+/g)?.some((n) => Number(n) > MAX_VEZES)) return { problema: `uma repetição acima de ${MAX_VEZES}`, saida: "Use um número menor, ou divida em duas expressões, uma em cada linha." };
       grupos[grupos.length - 1] = true;
+      sinais++;
       i += repete.length - 1;
+      if (r[i + 1] === "?") i++; // o `?` de preguiça faz parte do sinal
     } else if (r[i] === "\\") i++;
     else if (r[i] === "[") { while (r[++i] !== "]") if (r[i] === "\\") i++; }
     else if (r[i] === "(") { i += aqui(ABRE, i).length - 1; grupos.push(false); }
     else if (r[i] === ")") { fechou = grupos.pop(); if (fechou) grupos[grupos.length - 1] = true; }
-    else if (r[i] === "|") grupos[grupos.length - 1] = true;
+    else if (r[i] === "|") { grupos[grupos.length - 1] = true; if (grupos.length > 1) sinais++; }
+    if (sinais > MAX_SINAIS) return { problema: `sinais demais (mais de ${MAX_SINAIS} entre * + ? {} e | dentro de parênteses)`, saida: "Divida em duas expressões, uma em cada linha." };
   }
-  return false;
+  return null;
 }
 
 function regexes(campo, lista) {
@@ -43,7 +52,8 @@ function regexes(campo, lista) {
   for (const r of lista) {
     if (!texto(r, 200) || r === "") throw erro(400, `O campo ${campo} tem uma expressão vazia ou com mais de 200 caracteres.`);
     try { new RegExp(r, "i"); } catch { throw erro(400, `O campo ${campo} tem uma expressão escrita errado: ${r.slice(0, 40)}`); }
-    if (repeteDemais(r)) throw erro(400, `O campo ${campo} tem um trecho entre parênteses que se repete e já tem repetição ou escolha (|) dentro: ${r.slice(0, 40)} Tire o sinal (* + ou {}) de depois do parêntese, ou escreva cada palavra numa linha.`);
+    const recusa = pesadaDemais(r);
+    if (recusa) throw erro(400, `O campo ${campo} tem ${recusa.problema}: ${r.slice(0, 40)} ${recusa.saida}`);
   }
   return [...lista];
 }
