@@ -56,6 +56,7 @@ import { criarGastos, usoNoBanco } from '../../ops/operacao/uso.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/empresa/sinais.mjs';
 import { colherTudo, formatar } from '../../ops/empresa/colheita.mjs';
 import { criarClaudeCode, DO_CARD } from './claude-code.mjs';
+import { criarVagas, maximoDeProcessos } from '../../ops/claude-code/vagas.mjs';
 import { pararEscoposOrfaos } from '../../ops/claude-code/escopos.mjs';
 import { adicionarConta, contaEfetiva, lerContas, prepararPasta, removerConta, renomearConta } from '../../ops/claude-code/contas.mjs';
 import { moverLimites } from '../../ops/claude-code/limites.mjs';
@@ -268,7 +269,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
-        raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude,
+        raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude, vagas: claudeCode.vagas ?? null,
         avisos: criarAvisos({ enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env }),
         // O vigia das PRs prontas lê CI e comentários com o gh do servidor (ops/esteira/vigia.mjs).
         github: criarLeitorGitHub(),
@@ -1295,7 +1296,7 @@ function iniciar() {
     // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
     const { parados } = pararEscoposOrfaos({ prefixoUnits: lerCliente(raizDoPainel).prefixoUnits });
     if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
-    const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw() });
+    const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }) });
     let ocupacao = null;
     try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
     const servidor = criarServidor({

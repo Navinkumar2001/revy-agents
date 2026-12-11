@@ -6,6 +6,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
+import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { definirBrain } from '../../ops/esteira/config.mjs';
 
 definirBrain('gacherubini/gustavo-brain');
@@ -1120,4 +1121,55 @@ test('rodarEtapa qa: perfil ou saída fora de estado/esteira da raiz é recusado
   assert.equal(rodou, 0);
   assert.equal(existsSync(join(fora, 'importante.txt')), true);
   assert.equal(existsSync(join(fora, 'prints')), false);
+});
+
+test('vaga global: cheia dá 503 com a frase sem rodar; a vaga volta depois de ok, de erro, de parar e de conversa do card', async (t) => {
+  const raiz = pasta(t); let rodou = 0;
+  const vagas = criarVagas({ maximo: 1 });
+  let modo = 'ok';
+  const rodar = (o) => { rodou++; if (modo === 'cai') throw new Error('o claude caiu'); if (modo === 'espera') return new Promise((res, rej) => o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true })))); return ok(o); };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo: cicloFalso(), vagas });
+  assert.equal(cc.vagas, vagas);
+  const fora = vagas.tentar();
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O servidor está ocupado com outros processos do Claude. Tente em instantes.');
+  assert.equal(rodou, 0); assert.equal(cc.andamento('ana').length, 0);
+  fora();
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(vagas.livres(), 1, 'terminou: a vaga voltou');
+  modo = 'cai';
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), /não conseguiu responder/);
+  assert.equal(vagas.livres(), 1, 'lançou: a vaga voltou');
+  modo = 'espera';
+  const longa = cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(vagas.livres(), 0, 'rodando: a vaga está tomada');
+  assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
+  await longa;
+  assert.equal(vagas.livres(), 1, 'parada: a vaga voltou uma vez só');
+});
+
+test('vaga global: recusa antes do try (conversa de card, conta desconhecida) não segura a vaga', async (t) => {
+  const raiz = pasta(t);
+  const vagas = criarVagas({ maximo: 1 });
+  const ciclo = cicloFalso();
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, ciclo, vagas });
+  await cc.ciclo.preparar({ conversa: CONVERSA, repo: null, card: 7 });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 409);
+  assert.equal(vagas.livres(), 1);
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'nao-existe' }), (e) => e.status === 400);
+  assert.equal(vagas.livres(), 1);
+});
+
+test('vaga global: a rota não passa sinal do cliente, então quem desconecta não solta a vaga; ela volta quando o processo fecha', async (t) => {
+  const raiz = pasta(t);
+  const vagas = criarVagas({ maximo: 1 });
+  let fechar;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), vagas, rodar: (o) => new Promise((res) => { fechar = () => res(ok(o)); }) });
+  const p = cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  await new Promise((r) => setTimeout(r, 20));
+  await assert.rejects(cc.enviar({ texto: 'outra', conversa: CONVERSA.replace(/f$/, '0'), pessoa: 'ana' }), (e) => e.status === 503 && /ocupado com outros processos/.test(e.message));
+  assert.equal(vagas.livres(), 0, 'o processo segue vivo: a vaga segue tomada');
+  fechar();
+  await p;
+  assert.equal(vagas.livres(), 1);
 });

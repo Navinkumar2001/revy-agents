@@ -13,6 +13,7 @@ import { CLAUDE_CODE_DEEPSEEK } from "../agente/modelo.mjs";
 import { contaEfetiva, lerContas, pastaDaConta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
 import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
 import { lerLimites } from "../claude-code/limites.mjs";
+import { esperarVaga } from "../claude-code/vagas.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
@@ -290,7 +291,7 @@ export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO,
-  detectar = detectarComandos,
+  detectar = detectarComandos, vagas = null,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -351,6 +352,8 @@ export function criarEsteira({
       if (ceder.some((v) => v.reserva || !temPergunta(v))) throw erro(409, OUTRO_CARD);
     }
     const resto = outras.filter((v) => !ceder.includes(v));
+    // Sem vaga global a recusa sai antes de devolver `ceder`: quem chama só preempta com o retorno, então nunca mata outra rodada.
+    if (vagas && vagas.livres() < 1) throw erro(409, SEM_VAGA);
     if (resto.length >= freios.processos || (!comDono && resto.some((v) => !v.comDono))) throw erro(409, SEM_VAGA);
     return ceder;
   }
@@ -439,6 +442,8 @@ export function criarEsteira({
   // Um processo `claude` da etapa. O contador só baixa quando o rodarEtapa volta, isto é, quando o processo fechou.
   // QA de card com tela: o Chromium próprio da etapa, com prints e perfil na pasta do card (decisão 2 de 10 dez).
   async function umProcesso(card, etapa, entrada, { texto, sessao, primeira, pasta }) {
+    // A vaga global é do processo: pega antes de contar a rodada e solta quando o rodarEtapa volta (processo fechado).
+    const soltarVaga = vagas ? await esperarVaga(vagas, entrada.parar.signal) : null;
     rodando.set(card.numero, (rodando.get(card.numero) ?? 0) + 1);
     const navegador = etapa === "qa" && card.tela === true ? pastasDoNavegador(raiz, card.numero) : null;
     try {
@@ -450,6 +455,7 @@ export function criarEsteira({
     } finally {
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
+      soltarVaga?.();
     }
   }
 
@@ -869,6 +875,7 @@ export function criarEsteira({
     for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if ([...vivas.values()].some((v) => !v.comDono)) return;
+      if (vagas && vagas.livres() < 1) return;
       const conta = card.conta ?? "pessoal";
       let registro = null;
       // O DeepSeek roda na chave do OpenCode: o limite da assinatura não o segura.

@@ -9,6 +9,7 @@ import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
 import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { criarVagas } from "../claude-code/vagas.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
 
@@ -2634,4 +2635,54 @@ test("vigiarPRs: comentários além do teto do gh dão um aviso só, nada marcad
   assert.equal((await eventos(banco, card.numero)).filter((e) => e.tipo.startsWith("comentario-")).length, 0);
   assert.equal(gh.de("runsDoCommit").length, 0);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("vaga global: sem vaga o tique não despacha e a etapa parada devolve a vaga", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const vagas = criarVagas({ maximo: 1 });
+  const fora = vagas.tentar();
+  const m = montar(t, banco, { vagas, rodar: { dev: nunca } });
+  const a = await cardEm(m, banco);
+  await m.esteira.tique();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(m.chamadas.length, 0);
+  assert.equal((await lerCard(banco, a.numero)).estado, "na-fila");
+  fora();
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(vagas.livres(), 0);
+  await m.esteira.cancelar(a.numero);
+  await m.esteira.ocioso();
+  assert.equal(vagas.livres(), 1, "parada: a vaga voltou");
+});
+
+test("vaga global: etapa que cai devolve a vaga", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const vagas = criarVagas({ maximo: 1 });
+  const m = montar(t, banco, { vagas, rodar: { dev: async () => { throw new Error("o claude caiu"); } } });
+  await cardEm(m, banco);
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 1);
+  await m.esteira.ocioso();
+  assert.equal(vagas.livres(), 1);
+});
+
+test("vaga global: sem vaga a recusa é 409 e a etapa que ia ceder a vaga não é encerrada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const vagas = criarVagas({ maximo: 1 });
+  let perguntar;
+  const vez = new Promise((r) => { perguntar = r; });
+  const m = montar(t, banco, { vagas, rodar: { grill: async (o) => { await vez; await o.aoPergunta({ id: "q1", perguntas: [] }); await nunca(); } } });
+  const a = await m.esteira.criarCard({ ...PEDIDO, pedido: "Primeiro" });
+  await ate(() => m.chamadas.length === 1);
+  perguntar();
+  await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
+  // Parada numa pergunta, a etapa A cederia a vaga a outra com o dono; sem vaga global, a recusa vem antes e A segue viva.
+  await assert.rejects(m.esteira.criarCard({ ...PEDIDO, pedido: "Segundo" }), (e) => e.status === 409);
+  assert.equal(m.chamadas[0].sinal.aborted, false);
+  assert.equal(m.esteira.vivo(a.numero), true);
+  assert.equal((await listarCards(banco)).length, 1);
+  await m.esteira.cancelar(a.numero);
+  await m.esteira.ocioso();
+  assert.equal(vagas.livres(), 1);
 });
