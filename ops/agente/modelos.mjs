@@ -26,14 +26,29 @@ export async function conectarChave(provedor, { raiz = raizDoWorkspace(), ler = 
   const variavel = CHAVES_MODELO[provedor];
   definirVariavel(raiz, variavel, chave);
   const modelo = salvarModelo(raiz, modeloDoConectado(lerVariaveis(raiz)));
-  await reiniciar(["gateway", "painel"]);
-  log(`chave gravada no .env (${variavel}); modelo padrão: ${modelo.primary}; gateway e painel reiniciados`);
+  const servicos = ["gateway", "painel"];
+  const salvo = `chave gravada no .env (${variavel}); modelo padrão: ${modelo.primary}`;
+  let falharam;
+  let causa = "";
+  try {
+    const feitos = await reiniciar(servicos);
+    falharam = Array.isArray(feitos) ? feitos.filter((f) => f?.subiu === false).map((f) => f.nome) : [];
+  } catch (e) {
+    falharam = servicos;
+    causa = `. ${e.message}`;
+  }
+  if (falharam.length) {
+    log(salvo);
+    throw new Error(`a chave está salva, mas não reiniciou: ${falharam.join(", ")}. Rode: node ops/operacao/servico.mjs reiniciar ${falharam.join(" ")}${causa}`);
+  }
+  log(`${salvo}; gateway e painel reiniciados`);
   return { modelo };
 }
 
 export async function principal(argv, { erro = console.error, ...dep } = {}) {
   if (argv.length !== 2 || argv[0] !== "chave") { erro(USO); return 2; }
   const provedor = argv[1];
+  if (!Object.hasOwn(PROVEDORES, provedor)) { erro("provedor desconhecido: use opencode-go, deepseek ou anthropic"); erro(USO); return 2; }
   try {
     await conectarChave(provedor, dep);
     return 0;

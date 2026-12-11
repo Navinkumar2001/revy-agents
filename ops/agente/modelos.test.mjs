@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,8 +103,8 @@ test("principal: sucesso 0; uso errado 2; sem terminal 2; Ctrl-C 130; erro 1, ca
   assert.equal(erros.pop(), "sem terminal: rode `node ops/agente/modelos.mjs chave deepseek` no seu terminal; a chave é pedida sem eco");
   assert.equal(await principal(["chave", "deepseek"], dep(async () => { throw Object.assign(new Error("cancelado"), { codigo: "CANCELADO" }); })), 130);
   assert.equal(erros.pop(), "cancelado");
-  assert.equal(await principal(["chave", "openai"], dep(async () => CHAVE)), 1);
-  assert.match(erros.pop(), /provedor desconhecido/);
+  assert.equal(await principal(["chave", "openai"], dep(async () => CHAVE)), 2);
+  assert.match(erros.splice(0).join("\n"), /provedor desconhecido: use opencode-go, deepseek ou anthropic\nuso: node ops/);
   assert.equal(await principal(["chave", "deepseek"], dep(async () => "sk-$ruim-12345678")), 1);
   assert.equal([...erros, ...linhas].join("\n").includes("ruim"), false);
   assert.equal(usos.some((u) => u === "sem terminal"), false);
@@ -116,4 +116,36 @@ test("CLI sem terminal: sai 2 com a mensagem do terminal e não toca no .env", (
   assert.equal(r.status, 2);
   assert.match(r.stderr, /sem terminal: rode `node ops\/agente\/modelos\.mjs chave anthropic`/);
   assert.equal(existsSync(join(raiz, ".env")), false);
+});
+
+test("reinício que não subiu: imprime a chave gravada, falha dizendo quais e o comando", async (t) => {
+  const { raiz, log, linhas } = montar(t);
+  const reiniciar = async () => [{ nome: "gateway", subiu: true }, { nome: "painel", subiu: false }];
+  await assert.rejects(conectarChave("opencode-go", { raiz, ler: async () => CHAVE, reiniciar, log }),
+    { message: "a chave está salva, mas não reiniciou: painel. Rode: node ops/operacao/servico.mjs reiniciar painel" });
+  assert.deepEqual(linhas, ["chave gravada no .env (OPENCODE_API_KEY); modelo padrão: opencode-go/deepseek-v4.1-flash"]);
+  assert.equal(lerVariaveis(raiz).OPENCODE_API_KEY, CHAVE);
+});
+
+test("reinício que lança: chave salva, os dois serviços nomeados e o erro original", async (t) => {
+  const { raiz, log, linhas } = montar(t);
+  const reiniciar = async () => { throw new Error("schtasks falhou"); };
+  await assert.rejects(conectarChave("opencode-go", { raiz, ler: async () => CHAVE, reiniciar, log }),
+    { message: "a chave está salva, mas não reiniciou: gateway, painel. Rode: node ops/operacao/servico.mjs reiniciar gateway painel. schtasks falhou" });
+  assert.equal(linhas.length, 1);
+  assert.equal(linhas[0].includes("reiniciados"), false);
+});
+
+test("reiniciar que devolve número ou nada conta como sucesso", async (t) => {
+  const { raiz, log, linhas } = montar(t);
+  await conectarChave("opencode-go", { raiz, ler: async () => CHAVE, reiniciar: async () => 0, log });
+  assert.match(linhas[0], /gateway e painel reiniciados$/);
+});
+
+test("falha ao gravar o .env: sem a chave na saída e sem reinício", async (t) => {
+  const { raiz, reinicios, reiniciar, log, linhas } = montar(t);
+  mkdirSync(join(raiz, ".env")); // diretório no lugar do arquivo: a gravação falha em qualquer sistema
+  await assert.rejects(conectarChave("opencode-go", { raiz, ler: async () => CHAVE, reiniciar, log }), (e) => !e.message.includes(CHAVE));
+  assert.deepEqual(reinicios, []);
+  assert.deepEqual(linhas, []);
 });
