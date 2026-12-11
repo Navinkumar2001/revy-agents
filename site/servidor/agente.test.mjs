@@ -548,3 +548,18 @@ test('andamento traz o agente do turno; sem agente (ou a Revy) o campo não apar
  assert.equal('agente' in ag.andamento()[0], false);
  soltar(); await revy;
 });
+
+test('o tempo do turno é medido, e falha ao gravar não muda a resposta', async t => {
+ const raiz = await fixture(t);
+ const { criarAgente } = await import('./agente.mjs');
+ const gravados = [];
+ const perguntar = async () => 'Oi, dono.';
+ for (const gravarTempo of [(r, tempo) => gravados.push(tempo), () => { throw new Error('disco cheio'); }]) {
+  const agente = criarAgente({ raiz, perguntar, env: {}, gravarTempo, estadoPassos: () => join(raiz, 'estado', 'nao-existe') });
+  const { post } = await subir(t, raiz, { agente });
+  const r = await post('/api/agente/mensagem', { texto: 'Olá', conversa: CONVERSA });
+  assert.equal(r.status, 200); assert.equal((await r.json()).mensagem, 'Oi, dono.');
+ }
+ assert.equal(gravados.length, 1);
+ assert.deepEqual(Object.keys(gravados[0]).sort(), ['chamadas', 'procuras', 'subidaMs', 'turnoMs']);
+});
