@@ -214,13 +214,14 @@ async function gravarConversa(tx, agente, c, lead, contas) {
 
 // Só o que falta: nicho pelo slug, lista vazia, texto sem versão nenhuma.
 async function gravarPadroes(tx, agente, { nichos, listas, textos }) {
+  // A mesma trava do Configurar, e antes dos nichos, na mesma ordem dele (agente, depois nicho): uma lista ou um nicho
+  // salvo na tela enquanto a importação roda não é apagado por ela, e as duas nunca esperam uma pela outra.
+  await travarAgente(tx, agente);
   for (const { estado, dados } of nichos) {
     await tx.consultar(
       `insert into prospeccao_nichos (agente, slug, nome, estado, dados) values ($1, $2, $3, $4, $5)
        on conflict (agente, slug) do nothing`, [agente, dados.slug, dados.nome, estado, JSON.stringify(dados)]);
   }
-  // A mesma trava do Configurar: uma lista salva na tela enquanto a importação roda não é apagada por ela.
-  await travarAgente(tx, agente);
   const atuais = await lerListas(tx, agente);
   const faltam = Object.entries(listas).filter(([k, v]) => v?.length && !atuais[k]?.length);
   if (faltam.length) await salvarListas(tx, agente, { ...atuais, ...Object.fromEntries(faltam) });
