@@ -1,0 +1,180 @@
+{
+  "conversas": {
+    "p-1": {
+      "id": "p-1",
+      "nome": "Loja Exemplo Um",
+      "telefone": "+5551999990001",
+      "cidade": "Canoas",
+      "nota": 4.7,
+      "avaliacoes": 40,
+      "foto": null,
+      "nicho": "marmoraria",
+      "grupo": "sem-site",
+      "motivo": "sem site no Maps",
+      "etapa": "fila",
+      "motivoPerda": null,
+      "precoAtual": null,
+      "assumida": false,
+      "aguardandoAntigo": null,
+      "abordadaEm": null,
+      "lembreteEm": null,
+      "enviadasPelaIA": [],
+      "leadId": null,
+      "notas": ""
+    },
+    "p-2": {
+      "id": "p-2",
+      "nome": "Loja Exemplo Dois",
+      "telefone": "+5551999990002",
+      "cidade": "Canoas",
+      "nota": 4.7,
+      "avaliacoes": 40,
+      "foto": null,
+      "nicho": "marmoraria",
+      "grupo": "site-fraco",
+      "motivo": "sem-viewport",
+      "etapa": "fila",
+      "motivoPerda": null,
+      "precoAtual": null,
+      "assumida": false,
+      "aguardandoAntigo": null,
+      "abordadaEm": null,
+      "lembreteEm": null,
+      "enviadasPelaIA": [],
+      "leadId": null,
+      "notas": ""
+    },
+    "p-3": {
+      "id": "p-3",
+      "nome": "Loja Exemplo Três",
+      "telefone": "+5551999990003",
+      "cidade": "Canoas",
+      "nota": 4.7,
+      "avaliacoes": 40,
+      "foto": null,
+      "grupo": "sem-site",
+      "motivo": "sem site no Maps",
+      "etapa": "abordada",
+      "motivoPerda": null,
+      "precoAtual": null,
+      "assumida": false,
+      "aguardandoAntigo": null,
+      "abordadaEm": "2026-11-30T13:00:00.000Z",
+      "lembreteEm": null,
+      "enviadasPelaIA": [
+        "oi, tudo bem? falo com a loja exemplo três?",
+        "montei uma prévia de como ficaria:"
+      ],
+      "leadId": null,
+      "notas": ""
+    },
+    "p-4": {
+      "id": "p-4",
+      "nome": "Loja Exemplo Quatro",
+      "telefone": "+5551999990004",
+      "cidade": "Canoas",
+      "nota": 4.7,
+      "avaliacoes": 40,
+      "foto": null,
+      "nicho": "vidracaria",
+      "grupo": "sem-site",
+      "motivo": "sem site no Maps",
+      "etapa": "viu-print",
+      "motivoPerda": null,
+      "precoAtual": 997,
+      "assumida": false,
+      "aguardandoAntigo": null,
+      "abordadaEm": "2026-12-01T13:00:00.000Z",
+      "lembreteEm": null,
+      "enviadasPelaIA": [
+        "oi, tudo bem? falo com a loja exemplo quatro?",
+        "a chave pix é chave-falsa-000"
+      ],
+      "leadId": null,
+      "notas": "2026-12-02: viu o print",
+      "respostaDe": "gente",
+      "printEm": "2026-12-02T14:00:00.000Z",
+      "print": {
+        "arquivo": "prospeccao/dados/prints/p-4.png",
+        "geradoEm": "2026-12-01T12:00:00.000Z"
+      }
+    },
+    "p-5": {
+      "id": "p-5",
+      "nome": "Loja Exemplo Cinco",
+      "telefone": "+5551999990005",
+      "cidade": "Canoas",
+      "nota": 4.7,
+      "avaliacoes": 40,
+      "foto": null,
+      "nicho": "marmoraria",
+      "grupo": "sem-site",
+      "motivo": "sem site no Maps",
+      "etapa": "respondeu",
+      "motivoPerda": null,
+      "precoAtual": null,
+      "assumida": false,
+      "aguardandoAntigo": {
+        "tipo": "duvida",
+        "desde": "2026-12-02T15:10:00.000Z"
+      },
+      "abordadaEm": "2026-12-01T13:30:00.000Z",
+      "lembreteEm": null,
+      "enviadasPelaIA": [
+        "oi! esse número é da loja exemplo cinco?"
+      ],
+      "leadId": null,
+      "notas": "",
+      "ultimaDelaEm": "2026-12-02T15:00:00.000Z"
+    },
+    "p-6": {
+      "id": "p-6",
+      "nome": "Loja Exemplo Seis",
+      "telefone": "+5551999990003",
+      "cidade": "Canoas",
+      "nota": 4.7,
+      "avaliacoes": 40,
+      "foto": null,
+      "nicho": "moveis",
+      "grupo": "sem-site",
+      "motivo": "sem site no Maps",
+      "etapa": "perdido",
+      "motivoPerda": "pediu para parar",
+      "precoAtual": null,
+      "assumida": false,
+      "aguardandoAntigo": null,
+      "abordadaEm": null,
+      "lembreteEm": null,
+      "enviadasPelaIA": [],
+      "leadId": null,
+      "notas": ""
+    }
+  },
+  "envios": [
+    {
+      "data": "2026-11-30",
+      "id": "p-3",
+      "tipo": "abertura"
+    },
+    {
+      "data": "2026-12-01",
+      "id": "p-4",
+      "tipo": "abertura"
+    },
+    {
+      "data": "2026-12-02",
+      "id": "p-3",
+      "tipo": "segunda"
+    },
+    {
+      "data": "2026-12-02",
+      "id": "p-4",
+      "tipo": "segunda"
+    },
+    {
+      "data": "2026-12-02",
+      "id": "p-5",
+      "tipo": "resposta"
+    }
+  ]
+}

@@ -12,6 +12,8 @@ Spec: "Agente de Prospecção" (2026-12-11-agente-prospeccao-design.md), nos spe
   (`registrar`, `marcar`, `confirmarPix`, `confirmarCall`, `previa`, `conferir`, `assumir`, `devolver`), os relógios por lead
   (`devidoLembrete`, `motivoSemFollowUp`), o teto (`enviosQueContamHoje`, `tetoDoDia`) e a coluna do Quadro (`colunaDoLead`).
   Cada função recebe o lead e muda só ele; `registrar` devolve o envio `{ data, tipo }` para quem grava.
+- `importar.mjs`: importa o formato antigo (`estado.json`, `wa-guarda.json`, `prints/`) com um arquivo de mapa do workspace. Só lê a origem,
+  troca a chave PIX por `{{pix}}`, sai só com contagens (`--seco` nem abre o banco). Rodar de novo não duplica nem mexe em lead já importado.
 
 ## Invariantes
 
