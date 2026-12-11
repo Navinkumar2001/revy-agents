@@ -284,7 +284,9 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       }
       else if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
       const apertado = n.tipo === 'pessoa' && n.rosto && pessoas.length > 1 && 2 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8 < 44;   // cordas curtas: o nome não cabe no anel
-      const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && !apertado && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
+      // rotina só mostra o nome no foco (dela ou do agente dela): em volta de um rosto elas ficam a poucos pixels umas das
+      // outras, e os nomes longos caíam uns sobre os outros e sobre os rostos
+      const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && !apertado && n.tipo !== 'cron' && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
       n.rotStr = null;
       if (rotulo && n.a > .5) {
         const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
@@ -302,13 +304,17 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
           const wf = g.measureText(nome).width; escondido = nome.length < 4 || wf > vaga || !cabe(wf);
         }
         const w = g.measureText(nome).width;
-        const tx = x + dx * (r + 10 + w / 2), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
-        if (face) n.rotStr = escondido ? null : [tx - w / 2 - 4, ty - 11, w + 8, 15].map(v => Math.round(v * 10) / 10).join(' ');
+        // a caixa do nome não passa da borda do canvas (no celular as fontes da beirada perdiam metade do nome)
+        const tx = clamp(x + dx * (r + 10 + w / 2), w / 2 + 4, W - w / 2 - 4), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
+        n.rotStr = escondido ? null : [tx - w / 2 - 4, ty - 11, w + 8, 15].map(v => Math.round(v * 10) / 10).join(' ');
         if (!escondido) { g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(nome, tx, ty); }
       }
-      if (gravarLi && ((n.tipo === 'pessoa' && n.rosto) || n.tipo === 'cron')) {   // caixa do rosto e da rotina na lista acessível
+      if (gravarLi && n.tipo !== 'agente') {   // caixa do rosto e da rotina, e a do nome de qualquer nó, na lista acessível
         if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`);
-        if (n.li) { n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); if (n.rotStr) n.li.dataset.rotulo = n.rotStr; else n.li.removeAttribute('data-rotulo'); }
+        if (n.li) {
+          if ((n.tipo === 'pessoa' && n.rosto) || n.tipo === 'cron') n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' ');
+          if (n.rotStr) n.li.dataset.rotulo = n.rotStr; else n.li.removeAttribute('data-rotulo');
+        }
       }
     }
     g.globalAlpha = 1;

@@ -13,7 +13,7 @@ import { criarServidor } from './server.mjs';
 const CHROME = encontrarChrome();
 const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
 
-async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -28,7 +28,7 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
   // solta-1 tem um horário que o descritor não sabe dizer ("Horário personalizado").
   const crons = [1, 2, 3, 4, 5].map(i => ({ id: 'solta-' + i, pessoa: 'ana', horario: i === 1 ? '0 8 */2 * *' : '0 8 * * *' }));
   for (const id of Object.keys(lista)) crons.push({ id: 'de-' + id, pessoa: 'ana', agente: id, horario: '0 9 * * *' });
-  await writeFile(join(raiz, relativo.crons), JSON.stringify(crons));
+  await writeFile(join(raiz, relativo.crons), JSON.stringify(rotinas ?? crons));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); let navegador; t.after(async () => { await navegador?.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
@@ -122,6 +122,26 @@ test('com 6 e 8 agentes a 1920 os nomes aparecem embaixo dos rostos e não cobre
     assert.ok(anel, 'rótulo AGENTES aparece quando há vaga');
     const [ax, ay, aw, ah] = nums(anel);
     for (const c of cs) { assert.ok(!cruzaCirculo({ x: ax, y: ay, w: aw, h: ah }, c), `AGENTES cobre o rosto de ${c.id}`); if (c.rotulo) assert.ok(!cruzaCaixas({ x: ax, y: ay, w: aw, h: ah }, c.rotulo), `AGENTES cobre o nome de ${c.id}`); }
+  }
+});
+
+// As rotinas do escritório do audit de UX: nomes longos, cinco em volta da Revy e duas de Finanças. Com o nome sempre à
+// mostra, "Fila de pedidos da Ana" caía sobre "Caixa de entrada" e "Agenda da manhã" sobre o rosto da Revy.
+const ROTINAS_LONGAS = [['agenda', 'Agenda da manhã'], ['almoco', 'Pausa do almoço'], ['conta', 'Pagar a conta de luz'], ['semana', 'Relatório da semana'], ['fila', 'Fila de pedidos da Ana'], ['caixa', 'Caixa de entrada', 'financas'], ['fatura', 'Conferir faturas', 'financas']]
+  .map(([id, nome, agente]) => ({ id, nome, pessoa: 'ana', horario: '0 8 * * *', ...(agente && { agente }) }));
+const rotulos = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-rotulo]')].map(li => ({ id: li.dataset.id, caixa: li.dataset.rotulo })))
+  .then(l => l.map(({ id, caixa }) => { const [x, y, w, h] = nums(caixa); return { id, x, y, w, h }; }));
+
+test('rotinas mostram o nome só no foco; os rótulos não se cruzam nem saem do canvas, a 1440 e a 390', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { agentes: 3, largura, altura, rotinas: ROTINAS_LONGAS });
+    const rs = await rotulos(p);
+    assert.ok(rs.some(r => r.id.startsWith('fonte:')), `a ${largura}, as fontes têm nome`);
+    assert.deepEqual(rs.filter(r => r.id.startsWith('cron:')).map(r => r.id), [], `a ${largura}, nenhuma rotina com nome fora do foco`);
+    for (const r of rs) assert.ok(r.x >= 0 && r.x + r.w <= largura, `a ${largura}, rótulo de ${r.id} sai do canvas: x ${r.x}, largura ${r.w}`);
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) assert.ok(!cruzaCaixas(rs[i], rs[j]), `a ${largura}, rótulos de ${rs[i].id} e ${rs[j].id} se cruzam`);
+    await p.locator('#nos-do-mapa li[data-id="cron:fila"] button').focus();
+    await p.waitForFunction(() => document.querySelector('#nos-do-mapa li[data-id="cron:fila"][data-rotulo]'));
   }
 });
 
