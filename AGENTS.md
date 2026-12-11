@@ -25,6 +25,7 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/agente/` | config do gateway OpenClaw (`config.mjs`, gerada de `config/pessoas.json`), subida (`gateway.sh`), agentes, delegação, plugin `brain-tetos` (`plugin/`) |
 | `ops/claude-code/` | roda o `claude` oficial: `execucao.mjs`, worktree por conversa (`ciclo.mjs`), permissões e travas de git |
 | `ops/esteira/` | esteira do agente Desenvolvedor: pedido, etapas, PR |
+| `ops/prospeccao/` | agente de Prospecção: etapas do lead (máquina de estados), regras de horário, preço e telefone |
 | `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons |
 | `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync |
 | `ops/conexoes/` | Composio, MCPs externos, navegador, fontes de coleta |
@@ -42,7 +43,7 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `vendor/superpowers/` | cópia das skills superpowers (origem em `ORIGEM.md`) |
 
 Guias por módulo, em arquivo próprio (o mais próximo do arquivo que você edita vale): `ops/esteira/AGENTS.md`,
-`ops/agente/AGENTS.md`, `ops/claude-code/AGENTS.md`, `site/AGENTS.md`.
+`ops/agente/AGENTS.md`, `ops/claude-code/AGENTS.md`, `ops/prospeccao/AGENTS.md`, `site/AGENTS.md`.
 
 ## Como uma mensagem anda
 
