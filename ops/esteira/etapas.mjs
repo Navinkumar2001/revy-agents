@@ -42,7 +42,7 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
 
 const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(pasta, "spec.md") });
 
-// `extras`: preparo (QA), descartados (Review).
+// `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
@@ -75,7 +75,9 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     const n = Number.isInteger(card.subcard) ? card.subcard + 1 : null;
     return [
       "Você está na etapa Dev do painel, num worktree do repo do card.",
-      `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
+      extras.cardInteiro
+        ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
+        : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       "Não faça commit nem push: o servidor commita.",
       "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
@@ -144,7 +146,9 @@ function fimDoRetorno(retorno) {
 export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados }) {
   const partes = [];
   const skill = ABERTURA[etapa];
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados });
+  const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
+  const cardInteiro = etapa === "dev" && ["qa", "review", "decisao"].includes(volta?.origem);
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro });
   let notaFinal = nota;
   if (etapa === "grill" && vazio(comandos) === false) {
     notaFinal = nota.split("\n").filter((l) => !l.startsWith("Primeiro card deste repo")).join("\n")
@@ -162,7 +166,6 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
   if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));
-  const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   if (etapa === "dev" && volta) {
     const fim = fimDoRetorno(volta);
     if (fim) partes.push(fim);

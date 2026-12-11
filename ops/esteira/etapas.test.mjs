@@ -228,6 +228,16 @@ test("pedidoDaEtapa dev com retorno de review, qa e decisão", () => {
   const d = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "decisao", itens: ["R1: corrigir"] } });
   assert.ok(d.includes("o dono decidiu") || d.includes("O dono decidiu"));
 });
+test("pedidoDaEtapa dev: volta do QA, do Review ou do dono olha o card inteiro; a da checagem e a primeira seguem no ticket", () => {
+  const card = { pedido: "x", subcard: 1 };
+  for (const origem of ["qa", "review", "decisao"]) {
+    const p = pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem, itens: ["item"] } });
+    assert.ok(p.includes("corrija o que voltou, em qualquer ticket do spec") && !p.includes("trabalhe só no ticket"), origem);
+  }
+  for (const retorno of [null, { origem: "checagem", itens: ["FAIL"] }]) {
+    assert.ok(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", mensagens: [], retorno }).includes("trabalhe só no ticket 2"));
+  }
+});
 test("lerReview falha fechado: linha bloqueante ilegível não some", () => {
   const txt = "## Findings\n- R1 [non-blocking] a.mjs:1 — gosto\n- R2 [blocking] quebrou tudo sem local\n";
   const r = lerReview(txt);

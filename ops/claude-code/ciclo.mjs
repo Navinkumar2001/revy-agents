@@ -9,7 +9,7 @@
 //    explícita do AcmeLabs/repo-travado (o clone mantém pushurl inválido).
 //  - toda conversa começa só leitura (worktree, Read/Glob/Grep, nada commitado) até o dono clicar em Liberar escrita.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { mensagemDeCommit } from "./commit.mjs";
@@ -32,8 +32,6 @@ const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
 // Quantos arquivos novos não rastreados o descartarMudancas lista para o evento do card.
 const MAX_NOVOS = 20;
-// Saída do MCP do navegador que cai na raiz do worktree quando o QA passa `filename`: estado, snapshot, console, vídeo, imagem.
-const SAIDA_DO_NAVEGADOR = /^(?:storage-state-.*\.json|page-.+\..+|console-.*|video-.*|.*\.(?:png|jpe?g|webp))$/i;
 // Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
 // Branch local de uma conversa: a antiga claude/<8 hex> ou <prefixoBranch do cliente>/<assunto>-<8 hex>.
@@ -473,39 +471,60 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // QA e Review não mudam código (Review Focus 1 da entrega 2): o que deixarem em arquivo rastreado vai para um stash com o
   // `rotulo`, e o card segue com o código que passou na checagem. Arquivo novo não rastreado fica onde está: volta só a
   // lista (até 20 nomes) para o evento do card. `descartou` = algum arquivo rastreado tinha mudado.
-  // `apagarSaidas`: o arquivo novo na raiz do worktree com cara de saída do MCP do navegador (SAIDA_DO_NAVEGADOR) é apagado
-  // e volta em `apagados`, senão o `git add -A` da próxima volta do Dev o levaria para o commit.
-  async function descartarMudancas({ conversa, rotulo, apagarSaidas = false }) {
+  // `manter` (a foto do naoRastreados no começo da etapa): todo arquivo não rastreado que não estava nela é apagado do
+  // worktree e volta em `apagados`; o que já estava fica. Assim nada que o QA ou o Review criem chega ao `git add -A` do
+  // próximo commit nem à PR. Um arquivo que não sai vira `erro` (quem chama trava o card).
+  async function descartarMudancas({ conversa, rotulo, manter = null }) {
     const e = ler(conversa);
     if (!e?.worktree) return { descartou: false, novos: [] };
     try {
       if (typeof rotulo !== "string" || !rotulo.trim()) throw new Error("rótulo do stash vazio");
       conferirPonteiro(e);
-      const st = await gitWt(e, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
-      if (st.status !== 0) throw new Error(`git status falhou: ${fim(st.stderr || st.stdout, 400)}`);
-      const partes = st.stdout.split("\0");
-      let rastreados = 0;
-      const novos = [];
-      for (let i = 0; i < partes.length; i++) {
-        const linha = partes[i];
-        if (linha.length < 4) continue;
-        const xy = linha.slice(0, 2);
-        if (xy === "??") novos.push(linha.slice(3));
-        else rastreados++;
-        if (xy[0] === "R" || xy[0] === "C") i++; // o -z põe a origem do rename na entrada seguinte
-      }
+      const { rastreados, novos } = await statusDaWorktree(e);
       if (rastreados) await exigirWt(e, ["stash", "push", "-m", rotulo.trim()], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
       const apagados = [];
-      if (apagarSaidas) {
+      if (Array.isArray(manter)) {
+        const ficam = new Set(manter);
+        const base = resolve(e.worktree);
+        const falharam = [];
         for (const nome of novos) {
-          if (nome.includes("/") || !SAIDA_DO_NAVEGADOR.test(nome)) continue;
-          const alvo = join(e.worktree, nome);
-          try { const s = lstatSync(alvo); if (s.isFile() || s.isSymbolicLink()) { unlinkSync(alvo); apagados.push(nome); } } catch { /* sumiu */ }
+          if (ficam.has(nome)) continue;
+          const alvo = resolve(base, nome);
+          if (!alvo.startsWith(base + sep)) { falharam.push(nome); continue; }
+          try { const s = lstatSync(alvo); if (s.isFile() || s.isSymbolicLink()) unlinkSync(alvo); apagados.push(nome); }
+          catch (x) { if (x?.code === "ENOENT") apagados.push(nome); else falharam.push(nome); }
         }
+        if (falharam.length) throw new Error(`não consegui apagar do worktree: ${falharam.slice(0, 5).join(", ")}`);
       }
       const restam = novos.filter((n) => !apagados.includes(n));
       return { descartou: rastreados > 0, novos: restam.slice(0, MAX_NOVOS), ...(restam.length > MAX_NOVOS && { maisNovos: restam.length - MAX_NOVOS }), ...(apagados.length && { apagados }) };
     } catch (erro) { return { descartou: false, novos: [], erro: String(erro?.message ?? erro) }; }
+  }
+
+  // Arquivos rastreados mudados (quantos) e não rastreados (todos os caminhos, relativos à worktree).
+  async function statusDaWorktree(e) {
+    const st = await gitWt(e, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+    if (st.status !== 0) throw new Error(`git status falhou: ${fim(st.stderr || st.stdout, 400)}`);
+    const partes = st.stdout.split("\0");
+    let rastreados = 0;
+    const novos = [];
+    for (let i = 0; i < partes.length; i++) {
+      const linha = partes[i];
+      if (linha.length < 4) continue;
+      const xy = linha.slice(0, 2);
+      if (xy === "??") novos.push(linha.slice(3));
+      else rastreados++;
+      if (xy[0] === "R" || xy[0] === "C") i++; // o -z põe a origem do rename na entrada seguinte
+    }
+    return { rastreados, novos };
+  }
+
+  // A foto dos não rastreados do worktree do card, tirada no começo do QA e do Review (o descartarMudancas a recebe em
+  // `manter`). null sem worktree ou se o git falhar: quem chama não começa a etapa.
+  async function naoRastreados({ conversa }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return null;
+    try { conferirPonteiro(e); return (await statusDaWorktree(e)).novos; } catch { return null; }
   }
 
   // O HEAD do worktree do card (null sem worktree ou se o git falhar): a esteira compara o de antes e o de depois do QA e do
@@ -649,5 +668,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, descartarMudancas, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

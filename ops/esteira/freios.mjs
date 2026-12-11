@@ -27,11 +27,11 @@ export function avaliarVolta(card, { ok, mudou, assinatura, origem = "checagem",
   return motivo ? { estado: "travou", motivo, campos } : { estado: "dev", campos };
 }
 
-// qa: "qa:" + números dos critérios que falharam, em ordem. review: sha1 (12 hex) dos arquivos (sem a linha) dos achados bloqueantes.
+// qa: "qa:" + números dos critérios que falharam, em ordem. review: sha1 (12 hex) dos arquivos (sem a linha, em ordem e sem repetir) dos achados bloqueantes.
 export function assinaturaDaEtapa(origem, itens = []) {
   if (origem === "qa") return `qa:${itens.map((i) => Number(i.numero)).sort((a, b) => a - b).join(",")}`;
   if (origem === "review") {
-    const arquivos = itens.map((i) => String(i.local ?? "").replace(/:\d+(-\d+)?$/, ""));
+    const arquivos = [...new Set(itens.map((i) => String(i.local ?? "").replace(/:\d+(-\d+)?$/, "")))].sort();
     return createHash("sha1").update(arquivos.join("\n")).digest("hex").slice(0, 12);
   }
   throw new Error(`origem sem assinatura: ${origem}`);

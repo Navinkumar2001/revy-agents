@@ -683,22 +683,24 @@ test('descartarMudancas: arquivo rastreado apagado ou renomeado também conta; s
   assert.equal(existsSync(join(p.cwd, 'a.txt')), true);
 });
 
-test('descartarMudancas com apagarSaidas: a saída do MCP na raiz some; o resto novo, e o que está em subpasta, fica', async (t) => {
+test('descartarMudancas com manter: todo não rastreado novo desde a foto sai, em qualquer pasta; o que estava na foto fica', async (t) => {
   const { cl } = entrega(t);
+  assert.equal(await cl.naoRastreados({ conversa: CONVERSA }), null, 'sem worktree, sem foto');
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
-  const saidas = ['storage-state-1.json', 'page-2026-12-10.yml', 'console-1.log', 'video-1.webm', 'tela.png', 'foto.JPG', 'x.webp'];
-  for (const n of saidas) writeFileSync(join(p.cwd, n), 'x');
-  mkdirSync(join(p.cwd, 'docs'), { recursive: true });
-  writeFileSync(join(p.cwd, 'docs', 'tela.png'), 'x');
-  writeFileSync(join(p.cwd, 'novo.txt'), 'x');
-  const r = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: qa', apagarSaidas: true });
-  assert.equal(r.descartou, false);
-  assert.deepEqual([...r.apagados].sort(), [...saidas].sort());
-  assert.deepEqual([...r.novos].sort(), ['docs/tela.png', 'novo.txt']);
-  for (const n of saidas) assert.equal(existsSync(join(p.cwd, n)), false, n);
-  assert.equal(existsSync(join(p.cwd, 'docs', 'tela.png')), true);
+  writeFileSync(join(p.cwd, 'antigo.txt'), 'do Dev');
+  const foto = await cl.naoRastreados({ conversa: CONVERSA });
+  assert.deepEqual(foto, ['antigo.txt']);
+  mkdirSync(join(p.cwd, 'docs', 'fundo'), { recursive: true });
+  for (const n of ['storage-state-1.json', 'notas.md', join('docs', 'fundo', 'tela.png')]) writeFileSync(join(p.cwd, n), 'x');
+  writeFileSync(join(p.cwd, 'a.txt'), 'mexido pelo QA\n');
+  const r = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: qa', manter: foto });
+  assert.equal(r.erro, undefined);
+  assert.equal(r.descartou, true);
+  assert.deepEqual([...r.apagados].sort(), ['docs/fundo/tela.png', 'notas.md', 'storage-state-1.json']);
+  assert.deepEqual(r.novos, ['antigo.txt']);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '?? antigo.txt', 'só o que já estava sobra');
   const sem = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: qa' });
-  assert.equal(sem.apagados, undefined);
+  assert.equal(sem.apagados, undefined, 'sem foto, nada é apagado');
 });
 
 test('cabecaDoCard: o HEAD do worktree do card; sem worktree, null', async (t) => {
