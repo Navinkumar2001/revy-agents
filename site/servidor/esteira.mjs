@@ -12,7 +12,7 @@ import { cardDaConversa, eventos, lerCard, listarCards } from "../../ops/esteira
 import { podeMandarNaMain } from "../../ops/esteira/config.mjs";
 import { gravarComandos } from "../../ops/esteira/pasta.mjs";
 import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
-import { lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
+import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
@@ -27,8 +27,6 @@ const LIMITE_COMANDO = 1000;
 const NOME_DO_PRINT = /^[A-Za-z0-9_][\w.-]{0,79}\.(png|jpe?g|webp)$/i;
 const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 const LIMITE_PRINT = 20 * 1024 * 1024;
-// O mesmo teto que a etapa de Design confere (ops/esteira/etapas.mjs): acima dele o design.html não passa.
-const LIMITE_DESIGN = 1_048_576;
 const SEM_TELA = "Este card não tem tela.";
 
 // Perguntas do card sem resposta gravada, na ordem em que foram feitas. Vale também depois de um restart (vem do diário).
@@ -75,7 +73,7 @@ function designDoCard(raiz, numero) {
   try {
     if (lstatSync(join(base, n)).isSymbolicLink()) return null;
     const st = lstatSync(arquivo);
-    if (st.isSymbolicLink() || !st.isFile() || st.size > LIMITE_DESIGN) return null;
+    if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_DESIGN) return null;
     if (realpathSync(arquivo) !== join(realpathSync(base), n, "design.html")) return null;
     return arquivo;
   } catch { return null; }

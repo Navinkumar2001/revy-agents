@@ -51,6 +51,25 @@ test("publicar copia só o que existe e commita exatamente esses caminhos", asyn
   assert.equal(r.commit, "feito");
 });
 
+test("publicar pula o design.html fora do formato (maior que 1 MB ou não HTML) e diz por quê; o válido vai", async () => {
+  const raiz = raizTemp();
+  const pasta = pastaDeTrabalho(raiz, 7), rel = "Projects/loja/esteira/7-botao-de-pagar";
+  writeFileSync(join(pasta, "spec.md"), "S");
+  for (const [conteudo, motivo] of [["# Tela\n", "design.html não é um documento HTML"], ["<html>" + "x".repeat(1_048_571), "design.html maior que 1 MB"]]) {
+    writeFileSync(join(pasta, "design.html"), conteudo);
+    const sincronizar = falso();
+    const r = await publicar(raiz, card, { sincronizar });
+    assert.deepEqual(r.pulados, [{ arquivo: "design.html", motivo }]);
+    assert.equal(existsSync(join(raiz, rel, "design.html")), false);
+    assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas), [[`${rel}/spec.md`]]);
+  }
+  writeFileSync(join(pasta, "design.html"), "<!doctype html><html></html>");
+  const sincronizar = falso();
+  const r = await publicar(raiz, card, { sincronizar });
+  assert.deepEqual(r.pulados, []);
+  assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas), [[`${rel}/spec.md`, `${rel}/design.html`]]);
+});
+
 test("publicar tenta de novo 3 vezes quando o git está ocupado", async () => {
   const raiz = raizTemp();
   writeFileSync(join(pastaDeTrabalho(raiz, 7), "spec.md"), "S");

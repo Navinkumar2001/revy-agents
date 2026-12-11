@@ -328,6 +328,15 @@ export function criarEsteira({
     return fecharPerguntas(entrada);
   }
 
+  // Os arquivos do card no brain; o que não foi (brain ocupado, design.html fora do formato, erro) vira aviso no card.
+  async function publicarNoBrain(card) {
+    try {
+      const r = await publicar(raiz, card, { sincronizar });
+      if (r.commit === "pendente") await anotar(card.numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit." });
+      for (const p of r.pulados ?? []) await anotar(card.numero, "aviso", { texto: `Não publiquei o ${p.arquivo} no brain: ${p.motivo}.` });
+    } catch (e) { await anotar(card.numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}` }); }
+  }
+
   async function travar(numero, motivo, despacho, extra = {}) {
     const c = await mudar(banco, numero, { ...extra, estado: "travou", motivo }, { despacho });
     if (c) await anotar(numero, "travou", { motivo });
@@ -564,10 +573,7 @@ export function criarEsteira({
         catch (e) { await anotar(numero, "aviso", { texto: `Não gravei os comandos de checagem: ${e.message}` }); }
       }
     }
-    try {
-      const r = await publicar(raiz, atual, { sincronizar });
-      if (r.commit === "pendente") await anotar(numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit." });
-    } catch (e) { await anotar(numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}` }); }
+    await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
     const prox = seguinte({ ...atual, etapa }, ligadasDe(atual.agente));
     if (prox === "aprovacao") return mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao" }, { despacho });
@@ -1118,10 +1124,7 @@ export function criarEsteira({
       // O evento vem logo depois do mudar guardado: quem ler os eventos a partir daqui já vê o achado decidido.
       await evento(banco, numero, "decisao", { achado: id, decisao, texto: nota, local: alvo.local, descricao: alvo.texto, volta });
       anotarDecisao(pastaDeTrabalho(raiz, numero), `- ${id} (volta ${volta}): ${decisao === "manter" ? "mantido" : "descartado"}.${nota ? ` ${nota}` : ""}`);
-      try {
-        const r = await publicar(raiz, dono, { sincronizar });
-        if (r.commit === "pendente") await anotar(numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit." });
-      } catch (e) { await anotar(numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}` }); }
+      await publicarNoBrain(dono);
       // Relido depois do evento: com dois achados decididos ao mesmo tempo, quem gravou por último vê zero aberto, e só o
       // dono do despacho atual devolve o card.
       const lidos = await eventos(banco, numero);

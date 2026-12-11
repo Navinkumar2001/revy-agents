@@ -543,6 +543,20 @@ test("Design sem a skill frontend-design trava na etapa design; o Retomar reabre
   assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
 });
 
+test("publicar no brain: design.html fora do formato fica fora do commit e vira aviso no card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: (o) => {
+    PADRAO.grill(o);
+    writeFileSync(join(o.extraDirs[0], "design.html"), "# Tela\n");
+  } } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.ok(m.syncs.length > 0);
+  assert.ok(m.syncs.every((x) => !x.apenas.some((p) => p.endsWith("/design.html"))));
+  const avisos = (await tipos(banco, card.numero, "aviso")).map((e) => e.dados.texto);
+  assert.ok(avisos.includes("Não publiquei o design.html no brain: design.html não é um documento HTML."), avisos.join(" | "));
+});
+
 test("design.html velho não passa: Mudar a tela guarda o anterior; sem arquivo novo reabre (sem guardar de novo) e trava", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let design = 0;

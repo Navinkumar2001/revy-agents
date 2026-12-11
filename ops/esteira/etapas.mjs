@@ -243,7 +243,16 @@ const criteriosValidos = (txt) => {
   return c.length > 0 && criterioRepetido(c) === null && c.every((i) => /Como verificar:/i.test(i.texto));
 };
 
-const MAX_DESIGN = 1_048_576;
+export const MAX_DESIGN = 1_048_576;
+
+// O design.html que a etapa Design aceita (e o publicar leva ao brain): existe, até MAX_DESIGN e é um documento HTML.
+export function conferirDesign(arq) {
+  if (!existsSync(arq)) return { ok: false, motivo: "design.html não existe" };
+  if (statSync(arq).size > MAX_DESIGN) return { ok: false, motivo: "design.html maior que 1 MB" };
+  // \s do JS já cobre o BOM (U+FEFF).
+  if (!/^\s*<(?:!doctype\s+html|html)[\s>]/i.test(readFileSync(arq, "utf8"))) return { ok: false, motivo: "design.html não é um documento HTML" };
+  return { ok: true };
+}
 
 // `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem).
 export function pronta(etapa, pasta, { ligadas, card } = {}) {
@@ -270,14 +279,7 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     if (falta >= 0) return { ok: false, motivo: `critério ${falta + 1} sem "Como verificar"` };
     return { ok: true };
   }
-  if (etapa === "design") {
-    const arq = join(pasta, "design.html");
-    if (!existsSync(arq)) return { ok: false, motivo: "design.html não existe" };
-    if (statSync(arq).size > MAX_DESIGN) return { ok: false, motivo: "design.html maior que 1 MB" };
-    // \s do JS já cobre o BOM (U+FEFF).
-    if (!/^\s*<(?:!doctype\s+html|html)[\s>]/i.test(readFileSync(arq, "utf8"))) return { ok: false, motivo: "design.html não é um documento HTML" };
-    return { ok: true };
-  }
+  if (etapa === "design") return conferirDesign(join(pasta, "design.html"));
   if (etapa === "qa") {
     const arq = join(pasta, "qa.md");
     const criterios = existsSync(spec) ? criteriosDoSpec(readFileSync(spec, "utf8")) : [];
