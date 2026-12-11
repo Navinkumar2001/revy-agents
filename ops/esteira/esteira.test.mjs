@@ -627,6 +627,59 @@ test("Claude Code (DeepSeek): o card nasce sem conta e com o esforço escolhido;
   await m.esteira.ocioso();
 });
 
+test("Claude Code (DeepSeek): as skills são conferidas na pasta do OpenCode, a mesma da etapa; plugin só da pessoal não conta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const env = { OPENCODE_API_KEY: "oc" };
+  const pluginEm = (home, pasta) => {
+    const instalado = join(home, pasta, "plugins", "cache", "mp", "1.0");
+    skill(join(instalado, "skills"), "grilling");
+    writeFileSync(join(home, pasta, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "mp@x": [{ scope: "user", installPath: instalado }] } }));
+  };
+  // grilling só num plugin da pessoal: o Claude Code acha, o DeepSeek (outra pasta) não, e trava antes de rodar.
+  const so = montar(t, banco, { skills: SKILLS.filter((s) => s !== "grilling"), rodar: { grill: nunca }, env });
+  pluginEm(so.home, ".claude");
+  const travado = await so.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" });
+  await ate(async () => so.chamadas.length > 0 || (await lerCard(banco, travado.numero)).estado === "travou");
+  const rodou = so.chamadas.length;
+  if (rodou) { await so.esteira.cancelar(travado.numero); await so.esteira.ocioso(); }
+  assert.equal(rodou, 0, "o DeepSeek não pode rodar sem a skill na pasta dele");
+  const lido = await lerCard(banco, travado.numero);
+  assert.equal(lido.estado, "travou");
+  assert.match(lido.motivo, /^Falta a skill grilling na VPS/);
+  const naConta = await so.esteira.criarCard({ ...PEDIDO, modelo: "claude-code" });
+  await ate(() => so.chamadas.length === 1);
+  await so.esteira.cancelar(naConta.numero);
+  await so.esteira.ocioso();
+  // O plugin na pasta do OpenCode vale para o DeepSeek.
+  const oc = montar(t, banco, { skills: SKILLS.filter((s) => s !== "grilling"), rodar: { grill: nunca }, env });
+  pluginEm(oc.home, ".claude-opencode");
+  const roda = await oc.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" });
+  await ate(() => oc.chamadas.length === 1);
+  await oc.esteira.cancelar(roda.numero);
+  await oc.esteira.ocioso();
+  // As skills da pessoal chegam pela pasta preparada (o link de skills que o prepararPastaDoOpencode cria).
+  const pessoal = montar(t, banco, { rodar: { grill: nunca }, env });
+  assert.equal(existsSync(join(pessoal.home, ".claude-opencode", "skills")), false);
+  const comSkills = await pessoal.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" });
+  await ate(() => pessoal.chamadas.length === 1);
+  assert.equal(existsSync(join(pessoal.home, ".claude-opencode", "skills", "grilling", "SKILL.md")), true);
+  await pessoal.esteira.cancelar(comSkills.numero);
+  await pessoal.esteira.ocioso();
+});
+
+test("Claude Code (DeepSeek) no limite: volta à fila sem citar a conta nem esperar a janela da assinatura", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const agora = Date.now();
+  const uso = { pessoal: { janelas: { cincoHoras: { uso: 1, renovaEm: agora + 3 * 86_400_000 }, seteDias: { uso: 1, renovaEm: agora + 3 * 86_400_000 } }, lidoEm: agora } };
+  const m = montar(t, banco, { uso, env: { OPENCODE_API_KEY: "oc" }, agora: () => agora, rodar: { grill: () => { throw Object.assign(new Error("limite"), { limite: { tipo: "five_hour" } }); } } });
+  const c = await m.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" });
+  await m.esteira.ocioso();
+  const lido = await lerCard(banco, c.numero);
+  assert.equal(lido.estado, "na-fila");
+  assert.equal(lido.motivo, "limite do OpenCode (DeepSeek)");
+  assert.equal(lido.retomarEm.getTime(), agora + 30 * 60_000);
+});
+
 test("Claude Code (DeepSeek): a conta pessoal no limite não segura o card, que não usa a assinatura", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const agora = Date.now();

@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
 import { CLAUDE_CODE_DEEPSEEK } from "../agente/modelo.mjs";
-import { contaEfetiva, lerContas, pastaDaConta } from "../claude-code/contas.mjs";
+import { contaEfetiva, lerContas, pastaDaConta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
 import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
 import { lerLimites } from "../claude-code/limites.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
@@ -123,17 +123,17 @@ function achaNoPlugin(base, nome, fundo = 8) {
 
 // Os lugares que o `claude` sem --restricted lê: as skills da pasta da conta (a extra liga a `skills` na da pessoal,
 // contas.mjs), o superpowers do --plugin-dir e os plugins instalados na conta.
-export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpowers = PASTA_SUPERPOWERS } = {}) {
-  let pasta;
-  try { pasta = pastaDaConta(conta, home); } catch { pasta = pastaDaConta("pessoal", home); }
+// `pasta`: a pasta do Claude da etapa, quando não é a de uma conta (a do OpenCode, no card DeepSeek).
+export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpowers = PASTA_SUPERPOWERS, pasta = null } = {}) {
+  if (!pasta) try { pasta = pastaDaConta(conta, home); } catch { pasta = pastaDaConta("pessoal", home); }
   if (existsSync(join(pasta, "skills", nome, "SKILL.md"))) return true;
   if (existsSync(join(superpowers, "skills", nome, "SKILL.md"))) return true;
   return pluginsInstalados(pasta).some((p) => achaNoPlugin(p, nome));
 }
 
 // As skills da etapa que não estão no disco. As EMBUTIDAS (vêm no binário) nunca são procuradas.
-export function skillsQueFaltam(etapa, { conta, home, existe = skillExiste } = {}) {
-  return (SKILLS_DA_ETAPA[etapa] ?? []).filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home }));
+export function skillsQueFaltam(etapa, { conta, home, pasta, existe = skillExiste } = {}) {
+  return (SKILLS_DA_ETAPA[etapa] ?? []).filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta }));
 }
 
 const turno = (r) => resumoDoTurno(r?.textos?.length ? r.textos : [r?.texto]);
@@ -143,6 +143,7 @@ const textoDoResultado = (r) => turno(r).resposta;
 const SEM_CONVERSA = /No conversation found/i;
 const VIGIA_MS = 5 * 60_000;
 const LIMITE_SEM_HORA = 30 * 60_000;
+const noDeepseek = (card) => card?.modelo === CLAUDE_CODE_DEEPSEEK.ref;
 const ZERADOS = Object.freeze({ volta: 0, semProgresso: 0, falhas: Object.freeze({}) });
 const SEM_DISCORDANCIA = "Não há discordância aberta sobre esse achado.";
 // Nome simples de imagem dentro de prints/ (a rota do painel só serve esses).
@@ -401,13 +402,15 @@ export function criarEsteira({
     if (Number.isFinite(limite?.voltaEm)) return new Date(limite.voltaEm);
     const ms = agora();
     let registro = null;
-    try { registro = limites?.ler(raiz)?.[card.conta ?? "pessoal"] ?? null; } catch { /* sem registro */ }
+    // O DeepSeek não usa a assinatura: a janela da conta não diz nada sobre ele.
+    if (!noDeepseek(card)) try { registro = limites?.ler(raiz)?.[card.conta ?? "pessoal"] ?? null; } catch { /* sem registro */ }
     return new Date(limiteDaConta(registro, ms) ?? ms + LIMITE_SEM_HORA);
   }
 
   async function porLimite(card, limite, despacho) {
     const voltaEm = quandoVolta(card, limite);
-    const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo: `limite da conta ${card.conta ?? "pessoal"}`, retomar: true }, { despacho });
+    const motivo = noDeepseek(card) ? "limite do OpenCode (DeepSeek)" : `limite da conta ${card.conta ?? "pessoal"}`;
+    const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo, retomar: true }, { despacho });
     if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm?.toISOString() ?? null });
     return c;
   }
@@ -493,7 +496,9 @@ export function criarEsteira({
     if (fechando(numero)) throw erro(409, FECHANDO);
     const comDono = COM_O_DONO.includes(etapa);
     // Skills antes da vaga (leitura síncrona do disco): faltando a de abertura, o card trava sem encerrar outro card.
-    const faltam = skillsQueFaltam(etapa, { conta: card.conta ?? "pessoal", home });
+    // As skills são procuradas na pasta com que a etapa vai rodar: a da conta ou, no DeepSeek, a do OpenCode, preparada
+    // como o rodarEtapa a prepara (o link de skills da pessoal nasce aí).
+    const faltam = skillsQueFaltam(etapa, noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home), home } : { conta: card.conta ?? "pessoal", home });
     const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
@@ -867,7 +872,7 @@ export function criarEsteira({
       const conta = card.conta ?? "pessoal";
       let registro = null;
       // O DeepSeek roda na chave do OpenCode: o limite da assinatura não o segura.
-      if (card.modelo !== CLAUDE_CODE_DEEPSEEK.ref) try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
+      if (!noDeepseek(card)) try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
       const renova = limiteDaConta(registro, ms);
       if (renova !== null) {
         const voltaEm = new Date(renova);
