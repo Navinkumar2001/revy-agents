@@ -435,7 +435,8 @@ export function criarEsteira({
     const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
-      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do kit de skills.`, dono);
+      // Com a etapa que ia começar: o Retomar reabre ela, não a anterior.
+      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do kit de skills.`, dono, { etapa });
       return null;
     }
     // Repo em esteira.qaBarrado (decisão 1 de 10 dez): todo caminho para o QA passa aqui, e o card trava antes da vaga e do

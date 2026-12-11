@@ -526,6 +526,23 @@ test("mudar o spec de um card com tela passa de novo pelo Design", { skip: semBa
   assert.ok(existsSync(join(pasta, "design.html")), "o Design gravou o novo");
 });
 
+test("Design sem a skill frontend-design trava na etapa design; o Retomar reabre o Design, não o Produto", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { skills: SKILLS.filter((s) => s !== "frontend-design"), rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["grill", "produto"]);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.etapa, "design");
+  assert.match(c.motivo, /^Falta a skill frontend-design na VPS\./);
+  skill(join(m.home, ".claude", "skills"), "frontend-design");
+  await m.esteira.retomar({ numero: card.numero });
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.slice(2).map((x) => x.etapa), ["design"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
+});
+
 test("design.html velho não passa: Mudar a tela guarda o anterior; sem arquivo novo reabre (sem guardar de novo) e trava", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let design = 0;
