@@ -14,6 +14,25 @@ const DONAS = {
   nenhuma: { texto: 'Sem dona', classe: 'dona-nenhuma', dica: 'Ninguém usa até você decidir.' },
 };
 let serie = 0;
+// Chave de quem é a conta: o e-mail, ou o id quando a Composio não devolve e-mail. A tela Conexões agrupa por ela.
+export const chaveDaConta = c => String(c.conta ?? '').trim().toLowerCase() || `id:${c.id}`;
+
+// Só para mostrar: a Composio guarda uma ligação por login, então o mesmo e-mail pode ter duas (uma com apelido, outra sem,
+// de quando o login foi refeito). Mesmo app + mesmo e-mail + mesma dona vira uma linha, a que tem apelido de verdade.
+// Nada é apagado nem regravado; as outras ligações só entram na contagem `repetidas`.
+export function agruparContas(contas) {
+  const grupos = new Map();
+  for (const c of contas ?? []) {
+    const email = String(c.conta ?? '').trim().toLowerCase();
+    const chave = email ? `${email}|${c.dona ?? ''}|${c.meu ? 1 : 0}` : `id|${c.id}`;
+    const g = grupos.get(chave);
+    if (!g) { grupos.set(chave, { ...c, repetidas: 0 }); continue; }
+    const semApelido = x => !x.apelido || String(x.apelido).toLowerCase() === email;
+    if (semApelido(g) && !semApelido(c)) grupos.set(chave, { ...c, repetidas: g.repetidas + 1 });
+    else g.repetidas++;
+  }
+  return [...grupos.values()];
+}
 
 export function criarContasDoApp({ elemento, api, aoMudar }) {
   const guardados = new Map();
@@ -23,10 +42,13 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
     return s;
   };
 
-  return function contasDoApp(item) {
-    const chave = item.toolkit;
+  // `opcoes.quem` (chaveDaConta) mostra só as ligações daquela conta, uma por app, sem título nem "adicionar outra":
+  // é o painel que abre ao clicar numa conta em Conexões. `opcoes.chip(item)` desenha a marca do app na linha.
+  return function contasDoApp(item, opcoes = {}) {
+    const porConta = opcoes.quem !== undefined;
+    const chave = porConta ? `${item.toolkit}|${opcoes.quem}` : item.toolkit;
     if (guardados.has(chave)) { guardados.get(chave).mostrar(item); return guardados.get(chave).caixa; }
-    const caixa = elemento('section', undefined, 'contas-app'), titulo = elemento('h4', 'Contas'), contagem = elemento('span', undefined, 'contas-n');
+    const caixa = elemento('section', undefined, porConta ? 'contas-app por-conta' : 'contas-app'), titulo = elemento('h4', 'Contas'), contagem = elemento('span', undefined, 'contas-n');
     const lista = elemento('ul', undefined, 'contas-lista'), msg = elemento('small', undefined, 'ferr-msg contas-msg'), rodape = elemento('div', undefined, 'contas-rodape');
     titulo.append(contagem);
     msg.setAttribute('role', 'status');
@@ -51,12 +73,13 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
       const dona = c.dona === null ? DONAS.nenhuma : c.meu ? DONAS.minha : DONAS.empresa;
       const li = elemento('li', undefined, `conta${c.dona === null ? ' sem-dona' : ''}`);
       const topo = elemento('div', undefined, 'conta-topo'), nomes = elemento('div', undefined, 'conta-nomes');
-      const etiqueta = elemento('span', dona.texto, `conta-dona ${dona.classe}`);
-      const sub = elemento('div', undefined, 'conta-sub');
-      sub.append(etiqueta);
-      if (c.conta && c.conta.toLowerCase() !== String(c.apelido).toLowerCase()) { const e = elemento('small', c.conta, 'conta-email'); e.title = c.conta; sub.append(e); }
-      const nome = elemento('strong', c.apelido); nome.title = c.apelido;
-      nomes.append(nome, sub);
+      const cabeca = elemento('div', undefined, 'conta-cabeca');
+      const nome = elemento('strong', porConta ? (opcoes.nomeApp ?? atual.toolkit) : c.apelido);
+      cabeca.append(nome, elemento('span', dona.texto, `conta-dona ${dona.classe}`));
+      nomes.append(cabeca);
+      const semApelido = !c.apelido || (c.conta && c.conta.toLowerCase() === String(c.apelido).toLowerCase());
+      if (c.conta && !semApelido && !porConta) { const e = elemento('small', c.conta, 'conta-email'); nomes.append(e); }
+      if (c.repetidas) nomes.append(elemento('small', `${c.repetidas + 1} ligações com este e-mail, mostradas juntas`, 'conta-repetida'));
       const icones = elemento('div', undefined, 'conta-icones');
       icones.append(
         botaoIcone('lapis', `Renomear ${c.apelido}`, '', () => formulario(li, 'renomear', fechar => {
@@ -72,7 +95,7 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
             botao('Cancelar', 'acao fantasma', fechar)),
         ])),
       );
-      topo.append(nomes, icones);
+      topo.append(...(porConta && opcoes.chip ? [opcoes.chip(atual)] : []), nomes, icones);
       li.append(topo);
       if (c.dona === null) {
         const decidir = elemento('div', undefined, 'conta-decidir');
@@ -119,14 +142,14 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
 
     function mostrar(novo) {
       atual = novo;
-      const cs = novo.contas ?? [];
+      const cs = agruparContas(novo.contas).filter(c => !porConta || chaveDaConta(c) === opcoes.quem);
       contagem.textContent = cs.length > 1 ? String(cs.length) : '';
       if (aberto) return;
       lista.replaceChildren(...cs.map(linhaDe));
     }
 
     rodape.append(nova);
-    caixa.append(titulo, lista, rodape, msg);
+    if (porConta) caixa.append(lista, msg); else caixa.append(titulo, lista, rodape, msg);
     guardados.set(chave, { caixa, mostrar });
     mostrar(item);
     return caixa;

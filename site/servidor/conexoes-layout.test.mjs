@@ -26,7 +26,7 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
     const m = JSON.parse(o.body);
     if (m.method !== 'tools/call') return resp({ jsonrpc: '2.0', id: m.id, result: {} });
     const r = m.params.arguments.toolkits[0].action === 'list'
-      ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }] } } } } : { data: {} };
+      ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_b', alias: 'trabalho', status: 'active', user_info: { email: 'b@x.com' } }, { id: 'gmail_c', alias: '', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_d', alias: '', status: 'active', user_info: { email: 'b@x.com' } }] } } } } : { data: {} };
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
   const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' } });
@@ -48,18 +48,38 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
   return p;
 }
 
-test('dono: "Gmail · pessoal" com 2 rostos (Revy e Finanças); o clique abre o painel de contas', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t);
+const foto = async (p, nome) => { if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, nome + '.png') }); };
+
+test('dono: uma entrada por e-mail (apelido, sem duplicata); o clique abre as ligações e o segundo fecha', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
-  const linha = p.locator('.conexoes-lista .linha', { hasText: 'Gmail · pessoal' });
-  await linha.waitFor();
-  assert.equal(await linha.locator('.usam .ag-av').count(), 2);
-  assert.equal(await linha.locator('.usam').getAttribute('title'), 'Usada por Revy, Finanças');
+  const entradas = p.locator('.conexoes-lista .linha-conta');
+  await entradas.first().waitFor();
+  // 4 ligações do Gmail, 2 e-mails: duas entradas, com o apelido de quem tem.
+  assert.deepEqual((await entradas.locator('strong').allTextContents()).sort(), ['pessoal', 'trabalho']);
+  const pessoal = entradas.filter({ hasText: 'pessoal' });
+  assert.match(await pessoal.textContent(), /a@x\.com/);
+  assert.equal(await pessoal.locator('.usam .ag-av').count(), 2);
+  assert.equal(await pessoal.locator('.usam').getAttribute('title'), 'Usada por Revy, Finanças');
   assert.equal(await p.locator('.contas-app').count(), 0);
-  await linha.focus(); await p.keyboard.press('Enter');
-  await p.locator('.contas-app').waitFor();
-  assert.equal(await linha.getAttribute('aria-expanded'), 'true');
-  assert.ok(await p.locator('.contas-app', { hasText: 'pessoal' }).isVisible());
+  assert.equal(await pessoal.getAttribute('aria-expanded'), 'false');
+  await pessoal.focus(); await p.keyboard.press('Enter');
+  await p.locator('.conta-painel .conta').waitFor();
+  assert.equal(await pessoal.getAttribute('aria-expanded'), 'true');
+  assert.equal(await p.locator('#' + await pessoal.getAttribute('aria-controls')).count(), 1);
+  // Cada ligação é uma linha com o app; a repetida (sem apelido) não vira outra linha.
+  assert.deepEqual(await p.locator('.conta-painel .conta .conta-cabeca strong').allTextContents(), ['Gmail']);
+  assert.equal(await p.locator('.conta-painel .conta-repetida').count(), 1);
+  assert.equal(await p.locator('.conta-painel [title]:not(button)').count(), 0, 'sem tooltip solto por cima das linhas');
+  // O painel abre logo abaixo da própria entrada, sem cobri-la, e nada passa da largura da tela.
+  const { ent, pan, outra } = await p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { ent: r('.linha-conta[aria-expanded=true]'), pan: r('.conta-painel'), outra: r('.linha-conta[aria-expanded=false]') }; });
+  assert.ok(pan.top >= ent.bottom, 'painel abaixo da entrada');
+  assert.ok(outra.top >= pan.bottom, 'próxima entrada abaixo do painel');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await foto(p, 'conexoes-DEPOIS-1440');
+  await pessoal.click();
+  assert.equal(await p.locator('.conta-painel').count(), 0);
+  assert.equal(await pessoal.getAttribute('aria-expanded'), 'false');
 });
 
 test('app conectado sem lista de contas aparece como linha do app', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -82,6 +102,10 @@ test('desktop: "Conectar nova" à direita da lista', { skip: !CHROME, timeout: 6
 test('celular 390x844: "Conectar nova" abaixo da lista', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 390, altura: 844 });
   await p.locator('.conexoes-lista .linha').first().waitFor();
+  await p.locator('.conexoes-lista .linha').first().click();
+  await p.locator('.conta-painel .conta').first().waitFor();
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'painel de contas sem rolagem lateral no celular');
+  await p.locator('.conexoes-lista .linha').first().click();
   const { fundo, topo } = await p.evaluate(() => ({ fundo: document.querySelector('.conexoes-lista').getBoundingClientRect().bottom, topo: document.querySelector('aside').getBoundingClientRect().top }));
   assert.ok(topo > fundo, `aside (${topo}) abaixo da lista (${fundo})`);
 });
@@ -92,4 +116,24 @@ test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
   assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
   assert.deepEqual(p.erros, []);
+});
+
+test('"Conectar nova": o campo de busca é uma pílula só, sem borda nem contorno no input de dentro', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
+  const campo = p.locator('.ligar-busca input');
+  await campo.waitFor();
+  const estilo = async () => campo.evaluate(e => { const c = getComputedStyle(e); return { borda: ['Top', 'Right', 'Bottom', 'Left'].map(l => c['border' + l + 'Width']).join(' '), contorno: c.outlineStyle + ' ' + c.outlineWidth, sombra: c.boxShadow, fundo: c.backgroundColor, aparencia: c.appearance }; });
+  const repouso = await estilo();
+  assert.equal(repouso.borda, '0px 0px 0px 0px'); assert.match(repouso.contorno, /^(none|solid) 0px$/); assert.equal(repouso.sombra, 'none'); assert.equal(repouso.fundo, 'rgba(0, 0, 0, 0)');
+  await foto(p, 'conexoes-busca-repouso');
+  await campo.focus();
+  const foco = await estilo();
+  assert.equal(foco.borda, '0px 0px 0px 0px'); assert.match(foco.contorno, /^(none|solid) 0px$/); assert.equal(foco.sombra, 'none');
+  // O foco aparece na pílula: borda contínua na cor de destaque, no lugar do tracejado.
+  const pilula = await p.locator('.ligar-busca').evaluate(e => { const c = getComputedStyle(e); return { estilo: c.borderTopStyle, cor: c.borderTopColor, fundo: c.backgroundColor }; });
+  assert.equal(pilula.estilo, 'solid');
+  await foto(p, 'conexoes-busca-foco');
+  // Entre a lupa e o botão não passa nenhuma linha vertical: nenhuma borda lateral em nenhum filho.
+  const laterais = await p.locator('.ligar-busca > *').evaluateAll(l => l.map(e => { const c = getComputedStyle(e); return c.borderLeftWidth + '/' + c.borderRightWidth + '/' + c.outlineWidth; }));
+  assert.equal(laterais[1], '0px/0px/0px');
 });
