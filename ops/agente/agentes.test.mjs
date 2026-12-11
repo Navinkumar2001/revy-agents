@@ -77,10 +77,11 @@ test("aceita id de conta Composio de 100 caracteres (o mesmo limite do registro 
 });
 test("aceita a conta especial timesheet", () => { assert.deepEqual(validarAgente({ ...ok, contas: ["timesheet"] }).contas, ["timesheet"]); });
 
-test("esteira: o bloco do agente é validado e guardado, sem depender de modelo; {} guarda o padrão", () => {
+test("esteira: o bloco do agente é validado e guardado, sem depender de modelo; {} guarda o padrão; repos antigo some", () => {
   const r = tmp(); const claude = { ...ok, nome: "Dev", modelo: "claude" };
   const { id } = criarAgente(r, { ...claude, esteira: { repos: [{ repo: "a/b", projeto: "p" }] } });
-  assert.deepEqual(lerAgentes(r)[id].esteira.repos, [{ repo: "a/b", projeto: "p" }]);
+  assert.deepEqual(lerAgentes(r)[id].esteira, ESTEIRA_PADRAO);
+  assert.equal("repos" in JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes[id].esteira, false);
   const outro = criarAgente(r, { ...claude, esteira: {} });
   assert.deepEqual(lerAgentes(r)[outro.id].esteira, ESTEIRA_PADRAO);
   assert.throws(() => validarAgente({ ...claude, esteira: { freios: { voltas: 0 } } }), (e) => e.status === 400);
@@ -110,7 +111,7 @@ test("esteira: o bloco vale sem modelo e com qualquer modelo antigo, e salvar se
     assert.equal(lerAgentes(r)[id].esteira.freios.voltas, 7, modelo);
     assert.equal("modelo" in lerAgentes(r)[id], false, modelo);
   }
-  assert.equal(validarAgente({ ...ok, modelo: "openclaw", esteira: {} }).esteira.repos.length, 0);
+  assert.equal("repos" in validarAgente({ ...ok, modelo: "openclaw", esteira: {} }).esteira, false);
   assert.equal(validarAgente({ ...ok }).esteira, undefined);
 });
 test("agente gravado com modelo antigo continua carregando, com a esteira dele", () => {
@@ -129,6 +130,7 @@ test("esteira gravada inválida lê como o padrão e avisa; a válida volta igua
   escrever(r, "config/agentes.json", JSON.stringify({ agentes: { ruim: { ...base, esteira: { freios: { voltas: 999 }, repos: "lixo" } }, boa: { ...base, esteira: valida } } }));
   const lidos = lerAgentes(r);
   assert.deepEqual(lidos.ruim.esteira, ESTEIRA_PADRAO);
+  assert.equal("repos" in lidos.ruim.esteira, false);
   assert.deepEqual(lidos.boa.esteira, valida);
   assert.ok(av.some((m) => m.includes("ruim")));
   salvarAgente(r, "ruim", { ...base, nome: "Dev2" });
