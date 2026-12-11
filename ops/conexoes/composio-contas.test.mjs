@@ -312,4 +312,5 @@ test('contasDoColaborador: lista explícita vale como está ([] é nenhuma) e "S
   assert.deepEqual(contasDoColaborador({ agentes: ['financas'], contas: [] }, agentesDoisPortoes, donasDoisPortoes), []);
   assert.deepEqual(contasDoColaborador({ agentes: ['financas'], contas: ['ca_vendas', 'ca_minha', 'ca_sem', 'ca_sumida'] }, agentesDoisPortoes, donasDoisPortoes), ['ca_vendas']);
   assert.deepEqual(contasDoColaborador({ agentes: ['financas'] }, agentesDoisPortoes, {}), [], 'sem donas, nenhuma');
+  assert.deepEqual(contasDoColaborador({ contas: ['CA_EQUIPE', 'Ca_Vendas'] }, agentesDoisPortoes, donasDoisPortoes), [], 'id com outra caixa não casa');
 });

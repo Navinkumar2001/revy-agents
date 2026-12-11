@@ -134,7 +134,7 @@ const semRede = async () => { throw new Error('sem rede'); };
 
 test('contasDoDono: agente que não é a Revy só enxerga as contas da sua lista', async () => {
   const r = raizComAgentes(JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', modelo: 'openclaw', contas: ['gmail_a', 'gmail_sumida'] } } }));
-  const de = agente => contasDoDono({ raiz: r, pessoa: 'gustavo', agente, apps: ['gmail'], chamar: semRede });
+  const de = agente => contasDoDono({ raiz: r, pessoa: 'gustavo', agente, falante: 'gustavo', apps: ['gmail'], chamar: semRede });
   assert.deepEqual(await de('financas')('gmail'), [{ id: 'gmail_a', apelido: 'A' }]);
   assert.deepEqual(await de('apagado')('gmail'), []);
   assert.deepEqual((await de(undefined)('gmail')).map(c => c.id), ['gmail_a', 'gmail_b']);
@@ -142,7 +142,7 @@ test('contasDoDono: agente que não é a Revy só enxerga as contas da sua lista
 
 test('contasDoDono: registro de agentes ilegível não libera conta ao agente', async () => {
   const r = raizComAgentes('{ quebrado');
-  const contas = contasDoDono({ raiz: r, pessoa: 'gustavo', agente: 'financas', apps: ['gmail'], chamar: semRede });
+  const contas = contasDoDono({ raiz: r, pessoa: 'gustavo', agente: 'financas', falante: 'gustavo', apps: ['gmail'], chamar: semRede });
   assert.deepEqual(await contas('gmail'), []);
 });
 
@@ -179,7 +179,21 @@ const doFalante = (r, falante, agente = 'financas') => contasDoDono({ raiz: r, p
 test('BRAIN_FALANTE: o dono fica com todas as contas do agente, "Só minha" inclusive', async () => {
   const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe'] } });
   assert.deepEqual(await ids(doFalante(r, 'chefe')), ['gmail_equipe', 'gmail_equipe2', 'gmail_minha']);
-  assert.deepEqual(await ids(doFalante(r, undefined)), ['gmail_equipe', 'gmail_equipe2', 'gmail_minha'], 'sem falante, como antes');
+});
+
+test('BRAIN_FALANTE ausente ou vazio num agente: nenhuma conta (falha fechada); na Revy do dono, as dele', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe'] } });
+  assert.deepEqual(await ids(doFalante(r, undefined)), []);
+  assert.deepEqual(await ids(doFalante(r, '')), []);
+  const revy = contasDoDono({ raiz: r, pessoa: 'chefe', apps: ['gmail'], chamar: semRede });
+  assert.deepEqual(await ids(revy), ['gmail_equipe', 'gmail_equipe2', 'gmail_minha']);
+});
+
+test('dois portões: id com outra caixa ou de outro app não passa', async () => {
+  const caixa = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['GMAIL_EQUIPE', 'Gmail_Equipe2'] } });
+  assert.deepEqual(await ids(doFalante(caixa, 'ana')), []);
+  const outroApp = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe'] } });
+  assert.deepEqual(await doFalante(outroApp, 'ana')('notion'), [], 'a conta do Gmail não vira conta do Notion');
 });
 
 test('BRAIN_FALANTE: o colaborador só vê a conta do agente que está na ficha dele e é da equipe', async () => {
