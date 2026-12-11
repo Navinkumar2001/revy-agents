@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { configuracaoDaSessao, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
+import { configuracaoDaSessao, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
 
@@ -115,4 +115,11 @@ test('prospeccao: true libera mcp__prospeccao__* em leitura e escrita; sem a fla
     const com = configuracaoDaSessao({ repoTravado: false, escrita, prospeccao: true, ...hook, reposDir: '/home/g/repos' }).permissions;
     assert.ok(com.allow.includes('mcp__prospeccao__*'), `escrita=${escrita}`);
   }
+});
+
+test('configuracaoRestrita nega todas as internas e só libera as tools da rodada', () => {
+  assert.deepEqual(INTERNAS, ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill', 'Agent', 'Task', 'NotebookEdit', 'TodoWrite']);
+  const tools = ['mcp__rodada__estado', 'mcp__rodada__buscar'];
+  assert.deepEqual(configuracaoRestrita(tools), { permissions: { allow: tools, deny: INTERNAS } });
+  assert.equal(regraNega(configuracaoRestrita(tools).permissions.deny, 'ls'), true, 'Bash inteiro negado');
 });

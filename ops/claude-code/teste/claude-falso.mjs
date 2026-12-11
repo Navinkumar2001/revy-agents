@@ -12,7 +12,11 @@ import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs"
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const cfg = JSON.parse(process.env.FALSO_CLAUDE || "{}");
+// `--falso <arquivo.json>` antes dos argumentos troca o FALSO_CLAUDE (o modo restrito não deixa extra de ambiente chegar
+// ao filho); o par sai de `args`. `ambiente: true` grava o ambiente inteiro do filho no registro.
+const argv = process.argv.slice(2);
+const viaArquivo = argv[0] === "--falso";
+const cfg = JSON.parse(viaArquivo ? readFileSync(argv[1], "utf8") : (process.env.FALSO_CLAUDE || "{}"));
 if (cfg.sonda) cfg.roteiro = roteiroDaSonda(cfg.sonda, cfg.arquivo ?? fileURLToPath(new URL("./fluxo-entrada.jsonl", import.meta.url)));
 function roteiroDaSonda(nome, arquivo) {
   const passos = [];
@@ -30,7 +34,7 @@ function roteiroDaSonda(nome, arquivo) {
   // A primeira `user` é o pedido inicial: o roteiro começa esperando por ela, como os roteiros escritos à mão.
   return passos;
 }
-const args = process.argv.slice(2);
+const args = viaArquivo ? argv.slice(2) : argv;
 if (args[0] === "auth") {
   if (cfg.semBinario) process.exit(127);
   process.stdout.write(JSON.stringify(cfg.login ?? { loggedIn: true }));
@@ -69,7 +73,7 @@ let entrada = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (p) => { entrada += p; });
 process.stdin.on("end", async () => {
-  if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada, cwd: process.cwd(), temOauth: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN), temChaveApi: Boolean(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY), temGh: Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN), temSegredo: Boolean(process.env.SEGREDO_TESTE), ghConfig: process.env.GH_CONFIG_DIR ?? null, base: process.env.ANTHROPIC_BASE_URL ?? null, chave: process.env.ANTHROPIC_API_KEY ?? null }) + "\n");
+  if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada, cwd: process.cwd(), temOauth: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN), temChaveApi: Boolean(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY), temGh: Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN), temSegredo: Boolean(process.env.SEGREDO_TESTE), ghConfig: process.env.GH_CONFIG_DIR ?? null, base: process.env.ANTHROPIC_BASE_URL ?? null, chave: process.env.ANTHROPIC_API_KEY ?? null, ...(cfg.ambiente && { ambiente: { ...process.env } }) }) + "\n");
   for (const [rel, texto] of Object.entries(cfg.escrever ?? {})) { mkdirSync(dirname(rel) === "." ? "." : dirname(rel), { recursive: true }); writeFileSync(rel, texto); }
   const linhas = cfg.linhas ?? readFileSync(cfg.arquivo ?? fileURLToPath(new URL("./fluxo-gravado.jsonl", import.meta.url)), "utf8").split("\n").filter(Boolean);
   for (const l of linhas) { process.stdout.write(l + "\n"); if (cfg.dormir) await new Promise((r) => setTimeout(r, cfg.dormir)); }

@@ -53,3 +53,9 @@ const bash = (regras) => regras.map((r) => /^Bash\((.*)\)$/s.exec(r)?.[1]).filte
 // `Bash` sem parênteses é a tool inteira: casa qualquer comando.
 export const regraNega = (deny, comando) => { if (deny.includes("Bash")) return true; const es = bash(deny); return [comando, ...trechos(comando)].some((t) => es.some((e) => casa(e, t))); };
 export const regraPermite = (allow, comando) => { const es = bash(allow); const ts = trechos(comando); return ts.length > 0 && (allow.includes("Bash") || ts.every((t) => es.some((e) => casa(e, t)))); };
+
+// Modo restrito (rodadas da prospecção): só as tools MCP da rodada. `--tools ""` já tira as internas; o deny é a segunda trava.
+export const INTERNAS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "WebFetch", "WebSearch", "Skill", "Agent", "Task", "NotebookEdit", "TodoWrite"];
+export function configuracaoRestrita(tools) {
+  return { permissions: { allow: tools, deny: INTERNAS } };
+}

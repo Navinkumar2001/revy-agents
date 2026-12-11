@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { argumentos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
+import { argumentos, argumentosRestritos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
+import { ambienteRestrito } from './ambiente.mjs';
+import { configuracaoRestrita } from './permissoes.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
 const GRAVADO = readFileSync(new URL('./teste/fluxo-gravado.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
@@ -659,4 +661,90 @@ test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do 
   assert.equal(b.args[b.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
   assert.ok(!c.args.includes('--model'));
   assert.ok(!d.args.includes('--model'), 'provedor sem modelo não recebe o alias do card');
+});
+
+// --- modo restrito (prospecção, Task 9) ---
+// Os modos de hoje (chat e esteira do Desenvolvedor) rodam em produção: o argv deles fica fixo, byte a byte.
+test('argumentos dos modos de hoje não mudam: conversa completa, leitura retomando e esteira', () => {
+  const conversa = argumentos({ sessao: SESSAO, primeira: true, settings: { a: 1 }, esforco: 'high', extraDirs: ['/x'], mcpConfig: { mcpServers: {} }, pluginDirs: ['/p'], modelo: 'opus', sistema: 'sys' });
+  assert.deepEqual(conversa, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+    '--tools', 'Bash,Read,Edit,Write,Glob,Grep,Skill', '--plugin-dir', '/p', '--model', 'opus', '--append-system-prompt', 'sys',
+    '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', '{"a":1}', '--session-id', SESSAO, '--effort', 'high', '--add-dir', '/x']);
+  const leitura = argumentos({ sessao: SESSAO, primeira: false, leitura: true });
+  assert.deepEqual(leitura, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--tools', 'Read,Glob,Grep,Skill',
+    '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', '{}', '--resume', SESSAO]);
+  const esteira = argumentos({ sessao: SESSAO, primeira: true, settings: {}, esteira: true, extraDirs: ['/x'], pluginDirs: ['/p'], modelo: 'sonnet', sistema: 's', esforco: 'max', mcpConfig: { m: 1 } });
+  assert.deepEqual(esteira, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', '{"m":1}',
+    '--tools', 'Bash,Read,Edit,Write,Glob,Grep,Skill,AskUserQuestion,Agent', '--plugin-dir', '/p', '--model', 'sonnet', '--append-system-prompt', 's',
+    '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--permission-mode', 'manual', '--settings', '{}', '--session-id', SESSAO, '--effort', 'max', '--add-dir', '/x']);
+});
+
+test('rodar sem restrito segue com os argumentos de hoje', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const opcoes = { sessao: SESSAO, primeira: true, settings: { permissions: { allow: [], deny: [] } }, esforco: 'low', extraDirs: ['/x'], pluginDirs: ['/p'], modelo: 'haiku', sistema: 's', mcpConfig: { mcpServers: {} } };
+  await rodar(base({ cwd: dir, ...opcoes, env: falso({ registro }) }));
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.deepEqual(reg.args, argumentos(opcoes));
+});
+
+test('argv restrito: sem tool interna, sem pasta extra, sem plugin, sem resume', () => {
+  const a = argumentosRestritos({ sessao: SESSAO, tools: ['mcp__rodada__estado'], mcpConfig: { mcpServers: {} }, settings: configuracaoRestrita(['mcp__rodada__estado']) });
+  assert.equal(a[a.indexOf('--tools') + 1], ''); assert.equal(a[a.indexOf('--allowedTools') + 1], 'mcp__rodada__estado');
+  for (const f of ['--add-dir', '--plugin-dir', '--resume', '--input-format']) assert.ok(!a.includes(f), f);
+  assert.ok(a.includes('--restricted') && a.includes('--strict-mcp-config'));
+});
+
+test('argv restrito: a ordem exata, com modelo, sistema e esforço no fim', () => {
+  const settings = configuracaoRestrita(['mcp__rodada__a', 'mcp__rodada__b']);
+  const a = argumentosRestritos({ sessao: SESSAO, tools: ['mcp__rodada__a', 'mcp__rodada__b'], mcpConfig: { mcpServers: { rodada: { command: 'node' } } }, settings, sistema: 'seja breve', esforco: 'low', modelo: 'haiku' });
+  assert.deepEqual(a, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{"rodada":{"command":"node"}}}',
+    '--tools', '', '--allowedTools', 'mcp__rodada__a,mcp__rodada__b', '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', JSON.stringify(settings),
+    '--session-id', SESSAO, '--model', 'haiku', '--append-system-prompt', 'seja breve', '--effort', 'low']);
+  const curto = argumentosRestritos({ sessao: SESSAO, tools: ['mcp__rodada__a'], mcpConfig: {}, settings: {} });
+  assert.ok(!curto.includes('--model') && !curto.includes('--append-system-prompt') && !curto.includes('--effort'));
+});
+
+// O claude-falso recebe a configuração por `--falso <arquivo>`: no modo restrito nenhum extra de `env` chega ao filho.
+const falsoRestrito = (dir, cfg) => { const arq = join(dir, 'falso.json'); writeFileSync(arq, JSON.stringify(cfg)); return { bin: process.execPath, binArgs: [FALSO, '--falso', arq] }; };
+
+test('rodar restrito com o claude-falso recebe o argv e o ambiente restritos', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl'), configDir = join(dir, 'conta');
+  for (const [k, v] of Object.entries({ SEGREDO_TESTE: 'x', GH_TOKEN: 'ghp_x', CLOUDFLARE_API_TOKEN: 'cf', TELEGRAM_BOT_TOKEN: 'tg', BRAIN_DB_URL: 'pg', CLAUDE_CODE_OAUTH_TOKEN: 'tok', ANTHROPIC_API_KEY: 'sk-painel' })) {
+    process.env[k] = v; t.after(() => { delete process.env[k]; });
+  }
+  const tools = ['mcp__rodada__eco'], settings = configuracaoRestrita(tools), mcpConfig = { mcpServers: { rodada: { command: 'node', args: ['mcp.mjs'] } } };
+  const r = await rodar({
+    ...falsoRestrito(dir, { registro, ambiente: true }), cwd: dir, texto: 'oi', sessao: SESSAO, primeira: true, temSystemdRun: false,
+    restrito: true, tools, settings, mcpConfig, esforco: 'low', modelo: 'haiku', sistema: 's',
+    livre: true, leitura: true, extraDirs: ['/extra'], pluginDirs: ['/plugin'], env: { CLAUDE_CONFIG_DIR: configDir, FALSO_CLAUDE: '{}', GH_TOKEN: 'ghp_y' },
+  });
+  assert.match(r.texto, /Editei a skill/);
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.deepEqual(reg.args, argumentosRestritos({ sessao: SESSAO, tools, mcpConfig, settings, sistema: 's', esforco: 'low', modelo: 'haiku' }));
+  for (const f of ['--add-dir', '--plugin-dir', '/extra', '/plugin', homedir()]) assert.ok(!reg.args.includes(f), f);
+  assert.equal(reg.entrada, 'oi');
+  const esperado = ambienteRestrito(process.env, { pasta: dir, configDir });
+  // No Windows o libuv completa o bloco de ambiente com estas, copiadas do pai, quando faltam (nenhuma é segredo).
+  const doLibuv = process.platform === 'win32' ? ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME'] : [];
+  assert.deepEqual(Object.keys(reg.ambiente).filter((k) => !doLibuv.includes(k)).sort(), Object.keys(esperado).sort());
+  assert.equal(reg.ambiente.HOME, dir); assert.equal(reg.ambiente.CLAUDE_CONFIG_DIR, configDir); assert.equal(reg.ambiente.TZ, 'America/Sao_Paulo');
+  for (const k of ['SEGREDO_TESTE', 'GH_TOKEN', 'CLOUDFLARE_API_TOKEN', 'TELEGRAM_BOT_TOKEN', 'BRAIN_DB_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'FALSO_CLAUDE', 'GH_CONFIG_DIR']) assert.equal(Object.hasOwn(reg.ambiente, k), false, k);
+});
+
+test('rodar restrito com provedor: a base e a chave dele, e o --model do provedor', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const tools = ['mcp__rodada__eco'];
+  await rodar({ ...falsoRestrito(dir, { registro, ambiente: true }), cwd: dir, texto: 'oi', sessao: SESSAO, primeira: true, temSystemdRun: false,
+    restrito: true, tools, settings: configuracaoRestrita(tools), mcpConfig: {}, modelo: 'haiku', provedor: { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x' } });
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.equal(reg.ambiente.ANTHROPIC_BASE_URL, 'https://opencode.ai/zen/go'); assert.equal(reg.ambiente.ANTHROPIC_API_KEY, 'oc-x');
+  assert.equal(Object.hasOwn(reg.ambiente, 'CLAUDE_CONFIG_DIR'), false, 'sem configDir, sem a variável');
+  assert.equal(reg.args[reg.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+});
+
+test('rodar restrito: vale o tempoMax; esteira junto é recusada', async (t) => {
+  const dir = pasta(t), tools = ['mcp__rodada__eco'];
+  const comum = { cwd: dir, texto: 'oi', sessao: SESSAO, primeira: true, temSystemdRun: false, restrito: true, tools, settings: configuracaoRestrita(tools), mcpConfig: {} };
+  await assert.rejects(rodar({ ...falsoRestrito(dir, { linhas: [RES(), RES()], dormir: 600 }), ...comum, tempoMax: 200 }), /passou do tempo máximo/);
+  await assert.rejects(rodar({ ...falsoRestrito(dir, {}), ...comum, esteira: true }), /restrito/);
 });

@@ -3,7 +3,7 @@
 // O servidor, que empurra e abre o PR, segue com o ambiente dele. O `claude` acha o login pelo HOME.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 const EXATAS = new Set([
   "PATH", "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "USER", "LOGNAME", "LANG", "TZ", "TERM", "TMPDIR", "SHELL", "CLAUDE_CONFIG_DIR",
@@ -41,5 +41,24 @@ export function ambienteDoFilho(env = process.env, { ghConfigDir = pastaGhVazia(
   }
   saida.GH_CONFIG_DIR = ghConfigDir;
   saida.GIT_TERMINAL_PROMPT = "0";
+  return saida;
+}
+
+// Modo restrito (rodadas da prospecção, que leem dado de terceiro): só o que o `claude` precisa para subir. A pasta da rodada
+// é a home e o tmp; o login vem de `configDir` (pasta da conta) ou da chave do `provedor`. Nada do painel além disso.
+const DO_WINDOWS = ["SYSTEMROOT", "SystemRoot", "WINDIR", "PATHEXT", "COMSPEC"];
+export function ambienteRestrito(env, { pasta, provedor = null, configDir = null, plataforma = process.platform }) {
+  const windows = plataforma === "win32";
+  const saida = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v !== "string") continue;
+    if (k === "PATH" || k === "Path" || k === "LANG" || k.startsWith("LC_") || (windows && DO_WINDOWS.includes(k))) saida[k] = v;
+  }
+  saida.TZ = "America/Sao_Paulo";
+  const tmp = (windows ? win32 : posix).join(pasta, "tmp");
+  saida.HOME = pasta;
+  if (windows) { saida.USERPROFILE = pasta; saida.TEMP = tmp; saida.TMP = tmp; } else saida.TMPDIR = tmp;
+  if (configDir) saida.CLAUDE_CONFIG_DIR = configDir;
+  if (provedor) { saida.ANTHROPIC_BASE_URL = provedor.baseUrl; saida.ANTHROPIC_API_KEY = provedor.chave; }
   return saida;
 }
