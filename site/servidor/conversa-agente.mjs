@@ -6,7 +6,8 @@ import { erro } from '../../ops/comum/util.mjs';
 export function motorDoAgente(raiz, dono, agenteId) {
   const agentes = lerAgentes(raiz);
   if (!idValido(agenteId) || !Object.hasOwn(agentes, agenteId)) throw erro(404, 'Esse agente não existe mais.');
-  return { agente: agenteId, entrada: idDaEntrada(dono, agenteId) };
+  // Agente com esteira (o Desenvolvedor) só roda no Claude Code: o servidor recusa o gateway para ele.
+  return { agente: agenteId, entrada: idDaEntrada(dono, agenteId), ...(agentes[agenteId].esteira && { soClaudeCode: true }) };
 }
 
 // A Revy é o agente nulo no banco: 'revy' e null são o mesmo.

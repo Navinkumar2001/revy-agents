@@ -17,6 +17,7 @@ const AGENTES = {
   // Agentes gravados antes de o modelo sair do agente: o campo fica no arquivo e não decide nada.
   codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude-code', contas: [] },
   clone: { nome: 'Clone', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] },
+  dev: { nome: 'Desenvolvedor', personagem: 'ideias', faz: '', instrucoes: '', contas: [], esteira: { repos: [] } },
 };
 
 async function preparar(t) {
@@ -34,6 +35,7 @@ test('motorDoAgente: só a entrada pessoa--agente; o modelo gravado no agente n�
   assert.equal(motorDoAgente(raiz, 'ana', 'revy').entrada, 'ana');
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'codigo'), { agente: 'codigo', entrada: 'ana--codigo' });
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'clone'), { agente: 'clone', entrada: 'ana--clone' });
+  assert.deepEqual(motorDoAgente(raiz, 'ana', 'dev'), { agente: 'dev', entrada: 'ana--dev', soClaudeCode: true });
   assert.throws(() => motorDoAgente(raiz, 'ana', 'sumiu'), (e) => e.status === 404 && e.message === 'Esse agente não existe mais.');
 });
 
@@ -156,4 +158,13 @@ test('resumir com agente usa a entrada dele; conversa de outro agente: 404; sem 
   assert.equal(resumos.length, 1);
   assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID() })).status, 200);
   assert.equal(resumos[1].entrada, undefined);
+});
+
+test('agente com esteira não roda no gateway: 409 e nada é enviado', async (t) => {
+  const { entrar, enviados } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const r = await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'dev' });
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).erro, 'Esse agente roda no Claude Code.');
+  assert.deepEqual(enviados, []);
 });

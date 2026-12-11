@@ -1065,6 +1065,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const quem = dono();
           // Com `agente`: a entrada vem do registro do agente; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
+          if (motor?.soClaudeCode) throw erro(409,'Esse agente roda no Claude Code.');
           const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' ? reformulou(quem, dados.texto, agora()) : null;

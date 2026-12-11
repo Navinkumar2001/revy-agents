@@ -29,7 +29,6 @@
 .troca[aria-checked=true]::after{transform:translateX(18px)}
 .troca:disabled,.personagem:disabled{opacity:.5;cursor:not-allowed}
 
-.chip-claude{font:700 18px/1 Sora,Manrope,sans-serif;color:var(--ink)}
 @media(max-width:760px){.personagens{gap:6px}}
 
 /* prévia do cartão da equipe */
