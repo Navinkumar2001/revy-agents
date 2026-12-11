@@ -114,11 +114,15 @@ function cidadeAvulsa(c) {
   return { nome: c.nome, lat: c.lat, lon: c.lon };
 }
 
-// Sem `cidade`: as do nicho. Nome: do nicho, depois das listas. Objeto: `{ nome, lat, lon }` validado.
+/** As cidades de uma busca sem cidade escolhida: as do nicho ou, se ele não tem, as padrão do agente (as listas). */
+export const cidadesDoNicho = (nicho, listas) => (nicho.cidades?.length ? nicho.cidades : listas.cidades ?? []);
+
+// Sem `cidade`: as de cidadesDoNicho. Nome: do nicho, depois das listas. Objeto: `{ nome, lat, lon }` validado.
 function cidadesDaBusca(nicho, listas, cidade) {
   if (cidade === undefined || cidade === null) {
-    if (!nicho.cidades?.length) throw erro(400, "O nicho não tem cidades de busca: mande uma cidade ou cadastre as do nicho.");
-    return nicho.cidades.map(cidadeAvulsa);
+    const cidades = cidadesDoNicho(nicho, listas);
+    if (!cidades.length) throw erro(400, "Nenhuma cidade cadastrada para buscar, nem no nicho nem no agente: cadastre no Configurar.");
+    return cidades.map(cidadeAvulsa);
   }
   if (typeof cidade === "string") {
     const k = chaveCidade(cidade);

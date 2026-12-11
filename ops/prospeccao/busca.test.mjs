@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { comandoGosom, consultasDaCidade, criarBuscas, executarPadrao, geoDe } from "./busca.mjs";
+import { cidadesDoNicho, comandoGosom, consultasDaCidade, criarBuscas, executarPadrao, geoDe } from "./busca.mjs";
 import { inserirLead, lerLead, listarLeads } from "./leads.mjs";
 import { salvarListas, salvarNicho } from "./nichos.mjs";
 
@@ -223,6 +223,20 @@ test("duas cidades: um container por cidade, em sequência, e o CSV repetido sai
   assert.equal(contagens.lidas, 16);
   assert.equal(contagens.entraram, 3);
   assert.equal(contagens.sairam["duplicada no CSV"], 9);
+});
+
+test("sem cidade: valem as do nicho e, se ele não tem, as do agente; sem nenhuma, a recusa diz onde cadastrar", { skip: semBanco }, async (t) => {
+  const listas = { regiao: [], cidades: [CANOAS, POA] };
+  const { b, buscas } = await preparar(t, { nicho: { ...MARMORARIA, cidades: [] }, listas, exec: falso({ csv: null }) });
+  await salvarNicho(b, { agente: "vendas", nicho: { ...MARMORARIA, slug: "com-cidade", cidades: [POA] }, estado: "ativo" });
+  await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
+  await buscas.iniciar({ agente: "vendas", nicho: "com-cidade" });
+  assert.deepEqual((await buscas.ultimas("vendas")).map((u) => u.cidades), [[POA], [CANOAS, POA]]);
+  assert.deepEqual(cidadesDoNicho({ cidades: [POA] }, listas), [POA]);
+
+  await salvarListas(b, "vendas", {});
+  await assert.rejects(buscas.iniciar({ agente: "vendas", nicho: "marmoraria" }), (e) => e.status === 400 && /Configurar/.test(e.message) && !/mande uma cidade/.test(e.message));
+  for (const id of [1, 2]) await esperarEstado(b, id, "pronta");
 });
 
 test("cidade: nome do nicho ou das listas, ou lat/lon; fora da região vira aviso; desconhecida é recusada", { skip: semBanco }, async (t) => {
