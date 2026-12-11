@@ -34,7 +34,7 @@ import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehCla
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
-import { ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
+import { ehOBrain, modeloValido, repoValido } from '../../ops/esteira/config.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
@@ -369,10 +369,12 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
-    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, modeloClaude: card.modelo ?? null, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    // O alias vem do banco e vai ao argv: só o que a esteira oferece passa; o resto roda no padrão da conta.
+    const modeloDoCard = modeloValido(card.modelo) ? (card.modelo ?? null) : null;
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, modeloClaude: modeloDoCard, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
-      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: card.modelo ?? null, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloDoCard, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);

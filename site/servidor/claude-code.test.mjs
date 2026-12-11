@@ -915,12 +915,14 @@ test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json
   assert.equal(passos.at(-1).tipo, 'fim');
 });
 
-test('rodarEtapa: o modelo do card vai ao rodar; card sem modelo roda sem --model', async (t) => {
-  const raiz = pasta(t), recebidos = [];
+test('rodarEtapa: o modelo do card vai ao rodar e ao andamento; card sem modelo ou com valor fora da lista roda sem --model', async (t) => {
+  const raiz = pasta(t), recebidos = [], registros = [];
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.modelo); return ok(o); } });
-  for (const modelo of ['opus', null, undefined]) await cc.rodarEtapa({ card: { ...CARD, modelo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
-  assert.deepEqual(recebidos, ['opus', null, null]);
+  let cc;
+  cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.modelo); registros.push(cc.andamento('gustavo')[0].modeloClaude); return ok(o); } });
+  for (const modelo of ['opus', null, undefined, '--dangerously-skip-permissions', 'gpt-5']) await cc.rodarEtapa({ card: { ...CARD, modelo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(recebidos, ['opus', null, null, null, null]);
+  assert.deepEqual(registros, ['opus', null, null, null, null]);
 });
 
 test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nada', async (t) => {

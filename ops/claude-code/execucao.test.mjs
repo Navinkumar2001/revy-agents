@@ -653,8 +653,10 @@ test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do 
   await rodar(base({ cwd: dir, modelo: 'haiku', env }));
   await rodar(base({ cwd: dir, modelo: 'haiku', provedor: { baseUrl: 'https://x', modelo: 'deepseek-v4.1-flash', chave: 'k' }, env }));
   await rodar(base({ cwd: dir, env }));
-  const [a, b, c] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  await rodar(base({ cwd: dir, modelo: 'haiku', provedor: { baseUrl: 'https://x', chave: 'k' }, env }));
+  const [a, b, c, d] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(a.args[a.args.indexOf('--model') + 1], 'haiku');
   assert.equal(b.args[b.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
   assert.ok(!c.args.includes('--model'));
+  assert.ok(!d.args.includes('--model'), 'provedor sem modelo não recebe o alias do card');
 });

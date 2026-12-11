@@ -114,7 +114,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
-// `modelo`: alias do card (--model); o `provedor` ganha dele.
+// `modelo`: alias do card (--model); com `provedor` o modelo do card é ignorado.
 // `provedor` ({ baseUrl, chave, modelo }): o Claude Code fala com outra API no formato da Anthropic (OpenCode Go). A chave
 // entra depois da limpeza do SEM_CHAVE e o token OAuth do painel sai, para nada cair na assinatura por engano.
 // `esteira`: o prompt vai como linha `user` e o stdin fica aberto até o último `result` (contagem acima de rodar). `aoControle({ enviar, interromper })`
@@ -140,7 +140,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     const unidade = `brain-claude-${randomUUID()}`;
     const comando = comandoDoClaude({
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
-      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig, pluginDirs, modelo: provedor?.modelo ?? modelo ?? null, sistema }),
+      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { return falha(e); }
     const fluxo = criarFluxo({ cwd });
