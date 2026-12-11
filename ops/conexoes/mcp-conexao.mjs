@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 import { lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
+import { comQueda } from './quedas.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -71,7 +72,7 @@ async function iniciar() {
   const raiz = raizDoWorkspace(), nome = process.env.CONEXAO ?? '';
   const i = validarIntegracoes(lerIntegracoes(raiz))[nome];
   if (!i || i.login !== 'oauth') throw new Error('Conexão não configurada');
-  const leituras = criarLeituras({ tools: i.tools, rpc: clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }) });
+  const leituras = criarLeituras({ tools: i.tools, rpc: comQueda(clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }), { raiz, nome, apps: [nome] }) });
   for await (const linha of createInterface({ input: process.stdin })) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }

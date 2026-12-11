@@ -9,6 +9,7 @@ import { REVY, lerAgentes } from '../agente/agentes.mjs';
 import { contasDoColaborador, contasDoRegistro, ehDono, listarAtivas, podeUsar, sincronizarContas } from './composio-donas.mjs';
 import { agentesDaPessoa, lerPessoas } from '../pessoas/pessoa.mjs';
 import { gravarAtomico } from '../comum/util.mjs';
+import { comQueda } from './quedas.mjs';
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function resultado(r) {
@@ -221,7 +222,7 @@ async function iniciar() {
   const raiz = raizDoWorkspace();
   const i = validarIntegracoes(lerIntegracoes(raiz)).composio;
   if (!i || i.modo !== 'leitura') throw new Error('Composio de leitura não configurada');
-  const chamar = clienteComposio({ url: expandir(i.url), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v)])) });
+  const chamar = comQueda(clienteComposio({ url: expandir(i.url), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v)])) }), { raiz, nome: 'composio', apps: Object.keys(i.toolkits ?? {}) });
   const appDe = Object.fromEntries(Object.entries(i.toolkits ?? {}).flatMap(([app, ts]) => ts.map(t => [t, app])));
   // Com BRAIN_PESSOA (um adaptador por dono, composio_<p>) as contas saem do registro em disco e só entram as que a
   // pessoa pode usar (ops/conexoes/composio-donas.mjs). Consultar a Composio app por app custava ~1 s cada; a conferência
