@@ -12,7 +12,7 @@
 
 .falha-leitura{margin-top:20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 18px;border:1px solid color-mix(in srgb,var(--error) 45%,transparent);border-radius:12px;background:color-mix(in srgb,var(--error) 6%,transparent)}
 .falha-leitura strong{font-size:14px;color:var(--ink)}
-.falha-leitura p{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--red);overflow-wrap:anywhere}
+.falha-leitura p{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
 .falha-leitura[hidden]{display:none}
 
 .vps{margin-top:20px}

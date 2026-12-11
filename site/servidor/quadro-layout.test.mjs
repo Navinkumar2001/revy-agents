@@ -116,6 +116,12 @@ test('releitura que falha mostra o erro sem apagar o último quadro; Tentar de n
   await p.locator('#quadro-tentar').evaluate((b) => b.click()); // o botão está escondido: a releitura vem do clique
   await p.locator('#quadro-erro').waitFor({ state: 'visible' });
   assert.match(await p.locator('#quadro-erro-texto').textContent(), /500/);
+  // Erro de leitura não é estado destrutivo: o detalhe do servidor fica no cinza secundário, como nas outras telas.
+  const cores = await p.locator('#quadro-erro-texto').evaluate((n) => {
+    const cor = (v) => { const s = document.createElement('span'); s.style.color = v; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+    return { detalhe: getComputedStyle(n).color, cinza: cor('var(--muted)') };
+  });
+  assert.equal(cores.detalhe, cores.cinza, 'detalhe em cinza, não em vermelho');
   assert.deepEqual(await naColuna(p, 'travou'), ['Vai travar']);
   estado.falhar = false;
   await p.locator('#quadro-tentar').click();
