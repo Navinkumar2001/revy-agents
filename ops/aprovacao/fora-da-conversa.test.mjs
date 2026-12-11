@@ -1,9 +1,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { destinoDaRotina, destinoEhDaPessoa, enviarForaDaConversa } from "./fora-da-conversa.mjs";
+import { destinoDaRotina, destinoEhDaPessoa, entradaDoBotDaChave, enviarForaDaConversa } from "./fora-da-conversa.mjs";
 
 const temporarias = [];
 after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true }); });
@@ -104,4 +104,45 @@ test("destinoEhDaPessoa com a entrada do agente: só o chat cadastrado da própr
   assert.equal(conversa("lu", "dona--financas", "990000000002"), false);
   assert.equal(conversa("lu", "lu--vendas", "990000000002"), false);
   assert.equal(destinoEhDaPessoa(raizComBot({ modulos: {} }), "lu", { canal: "telegram", destino: "990000000002", entrada: "lu--financas" }), false);
+});
+
+// ---- "Não fiz" do plugin numa conversa com o bot do agente (ops/agente/plugin/index.js) ----
+
+const TOKEN_FINANCAS = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+test("entradaDoBotDaChave: só a chave de conversa com o bot de um agente no Telegram", () => {
+  assert.equal(entradaDoBotDaChave("agent:lu--financas:telegram:direct:990000000002"), "lu--financas");
+  assert.equal(entradaDoBotDaChave("agent:lu:telegram:direct:990000000002"), undefined);
+  assert.equal(entradaDoBotDaChave("agent:lu--financas:whatsapp:direct:+5551900000002"), undefined);
+  assert.equal(entradaDoBotDaChave("agent:lu--financas:main"), undefined);
+  assert.equal(entradaDoBotDaChave(undefined), undefined);
+});
+
+test("'Não fiz' da colaboradora no bot do agente, sem telegramMultipessoa: sai pela conta do agente ao chat dela, nunca ao privado do dono", async (t) => {
+  const r = raizComBot();
+  writeFileSync(join(r, ".env"), `TELEGRAM_BOT_TOKEN_FINANCAS=${TOKEN_FINANCAS}\n`);
+  const chave = "agent:lu--financas:telegram:direct:990000000002";
+  const pedidos = [], aoDono = [];
+  const fetchAntes = globalThis.fetch, saidaAntes = process.env.BRAIN_TELEGRAM_SAIDA;
+  delete process.env.BRAIN_TELEGRAM_SAIDA;
+  globalThis.fetch = async (url, init) => { pedidos.push({ url, corpo: JSON.parse(init.body) }); return { ok: true, json: async () => ({ result: { message_id: 1 } }) }; };
+  t.after(() => { globalThis.fetch = fetchAntes; if (saidaAntes !== undefined) process.env.BRAIN_TELEGRAM_SAIDA = saidaAntes; });
+  // A chamada do plugin: os mesmos argumentos e só os envios que ele passa (sem enviarAPessoa nem enviarPeloBot).
+  const enviarAoDono = async (texto) => aoDono.push(texto);
+  await enviarForaDaConversa(r, { canal: "telegram", pessoa: "lu", destino: { chat: "990000000002" }, entrada: entradaDoBotDaChave(chave) }, "Não fiz: x.", { enviarAoDono, enviarPeloZap: async () => {} });
+  assert.deepEqual(aoDono, []);
+  assert.equal(pedidos.length, 1);
+  assert.ok(pedidos[0].url.includes(`/bot${TOKEN_FINANCAS}/`));
+  assert.equal(pedidos[0].corpo.chat_id, 990000000002);
+  assert.notEqual(pedidos[0].corpo.chat_id, 990000000001);
+  // Sem a entrada (o plugin antes desta correção), o mesmo aviso ia ao privado do dono.
+  await enviarForaDaConversa(r, { canal: "telegram", pessoa: "lu", destino: { chat: "990000000002" } }, "Não fiz: x.", { enviarAoDono, enviarPeloZap: async () => {} });
+  assert.deepEqual(aoDono, ["Não fiz: x."]);
+});
+
+test("o plugin passa a entrada do bot da conversa no 'Não fiz' e não cai no privado do dono quando o módulo não carrega", () => {
+  const plugin = readFileSync(new URL("../agente/plugin/index.js", import.meta.url), "utf8");
+  const bloco = plugin.slice(plugin.indexOf("const aviso = `Não fiz:"), plugin.indexOf("\"Não fiz\" não saiu"));
+  assert.match(bloco, /enviarForaDaConversa\(WORKSPACE, \{ canal, pessoa: a\.pessoaDe\(ctx\), destino: quando, entrada: f\.entradaDoBotDaChave\(ctx\.sessionKey\) \}/);
+  assert.match(bloco, /catch \{ envio = doBotDoAgente \? Promise\.reject/);
 });

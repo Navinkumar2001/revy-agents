@@ -210,11 +210,14 @@ export default {
             try { if ((await a.lerAprovacao(a.registro, id))?.estado !== "pendente") return; } catch { return; }
             const aviso = `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`;
             const antigo = () => (canal === "whatsapp" ? enviarPeloZap(destino, aviso) : enviarAoDono(aviso));
+            // Conversa com o bot de um agente: o aviso sai pelo mesmo bot (fora-da-conversa.mjs) e nunca cai no privado do dono.
+            const doBotDoAgente = /^agent:[^:]+--[^:]+:telegram:direct:/.test(String(ctx.sessionKey ?? ""));
             let envio;
             try {
               const quando = canal === "telegram" ? { ...destino, chat: daChave(ctx)?.[2] ?? destino.chat } : destino;
-              envio = (await fora).enviarForaDaConversa(WORKSPACE, { canal, pessoa: a.pessoaDe(ctx), destino: quando }, aviso, { enviarAoDono, enviarPeloZap });
-            } catch { envio = antigo(); }
+              const f = await fora;
+              envio = f.enviarForaDaConversa(WORKSPACE, { canal, pessoa: a.pessoaDe(ctx), destino: quando, entrada: f.entradaDoBotDaChave(ctx.sessionKey) }, aviso, { enviarAoDono, enviarPeloZap });
+            } catch { envio = doBotDoAgente ? Promise.reject(new Error("fora-da-conversa.mjs não carregou")) : antigo(); }
             envio.catch((e) => api.logger?.warn?.(`brain-tetos: "Não fiz" não saiu: ${e?.message}`));
           }, a.VALIDADE_MS + 1000).unref?.();
         }

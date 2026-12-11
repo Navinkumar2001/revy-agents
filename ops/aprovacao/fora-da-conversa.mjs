@@ -17,6 +17,12 @@ export function destinoDaRotina(raiz, pessoa, { estado }) {
 // Entrada de agente (`pessoa--agente`, só quando a conversa foi com o bot dele): a mensagem sai pelo mesmo bot, nunca pelo da Revy.
 const doBotDoAgente = (entrada) => typeof entrada === "string" && entrada.includes("--");
 
+// A entrada de uma conversa com o bot de um agente, pela chave da sessão (agent:<pessoa>--<agente>:telegram:direct:<id>);
+// undefined em qualquer outra conversa. O plugin passa esta entrada no "Não fiz" para o aviso sair pelo mesmo bot.
+export function entradaDoBotDaChave(chave) {
+  return /^agent:([^:]+--[^:]+):telegram:direct:\d+$/.exec(String(chave ?? ""))?.[1];
+}
+
 export async function enviarForaDaConversa(raiz, { canal, pessoa, destino, entrada }, texto, { enviarAoDono, enviarPeloZap, enviarAPessoa = (alvo, t) => enviarAPessoaNoTelegram(raiz, alvo, t), enviarPeloBot = (alvo, t) => enviarPeloBotDoAgente(raiz, alvo, t) }) {
   if (canal === "whatsapp") return enviarPeloZap(destino, texto);
   if (canal !== "telegram") return;
