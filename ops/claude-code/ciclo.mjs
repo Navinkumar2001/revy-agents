@@ -354,12 +354,25 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   //  - card da esteira (e.card): o remoto tem que ser o repo do card (e.slug), de qualquer dono, e o gh do servidor tem que
   //    poder escrever nele (ADMIN, MAINTAIN ou WRITE) com ele fora do arquivo. Público ou privado.
   // `fresco`: ignora o cache e.visto (o push na padrão confere a cada vez; um repo pode virar público ou perder o acesso no meio).
+  // O remoto é lido no mesmo contexto do push (gitWt: GIT_DIR e GIT_WORK_TREE da worktree, depois de conferir o .git) e
+  // com --all: o git resolve o destino do push pelo mesmo caminho, com a config da worktree, o includeIf da branch, o
+  // insteadOf/pushInsteadOf e todos os url e pushurl. Toda linha tem que apontar para o mesmo repo (revisão da Task 6, I1).
+  // Empurrar para a URL explícita não fecharia isso: o pushInsteadOf reescreve a URL explícita também.
   async function destinoPermitido(e, fresco = false) {
-    const f = await git(e.principal, ["config", "--get", "remote.origin.url"]);
-    const p = await git(e.principal, ["remote", "get-url", "--push", "origin"]);
     const card = e.card != null;
-    const d = destinoDoRemoto(f.stdout.trim(), p.stdout.trim(), e.slug, { qualquerDono: card });
-    if (!d.ok) return { ok: false, erro: `Remoto não confere (${d.motivo}): commit ficou local em ${e.branch}.` };
+    const recusa = (motivo) => ({ ok: false, erro: `Remoto não confere (${motivo}): commit ficou local em ${e.branch}.` });
+    try { conferirPonteiro(e); } catch (x) { return { ok: false, erro: x.message }; }
+    const linhas = async (args) => { const r = await gitWt(e, args); return r.status === 0 ? r.stdout.split("\n").map((l) => l.trim()).filter(Boolean) : []; };
+    const fetches = await linhas(["remote", "get-url", "--all", "origin"]);
+    const pushes = await linhas(["remote", "get-url", "--push", "--all", "origin"]);
+    if (!fetches.length || !pushes.length) return recusa("o remoto não é um repo do GitHub");
+    let d = null;
+    for (const f of fetches) for (const p of pushes) {
+      const x = destinoDoRemoto(f, p, e.slug, { qualquerDono: card });
+      if (!x.ok) return recusa(x.motivo);
+      if (d && x.slug.toLowerCase() !== d.slug.toLowerCase()) return recusa("o remoto aponta para mais de um repo");
+      d = x;
+    }
     if (card && (fresco || e.visto !== d.slug)) {
       const g = await executar("gh", ["repo", "view", d.slug, "--json", "viewerPermission,isArchived"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como sem permissão */ }

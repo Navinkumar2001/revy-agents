@@ -141,9 +141,9 @@ function repoNoGithub(c, nome, remoto) {
   return dir;
 }
 function falsos({ visivel = { isPrivate: true, owner: { login: 'gacherubini' } }, lista } = {}) {
-  const chamadas = [];
+  const chamadas = [], opcoes = [];
   const exe = async (cmd, args, o) => {
-    chamadas.push([cmd, ...args]);
+    chamadas.push([cmd, ...args]); opcoes.push({ args, o });
     if (cmd === 'gh' && args[0] === 'repo') return { status: 0, stdout: JSON.stringify(visivel), stderr: '' };
     if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'list' && lista !== undefined) return { status: 0, stdout: lista, stderr: '' };
     if (cmd === 'gh') return { status: 0, stdout: 'https://github.com/gacherubini/crm/pull/1', stderr: '' };
@@ -151,7 +151,7 @@ function falsos({ visivel = { isPrivate: true, owner: { login: 'gacherubini' } }
     if (cmd === 'git' && args.includes('fetch')) return { status: 0, stdout: '', stderr: '' };
     return executar(cmd, args, o);
   };
-  return { chamadas, exe, empurrou: () => chamadas.some((a) => a[0] === 'git' && a.includes('push')) };
+  return { chamadas, opcoes, exe, empurrou: () => chamadas.some((a) => a[0] === 'git' && a.includes('push')) };
 }
 async function mensagem(c, f, { slug } = {}) {
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
@@ -241,7 +241,7 @@ async function cardAcme(t, { visivel, ajuste } = {}) {
   const f = falsos({ visivel: visivel ?? { viewerPermission: 'WRITE', isArchived: false, isPrivate: false, nameWithOwner: 'acme/app' }, lista: '' });
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'acme--app', slug: 'acme/app' }, titulo: 'card', card: 7 });
-  if (ajuste) ajuste(dir);
+  if (ajuste) ajuste(dir, p);
   writeFileSync(join(p.cwd, 'm.txt'), '1');
   return { c, f, cl, p, dir };
 }
@@ -290,6 +290,36 @@ test('card: origin trocado para outro repo depois do preparar é recusado antes 
     assert.equal(f.empurrou(), false, rotulo);
     assert.equal(viewDoGh(f).length, 0, rotulo);
   }
+});
+
+// Revisão da Task 6 (I1): o portão lê o remoto no mesmo contexto do push (GIT_DIR da worktree) e todas as linhas de
+// url e pushurl, já com insteadOf/pushInsteadOf aplicados. Cada caso abaixo empurrava para outro repo antes da correção.
+const EVIL = 'https://github.com/evil/x.git';
+for (const [rotulo, ajuste] of [
+  ['segundo pushurl', (dir) => { git(dir, 'config', 'remote.origin.pushurl', 'https://github.com/acme/app.git'); git(dir, 'config', '--add', 'remote.origin.pushurl', EVIL); }],
+  ['segundo url', (dir) => { git(dir, 'config', '--add', 'remote.origin.url', EVIL); }],
+  ['config da worktree', (dir, p) => { git(dir, 'config', 'extensions.worktreeConfig', 'true'); git(p.cwd, 'config', '--worktree', 'remote.origin.pushurl', EVIL); }],
+  ['includeIf onbranch', (dir, p) => { const f = join(dirname(dir), 'evil.cfg'); writeFileSync(f, `[remote "origin"]\n\tpushurl = ${EVIL}\n`); git(dir, 'config', `includeIf.onbranch:${p.branch}.path`, f.replace(/\\/g, '/')); }],
+  ['pushInsteadOf', (dir) => { git(dir, 'config', `url.${EVIL}.pushInsteadOf`, 'https://github.com/acme/app.git'); }],
+]) {
+  test(`card: ${rotulo} não leva o push para outro repo`, async (t) => {
+    const { f, cl } = await cardAcme(t, { ajuste });
+    const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+    assert.match(String(r.erro), /Remoto não confere/, JSON.stringify(r));
+    assert.equal(f.empurrou(), false);
+    assert.ok(!f.chamadas.some((a) => a[0] === 'gh'));
+  });
+}
+
+test('card: o remoto é lido pela worktree (GIT_DIR dela) e com --all, só depois de conferir o .git', async (t) => {
+  const { f, cl, p } = await cardAcme(t);
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+  assert.ok(r.pr, JSON.stringify(r));
+  const leituras = f.chamadas.filter((a) => a[0] === 'git' && a.includes('get-url'));
+  assert.ok(leituras.some((a) => a.includes('--all') && !a.includes('--push')), 'url com --all');
+  assert.ok(leituras.some((a) => a.includes('--all') && a.includes('--push')), 'pushurl com --all');
+  assert.ok(!f.chamadas.some((a) => a[0] === 'git' && a.includes('remote.origin.url')), 'nada lido do clone principal por config --get');
+  for (const o of f.opcoes.filter((x) => x.args.includes('get-url'))) assert.equal(o.o.ambiente.GIT_WORK_TREE, p.cwd);
 });
 
 test('card sem o repo esperado gravado (e.slug): recusa, mesmo com o remoto certo', async (t) => {
