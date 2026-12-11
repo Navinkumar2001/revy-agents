@@ -369,10 +369,10 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
-    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, modeloClaude: card.modelo ?? null, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
-      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: card.modelo ?? null, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);
