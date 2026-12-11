@@ -18,6 +18,11 @@ test("freios fora de faixa dão 400; processos vai até 4", () => {
   assert.throws(() => validarEsteira({ freios: { voltas: 1.5 } }), status400());
   assert.equal(validarEsteira({ freios: { voltas: 20, processos: 4 } }).freios.processos, 4);
 });
+test("o padrão liga qa e review", () => {
+  const e = validarEsteira({});
+  assert.equal(e.etapas.qa, true);
+  assert.equal(e.etapas.review, true);
+});
 test("etapa desconhecida dá 400; etapas parciais completam com o padrão", () => {
   assert.throws(() => validarEsteira({ etapas: { voo: true } }), status400());
   assert.equal(validarEsteira({ etapas: { qa: true } }).etapas.qa, true);

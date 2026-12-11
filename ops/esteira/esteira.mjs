@@ -358,7 +358,7 @@ export function criarEsteira({
     if (resposta) await naConversa(dono, "assistant", resposta);
     if (etapa === "dev") return concluirDev(dono, resultado, despacho, entrada?.parar.signal);
     const pasta = pastaDeTrabalho(raiz, numero);
-    const p = pronta(etapa, pasta);
+    const p = pronta(etapa, pasta, { ligadas: ligadasDe(dono.agente) });
     if (!p.ok) {
       await anotar(numero, "incompleta", { etapa, motivo: p.motivo });
       if (await jaReabriu(numero, etapa)) return travar(numero, `A etapa ${etapa} não fechou duas vezes: ${p.motivo}.`, despacho);

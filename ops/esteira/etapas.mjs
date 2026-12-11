@@ -15,6 +15,8 @@ export const SKILLS_DA_ETAPA = Object.freeze({
 export const EMBUTIDAS = Object.freeze(["run", "security-review"]);
 export const COM_O_DONO = Object.freeze(["grill", "produto", "design"]);
 export const EM_SEGUNDO_PLANO = Object.freeze(["dev", "qa", "review"]);
+// Etapas que o Configurar deixa ligar hoje; a entrega 3 acrescenta "design".
+export const ETAPAS_NO_AR = Object.freeze(["grill", "produto", "dev", "qa", "review", "seguranca"]);
 
 // Respostas 4 e 5 da sonda (docs/superpowers/ledgers/2026-12-10-desenvolvedor-1-sonda.md): `/skill` como mensagem abre a
 // skill (sem "Unknown command"), e só o comando da primeira linha é expandido. Se a VPS discordar, muda aqui.
@@ -25,7 +27,9 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
   const on = (e) => ligadas?.[e] !== false && (ligadas?.[e] === true || ESTEIRA_PADRAO.etapas[e]);
   const enxuto = card?.tamanho === "pequeno" || card?.tipo === "refactor";
   const etapa = card?.etapa;
-  if (etapa === "dev") return "pr";
+  if (etapa === "dev") return on("qa") ? "qa" : on("review") ? "review" : "pr";
+  if (etapa === "qa") return on("review") ? "review" : "pr";
+  if (etapa === "review") return "pr";
   if (etapa === "aprovacao") return "dev";
   if (etapa === "grill" && !enxuto && on("produto")) return "produto";
   if ((etapa === "grill" || etapa === "produto") && !enxuto && card?.tela !== false && on("design")) return "design";
@@ -43,7 +47,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
       '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"checagem":"<comando>","preparo":"<comando ou vazio>"} -->',
       "Primeiro card deste repo (nenhum comando de checagem guardado ainda): proponha checagem e preparo lendo package.json, Makefile, pyproject.toml e AGENTS.md, e confirme os dois por AskUserQuestion antes de gravar o bloco.",
-      `Se o tamanho for pequeno (o card pula Produto e Design), grave também um ${spec} curto, com a seção "## Critérios de aceite" numerada e "Como verificar:" em cada item: a PR tira Summary e Acceptance criteria dele.`,
+      `Se o card é pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
     ].join("\n");
   }
   if (etapa === "produto") {
@@ -133,13 +137,24 @@ function itensDaSecao(textoSpec, titulo) {
 export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
 export const lerCriterios = (textoSpec) => itensDaSecao(textoSpec, "Critérios de aceite");
 
-export function pronta(etapa, pasta) {
+const criteriosValidos = (txt) => {
+  const c = itensDaSecao(txt, "Critérios de aceite");
+  return c.length > 0 && c.every((i) => /Como verificar:/i.test(i));
+};
+
+// `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem).
+export function pronta(etapa, pasta, { ligadas } = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     if (!existsSync(decisoes)) return { ok: false, motivo: "falta o decisoes.md" };
     const marcador = lerMarcador(readFileSync(decisoes, "utf8"));
     if (!marcador) return { ok: false, motivo: "o decisoes.md não tem o bloco esteira válido" };
-    if (marcador.tamanho === "pequeno" && !existsSync(spec)) return { ok: false, motivo: "falta o spec.md do card pequeno" };
+    const semProduto = marcador.tamanho === "pequeno" || marcador.tipo === "refactor"
+      || (ligadas?.produto ?? ESTEIRA_PADRAO.etapas.produto) === false;
+    if (semProduto) {
+      const falta = { ok: false, motivo: "card sem Produto precisa de spec.md curto com critérios de aceite" };
+      if (!existsSync(spec) || !criteriosValidos(readFileSync(spec, "utf8"))) return falta;
+    }
     return { ok: true };
   }
   if (etapa === "produto") {

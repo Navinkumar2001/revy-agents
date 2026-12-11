@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EMBUTIDAS, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ETAPAS_NO_AR, EMBUTIDAS, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
-const todas = { grill: true, produto: true, design: true, dev: true };
+const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
 const marcador = (o) => `# Decisões\n\n<!-- esteira ${JSON.stringify({ tipo: "feature", tamanho: "medio", tela: true, checagem: "npm test", preparo: "", ...o })} -->\n`;
 
@@ -25,7 +25,7 @@ test("seguinte: com tela e design ligado, produto vai para design; desligado, pu
 });
 test("seguinte: produto desligado pula; dev vai para pr", () => {
   assert.equal(seguinte({ etapa: "grill", tamanho: "medio", tela: false }, { ...todas, produto: false }), "aprovacao");
-  assert.equal(seguinte({ etapa: "dev" }, todas), "pr");
+  assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false }), "pr");
 });
 
 test("pedidoDaEtapa grill: comando na primeira linha, nota com research-skills-matt, pedido e mensagens", () => {
@@ -92,13 +92,38 @@ test("pronta produto: critério sem Como verificar; completo passa; sem arquivo 
   writeFileSync(join(p, "spec.md"), "## Critérios de aceite\n1. Faz A\n   Como verificar: abrir\n2. Faz B. Como verificar: rodar\n");
   assert.deepEqual(pronta("produto", p), { ok: true });
 });
+test("seguinte: dev vai para qa, depois review, depois pr; pula o desligado", () => {
+  assert.equal(seguinte({ etapa: "dev" }, todas), "qa");
+  assert.equal(seguinte({ etapa: "qa" }, todas), "review");
+  assert.equal(seguinte({ etapa: "review" }, todas), "pr");
+  assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false }), "review");
+  assert.equal(seguinte({ etapa: "qa" }, { ...todas, review: false }), "pr");
+  assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false }), "pr");
+});
+test("ETAPAS_NO_AR não tem design e tem qa e review", () => {
+  assert.ok(!ETAPAS_NO_AR.includes("design"));
+  assert.ok(ETAPAS_NO_AR.includes("qa") && ETAPAS_NO_AR.includes("review"));
+});
+test("pronta grill: card sem Produto (pequeno, refactor, produto desligado) exige spec.md curto", () => {
+  const motivo = "card sem Produto precisa de spec.md curto com critérios de aceite";
+  for (const [m, lig] of [[{ tamanho: "pequeno" }, todas], [{ tipo: "refactor" }, todas], [{ tamanho: "medio" }, { ...todas, produto: false }]]) {
+    const p = pasta();
+    writeFileSync(join(p, "decisoes.md"), marcador(m));
+    assert.deepEqual(pronta("grill", p, { ligadas: lig }), { ok: false, motivo });
+    writeFileSync(join(p, "spec.md"), "## Critérios de aceite\n1. A. Como verificar: x\n");
+    assert.deepEqual(pronta("grill", p, { ligadas: lig }), { ok: true });
+  }
+  const q = pasta();
+  writeFileSync(join(q, "decisoes.md"), marcador({ tamanho: "medio" }));
+  assert.deepEqual(pronta("grill", q, { ligadas: todas }), { ok: true });
+});
 test("pronta grill: precisa do marcador; pequeno exige spec.md; medio não", () => {
   const p = pasta();
   assert.equal(pronta("grill", p).ok, false);
   writeFileSync(join(p, "decisoes.md"), "sem bloco");
   assert.equal(pronta("grill", p).ok, false);
   writeFileSync(join(p, "decisoes.md"), marcador({ tamanho: "pequeno" }));
-  assert.deepEqual(pronta("grill", p), { ok: false, motivo: "falta o spec.md do card pequeno" });
+  assert.deepEqual(pronta("grill", p), { ok: false, motivo: "card sem Produto precisa de spec.md curto com critérios de aceite" });
   writeFileSync(join(p, "spec.md"), "## Critérios de aceite\n1. A. Como verificar: x\n");
   assert.deepEqual(pronta("grill", p), { ok: true });
   const q = pasta();
