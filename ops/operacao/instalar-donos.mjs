@@ -29,7 +29,7 @@ export function contem(pai, filho) {
   const rel = relative(dobrarCaixa(caminhoReal(pai)), dobrarCaixa(caminhoReal(filho)));
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
-const mesmaPasta = (a, b) => dobrarCaixa(caminhoReal(a)) === dobrarCaixa(caminhoReal(b));
+export const mesmaPasta = (a, b) => dobrarCaixa(caminhoReal(a)) === dobrarCaixa(caminhoReal(b));
 
 // ~/.openclaw-<perfil>. Nunca outra pasta, seja qual for o texto do perfil.
 export function pastaDoPerfil(casa, perfil) {

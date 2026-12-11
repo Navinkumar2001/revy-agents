@@ -30,10 +30,10 @@ import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { SAIDA_CANCELADO, SAIDA_SEM_TERMINAL } from "../comum/terminal.mjs";
 import { lerSenhas, pedirSenhaNova } from "../pessoas/senha.mjs";
 import { MAX_SAIDA, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, ateDarCerto, bancoDoWorkspace, dormirDeVerdade } from "./instalar-comum.mjs";
-import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados } from "./instalar-donos.mjs";
+import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, mesmaPasta } from "./instalar-donos.mjs";
 import { atualizar, desinstalar } from "./instalar-manutencao.mjs";
 import { conferirRequisitos } from "./instalar-requisitos.mjs";
-import { instalarRuntime, pastaDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
+import { descreverRuntime, instalarRuntime, pastaDoRuntime, runtimeEmDia, versaoFixa } from "./instalar-runtime.mjs";
 import {
   FaltaIdentidade, MODELO_WORKSPACE, anotarPastaDeAntes, copiarModelo, donoDaInstalacao, exigirMesmoWorkspace, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
 } from "./instalar-workspace.mjs";
@@ -137,7 +137,7 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     // Trocar de nome só depois de desinstalar, e o do banco nem assim: o volume com os dados tem o nome de antes.
     const instalacao = lerInstalacao({ motor });
     exigirNomesGravados(instalacao, nomesDe, { ws, campos: instalacao?.desinstalado ? ["projetoBanco"] : undefined, depois: "rode de novo; para trocar de nome, depois disso rode node ops/operacao/instalar.mjs --desinstalar" });
-    exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalando: true });
+    const jaRegistrados = exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalando: true });
 
     const { faltas, avisos } = requisitos();
     if (faltas.length) {
@@ -151,6 +151,12 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     // Com uma atualização cortada no meio, o runtime e o node_modules podem estar pela metade: quem sabe terminar é ela.
     const inacabada = instalacao?.atualizando === true;
     if (!inacabada) {
+      // No Windows arquivo em uso não é substituído, e nos outros o gateway ficaria com metade da versão nova.
+      if (jaRegistrados.some((r) => r.motor && mesmaPasta(r.motor, motor)) && !runtimeEmDia(motor)) {
+        const qual = descreverRuntime(motor);
+        erro(`o OpenClaw deste motor está ${qual === "ausente" ? qual : `na versão ${qual}`}, e o certo é ${versaoFixa(motor)}; os serviços estão registrados e podem estar usando a pasta. Não troquei nada: rode node ops/operacao/instalar.mjs --atualizar, que faz a troca e reinicia os serviços`);
+        return SAIDA.erro;
+      }
       const feito = runtime();
       log(`OpenClaw ${versaoFixa(motor)}: ${feito === "instalado" ? `instalado em ${pastaDoRuntime(motor)}` : "em dia"}`);
     }

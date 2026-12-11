@@ -9,6 +9,7 @@ import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { conferirSenha, definirSenha, lerSenhas } from "../pessoas/senha.mjs";
+import { donoDoPerfil } from "./instalar-donos.mjs";
 import { acharBash } from "./servico.mjs";
 import {
   FALTA_SENHA, SAIDA, bancoDoWorkspace, definirSenhaDaInstalacao, esperarSaude, instalar, principal, validarConfigDoGateway,
@@ -261,6 +262,7 @@ test("serviços, perfil e banco deste mesmo motor e workspace, ou de pastas que 
   writeFileSync(join(casa, ".openclaw-revy", "openclaw.json"), JSON.stringify({ plugins: { load: { paths: [`${motor.split("\\").join("/")}/ops/agente/plugin`] } } }));
   mkdirSync(ws);
   writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=a-senha-de-antes\n");
+  porRuntime(motor, "2026.9.6");
   for (const dono of [{ motor, workspace: ws }, { motor: join(casa, "motor-que-sumiu"), workspace: ws }, { motor: join(casa, "motor-que-sumiu"), workspace: join(casa, "ws-que-sumiu") }]) {
     const d = dep({ registros: () => [{ rotulo: "revy-gateway", ...dono }], donoDoBanco: () => dono });
     assert.equal(await instalar({ workspace: ws }, d), SAIDA.faltaSenha, linhas.at(-1));
@@ -440,6 +442,24 @@ test("instalacao.json anota se a pasta já tinha outras coisas, mesmo se a prime
       assert.equal(lerInstalacao({ motor }).jaTinhaConteudo, esperado);
     }
   }
+});
+
+test("runtime velho ou pela metade com os serviços de pé: não troca ao vivo, manda rodar o --atualizar; sem serviço deste motor, instala", async (t) => {
+  const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
+  const registros = () => [{ rotulo: "revy-gateway", motor, workspace: ws }];
+  for (const [version, qual] of [["2026.1.1", "2026.1.1"], ["2026.9.6", "2026.9.6 pela metade"], [null, "ausente"]]) {
+    rmSync(join(motor, "runtime"), { recursive: true, force: true });
+    if (version) porRuntime(motor, version);
+    if (version === "2026.9.6") rmSync(join(motor, "runtime", ".completo"));
+    ordem.length = 0;
+    assert.equal(await instalar({ workspace: ws }, dep({ registros })), SAIDA.erro);
+    assert.equal(linhas.at(-1), `o OpenClaw deste motor está ${qual === "ausente" ? "ausente" : `na versão ${qual}`}, e o certo é 2026.9.6; os serviços estão registrados e podem estar usando a pasta. Não troquei nada: rode node ops/operacao/instalar.mjs --atualizar, que faz a troca e reinicia os serviços`);
+    assert.deepEqual(ordem, ["requisitos"]);
+    assert.equal(existsSync(ws), false);
+  }
+  const deAntes = () => [{ rotulo: "revy-gateway", motor: join(casa, "motor-que-sumiu"), workspace: ws }];
+  assert.equal(await instalar({ workspace: ws }, dep({ registros: deAntes })), SAIDA.faltaSenha);
+  assert.ok(ordem.includes("runtime"));
 });
 
 test("config recusada: para com 12 e mostra o fim da saída sem segredo", async (t) => {
@@ -658,7 +678,9 @@ test("validarConfig com o gateway.sh de verdade: config gerada no perfil do work
   const validarConfig = (alvo) => (saida = validarConfigDoGateway(alvo, { motor, ambiente }));
   assert.equal(await instalar({ workspace: ws }, dep({ motor, validarConfig })), SAIDA.faltaSenha, linhas.join("\n"));
   assert.match(saida.stdout, /OPENCLAW-FALSO --profile revy config validate \[\]/);
-  assert.equal(existsSync(join(casa, ".openclaw-revy", "openclaw.json")), true);
+  // É por esta config que o --desinstalar prova de quem é a pasta.
+  assert.equal(donoDoPerfil(join(casa, ".openclaw-revy"), { motor }).dono, "daqui");
+  assert.equal(donoDoPerfil(join(casa, ".openclaw-revy"), { motor: raizDoMotor() }).dono, "outra");
   for (const d of [".openclaw", ".openclaw-outro-brain"]) assert.equal(existsSync(join(casa, d)), false);
 });
 

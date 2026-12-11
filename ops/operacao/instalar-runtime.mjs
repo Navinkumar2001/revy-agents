@@ -36,6 +36,12 @@ export function runtimeEmDia(motor = raizDoMotor()) {
   return versaoDoRuntime(motor) === fixa && terminou(motor, fixa);
 }
 
+// A versão que está em runtime/, para dizer à pessoa.
+export function descreverRuntime(motor = raizDoMotor()) {
+  const instalada = versaoDoRuntime(motor);
+  return instalada && !terminou(motor, instalada) ? `${instalada} pela metade` : (instalada ?? "ausente");
+}
+
 export function acharNpm({ node = process.execPath, plataforma = process.platform, existe = existsSync } = {}) {
   const base = dirname(node);
   const caminho = plataforma === "win32"
