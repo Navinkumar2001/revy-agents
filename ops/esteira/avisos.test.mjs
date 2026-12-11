@@ -53,7 +53,19 @@ test("só o motivo é mascarado, antes de cortar; título e link sobrevivem", as
   assert.ok(!enviados[0].includes(segredo));
   assert.ok(enviados[0].startsWith("Travou: Título (o/r): falhou com "));
   assert.ok(enviados[0].endsWith("https://p.com/conversa?abrir=abc"));
-  const meio = `${"a ".repeat(95)}${segredo}`;
+  // O segredo começa no caractere 190: cortar antes de mascarar deixaria 10 caracteres dele no aviso.
+  const meio = `${"a ".repeat(95)}${segredo} ${"b ".repeat(30)}`;
   await a.depois("fazendo", { estado: "travou", titulo: "T", repo: "o/r", motivo: meio });
-  assert.ok(!enviados[1].includes(segredo.slice(0, 12)), "nenhum prefixo do segredo sobra no corte");
+  assert.match(enviados[1], /…$/, "o corte aconteceu");
+  for (let n = 6; n <= segredo.length; n++) assert.ok(!enviados[1].includes(segredo.slice(0, n)), `prefixo de ${n} caracteres sobrou`);
+});
+
+test("segredo achado só pelo padrão (sem lista literal): o motivo some, título e link ficam", async () => {
+  const chave = "sk-ant-api03-ZXCVBNMASDFGHJKLQWERTYUIOP1234567890abcd";
+  const enviados = [];
+  const a = criarAvisos({ enviarAoDono: async (t) => { enviados.push(t); }, env: { PAINEL_DOMINIO: "p.com" }, segredos: () => [] });
+  await a.depois("fazendo", { estado: "travou", titulo: "Título", repo: "o/r", conversa: "abc", motivo: `deu erro com a chave ${chave}` });
+  assert.ok(!enviados[0].includes(chave) && !enviados[0].includes("sk-ant"));
+  assert.ok(enviados[0].startsWith("Travou: Título (o/r): "));
+  assert.ok(enviados[0].endsWith("https://p.com/conversa?abrir=abc"));
 });

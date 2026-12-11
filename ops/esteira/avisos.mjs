@@ -12,7 +12,7 @@ export function linkDoCard(conversa, env = process.env) {
 }
 
 // Uma linha só: espaços e quebras juntados, motivo cortado em 200 caracteres. Outro estado: null.
-export function textoDoAviso(card, { link = null, segredos = [] } = {}) {
+export function textoDoAviso(card, { link = null, segredos = segredosPadrao() } = {}) {
   const base = `${uma(card?.titulo)} (${uma(card?.repo)})`;
   let texto;
   if (card?.estado === "pr-pronta") texto = `PR pronta: ${base}`;
