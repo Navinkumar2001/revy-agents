@@ -2019,7 +2019,7 @@ function retomar(id) {
   seguirFila(id);
 }
 // Apagar some da lista na hora e só vai ao banco (que só esconde: a linha fica) quando o aviso com Desfazer vai embora,
-// em 6 s ou trocado por outro aviso. Fechar a página antes disso não apaga nada. Enquanto espera, a releitura não traz de
+// em 6 s; outro aviso que chegue espera na fila (toast.mjs). Fechar a página antes disso não apaga nada. Enquanto espera, a releitura não traz de
 // volta (`ocultando`, lá em cima).
 function apagarComDesfazer(texto, ids, antes) {
   for (const id of ids) ocultando.add(id);

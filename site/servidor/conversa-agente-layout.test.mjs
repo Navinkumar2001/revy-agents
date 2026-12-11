@@ -205,6 +205,30 @@ test('lixeira de um item: "Conversa apagada · Desfazer"; o teclado alcança o D
   assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
 });
 
+test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece depois dele', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const clique = Date.now();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  await r.p.waitForTimeout(1000);
+  // O mesmo módulo que a página usa: o servidor põe `?v=` no endereço, e outro endereço seria outra fila.
+  await r.p.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => new URL(n).pathname === '/toast.mjs');
+    const { mostrarAviso } = await import(url);
+    mostrarAviso('Salvo.');
+  });
+  await r.p.waitForTimeout(300);
+  assert.deepEqual(ocultar(r), [], 'o "Salvo" não encerrou o Desfazer');
+  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Histórico apagado');
+  assert.equal(await r.p.locator('.toast-acao').textContent(), 'Desfazer');
+  await r.p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Salvo.', null, { timeout: 8000 });
+  assert.ok(Date.now() - clique >= 5500, 'o "Salvo" esperou o Desfazer sair');
+  await r.p.waitForTimeout(300);
+  assert.equal(ocultar(r).length, 1, 'a exclusão foi gravada quando o Desfazer saiu');
+  assert.deepEqual(r.erros, []);
+});
+
 test('?abrir= de uma conversa de agente: o agente e o modelo vêm da conversa, sem linha de troca', sem, async (t) => {
   const r = await abrir(t, `/conversa?abrir=${ID(4)}`);
   await r.p.locator('#cabeca-agente').waitFor();

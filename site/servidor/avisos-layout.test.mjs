@@ -93,7 +93,7 @@ test('aviso com ação: botão de verdade, alcançável pelo teclado, para enqua
   assert.deepEqual(await p.evaluate(() => window.__aviso), ['fez']);
 });
 
-test('aviso com ação: sem clique, some no prazo e chama aoSumir uma vez; um aviso novo encerra o anterior', sem, async (t) => {
+test('aviso com ação: sem clique, some no prazo e chama aoSumir uma vez', sem, async (t) => {
   const { p } = await abrir(t, '/');
   await p.locator('#trilho').waitFor();
   await avisar(p, 'Conversa apagada', { ms: 300, acao: 'Desfazer' });
@@ -101,12 +101,34 @@ test('aviso com ação: sem clique, some no prazo e chama aoSumir uma vez; um av
   await p.waitForTimeout(400);
   assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu']);
   assert.equal(await p.locator('.toast').count(), 0);
-  await avisar(p, 'Primeiro', { ms: 5000, acao: 'Desfazer' });
-  assert.deepEqual(await p.evaluate(() => window.__aviso), []);
-  await p.evaluate(async () => { const { mostrarAviso } = await import('/toast.mjs'); mostrarAviso('Segundo'); });
-  assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu'], 'o aviso trocado encerrou o anterior');
+});
+
+// O Desfazer não é trocado: o que chega no meio espera na fila e aparece depois, na ordem.
+const texto = (p) => p.locator('.toast-texto').textContent();
+const depois = (p, ...textos) => p.evaluate(async (ts) => { const { mostrarAviso } = await import('/toast.mjs'); for (const x of ts) mostrarAviso(x, { ms: 400 }); }, textos);
+test('Desfazer pendente: avisos novos esperam na fila; o Desfazer só sai no prazo ou no clique, e a fila anda depois', sem, async (t) => {
+  const { p } = await abrir(t, '/');
+  await p.locator('#trilho').waitFor();
+  await avisar(p, 'Primeiro', { ms: 1500, acao: 'Desfazer' });
+  await depois(p, 'Segundo', 'Terceiro');
+  assert.deepEqual(await p.evaluate(() => window.__aviso), [], 'o aviso novo não encerrou o Desfazer');
   assert.equal(await p.locator('.toast').count(), 1);
-  assert.equal(await p.locator('.toast').textContent(), 'Segundo');
+  assert.equal(await texto(p), 'Primeiro');
+  await p.waitForFunction(() => window.__aviso.length === 1);
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu']);
+  await p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Segundo');
+  await p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Terceiro');
+  await p.waitForFunction(() => !document.querySelector('.toast'));
+  // No clique em Desfazer, nada é gravado e o da fila aparece em seguida.
+  await avisar(p, 'Quarto', { ms: 60_000, acao: 'Desfazer' });
+  await depois(p, 'Quinto');
+  assert.equal(await texto(p), 'Quarto');
+  await p.locator('.toast-acao').click();
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['fez']);
+  assert.equal(await texto(p), 'Quinto');
+  // Aviso com ação mas sem nada pendente (o "Ver" do sino) segue trocável.
+  await p.evaluate(async () => { const { mostrarAviso } = await import('/toast.mjs'); mostrarAviso('Nova proposta', { ms: 60_000, acao: { texto: 'Ver', fazer() {} } }); mostrarAviso('Salvo.'); });
+  assert.equal(await texto(p), 'Salvo.');
 });
 
 test('celular 390x844: o aviso fica acima da barra do trilho, com o recuo da área segura; no PC, no pé da tela', sem, async (t) => {
