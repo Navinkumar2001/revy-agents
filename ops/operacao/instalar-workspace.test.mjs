@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  FaltaIdentidade, copiarModelo, donoDaInstalacao, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
+  FaltaIdentidade, copiarModelo, donoDaInstalacao, exigirMesmoWorkspace, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
 } from "./instalar-workspace.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -317,6 +317,37 @@ test("instalacao.json grava { workspace, dono }; outro workspace no mesmo motor 
     return true;
   });
   assert.ok(!existsSync(arquivoDaInstalacao(motor) + ".tmp"));
+});
+
+test("mesmo workspace com outra caixa: no Windows é o mesmo, no Linux é outro", (t) => {
+  const motor = temporaria(t, "instalar-motor-");
+  const ws = temporaria(t, "Instalar-Caixa-");
+  gravarInstalacao(motor, { workspace: ws, dono: "ana" });
+  const outraCaixa = ws.toLowerCase();
+  assert.notEqual(outraCaixa, ws);
+  assert.doesNotThrow(() => exigirMesmoWorkspace(motor, outraCaixa, { plataforma: "win32" }));
+  assert.throws(() => exigirMesmoWorkspace(motor, outraCaixa, { plataforma: "linux" }), /este motor já instala/);
+  assert.throws(() => exigirMesmoWorkspace(motor, `${ws}-2`, { plataforma: "win32" }), /este motor já instala/);
+});
+
+test("primeiro commit: sem assinatura e com prazo, mesmo com commit.gpgsign ligado na pessoa", (t) => {
+  const ws = temporaria(t);
+  const isolado = gitIsolado(t);
+  copiarModelo(ws);
+  garantirGit(ws, { git: isolado });
+  isolado(["config", "commit.gpgsign", "true"], { cwd: ws });
+  isolado(["config", "gpg.program", "gpg-que-nao-existe"], { cwd: ws });
+  const chamadas = [];
+  const git = (args, opcoes) => { chamadas.push([args, opcoes]); return isolado(args, opcoes); };
+  assert.equal(primeiroCommit(ws, { git, identidade: IDENTIDADE }), true);
+  const [args, { timeout }] = chamadas.at(-1);
+  assert.deepEqual(args, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "Create the workspace"]);
+  assert.equal(timeout, 60_000);
+});
+
+test("primeiro commit que estoura o prazo: diz qual passo e por quê", (t) => {
+  const git = (args) => (args.includes("commit") ? { status: null, stdout: "", stderr: "", error: Object.assign(new Error("x"), { code: "ETIMEDOUT" }) } : { status: args[0] === "add" ? 0 : 1, stdout: "", stderr: "" });
+  assert.throws(() => primeiroCommit(temporaria(t), { git, identidade: IDENTIDADE }), { message: "git commit falhou: ETIMEDOUT" });
 });
 
 test("o workspace criado passa no lint sem erro", (t) => {

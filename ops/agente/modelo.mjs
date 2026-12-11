@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gravarAtomico } from '../comum/util.mjs';
-import { arquivoModelo } from "../comum/caminhos.mjs";
+import { arquivoModelo, relativo } from "../comum/caminhos.mjs";
 
 // Perfis confirmados pelo RPC models.list do OpenClaw em 13/10/2026.
 // Haiku 5.5 requer OpenClaw >= 2026.10.3 para envio nativo de adaptive/effort.
@@ -137,7 +137,7 @@ export const CATALOGO_MODELOS = {
 
 export function lerModelo(raiz) {
   try { return validarModelo(JSON.parse(readFileSync(arquivoModelo(raiz), 'utf8')), { legado: true }); }
-  catch (e) { if (e.code === 'ENOENT') return validarModelo(MODELO_PADRAO, { legado: true }); throw new Error('configuração de modelo inválida'); }
+  catch (e) { if (e.code === 'ENOENT') return validarModelo(MODELO_PADRAO, { legado: true }); throw new Error(`configuração de modelo inválida em ${relativo.modelo}`); }
 }
 
 export function salvarModelo(raiz, valor) {

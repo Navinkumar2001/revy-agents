@@ -19,7 +19,7 @@ export const MODELO_WORKSPACE = join(raizDoMotor(), "modelos", "workspace");
 // No modelo o arquivo se chama gitignore: com o ponto ele valeria dentro do próprio motor.
 const NOME_NA_COPIA = { gitignore: ".gitignore" };
 
-const gitPadrao = (args, { cwd, env = process.env } = {}) => spawnSync("git", args, { cwd, env, encoding: "utf8" });
+const gitPadrao = (args, { cwd, env = process.env, timeout } = {}) => spawnSync("git", args, { cwd, env, timeout, encoding: "utf8" });
 
 // Arquivos do modelo, relativos com "/".
 function arquivosDoModelo(pasta, rel = "") {
@@ -181,10 +181,11 @@ function dadosDaUrl(url) {
   }
 }
 
-// Um motor instala um workspace só (R1): lança se este já instala outro.
-export function exigirMesmoWorkspace(motor, workspace) {
+// Um motor instala um workspace só (R1): lança se este já instala outro. No Windows c:\x e C:\X são a mesma pasta.
+export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.platform } = {}) {
   const atual = lerInstalacao({ motor });
-  if (atual && resolve(atual.workspace) !== resolve(workspace)) {
+  const comparavel = (p) => (plataforma === "win32" ? resolve(p).toLowerCase() : resolve(p));
+  if (atual && comparavel(atual.workspace) !== comparavel(workspace)) {
     throw new Error(`este motor já instala ${atual.workspace}; rode node ops/operacao/instalar.mjs --desinstalar antes ou use outro clone`);
   }
 }
@@ -195,13 +196,16 @@ export function gravarInstalacao(motor, { workspace, dono }) {
   gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono }, null, 2) + "\n");
 }
 
-// Primeiro commit, com o amigo como autor. Repositório que já tem HEAD fica como está.
+const TETO_COMMIT_MS = 60_000;
+
+// Primeiro commit, com o amigo como autor. Repositório que já tem HEAD fica como está. Sem assinatura e com prazo: com
+// commit.gpgsign ligado o gpg abriria uma janela de senha, e quem instala pode ser um agente sem ninguém olhando.
 export function primeiroCommit(workspace, { git = gitPadrao, identidade }) {
   if (git(["rev-parse", "--verify", "-q", "HEAD"], { cwd: workspace }).status === 0) return false;
   const env = { ...process.env, ...ambienteDeAutor(identidade) };
-  for (const args of [["add", "-A"], ["commit", "-q", "-m", "Create the workspace"]]) {
-    const r = git(args, { cwd: workspace, env });
-    if (r.status !== 0) throw new Error(`git ${args[0]} falhou: ${String(r.stderr ?? "").trim()}`);
+  for (const [passo, args] of [["add", ["add", "-A"]], ["commit", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "Create the workspace"]]]) {
+    const r = git(args, { cwd: workspace, env, timeout: TETO_COMMIT_MS });
+    if (r.status !== 0) throw new Error(`git ${passo} falhou: ${String(r.stderr ?? "").trim() || r.error?.code || "sem detalhe"}`);
   }
   return true;
 }

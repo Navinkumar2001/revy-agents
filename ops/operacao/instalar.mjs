@@ -43,6 +43,13 @@ const MAX_SAIDA = 16 * 1024 * 1024; // o docker baixando a imagem passa do 1 MB 
 const TETO_CONFIG_MS = 180_000;
 const TETO_BANCO_MS = 60_000;
 
+// `valor` dentro do prazo, ou false se ele falhar ou não chegar.
+async function noPrazo(valor, ms) {
+  let relogio;
+  const acabou = new Promise((ok) => { relogio = setTimeout(ok, ms, false); });
+  try { return await Promise.race([valor.catch(() => false), acabou]); } finally { clearTimeout(relogio); }
+}
+
 const dormirDeVerdade = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // Repete `conferir` até dar certo ou o prazo acabar. Confere ao menos uma vez e devolve a última resposta.
@@ -95,16 +102,16 @@ export function validarConfigDoGateway(workspace, { motor = raizDoMotor(), execu
 }
 
 // De pé é o gateway dizer ready (a porta abre até 1 minuto antes), o painel responder e o banco atender, na mesma rodada.
-export async function esperarSaude({ portaGateway, portaPainel, bancoOk, buscar = fetch, dormir = dormirDeVerdade, limiteMs = 240_000, passoMs = 3_000 }) {
-  const pedir = (porta, caminho) => buscar(`http://127.0.0.1:${porta}${caminho}`, { signal: AbortSignal.timeout(5_000) });
+export async function esperarSaude({ portaGateway, portaPainel, bancoOk, buscar = fetch, dormir = dormirDeVerdade, limiteMs = 240_000, passoMs = 3_000, tetoMs = 5_000 }) {
+  const pedir = (porta, caminho) => buscar(`http://127.0.0.1:${porta}${caminho}`, { signal: AbortSignal.timeout(tetoMs) });
   const partes = {
     gateway: async () => (await (await pedir(portaGateway, "/readyz")).json()).ready === true,
     painel: async () => (await pedir(portaPainel, "/saude")).status === 200,
-    banco: bancoOk,
+    banco: async () => bancoOk(),
   };
   let falta = [];
   const deu = await ateDarCerto(async () => {
-    const respostas = await Promise.all(Object.entries(partes).map(async ([nome, conferir]) => [nome, await conferir().catch(() => false)]));
+    const respostas = await Promise.all(Object.entries(partes).map(async ([nome, conferir]) => [nome, await noPrazo(conferir(), tetoMs)]));
     falta = respostas.filter(([, ok]) => !ok).map(([nome]) => nome);
     return falta.length === 0;
   }, { limiteMs, passoMs, dormir });
@@ -141,6 +148,12 @@ function fimDaSaida(r, limpar) {
   const saida = [r.stdout, r.stderr].map((s) => String(s ?? "").trimEnd()).filter(Boolean).join("\n");
   if (!saida) return `gateway.sh config validate falhou sem dizer nada (${r.error?.code ?? r.status})`;
   return limpar(saida).split(/\r?\n/).slice(-LINHAS_DO_ERRO).join("\n");
+}
+
+// As opções que a pessoa passou, para repetir: nesta altura nada foi gravado, e sem elas a próxima rodada usaria o padrão.
+function mesmasOpcoes({ ws, workspace, dono }) {
+  const opcoes = [workspace !== undefined && `--workspace "${ws}"`, dono !== undefined && `--dono "${dono}"`].filter(Boolean);
+  return opcoes.length ? ` com as mesmas opções: ${opcoes.join(" ")}` : "";
 }
 
 // A instalação inteira. Devolve um código de SAIDA e nunca lança: o que falha vira uma linha sem segredo.
@@ -209,7 +222,7 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     return SAIDA.ok;
   } catch (e) {
     if (e instanceof FaltaIdentidade) {
-      erro(e.message);
+      erro(e.message + mesmasOpcoes({ ws, workspace, dono }));
       return SAIDA.faltaIdentidade;
     }
     erro(limpar(e.message));

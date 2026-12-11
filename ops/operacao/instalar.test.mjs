@@ -262,6 +262,25 @@ test("identidade do git vazia e sem terminal: 14, com a frase, sem esperar", asy
   assert.equal(lerInstalacao({ motor }), null);
 });
 
+test("identidade faltando com --workspace ou --dono: pede para repetir as mesmas opções", async (t) => {
+  const { casa, ws, linhas, dep } = bancada(t, { identidade: false });
+  await instalar({ workspace: ws, dono: "Ana Maria" }, dep());
+  assert.ok(linhas.at(-1).endsWith(` e rode o instalar de novo com as mesmas opções: --workspace "${ws}" --dono "Ana Maria"`), linhas.at(-1));
+  await instalar({ workspace: join(casa, "x") }, dep());
+  assert.ok(linhas.at(-1).endsWith(` com as mesmas opções: --workspace "${join(casa, "x")}"`), linhas.at(-1));
+  await instalar({}, dep());
+  assert.ok(linhas.at(-1).endsWith(" e rode o instalar de novo"), linhas.at(-1));
+});
+
+test("config/modelo.json inválido: para com 1, diz o arquivo e não mexe nele", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws }, dep());
+  writeFileSync(MODELO_JSON(ws), "{ruim");
+  assert.equal(await instalar({}, dep()), SAIDA.erro);
+  assert.equal(linhas.at(-1), "configuração de modelo inválida em config/modelo.json");
+  assert.equal(readFileSync(MODELO_JSON(ws), "utf8"), "{ruim");
+});
+
 // ---- banco ----
 
 // O shell de quem já usa outro brain, o OpenClaw ou uma chave de modelo.
@@ -396,6 +415,15 @@ test("esperarSaude: painel com erro e banco que lança entram na falta", async (
   const buscar = async (url) => (url.includes("/readyz") ? resposta({ ready: true }) : resposta({}, 500));
   const bancoOk = async () => { throw new Error("fora"); };
   assert.deepEqual(await esperarSaude({ portaGateway: 1, portaPainel: 2, bancoOk, buscar, dormir: async () => {}, limiteMs: 0 }), { ok: false, falta: ["painel", "banco"] });
+});
+
+test("esperarSaude: fetch, corpo ou bancoOk que nunca respondem não seguram a espera", { timeout: 10_000 }, async () => {
+  const nunca = () => new Promise(() => {});
+  const ok = async (url) => resposta(url.includes("/readyz") ? { ready: true } : {});
+  const base = { portaGateway: 1, portaPainel: 2, bancoOk: async () => true, dormir: async () => {}, limiteMs: 0, tetoMs: 20 };
+  assert.deepEqual(await esperarSaude({ ...base, buscar: nunca }), { ok: false, falta: ["gateway", "painel"] });
+  assert.deepEqual(await esperarSaude({ ...base, buscar: async () => ({ status: 200, json: nunca }) }), { ok: false, falta: ["gateway"] });
+  assert.deepEqual(await esperarSaude({ ...base, buscar: ok, bancoOk: nunca }), { ok: false, falta: ["banco"] });
 });
 
 // ---- senha ----
