@@ -246,7 +246,8 @@ function gravarHist() {
   } catch { /* sem armazenamento: o ponteiro fica só na memória */ }
 }
 function enfileirar(url, dados) {
-  gravando = gravando.then(() => pedir(url, dados)).then(() => avisar(''), e => avisar(`Histórico não salvo: ${e.message}`));
+  // A falha vai no toast, o mesmo canal da exclusão que não salvou (avisarNaoSalvo).
+  gravando = gravando.then(() => pedir(url, dados)).then(() => {}, e => mostrarAviso(`Histórico não salvo: ${e.message}`, { ms: 6000 }));
   return gravando;
 }
 function tituloDe(msgs) {

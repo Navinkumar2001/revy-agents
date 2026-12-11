@@ -265,6 +265,14 @@ test('aba escondida e a gravação falha: ao voltar para a aba, avisa "Históric
   assert.deepEqual(r.erros, []);
 });
 
+test('gravar o histórico falha: avisa no toast, como a exclusão que não salvou, e não na linha de status', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/salvar', (x) => x.fulfill({ status: 500, json: { erro: 'Disco cheio.' } })) });
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.locator('.toast', { hasText: 'Histórico não salvo' }).waitFor({ timeout: 5000 });
+  assert.equal(await r.p.locator('#mensagem-status').evaluate((n) => n.hidden || !n.textContent.includes('Histórico')), true);
+});
+
 test('agente fora do ar: a mensagem que não foi volta ao campo e não deixa um item vazio no histórico', sem, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } })) });
   await r.p.locator('.hist-titulo').first().waitFor();

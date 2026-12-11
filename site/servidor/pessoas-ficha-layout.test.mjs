@@ -205,6 +205,9 @@ test('adicionar pessoa com campo vazio: o erro aparece no formulário, não no b
   assert.equal(await p.locator('#novo-nome').getAttribute('aria-invalid'), 'true');
   assert.equal(await p.locator('#novo-nome').evaluate(n => n === document.activeElement), true, 'o foco vai para o campo');
   await p.fill('#novo-nome', 'Bia');
+  // Digitar no campo já tira a marca de erro e a mensagem, sem esperar o próximo envio.
+  assert.equal(await p.locator('#novo-nome').getAttribute('aria-invalid'), null);
+  assert.equal(await p.locator('#novo-msg').textContent(), '');
   await p.locator('#novo [type=submit]').click();
   assert.equal(await p.locator('#novo-msg').textContent(), 'Preencha o celular.');
   assert.equal(await p.locator('#novo-nome').getAttribute('aria-invalid'), null);

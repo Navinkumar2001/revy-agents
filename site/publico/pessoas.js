@@ -464,6 +464,8 @@ function faltando(campos, msg) {
   $(msg).textContent = vazio[1]; $(msg).classList.add('erro');
   return true;
 }
+// Digitar no campo marcado tira a marca e a mensagem (mesma regra do formulário de senha em perfil.js).
+$('novo').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); $('novo-msg').textContent = ''; $('novo-msg').classList.remove('erro'); } });
 $('novo').addEventListener('submit', async e => {
   e.preventDefault();
   if (faltando([['novo-nome', 'Preencha o nome.'], ['novo-cel', 'Preencha o celular.']], 'novo-msg')) return;

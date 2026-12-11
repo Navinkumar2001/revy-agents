@@ -170,6 +170,9 @@ test('trocar senha com campo vazio: o erro aparece no formulário, não no balã
   assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), 'true');
   assert.equal(await p.locator('#s-atual').evaluate((n) => n === document.activeElement), true);
   await p.fill('#s-atual', 'senha-da-ana-123');
+  // Digitar no campo já tira a marca de erro e a mensagem, sem esperar o próximo envio.
+  assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), null);
+  assert.equal(await p.locator('#senha-msg').textContent(), '');
   await p.locator('#senha-form [type=submit]').click();
   assert.equal(await p.locator('#senha-msg').textContent(), 'Preencha a senha nova.');
   assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), null);

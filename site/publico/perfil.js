@@ -124,6 +124,8 @@ function abrirSenha(aberto) {
 }
 $('senha-abrir').addEventListener('click', () => abrirSenha(true));
 $('senha-cancelar').addEventListener('click', () => abrirSenha(false));
+// Digitar no campo marcado tira a marca e a mensagem (mesma regra do formulário de nova pessoa em pessoas.js).
+$('senha-form').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); msg('senha-msg', ''); } });
 $('senha-form').addEventListener('submit', async e => {
   e.preventDefault();
   // Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
