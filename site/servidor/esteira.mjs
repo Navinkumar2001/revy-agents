@@ -17,6 +17,7 @@ import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/comandos", "/api/esteira/decidir", "/api/esteira/retomar",
+  "/api/esteira/comentario",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -92,12 +93,15 @@ export function tiqueSeLigado(esteira, raiz) {
 }
 
 export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincronizar }) {
+  // Comentários de terceiros esperando o Atender ou o Ignorar. Só a PR pronta os recebe; a esteira falsa dos testes pode devolver outra coisa.
+  const pendentesDe = async (numero) => { const l = await esteira.comentariosPendentes(numero); return Array.isArray(l) ? l : []; };
   const resumo = async (c) => {
     const pergunta = c.estado === "grill" ? await perguntaDo(banco, c) : null;
+    const comentarios = c.estado === "pr-pronta" ? await pendentesDe(c.numero) : [];
     return {
       numero: c.numero, titulo: c.titulo, repo: c.repo, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       motivo: c.motivo, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
-      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null,
+      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null || comentarios.length > 0,
     };
   };
 
@@ -131,14 +135,17 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
+      comentarios: await pendentesDe(c.numero),
       podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, lerCliente(raiz).esteira),
     };
   }
 
   async function esperando() {
     const itens = [];
-    for (const c of await listarCards(banco, { estados: ["grill", "spec-para-aprovar", "travou"] })) {
-      const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou" : (await perguntaDo(banco, c)) ? "pergunta" : null;
+    for (const c of await listarCards(banco, { estados: ["grill", "spec-para-aprovar", "travou", "pr-pronta"] })) {
+      const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou"
+        : c.estado === "pr-pronta" ? ((await pendentesDe(c.numero)).length ? "comentario" : null)
+        : (await perguntaDo(banco, c)) ? "pergunta" : null;
       if (!tipo) continue;
       const item = { numero: c.numero, titulo: c.titulo, tipo, conversa: c.conversa };
       if (tipo === "aprovar") item.comTela = !c.limpoEm && designDoCard(raiz, c.numero) !== null;
@@ -229,6 +236,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
         case "/api/esteira/decidir": {
           if (d.decisao !== "manter" && d.decisao !== "descartar") throw erro(400, "Decisão inválida.");
           return { card: await esteira.decidirAchado({ numero: d.numero, achado: d.achado, decisao: d.decisao, texto: d.texto }) };
+        }
+        case "/api/esteira/comentario": {
+          if (d.acao !== "atender" && d.acao !== "ignorar") throw erro(400, "Ação inválida.");
+          const decidir = d.acao === "atender" ? esteira.atenderComentario : esteira.ignorarComentario;
+          try { return { card: await decidir({ numero: d.numero, id: d.id }) }; } catch (e) { return como409(e); }
         }
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         default: return undefined;

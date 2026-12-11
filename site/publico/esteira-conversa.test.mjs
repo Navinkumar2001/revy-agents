@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, designHtml } from './esteira-conversa.mjs';
+import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -87,4 +87,25 @@ test('designHtml: a versão da tela entra no src e no link, para o iframe trocar
   const html = designHtml(7, 1765400000123);
   assert.match(html, /<iframe [^>]*src="\/api\/esteira\/design\?numero=7&amp;v=1765400000123"/);
   assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7&amp;v=1765400000123"/);
+});
+
+test('comentarioHtml: o texto do terceiro fica como texto, o link só vale para github.com e os botões levam o id', () => {
+  const html = comentarioHtml({ id: 'rc-1', autor: 'fulano', texto: '<img src=x onerror=alert(1)>', url: 'https://github.com/a/b/pull/1#rc-1', local: 'a.mjs:9' });
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(texto(html), /Comentário de fulano/);
+  assert.match(html, /<code>a\.mjs:9<\/code>/);
+  assert.match(html, /<a [^>]*href="https:\/\/github\.com\/a\/b\/pull\/1#rc-1"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>ver no GitHub<\/a>/);
+  assert.match(html, /data-acao="atender" data-id="rc-1"[^>]*>Atender</);
+  assert.match(html, /data-acao="ignorar" data-id="rc-1"[^>]*>Ignorar</);
+  const ruim = comentarioHtml({ id: 'rc-2', autor: 'x', texto: 't', url: 'javascript:alert(1)' });
+  assert.doesNotMatch(ruim, /<a |javascript:/);
+  assert.doesNotMatch(comentarioHtml({ id: 'rc-3', autor: 'x', texto: 't', url: 'https://github.com.evil.example/x' }), /<a /);
+});
+
+test('comentarioHtml: decidido troca os botões por Atendido ou Ignorado', () => {
+  const c = { id: 'rc-1', autor: 'fulano', texto: 't', url: '' };
+  assert.doesNotMatch(comentarioHtml(c, { decidido: 'ignorado' }), /<button/);
+  assert.match(texto(comentarioHtml(c, { decidido: 'ignorado' })), /Ignorado/);
+  assert.match(texto(comentarioHtml(c, { decidido: 'atendido' })), /Atendido/);
 });

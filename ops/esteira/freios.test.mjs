@@ -73,3 +73,21 @@ test("o número do motivo vem dos freios", () => {
   assert.equal(r.estado, "travou");
   assert.match(r.motivo, /7 voltas/);
 });
+test("ci com o mesmo log, mudando só os números, 3 vezes trava na mesma falha", () => {
+  let card = { volta: 0, falhas: {} };
+  let r;
+  for (let i = 1; i <= 3; i++) {
+    const assinatura = assinaturaDaEtapa("ci", [`teste falhou em ${i}2ms\nexpected ${i} got 0`]);
+    r = avaliarVolta(card, { ok: false, origem: "ci", assinatura }, F);
+    card = r.campos;
+  }
+  assert.equal(r.estado, "travou");
+  assert.match(r.motivo, /a mesma falha 3 vezes/);
+});
+test("ci e comentário travam em 5 voltas com a mensagem de cada origem", () => {
+  assert.match(avaliarVolta({ volta: 4, falhas: {} }, { ok: false, origem: "ci", assinatura: "c" }, F).motivo, /5 voltas sem passar no CI/);
+  assert.match(avaliarVolta({ volta: 4, falhas: {} }, { ok: false, origem: "comentario", assinatura: "k" }, F).motivo, /5 voltas com comentários na PR/);
+});
+test("assinatura de comentário junta os ids em ordem", () => {
+  assert.equal(assinaturaDaEtapa("comentario", [11, 12]), "comentario:11,12");
+});

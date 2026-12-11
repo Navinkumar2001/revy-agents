@@ -561,6 +561,21 @@ test('esteira: card travado sem discordância mostra Retomar e faz POST em /api/
   assert.deepEqual(post.corpo, { numero: 7 });
 });
 
+
+test('esteira: comentário de terceiro na PR aparece como texto, Ignorar faz POST em /api/esteira/comentario e o bloco passa a dizer Ignorado', sem, async (t) => {
+  const comentarios = [{ id: 'rc-1', autor: 'fulano', texto: '<img src=x onerror=alert(1)> ajuste isto', url: 'https://github.com/gacherubini/app-a/pull/3#rc-1', local: 'a.mjs:9' }];
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ comentarios }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gacherubini/app-a/pull/3' }) }) });
+  await r.p.locator('.es-comentario').waitFor();
+  assert.match(await r.p.locator('.es-comentario').innerText(), /Comentário de fulano[\s\S]*<img src=x onerror=alert\(1\)> ajuste isto/);
+  assert.equal(await r.p.locator('.es-comentario img').count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Atender' }).count(), 1);
+  await r.p.getByRole('button', { name: 'Ignorar' }).click();
+  const post = await esperarPost(r, '/api/esteira/comentario');
+  assert.deepEqual(post.corpo, { numero: 7, id: 'rc-1', acao: 'ignorar' });
+  await r.p.locator('.es-comentario .es-decidido').waitFor();
+  assert.match(await r.p.locator('.es-comentario').innerText(), /ignorado/i);
+  assert.equal(await r.p.locator('.es-comentario button').count(), 0);
+});
 // ---- Design: a tela proposta no pacote de aprovação, num iframe de origem opaca servido pela rota de verdade ----
 const DESIGN_TESTE = '<!doctype html><html><head><style>body{margin:0;font:16px system-ui;background:#f6f3ee}h1{margin:24px}</style></head><body><h1>Tela de teste</h1><script>document.body.dataset.rodou = "1"</script></body></html>';
 const LINHA_DO_CARD = { numero: 7, agente: 'desenvolvedor-2', pessoa: 'ana', repo: 'gacherubini/app-a', projeto: 'app-a', conta: null, titulo: 'Fazer a tela X', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, sem_progresso: 0, conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', limpo_em: null };

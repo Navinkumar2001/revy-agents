@@ -218,6 +218,17 @@ test('Esperando você: card do Desenvolvedor vira "Aprovar spec: <título>" com 
   assert.equal(await p.locator('#espera .nada').count(), 0);
 });
 
+
+test('Esperando você: comentário pendente na PR vira "Comentário na PR: <título>" com link para a conversa', { skip: !CHROME, timeout: 60000 }, async t => {
+  const conversa = '00000000-0000-4000-8000-000000000007';
+  const p = await subir(t, { rotas: async ctx => {
+    await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela <b>X</b>', tipo: 'comentario', conversa }] } }));
+  } });
+  const item = p.locator('#espera a.card-esperando');
+  assert.equal(await item.count(), 1);
+  assert.equal(await item.locator('p').textContent(), 'Comentário na PR: Tela <b>X</b>');
+  assert.equal(await item.getAttribute('href'), `/conversa?abrir=${conversa}`);
+});
 test('Esperando você: card com tela vira "Aprovar spec e tela: <título>"; sem tela fica "Aprovar spec"', { skip: !CHROME, timeout: 60000 }, async t => {
   const conversa = '00000000-0000-4000-8000-000000000007';
   const p = await subir(t, { rotas: async ctx => {

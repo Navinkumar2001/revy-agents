@@ -29,6 +29,7 @@ import { lerPassos, registrarPasso as gravarPasso } from '../../ops/agente/passo
 import { segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarAvisos } from '../../ops/esteira/avisos.mjs';
+import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { retomarNoCanal } from './retomar.mjs';
@@ -264,6 +265,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     ? (esteiraInjetada ?? criarEsteira({
         raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude,
         avisos: criarAvisos({ enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env }),
+        // O vigia das PRs prontas lê CI e comentários com o gh do servidor (ops/esteira/vigia.mjs).
+        github: criarLeitorGitHub(),
         // Os passos da etapa vão para o mesmo registro das conversas comuns (/api/agente/passos).
         registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
       }))

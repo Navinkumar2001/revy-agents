@@ -83,3 +83,12 @@ export function discordanciaHtml({ achado, motivo, local = '', texto = '' }) {
 export function retomarHtml() {
   return '<form class="es-retomar" novalidate><label class="es-outro"><span>O que mudar</span><input type="text" name="retomar" maxlength="4000" autocomplete="off" placeholder="Opcional"></label><div class="es-acoes"><button type="submit" class="primary-button">Retomar</button></div></form>';
 }
+
+// Comentário de terceiro na PR (o vigia o grava; o dono decide). Tudo escapado; o link só vale para https://github.com/.
+// `decidido`: 'atendido' | 'ignorado' troca os botões pelo resultado.
+export function comentarioHtml({ id, autor, texto, url, local } = {}, { decidido = null } = {}) {
+  const link = typeof url === 'string' && url.startsWith('https://github.com/') ? `<a class="es-link" href="${escapar(url)}" target="_blank" rel="noopener noreferrer">ver no GitHub</a>` : '';
+  const fim = decidido === 'atendido' ? '<span class="es-etiqueta es-decidido">Atendido</span>' : decidido === 'ignorado' ? '<span class="es-etiqueta es-decidido">Ignorado</span>'
+    : `<button type="button" class="primary-button" data-acao="atender" data-id="${escapar(id ?? '')}">Atender</button><button type="button" class="es-secundario" data-acao="ignorar" data-id="${escapar(id ?? '')}">Ignorar</button>`;
+  return `<article class="es-comentario" data-id="${escapar(id ?? '')}"><p class="es-comentario-quem"><strong>Comentário de ${escapar(autor ?? '')}</strong>${local ? ` <code>${escapar(local)}</code>` : ''}</p><p class="es-comentario-texto">${escapar(texto ?? '')}</p><div class="es-acoes">${fim}${link}</div></article>`;
+}
