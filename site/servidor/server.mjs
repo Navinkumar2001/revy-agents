@@ -148,8 +148,8 @@ async function pagina(arquivo, caminho, dono = false, fila = false, canal = fals
   trilho = fila ? trilho.replace(/(<a [^>]*) data-fila hidden>/g, '$1 data-fila>') : trilho.replace(/^<a [^>]*data-fila.*\r?\n/gm, '');
   // O item do Canal WhatsApp (data-canal-whatsapp) só aparece com o canal ligado (whatsappAtivo); desligado, sai inteiro.
   trilho = canal ? trilho.replace(/(<a [^>]*) data-canal-whatsapp hidden>/g, '$1 data-canal-whatsapp>') : trilho.replace(/^<a [^>]*data-canal-whatsapp.*\r?\n/gm, '');
-  // Com a tela de rotinas ligada, o item Rotinas é link de página; desligada, continua abrindo a seção do mapa.
-  if (rotinas) trilho = trilho.replace('href="/mapa#rotinas"', 'href="/rotinas"');
+  // Rotinas fica no trilho principal, só para o dono (data-dono) e com a tela ligada; desligada, o item sai inteiro.
+  if (!rotinas) trilho = trilho.replace(/^<a [^>]*data-rotinas.*\r?\n/gm, '');
   // Telas que o workspace tirou do painel (config/cliente.json > ocultar) saem do menu inteiras.
   for (const s of ocultar) trilho = trilho.replace(new RegExp(`^<a [^>]*data-s="${s}".*\r?\n`, 'm'), '');
   const ativo = TRILHO_ATIVO[caminho];
