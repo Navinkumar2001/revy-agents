@@ -447,6 +447,24 @@ test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai se
   assert.deepEqual([...r.erros, ...ds.erros, ...sem_.erros], []);
 });
 
+test('o esforço vem logo depois do modelo, na conversa comum e no Novo pedido; em 390 os dois ficam na mesma linha', sem, async (t) => {
+  const depoisDoModelo = (p) => p.evaluate(() => document.querySelector('#escolher-modelo').closest('label').nextElementSibling?.contains(document.querySelector('#escolher-esforco')) === true);
+  const comum = await abrir(t, '/conversa?agente=financas');
+  await comum.p.locator('#escolher-esforco').waitFor({ state: 'visible' });
+  assert.equal(await depoisDoModelo(comum.p), true);
+  const novo = await abrir(t, '/conversa?agente=desenvolvedor-2', { largura: 390, altura: 844, contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await novo.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
+  await novo.p.locator('#escolher-conta').waitFor({ state: 'visible' });
+  assert.equal(await depoisDoModelo(novo.p), true);
+  for (const modelo of ['claude-code', 'claude-code-deepseek']) {
+    await novo.p.locator('#escolher-modelo').selectOption(modelo);
+    const [m, e] = await Promise.all(['#escolher-modelo', '#escolher-esforco'].map((id) => novo.p.locator(id).boundingBox()));
+    assert.equal(Math.round(m.y), Math.round(e.y), `${modelo}: modelo e esforço na mesma linha`);
+    assert.ok(e.x > m.x, modelo);
+  }
+  assert.deepEqual([...comum.erros, ...novo.erros], []);
+});
+
 test('esteira: agente com `esteira` sem `repos` (o formato de 11 dez) abre o modo esteira', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#escolher-modelo').waitFor({ state: 'visible' });
