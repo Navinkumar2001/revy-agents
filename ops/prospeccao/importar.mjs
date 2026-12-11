@@ -185,7 +185,8 @@ async function gravarLead(tx, agente, lead, contas) {
   if (atual && atual.agente !== agente) throw erro(409, `Um lead da origem já é do agente ${atual.agente}. Nada foi importado.`);
   if (atual) {
     const id = Number(atual.id);
-    if (atual.importado || atual.etapa !== "fila") return id;
+    if (atual.importado) return id;
+    if (atual.etapa !== "fila") { contas.mantidos++; return id; }
     await mudarLead(tx, id, (l) => { for (const [campo, v] of Object.entries(lead)) if (!IDENTIDADE.has(campo)) l[campo] = v; });
     contas.leads.atualizados++;
     return id;
@@ -230,11 +231,14 @@ async function gravarPadroes(tx, agente, { nichos, listas, textos }) {
   }
 }
 
-/** Grava o plano inteiro numa transação e conta só o que entrou agora. Nada aqui captura 23505: duplicata é `on conflict`. */
+/**
+ * Grava o plano inteiro numa transação e conta só o que entrou agora; `mantidos` são os leads da Busca que já tinham
+ * saído da fila. Nada aqui captura 23505: duplicata é `on conflict`.
+ */
 export function aplicar(banco, plano, { agente }) {
   return banco.transacao(async (q) => {
     const tx = { consultar: q };
-    const contas = { leads: { novos: 0, atualizados: 0 }, envios: 0, conversas: 0, mensagens: 0 };
+    const contas = { leads: { novos: 0, atualizados: 0 }, mantidos: 0, envios: 0, conversas: 0, mensagens: 0 };
     await gravarPadroes(tx, agente, plano);
     const ids = new Map();
     for (const lead of plano.leads) ids.set(lead.placeId, await gravarLead(tx, agente, lead, contas));
@@ -283,7 +287,8 @@ export async function importar({ raiz, banco, home, agente, origem, mapa: arquiv
   if (foraDoMapa.length) avisar(`aviso: nicho fora do mapa, tratado como WhatsApp: ${foraDoMapa.join(", ")}`);
   if (seco) return plano.contagens;
 
-  const gravado = await aplicar(banco, plano, { agente });
+  const { mantidos, ...gravado } = await aplicar(banco, plano, { agente });
+  if (mantidos) avisar(`aviso: ${mantidos} lead(s) já trabalhados no painel ficaram como estão`);
   try {
     const destino = resolve(pastaDaProspeccao(lerCliente(raiz), home, agente), "prints");
     if (plano.prints.length) mkdirSync(destino, { recursive: true });

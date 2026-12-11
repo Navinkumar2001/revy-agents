@@ -412,3 +412,17 @@ test("falha depois do commit diz que o banco já entrou, e rodar de novo complet
   assert.deepEqual(readdirSync(destinoPrints), ["p-4.png"]);
   assert.equal(lerVariaveis(raiz).PROSPECCAO_PIX_VENDAS, "chave-falsa-000");
 });
+
+test("lead que já saiu da fila no painel é avisado só pela contagem; numa segunda vez os importados não entram nela", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  for (const [placeId, n] of [["p-4", 4], ["p-5", 5]]) await inserirLead(b, { agente: "vendas", canal: "whatsapp", placeId, telefone: `+555199999000${n}`, nome: `Loja Exemplo ${n}`, etapa: "perdido", motivoPerda: "nota baixa" });
+  const { ctx, raiz, home } = cenario(t);
+  const env = { BRAIN_WORKSPACE: raiz, BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: b.esquema, HOME: home, USERPROFILE: home };
+  for (const leads of [{ novos: 4, atualizados: 0 }, { novos: 0, atualizados: 0 }]) {
+    const r = rodarCli(argumentos(ctx), env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, "aviso: 2 lead(s) já trabalhados no painel ficaram como estão\n");
+    assert.deepEqual(Object.keys(JSON.parse(r.stdout)).sort(), [...Object.keys(CONTAGENS), "conversas", "mensagens"].sort());
+    assert.deepEqual(JSON.parse(r.stdout).leads, leads);
+  }
+});
