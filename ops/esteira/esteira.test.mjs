@@ -1865,7 +1865,7 @@ function falsoGitHub(o = {}) {
     comentarios: async (a) => { reg("comentarios", a); return s.comentarios; },
     runsDoCommit: async (a) => { reg("runsDoCommit", a); return s.runs; },
     rodarDeNovo: async (a) => { reg("rodarDeNovo", a); return s.rerun; },
-    logDaFalha: async (a) => { reg("logDaFalha", a); return `log do run ${a.id}: exit 1`; },
+    logDaFalha: async (a) => { reg("logDaFalha", a); return s.log ? s.log(a.id) : `log do run ${a.id}: exit 1`; },
   };
 }
 const COMENTARIO = (id, autor, texto, extra = {}) => ({ id, autor, bot: false, texto, url: `${PR}#${id}`, local: null, ...extra });
@@ -2063,19 +2063,45 @@ test("atenderComentario: o texto do terceiro só chega ao Dev depois do clique; 
   await assert.rejects(m.esteira.ignorarComentario({ numero: card.numero, id: "rc-2" }), (e) => e.status === 409);
 });
 
-test("atenderComentario com o card fazendo: vai como mensagem e o card continua fazendo", { skip: semBanco }, async (t) => {
+test("atenderComentario fora de pr-pronta: 409 com o texto, nada gravado e o comentário continua pendente", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const gh = falsoGitHub({ comentarios: [COMENTARIO("ic-1", "fulano", "Falta o teste")] });
   const m = montar(t, banco, { github: gh });
   const card = await naPR(m, banco);
   await m.esteira.vigiarPRs(Date.now());
-  await mudar(banco, card.numero, { estado: "fazendo" });
-  const c = await m.esteira.atenderComentario({ numero: card.numero, id: "ic-1" });
-  assert.equal(c.estado, "fazendo");
-  const texto = "Comentário de fulano na PR, que o dono mandou atender: Falta o teste";
-  assert.deepEqual((await tipos(banco, card.numero, "mensagem")).map((e) => e.dados.texto), [texto]);
-  assert.ok(m.regs.some(([, conv]) => conv.id === card.conversa && conv.mensagens[0].texto === texto));
-  assert.equal((await tipos(banco, card.numero, "volta")).length, 0);
+  const antes = (await eventos(banco, card.numero)).length;
+  for (const estado of ["fazendo", "na-fila", "travou", "feito", "cancelado"]) {
+    await mudar(banco, card.numero, { estado });
+    await assert.rejects(m.esteira.atenderComentario({ numero: card.numero, id: "ic-1" }),
+      (e) => e.status === 409 && e.message === "O card não está com a PR pronta. O comentário continua aqui; mande atender quando ele voltar.", estado);
+    assert.equal((await lerCard(banco, card.numero)).estado, estado);
+  }
+  assert.equal((await eventos(banco, card.numero)).length, antes, "nenhum evento: nem atendido, nem mensagem, nem volta");
+  assert.equal(m.regs.filter(([, conv]) => conv.id === card.conversa).length, 0);
+  assert.deepEqual((await m.esteira.comentariosPendentes(card.numero)).map((x) => x.id), ["ic-1"]);
+  // De volta em pr-pronta, o Atender vale.
+  await mudar(banco, card.numero, { estado: "pr-pronta" });
+  assert.equal((await m.esteira.atenderComentario({ numero: card.numero, id: "ic-1" })).estado, "na-fila");
+});
+
+test("atenderComentario: o card sai de pr-pronta entre a leitura e a escrita: 409 e o comentário segue pendente", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const gh = falsoGitHub({ comentarios: [COMENTARIO("ic-1", "fulano", "Falta o teste")] });
+  // Banco que roda `antes` na próxima leitura do diário: o Atender já leu o card, e a troca entra antes do devolver.
+  let antes = null;
+  const vigiado = { consultar: async (sql, v) => {
+    if (antes && /from esteira_eventos/.test(sql)) { const f = antes; antes = null; await f(); }
+    return banco.consultar(sql, v);
+  } };
+  const m = montar(t, vigiado, { github: gh });
+  const card = await naPR(m, banco);
+  await m.esteira.vigiarPRs(Date.now());
+  const lido = await lerCard(banco, card.numero);
+  antes = () => mudar(banco, card.numero, { estado: "na-fila", etapa: "dev" });
+  await assert.rejects(m.esteira.atenderComentario({ numero: card.numero, id: "ic-1" }), (e) => e.status === 409);
+  assert.equal((await tipos(banco, card.numero, "comentario-atendido")).length, 0);
+  assert.equal((await lerCard(banco, card.numero)).volta, lido.volta);
+  assert.equal((await m.esteira.comentariosPendentes(card.numero)).length, 1);
 });
 
 test("ignorarComentario grava o evento, nada mais; comentariosPendentes fica vazio", { skip: semBanco }, async (t) => {
@@ -2115,4 +2141,99 @@ test("vigiarPRs: o card sai de pr-pronta durante a leitura; o comentário do don
   assert.equal(c.volta, 1);
   assert.deepEqual((await tipos(banco, card.numero, "comentario-dono")).map((e) => e.dados.id), ["ic-1"]);
   assert.deepEqual((await tipos(banco, card.numero, "volta")).map((e) => e.dados.itens), [[`Troque o rótulo (${PR}#ic-1)`]]);
+});
+
+// Uma volta do CI vermelho, do começo ao fim: rerun, tentativa 2 vermelha (o vigia devolve) e, sem travar, o Dev de novo até a PR.
+async function cicloDoCiVermelho(m, gh, relogio, { sha, id }) {
+  gh.s.pr = { ...gh.s.pr, sha };
+  if (!gh.chamadas.some(([n, a]) => n === "rodarDeNovo" && a.id === id)) {
+    gh.s.runs = [RUN({ id })];
+    await m.esteira.tique(relogio.passo());
+  }
+  gh.s.runs = [RUN({ id, tentativa: 2 })];
+  await m.esteira.tique(relogio.passo());
+  await m.esteira.ocioso();
+}
+const relogioDeTeste = () => { let ms = Date.now(); return { passo: () => (ms += 6 * MIN) }; };
+const NOMES = ["alfa", "beta", "gama", "delta", "epsilon", "zeta", "eta", "teta"];
+
+test("CI vermelho a cada PR, com o Dev mudando o código: as voltas somam entre as PRs e o card trava em 5 voltas sem passar no CI; o Retomar devolve ao Dev com o log", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let falha = NOMES[0];
+  const gh = falsoGitHub({ log: () => `Error: quebrou em ${falha}` });
+  const m = montar(t, banco, { github: gh, ciclo: { estadoDaPR: async () => "aberta" } });
+  const card = await naPR(m, banco);
+  const relogio = relogioDeTeste();
+  let c;
+  for (let i = 0; i < NOMES.length; i++) {
+    falha = NOMES[i];
+    await cicloDoCiVermelho(m, gh, relogio, { sha: `s${i}`, id: 100 + i });
+    c = await lerCard(banco, card.numero);
+    if (c.estado === "travou") break;
+    assert.equal(c.volta, i + 1, `volta ${i + 1}`);
+    await m.esteira.tique(relogio.passo());
+    await m.esteira.ocioso();
+    c = await lerCard(banco, card.numero);
+    assert.equal(c.estado, "pr-pronta");
+    assert.equal(c.volta, i + 1, "a PR que já existe não zera os freios");
+  }
+  assert.equal(c.estado, "travou");
+  assert.equal(c.motivo, "5 voltas sem passar no CI");
+  assert.equal(c.etapa, "dev");
+  assert.equal((await tipos(banco, card.numero, "volta")).filter((e) => e.dados.origem === "ci").length, 5);
+  assert.deepEqual((await tipos(banco, card.numero, "freio")).map((e) => e.dados.motivo), ["5 voltas sem passar no CI"]);
+  // Retomar: o Dev roda de novo com o log do CI; não é só reentregar a PR.
+  const entregas = m.entregas.length, devs = pedidosDoDev(m).length;
+  const r = await m.esteira.retomar({ numero: card.numero });
+  assert.equal(r.estado, "na-fila");
+  assert.equal(r.etapa, "dev");
+  assert.equal(m.entregas.length, entregas);
+  await rodada(m);
+  assert.equal(pedidosDoDev(m).length, devs + 1);
+  assert.ok(pedidosDoDev(m).at(-1).includes(`O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\nError: quebrou em ${NOMES[4]}`));
+});
+
+test("CI vermelho no mesmo sha e o Dev sem diff: trava em 2 voltas sem mudar nada; o Retomar devolve ao Dev com o log", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const gh = falsoGitHub();
+  const m = montar(t, banco, { github: gh, ciclo: { estadoDaPR: async () => "aberta", commitarCard: async () => ({ mudou: false }) } });
+  const card = await naPR(m, banco);
+  const relogio = relogioDeTeste();
+  let c;
+  for (let i = 0; i < 6; i++) {
+    await cicloDoCiVermelho(m, gh, relogio, { sha: "s1", id: 11 });
+    assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+    await m.esteira.tique(relogio.passo());
+    await m.esteira.ocioso();
+    c = await lerCard(banco, card.numero);
+    if (c.estado === "travou") break;
+    assert.equal(c.estado, "pr-pronta");
+  }
+  assert.equal(c.estado, "travou");
+  assert.equal(c.motivo, "2 voltas sem mudar nada");
+  assert.equal(gh.de("rodarDeNovo").length, 1, "o mesmo sha não roda o CI de novo");
+  assert.equal((await tipos(banco, card.numero, "volta")).filter((e) => e.dados.origem === "ci").length, 2);
+  assert.deepEqual((await tipos(banco, card.numero, "freio")).map((e) => e.dados.motivo), ["2 voltas sem mudar nada"]);
+  const entregas = m.entregas.length, devs = pedidosDoDev(m).length;
+  await m.esteira.retomar({ numero: card.numero });
+  assert.equal(m.entregas.length, entregas, "o Retomar não reentrega só a PR");
+  await rodada(m);
+  assert.equal(pedidosDoDev(m).length, devs + 1);
+  assert.ok(pedidosDoDev(m).at(-1).includes("Fim do log dos jobs que falharam:\nlog do run 11: exit 1"));
+});
+
+test("vigiarPRs: comentários além do teto do gh dão um aviso só, nada marcado e o CI não é lido", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const gh = falsoGitHub({ comentarios: { erro: "a lista de comentários desta PR passou do teto" }, runs: [RUN()] });
+  const m = montar(t, banco, { github: gh });
+  const card = await naPR(m, banco);
+  const t0 = Date.now();
+  await m.esteira.vigiarPRs(t0);
+  await m.esteira.vigiarPRs(t0 + 6 * MIN);
+  assert.equal(gh.de("comentarios").length, 2);
+  assert.deepEqual((await tipos(banco, card.numero, "aviso")).map((e) => e.dados.texto),
+    ["Os comentários desta PR passam do que o gh do servidor lê de uma vez: o vigia não lê esta PR."]);
+  assert.equal((await eventos(banco, card.numero)).filter((e) => e.tipo.startsWith("comentario-")).length, 0);
+  assert.equal(gh.de("runsDoCommit").length, 0);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });

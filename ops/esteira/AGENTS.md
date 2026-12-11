@@ -20,10 +20,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 
 ## Invariantes
 
-- O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos e as perguntas esperando resposta.
+- O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos, as perguntas esperando resposta e os relógios do vigia (`lidasPR`, `alcances`).
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `esteira.mjs`).
-- O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge; PR é o fim do trabalho.
-- Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono. O vigia nunca comenta no GitHub.
+- O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
+- Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono, que só vale com o card em `pr-pronta`. O vigia nunca comenta no GitHub.
 - Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`); o dono reabre a etapa com Retomar.
 - Etapas e freios são config, não código: mudar o padrão em `config.mjs` e em `config.test.mjs` juntos.
 
