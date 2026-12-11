@@ -399,7 +399,7 @@ test("volume do banco que ficou de outra vez e workspace sem a senha dele: recus
     return args[0] === "volume" ? { status: 0, stdout: "[]", stderr: "" } : { status: 1, stdout: "", stderr: "Error response from daemon: No such container: x" };
   };
   assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.erro);
-  assert.equal(linhas.at(-1), "já existe um banco revy-banco, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Instale no workspace de antes (--workspace <pasta>) ou, se não precisa mais desses dados, apague com docker rm -f revy-banco-banco-1 e docker volume rm revy-banco_dados");
+  assert.equal(linhas.at(-1), "já existe um banco revy-banco, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Se você tem a senha, ponha BRAIN_DB_SENHA no .env deste workspace e rode de novo; se não precisa mais desses dados, apague com docker rm -f revy-banco-banco-1 e docker volume rm revy-banco_dados");
   assert.equal(existsSync(ws), false);
   mkdirSync(ws);
   writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=a-senha-de-antes\n");

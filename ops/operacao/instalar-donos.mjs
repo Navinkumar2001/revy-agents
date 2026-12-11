@@ -203,7 +203,7 @@ export function exigirBancoDaqui(nomesDe, { motor, ws, donoDoBanco, instalando =
   if (dono === "fora") recusarFora(`o banco ${projetoBanco}`, achado.workspace ?? achado.motor);
   const { BRAIN_DB_SENHA, BRAIN_DB_URL } = lerVariaveis(ws);
   if (!BRAIN_DB_SENHA && !BRAIN_DB_URL) {
-    throw new Error(`já existe um banco ${projetoBanco}, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Instale no workspace de antes (--workspace <pasta>) ou, se não precisa mais desses dados, apague com ${apagarBancoNaMao(projetoBanco)}`);
+    throw new Error(`já existe um banco ${projetoBanco}, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Se você tem a senha, ponha BRAIN_DB_SENHA no .env deste workspace e rode de novo; se não precisa mais desses dados, apague com ${apagarBancoNaMao(projetoBanco)}`);
   }
   return achado;
 }
