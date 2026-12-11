@@ -66,7 +66,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado, motor: mo
   mkdirSync(join(motor, "estado"), { recursive: true });
   const arquivo = join(motor, "estado", "instalacao.json");
   const { local: _local, ...nomes } = cliente;
-  const registro = { workspace: ws, dono: "ana", ...nomes };
+  const registro = { workspace: ws, dono: "ana", ...nomes, jaTinhaConteudo: false };
   const anotar = (campos = {}) => writeFileSync(arquivo, JSON.stringify({ ...registro, ...campos }));
   anotar();
   const docker = [];
@@ -739,7 +739,7 @@ test("Docker que estoura o prazo: o volume não é apagado e a rodada seguinte, 
 
 test("instalacao.json sem os nomes: nada se prova por eles; serviços e workspace saem, perfil e volume ficam", async (t) => {
   const { motor, ws, perfil, arquivo, linhas, dep } = instalada(t);
-  writeFileSync(arquivo, JSON.stringify({ workspace: ws, dono: "ana" }));
+  writeFileSync(arquivo, JSON.stringify({ workspace: ws, dono: "ana", jaTinhaConteudo: false }));
   const rodados = [];
   const executar = dockerCom({ rotulos: ROTULOS({ ws, motor }) }, rodados);
   assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: apagarSim, executar })), SAIDA.ok);
@@ -815,4 +815,16 @@ test("plist ou unit estragado: com os nomes anotados, atualizar avisa e desinsta
     assert.equal(linhas.at(-1), "o arquivo do serviço revy-gateway, /a/revy-gateway.service, está estragado ou não deu para ler, e não dá para saber de quem é. Não mexi em nada. Se ele não serve mais, apague e rode de novo");
   }
   assert.deepEqual(ordem, []);
+});
+
+test("--apagar-dados num workspace que já tinha outras coisas antes de instalar, ou sem essa anotação: recusa antes de perguntar", async (t) => {
+  const { ws, perfil, anotar, ordem, linhas, dep } = instalada(t);
+  for (const [jaTinhaConteudo, motivo] of [[true, "a pasta já tinha outras coisas antes da instalação"], [undefined, "não está anotado se a pasta tinha outras coisas antes da instalação"]]) {
+    anotar({ jaTinhaConteudo });
+    assert.equal(await desinstalar({ apagarDados: true }, dep()), SAIDA.erro);
+    assert.equal(linhas.at(-1), `não apago ${ws}: ${motivo}. Nada foi apagado. Rode ${DESINSTALAR}, sem o --apagar-dados, e depois apague à mão o que for do brain; o banco sai com docker rm -f revy-banco-banco-1 e docker volume rm revy-banco_dados`);
+  }
+  assert.deepEqual(ordem, []);
+  for (const p of [ws, perfil]) assert.equal(existsSync(p), true);
+  assert.equal(await desinstalar({}, dep()), SAIDA.ok);
 });

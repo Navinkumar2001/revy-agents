@@ -35,7 +35,7 @@ import { atualizar, desinstalar } from "./instalar-manutencao.mjs";
 import { conferirRequisitos } from "./instalar-requisitos.mjs";
 import { instalarRuntime, pastaDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
 import {
-  FaltaIdentidade, MODELO_WORKSPACE, copiarModelo, donoDaInstalacao, exigirMesmoWorkspace, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
+  FaltaIdentidade, MODELO_WORKSPACE, anotarPastaDeAntes, copiarModelo, donoDaInstalacao, exigirMesmoWorkspace, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
 } from "./instalar-workspace.mjs";
 import { CONJUNTO_LOCAL, acharBash, instalar as instalarServicos, registros as registrosDosServicos } from "./servico.mjs";
 
@@ -78,6 +78,7 @@ export async function esperarSaude({ portaGateway, portaPainel, bancoOk, buscar 
 
 // Workspace do modelo, git, dono, estado da instalação, .env e primeiro commit. Devolve o dono e as portas.
 async function prepararWorkspace(ws, { motor, modelo, git, terminal, livre, dono, log }) {
+  anotarPastaDeAntes(motor, ws);
   copiarModelo(ws, { modelo });
   garantirGit(ws, { git });
   log(`workspace: ${ws}`);

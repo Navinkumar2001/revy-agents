@@ -15,7 +15,8 @@ import {
 } from "./instalar.mjs";
 
 const SENHA = "senha-bem-longa";
-const NOMES = { perfil: "revy", prefixoUnits: "revy-", rotuloMac: "dev.revy.", projetoBanco: "revy-banco" }; // os do modelo
+// O que o instalacao.json ganha com os nomes do modelo e uma pasta de workspace nova.
+const NOMES = { perfil: "revy", prefixoUnits: "revy-", rotuloMac: "dev.revy.", projetoBanco: "revy-banco", jaTinhaConteudo: false };
 const MODELO_JSON = (ws) => join(ws, "config", "modelo.json");
 
 function temporaria(t, prefixo) {
@@ -418,6 +419,27 @@ test("instalar depois de uma atualização cortada: termina ela antes, com npm c
   assert.deepEqual(ordem, ["requisitos", "pausar", "retomar", "reiniciar"]);
   assert.match(linhas.at(-1), /npm ci falhou \(sem rede\)/);
   assert.equal(lerInstalacao({ motor }).atualizando, true);
+});
+
+test("instalacao.json anota se a pasta já tinha outras coisas, mesmo se a primeira rodada parou depois de criar o workspace", async (t) => {
+  const casos = [
+    [false, () => {}],
+    [false, (ws) => mkdirSync(join(ws, "config"), { recursive: true })],
+    [false, (ws) => { mkdirSync(join(ws, "config"), { recursive: true }); cpSync(join(raizDoMotor(), "modelos", "workspace", "config", "cliente.json"), join(ws, "config", "cliente.json")); writeFileSync(join(ws, ".DS_Store"), ""); }],
+    [true, (ws) => { mkdirSync(ws); writeFileSync(join(ws, "contas.txt"), "x"); }],
+    [true, (ws) => { mkdirSync(join(ws, "config"), { recursive: true }); writeFileSync(join(ws, "config", "meu.txt"), "x"); }],
+  ];
+  for (const [esperado, preparar] of casos) {
+    const semIdentidade = bancada(t, { identidade: false });
+    const { motor, ws, dep } = semIdentidade;
+    preparar(ws);
+    assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.faltaIdentidade);
+    assert.equal(lerInstalacao({ motor }), null);
+    for (let rodada = 0; rodada < 2; rodada++) {
+      assert.equal(await instalar({ workspace: ws }, dep({ git: bancada(t).git })), SAIDA.faltaSenha);
+      assert.equal(lerInstalacao({ motor }).jaTinhaConteudo, esperado);
+    }
+  }
 });
 
 test("config recusada: para com 12 e mostra o fim da saída sem segredo", async (t) => {

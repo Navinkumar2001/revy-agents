@@ -203,11 +203,30 @@ export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.pl
   }
 }
 
+// O que o sistema põe sozinho numa pasta.
+const DO_SISTEMA = [".DS_Store", "desktop.ini", "Thumbs.db"];
+
+// A pasta tem algo além do config/cliente.json, que a pessoa pode criar antes para usar nomes próprios.
+function temOutrasCoisas(pasta) {
+  const entradas = (p) => (existsSync(p) ? readdirSync(p) : []).filter((nome) => !DO_SISTEMA.includes(nome));
+  return entradas(pasta).some((nome) => nome !== "config") || entradas(join(pasta, "config")).some((nome) => nome !== "cliente.json");
+}
+
+// Anota se a pasta já tinha coisas da pessoa, antes de pôr o workspace nela: o --apagar-dados não apaga uma assim. Fica fora
+// do alcance do lerInstalacao até o gravarInstalacao, porque a rodada pode parar no meio e o motor ainda não é deste workspace.
+export function anotarPastaDeAntes(motor, workspace) {
+  const arquivo = arquivoDaInstalacao(motor);
+  const ws = resolve(workspace);
+  if (lerInstalacao({ motor }) || lerJson(arquivo)?.preparando?.pasta === ws) return;
+  gravarAtomico(arquivo, JSON.stringify({ preparando: { pasta: ws, jaTinhaConteudo: temOutrasCoisas(ws) } }, null, 2) + "\n");
+}
+
 // Estado da instalação no motor, com os nomes em uso: é por eles que o --desinstalar prova o que é desta instalação.
 export function gravarInstalacao(motor, { workspace, dono }) {
   exigirMesmoWorkspace(motor, workspace);
-  const atualizando = lerInstalacao({ motor })?.atualizando; // quem tira é a atualização, quando termina
-  gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono, ...nomesEscritos(workspace), atualizando }, null, 2) + "\n");
+  // A marca de atualização cortada, quem tira é a atualização, quando termina.
+  const { atualizando, jaTinhaConteudo } = lerInstalacao({ motor }) ?? lerJson(arquivoDaInstalacao(motor))?.preparando ?? {};
+  gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono, ...nomesEscritos(workspace), jaTinhaConteudo, atualizando }, null, 2) + "\n");
 }
 
 const TETO_COMMIT_MS = 60_000;

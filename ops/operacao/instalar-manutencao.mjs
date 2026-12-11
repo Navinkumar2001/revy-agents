@@ -289,6 +289,11 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
     const apagaVolume = () => !banco || (temNomes && bancoDaqui());
     if (apagarDados) {
       exigirApagavel(ws, { motor, casa });
+      if (instalacao.jaTinhaConteudo !== false) {
+        const motivo = instalacao.jaTinhaConteudo ? "a pasta já tinha outras coisas antes da instalação" : "não está anotado se a pasta tinha outras coisas antes da instalação";
+        const banco = cliente ? `; o banco sai com ${apagarBancoNaMao(cliente.projetoBanco)}` : "";
+        throw new Error(`não apago ${ws}: ${motivo}. Nada foi apagado. Rode ${base}, sem o --apagar-dados, e depois apague à mão o que for do brain${banco}`);
+      }
       for (const some of [ws, volume && apagaVolume() && `volume ${volume}`, arquivo, apagaPerfil && perfil]) if (some) log(`vai sumir: ${some}`);
       if (volume && banco?.semResposta) log(`volume ${volume}: o Docker não respondeu; só apago se der para saber que é desta instalação`);
       else if (volume && !apagaVolume()) log(`vai ficar: volume ${volume}`);
