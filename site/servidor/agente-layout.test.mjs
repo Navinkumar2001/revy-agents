@@ -19,8 +19,8 @@ const ROTINAS = { rotinas: [
 
 async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: desenvolvedor ? { desenvolvedor: true } : {} }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...(desenvolvedor ? { desenvolvedor: true } : {}) } }));
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
@@ -215,4 +215,43 @@ test('Configurar o Desenvolvedor: some com outro modelo, freio vazio não vira 0
   assert.equal(await p.locator('#erro').textContent(), 'Salvo, mas a checagem de x não foi gravada: Sem permissão.');
   await p.locator('[data-m=openclaw]').click();
   assert.equal(await p.locator('.esteira-config').isVisible(), false);
+});
+
+test('Configurar: ocupa a largura toda em 1440 e 1920, cartões lado a lado, e em 390 não passa da tela', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const [largura, lado] of [[1920, true], [1440, true], [390, false]]) {
+    const { p } = await subir(t, { caminho: '/agente?id=financas', largura, altura: 1000 });
+    await p.waitForSelector('#quem-fala');
+    const m = await p.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const config = r('#config'), quem = r('#quem-fala');
+      const bloco = (h) => [...document.querySelectorAll('.bloco,.af-bloco')].find(x => x.querySelector('h2')?.textContent === h).getBoundingClientRect();
+      const eleE = bloco('Quem ele é'), modelo = bloco('Modelo'), contas = bloco('Contas que ele pode usar');
+      return { vw: innerWidth, sw: document.documentElement.scrollWidth, cl: config.left, cr: config.right, quem: { l: quem.left, r: quem.right, t: quem.top },
+        eleE: { l: eleE.left, r: eleE.right, t: eleE.top }, modelo: { l: modelo.left, t: modelo.top }, contas: { l: contas.left, t: contas.top }, campo: document.querySelector('[data-af=faz]').getBoundingClientRect().width };
+    });
+    assert.ok(m.sw <= m.vw, `${largura}: rolagem horizontal`);
+    if (lado) {
+      assert.ok(m.vw - m.cr <= 48, `${largura}: sobra ${m.vw - m.cr}px à direita`);
+      assert.ok(m.campo > 400);
+      assert.ok(m.eleE.l > m.contas.l && Math.abs(m.eleE.t - m.contas.t) < 400 || m.eleE.l > m.modelo.l, `${largura}: cartões não ficam lado a lado`);
+      assert.ok(m.cr - m.cl > (largura === 1920 ? 1500 : 1100));
+    } else {
+      assert.equal(Math.round(m.quem.l), Math.round(m.eleE.l)); // uma coluna só
+      assert.ok(m.quem.r <= m.vw);
+    }
+  }
+});
+
+test('Configurar: a pessoa dona e a Revy mostram "Sempre ligado" (cadeado), sem chave que parece clicável', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const id of ['financas', 'revy']) {
+    const { p } = await subir(t, { caminho: `/agente?id=${id}` });
+    await p.waitForSelector('#quem-fala .quem-linha');
+    const linha = p.locator('#quem-fala .quem-linha').first();
+    assert.equal(await linha.locator('.troca').count(), 0);
+    assert.equal(await linha.locator('[role=switch]').count(), 0);
+    const fixo = linha.locator('.fixo');
+    assert.equal(await fixo.textContent(), 'Sempre ligado');
+    assert.equal(await fixo.getAttribute('title'), 'Sempre ligado para você');
+    assert.equal(await fixo.evaluate(e => getComputedStyle(e).cursor), 'default');
+  }
 });

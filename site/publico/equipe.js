@@ -21,7 +21,8 @@ const ESTADO = { ok: { t: 'tudo certo', k: 'st-ok' }, espera: { t: 'espera você
 function cartao(a, i, n) {
   const est = ESTADO[n ? 'espera' : 'ok'];
   const contas = Array.isArray(a.contas) && a.contas.length ? `<span class="contas" aria-label="Contas que usa">${pastilhas(a.contas)}</span>` : '';
-  return `<a class="ag vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" data-i="${i}">${n ? `<span class="cracha" aria-label="${n} esperando você">${n}</span>` : ''}${avatarHtml(a, 160)}<b>${esc(a.nome)}</b><span class="faz">${esc(a.faz || '')}</span>${contas}<span class="tag ${est.k}"><i class="ponto"></i>${est.t}</span></a>`;
+  const config = lista === SO_REVY ? '' : `<a class="ag-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg></a>`;
+  return `<div class="ag-caixa" data-i="${i}">${config}<a class="ag vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" data-i="${i}">${n ? `<span class="cracha" aria-label="${n} esperando você">${n}</span>` : ''}${avatarHtml(a, 160)}<b>${esc(a.nome)}</b><span class="faz">${esc(a.faz || '')}</span>${contas}<span class="tag ${est.k}"><i class="ponto"></i>${est.t}</span></a></div>`;
 }
 
 async function agentes() {
@@ -48,6 +49,8 @@ async function esperandoCards() {
   } catch {}
   return [];
 }
+const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
+const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p><small>Quando um agente precisar de um sim, o pedido aparece aqui.</small></div>';
 const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou' };
 
 function quando(ms) {
@@ -69,14 +72,15 @@ const dono = (p) => p.agente || 'revy';
 function desenhar() {
   const contagem = {};
   for (const p of abertas) contagem[dono(p)] = (contagem[dono(p)] || 0) + 1;
-  equipe.querySelectorAll('a.ag:not(.novo)').forEach((e) => e.remove());
+  equipe.querySelectorAll('.ag-caixa').forEach((e) => e.remove());
   equipe.insertAdjacentHTML('afterbegin', lista.map((a, i) => cartao(a, i, contagem[a.id] || 0)).join(''));
   const cardsEsperando = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]).map((i) => {
     const a = document.createElement('a');
     a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
     const q = document.createElement('div'); q.className = 'q';
     const p = document.createElement('p'); p.textContent = `${FRASE_CARD[i.tipo]}: ${i.titulo ?? ''}`;
-    q.append(p); a.append(q); return a;
+    const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = `Abrir conversa${SETA}`;
+    q.append(p, ir); a.append(q); return a;
   });
   espera.innerHTML = abertas.length ? abertas.map((p) => {
     const a = porId[dono(p)] ?? { id: 'revy', nome: 'Agente apagado', personagem: 'revy' };
@@ -85,9 +89,11 @@ function desenhar() {
     const titulo = tituloDoPedido(p, a.nome);
     const acoes = aguarda ? `<small>Esperando o ${esc(p.aprovador)}</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Ver na conversa</a>`}`;
     return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
-  }).join('') : (cardsEsperando.length ? '' : '<p class="nada">Nada esperando por você.</p>');
+  }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
-  ajustarAvatares(); for (const c of equipe.querySelectorAll("a.ag[data-i]")) c.style.setProperty("--i", c.dataset.i);
+  const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
+  n.hidden = !total; n.textContent = total; n.setAttribute('aria-label', `${total} ${total === 1 ? 'pedido' : 'pedidos'}`);
+  ajustarAvatares(); for (const c of equipe.querySelectorAll(".ag-caixa[data-i] a.ag")) c.style.setProperty("--i", c.dataset.i);
 }
 desenhar();
 
