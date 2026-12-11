@@ -240,6 +240,7 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 .conta-icone.perigo:hover{color:var(--red);background:color-mix(in srgb,var(--error) 12%,transparent)}
 .conta-icone:focus-visible,.conta-nova:focus-visible,.conta-passar:focus-visible,.conta-opcao input:focus-visible+span{outline:2px solid var(--gelo);outline-offset:2px}
 .conta.editando .conta-icones{visibility:hidden}
+.conta.editando .conta-passar{display:none}
 .conta-decidir{margin-top:10px;padding-top:10px;border-top:1px dashed color-mix(in srgb,var(--warn) 30%,transparent)}
 .conta-decidir p,.conta-aviso{margin:0 0 8px;font-size:12px;line-height:1.5;color:var(--ink)}
 .conta-bts{display:flex;flex-wrap:wrap;gap:6px}

@@ -188,6 +188,7 @@ test('conta só minha: "Passar para a equipe" é botão, o renomear diz o que re
   await campo.waitFor();
   assert.equal(await campo.evaluate(e => e.labels?.[0]?.textContent), 'Apelido da conta');
   assert.equal(await campo.inputValue(), 'pessoal');
+  assert.equal(await passar.isVisible(), false, 'com o renomear aberto, o "Passar para a equipe" sai do meio');
 });
 
 test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de novo, sem o erro cru; ao ler, a lista volta', { skip: !CHROME, timeout: 60000 }, async t => {
