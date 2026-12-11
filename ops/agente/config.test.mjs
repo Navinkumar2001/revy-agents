@@ -379,6 +379,11 @@ test("registro vazio devolve config válida sem pessoas", () => {
   assert.equal(config.gateway.port, 18789);
 });
 
+test("opcoes.porta troca a porta do gateway", () => {
+  const config = montarConfig({}, {}, undefined, {}, Date.now(), false, false, {}, [], {}, false, true, {}, [], [], { porta: 18801 });
+  assert.equal(config.gateway.port, 18801);
+});
+
 test("a CLI com --raiz imprime o JSON da config do registro daquela pasta", () => {
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });

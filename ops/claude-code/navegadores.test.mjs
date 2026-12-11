@@ -118,3 +118,9 @@ test('sondarHttp soSucesso: 2xx no caminho pedido é no ar; 404 não é', async 
     assert.equal(await sondarHttp(port, { caminho: '/outro' }), true);
   } finally { await new Promise(ok => srv.close(ok)); }
 });
+
+test('origensBloqueadas usa a porta do gateway de BRAIN_GATEWAY_PORTA', () => {
+  const o = origensBloqueadas({ BRAIN_GATEWAY_PORTA: '18801' });
+  assert.ok(o.includes('http://127.0.0.1:18801'));
+  assert.ok(!o.includes(':18789'));
+});

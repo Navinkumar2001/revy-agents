@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { abrirGateway, criarVoz, textoDaMensagem, chaveDaConversa, URL_GATEWAY, MINUTOS_POR_CHAMADA, ESPERA_DA_VOZ_MS, AINDA_PREPARANDO } from './voz.mjs';
+import { abrirGateway, criarVoz, textoDaMensagem, chaveDaConversa, URL_GATEWAY, urlDoGateway, MINUTOS_POR_CHAMADA, ESPERA_DA_VOZ_MS, AINDA_PREPARANDO } from './voz.mjs';
 
 const ENV = { GEMINI_API_KEY: 'gemini-falsa', OPENCLAW_GATEWAY_TOKEN: 'token-do-gateway-falso' };
 const SESSAO = { voiceSessionId: 'vs-1', provider: 'google', transport: 'provider-websocket', protocol: 'google-live-bidi', clientSecret: 'token-de-uso-unico', websocketUrl: 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained', audio: { inputEncoding: 'pcm16', inputSampleRateHz: 16000, outputEncoding: 'pcm16', outputSampleRateHz: 24000 }, initialMessage: { setup: { model: 'models/gemini-3.8-live' } }, model: 'gemini-3.8-live', voice: 'Charon', expiresAt: 1 };
@@ -488,4 +488,9 @@ test('iniciar pula as camadas desligadas e passa a lista ao panorama; pessoa sem
   const v2 = voz(gw2, { panorama: () => todas });
   assert.deepEqual((await v2.iniciar({ pessoa: 'ana', conversa: randomUUID() })).camadas, ['pessoa', 'projetos', 'agenda', 'email']);
   await v2.encerrarTodas();
+});
+
+test('urlDoGateway segue BRAIN_GATEWAY_PORTA', () => {
+  assert.equal(urlDoGateway({ BRAIN_GATEWAY_PORTA: '18801' }), 'ws://127.0.0.1:18801');
+  assert.equal(urlDoGateway({}), URL_GATEWAY);
 });
