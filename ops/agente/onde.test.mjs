@@ -30,9 +30,17 @@ test("fora do modo local: BRAIN_PERFIL vence; sem ele, o perfil do cliente.json"
   assert.deepEqual(ondeRodar({ env: { BRAIN_WORKSPACE: ws }, motor: m }), { workspace: ws, perfil: "revy", local: false });
 });
 
-test("local: vale só o perfil do cliente.json, para o gateway.sh à mão não gravar na config do brain que o shell aponta", (t) => {
+test("local: o BRAIN_PERFIL sozinho, que pode ser de outro brain do shell, não vale; vale o do cliente.json", (t) => {
   const ws = workspace(t, { local: true, perfil: "revy" });
   assert.deepEqual(ondeRodar({ env: { BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "outro" }, motor: motor(t) }), { workspace: ws, perfil: "revy", local: true });
+});
+
+test("local: BRAIN_PERFIL com BRAIN_CONFIG é um perfil descartável de quem chama (o portão de skills, os evals) e vale", (t) => {
+  const ws = workspace(t, { local: true, perfil: "revy" });
+  const env = { BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "skills-dono-1a2b", BRAIN_CONFIG: "privado/evals/skills-skills-dono-1a2b.json5" };
+  assert.deepEqual(ondeRodar({ env, motor: motor(t) }), { workspace: ws, perfil: "skills-dono-1a2b", local: true });
+  // Sem BRAIN_PERFIL, a config pronta iria para o perfil do cliente.json, como sempre foi.
+  assert.equal(ondeRodar({ env: { ...env, BRAIN_PERFIL: "" }, motor: motor(t) }).perfil, "revy");
 });
 
 test("workspace vem de instalacao.json quando BRAIN_WORKSPACE falta (R1)", (t) => {

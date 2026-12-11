@@ -6,7 +6,9 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFil
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { raizDoMotor } from "../comum/raizes.mjs";
+import { ambienteDoPerfil, argumentosDoGateway, prepararPerfilDoCaso } from "../skills/skills-qualidade.mjs";
 import { acharBash } from "../operacao/servico.mjs";
 
 const BASH = acharBash();
@@ -98,4 +100,48 @@ test("modelo escolhido sem a chave dele: para com a variável que falta", { skip
   const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, modelo: { primary: "anthropic/claude-sonnet-5-5", fallbacks: [] }, env: "OPENCODE_API_KEY=x", args: ["config", "validate"], openclawFalso: true });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /falta ANTHROPIC_API_KEY para o modelo escolhido/);
+});
+
+// Uma cópia do motor com um runtime cujo `openclaw` só ecoa: o modo local só aceita o do motor.
+function motorComRuntimeFalso(t) {
+  const motor = pastaTemp(t, "motor-");
+  cpSync(join(raizDoMotor(), "ops"), join(motor, "ops"), { recursive: true });
+  cpSync(join(raizDoMotor(), "package.json"), join(motor, "package.json"));
+  mkdirSync(join(motor, "node_modules", "pg"), { recursive: true }); // o config.mjs importa o pg sem abrir banco
+  writeFileSync(join(motor, "node_modules", "pg", "index.js"), "module.exports = {};\n");
+  const bin = join(motor, "runtime", "node_modules", ".bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "openclaw"), '#!/usr/bin/env bash\necho "OPENCLAW-FALSO $*"\n');
+  chmodSync(join(bin, "openclaw"), 0o755);
+  return motor;
+}
+
+test("portão de skills numa instalação local: o perfil descartável recebe a config, e o ~/.openclaw-<perfil> do brain fica como estava", { skip: PULAR }, (t) => {
+  const motor = motorComRuntimeFalso(t);
+  const casa = pastaTemp(t, "casa-");
+  const ws = montarWorkspace(t, { cliente: { local: true, perfil: "revy" } });
+  const vivo = join(casa, ".openclaw-revy", "openclaw.json");
+  mkdirSync(dirname(vivo));
+  writeFileSync(vivo, '{"vivo": true}');
+  const staging = pastaTemp(t, "staging-");
+  mkdirSync(join(staging, "config"));
+  writeFileSync(join(staging, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true } }));
+  // O caminho do skills-qualidade --todas: o perfil do caso, a config dele e o ambiente com que ele chama o gateway.sh.
+  const alvo = prepararPerfilDoCaso({ raiz: ws, staging, caso: { perfil: "cliente", pedido: "oi" } });
+  const [, ...args] = argumentosDoGateway({ perfil: alvo.perfil, sessao: "s1", pedido: "oi" });
+  const script = join(motor, "ops", "agente", "gateway.sh").replaceAll("\\", "/");
+  const rodar = (env) => spawnSync(BASH, [script, ...args], { env, cwd: ws, encoding: "utf8", timeout: 60_000 });
+  const limpo = ambienteLimpo({ casa, caminhos: [dirname(process.execPath)] });
+
+  const r = rodar(ambienteDoPerfil(ws, alvo, limpo));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, new RegExp(`OPENCLAW-FALSO --profile ${alvo.perfil} agent`));
+  assert.equal(readFileSync(vivo, "utf8"), '{"vivo": true}');
+  assert.equal(readFileSync(join(casa, `.openclaw-${alvo.perfil}`, "openclaw.json"), "utf8"), readFileSync(alvo.arquivo, "utf8"));
+
+  // O BRAIN_PERFIL sozinho, de outro brain no shell, não leva a lugar nenhum além do perfil do workspace.
+  const soPerfil = rodar({ ...limpo, BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "outro-brain" });
+  assert.equal(soPerfil.status, 0, soPerfil.stderr);
+  assert.match(soPerfil.stdout, /OPENCLAW-FALSO --profile revy agent/);
+  assert.equal(existsSync(join(casa, ".openclaw-outro-brain")), false);
 });

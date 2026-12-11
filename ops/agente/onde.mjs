@@ -14,8 +14,11 @@ export function ondeRodar({ env = process.env, motor = raizDoMotor() } = {}) {
   const workspace = raizDoWorkspace({ env, motor });
   const cliente = lerCliente(workspace);
   const local = cliente.local === true;
-  // Local ignora o BRAIN_PERFIL do shell: pode ser de outro brain do mesmo PC, e o gateway.sh gravaria na config dele.
-  const perfil = local ? (cliente.perfil ?? "") : perfilDoOpenClaw({ env, raiz: workspace });
+  // Local ignora o BRAIN_PERFIL do shell, que pode ser de outro brain do mesmo PC: o gateway.sh gravaria na config dele. Com
+  // BRAIN_CONFIG junto, é quem chama (o portão de skills, os evals) pedindo um perfil descartável com a config pronta: sem
+  // ele, essa config iria para o perfil do brain.
+  const descartavel = local && env.BRAIN_CONFIG && env.BRAIN_PERFIL;
+  const perfil = descartavel || (local ? (cliente.perfil ?? "") : perfilDoOpenClaw({ env, raiz: workspace }));
   if (!perfil && (local || lerInstalacao({ motor }))) throw new Error(RECUSA_PERFIL_PADRAO);
   return { workspace, perfil, local };
 }
