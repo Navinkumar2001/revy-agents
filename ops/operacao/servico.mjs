@@ -654,15 +654,20 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
 }
 
 // ---- Instalação local no Windows: parar tudo para trocar arquivos ----
-// true se a tarefa mudou ou se ela nem existe.
-const mudarTarefa = (tn, modo, executar) => executar("schtasks", ["/Change", "/TN", tn, modo]).status === 0 || executar("schtasks", ["/Query", "/TN", tn]).status !== 0;
+// true se a tarefa mudou ou se a lista do agendador diz que ela não existe. Lista que falha (o Ctrl-C derruba os filhos
+// também) não diz nada: conta como não mudada.
+function mudarTarefa(raiz, nome, modo, executar) {
+  const tn = UNIT_PREFIXO(raiz) + nome;
+  if (executar("schtasks", ["/Change", "/TN", tn, modo]).status === 0) return true;
+  try { return !tarefasRegistradas(raiz, executar).some((t) => t.rotulo === tn); } catch { return false; }
+}
 
 // Desliga as tarefas e mata as árvores do conjunto local. Desligar vem antes: todas têm gatilho próprio (o gateway e o
 // painel a cada minuto) e voltariam no meio da troca. Se lança, quem chamou ainda tem de chamar `retomar`.
 export function pausar({ raiz, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid }) {
   exigirWindows(plataforma);
   for (const nome of CONJUNTO_LOCAL) {
-    if (!mudarTarefa(UNIT_PREFIXO(raiz) + nome, "/DISABLE", executar)) throw new Error(`não desliguei a tarefa ${UNIT_PREFIXO(raiz)}${nome}`);
+    if (!mudarTarefa(raiz, nome, "/DISABLE", executar)) throw new Error(`não desliguei a tarefa ${UNIT_PREFIXO(raiz)}${nome}`);
   }
   parar(CONJUNTO_LOCAL, { raiz, plataforma, ambiente, executar, pidProprio });
 }
@@ -670,7 +675,7 @@ export function pausar({ raiz, plataforma = process.platform, ambiente = process
 // Liga de novo as tarefas que o `pausar` desligou. Devolve os nomes das que não ligaram.
 export function retomar({ raiz, plataforma = process.platform, executar = executarDeVerdade }) {
   exigirWindows(plataforma);
-  return CONJUNTO_LOCAL.filter((nome) => !mudarTarefa(UNIT_PREFIXO(raiz) + nome, "/ENABLE", executar));
+  return CONJUNTO_LOCAL.filter((nome) => !mudarTarefa(raiz, nome, "/ENABLE", executar));
 }
 
 // O serviço deste workspace de dentro do qual este processo roda (o chat do painel, um comando do agente), ou null. Quem

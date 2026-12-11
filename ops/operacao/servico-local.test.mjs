@@ -245,24 +245,28 @@ test("pausar desliga as cinco tarefas antes de matar, porque todas disparam sozi
   assert.deepEqual(s.chamadas, CONJUNTO_LOCAL.map((n) => ["schtasks", "/Change", "/TN", `revy-${n}`, "/ENABLE"]));
 });
 
-test("pausar e retomar: tarefa que não existe passa; a que existe e recusa é dita, e o pausar não mata nada", () => {
+test("pausar e retomar: tarefa que não existe passa; a que existe, ou que não dá para conferir, é dita, e o pausar não mata nada", () => {
   const ws = workspaceLocal();
-  const que = (existe) => {
+  // `lista`: o que o agendador responde quando se pergunta quais tarefas existem.
+  const que = (lista) => {
     const s = sistema([]);
     const executar = (comando, args) => {
       const r = s.executar(comando, args);
-      if (comando !== "schtasks" || args[2] !== "revy-vigia") return r;
-      return { ...r, status: args[0] === "/Query" && existe ? 0 : 1 };
+      if (comando === "powershell" && args.at(-1).includes("Get-ScheduledTask")) return lista;
+      return comando === "schtasks" && args[2] === "revy-vigia" ? { ...r, status: 1 } : r;
     };
     return { s, opcoes: { raiz: ws, plataforma: "win32", ambiente: {}, executar, pidProprio: 1 } };
   };
-  const semTarefa = que(false);
+  const semTarefa = que({ status: 0, stdout: JSON.stringify([{ nome: "revy-gateway", linha: "x" }]), stderr: "" });
   pausar(semTarefa.opcoes);
   assert.deepEqual(retomar(semTarefa.opcoes), []);
-  const recusa = que(true);
-  assert.throws(() => pausar(recusa.opcoes), /não desliguei a tarefa revy-vigia/);
-  assert.ok(!recusa.s.chamadas.some((c) => c[0] === "powershell"));
-  assert.deepEqual(retomar(recusa.opcoes), ["vigia"]);
+  // O Ctrl-C derruba também estes filhos: pergunta sem resposta não é tarefa que não existe.
+  for (const lista of [{ status: 0, stdout: JSON.stringify({ nome: "revy-vigia", linha: "x" }), stderr: "" }, { status: 1, stdout: "", stderr: "" }]) {
+    const recusa = que(lista);
+    assert.throws(() => pausar(recusa.opcoes), /não desliguei a tarefa revy-vigia/);
+    assert.ok(!recusa.s.chamadas.some((c) => c[0] === "taskkill" || c.at(-1).includes("Win32_Process")));
+    assert.deepEqual(retomar(recusa.opcoes), ["vigia"]);
+  }
 });
 
 test("dentroDeServico: acha o serviço acima deste processo, só se é deste workspace", () => {
