@@ -128,19 +128,27 @@ export function adicionarPessoa(raiz, { nome, celular }, agora = Date.now()) {
 }
 
 // Id do Telegram pelo painel (peça 4): texto de só dígitos ou null para tirar. Vira Number (até 15 dígitos cabem exatos).
-// Roda na fila das telas de agentes e pede a config nova: o id entra no allowFrom e nos bindings do bot de cada agente
-// da pessoa. Se o gateway recusa, o id de antes volta.
 const ID_TELEGRAM = /^[1-9]\d{0,14}$/;
+function gravarTelegramDaPessoa(raiz, pessoa, id) {
+  pessoaValida(raiz, pessoa);
+  if (id !== null && !(typeof id === 'string' && ID_TELEGRAM.test(id))) throw erro(400, 'Confira o ID: é o número da conta no Telegram, só dígitos (até 15, sem zero na frente), sem @ nem telefone.');
+  try { definirTelegram(raiz, pessoa, id === null ? null : Number(id)); }
+  catch (e) {
+    const status = /já é de/.test(e.message) ? 409 : /não cadastrada/.test(e.message) ? 404 : 400;
+    throw erro(status, e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.');
+  }
+}
+const pessoaComTelegram = (raiz, pessoa, agora) => { const todos = lerPessoas(raiz); return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] }; };
+
+// Com o módulo telegramAgentes desligado, grava e volta na hora, sem config nova (como sempre foi).
+// Ligado, roda na fila das telas de agentes e pede a config nova: o id entra no allowFrom e nos bindings do bot de cada
+// agente da pessoa. Se o gateway recusa, o id de antes volta.
 export function definirTelegramPelaTela(raiz, { pessoa, id }, { regenerar, agora = Date.now() }) {
+  if (!moduloLigado('telegramAgentes', raiz)) { gravarTelegramDaPessoa(raiz, pessoa, id); return pessoaComTelegram(raiz, pessoa, agora); }
   return naFila(raiz, async () => {
     pessoaValida(raiz, pessoa);
-    if (id !== null && !(typeof id === 'string' && ID_TELEGRAM.test(id))) throw erro(400, 'Confira o ID: é o número da conta no Telegram, só dígitos (até 15, sem zero na frente), sem @ nem telefone.');
     const arquivo = arquivoPessoas(raiz), antes = readFileSync(arquivo, 'utf8'), antigo = lerPessoas(raiz)[pessoa].telegram;
-    try { definirTelegram(raiz, pessoa, id === null ? null : Number(id)); }
-    catch (e) {
-      const status = /já é de/.test(e.message) ? 409 : /não cadastrada/.test(e.message) ? 404 : 400;
-      throw erro(status, e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.');
-    }
+    gravarTelegramDaPessoa(raiz, pessoa, id);
     const depois = readFileSync(arquivo, 'utf8');
     try { await regenerar(); }
     catch {
@@ -157,8 +165,7 @@ export function definirTelegramPelaTela(raiz, { pessoa, id }, { regenerar, agora
       await regenerar().catch(() => {});
       throw erro(500, 'O gateway recusou a mudança; nada foi salvo.');
     }
-    const todos = lerPessoas(raiz);
-    return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
+    return pessoaComTelegram(raiz, pessoa, agora);
   });
 }
 

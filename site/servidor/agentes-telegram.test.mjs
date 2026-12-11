@@ -170,13 +170,40 @@ test('desconectar com o gateway recusando: o bloco volta e a variável fica', as
   assert.equal(env(raiz), envAntes); assert.equal(registro(raiz), regAntes); assert.equal(n, 2); assert.equal(reiniciou, false);
 });
 
-test('apagar o agente: a variável sai só depois de regenerar passar; se ele falha, fica', async (t) => {
+test('apagar o agente com bot: a variável sai só depois de regenerar passar e o gateway reinicia; se regenerar falha, fica tudo', async (t) => {
   const raiz = await fixture(t); await conectar(raiz).r;
-  let tinha = null;
-  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => { throw new Error('não'); } }), (e) => e.status === 500);
-  assert.equal(lerVariaveis(raiz).TELEGRAM_BOT_TOKEN_FINANCAS, TOKEN);
-  await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => { tinha = lerVariaveis(raiz).TELEGRAM_BOT_TOKEN_FINANCAS; } });
-  assert.equal(tinha, TOKEN);
+  const ordem = [];
+  const reiniciar = async () => { ordem.push(['reiniciar', 'TELEGRAM_BOT_TOKEN_FINANCAS' in lerVariaveis(raiz)]); return [{ nome: 'gateway', subiu: true }]; };
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => { throw new Error('não'); }, reiniciar }), (e) => e.status === 500);
+  assert.equal(lerVariaveis(raiz).TELEGRAM_BOT_TOKEN_FINANCAS, TOKEN); assert.deepEqual(ordem, []);
+  const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => { ordem.push(['regenerar', lerVariaveis(raiz).TELEGRAM_BOT_TOKEN_FINANCAS === TOKEN]); }, reiniciar });
+  assert.deepEqual(ordem, [['regenerar', true], ['reiniciar', false]]);
+  assert.equal(r.aviso, undefined);
+  assert.equal(env(raiz), ENV);
+});
+
+test('apagar o agente com bot e o gateway sem subir (ou o reinício lançando): apaga mesmo assim, com aviso', async (t) => {
+  const AVISO = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
+  for (const reiniciar of [async () => [{ nome: 'gateway', subiu: false }], async () => { throw new Error('systemctl'); }]) {
+    const raiz = await fixture(t); await conectar(raiz).r;
+    const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: async () => {}, reiniciar });
+    assert.equal(r.aviso, AVISO); assert.equal(lerAgentes(raiz).financas, undefined); assert.equal(env(raiz), ENV);
+  }
+});
+
+test('apagar agente sem bot não reinicia o gateway', async (t) => {
+  const raiz = await fixture(t); let reiniciou = false;
+  const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'agenda', regenerar: async () => {}, reiniciar: async () => { reiniciou = true; } });
+  assert.equal(reiniciou, false); assert.equal(r.aviso, undefined); assert.equal(env(raiz), ENV);
+});
+
+test('POST /api/agentes/apagar com bot reinicia o gateway pelo servidor', async (t) => {
+  const raiz = await fixture(t); await conectar(raiz).r;
+  const { g, entrar, post, rebaixar } = await subir(t, raiz);
+  const dono = await entrar('dono', 'senha-do-dono-123'); await rebaixar();
+  const r = await post(dono, '/api/agentes/apagar', { id: 'financas' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.deepEqual(g.ordem, ['regenerar', ['reiniciar', ['gateway']]]);
   assert.equal(env(raiz), ENV);
 });
 
