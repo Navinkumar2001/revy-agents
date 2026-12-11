@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { CONJUNTO_LOCAL, ehDoServico, estado, instalar, montarTarefas, parar, reiniciar, remover, rodar, unitDoServico } from "./servico.mjs";
+import { CONJUNTO_LOCAL, ehDoServico, estado, instalar, listarProcessos, montarTarefas, parar, reiniciar, remover, rodar, unitDoServico } from "./servico.mjs";
 
 const NODE = "C:\\Runtimes\\node24\\node.exe";
 const AMBIENTE = { SystemRoot: "C:\\Windows", ProgramFiles: "C:\\Program Files" };
@@ -19,12 +20,14 @@ function workspaceLocal(cliente = { local: true, perfil: "revy", prefixoUnits: "
   return ws;
 }
 
+const SID = "S-1-5-21-1111111111-222222222-3333333333-1001";
+
 // Agendador e PowerShell de mentira: guarda as chamadas; o PowerShell devolve `processos` no formato do ConvertTo-Json.
 function sistema(processos = []) {
   const chamadas = [];
   const executar = (comando, args) => {
     chamadas.push([comando, ...args]);
-    if (comando === "whoami") return { status: 0, stdout: "maquina\\dono\r\n", stderr: "" };
+    if (comando === "whoami") return { status: 0, stdout: args.length ? `"maquina\\jo\ufffdo","${SID}"\r\n` : "maquina\\dono\r\n", stderr: "" };
     if (comando === "powershell") return { status: 0, stdout: JSON.stringify(processos), stderr: "" };
     return { status: 0, stdout: "", stderr: "" };
   };
@@ -48,6 +51,19 @@ test("instalar no Windows, local: registra as cinco com o prefixo do cliente e s
   const disparadas = s.chamadas.filter((c) => c[0] === "schtasks" && c[1] === "/Run").map((c) => c[3]);
   assert.deepEqual(criadas, ["revy-gateway", "revy-painel", "revy-timer", "revy-timer-lento", "revy-vigia"]);
   assert.deepEqual(disparadas, ["revy-gateway", "revy-painel"]);
+});
+
+test("instalar no Windows: local usa o SID na tarefa, que não tem acento para estragar; fora do modo local, o nome do whoami", () => {
+  const xmls = (ws, s) => instalar({ raiz: ws, node: NODE, ambiente: AMBIENTE, plataforma: "win32", existe: () => false, executar: s.executar, pastaDosXml: mkdtempSync(join(tmpdir(), "servico-xml-")), casa: "C:\\Users\\amigo" }).xmls;
+  const usuarios = (xml) => [...xml.matchAll(/<UserId>([^<]*)<\/UserId>/g)].map((m) => m[1]);
+  const local = sistema();
+  assert.deepEqual(usuarios(xmls(workspaceLocal(), local).gateway), [SID, SID]);
+  assert.deepEqual(local.chamadas.filter((c) => c[0] === "whoami"), [["whoami", "/user", "/fo", "csv", "/nh"]]);
+  const outro = sistema();
+  assert.deepEqual(usuarios(xmls(workspaceLocal({}), outro).gateway), ["maquina\\dono", "maquina\\dono"]);
+  assert.deepEqual(outro.chamadas.filter((c) => c[0] === "whoami"), [["whoami"]]);
+  const semSid = (comando, args) => (comando === "whoami" ? { status: 0, stdout: "nada", stderr: "" } : local.executar(comando, args));
+  assert.throws(() => xmls(workspaceLocal(), { executar: semSid }), /não descobri o usuário/);
 });
 
 test("rodar, local: exporta BRAIN_PERFIL do cliente.json e põe a pasta do node na frente do PATH", () => {
@@ -189,6 +205,29 @@ test("BRAIN_PERFIL de outro brain no shell: parar e reiniciar, local, deixam viv
   assert.deepEqual(reiniciar(["gateway"], opcoes(ws))[0].mortos, [40]);
   assert.deepEqual(parar(["gateway"], opcoes(workspaceLocal({ local: true })))[0].mortos, []);
   assert.deepEqual(reiniciar(["gateway"], opcoes(workspaceLocal({ perfil: "revy" })))[0].mortos, [41]);
+});
+
+test("lista de processos: local pede UTF-8 ao PowerShell; fora do modo local, o comando é o de sempre", () => {
+  const scriptDe = (cliente) => {
+    const s = sistema([]);
+    parar(["gateway"], { raiz: workspaceLocal(cliente), plataforma: "win32", ambiente: {}, executar: s.executar });
+    const [[, ...args]] = s.chamadas;
+    assert.deepEqual(args.slice(0, -1), ["-NoProfile", "-NonInteractive", "-Command"]);
+    return args.at(-1);
+  };
+  assert.match(scriptDe(undefined), /^\[Console\]::OutputEncoding=\[Text\.Encoding\]::UTF8; Get-CimInstance Win32_Process /);
+  assert.equal(scriptDe({}), "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress");
+});
+
+test("pasta com acento: o PowerShell de verdade devolve a linha do processo certa", { skip: process.platform !== "win32" && "só no Windows" }, async (t) => {
+  const raiz = "C:\\Users\\João Conceição\\brain";
+  // Um node parado com a cara do serviço. Só ele é encerrado, pelo próprio filho que este teste abriu.
+  const filho = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "servico.mjs", "rodar", "gateway", "--raiz", raiz], { stdio: "ignore", windowsHide: true });
+  t.after(() => filho.kill());
+  await once(filho, "spawn");
+  const achado = listarProcessos({ local: true }).find((p) => p.pid === filho.pid);
+  assert.ok(achado?.linha.endsWith(`--raiz "${raiz}"`), achado?.linha);
+  assert.equal(ehDoServico("gateway", achado.linha, raiz), true);
 });
 
 test("reiniciar local sem nome: só gateway e painel (não há tarefa do túnel)", () => {

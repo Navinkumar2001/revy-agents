@@ -265,8 +265,9 @@ export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, 
   const tunel = !local && Boolean(acharCloudflared({ ambiente, existe, plataforma })) && existe(join(casa, ".cloudflared", "config.yml"));
   if (!existe(join(raiz, ".env"))) avisos.push("falta o .env na raiz: as tarefas vão falhar até ele existir");
   if (!acharBash({ ambiente, existe, plataforma })) avisos.push("Git Bash não encontrado: o gateway e os crons não rodam sem o Git for Windows");
-  const quem = executar("whoami", []);
-  const usuario = quem.stdout.trim();
+  const quem = executar("whoami", local ? ["/user", "/fo", "csv", "/nh"] : []);
+  // Local: o SID, que é ASCII. O nome com acento chegaria estragado (o whoami escreve na página de código do console).
+  const usuario = local ? (quem.stdout.match(/"(S-[\d-]+)"\s*$/)?.[1] ?? "") : quem.stdout.trim();
   if (quem.status !== 0 || !usuario) throw new Error("não descobri o usuário (whoami falhou)");
   const conhost = join(ambiente.SystemRoot ?? "C:\\Windows", "System32", "conhost.exe");
   const pasta = seco ? "<pasta temporária>" : (pastaDosXml ?? mkdtempSync(join(tmpdir(), "brain-servico-")));
@@ -571,9 +572,13 @@ function estadoLinux(executar, raiz) {
 
 const LONGA_DURACAO = ["gateway", "painel", "tunel"];
 
+const EM_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; ";
+
 // Os processos (pid e linha de comando) vivos agora. Quem filtra é o JS, para ser testável.
-function listarProcessos(executar) {
-  const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+// Na instalação local a linha é comparada com a pasta do workspace, e fora do ASCII (C:\Users\João) o PowerShell só a
+// devolve inteira em UTF-8.
+export function listarProcessos({ executar = executarDeVerdade, local = false } = {}) {
+  const script = (local ? EM_UTF8 : "") + "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
   const r = executar("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
   if (r.status !== 0) throw new Error(`não consegui listar os processos: ${(r.stderr ?? "").trim()}`);
   const texto = (r.stdout ?? "").trim();
@@ -616,7 +621,7 @@ export function parar(nomes, { raiz: raizDada, plataforma = process.platform, am
   exigirServicos(nomes);
   const local = lerCliente(raiz).local;
   const perfil = perfilDosServicos(raiz, ambiente);
-  const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
+  const processos = listarProcessos({ executar, local }).filter((p) => p.pid !== pidProprio);
   return nomes.map((nome) => {
     const mortos = [];
     for (const p of processos) {
