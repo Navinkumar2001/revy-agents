@@ -85,7 +85,7 @@ function campo({ chave, rotulo = ROTULOS[chave], controle, dica, mostrar = (v) =
     sujo: () => cru() !== antes,
     // O banco mudou por outra seção ou outra aba: acompanha, se ninguém mexeu aqui.
     atualizar(v) { if (!c.sujo() && JSON.stringify(v) !== JSON.stringify(salvo)) c.por(v); },
-    valor: () => (c.sujo() ? ler(cru()) : salvo),
+    valor: () => (c.sujo() ? ler(cru(), salvo) : salvo),
     ajudar(texto) { ajuda.textContent = texto; ajuda.hidden = !texto; },
     focar() { (controle.querySelector('input') ?? controle).focus({ preventScroll: true }); caixa.scrollIntoView({ block: 'center' }); },
   };
@@ -99,7 +99,8 @@ function trocarOpcoes(s, opcoes) {
   if (opcoes.some(([valor]) => valor === antes)) s.value = antes;
 }
 
-const linhas = (texto) => texto.split('\n').map((l) => l.trim()).filter(Boolean);
+// A linha que já estava salva volta igual, com os espaços dela: numa expressão, o espaço conta.
+const linhas = (texto, salvas) => texto.split('\n').map((l) => (salvas?.includes(l) ? l : l.trim())).filter(Boolean);
 function area(classe) { const t = el('textarea', classe); t.rows = 3; t.spellcheck = false; t.autocapitalize = 'off'; return t; }
 // Na letra comum, a barra das expressões se confunde com o "l".
 const campoDeLista = (c) => { const controle = area(['entra', 'corta'].includes(c.chave) ? 'pc-mono' : ''); return campo({ ...c, controle, mostrar: (v) => { controle.value = (v ?? []).join('\n'); }, ler: linhas }); };

@@ -345,6 +345,15 @@ test("Textos: nomes legíveis; salvar cria versão, ver uma antiga e voltar a el
   assert.equal((await resumos(p))[4], "2 de 7 escritos");
 });
 
+test("mexer numa linha não apara as outras: expressão que termina em espaço continua como estava", sem, async (t) => {
+  const { p, banco } = await abrir(t, { dados: (b) => salvarNicho(b, { agente: "vendas", nicho: nicho("pedra", "Pedra", { entra: ["pedra ", " vidro"] }), estado: "ativo" }) });
+  const s = await abrirSecao(p, "Fila");
+  await s.getByLabel("Quem entra na fila").fill("pedra \n vidro\n  louça  \n\n");
+  await s.getByRole("button", { name: "Salvar este nicho" }).click();
+  await s.locator(".pc-falta").waitFor({ state: "hidden" });
+  assert.deepEqual((await lerNicho(banco, "vendas", "pedra")).entra, ["pedra ", " vidro", "louça"]);
+});
+
 test("Textos em duas abas: salvar a partir de uma versão velha cria outra por cima, avisa, e nenhuma some", sem, async (t) => {
   const { p, nova, banco } = await abrir(t), q = await nova();
   const texto = async (pagina) => {
