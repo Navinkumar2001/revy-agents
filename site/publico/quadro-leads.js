@@ -33,11 +33,15 @@ async function pedir(url, corpo) {
   if (dados.csrf) csrf = dados.csrf;
   return dados;
 }
+// O que chega depois de a pessoa fechar a conversa ou a janela vai para o quadro. Sem linhas, some.
+function avisar(...linhas) { $('recado-texto').replaceChildren(...linhas.map((l) => el('p', '', l))); $('recado').hidden = !linhas.length; }
+// Botão desligado perde o foco para a página; só volta se a pessoa não foi para outro lugar.
+const devolverFoco = (botao) => { if ([document.body, botao.closest('dialog')].includes(document.activeElement)) botao.focus(); };
 const mostrarFalha = (id, texto) => { $(id).textContent = texto ?? ''; $(id).hidden = !texto; };
 
 // ---------- cards ----------
 let quadro = null; // a última leitura boa deste filtro; null = nada para mostrar
-let nichos = []; // não dependem do filtro: ficam quando o quadro sai
+let nichos = []; // os do filtro, pausados também; não dependem dele: ficam quando o quadro sai
 let desenhado = ''; // o que está na tela, para a releitura igual não mexer em nada
 const abertos = new Map(); // coluna → quantos cards além do lote
 const lote = () => (estreita.matches ? 5 : 8);
@@ -95,16 +99,16 @@ function desenhar() {
 }
 const focarCard = (id) => $('colunas').querySelector(`[data-id="${id}"]`)?.focus({ preventScroll: true });
 
-function opcoes(select, primeira, lista) {
+// Troca as opções sem perder a escolha, se ela ainda existe.
+function opcoes(select, lista) {
   const antes = select.value;
-  select.replaceChildren(...[...(primeira ? [{ slug: '', nome: primeira }] : []), ...lista].map((n) => { const o = el('option', '', n.nome); o.value = n.slug; return o; }));
+  select.replaceChildren(...lista.map((n) => { const o = el('option', '', n.nome); o.value = n.slug; return o; }));
   if ([...select.options].some((o) => o.value === antes)) select.value = antes;
 }
 function trocarNichos(novos) {
   if (JSON.stringify(novos) === JSON.stringify(nichos)) return;
   nichos = novos;
-  opcoes($('filtro-nicho'), 'Todos os nichos', nichos);
-  opcoes($('busca-nicho'), null, nichos);
+  opcoes($('filtro-nicho'), [{ slug: '', nome: 'Todos os nichos' }, ...nichos]);
 }
 
 // ---------- Hoje e última busca ----------
@@ -158,13 +162,14 @@ async function ler() {
   const foraDoAr = l.status === 'rejected';
   if (h.status === 'fulfilled') desenharHoje(h.value);
   $('hoje').hidden = h.status === 'rejected'; $('hoje-erro').hidden = h.status === 'fulfilled' || foraDoAr;
+  if (b.status === 'fulfilled') trocarOpcoesDaBusca(b.value.opcoes);
   const ultima = b.status === 'fulfilled' ? b.value.buscas[0] : null;
   trocarTexto($('ultima-busca'), ultima ? fraseDaBusca(ultima) : b.status === 'rejected' && !foraDoAr ? 'Não deu para ler a última busca.' : '');
   $('quadro-status').textContent = '';
   $('quadro').removeAttribute('aria-busy');
   if (aberto) lerConversa();
 }
-function falhou(texto) { $('quadro-erro-texto').textContent = texto; $('quadro-erro').hidden = false; }
+function falhou(texto) { trocarTexto($('quadro-erro-texto'), texto); $('quadro-erro').hidden = false; }
 
 function filtrar() { quadro = null; abertos.clear(); desenhar(); $('quadro-erro').hidden = true; $('quadro-status').textContent = 'Carregando o quadro…'; ler(); }
 $('filtro-nicho').addEventListener('change', filtrar);
@@ -203,55 +208,89 @@ async function lerConversa() {
   let lido, falha;
   try { lido = await pedir(rota(`lead?id=${id}`)); } catch (e) { falha = e; }
   if (minha !== voltaDaConversa || aberto?.id !== id) return;
+  // Abre na mais nova; depois só desce se a pessoa já estava no fim.
+  const rolo = $('lead-rolo'), noFim = !conversaNaTela || rolo.scrollHeight - rolo.scrollTop - rolo.clientHeight < 40;
+  const descer = () => { if (noFim) rolo.scrollTop = rolo.scrollHeight; };
   $('conversa-carregando').hidden = true;
   $('conversa-erro').hidden = !falha;
-  if (falha) { $('conversa-erro-texto').textContent = falha.message; $('conversa-vazia').hidden = true; return; }
+  if (falha) {
+    trocarTexto($('conversa-erro-texto'), `${falha.message}${$('conversa').children.length ? ' As mensagens acima são da última leitura.' : ''}`);
+    $('conversa-vazia').hidden = true;
+    return descer();
+  }
   desenharLead(lido.lead);
   const { mensagens } = lido, agora = JSON.stringify(mensagens);
   $('conversa-vazia').hidden = mensagens.length > 0;
   $('conversa-cortada').hidden = mensagens.length < 100;
   if (agora === conversaNaTela) return;
-  // Abre na mais nova; numa releitura só desce se a pessoa já estava no fim.
-  const rolo = $('lead-rolo'), noFim = !conversaNaTela || rolo.scrollHeight - rolo.scrollTop - rolo.clientHeight < 40;
   conversaNaTela = agora;
   $('conversa').replaceChildren(...mensagens.map(fala));
-  if (noFim) rolo.scrollTop = rolo.scrollHeight;
+  descer();
 }
 $('conversa-tentar').addEventListener('click', () => lerConversa());
 $('lead-assumir').addEventListener('click', async () => {
-  const botao = $('lead-assumir'), { id, marcas } = aberto;
-  botao.disabled = true; mostrarFalha('lead-acao-erro');
+  const botao = $('lead-assumir'), { id, marcas } = aberto, nome = nomeDe(aberto), comFoco = document.activeElement === botao;
+  botao.disabled = true; mostrarFalha('lead-acao-erro'); avisar();
   voltaDaConversa++; // a leitura que já saiu traria a marca antiga
   try {
     const { lead } = await pedir(rota('lead/assumir'), { id, assumir: !marcas.assumida });
-    if (aberto?.id === id) desenharLead(lead);
+    // De novo: uma releitura pode ter saído no meio do pedido, com a marca antiga.
+    if (aberto?.id === id) { voltaDaConversa++; desenharLead(lead); }
     ler();
-  } catch (e) { if (aberto?.id === id) { mostrarFalha('lead-acao-erro', e.message); lerConversa(); } } finally { botao.disabled = false; }
+  } catch (e) {
+    if (aberto?.id === id) { mostrarFalha('lead-acao-erro', e.message); lerConversa(); }
+    else avisar(`${nome}: não deu para ${marcas.assumida ? 'devolver' : 'assumir'}.`, e.message);
+  } finally { botao.disabled = false; if (comFoco) devolverFoco(botao); }
 });
 $('lead').addEventListener('close', () => { const id = aberto?.id; aberto = null; focarCard(id); });
 
 // ---------- a Busca ----------
-function abrirBusca() {
-  mostrarFalha('busca-erro'); $('busca-avisos').hidden = true; $('busca-enviar').hidden = false;
-  if (!$('busca-nicho').options.length) { mostrarFalha('busca-erro', 'Nenhum nicho cadastrado ainda. Peça um ao agente, na conversa.'); $('busca-enviar').hidden = true; }
-  $('busca').showModal();
+// Só o que a Busca aceita: nicho ativo e as cidades dele. null = ainda não deu para ler.
+let opcoesDaBusca = null, enviando = false, abertura = 0;
+function trocarOpcoesDaBusca(novas) {
+  if (JSON.stringify(novas) === JSON.stringify(opcoesDaBusca)) return;
+  opcoesDaBusca = novas;
+  opcoes($('busca-nicho'), novas);
+  desenharCidades();
 }
-$('abrir-busca').addEventListener('click', abrirBusca);
+function desenharCidades() {
+  const cidades = opcoesDaBusca?.find((n) => n.slug === $('busca-nicho').value)?.cidades ?? [], n = cidades.length;
+  opcoes($('busca-cidade'), n ? [{ slug: '', nome: `Todas (${n} cidade${n === 1 ? '' : 's'})` }, ...cidades.map((c) => ({ slug: c, nome: c }))] : []);
+  mostrarFalha('busca-impede', n ? '' : !opcoesDaBusca ? 'Não deu para ler os nichos. Espere um pouco ou recarregue a página.'
+    : !opcoesDaBusca.length ? 'Nenhum nicho ativo para buscar. Ative ou cadastre um no Configurar do agente.'
+      : 'Este nicho não tem nenhuma cidade para buscar. Cadastre uma no Configurar do agente.');
+  $('busca-nicho').disabled = !opcoesDaBusca?.length; $('busca-cidade').disabled = !n;
+  $('busca-enviar').disabled = enviando || !n;
+}
+$('busca-nicho').addEventListener('change', () => { $('busca-cidade').value = ''; desenharCidades(); });
+$('abrir-busca').addEventListener('click', () => {
+  abertura++;
+  mostrarFalha('busca-erro'); $('busca-avisos').hidden = true; $('busca-enviar').hidden = false;
+  desenharCidades();
+  $('busca').showModal();
+});
 $('busca-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const botao = $('busca-enviar');
+  const botao = $('busca-enviar'), minha = abertura, comFoco = document.activeElement === botao;
   if (botao.disabled || botao.hidden) return;
-  botao.disabled = true; mostrarFalha('busca-erro');
+  const naJanela = () => $('busca').open && abertura === minha;
+  enviando = true; botao.disabled = true; mostrarFalha('busca-erro'); avisar();
   try {
     const { avisos } = await pedir(rota('buscar'), { nicho: $('busca-nicho').value, cidade: $('busca-cidade').value });
-    $('busca-cidade').value = '';
-    if (avisos.length) {
-      $('busca-avisos').replaceChildren(el('p', '', 'A busca começou, mas atenção:'), ...avisos.map((a) => el('p', '', a)));
+    const linhas = avisos.length ? ['A busca começou, mas atenção:', ...avisos] : [];
+    if (!naJanela()) avisar(...linhas);
+    else if (linhas.length) {
+      $('busca-avisos').replaceChildren(...linhas.map((l) => el('p', '', l)));
       $('busca-avisos').hidden = false; botao.hidden = true; $('busca-fechar').focus();
     } else $('busca').close();
+    $('busca-cidade').value = '';
     ler();
-  } catch (falha) { mostrarFalha('busca-erro', falha.message); } finally { botao.disabled = false; }
+  } catch (falha) {
+    if (naJanela()) mostrarFalha('busca-erro', falha.message);
+    else avisar('A busca não começou.', falha.message);
+  } finally { enviando = false; desenharCidades(); if (comFoco) devolverFoco(botao); }
 });
+$('recado-fechar').addEventListener('click', () => avisar());
 $('busca-fechar').addEventListener('click', () => $('busca').close());
 $('lead-fechar').addEventListener('click', () => $('lead').close());
 for (const id of ['lead', 'busca']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) $(id).close(); });

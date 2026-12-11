@@ -30,7 +30,7 @@
 
 .filtros{margin-top:20px;display:flex;flex-wrap:wrap;gap:12px 20px}
 .filtros label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
-select,.busca input{min-height:44px;max-width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:550 13px Manrope,system-ui,sans-serif}
+select{min-height:44px;max-width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:550 13px Manrope,system-ui,sans-serif}
 
 .colunas{margin-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:start}
 .coluna{display:grid;gap:8px;align-content:start;min-width:0;padding:12px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);border-radius:14px}
@@ -48,6 +48,11 @@ select,.busca input{min-height:44px;max-width:100%;min-width:0;border:1px solid 
 .marcas:empty{display:none}
 .marcas .atencao{color:var(--amber)}
 
+/* O que chegou depois de a pessoa fechar a conversa ou a Busca: acompanha a rolagem até ser fechado. */
+.recado{position:sticky;top:60px;z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:20px;padding:14px 14px 14px 18px;border:1px solid var(--line-forte);border-radius:12px;background:var(--surface);font-size:13px;line-height:1.55}
+.recado>div{min-width:0;overflow-wrap:anywhere}
+.recado p:first-child{font-weight:650}
+
 /* A conversa do lead: painel à direita; no celular, folha presa à base. */
 dialog{color:var(--ink);font-size:13px}
 dialog::backdrop{background:rgba(0,0,0,.5)}
@@ -64,6 +69,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .fala.minha{justify-self:end;background:none;border-color:var(--line-forte)}
 .fala small{display:block;margin-bottom:3px;font-size:12px;color:var(--muted)}
 .fala p{line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.lead>.falha-leitura{margin:0 20px 14px}
 .lead-pe{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:14px 20px;border-top:1px solid var(--line)}
 .lead-pe .sub{flex:1;min-width:18ch;margin:0}
 .lead-pe .nota-falha{flex-basis:100%;margin:0}

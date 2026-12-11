@@ -18,6 +18,11 @@
 <!--trilho-->
 
 <main class="quadro vidro" id="quadro" aria-busy="true">
+<div id="recado" class="recado" role="alert" hidden>
+<div id="recado-texto"></div>
+<button type="button" id="recado-fechar" class="fechar" aria-label="Fechar o aviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+
 <header class="cabeca">
 <div>
 <h1>Quadro de leads</h1>
@@ -58,13 +63,13 @@
 </header>
 <div id="lead-rolo" class="lead-rolo" tabindex="0" role="region" aria-label="Conversa">
 <p id="conversa-carregando" class="nada">Carregando a conversa…</p>
-<div id="conversa-erro" class="falha-leitura" role="alert" hidden>
-<div><strong>Não deu para ler a conversa.</strong><p id="conversa-erro-texto"></p></div>
-<button type="button" id="conversa-tentar">Tentar de novo</button>
-</div>
 <p id="conversa-vazia" class="nada" hidden>Nenhuma mensagem guardada com esta loja.</p>
 <p id="conversa-cortada" class="nada" hidden>Estas são as 100 últimas mensagens.</p>
 <ol id="conversa" class="conversa"></ol>
+</div>
+<div id="conversa-erro" class="falha-leitura" role="alert" hidden>
+<div><strong>Não deu para ler a conversa.</strong><p id="conversa-erro-texto"></p></div>
+<button type="button" id="conversa-tentar">Tentar de novo</button>
 </div>
 <footer class="lead-pe">
 <p id="lead-com-quem" class="sub"></p>
@@ -78,7 +83,8 @@
 <h2 id="busca-t">Buscar lojas</h2>
 <p class="sub">O agente procura no Google Maps e põe as novas na Fila.</p>
 <label>Nicho <select id="busca-nicho" required></select></label>
-<label>Cidade <input id="busca-cidade" maxlength="60" autocomplete="off" placeholder="Em branco: as cidades do nicho"></label>
+<label>Cidade <select id="busca-cidade"></select></label>
+<p id="busca-impede" class="nota-falha" role="status" hidden></p>
 <p id="busca-erro" class="nota-falha" role="alert" hidden></p>
 <div id="busca-avisos" class="busca-avisos" role="status" hidden></div>
 <div class="busca-pe">

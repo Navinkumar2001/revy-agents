@@ -13,11 +13,13 @@ import { arquivoAgentes, arquivoPessoas } from "../../ops/comum/caminhos.mjs";
 import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { importar } from "../../ops/prospeccao/importar.mjs";
 import { inserirLead, listarLeads } from "../../ops/prospeccao/leads.mjs";
+import { salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
 import { criarServidor } from "./server.mjs";
 
 const CHROME = encontrarChrome();
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };
+const nicho = (slug, nome, cidades = []) => ({ slug, nome, canal: "whatsapp", buscas: [nome], cidades, entra: ["."], corta: [] });
 const AGORA = Date.parse("2026-12-03T15:00:00Z");
 const TESTE = fileURLToPath(new URL("../../ops/prospeccao/teste/", import.meta.url));
 
@@ -69,12 +71,19 @@ async function abrir(t, { largura = 1440, tema = "light", semear, importado = tr
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   await ctx.addInitScript((escolha) => { try { localStorage.setItem("revy-tema", escolha); } catch { /* sem armazenamento */ } }, tema);
   const pagina = await ctx.newPage();
-  const estado = { falhar: new Set(falhar), erros: [], leituras: 0 };
+  const estado = { falhar: new Set(falhar), erros: [], leituras: 0, antes: {}, depois: {} };
   pagina.on("pageerror", (e) => estado.erros.push(e.message));
+  // `antes[acao]` segura o pedido antes de sair; `depois[acao]` deixa o servidor responder e segura a resposta.
   await pagina.route("**/api/prospeccao/**", async (rota) => {
     const acao = new URL(rota.request().url()).pathname.split("/").slice(4).join("/");
-    if (acao === "leads") { estado.leituras++; if (!rota.request().url().includes("canal=instagram")) await estado.segurar; }
-    return estado.falhar.has(acao) ? rota.fulfill({ status: 503, contentType: "application/json", body: '{"erro":"Banco fora do ar. Avise o dono."}' }) : rota.continue();
+    const { [acao]: antes } = estado.antes, { [acao]: depois } = estado.depois;
+    if (acao === "leads") estado.leituras++;
+    await antes;
+    if (estado.falhar.has(acao)) return rota.fulfill({ status: 503, contentType: "application/json", body: '{"erro":"Banco fora do ar. Avise o dono."}' });
+    if (!depois) return rota.continue();
+    const resposta = await rota.fetch();
+    await depois;
+    return rota.fulfill({ response: resposta });
   });
   if (relogio) await pagina.clock.install({ time: AGORA }); else await pagina.clock.setFixedTime(new Date(AGORA));
   await pagina.goto(srv.url + "/prospeccao?agente=vendas");
@@ -83,6 +92,9 @@ async function abrir(t, { largura = 1440, tema = "light", semear, importado = tr
   return { pagina, estado, banco, buscas, ...srv };
 }
 const colunas = (pagina) => pagina.locator("#colunas .coluna h2").evaluateAll((hs) => hs.map((h) => [...h.children].map((c) => c.textContent).join(" ")));
+const porta = () => { let abrir; const p = new Promise((ok) => { abrir = ok; }); return Object.assign(p, { abrir }); };
+const botao = (pagina, name) => pagina.getByRole("button", { name, exact: true });
+const opcoes = (select) => select.locator("option").allTextContents();
 const card = (pagina, nome) => pagina.locator("#colunas .card", { hasText: nome });
 const nomes = (pagina) => pagina.locator("#colunas .card .nome").allTextContents();
 const reler = (pagina) => pagina.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -171,17 +183,116 @@ test("filtros de nicho e canal", sem, async (t) => {
 
 test("filtro trocado no meio de uma leitura: a resposta velha não desenha por cima", sem, async (t) => {
   const { pagina, estado } = await abrir(t, { semear: (banco) => inserirLead(banco, { agente: "vendas", canal: "instagram", nicho: "moveis", nome: "Loja do Insta" }) });
-  let soltar;
-  estado.segurar = new Promise((ok) => { soltar = ok; });
+  const segura = estado.depois.leads = porta();
   const velha = pagina.waitForResponse((r) => r.url().endsWith("canal="));
+  const saiu = pagina.waitForRequest((r) => r.url().endsWith("canal="));
   await reler(pagina);
+  await saiu;
+  delete estado.depois.leads;
   await pagina.locator("#filtro-canal").selectOption("instagram");
   await pagina.locator("#colunas .coluna").first().waitFor();
   assert.deepEqual(await nomes(pagina), ["Loja do Insta"]);
-  soltar();
+  segura.abrir();
   await (await velha).finished();
   await pagina.waitForTimeout(100);
   assert.deepEqual(await nomes(pagina), ["Loja do Insta"]);
+});
+
+test("releitura no meio do Assumir: a leitura velha que chega depois não volta o botão", sem, async (t) => {
+  const { pagina, estado } = await abrir(t);
+  await card(pagina, "Loja Exemplo Três").click();
+  await pagina.locator("#conversa .fala").first().waitFor();
+  const post = estado.antes["lead/assumir"] = porta(), leitura = estado.depois.lead = porta();
+  await botao(pagina, "Assumir").click();
+  const saiu = pagina.waitForRequest((r) => /\/lead\?id=/.test(r.url())), velha = pagina.waitForResponse((r) => /\/lead\?id=/.test(r.url()));
+  await reler(pagina);
+  await saiu;
+  await pagina.waitForTimeout(150); // o servidor já respondeu com a marca antiga; a resposta está presa
+  const proxima = estado.antes.leads = porta(); // sem isto, a releitura depois do POST descartaria a velha
+  post.abrir();
+  await botao(pagina, "Devolver").waitFor();
+  leitura.abrir();
+  await (await velha).finished();
+  await pagina.waitForTimeout(100);
+  assert.equal(await pagina.locator("#lead-assumir").textContent(), "Devolver");
+  assert.match(await pagina.locator("#lead-com-quem").textContent(), /está com você/);
+  proxima.abrir();
+});
+
+test("painel ou janela fechados antes da resposta: a falha e os avisos aparecem no quadro", sem, async (t) => {
+  const { pagina, estado, buscas } = await abrir(t, { falhar: ["lead/assumir"] });
+  const recado = pagina.locator("#recado");
+  let segura = estado.antes["lead/assumir"] = porta();
+  await card(pagina, "Loja Exemplo Três").click();
+  await botao(pagina, "Assumir").click();
+  await pagina.locator("#lead-fechar").click();
+  assert.equal(await recado.isVisible(), false);
+  segura.abrir();
+  await recado.waitFor();
+  assert.match(await recado.innerText(), /Loja Exemplo Três[\s\S]*Banco fora do ar/);
+  await recado.getByRole("button", { name: "Fechar o aviso" }).click();
+  assert.equal(await recado.isVisible(), false);
+
+  const buscarEFechar = async () => {
+    segura = estado.antes.buscar = porta();
+    await botao(pagina, "Buscar").click();
+    await pagina.locator("#busca-enviar").click();
+    await pagina.locator("#busca-fechar").click();
+    segura.abrir();
+    await recado.waitFor();
+    return recado.innerText();
+  };
+  buscas.resposta = { id: 2, avisos: ["Canoas: as lojas de lá serão cortadas"] };
+  assert.match(await buscarEFechar(), /A busca começou[\s\S]*serão cortadas/);
+  buscas.falha = Object.assign(new Error("Esse nicho está pausado."), { status: 409 });
+  assert.match(await buscarEFechar(), /A busca não começou[\s\S]*pausado/);
+});
+
+test("o foco volta ao botão depois de Assumir", sem, async (t) => {
+  const { pagina, estado } = await abrir(t);
+  await card(pagina, "Loja Exemplo Três").click();
+  await pagina.locator("#conversa .fala").first().waitFor();
+  const segura = estado.antes["lead/assumir"] = porta();
+  await botao(pagina, "Assumir").focus();
+  await pagina.keyboard.press("Enter");
+  await pagina.waitForTimeout(100);
+  segura.abrir();
+  await botao(pagina, "Devolver").waitFor();
+  await pagina.waitForFunction(() => !document.querySelector("#lead-assumir").disabled);
+  assert.equal(await pagina.evaluate(() => document.activeElement.id), "lead-assumir");
+});
+
+test("releitura da conversa que falha: quem está no fim vê o erro, e as mensagens dizem de quando são", sem, async (t) => {
+  const { pagina, estado } = await abrir(t, { importado: false, semear: async (banco) => {
+    const id = await inserirLead(banco, { agente: "vendas", canal: "whatsapp", nome: "Loja comprida", etapa: "respondeu" });
+    const { rows } = await banco.consultar("insert into prospeccao_conversas (agente, jid, lead) values ('vendas', '1@lid', $1) returning id", [id]);
+    for (let i = 0; i < 40; i++) await banco.consultar("insert into prospeccao_mensagens (conversa, msg_id, de_mim, texto, ts) values ($1, $2, false, $3, $4)", [rows[0].id, `m${i}`, `mensagem ${i}`, AGORA + i]);
+  } });
+  await card(pagina, "Loja comprida").click();
+  await pagina.locator("#conversa .fala").last().waitFor();
+  estado.falhar.add("lead");
+  await reler(pagina);
+  await pagina.locator("#conversa-erro").waitFor();
+  assert.match(await pagina.locator("#conversa-erro").innerText(), /última leitura/);
+  const lugar = await pagina.evaluate(() => {
+    const [e, pe, rolo] = ["#conversa-erro", ".lead-pe", "#lead-rolo"].map((s) => document.querySelector(s).getBoundingClientRect());
+    return { foraDoRolo: e.top >= rolo.bottom - 1, acimaDoPe: e.bottom <= pe.top + 1, naTela: e.bottom <= innerHeight, noFim: (() => { const r = document.querySelector("#lead-rolo"); return r.scrollHeight - r.scrollTop - r.clientHeight < 40; })() };
+  });
+  assert.deepEqual(lugar, { foraDoRolo: true, acimaDoPe: true, naTela: true, noFim: true });
+  assert.equal(await pagina.locator("#conversa .fala").count(), 40);
+});
+
+test("a mesma falha repetida não reescreve o alerta", sem, async (t) => {
+  const { pagina, estado } = await abrir(t);
+  estado.falhar.add("leads");
+  await reler(pagina);
+  await pagina.locator("#quadro-erro").waitFor();
+  await pagina.evaluate(() => { window.mexidas = 0; new MutationObserver((m) => { window.mexidas += m.length; }).observe(document.querySelector("#quadro-erro"), { childList: true, characterData: true, subtree: true, attributes: true }); });
+  const antes = estado.leituras;
+  await reler(pagina);
+  for (let i = 0; i < 50 && estado.leituras === antes; i++) await pagina.waitForTimeout(20);
+  await pagina.waitForTimeout(150);
+  assert.equal(await pagina.evaluate(() => window.mexidas), 0);
 });
 
 test("leitura que falha diz que falhou e não parece quadro vazio", sem, async (t) => {
@@ -218,30 +329,68 @@ test("só a faixa Hoje ou só a última busca falhando: cada uma diz", sem, asyn
   assert.equal((await nomes(pagina)).length, 6);
 });
 
-test("Buscar: nicho e cidade, o erro no lugar, o aviso e o estado da última busca", sem, async (t) => {
-  const { pagina, buscas } = await abrir(t);
+test("Buscar: só nicho ativo e cidade que vale; o erro no lugar, o aviso e o estado da última busca", sem, async (t) => {
+  const { pagina, buscas } = await abrir(t, { semear: async (banco) => {
+    await salvarNicho(banco, { agente: "vendas", nicho: nicho("serralheria", "Serralheria"), estado: "pausado" });
+    await salvarNicho(banco, { agente: "vendas", nicho: nicho("calhas", "Calhas", [{ nome: "Esteio", lat: -29.85, lon: -51.18 }, { nome: "Sapucaia", lat: -29.83, lon: -51.15 }]), estado: "ativo" });
+  } });
   assert.equal(await pagina.locator("#ultima-busca").innerText(), "Última busca: Marmoraria em Canoas. Terminou há 2 h, com 12 lojas novas na fila.");
-  await pagina.getByRole("button", { name: "Buscar", exact: true }).click();
-  const janela = pagina.locator("#busca");
-  await janela.locator("#busca-nicho").selectOption({ label: "Marmoraria" });
-  await janela.locator("#busca-cidade").fill("Lugar Nenhum");
-  buscas.falha = Object.assign(new Error("mande lat e lon"), { status: 400 });
-  await janela.locator("button[type=submit]").click();
-  await janela.locator("#busca-erro", { hasText: "Lugar Nenhum" }).waitFor();
+  assert.ok((await opcoes(pagina.locator("#filtro-nicho"))).includes("Serralheria"), "o filtro segue com o pausado");
+  await botao(pagina, "Buscar").click();
+  const [qual, onde, enviar] = ["#busca-nicho", "#busca-cidade", "#busca-enviar"].map((s) => pagina.locator(s));
+  assert.deepEqual((await opcoes(qual)).sort(), ["Calhas", "Marmoraria", "Móveis planejados", "Vidraçaria"], "sem o pausado");
+  await qual.selectOption({ label: "Móveis planejados" });
+  // Móveis não tem cidade própria: valem as do agente.
+  assert.deepEqual(await opcoes(onde), ["Todas (1 cidade)", "Canoas"]);
+  await qual.selectOption({ label: "Calhas" });
+  assert.deepEqual(await opcoes(onde), ["Todas (2 cidades)", "Esteio", "Sapucaia"]);
+  assert.equal(await onde.inputValue(), "");
+  await enviar.click();
+  await pagina.locator("#busca").waitFor({ state: "hidden" });
+  assert.deepEqual(buscas.pedidos.at(-1), { agente: "vendas", nicho: "calhas", cidade: undefined });
+
+  await botao(pagina, "Buscar").click();
+  await qual.selectOption({ label: "Calhas" });
+  await onde.selectOption("Sapucaia");
+  // A releitura com a janela aberta não desfaz a escolha.
+  await reler(pagina);
+  await pagina.locator("#ultima-busca", { hasText: "Buscando agora" }).waitFor({ state: "attached" });
+  assert.deepEqual([await qual.inputValue(), await onde.inputValue()], ["calhas", "Sapucaia"]);
+  buscas.falha = Object.assign(new Error("Esse nicho está pausado."), { status: 409 });
+  await enviar.click();
+  await pagina.locator("#busca-erro", { hasText: "pausado" }).waitFor();
   buscas.falha = null;
-  buscas.resposta = { id: 2, avisos: ["Canoas: as lojas de lá serão cortadas"] };
-  await janela.locator("#busca-cidade").fill("Canoas");
-  await janela.locator("button[type=submit]").click();
-  await janela.locator("#busca-avisos", { hasText: "serão cortadas" }).waitFor();
-  assert.equal(await janela.locator("#busca-erro").isVisible(), false);
-  assert.deepEqual(buscas.pedidos.at(-1), { agente: "vendas", nicho: "marmoraria", cidade: "Canoas" });
-  await janela.locator("#busca-fechar").click();
-  await pagina.locator("#ultima-busca", { hasText: "Buscando agora" }).waitFor();
+  buscas.resposta = { id: 2, avisos: ["Sapucaia: as lojas de lá serão cortadas"] };
+  await enviar.click();
+  await pagina.locator("#busca-avisos", { hasText: "serão cortadas" }).waitFor();
+  assert.equal(await pagina.locator("#busca-erro").isVisible(), false);
+  assert.deepEqual(buscas.pedidos.at(-1), { agente: "vendas", nicho: "calhas", cidade: "Sapucaia" });
+  await pagina.locator("#busca-fechar").click();
 
   buscas.lista = [busca({ estado: "falhou", contagens: null, erro: "A Busca falhou: ENOENT /home/x/out.csv" })];
   await reler(pagina);
   await pagina.locator("#ultima-busca", { hasText: "Não deu certo" }).waitFor();
   assert.doesNotMatch(await pagina.locator("#ultima-busca").innerText(), /ENOENT|\/home/);
+});
+
+test("Buscar sem nicho ativo, sem cidade ou sem ter lido os nichos: a janela diz e o botão dela fica desligado", sem, async (t) => {
+  const { pagina, estado, banco } = await abrir(t, { importado: false, falhar: ["buscas"], semear: (b) => salvarNicho(b, { agente: "vendas", nicho: nicho("serralheria", "Serralheria"), estado: "pausado" }) });
+  const enviar = pagina.locator("#busca-enviar"), erro = pagina.locator("#busca-impede");
+  await botao(pagina, "Buscar").click();
+  assert.match(await erro.innerText(), /Não deu para ler os nichos/);
+  assert.equal(await enviar.isDisabled(), true);
+  estado.falhar.clear();
+  await reler(pagina);
+  await pagina.locator("#busca-impede", { hasText: "Nenhum nicho ativo" }).waitFor();
+  assert.equal(await enviar.isDisabled(), true);
+  await salvarNicho(banco, { agente: "vendas", nicho: nicho("serralheria", "Serralheria"), estado: "ativo" });
+  await reler(pagina);
+  await pagina.locator("#busca-impede", { hasText: "nenhuma cidade" }).waitFor();
+  assert.equal(await enviar.isDisabled(), true);
+  await salvarListas(banco, "vendas", { cidades: [{ nome: "Canoas", lat: -29.9178, lon: -51.1839 }] });
+  await reler(pagina);
+  await erro.waitFor({ state: "hidden" });
+  assert.equal(await enviar.isDisabled(), false);
 });
 
 test("coluna comprida mostra os primeiros e o resto por Ver mais; a releitura não fecha nem rouba o foco", sem, async (t) => {

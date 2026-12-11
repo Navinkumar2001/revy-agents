@@ -3,9 +3,10 @@
 // server.mjs cuida de dono, CSRF e origem, e do 404 com o módulo desligado. O telefone do lead não sai daqui.
 import { lerAgentes, tipoDoAgente } from "../../ops/agente/agentes.mjs";
 import { erro } from "../../ops/comum/util.mjs";
+import { cidadesDoNicho } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
-import { listarNichos } from "../../ops/prospeccao/nichos.mjs";
+import { lerListas, listarNichos } from "../../ops/prospeccao/nichos.mjs";
 
 // /api/prospeccao/<agente>/<ação>; a ação pode ter barra ("lead/assumir").
 const CAMINHO = /^\/api\/prospeccao\/([^/]+)\/(.+)$/;
@@ -79,7 +80,11 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
       const lead = doAgente(await lerLead(banco, idDoLead(consulta.get("id"))), agente);
       return { lead: await cardDe(lead), mensagens: await mensagensDoLead(banco, lead.id, { ultimas: 100 }) };
     },
-    async buscas(agente) { return { buscas: await buscas.ultimas(agente, 10) }; },
+    // `opcoes`: só o que a Busca aceita agora, nicho ativo com as cidades que ela usaria (nenhuma = não dá para buscar).
+    async buscas(agente) {
+      const [ultimas, ativos, listas] = await Promise.all([buscas.ultimas(agente, 10), listarNichos(banco, agente, { estados: ["ativo"] }), lerListas(banco, agente)]);
+      return { buscas: ultimas, opcoes: ativos.map((n) => ({ slug: n.slug, nome: n.nome, cidades: cidadesDoNicho(n, listas).map((c) => c.nome) })) };
+    },
   };
 
   const escritas = {
@@ -107,7 +112,7 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
         return { busca: id, avisos };
       } catch (e) {
         // A frase da Busca pede lat e lon (é para quem manda a cidade pronta); aqui quem lê é o dono, na tela.
-        if (nome && e.status === 400) throw erro(400, `A cidade "${nome.slice(0, 60)}" ainda não está cadastrada. Deixe em branco para buscar nas cidades do nicho.`);
+        if (nome && e.status === 400) throw erro(400, `A cidade "${nome.slice(0, 60)}" não está mais entre as cadastradas. Escolha outra da lista.`);
         throw e;
       }
     },

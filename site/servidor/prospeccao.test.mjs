@@ -2,15 +2,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { arquivoAgentes, arquivoPessoas } from "../../ops/comum/caminhos.mjs";
 import { bancoPreguicoso } from "../../ops/comum/banco.mjs";
 import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { criarBuscas } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, conferir, hashDoTexto } from "../../ops/prospeccao/etapas.mjs";
 import { inserirLead, lerLead, mensagensDoLead, paraLeitura } from "../../ops/prospeccao/leads.mjs";
-import { salvarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
 import { bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from "./prospeccao.mjs";
 import { criarServidor } from "./server.mjs";
@@ -206,13 +209,43 @@ test("buscar: chama buscas.iniciar do agente; cidade sem cadastro vira uma frase
   assert.deepEqual(await r.escrever("buscar", { nicho: "marmoraria", cidade: " Canoas " }), { busca: 9, avisos: ["um aviso"] });
   await r.escrever("buscar", { nicho: "marmoraria", cidade: "" });
   assert.deepEqual(buscas.chamadas, [["iniciar", { agente: "vendas", nicho: "marmoraria", cidade: "Canoas" }], ["iniciar", { agente: "vendas", nicho: "marmoraria", cidade: undefined }]]);
-  assert.deepEqual(await r.ler("buscas"), { buscas: [{ id: 9, estado: "pronta" }] });
+  assert.deepEqual(await r.ler("buscas"), { buscas: [{ id: 9, estado: "pronta" }], opcoes: [] });
   assert.deepEqual(buscas.chamadas.at(-1), ["ultimas", "vendas", 10]);
   for (const nicho of [undefined, "", 3]) await assert.rejects(r.escrever("buscar", { nicho }), { status: 400 });
 
   const recusa = (status, frase) => rotas(t, nenhum, { buscas: buscasFalsas(Object.assign(new Error(frase), { status })) });
-  await assert.rejects(recusa(400, "Mande lat e lon").escrever("buscar", { nicho: "marmoraria", cidade: "Lugar Nenhum" }), (e) => e.status === 400 && /Lugar Nenhum/.test(e.message) && /em branco/.test(e.message) && !/lat/.test(e.message));
+  await assert.rejects(recusa(400, "Mande lat e lon").escrever("buscar", { nicho: "marmoraria", cidade: "Lugar Nenhum" }), (e) => e.status === 400 && /Lugar Nenhum/.test(e.message) && !/lat|em branco/.test(e.message));
+  await assert.rejects(recusa(400, "Nenhuma cidade cadastrada").escrever("buscar", { nicho: "marmoraria" }), { status: 400, message: "Nenhuma cidade cadastrada" });
   await assert.rejects(recusa(409, "Esse nicho está pausado.").escrever("buscar", { nicho: "marmoraria", cidade: "Canoas" }), { status: 409, message: "Esse nicho está pausado." });
+});
+
+test("buscas: as opções são só o que a Busca de verdade aceita", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const POA = { nome: "Porto Alegre", lat: -30.0346, lon: -51.2177 };
+  const salvar = (slug, estado, cidades) => salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug, nome: `Nicho ${slug}`, cidades }, estado });
+  await salvar("com-cidade", "ativo", NICHO.cidades);
+  await salvar("sem-cidade", "ativo", []);
+  await salvar("pausado", "pausado", NICHO.cidades);
+  await salvar("rascunho", "rascunho", NICHO.cidades);
+  await salvarListas(banco, "vendas", { cidades: [...NICHO.cidades, POA] });
+  const raiz = workspace(t);
+  const buscas = criarBuscas({ banco, raiz, home: raiz, executar: async () => ({ codigo: 0 }), agora: () => AGORA });
+  const r = rotas(t, banco, { buscas });
+  const { opcoes } = await r.ler("buscas");
+  assert.deepEqual(opcoes, [
+    { slug: "com-cidade", nome: "Nicho com-cidade", cidades: ["Canoas"] },
+    { slug: "sem-cidade", nome: "Nicho sem-cidade", cidades: ["Canoas", "Porto Alegre"] },
+  ]);
+  for (const o of opcoes) for (const cidade of ["", ...o.cidades]) assert.ok((await r.escrever("buscar", { nicho: o.slug, cidade })).busca, `${o.slug}/${cidade}`);
+  let feitas;
+  for (let i = 0; i < 200; i++) {
+    feitas = (await r.ler("buscas")).buscas;
+    if (feitas.every((b) => b.estado === "pronta")) break;
+    await new Promise((ok) => setTimeout(ok, 25));
+  }
+  assert.deepEqual(feitas.map((b) => [b.nicho, b.cidades.map((c) => c.nome).join("+"), b.estado]).reverse(), [
+    ["com-cidade", "Canoas", "pronta"], ["com-cidade", "Canoas", "pronta"],
+    ["sem-cidade", "Canoas+Porto Alegre", "pronta"], ["sem-cidade", "Canoas", "pronta"], ["sem-cidade", "Porto Alegre", "pronta"]]);
 });
 
 test("ehRotaPostProspeccao: só as escritas que existem", () => {
@@ -225,7 +258,7 @@ test("servidor: só o dono lê e escreve, com CSRF e origem do painel", async (t
   const { url, bia, ler, mandar, csrf, s } = await servidor(t, { raiz: workspace(t), banco: { consultar: async () => ({ rows: [] }) }, buscas });
   assert.equal(s.buscasDaProspeccao, buscas);
   assert.deepEqual(buscas.chamadas, [], "criar o servidor não recupera as buscas: isso é da subida do painel");
-  assert.deepEqual(await ler("/api/prospeccao/vendas/buscas"), { status: 200, corpo: { buscas: [{ id: 9, estado: "pronta" }], csrf } });
+  assert.deepEqual(await ler("/api/prospeccao/vendas/buscas"), { status: 200, corpo: { buscas: [{ id: 9, estado: "pronta" }], opcoes: [], csrf } });
   assert.equal((await ler("/api/prospeccao/vendas/buscas", bia)).status, 403);
   assert.equal((await ler("/api/prospeccao/vendas/buscas", {})).status, 401);
   assert.equal((await ler("/api/prospeccao/vendas/buscar")).status, 404);
@@ -294,4 +327,44 @@ test("com o banco preguiçoso da produção, assumir, devolver e a Busca gravam"
   const segunda = await buscar();
   assert.equal(segunda.estado, "pronta", segunda.erro);
   assert.equal((await banco.consultar("select count(*)::int as n from prospeccao_leads where etapa = 'fila' and nota is null")).rows[0].n, 0);
+});
+
+// O server.mjs de verdade, num processo à parte: sem PATH (nenhum docker), com casa e workspace descartáveis.
+async function subirPainel(t, ambiente) {
+  const raiz = workspace(t);
+  const porta = await new Promise((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+  const filho = spawn(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url))], {
+    cwd: raiz, env: { SystemRoot: process.env.SystemRoot, PATH: "", BRAIN_WORKSPACE: raiz, HOME: raiz, USERPROFILE: raiz, PAINEL_PORT: String(porta), ...ambiente },
+  });
+  const p = { saida: "", url: `http://127.0.0.1:${porta}`, vivo: () => filho.exitCode === null };
+  for (const fluxo of [filho.stdout, filho.stderr]) fluxo.on("data", (d) => { p.saida += d; });
+  const saiu = new Promise((ok) => filho.once("close", ok));
+  p.parar = async () => { filho.kill("SIGKILL"); await saiu; };
+  p.ate = async (feito) => { for (let i = 0; i < 400 && !(await feito()); i++) await new Promise((ok) => setTimeout(ok, 25)); };
+  await p.ate(() => p.saida.includes("Painel local em") || !p.vivo());
+  return p;
+}
+
+test("subida do painel: a busca que o restart cortou vira interrompida", { ...comBanco, timeout: 60_000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await banco.consultar("insert into prospeccao_buscas (agente, nicho, estado) values ('vendas', 'x', 'rodando'), ('vendas', 'x', 'pronta')");
+  const p = await subirPainel(t, { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema });
+  const estados = async () => (await banco.consultar("select estado from prospeccao_buscas order by id")).rows.map((r) => r.estado);
+  try {
+    await p.ate(async () => (await estados())[0] !== "rodando");
+    assert.deepEqual(await estados(), ["interrompida", "pronta"], p.saida);
+  } finally { await p.parar(); }
+});
+
+test("subida do painel com o banco fora do ar: recuperar é chamado uma vez, avisa e o painel responde", { timeout: 60_000 }, async (t) => {
+  // Porta 1: conexão recusada na hora.
+  const p = await subirPainel(t, { BRAIN_DB_URL: "postgres://x:x@127.0.0.1:1/x" });
+  const avisos = () => p.saida.split("as buscas da prospecção não se recuperaram").length - 1;
+  try {
+    await p.ate(() => avisos() > 0);
+    assert.equal((await fetch(p.url + "/entrar")).status, 200);
+    await new Promise((ok) => setTimeout(ok, 300));
+    assert.equal(avisos(), 1, p.saida);
+    assert.equal(p.vivo(), true);
+  } finally { await p.parar(); }
 });
