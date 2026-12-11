@@ -36,12 +36,24 @@ test('snapshot projeta metadados, cron São Paulo, mudanças e readonly', async 
  await gravar(relativo.crons,'{'); const vazio=await snapshot({raiz,agora,buscar}); assert.equal(vazio.crons.length,0); assert.ok(vazio.avisos.includes('crons: arquivo inválido'));
 });
 async function subir(t,raiz,senha,relogio=()=>agora,extra={}) {
- const {criarServidor}=await import('./server.mjs');const s=criarServidor({raiz,senha,agora:relogio,buscar,...extra});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
+ const {criarServidor}=await import('./server.mjs');const s=criarServidor({raiz,senha,agora:relogio,buscar,env:{OPENCODE_API_KEY:'chave-de-teste'},...extra});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
  const url=`http://127.0.0.1:${s.address().port}`;
  const entrar=(usuario,tentativa,extra={})=>fetch(url+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded',...extra},body:new URLSearchParams({usuario,senha:tentativa})});
  const sessao=async()=>({cookie:(await entrar('dono',senha)).headers.get('set-cookie').split(';')[0]});
  return {url,entrar,sessao};
 }
+test('/saude é pública, diz se há modelo e não leva mais nada', async t => {
+  const { raiz } = await fixture(t);
+  const sem = await subir(t, raiz, 'segredo', undefined, { env: {} });
+  const r = await fetch(sem.url + '/saude');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await r.json(), { painel: 'ok', modelo: 'conecte um modelo' });
+  const com = await subir(t, raiz, 'segredo', undefined, { env: { OPENCODE_API_KEY: 'chave-de-teste' } });
+  const texto = await (await fetch(com.url + '/saude')).text();
+  assert.deepEqual(JSON.parse(texto), { painel: 'ok', modelo: 'conectado' });
+  assert.ok(!texto.includes('chave-de-teste'));
+});
 test('todas as rotas exigem sessão, somente leitura e caminhos explícitos', async t=>{
  const {criarServidor}=await import('./server.mjs'); const {raiz}=await fixture(t); const {url,entrar,sessao}=await subir(t,raiz,'uma-senha');
  for(const path of ['/','/app.js','/vista.mjs','/galaxia.mjs','/mapa.mjs','/painel.css','/casca.css','/skill','/conversa','/conversa.js','/conversa.css','/fila.js','/fila-modelo.mjs','/fila.css','/notificacoes.js','/notificacoes.css','/.env']){const r=await fetch(url+path,{redirect:'manual'});assert.equal(r.status,302,path);assert.equal(r.headers.get('location'),'/entrar');}
@@ -341,7 +353,7 @@ test('contas da Composio sobrevivem ao reinício do painel', async t => {
  salvarContas(raiz,[{toolkit:'figma',conta:'p@x.com'},{toolkit:'linkedin',conta:''},{toolkit:'inventado',conta:''}]);
  assert.deepEqual(lerContasSalvas(raiz),[{toolkit:'figma',conta:'p@x.com'},{toolkit:'linkedin',conta:''}]);
  const {criarServidor}=await import('./server.mjs');
- const s=criarServidor({raiz,senha:'segredo',agora:()=>agora,buscar,buscarContas:async()=>{throw new Error('não deve consultar');}}); await new Promise(r=>s.listen(0,'127.0.0.1',r)); t.after(()=>new Promise(r=>s.close(r)));
+ const s=criarServidor({raiz,senha:'segredo',agora:()=>agora,buscar,env:{OPENCODE_API_KEY:'chave-de-teste'},buscarContas:async()=>{throw new Error('não deve consultar');}}); await new Promise(r=>s.listen(0,'127.0.0.1',r)); t.after(()=>new Promise(r=>s.close(r)));
  const url=`http://127.0.0.1:${s.address().port}`;
  const login=await fetch(url+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({usuario:'dono',senha:'segredo'})});
  const conexoes=(await (await fetch(url+'/api/estado',{headers:{cookie:login.headers.get('set-cookie').split(';')[0]}})).json()).conexoes;

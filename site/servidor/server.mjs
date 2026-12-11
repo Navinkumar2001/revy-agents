@@ -63,7 +63,7 @@ import { homedir } from 'node:os';
 import { criarTela } from './tela-vps.mjs';
 import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PADRAO_CONVERSA, ehClaude, ehClaudeCode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CONECTE_UM_MODELO, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
 import { botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
@@ -321,16 +321,24 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const tetosDe = pessoa => { let t; try { t = lerTetos(raiz); } catch { t = validarTetos({}); } return tetoDe(t, pessoa); };
   const tetoDoClaude = pessoa => tetosDe(pessoa).claudeUsdPorMes;
   const tetoDoDia = pessoa => tetosDe(pessoa).usdPorDia;
-  // Modelo da conversa. O Claude tem teto por pessoa no mês; bateu, ou o banco não deixa conferir, volta ao padrão e avisa.
+  // Modelo da conversa. O Claude tem teto por pessoa no mês; bateu, ou o banco não deixa conferir, volta ao padrão sem
+  // Claude e avisa. Sem outro modelo conectado, recusa em vez de responder com o Claude.
   const escolhaComTeto = async (dados, quem) => {
     const escolha = escolhaDaConversa(dados, env ?? process.env);
     if (!ehClaude(escolha.modelo)) return { escolha, aviso: null };
     let claudeMes = null;
     try { claudeMes = (await gastos.resumo(quem,{agora:agora()})).claudeMes; } catch { /* banco fora */ }
     const teto = tetoDoClaude(quem);
-    if (claudeMes === null) return { escolha: {...PADRAO_CONVERSA}, aviso: 'Não consegui conferir o gasto do Claude (banco fora do ar). Esta resposta veio do DeepSeek.' };
-    if (claudeMes >= teto) return { escolha: {...PADRAO_CONVERSA}, aviso: `O Claude chegou ao teto de US$ ${teto} deste mês. A conversa voltou para o DeepSeek.` };
-    return { escolha, aviso: null };
+    if (claudeMes !== null && claudeMes < teto) return { escolha, aviso: null };
+    const reserva = padraoDaConversa(env ?? process.env, { semClaude: true });
+    if (claudeMes === null) {
+      const motivo = 'Não consegui conferir o gasto do Claude (banco fora do ar).';
+      if (!reserva) throw erro(503, motivo);
+      return { escolha: reserva, aviso: `${motivo} Esta resposta veio do DeepSeek.` };
+    }
+    const motivo = `O Claude chegou ao teto de US$ ${teto} deste mês.`;
+    if (!reserva) throw erro(429, motivo);
+    return { escolha: reserva, aviso: `${motivo} A conversa voltou para o DeepSeek.` };
   };
   // A conversa é de quem a gravou no banco. Ainda não gravada (primeira mensagem) ou com o banco fora,
   // vale a pessoa que a usou primeiro neste processo. Os passos ao vivo de uma conversa só voltam para ela.
@@ -427,6 +435,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
         if (caminho !== '/sw.js' && VERSAO.daVersaoAtual(consulta)) resposta.setHeader('Cache-Control', GUARDAR);
         return terminar(200, await readFile(resolve(PUBLICA, PUBLICOS[caminho][0])));
+      }
+      if (caminho === '/saude' && leitura) {
+        resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
+        resposta.setHeader('Cache-Control', 'no-store');
+        return terminar(200, JSON.stringify({ painel: 'ok', modelo: provedoresConectados(env ?? process.env).length ? 'conectado' : 'conecte um modelo' }));
       }
       if (!aberta) return caminho.startsWith('/api/') ? json(401,{erro:'Sessão encerrada. Entre novamente no painel.'}) : ir(302, '/entrar');
       if (caminho === '/sair') {
@@ -716,7 +729,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
           // `donoNome`: a tela diz "Agente de Ana", não o id do perfil.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>({...e,...(e.dono && {donoNome:nomeOuId(e.dono)})}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>({...e,...(e.dono && {donoNome:nomeOuId(e.dono)})}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:padraoDaConversa(env ?? process.env),...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
@@ -855,7 +868,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/projetos/melhorar') {
           const desistiu = new AbortController();
           resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
-          const quem = dono(), escolha = {...PADRAO_CONVERSA};
+          const quem = dono(), escolha = padraoDaConversa(env ?? process.env);
+          if (!escolha) throw erro(503, CONECTE_UM_MODELO);
           const r = await agente.melhorar({texto:dados.texto,escolha,sinal:desistiu.signal,pessoa:sessaoAtual.pessoa ?? undefined});
           try { await gastos.registrar({pessoa:quem,conversa:null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica de fora */ }
           resposta.setHeader('Cache-Control','no-store');

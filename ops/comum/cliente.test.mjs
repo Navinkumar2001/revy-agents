@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { MODULOS, containerDoBanco, lerCliente, moduloLigado, pastaNavegador, pastaNavegadorClaudeCode } from "./cliente.mjs";
+import { MODULOS, containerDoBanco, lerCliente, moduloLigado, perfilDoOpenClaw, pastaNavegador, pastaNavegadorClaudeCode } from "./cliente.mjs";
 import { lerErros } from "./erros.mjs";
 
 const pastaVazia = () => mkdtempSync(join(tmpdir(), "cliente-"));
@@ -133,4 +133,24 @@ test("esteira.qaBarrado: opcional (sem ele vale o padrão e o resto do arquivo f
     assert.deepEqual(c.esteira, { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] }, JSON.stringify(ruim));
     assert.equal(erros.length, 1);
   }
+});
+
+test("local e perfil: padrão false e null; o modelo da instalação local liga os dois", () => {
+  assert.equal(lerCliente(pastaVazia()).local, false);
+  assert.equal(lerCliente(pastaVazia()).perfil, null);
+  const c = lerCliente(pastaCom({ local: true, perfil: "revy" }));
+  assert.equal(c.local, true);
+  assert.equal(c.perfil, "revy");
+});
+test("perfil inválido vale null e registra", () => {
+  const erros = [];
+  assert.equal(lerCliente(pastaCom({ perfil: "Revy X" }), { registrar: (_, e) => erros.push(e) }).perfil, null);
+  assert.equal(erros.length, 1);
+});
+test("perfilDoOpenClaw: BRAIN_PERFIL vence; senão o do cliente.json; senão vazio", () => {
+  const raiz = pastaCom({ perfil: "revy" });
+  assert.equal(perfilDoOpenClaw({ env: { BRAIN_PERFIL: "x" }, raiz }), "x");
+  assert.equal(perfilDoOpenClaw({ env: {}, raiz }), "revy");
+  assert.equal(perfilDoOpenClaw({ env: { BRAIN_WORKSPACE: raiz } }), "revy");
+  assert.equal(perfilDoOpenClaw({ env: {}, raiz: pastaVazia() }), "");
 });

@@ -505,6 +505,9 @@ export function perguntarDoGateway({ raiz = RAIZ, modelo = MODELO_SKILLS } = {})
   };
 }
 
+// O ambiente do gateway.sh para o perfil descartável do caso: a config pronta vai só para ele.
+export const ambienteDoPerfil = (raiz, alvo, env = process.env) => ({ ...ambienteComRaizes(raiz, { env }), BRAIN_PERFIL: alvo.perfil, BRAIN_CONFIG: alvo.config, BRAIN_CONFIG_GERAR: "1" });
+
 async function perguntarAoPerfil({ raiz, staging, caso, modelo }) {
   const alvo = prepararPerfilDoCaso({ raiz, staging, caso, modelo });
   const sessao = randomUUID();
@@ -512,7 +515,7 @@ async function perguntarAoPerfil({ raiz, staging, caso, modelo }) {
   try {
     const stdout = await executarComTimeout(comandoBash(), args, {
       cwd: raiz,
-      env: { ...ambienteComRaizes(raiz), BRAIN_PERFIL: alvo.perfil, BRAIN_CONFIG: alvo.config, BRAIN_CONFIG_GERAR: "1" },
+      env: ambienteDoPerfil(raiz, alvo),
     });
     const json = JSON.parse(stdout.slice(stdout.indexOf("{")));
     const passos = join(homedir(), `.openclaw-${alvo.perfil}`, "passos", `${sessao}.jsonl`);

@@ -7,6 +7,8 @@ Junta o que antes eram três repos: este, o `elio/revy-motor` (painel Revy) e o 
 **Quem mexe no código, humano ou agente, começa pelo [`AGENTS.md`](AGENTS.md):** mapa de pastas, fluxo da mensagem,
 como testar, convenções e regras de deploy.
 
+**Para instalar o brain no computador de alguém**, um agente de código segue o [`INSTALAR.md`](INSTALAR.md).
+
 ## Rodar
 
 ```sh

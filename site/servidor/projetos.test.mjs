@@ -17,7 +17,7 @@ async function fixture(t) {
 }
 async function subir(t, raiz, statusSync = ['ok'], extra = {}) {
  const sync = [];
- const s = criarServidor({ raiz, senha: 'x', sincronizar: a => { sync.push(a); return { status: statusSync.length > 1 ? statusSync.shift() : statusSync[0] }; }, pausaSync: 0, ...extra });
+ const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, sincronizar: a => { sync.push(a); return { status: statusSync.length > 1 ? statusSync.shift() : statusSync[0] }; }, pausaSync: 0, ...extra });
  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
  const url = `http://127.0.0.1:${s.address().port}`;
  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) });
@@ -118,7 +118,7 @@ test('sincronizar ocupado repete e falha vira commit falhou', async t => {
  let r = await subir(t, raiz, ['ocupado', 'ocupado', 'ok']);
  assert.equal((await (await r.post('/api/projetos/criar', DADOS)).json()).commit, 'ok'); assert.equal(r.sync.length, 3);
  const raiz2 = await fixture(t);
- const s = criarServidor({ raiz: raiz2, senha: 'x', sincronizar: () => { throw new Error('x'); }, pausaSync: 0 });
+ const s = criarServidor({ raiz: raiz2, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, sincronizar: () => { throw new Error('x'); }, pausaSync: 0 });
  await new Promise(ok => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise(ok => s.close(ok)));
  const url = `http://127.0.0.1:${s.address().port}`;
  const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) });
