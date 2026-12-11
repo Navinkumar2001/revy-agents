@@ -91,6 +91,12 @@ export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
 // Aliases do `claude --model` dos cards de antes de 11 dez: continuam rodando com eles, mas não são mais oferecidos.
 export const ALIASES_ANTIGOS = Object.freeze(["fable", "opus", "sonnet", "haiku"]);
 export const aliasAntigo = (m) => ALIASES_ANTIGOS.includes(m);
+// O nome que o seletor travado mostra. Card antigo sem modelo rodou no Claude Code da conta; com alias, diz qual.
+export function nomeDoModeloDoCard(modelo) {
+  if (modelo === CLAUDE_CODE_DEEPSEEK.ref) return CLAUDE_CODE_DEEPSEEK.nome;
+  if (aliasAntigo(modelo)) return `${CLAUDE_CODE.nome} (${modelo[0].toUpperCase()}${modelo.slice(1)})`;
+  return CLAUDE_CODE.nome;
+}
 
 // Repos que o pedido nomeia sem dúvida, na ordem do texto e sem repetir (sem diferenciar maiúscula):
 // - URL do GitHub (https://github.com/dono/nome, com ou sem .git, /pull/<n>, /tree/...) sempre conta;

@@ -201,7 +201,7 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', design: false });
   assert.equal(r.card.numero, 7);
-  assert.deepEqual([r.card.projeto, r.card.modelo, r.card.esforco], ['app', 'claude-code-deepseek', 'max']);
+  assert.deepEqual([r.card.projeto, r.card.modelo, r.card.modeloNome, r.card.esforco], ['app', 'claude-code-deepseek', 'Claude Code (DeepSeek)', 'max']);
   assert.deepEqual(r.avisos, [{ texto: 'a7', em: 'q7' }, { texto: 'a6', em: 'q6' }, { texto: 'a5', em: 'q5' }, { texto: 'a4', em: 'q4' }, { texto: 'a3', em: 'q3' }]);
   assert.equal(r.perguntaAberta, null);
   assert.equal(r.podeMandarNaMain, true);

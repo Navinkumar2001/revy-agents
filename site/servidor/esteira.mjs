@@ -9,7 +9,7 @@ import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { cardDaConversa, eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
-import { podeMandarNaMain, modelosDaEsteira } from "../../ops/esteira/config.mjs";
+import { podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
@@ -100,7 +100,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const pergunta = c.estado === "grill" ? await perguntaDo(banco, c) : null;
     const comentarios = c.estado === "pr-pronta" ? await pendentesDe(c.numero) : [];
     return {
-      numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, esforco: c.esforco ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
+      numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       motivo: c.motivo, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null || comentarios.length > 0,
     };

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, modelosDaEsteira, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -166,6 +166,15 @@ test("escolhaDoCard: sem modelo, o Claude Code no esforço padrão; fora da list
     assert.throws(() => escolhaDoCard({ modelo: "claude-code", esforco }, env), status400("Esforço indisponível para esse modelo."), String(esforco));
   }
   assert.throws(() => escolhaDoCard({ modelo: "claude-code-deepseek" }, {}), status400("O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS."));
+});
+
+test("nomeDoModeloDoCard: o nome do seletor; card antigo sem modelo rodou no Claude Code, com alias diz qual", () => {
+  assert.equal(nomeDoModeloDoCard("claude-code"), "Claude Code");
+  assert.equal(nomeDoModeloDoCard("claude-code-deepseek"), "Claude Code (DeepSeek)");
+  assert.equal(nomeDoModeloDoCard(null), "Claude Code");
+  assert.equal(nomeDoModeloDoCard("opus"), "Claude Code (Opus)");
+  assert.equal(nomeDoModeloDoCard("haiku"), "Claude Code (Haiku)");
+  assert.equal(nomeDoModeloDoCard("<b>x</b>"), "Claude Code");
 });
 
 test("aliasAntigo: os aliases dos cards de antes de 11 dez continuam valendo só na execução", () => {
