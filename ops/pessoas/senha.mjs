@@ -14,6 +14,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { lerPessoas } from "./pessoa.mjs";
 import { relConexao, arquivoConexao } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { lerEscondido } from "../comum/terminal.mjs";
 
 export const ARQUIVO_SENHAS = relConexao("senhas");
 export const MIN_SENHA = 10;
@@ -79,25 +80,11 @@ export function quemEntra(raiz, usuario, senha) {
 // Usuário inexistente gasta o mesmo tempo que um existente: a resposta não diz quem tem conta.
 const hashFalso = hashDaSenha(randomBytes(12).toString("hex"));
 
-// Lê uma linha sem mostrar o que se digita.
-function lerEscondido(pergunta) {
-  return new Promise((ok, falha) => {
-    const entrada = process.stdin;
-    if (!entrada.isTTY) return falha(new Error("rode num terminal: a senha é pedida sem eco"));
-    process.stdout.write(pergunta);
-    entrada.setRawMode(true); entrada.resume(); entrada.setEncoding("utf8");
-    let texto = "";
-    const ler = (pedaco) => {
-      for (const c of pedaco) {
-        if (c === "\r" || c === "\n") { fim(); return ok(texto); }
-        if (c === "\u0003") { fim(); return falha(new Error("cancelado")); }
-        if (c === "\u007f" || c === "\b") texto = [...texto].slice(0, -1).join("");
-        else texto += c;
-      }
-    };
-    const fim = () => { entrada.off("data", ler); entrada.setRawMode(false); entrada.pause(); process.stdout.write("\n"); };
-    entrada.on("data", ler);
-  });
+// Pede a senha duas vezes; só grava se as duas forem iguais.
+export async function pedirSenhaNova(raiz, pessoa, { ler = lerEscondido } = {}) {
+  const senha = await ler(`Senha nova de ${pessoa} (mínimo ${MIN_SENHA} caracteres): `);
+  if ((await ler("De novo: ")) !== senha) throw new Error("as duas não batem; nada mudou");
+  definirSenha(raiz, pessoa, senha);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -106,9 +93,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     if (comando === "definir" && pessoa) {
       if (lerPessoas(raiz)[pessoa]?.dono !== true) throw new Error(`${pessoa} não é dono em config/pessoas.json`);
-      const senha = await lerEscondido(`Senha nova de ${pessoa} (mínimo ${MIN_SENHA} caracteres): `);
-      if ((await lerEscondido("De novo: ")) !== senha) throw new Error("as duas não batem; nada mudou");
-      definirSenha(raiz, pessoa, senha);
+      await pedirSenhaNova(raiz, pessoa);
       console.log(`senha de ${pessoa} gravada em ${ARQUIVO_SENHAS}. Vale no próximo login, sem reiniciar o painel.`);
     } else if (comando === "remover" && pessoa) {
       removerSenha(raiz, pessoa);
