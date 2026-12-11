@@ -109,6 +109,25 @@ test('aviso com ação: sem clique, some no prazo e chama aoSumir uma vez; um av
   assert.equal(await p.locator('.toast').textContent(), 'Segundo');
 });
 
+test('celular 390x844: o aviso fica acima da barra do trilho, com o recuo da área segura; no PC, no pé da tela', sem, async (t) => {
+  const cel = await abrir(t, '/', { largura: 390, altura: 844 });
+  await cel.p.locator('#trilho').waitFor();
+  await avisar(cel.p, 'Histórico apagado', { ms: 60_000, acao: 'Desfazer' });
+  await cel.p.locator('.toast').waitFor();
+  const [aviso, barra] = [await caixa(cel.p, '.toast'), await caixa(cel.p, '#trilho')];
+  assert.ok(aviso.bottom <= barra.top - 8, `o aviso (fundo ${aviso.bottom}) acima da barra (topo ${barra.top})`);
+  assert.ok(aviso.left >= 8 && aviso.right <= 390 - 8, `o aviso cabe na largura (${aviso.left}..${aviso.right})`);
+  const css = await readFile(new URL('../publico/casca.css', import.meta.url), 'utf8');
+  assert.match(css, /\.toast\{[^}]*bottom:calc\([^}]*env\(safe-area-inset-bottom\)/, 'o pé do aviso soma o recuo da área segura');
+  await foto(cel.p, 'toast-390-claro.png');
+  const pc = await abrir(t, '/', { largura: 1440, altura: 900 });
+  await pc.p.locator('#trilho').waitFor();
+  await avisar(pc.p, 'Salvo.', { ms: 60_000 });
+  await pc.p.locator('.toast').waitFor();
+  const noPc = await caixa(pc.p, '.toast');
+  assert.ok(Math.abs(900 - noPc.bottom - 28) <= 1, `no PC o aviso fica a 28 px do pé (${900 - noPc.bottom})`);
+});
+
 test('editor de skill: salvar diz "salvo" no aviso, não na faixa verde do topo', sem, async (t) => {
   const { p, raiz } = await abrir(t, '/skill?skill=relatorio');
   await p.locator('#arquivos button').first().waitFor();
