@@ -8,7 +8,7 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { lerComandos, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
 
@@ -1152,6 +1152,44 @@ test("Review com R1 bloqueante e a volta do Dev deixa a checagem vermelha: o Dev
   assert.equal(c.motivo, "O Dev discorda do achado R1. Decida no card.");
   const [disc] = await tipos(banco, card.numero, "discordancia");
   assert.deepEqual(disc.dados.achados, [{ achado: "R1", motivo: "o vazio nunca chega aqui", local: "src/a.mjs:12", texto: "falta tratar o arquivo vazio" }]);
+});
+
+// Revisão final, FI2: pergunta expirada em etapa de segundo plano não deixa o card em fazendo sem rodada.
+test("pergunta do QA que expira: o card trava com o aviso e solta a vaga; a resposta tardia não entrega; o Retomar reabre o QA", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const enviados = [];
+  const avisos = criarAvisos({ enviarAoDono: async (x) => { enviados.push(x); }, env: {} });
+  let qa = 0;
+  const m = montar(t, banco, { etapas: TUDO, avisos, rodar: {
+    qa: async (o) => {
+      if (++qa === 1) { await o.aoPergunta({ id: "q1", perguntas: [{ question: "Qual usuário de teste?" }] }); await nunca(); }
+      escrever(o, "qa.md", QA());
+    },
+  } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique();
+  await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
+  assert.equal((await lerCard(banco, card.numero)).estado, "fazendo");
+  m.timers[0].fn();
+  assert.equal(m.esteira.vivo(card.numero), false, "a vaga sai na hora");
+  await m.esteira.ocioso();
+  const travado = await lerCard(banco, card.numero);
+  assert.equal(travado.estado, "travou");
+  assert.equal(travado.etapa, "qa");
+  assert.equal(travado.motivo, PERGUNTA_EXPIROU);
+  assert.equal(travado.motivo, "A pergunta expirou sem resposta. Clique em Retomar para reabrir a etapa.");
+  assert.deepEqual((await tipos(banco, card.numero, "pergunta-expirou")).map((e) => e.dados), [{ id: "q1" }]);
+  assert.deepEqual(enviados, [`Travou: Botão de exportar (gacherubini/x): ${PERGUNTA_EXPIROU}`]);
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual usuário de teste?": "admin" } }), { entregue: false });
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+
+  const r = await m.esteira.retomar({ numero: card.numero });
+  assert.equal(r.estado, "na-fila");
+  assert.equal(r.etapa, "qa");
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "qa", "review"]);
+  assert.equal(m.chamadas[2].primeira, true);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
 test("Review com R1 [blocking] três vezes no mesmo arquivo: trava com 'a mesma falha 3 vezes'", { skip: semBanco }, async (t) => {

@@ -30,6 +30,7 @@ import { apagarPerfilQueSobrou, gravarComandos, lerComandos, pastaDeTrabalho, pa
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
 export const PRAZO_DA_PERGUNTA = 30 * 60_000;
+export const PERGUNTA_EXPIROU = "A pergunta expirou sem resposta. Clique em Retomar para reabrir a etapa.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
@@ -355,10 +356,14 @@ export function criarEsteira({
     return new Promise((resolver) => {
       const abertas = perguntas.get(numero) ?? new Map();
       perguntas.set(numero, abertas);
-      // Passou do prazo: o processo é encerrado e a resposta, quando vier, reabre a etapa com --resume (decisão 24).
+      // Passou do prazo: o processo é encerrado. Com o dono, a resposta, quando vier, reabre a etapa com --resume (decisão 24).
+      // Em segundo plano, nada reabre a etapa sozinho: o card trava (com o aviso) e o Retomar a começa de novo.
       const timer = temporizador.definir(() => {
         const ids = encerrar(entrada, "expirou");
-        acompanhar((async () => { for (const i of ids) await anotar(numero, "pergunta-expirou", { id: i }); })());
+        acompanhar((async () => {
+          for (const i of ids) await anotar(numero, "pergunta-expirou", { id: i });
+          if (ids.length && EM_SEGUNDO_PLANO.includes(entrada.etapa)) await travar(numero, PERGUNTA_EXPIROU, entrada.despacho, { etapa: entrada.etapa });
+        })());
       }, prazoDaPergunta);
       abertas.set(id, { resolver, timer, entrada });
       acompanhar(anotar(numero, "pergunta", { id, perguntas: lista ?? [] }));
@@ -985,6 +990,7 @@ export function criarEsteira({
     const texto = `Respostas: ${JSON.stringify(respostas)}`;
     if (vivas.has(numero)) return entregar(numero, texto);
     const card = await lerCard(banco, numero);
+    // Etapa em segundo plano: a pergunta expirada travou o card, e quem reabre a etapa é o Retomar.
     if (!card || card.estado !== "grill" || !COM_O_DONO.includes(card.etapa)) return { entregue: false };
     let reaberto;
     // `dono`: o despacho lido aqui. Se outro despacho (cancelar, recuperar) pegou o card no meio, a etapa não revive.
