@@ -7,7 +7,7 @@ import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fila-envio.mjs';
-import { bolinha, CLAUDE_CODE, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
+import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { comentarioHtml, faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
@@ -70,8 +70,9 @@ let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = 
 // Conversa presa a um agente (só o dono): `agenteId` vai em todo envio e no salvar; `agenteFixo` é o registro dele (null com o
 // agente apagado, que abre em leitura). Sem agente vale a Revy: nada disso entra no pedido.
 let agenteId = null, agenteFixo = null, agenteApagado = false;
-// Agente com esteira (o Desenvolvedor): a conversa roda no Claude Code e o seletor de modelo não se aplica. Os outros agentes
-// escolhem o modelo na conversa, como a Revy.
+// Agente com esteira (o Desenvolvedor): o seletor é o da conversa, só com os modelos que rodam a esteira (o `claude` CLI).
+// No Novo pedido a escolha vai na criação do card; na conversa do card ele mostra o que o card gravou, travado; nas outras
+// conversas do agente fica escondido, no Claude Code. Os outros agentes escolhem o modelo na conversa, como a Revy.
 const comEsteira = () => Boolean(agenteFixo?.esteira);
 const soClaudeCode = () => Boolean(agenteFixo && comEsteira() && ehClaudeCode(modeloAtual));
 const daConversa = () => agenteId ? { agente: agenteId } : {};
@@ -360,11 +361,17 @@ function renderHist() {
   }
 }
 function pintarModelo() {
-  const sm = $('escolher-modelo'), se = $('escolher-esforco');
-  sm.replaceChildren(...modelos.map(m => new Option(m.nome, m.ref, false, m.ref === modeloAtual)));
-  const m = modelos.find(x => x.ref === modeloAtual);
-  se.replaceChildren(...(m?.esforcos ?? []).map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
-  sm.parentElement.hidden = se.parentElement.hidden = !modelos.length || comEsteira(); se.disabled = (m?.esforcos.length ?? 0) < 2;
+  const sm = $('escolher-modelo'), se = $('escolher-esforco'), est = comEsteira() ? seletorDaEsteira() : undefined;
+  const lista = est ? est.lista : modelos, valor = est ? est.valor : modeloAtual;
+  sm.replaceChildren(...lista.map(m => new Option(m.nome, m.ref, false, m.ref === valor)));
+  const esforcos = est ? est.esforcos : modelos.find(x => x.ref === modeloAtual)?.esforcos ?? [];
+  se.replaceChildren(...esforcos.map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
+  sm.parentElement.hidden = est === null || !lista.length;
+  se.parentElement.hidden = sm.parentElement.hidden || Boolean(est) && !esforcos.length;
+  const fixo = Boolean(est?.fixo);
+  sm.disabled = fixo; se.disabled = fixo || esforcos.length < 2;
+  sm.title = fixo ? 'Fixo neste card' : est ? 'Modelo do novo pedido' : 'Modelo desta conversa';
+  se.title = fixo ? 'Fixo neste card' : 'Esforço de raciocínio';
   pintarEstadoClaudeCode();
 }
 // Conta do Claude da conversa (contas ligadas: o estado traz `contas` e `padrao`). `contaFixa` é a escolha à mão ou a
@@ -486,8 +493,9 @@ async function atualizarEstadoClaudeCode() {
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 function usarModelo(modelo, esforco) {
-  // Agente com esteira: sempre o Claude Code, sem seletor. Os outros agentes seguem a regra da Revy: o da conversa, ou o padrão.
-  if (comEsteira()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; pintarModelo(); return; }
+  // Agente com esteira: o do card, o do Novo pedido ou o Claude Code (escolherNaEsteira). Os outros agentes seguem a regra da
+  // Revy: o da conversa, ou o padrão.
+  if (comEsteira()) { escolherNaEsteira(); pintarModelo(); return; }
   const m = modelos.find(x => x.ref === modelo) ?? modelos.find(x => x.ref === padraoModelo.modelo) ?? modelos[0];
   modeloAtual = m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
@@ -1281,29 +1289,45 @@ const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-
 // Todo agente com o bloco `esteira` (objeto) está no modo esteira; o `repos` de antes de 11 dez não conta mais.
 const esteiraDoAgente = () => (agenteFixo?.esteira && typeof agenteFixo.esteira === 'object' && !Array.isArray(agenteFixo.esteira) ? agenteFixo.esteira : null);
 const modoNovoPedido = () => Boolean(esteiraDoAgente() && !cardAtual && atuais.length === 0 && !somenteLeitura && !agenteApagado);
-// Modelo do card: escolhido no "Novo pedido" ('' é o padrão da conta); na conversa do card, o gravado na criação, travado.
-// Os modelos vêm de GET /api/esteira/opcoes, uma vez por página, na primeira vez que o seletor aparece.
-let opcoesDaEsteira = null, opcoesPedidas = false, modeloDoPedido = '';
+// Modelo e esforço do card: escolhidos no Novo pedido; na conversa do card, os gravados na criação, travados. Os modelos do
+// Novo pedido vêm de GET /api/esteira/opcoes, uma vez por página; até lá, os do Claude Code que o seletor da conversa já tem.
+let opcoesDaEsteira = null, opcoesPedidas = false, escolhaDoPedido = { modelo: null, esforco: null }, chaveDaEsteira = '';
 async function pedirOpcoesDaEsteira() {
   opcoesPedidas = true;
-  try { opcoesDaEsteira = await pedir('/api/esteira/opcoes'); } catch { return; } // sem as opções, fica só o padrão da conta
+  try { opcoesDaEsteira = await pedir('/api/esteira/opcoes'); } catch { return; } // sem as opções, ficam as do seletor da conversa
   pintarModeloDaEsteira();
 }
+const modelosDaEsteira = () => (Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : modelos)
+  .filter(m => ehClaudeCode(m?.ref) && Array.isArray(m.esforcos));
+function escolherNaEsteira() {
+  const doCard = cardAtual?.card;
+  if (doCard) { modeloAtual = doCard.modelo === CLAUDE_CODE_DEEPSEEK ? CLAUDE_CODE_DEEPSEEK : CLAUDE_CODE; esforcoAtual = doCard.esforco ?? null; return; }
+  if (!modoNovoPedido()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; return; }
+  const lista = modelosDaEsteira(), m = lista.find(x => x.ref === escolhaDoPedido.modelo) ?? lista[0];
+  modeloAtual = m?.ref ?? CLAUDE_CODE;
+  esforcoAtual = m?.esforcos.includes(escolhaDoPedido.esforco) ? escolhaDoPedido.esforco : m?.padrao ?? 'high';
+}
+// O que o seletor mostra no modo esteira: null esconde. O card só leva o que gravou (o nome vem do servidor).
+function seletorDaEsteira() {
+  const doCard = cardAtual?.card;
+  if (doCard) {
+    const ref = doCard.modelo ?? CLAUDE_CODE;
+    return { lista: [{ ref, nome: doCard.modeloNome ?? modelos.find(m => m.ref === ref)?.nome ?? 'Claude Code' }], valor: ref, esforcos: doCard.esforco ? [doCard.esforco] : [], fixo: true };
+  }
+  if (!modoNovoPedido()) return null;
+  const lista = modelosDaEsteira();
+  return { lista, valor: modeloAtual, esforcos: lista.find(m => m.ref === modeloAtual)?.esforcos ?? [], fixo: false };
+}
+// Roda a cada controles() (a cada tecla): só repinta quando o card, o modo ou a escolha mudam.
 function pintarModeloDaEsteira() {
-  const campo = $('esteira-modelo-campo'), sel = $('esteira-modelo'), doCard = cardAtual?.card ?? null;
-  campo.hidden = !doCard && !modoNovoPedido();
-  if (campo.hidden) return;
-  if (!opcoesPedidas) pedirOpcoesDaEsteira();
-  const atual = doCard ? (doCard.modelo ?? '') : modeloDoPedido;
-  const lista = [{ ref: '', nome: 'Padrão da conta' }, ...(Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : []).filter(m => typeof m?.ref === 'string' && m.ref)];
-  if (!lista.some(m => m.ref === atual)) lista.push({ ref: atual, nome: atual });
-  // Só redesenha quando algo muda: o controles() roda a cada tecla.
-  const chave = JSON.stringify([lista, atual, Boolean(doCard)]);
-  if (sel.dataset.chave === chave) return;
-  sel.dataset.chave = chave;
-  sel.replaceChildren(...lista.map(m => new Option(m.nome ?? m.ref, m.ref, false, m.ref === atual)));
-  sel.value = atual; sel.disabled = Boolean(doCard);
-  sel.title = doCard ? 'Fixo neste card' : 'Modelo do novo pedido';
+  if (!comEsteira()) return;
+  if (!opcoesPedidas && modoNovoPedido()) pedirOpcoesDaEsteira();
+  escolherNaEsteira();
+  const doCard = cardAtual?.card;
+  const chave = JSON.stringify([doCard ? [doCard.numero, doCard.modelo, doCard.esforco, doCard.modeloNome] : null, modoNovoPedido(), modeloAtual, esforcoAtual, opcoesDaEsteira?.modelos ?? null, modelos.length]);
+  if (chave === chaveDaEsteira) return;
+  chaveDaEsteira = chave;
+  pintarModelo();
 }
 // Só links do GitHub viram link; qualquer outra coisa que o servidor mande fica sem href.
 function urlDaPr(pr) {
@@ -1586,15 +1610,16 @@ function cardIncerto() {
 }
 // Conta e modelo vão na criação e ficam no card até o fim. O repo sai do texto do pedido ou da pergunta do repo.
 async function criarPedido(pedido) {
-  const modelo = modeloDoPedido;
+  const modelo = modeloAtual, esforco = esforcoAtual;
   $('chat-erro').hidden = true; $('enviar').disabled = true;
   try {
-    const { card } = await pedir('/api/esteira/criar', { agente: agenteId, pedido, conta: contaAtual, ...(modelo && { modelo }) });
+    // O DeepSeek não usa conta: ela nem vai.
+    const { card } = await pedir('/api/esteira/criar', { agente: agenteId, pedido, ...(usaConta(modelo) && { conta: contaAtual }), modelo, esforco });
     if (typeof card?.conversa !== 'string') throw new Error('O servidor não devolveu a conversa do card.');
     const id = card.conversa.toLowerCase();
     const lista = (await lerHist(agenteId, true)).itens; if (lista.length) hist.itens = lista;
     if (!hist.itens.some(e => e.id === id)) hist.itens = [{ id, titulo: tituloDe([{ role: 'user', texto: pedido }]), quando: new Date().toISOString(), agente: agenteId, mensagens: [{ role: 'user', texto: pedido }] }, ...hist.itens];
-    cartoes.add(id); $('pedido').value = ''; modeloDoPedido = ''; retomar(id);
+    cartoes.add(id); $('pedido').value = ''; escolhaDoPedido = { modelo: null, esforco: null }; retomar(id);
   } catch (e) { erroDoChat(e.message); }
   controles();
 }
@@ -2117,13 +2142,19 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-
 $('alternar-hist').addEventListener('click', alternarTrilha);
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
 $('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
-$('esteira-modelo').addEventListener('change', e => { modeloDoPedido = e.target.value; });
-$('escolher-modelo').addEventListener('change', e => { pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); } });
+// No Novo pedido a troca não tem contexto a perder: vale na hora, sem o aviso nem a conversa guardada.
+$('escolher-modelo').addEventListener('change', e => {
+  if (comEsteira()) { escolhaDoPedido = { modelo: e.target.value, esforco: null }; pintarModeloDaEsteira(); return; }
+  pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); }
+});
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
 $('resumir').addEventListener('click', resumirEContinuar);
 $('troca-nao').addEventListener('click', () => fecharTroca(false));
 $('troca-modelo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharTroca(false); } });
-$('escolher-esforco').addEventListener('change', e => { esforcoAtual = e.target.value; persistir({ escolha: true }); });
+$('escolher-esforco').addEventListener('change', e => {
+  if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); return; }
+  esforcoAtual = e.target.value; persistir({ escolha: true });
+});
 $('hist-limpar').addEventListener('click', limparHistorico);
 $('gravar').addEventListener('click', gravar);
 $('fechar-hist').addEventListener('click', fecharGaveta);

@@ -9,7 +9,8 @@ import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
-import { contaEfetiva, lerContas, pastaDaConta } from "../claude-code/contas.mjs";
+import { CLAUDE_CODE_DEEPSEEK } from "../agente/modelo.mjs";
+import { contaEfetiva, lerContas, pastaDaConta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
 import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
 import { lerLimites } from "../claude-code/limites.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
@@ -20,7 +21,7 @@ import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, list
 import { linkDoCard } from "./avisos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, modeloValido, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, pedidoDaEtapa,
   pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
@@ -122,17 +123,17 @@ function achaNoPlugin(base, nome, fundo = 8) {
 
 // Os lugares que o `claude` sem --restricted lê: as skills da pasta da conta (a extra liga a `skills` na da pessoal,
 // contas.mjs), o superpowers do --plugin-dir e os plugins instalados na conta.
-export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpowers = PASTA_SUPERPOWERS } = {}) {
-  let pasta;
-  try { pasta = pastaDaConta(conta, home); } catch { pasta = pastaDaConta("pessoal", home); }
+// `pasta`: a pasta do Claude da etapa, quando não é a de uma conta (a do OpenCode, no card DeepSeek).
+export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpowers = PASTA_SUPERPOWERS, pasta = null } = {}) {
+  if (!pasta) try { pasta = pastaDaConta(conta, home); } catch { pasta = pastaDaConta("pessoal", home); }
   if (existsSync(join(pasta, "skills", nome, "SKILL.md"))) return true;
   if (existsSync(join(superpowers, "skills", nome, "SKILL.md"))) return true;
   return pluginsInstalados(pasta).some((p) => achaNoPlugin(p, nome));
 }
 
 // As skills da etapa que não estão no disco. As EMBUTIDAS (vêm no binário) nunca são procuradas.
-export function skillsQueFaltam(etapa, { conta, home, existe = skillExiste } = {}) {
-  return (SKILLS_DA_ETAPA[etapa] ?? []).filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home }));
+export function skillsQueFaltam(etapa, { conta, home, pasta, existe = skillExiste } = {}) {
+  return (SKILLS_DA_ETAPA[etapa] ?? []).filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta }));
 }
 
 const turno = (r) => resumoDoTurno(r?.textos?.length ? r.textos : [r?.texto]);
@@ -142,6 +143,7 @@ const textoDoResultado = (r) => turno(r).resposta;
 const SEM_CONVERSA = /No conversation found/i;
 const VIGIA_MS = 5 * 60_000;
 const LIMITE_SEM_HORA = 30 * 60_000;
+const noDeepseek = (card) => card?.modelo === CLAUDE_CODE_DEEPSEEK.ref;
 const ZERADOS = Object.freeze({ volta: 0, semProgresso: 0, falhas: Object.freeze({}) });
 const SEM_DISCORDANCIA = "Não há discordância aberta sobre esse achado.";
 // Nome simples de imagem dentro de prints/ (a rota do painel só serve esses).
@@ -400,13 +402,15 @@ export function criarEsteira({
     if (Number.isFinite(limite?.voltaEm)) return new Date(limite.voltaEm);
     const ms = agora();
     let registro = null;
-    try { registro = limites?.ler(raiz)?.[card.conta ?? "pessoal"] ?? null; } catch { /* sem registro */ }
+    // O DeepSeek não usa a assinatura: a janela da conta não diz nada sobre ele.
+    if (!noDeepseek(card)) try { registro = limites?.ler(raiz)?.[card.conta ?? "pessoal"] ?? null; } catch { /* sem registro */ }
     return new Date(limiteDaConta(registro, ms) ?? ms + LIMITE_SEM_HORA);
   }
 
   async function porLimite(card, limite, despacho) {
     const voltaEm = quandoVolta(card, limite);
-    const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo: `limite da conta ${card.conta ?? "pessoal"}`, retomar: true }, { despacho });
+    const motivo = noDeepseek(card) ? "limite do OpenCode (DeepSeek)" : `limite da conta ${card.conta ?? "pessoal"}`;
+    const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo, retomar: true }, { despacho });
     if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm?.toISOString() ?? null });
     return c;
   }
@@ -492,7 +496,9 @@ export function criarEsteira({
     if (fechando(numero)) throw erro(409, FECHANDO);
     const comDono = COM_O_DONO.includes(etapa);
     // Skills antes da vaga (leitura síncrona do disco): faltando a de abertura, o card trava sem encerrar outro card.
-    const faltam = skillsQueFaltam(etapa, { conta: card.conta ?? "pessoal", home });
+    // As skills são procuradas na pasta com que a etapa vai rodar: a da conta ou, no DeepSeek, a do OpenCode, preparada
+    // como o rodarEtapa a prepara (o link de skills da pessoal nasce aí).
+    const faltam = skillsQueFaltam(etapa, noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home), home } : { conta: card.conta ?? "pessoal", home });
     const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
@@ -865,7 +871,8 @@ export function criarEsteira({
       if ([...vivas.values()].some((v) => !v.comDono)) return;
       const conta = card.conta ?? "pessoal";
       let registro = null;
-      try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
+      // O DeepSeek roda na chave do OpenCode: o limite da assinatura não o segura.
+      if (!noDeepseek(card)) try { registro = limites?.ler(raiz)?.[conta] ?? null; } catch { /* sem registro: sem limite conhecido */ }
       const renova = limiteDaConta(registro, ms);
       if (renova !== null) {
         const voltaEm = new Date(renova);
@@ -1135,14 +1142,15 @@ export function criarEsteira({
   }
 
   // O repo do card: o do corpo; senão, o único que o pedido nomeia; senão, nenhum, e o card nasce com a pergunta do repo
-  // no diário, sem vaga e sem grill. `conta` e `modelo` ficam no card até o fim.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null }) {
+  // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
     if (typeof pedido !== "string" || !pedido.trim() || pedido.length > LIMITE_PEDIDO) throw erro(400, "Pedido inválido.");
     if (conta !== null && conta !== undefined && (typeof conta !== "string" || !conta.trim())) throw erro(400, "Conta inválida.");
-    if (!modeloValido(modelo)) throw erro(400, "Modelo inválido.");
+    const escolha = escolhaDoCard({ modelo, esforco }, env);
+    const semConta = escolha.modelo === CLAUDE_CODE_DEEPSEEK.ref;
     let slug = null, opcoes = [];
     if (repo !== null && repo !== undefined && !(typeof repo === "string" && !repo.trim())) {
       slug = repoValido(repo);
@@ -1165,11 +1173,11 @@ export function criarEsteira({
     }
     let card;
     try {
-      const escolhida = contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined });
+      const escolhida = semConta ? { conta: null, aviso: null } : contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined });
       const titulo = pedido.trim().split(/\r?\n/)[0].trim().slice(0, 70);
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido }] });
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, modelo: modelo ?? null, titulo, pedido, conversa });
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa });
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
       else await evento(banco, card.numero, "pergunta", { id: `${PREFIXO_DO_REPO}${randomUUID()}`, painel: true, perguntas: [perguntaDoRepo(opcoes)] });

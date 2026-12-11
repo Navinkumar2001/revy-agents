@@ -30,11 +30,11 @@ import { ambienteDoFilho } from '../../ops/claude-code/ambiente.mjs';
 import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehClaudeCode } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
-import { ehOBrain, modeloValido, repoValido } from '../../ops/esteira/config.mjs';
+import { aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
@@ -123,6 +123,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const guardados = limites.ler(raiz);
     return Promise.all(contas(raiz).contas.map(async ({ nome }) => ({ nome, ...(await estado({ rapido: true, conta: nome })), limites: guardados[nome] ?? null })));
   }
+  // Claude Code (DeepSeek): a chave do OpenCode, e o provedor que o `rodar` usa no lugar da conta.
+  const chaveDoOpencode = () => env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim() || null;
+  const provedorDoOpencode = (chave) => ({ baseUrl: PROVEDOR_CLAUDE_CODE_DEEPSEEK.baseUrl, modelo: PROVEDOR_CLAUDE_CODE_DEEPSEEK.modelo, chave });
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
@@ -142,8 +145,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
     // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
     const deepseek = modelo === CLAUDE_CODE_DEEPSEEK.ref;
-    const chaveOpencode = deepseek ? env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim() : null;
-    if (deepseek && !chaveOpencode) throw erro(503, `O Claude Code (DeepSeek) precisa da ${PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave} no .env da VPS.`);
+    const chaveOpencode = deepseek ? chaveDoOpencode() : null;
+    if (deepseek && !chaveOpencode) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
     if (deepseek) conta = null;
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
@@ -157,7 +160,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     if (!deepseek) prepararConta(conta);
     const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
-    const provedor = deepseek ? { baseUrl: PROVEDOR_CLAUDE_CODE_DEEPSEEK.baseUrl, modelo: PROVEDOR_CLAUDE_CODE_DEEPSEEK.modelo, chave: chaveOpencode } : null;
+    const provedor = deepseek ? provedorDoOpencode(chaveOpencode) : null;
     const fraseDaConta = (limite) => fraseDoLimite(ligado() && conta ? { ...limite, conta } : limite);
     // O uso das janelas só fica guardado com as contas ligadas: desligado, nada de arquivo novo.
     const guardarUso = (janelas) => { if (janelas && ligado() && conta) limites.gravar(raiz, conta, janelas, agora()); };
@@ -330,10 +333,16 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const id = String(card.conversa).toLowerCase();
     // Card sem repo espera a resposta do dono (a etapa nem começa); slug torto nunca chega ao gh nem ao git.
     if (!repoValido(card.repo)) throw new Error('O card não tem um repo válido: escolha o repo antes de rodar a etapa.');
-    const conta = card.conta ?? 'pessoal';
-    prepararConta(conta);
-    const envConta = ambienteDaConta(conta);
-    const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };
+    // Card no DeepSeek: a chave do OpenCode e a pasta dele, como no `enviar`, sem conta nem limite da assinatura. Sem a
+    // chave a etapa falha (o card trava com a frase) antes de tocar em qualquer coisa: nunca cai na conta do Claude.
+    const deepseek = card.modelo === CLAUDE_CODE_DEEPSEEK.ref;
+    const chave = deepseek ? chaveDoOpencode() : null;
+    if (deepseek && !chave) throw new Error(SEM_CHAVE_DO_DEEPSEEK);
+    const conta = deepseek ? null : card.conta ?? 'pessoal';
+    if (conta) prepararConta(conta);
+    const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
+    const provedor = deepseek ? provedorDoOpencode(chave) : null;
+    const guardarUso = (janelas) => { if (janelas && ligado() && conta) limites.gravar(raiz, conta, janelas, agora()); };
     // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir; o slug vai à parte, para
     // o push do card conferir o remoto do brain contra ele. Os outros: pasta por dono (pastaDoRepo) e clone conferido.
     let repo = null;
@@ -369,12 +378,14 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
-    // O alias vem do banco e vai ao argv: só o que a esteira oferece passa; o resto roda no padrão da conta.
-    const modeloDoCard = modeloValido(card.modelo) ? (card.modelo ?? null) : null;
-    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, modeloClaude: modeloDoCard, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    // Modelo e esforço vêm do banco e vão ao argv: só o que a lista conhece passa. O Claude Code roda sem --model (como no
+    // chat) e o DeepSeek com o modelo do provedor; só o alias de um card antigo (opus, sonnet...) vai em --model.
+    const modeloClaude = !deepseek && aliasAntigo(card.modelo) ? card.modelo : null;
+    const esforco = CLAUDE_CODE.esforcos.includes(card.esforco) ? card.esforco : null;
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? CLAUDE_CODE_DEEPSEEK.ref : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
-      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloDoCard, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);

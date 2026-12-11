@@ -56,12 +56,8 @@
 .cv-custo{color:var(--text-muted);font:11px var(--mono);margin-left:auto;align-self:center}
 .cv-aviso-modelo{margin:0 0 6px 8px;color:var(--amber,var(--warn));font-size:12px}
 .editor-page .cv-modelo select[hidden]{display:none}
-/* Modelo e conta travados na conversa de um card: sem a seta, que diria que dá para trocar. */
-.editor-page #esteira-modelo:disabled,.editor-page #escolher-conta:disabled{cursor:default;background-image:none;padding-right:10px;color:var(--muted);opacity:1}
-/* "Modelo" escrito antes do seletor do card: "Padrão da conta" sozinho, ao lado da conta, não diria que é o modelo. */
-.cv-rotulado{display:inline-flex;align-items:center;gap:6px}
-.cv-rotulado[hidden]{display:none}
-.cv-rotulo{color:var(--muted);font-size:12px}
+/* Modelo, esforço e conta travados na conversa de um card: sem a seta, que diria que dá para trocar. */
+.editor-page #escolher-modelo:disabled,.editor-page #escolher-esforco:disabled,.editor-page #escolher-conta:disabled{cursor:default;background-image:none;padding-right:10px;color:var(--muted);opacity:1}
 /* Ao vivo: o último print do navegador como quadro da tela, acima dos passos. */
 .cv-quadro{margin:0 0 10px;display:grid;gap:4px;max-width:min(560px,100%)}
 .cv-quadro-img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;cursor:zoom-in;background:var(--raised)}

@@ -266,7 +266,8 @@ const CARD = (extra = {}, card = {}) => ({
   arquivos: { decisoes: '- escolhi A', spec: '# Spec\n\nFazer a tela.' }, perguntaAberta: null, podeMandarNaMain: false, ...extra,
 });
 // As opções do "Novo pedido", no formato de GET /api/esteira/opcoes.
-const OPCOES = { modelos: [{ ref: 'fable', nome: 'Fable' }, { ref: 'opus', nome: 'Opus' }, { ref: 'sonnet', nome: 'Sonnet' }, { ref: 'haiku', nome: 'Haiku' }], contas: ['pessoal', 'trabalho'], padrao: { conta: 'pessoal', modelo: null } };
+const ESFORCOS_CLAUDE = ['low', 'medium', 'high', 'xhigh', 'max'];
+const OPCOES = { modelos: [{ ref: 'claude-code', nome: 'Claude Code', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }, { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }], contas: ['pessoal', 'trabalho'], padrao: { conta: 'pessoal', modelo: 'claude-code', esforco: 'high' } };
 // `estado.card` vale para GET /api/esteira/card; os POSTs respondem ok. `passos`: eventos que a conversa do card devolve.
 const stubEsteira = (estado) => async (p) => {
   await p.route('**/api/esteira/**', (rota) => {
@@ -294,7 +295,6 @@ test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andam
 test('esteira: conversa comum do mesmo agente e agente sem esteira ficam sem faixa', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=codigo', { preparar: stubEsteira({ card: CARD() }) });
   assert.equal(await r.p.locator('#faixa-esteira').isVisible(), false);
-  assert.equal(await r.p.locator('#esteira-modelo-campo').isVisible(), false);
   assert.equal(r.gets.some((g) => g.startsWith('/api/esteira')), false);
 });
 
@@ -391,75 +391,122 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
 });
 
-test('esteira: Novo pedido mostra o modelo e a conta, sem repo; Sonnet e trabalho vão no corpo do criar', sem, async (t) => {
+test('esteira: Novo pedido usa o seletor da conversa (Claude Code e Claude Code (DeepSeek), com esforço), sem o OpenClaw nem o padrão da conta', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
-  await r.p.locator('#esteira-modelo').waitFor({ state: 'visible' });
+  await r.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#esteira-modelo').count(), 0);
   assert.equal(await r.p.locator('#esteira-repo').count(), 0);
-  await r.p.locator('#esteira-modelo option[value="sonnet"]').waitFor({ state: 'attached' });
-  assert.deepEqual(await r.p.locator('#esteira-modelo option').allInnerTexts(), ['Padrão da conta', 'Fable', 'Opus', 'Sonnet', 'Haiku']);
-  assert.equal(await r.p.locator('#esteira-modelo').inputValue(), '');
+  assert.deepEqual(await r.p.locator('#escolher-modelo option').allInnerTexts(), ['Claude Code', 'Claude Code (DeepSeek)']);
+  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
+  assert.equal(await r.p.locator('#escolher-esforco').isVisible(), true);
+  assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['baixo', 'médio', 'alto', 'muito alto', 'máximo']);
+  assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'high');
   assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'pessoal');
-  assert.equal(await r.p.locator('#esteira-modelo').isDisabled(), false);
-  assert.equal(await r.p.locator('#escolher-conta').isDisabled(), false);
+  for (const id of ['#escolher-modelo', '#escolher-esforco', '#escolher-conta']) assert.equal(await r.p.locator(id).isDisabled(), false, id);
   // As opções vêm uma vez por página.
   assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
-  await r.p.locator('#esteira-modelo').selectOption({ label: 'Sonnet' });
+  // DeepSeek: sem conta nem bolinha de login; volta ao Claude Code e a pílula da conta volta.
+  await r.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
+  assert.equal(await r.p.locator('#cc-conta').isVisible(), false);
+  assert.equal(await r.p.locator('#cc-estado').isVisible(), false);
+  assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'high');
+  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  assert.equal(await r.p.locator('#cc-conta').isVisible(), true);
+  await r.p.locator('#escolher-esforco').selectOption('max');
   await r.p.locator('#escolher-conta').selectOption('trabalho');
   await r.p.locator('#pedido').fill('Fazer a tela X');
   assert.equal(await r.p.locator('#enviar').isDisabled(), false);
   await r.p.locator('#enviar').click();
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'trabalho', modelo: 'sonnet' });
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'trabalho', modelo: 'claude-code', esforco: 'max' });
   assert.equal(r.posts.some((x) => x.url === '/api/agente/mensagem' || x.url === '/api/claude-code/mensagem'), false);
   assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.deepEqual(r.erros, []);
 });
 
-test('esteira: Novo pedido com "Padrão da conta" não manda modelo; agente sem esteira não tem Novo pedido', sem, async (t) => {
+test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai sem conta; agente sem esteira não tem Novo pedido', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
-  await r.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
+  await r.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   await r.p.locator('#pedido').fill('Fazer a tela X');
   await r.p.locator('#enviar').click();
   const criar = await esperarPost(r, '/api/esteira/criar');
-  assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal' });
+  assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal', modelo: 'claude-code', esforco: 'high' });
+  const ds = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await ds.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
+  await ds.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
+  await ds.p.locator('#escolher-esforco').selectOption('low');
+  await ds.p.locator('#pedido').fill('Fazer a tela Y');
+  await ds.p.locator('#enviar').click();
+  assert.deepEqual((await esperarPost(ds, '/api/esteira/criar')).corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela Y', modelo: 'claude-code-deepseek', esforco: 'low' });
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor', { preparar: stubEsteira({ card: CARD() }) });
   await sem_.p.locator('#cabeca-agente').waitFor();
-  assert.equal(await sem_.p.locator('#esteira-modelo-campo').isVisible(), false);
   assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
   assert.equal(sem_.gets.some((g) => g.startsWith('/api/esteira')), false);
+  assert.deepEqual([...r.erros, ...ds.erros, ...sem_.erros], []);
+});
+
+test('o esforço vem logo depois do modelo, na conversa comum e no Novo pedido; em 390 os dois ficam na mesma linha', sem, async (t) => {
+  const depoisDoModelo = (p) => p.evaluate(() => document.querySelector('#escolher-modelo').closest('label').nextElementSibling?.contains(document.querySelector('#escolher-esforco')) === true);
+  const comum = await abrir(t, '/conversa?agente=financas');
+  await comum.p.locator('#escolher-esforco').waitFor({ state: 'visible' });
+  assert.equal(await depoisDoModelo(comum.p), true);
+  const novo = await abrir(t, '/conversa?agente=desenvolvedor-2', { largura: 390, altura: 844, contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await novo.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
+  await novo.p.locator('#escolher-conta').waitFor({ state: 'visible' });
+  assert.equal(await depoisDoModelo(novo.p), true);
+  for (const modelo of ['claude-code', 'claude-code-deepseek']) {
+    await novo.p.locator('#escolher-modelo').selectOption(modelo);
+    const [m, e] = await Promise.all(['#escolher-modelo', '#escolher-esforco'].map((id) => novo.p.locator(id).boundingBox()));
+    assert.equal(Math.round(m.y), Math.round(e.y), `${modelo}: modelo e esforço na mesma linha`);
+    assert.ok(e.x > m.x, modelo);
+  }
+  assert.deepEqual([...comum.erros, ...novo.erros], []);
 });
 
 test('esteira: agente com `esteira` sem `repos` (o formato de 11 dez) abre o modo esteira', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: stubEsteira({ card: CARD() }) });
-  await r.p.locator('#esteira-modelo-campo').waitFor({ state: 'visible' });
+  await r.p.locator('#escolher-modelo').waitFor({ state: 'visible' });
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
   const card = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await card.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
 });
 
-test('esteira: na conversa do card, modelo e conta ficam travados com os do card, e a faixa diz o repo e o projeto', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'opus', conta: 'trabalho' }) }) });
+test('esteira: na conversa do card, modelo, esforço e conta ficam travados com os do card, e a faixa diz o repo e o projeto', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'claude-code', modeloNome: 'Claude Code', esforco: 'max', conta: 'trabalho' }) }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
-  await r.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
-  assert.equal(await r.p.locator('#esteira-modelo').isDisabled(), true);
-  assert.equal(await r.p.locator('#esteira-modelo').inputValue(), 'opus');
-  assert.equal(await r.p.locator('#esteira-modelo').getAttribute('title'), 'Fixo neste card');
-  assert.equal(await r.p.locator('#escolher-conta').isDisabled(), true);
-  assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'trabalho');
-  assert.equal(await r.p.locator('#escolher-conta').getAttribute('title'), 'Fixo neste card');
+  await r.p.locator('#escolher-esforco option[value="max"]').waitFor({ state: 'attached' });
+  for (const [id, valor] of [['#escolher-modelo', 'claude-code'], ['#escolher-esforco', 'max'], ['#escolher-conta', 'trabalho']]) {
+    assert.equal(await r.p.locator(id).isDisabled(), true, id);
+    assert.equal(await r.p.locator(id).inputValue(), valor, id);
+    assert.equal(await r.p.locator(id).getAttribute('title'), 'Fixo neste card', id);
+  }
+  assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code');
+  assert.equal(await r.p.locator('#escolher-esforco option:checked').innerText(), 'máximo');
   assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a · projeto app-a');
   assert.match(await r.p.locator('#faixa-esteira .es-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
-  // Modelo nulo é o padrão da conta.
-  const padrao = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: null, conta: 'pessoal' }) }) });
-  await padrao.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  await padrao.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
-  assert.equal(await padrao.p.locator('#esteira-modelo option:checked').innerText(), 'Padrão da conta');
-  assert.equal(await padrao.p.locator('#esteira-modelo').isDisabled(), true);
-  assert.equal(await padrao.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a');
-  assert.deepEqual([...r.erros, ...padrao.erros], []);
+  assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
+  // DeepSeek: travado, e sem a pílula da conta.
+  const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'Claude Code (DeepSeek)', esforco: 'low', conta: null }) }) });
+  await ds.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await ds.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
+  assert.equal(await ds.p.locator('#escolher-modelo').isDisabled(), true);
+  assert.equal(await ds.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code (DeepSeek)');
+  assert.equal(await ds.p.locator('#escolher-esforco').inputValue(), 'low');
+  assert.equal(await ds.p.locator('#cc-conta').isVisible(), false);
+  assert.equal(await ds.p.locator('#cc-estado').isVisible(), false);
+  // Card de antes (alias do --model, sem esforço): o nome que o servidor manda, sem esforço.
+  const antigo = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'opus', modeloNome: 'Claude Code (Opus)', esforco: null, conta: 'pessoal' }) }) });
+  await antigo.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await antigo.p.locator('#escolher-modelo option[value="opus"]').waitFor({ state: 'attached' });
+  assert.equal(await antigo.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code (Opus)');
+  assert.equal(await antigo.p.locator('#escolher-modelo').isDisabled(), true);
+  assert.equal(await antigo.p.locator('#escolher-esforco').isVisible(), false);
+  assert.equal(await antigo.p.locator('#escolher-conta').inputValue(), 'pessoal');
+  assert.equal(await antigo.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a');
+  assert.deepEqual([...r.erros, ...ds.erros, ...antigo.erros], []);
 });
 
 // Cada seletor vem depois da última mensagem do dono na conversa (a ponta do card fica no fim, não acima do pedido).
@@ -577,12 +624,15 @@ test('esteira: o cabeçalho ganha o link Quadro só no agente que tem esteira', 
   assert.equal(await com.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).getAttribute('href'), '/quadro?agente=desenvolvedor-2');
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor');
   assert.equal(await sem_.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
-  // O seletor de modelo não vale onde há esteira (a conversa do card roda no Claude Code); no agente sem esteira ele aparece.
-  assert.equal(await com.p.locator('#escolher-modelo').isVisible(), false);
+  // O seletor de modelo é o mesmo nos dois; com esteira, só os modelos que rodam a esteira (sem o OpenClaw).
+  await com.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  assert.equal(await com.p.locator('#escolher-modelo').isVisible(), true);
+  assert.equal(await com.p.locator('#escolher-modelo option[value="opencode-go/deepseek-v4.1-flash"]').count(), 0);
   assert.equal(await sem_.p.locator('#escolher-modelo').isVisible(), true);
+  assert.equal(await sem_.p.locator('#escolher-modelo option[value="opencode-go/deepseek-v4.1-flash"]').count(), 1);
   const card = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await card.p.locator('#faixa-esteira').waitFor();
-  assert.equal(await card.p.locator('#escolher-modelo').isVisible(), false);
+  assert.equal(await card.p.locator('#escolher-modelo').isDisabled(), true);
 });
 
 // Revisão final, I1: com o módulo desligado o agente com esteira vira um agente Claude comum na conversa.
@@ -590,7 +640,6 @@ test('módulo desenvolvedor desligado: sem Quadro, sem Novo pedido, sem faixa e 
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#cabeca-agente').waitFor();
   assert.equal(await r.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
-  assert.equal(await r.p.locator('#esteira-modelo-campo').isVisible(), false);
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
   const c = await abrir(t, DO_CARD, { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
   await c.p.locator('#cabeca-agente').waitFor();
