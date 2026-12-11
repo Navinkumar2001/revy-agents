@@ -251,6 +251,16 @@ async function subir(t, raiz) {
   return { url, g, entrar, post, rebaixar };
 }
 
+test('estadoTelegram com o módulo desligado: 409 sem bot (a tela some); com um bot que ficou, o estado (para desconectar)', async (t) => {
+  const raiz = await fixture(t);
+  await conectar(raiz).r;
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
+  const ficou = await estadoTelegram({ raiz, id: 'financas', buscar: telegramFalso(), agora: 0 });
+  assert.equal(ficou.bot.usuario, 'financas_k3f9_bot');
+  await assert.rejects(estadoTelegram({ raiz, id: 'agenda', buscar: telegramFalso(), agora: 0 }),
+    (e) => e.status === 409 && e.message === 'Os bots de agente no Telegram não estão ligados neste servidor.');
+});
+
 test('rotas: colaborador 403, sem CSRF 403; o dono conecta, lê o estado sem o token, pega o QR e desconecta', async (t) => {
   const raiz = await fixture(t); const { url, g, entrar, post, rebaixar } = await subir(t, raiz);
   const dono = await entrar('dono', 'senha-do-dono-123'), ana = await entrar('ana', 'senha-da-ana-123');

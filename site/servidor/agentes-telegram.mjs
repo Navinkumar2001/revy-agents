@@ -16,7 +16,8 @@ import { nomeDe } from './perfil.mjs';
 
 const CACHE_MS = 5 * 60_000;
 const TOKEN_RUIM = 'Esse token não funcionou. Copie de novo a mensagem do BotFather.';
-const NAO_SUBIU = (feito) => `${feito}, mas o gateway não subiu de novo. Confira o painel de serviços.`;
+const MODULO_DESLIGADO = 'Os bots de agente no Telegram não estão ligados neste servidor.';
+const NAO_SUBIU =(feito) => `${feito}, mas o gateway não subiu de novo. Confira o painel de serviços.`;
 
 const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
@@ -59,7 +60,7 @@ async function reiniciarComAviso(reiniciar, feito) {
 
 export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar, env = process.env }) {
   return naFila(raiz, async () => {
-    if (!moduloLigado('telegramAgentes', raiz)) throw erro(409, 'Os bots de agente no Telegram não estão ligados neste servidor.');
+    if (!moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
     const { registro } = agenteDoBot(raiz, id);
     const limpo = typeof token === 'string' ? token.trim() : token;
     const lido = await lerBot(limpo, { buscar });
@@ -128,10 +129,12 @@ export function botDaTela(raiz, id) {
 }
 
 // O que o bloco Telegram do Configurar mostra: o bot, se ele responde ao getMe com o token do .env, quem usa o agente
-// (e se já tem Telegram ligado) e, sem bot, a sugestão de nome e @ para o BotFather.
+// (e se já tem Telegram ligado) e, sem bot, a sugestão de nome e @ para o BotFather. Com o módulo desligado dá 409 e a
+// tela some, a não ser que um bot tenha ficado: aí o estado volta, para o dono poder desconectar.
 export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
   const { registro, agente } = agenteDoBot(raiz, id);
   const salvo = botDoAgente(agente);
+  if (!salvo && !moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
   const bot = salvo ? { usuario: salvo.usuario, link: `https://t.me/${salvo.usuario}` } : null;
   let conectado = false;
   if (salvo) {
