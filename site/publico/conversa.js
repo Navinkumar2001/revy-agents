@@ -7,7 +7,7 @@ import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fila-envio.mjs';
-import { agenteSoClaudeCode, bolinha, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escolhaDoAgente, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
+import { bolinha, CLAUDE_CODE, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { faixaHtml, perguntaHtml, respostasDoFormulario } from './esteira-conversa.mjs';
@@ -70,7 +70,10 @@ let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = 
 // Conversa presa a um agente (só o dono): `agenteId` vai em todo envio e no salvar; `agenteFixo` é o registro dele (null com o
 // agente apagado, que abre em leitura). Sem agente vale a Revy: nada disso entra no pedido.
 let agenteId = null, agenteFixo = null, agenteApagado = false;
-const soClaudeCode = () => Boolean(agenteFixo && agenteSoClaudeCode(agenteFixo.modelo));
+// Agente com esteira (o Desenvolvedor): a conversa roda no Claude Code e o seletor de modelo não se aplica. Os outros agentes
+// escolhem o modelo na conversa, como a Revy.
+const comEsteira = () => Boolean(agenteFixo?.esteira);
+const soClaudeCode = () => Boolean(agenteFixo && comEsteira() && ehClaudeCode(modeloAtual));
 const daConversa = () => agenteId ? { agente: agenteId } : {};
 // O endereço limpo mantém o agente: recarregar a página não pode largar a conversa dele.
 const enderecoLimpo = () => location.pathname + (agenteId ? `?agente=${encodeURIComponent(agenteId)}` : '');
@@ -360,7 +363,7 @@ function pintarModelo() {
   sm.replaceChildren(...modelos.map(m => new Option(m.nome, m.ref, false, m.ref === modeloAtual)));
   const m = modelos.find(x => x.ref === modeloAtual);
   se.replaceChildren(...(m?.esforcos ?? []).map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
-  sm.parentElement.hidden = se.parentElement.hidden = !modelos.length || Boolean(agenteId); se.disabled = (m?.esforcos.length ?? 0) < 2;
+  sm.parentElement.hidden = se.parentElement.hidden = !modelos.length || comEsteira(); se.disabled = (m?.esforcos.length ?? 0) < 2;
   pintarEstadoClaudeCode();
 }
 // Conta do Claude da conversa (contas ligadas: o estado traz `contas` e `padrao`). `contaFixa` é a escolha à mão ou a
@@ -477,8 +480,8 @@ async function atualizarEstadoClaudeCode() {
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 function usarModelo(modelo, esforco) {
-  // Conversa de agente: o modelo é o do motor dele, e o seletor nem aparece.
-  if (agenteFixo) { ({ modelo: modeloAtual, esforco: esforcoAtual } = escolhaDoAgente(agenteFixo.modelo, padraoModelo)); pintarModelo(); return; }
+  // Agente com esteira: sempre o Claude Code, sem seletor. Os outros agentes seguem a regra da Revy: o da conversa, ou o padrão.
+  if (comEsteira()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; pintarModelo(); return; }
   const m = modelos.find(x => x.ref === modelo) ?? modelos.find(x => x.ref === padraoModelo.modelo) ?? modelos[0];
   modeloAtual = m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
@@ -489,14 +492,14 @@ let trocaPendente = null;
 function pedirTroca(ref) {
   const novo = modelos.find(m => m.ref === ref);
   const texto = novo && ref !== modeloAtual ? avisoDeTroca(atuais, novo) : null;
-  if (!texto) { usarModelo(ref, null); persistir({ escolha: true }); return; }
+  if (!texto) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); return; }
   trocaPendente = ref; pintarModelo();
   $('troca-texto').textContent = texto; $('troca-sim').textContent = `Trocar para ${novo.nome}`;
   $('troca-modelo').hidden = false; $('troca-modelo').focus();
 }
 function fecharTroca(confirmar = false) {
   const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
-  if (confirmar && ref) { usarModelo(ref, null); persistir({ escolha: true }); }
+  if (confirmar && ref) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); }
   if (ref) $('escolher-modelo').focus();
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
@@ -1171,24 +1174,12 @@ function pintarAgente() {
   ajustarAvatares(inicio);
   document.title = `${a.nome} · Conversa`;
 }
-// O motor do agente mudou desde a última resposta desta conversa: a conversa no gateway e a do Claude Code são sessões
-// diferentes, então o histórico do outro motor não segue. A linha só avisa; ela não vai para o banco.
+// A conversa de um agente trocou de motor no seletor (gateway <-> Claude Code): são sessões diferentes, então o histórico do
+// outro motor não segue. A linha só avisa; ela não vai para o banco.
 const linhaDeMotor = () => elemento('p', `Daqui em diante, ${agenteFixo.nome} responde com ${modelos.find(m => m.ref === modeloAtual)?.nome ?? String(modeloAtual).split('/').pop()}.`, 'cv-aviso-motor');
-function avisarTrocaDeMotor(entrada) {
-  if (!agenteFixo || typeof entrada.modelo !== 'string' || !modeloAtual || entrada.modelo === modeloAtual) return;
+function avisarTrocaDeMotor(antes) {
+  if (!agenteFixo || !antes || !modeloAtual || ehClaudeCode(antes) === ehClaudeCode(modeloAtual) || !atuais.some(m => m.role === 'user')) return;
   $('conversa').append(linhaDeMotor());
-}
-// O servidor recusou a rota (409): o motor do agente mudou no Configurar com esta aba aberta. Relê o agente, repinta e
-// avisa na conversa; devolve se o motor mudou de fato (então o envio pode ir de novo, pela rota nova).
-async function religarAgente(id, pendente) {
-  try {
-    const novo = (await pedir(`/api/agentes?id=${encodeURIComponent(agenteId)}`)).agentes[0];
-    if (!novo || novo.modelo === agenteFixo?.modelo) return false;
-    agenteFixo = novo; usarModelo(null, null); pintarAgente(); controles();
-    const andamento = emCurso.get(id); if (andamento) andamento.claudeCode = ehClaudeCode(modeloAtual);
-    const linha = linhaDeMotor(); if (pendente?.isConnected) pendente.before(linha); else $('conversa').append(linha);
-    return true;
-  } catch { return false; }
 }
 // A abertura pinta uma vez só: os pedidos saem juntos, e histórico, sugestões e conversa aparecem no mesmo quadro
 // (antes, cada resposta repintava a tela: sugestões fixas, as do servidor, as da tela de origem, e o histórico por último).
@@ -1540,8 +1531,7 @@ async function enviar(evento, daFila) {
   try {
     const envio = () => pedir(rotaDaMensagem(modeloAtual), ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     let r;
-    try { r = await envio(); }
-    catch (e) { if (agenteId && e.status === 409 && e.codigo === 'rota-do-agente' && await religarAgente(id, pendente)) r = await envio(); else throw e; }
+    r = await envio();
     limparFechando();
     // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
     if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }
@@ -1844,8 +1834,7 @@ function mostrar(entrada) {
   const andamento = emCurso.get(entrada.id);
   if (andamento?.pendente) $('conversa').append(andamento.pendente);
   fecharTroca();
-  if (modelos.length || agenteFixo) usarModelo(entrada.modelo, entrada.esforco);
-  avisarTrocaDeMotor(entrada);
+  if (modelos.length || comEsteira()) usarModelo(entrada.modelo, entrada.esforco);
   // Só depois de o modelo da conversa valer: antes, modeloAtual ainda era o da tela anterior e a lista de navegadores era zerada.
   atualizarEscrita();
   pintarContexto();
