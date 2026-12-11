@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { CONECTE_UM_MODELO, lerModelo, salvarModelo } from "../agente/modelo.mjs";
 import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
-import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
+import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { conferirSenha, definirSenha, lerSenhas } from "../pessoas/senha.mjs";
 import { donoDoPerfil } from "./instalar-donos.mjs";
@@ -321,6 +321,46 @@ test("pasta do perfil sem config mas com outros arquivos: recusa dizendo a pasta
     assert.equal(lerInstalacao({ motor }), null);
     assert.deepEqual(ordem, []);
   }
+});
+
+test("pasta do perfil que esta instalação deixou pela metade: instala (R8)", async (t) => {
+  // Um --desinstalar que parou apagando o perfil, com apagandoPerfil anotado para este perfil.
+  const b = bancada(t);
+  assert.equal(await instalar({ workspace: b.ws }, b.dep()), SAIDA.faltaSenha, b.linhas.at(-1));
+  writeFileSync(arquivoDaInstalacao(b.motor), JSON.stringify({ ...lerInstalacao({ motor: b.motor }), apagandoPerfil: true, desinstalado: true }));
+  porPerfil(b.casa);
+  mkdirSync(join(b.casa, ".openclaw-revy", "agents", "main"), { recursive: true });
+  writeFileSync(join(b.casa, ".openclaw-revy", "agents", "main", "sessions.json"), "{}");
+  assert.equal(await instalar({}, b.dep()), SAIDA.faltaSenha, b.linhas.at(-1));
+  assert.equal(lerInstalacao({ motor: b.motor }).apagandoPerfil, undefined);
+
+  // Um gateway.sh morto no meio deixa só o temporário do mktemp, com ou sem instalação anterior.
+  const c = bancada(t);
+  porPerfil(c.casa);
+  writeFileSync(join(c.casa, ".openclaw-revy", "openclaw.json.Ab12Cd"), "{}");
+  writeFileSync(join(c.casa, ".openclaw-revy", "openclaw.json.x9Y8z7"), "");
+  assert.equal(await instalar({ workspace: c.ws }, c.dep()), SAIDA.faltaSenha, c.linhas.at(-1));
+});
+
+test("pasta do perfil com outras sobras: continua recusada (R8)", async (t) => {
+  const OUTRO = "já existe, sem openclaw.json mas com outros arquivos";
+  // Temporário junto com outro arquivo, ou nome que não é o do mktemp.
+  for (const nomes of [["openclaw.json.Ab12Cd", "solto.txt"], ["openclaw.json.bak.1"], ["openclaw.jsonAb12Cd"]]) {
+    const { casa, ws, linhas, dep } = bancada(t);
+    porPerfil(casa);
+    for (const nome of nomes) writeFileSync(join(casa, ".openclaw-revy", nome), "x");
+    assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.erro, nomes.join());
+    assert.match(linhas.at(-1), new RegExp(OUTRO), nomes.join());
+  }
+  // apagandoPerfil anotado para outro perfil (o nome mudou depois do --desinstalar): não prova nada sobre esta pasta.
+  const b = bancada(t);
+  assert.equal(await instalar({ workspace: b.ws }, b.dep()), SAIDA.faltaSenha, b.linhas.at(-1));
+  writeFileSync(arquivoDaInstalacao(b.motor), JSON.stringify({ ...lerInstalacao({ motor: b.motor }), perfil: "outro", apagandoPerfil: true, desinstalado: true }));
+  porPerfil(b.casa);
+  writeFileSync(join(b.casa, ".openclaw-revy", "solto.txt"), "x");
+  assert.equal(await instalar({}, b.dep()), SAIDA.erro);
+  assert.match(b.linhas.at(-1), new RegExp(OUTRO));
+  assert.equal(readFileSync(join(b.casa, ".openclaw-revy", "solto.txt"), "utf8"), "x");
 });
 
 test("pasta do perfil vazia, ou com a config de um motor que não existe mais ou deste motor: instala; a config que estragou depois de instalar também passa", async (t) => {

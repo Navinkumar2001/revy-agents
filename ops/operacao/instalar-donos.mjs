@@ -118,13 +118,17 @@ export function donoDoPerfil(pasta, { motor }) {
   return { dono: deQuem(doPerfil, motor) ?? "desconhecido", motor: doPerfil, config: dado ? "lida" : existsSync(arquivo) ? "ilegível" : "falta" };
 }
 
+// O temporário que o gateway.sh cria com mktemp ao lado da config; morto no meio no Windows, ele fica.
+const TEMPORARIO_DA_CONFIG = /^openclaw\.json\.[A-Za-z0-9]{6}$/;
+
 // Instalar grava a config na pasta do perfil: a que já tem uma só serve se for daqui, ou de um motor que não existe mais.
-// Config estragada de perfil que esta instalação já anotou também: o gateway a refaz. Sem config, só a pasta vazia: com
-// outros arquivos ela pode ser de um OpenClaw que guarda a config em outro lugar.
-function exigirPerfilLivre(pasta, achado, anotado) {
+// Config estragada de perfil que esta instalação já anotou também: o gateway a refaz. Sem config, a pasta vazia, a que só
+// tem temporários do gateway.sh, ou a que um --desinstalar desta instalação parou de apagar (`apagando`); com outros
+// arquivos ela pode ser de um OpenClaw que guarda a config em outro lugar.
+function exigirPerfilLivre(pasta, achado, { anotado, apagando }) {
   const OUTRO = `pode ser de outro OpenClaw seu. Não mexi em nada. Use outro "perfil" no config/cliente.json deste workspace ou, se essa pasta não serve mais, mude o nome dela`;
   if (achado.config === "falta") {
-    if (readdirSync(pasta).length === 0) return;
+    if (apagando || readdirSync(pasta).every((nome) => TEMPORARIO_DA_CONFIG.test(nome))) return;
     throw new Error(`${pasta} já existe, sem openclaw.json mas com outros arquivos: ${OUTRO}`);
   }
   if (["daqui", "sumiu"].includes(achado.dono) || (anotado && achado.config === "ilegível")) return;
@@ -143,7 +147,8 @@ export function exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalan
   const achado = pasta && donoDoPerfil(pasta, { motor });
   if (pasta && instalando) exigirPastasSeparadas(pasta, { motor, ws, instalando });
   if (achado?.dono === "outra") recusar(pasta, { motor: achado.motor }, instalaEm);
-  if (achado && instalando) exigirPerfilLivre(pasta, achado, instalacao?.perfil === perfil);
+  const anotado = instalacao?.perfil === perfil;
+  if (achado && instalando) exigirPerfilLivre(pasta, achado, { anotado, apagando: anotado && instalacao.apagandoPerfil === true });
   const registrados = registros({ raiz: nomesDe, casa });
   for (const r of registrados) {
     if (r.arquivo && !temNomesGravados(instalacao)) {
