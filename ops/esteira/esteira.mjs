@@ -418,7 +418,7 @@ export function criarEsteira({
     if (!(await aindaDono(numero, despacho))) return null;
     const mudou = commit?.mudou === true;
     await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou });
-    const v = avaliarVolta(card, { ok: r.ok, mudou, assinatura: r.assinatura }, freiosDe(card.agente));
+    const v = avaliarVolta(card, { ok: r.ok, mudou, assinatura: r.assinatura, contarProgresso: false }, freiosDe(card.agente));
     if (v.estado === "travou") {
       const c = await mudar(banco, numero, { ...v.campos, estado: "travou", motivo: v.motivo }, { despacho });
       if (c) await anotar(numero, "freio", { motivo: v.motivo });

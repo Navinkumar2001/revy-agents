@@ -16,7 +16,7 @@ test("ok sem diff com semProgresso 1 trava; sem contarProgresso passa", () => {
   assert.match(r.motivo, /2 voltas sem mudar nada/);
   assert.equal(avaliarVolta({ volta: 1, semProgresso: 1 }, { ok: true, mudou: false, contarProgresso: false }, F).estado, "passou");
 });
-test("qa com a mesma assinatura 3 vezes trava e não mexe em semProgresso", () => {
+test("qa com a mesma assinatura 3 vezes trava e nÃ£o mexe em semProgresso", () => {
   let card = { volta: 0, semProgresso: 1, falhas: {} };
   let r;
   for (let i = 0; i < 3; i++) { r = avaliarVolta(card, { ok: false, origem: "qa", assinatura: "qa:1" }, F); card = r.campos; }

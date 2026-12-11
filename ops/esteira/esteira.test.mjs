@@ -1012,3 +1012,15 @@ test("mandarNaMain: se o card saiu de pr-pronta no meio, não grava o evento mai
   assert.equal((await m.esteira.mandarNaMain(card.numero)).estado, "cancelado");
   assert.equal((await tipos(banco, card.numero, "main")).length, 0);
 });
+
+test("checagem vermelha sem diff e depois verde sem diff: segue para a PR, não trava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checar: [vermelha("quebrou")], ciclo: { commitarCard: async () => ({ mudou: false }) } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).semProgresso, 1);
+  await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "pr-pronta");
+  assert.equal(m.entregas.length, 1);
+});
