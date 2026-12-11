@@ -653,6 +653,52 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
   }));
 }
 
+// ---- De quem é cada serviço registrado ----
+const desfazerXml = (v) => v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+// As tarefas com o prefixo deste workspace e os argumentos de cada uma.
+function tarefasRegistradas(raiz, executar) {
+  const prefixo = UNIT_PREFIXO(raiz);
+  const script = `${EM_UTF8}Get-ScheduledTask | Where-Object { $_.TaskPath -eq '\\' -and $_.TaskName -like '${prefixo}*' } | ForEach-Object { [pscustomobject]@{ nome = $_.TaskName; linha = [string](($_.Actions | ForEach-Object { $_.Arguments }) -join ' ') } } | ConvertTo-Json -Compress`;
+  const r = executar("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
+  if (r.status !== 0) throw new Error(`não li as tarefas agendadas: ${(r.stderr ?? "").trim()}`);
+  const texto = (r.stdout ?? "").trim();
+  const nomes = montarTarefas({ tunel: true, comResumo: true }).map((t) => prefixo + t.nome);
+  return (texto ? [JSON.parse(texto)].flat() : []).filter((t) => nomes.includes(t.nome)).map(({ nome, linha }) => {
+    const m = String(linha ?? "").match(/"([^"]+)[\\/]ops[\\/]operacao[\\/]servico\.mjs"\s+rodar\s+\S+\s+--raiz\s+"([^"]+)"/);
+    return { rotulo: nome, motor: m?.[1] ?? null, workspace: m?.[2] ?? null };
+  });
+}
+
+// Uma entrada por plist ou unit que existe em disco, com o BRAIN_MOTOR e o BRAIN_WORKSPACE de dentro dela.
+function arquivosRegistrados(prefixo, { pasta, extensao, variavel }) {
+  return CONJUNTO_LOCAL.flatMap((nome) => {
+    const arquivo = join(pasta, `${prefixo}${nome}.${extensao}`);
+    if (!existsSync(arquivo)) return [];
+    const texto = readFileSync(arquivo, "utf8");
+    return [{ rotulo: prefixo + nome, motor: variavel(texto, "BRAIN_MOTOR"), workspace: variavel(texto, "BRAIN_WORKSPACE") }];
+  });
+}
+
+const variavelDoPlist = (texto, nome) => {
+  const m = texto.match(new RegExp(`<key>${nome}</key>\\s*<string>([^<]+)</string>`));
+  return m ? desfazerXml(m[1]) : null;
+};
+// O inverso de linhaEnv.
+const variavelDaUnit = (texto, nome) => {
+  const m = texto.match(new RegExp(`^Environment=(?:"${nome}=(.+)"|${nome}=(.+))$`, "m"));
+  if (!m) return null;
+  return (m[1] === undefined ? m[2] : m[1].replace(/\\(["\\])/g, "$1")).replace(/%%/g, "%");
+};
+
+// Os serviços já registrados com os nomes de `raiz`, com o motor e o workspace de cada um (null no que não se lê). Serve
+// para a instalação local ver se os nomes são de outra; só lê.
+export function registros({ raiz, plataforma = process.platform, executar = executarDeVerdade, casa = homedir() } = {}) {
+  if (plataforma === "win32") return tarefasRegistradas(raiz, executar);
+  if (plataforma === "darwin") return arquivosRegistrados(LABEL_MAC(raiz), { pasta: pastaAgentes(casa), extensao: "plist", variavel: variavelDoPlist });
+  return arquivosRegistrados(UNIT_PREFIXO(raiz), { pasta: pastaUnits(casa), extensao: "service", variavel: variavelDaUnit });
+}
+
 // ---- Modo local: macOS (launchd) e Linux (systemd --user) ----
 // Só com `local` no cliente.json; o conjunto é o CONJUNTO_LOCAL. Nunca toca no ai.openclaw.gateway.
 const linhaCmd = (comando, args) => [comando, ...args].join(" ");

@@ -41,6 +41,8 @@ function bancada(t, { identidade = true } = {}) {
     motor, casa, git, terminal: false,
     executar: (comando) => { throw new Error(`não devia rodar ${comando}`); },
     livre: async () => true,
+    registros: () => [],
+    donoDoBanco: () => null,
     requisitos: () => { ordem.push("requisitos"); return { faltas: [], avisos: [] }; },
     runtime: () => { ordem.push("runtime"); return "instalado"; },
     banco: () => ({ subir: async () => { ordem.push("banco"); }, migrar: async () => { ordem.push("migrar"); }, saude: async () => true }),
@@ -165,6 +167,84 @@ test("motor que já instala outro workspace: para com 1 antes de qualquer passo 
   assert.equal(existsSync(outro), false);
   assert.deepEqual(ordem, []);
   assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e" });
+});
+
+// Outra instalação deste computador, com os nomes do modelo.
+function vizinha(t) {
+  const motor = temporaria(t, "instalar-vizinho-motor-");
+  const ws = temporaria(t, "instalar-vizinho-ws-");
+  mkdirSync(join(motor, "estado"));
+  writeFileSync(join(motor, "estado", "instalacao.json"), JSON.stringify({ workspace: ws, dono: "bia" }));
+  return { motor, ws };
+}
+const SAIDA_PARA_OUTRA = "Não mexi em nada. Use nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json) neste workspace, ou desinstale a outra e apague os dados dela: node ops/operacao/instalar.mjs --desinstalar --apagar-dados, na pasta do motor dela";
+
+test("nomes que já são de outra instalação: recusa antes de criar qualquer coisa e diz de quem são", async (t) => {
+  const outra = vizinha(t);
+  const de = `de outra instalação deste computador (workspace ${outra.ws}, motor ${outra.motor})`;
+  const casos = [
+    // O perfil só diz o motor; o workspace vem do instalacao.json dele.
+    [(casa) => {
+      mkdirSync(join(casa, ".openclaw-revy"));
+      writeFileSync(join(casa, ".openclaw-revy", "openclaw.json"), JSON.stringify({ plugins: { load: { paths: [`${outra.motor.split("\\").join("/")}/ops/agente/plugin`] } } }));
+      return {};
+    }, (casa) => `${join(casa, ".openclaw-revy")} é ${de}`],
+    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: outra.motor, workspace: outra.ws }] }), () => `o serviço revy-gateway é ${de}`],
+    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: null, workspace: null }] }), () => "o serviço revy-gateway já existe e não é de um brain"],
+    [() => ({ donoDoBanco: () => ({ motor: outra.motor, workspace: outra.ws }) }), () => `o banco revy-banco é ${de}`],
+  ];
+  for (const [preparar, frase] of casos) {
+    const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
+    const troca = preparar(casa);
+    assert.equal(await instalar({ workspace: ws }, dep(troca)), SAIDA.erro);
+    assert.equal(linhas.at(-1), `${frase(casa)}. ${SAIDA_PARA_OUTRA}`);
+    assert.equal(existsSync(ws), false);
+    assert.equal(lerInstalacao({ motor }), null);
+    assert.deepEqual(ordem, troca.donoDoBanco ? ["requisitos"] : []);
+  }
+});
+
+test("outra instalação com os nomes do modelo não atrapalha um workspace de nomes próprios, e o registros pergunta pelos nomes dele", async (t) => {
+  const outra = vizinha(t);
+  const { ws, dep } = bancada(t);
+  mkdirSync(join(ws, "config"), { recursive: true });
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ local: true, perfil: "bia", prefixoUnits: "bia-", rotuloMac: "dev.bia.", projetoBanco: "bia-banco" }));
+  const perguntas = [];
+  const registros = ({ raiz }) => {
+    const { prefixoUnits } = JSON.parse(readFileSync(join(raiz, "config", "cliente.json"), "utf8"));
+    perguntas.push(prefixoUnits);
+    return prefixoUnits === "revy-" ? [{ rotulo: "revy-gateway", motor: outra.motor, workspace: outra.ws }] : [];
+  };
+  const donoDoBanco = (projeto) => { perguntas.push(projeto); return null; };
+  assert.equal(await instalar({ workspace: ws }, dep({ registros, donoDoBanco })), SAIDA.faltaSenha);
+  assert.deepEqual(perguntas, ["bia-", "bia-banco"]);
+});
+
+test("serviços, perfil e banco deste mesmo motor e workspace, ou de pastas que não existem mais: instala", async (t) => {
+  const { motor, casa, ws, linhas, dep } = bancada(t);
+  mkdirSync(join(casa, ".openclaw-revy"));
+  writeFileSync(join(casa, ".openclaw-revy", "openclaw.json"), JSON.stringify({ plugins: { load: { paths: [`${motor.split("\\").join("/")}/ops/agente/plugin`] } } }));
+  mkdirSync(ws);
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=a-senha-de-antes\n");
+  for (const dono of [{ motor, workspace: ws }, { motor: join(casa, "motor-que-sumiu"), workspace: ws }, { motor: join(casa, "motor-que-sumiu"), workspace: join(casa, "ws-que-sumiu") }]) {
+    const d = dep({ registros: () => [{ rotulo: "revy-gateway", ...dono }], donoDoBanco: () => dono });
+    assert.equal(await instalar({ workspace: ws }, d), SAIDA.faltaSenha, linhas.at(-1));
+  }
+});
+
+test("volume do banco que ficou de outra vez e workspace sem a senha dele: recusa antes de criar; com a senha no .env, segue", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  // O docker de verdade não roda: container nenhum, volume sim.
+  const executar = (comando, args) => {
+    assert.equal(comando, "docker");
+    return args[0] === "volume" ? { status: 0, stdout: "[]", stderr: "" } : { status: 1, stdout: "", stderr: "no such object" };
+  };
+  assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "já existe um banco revy-banco, de uma instalação anterior, e este workspace não tem a senha dele. Não mexi em nada. Instale no workspace de antes (--workspace <pasta>) ou, se não precisa mais desses dados, apague com docker rm -f revy-banco-banco-1 e docker volume rm revy-banco_dados");
+  assert.equal(existsSync(ws), false);
+  mkdirSync(ws);
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=a-senha-de-antes\n");
+  assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.faltaSenha, linhas.at(-1));
 });
 
 test("config recusada: para com 12 e mostra o fim da saída sem segredo", async (t) => {

@@ -1,9 +1,9 @@
 // --atualizar e --desinstalar da instalação local. A linha de comando é a do instalar.mjs.
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosDoEnv, segredosDoProcesso } from "../comum/mascara.mjs";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
@@ -11,8 +11,9 @@ import { lerEscondido } from "../comum/terminal.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
+import { caminhoReal, dobrarCaixa, donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, pastaDoPerfil } from "./instalar-donos.mjs";
 import { instalarRuntime, pastaDoRuntime, rodarNpm, versaoFixa } from "./instalar-runtime.mjs";
-import { CONJUNTO_LOCAL, estado as estadoDosServicos, parar as pararServicos, reiniciar as reiniciarServicos, remover as removerServicos } from "./servico.mjs";
+import { CONJUNTO_LOCAL, estado as estadoDosServicos, parar as pararServicos, registros as registrosDosServicos, reiniciar as reiniciarServicos, remover as removerServicos } from "./servico.mjs";
 
 const TETO_GIT_MS = 120_000;
 
@@ -79,13 +80,13 @@ async function aplicarVersao(ws, { motor, completa, npm, runtime, abrirDoWorkspa
 
 // Leva o motor à tag `estavel` e aplica a versão nova. Devolve um código de SAIDA e nunca lança.
 export async function atualizar(dep = {}) {
-  const { motor = raizDoMotor(), executar = spawnSync, ambiente = process.env, agora = Date.now(), log = console.log, erro = console.error } = dep;
+  const { motor = raizDoMotor(), casa = homedir(), executar = spawnSync, ambiente = process.env, agora = Date.now(), log = console.log, erro = console.error } = dep;
   const {
     git = gitDoMotor(executar),
     npm = (args) => rodarNpm(args, { cwd: motor, executar }),
     runtime = () => instalarRuntime({ motor, executar }),
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar, ambiente }),
-    reiniciar = reiniciarServicos,
+    reiniciar = reiniciarServicos, registros = registrosDosServicos,
   } = dep;
   const instalacao = lerInstalacao({ motor });
   if (!instalacao) {
@@ -97,6 +98,7 @@ export async function atualizar(dep = {}) {
   let completa = false;
   try {
     clienteDaInstalacao(ws);
+    exigirNomesDaqui(ws, { motor, ws, casa, registros });
     const resultado = puxarMotor({ git: (args) => git(args, { cwd: motor }), gitDir: join(motor, ".git"), canal: "estavel", agora });
     if (resultado !== "puxou" && resultado !== "em-dia") {
       erro(`não atualizei: ${resultado}`);
@@ -116,9 +118,6 @@ export async function atualizar(dep = {}) {
   }
 }
 
-const caminhoReal = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
-const dobrarCaixa = (p) => (process.platform === "linux" ? p : p.toLowerCase());
-
 // `filho` é `pai` ou está dentro dele, pelo caminho real.
 function contem(pai, filho) {
   const rel = relative(dobrarCaixa(caminhoReal(pai)), dobrarCaixa(caminhoReal(filho)));
@@ -137,25 +136,6 @@ export function exigirApagavel(ws, { motor, casa }) {
   const real = caminhoReal(ws);
   if (parse(real).root === real || contem(real, motor) || contem(real, casa)) {
     throw new Error(`não apago ${ws}: é o motor, a sua pasta pessoal, a raiz do disco ou uma pasta que contém um deles; apague à mão o que for do brain`);
-  }
-}
-
-// ~/.openclaw-<perfil>. Nunca outra pasta, seja qual for o texto do perfil.
-export function pastaDoPerfil(casa, perfil) {
-  const nome = `.openclaw-${perfil}`;
-  const pasta = join(resolve(casa), nome);
-  if (dirname(pasta) !== resolve(casa) || basename(pasta) !== nome) throw new Error(`perfil inválido: ${perfil}`);
-  return pasta;
-}
-
-// Dois clones do motor criam workspaces com os mesmos nomes (vêm do modelo). O gateway.sh grava no perfil o caminho do
-// plugin do motor que o usa: se é o de outro clone que ainda existe, o perfil, os serviços e o banco são dele.
-function exigirPerfilDesteMotor(pasta, motor) {
-  const FIM = "/ops/agente/plugin";
-  const caminhos = lerJson(join(pasta, "openclaw.json"))?.plugins?.load?.paths;
-  const donos = (Array.isArray(caminhos) ? caminhos : []).filter((p) => typeof p === "string" && p.endsWith(FIM)).map((p) => p.slice(0, -FIM.length)).filter((p) => existsSync(p));
-  if (donos.length && !donos.some((p) => dobrarCaixa(caminhoReal(p)) === dobrarCaixa(caminhoReal(motor)))) {
-    throw new Error(`${pasta} é da instalação do motor ${donos[0]}, com os mesmos nomes de serviço e de banco: não mexi em nada. Desinstale por lá`);
   }
 }
 
@@ -196,7 +176,8 @@ async function semConfirmacao(ler, comando) {
 export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
   const { motor = raizDoMotor(), casa = homedir(), plataforma = process.platform, ambiente = process.env, executar = spawnSync, ler = lerEscondido, dormir = dormirDeVerdade, log = console.log, erro = console.error } = dep;
   const {
-    parar = pararServicos, remover = removerServicos, estado = estadoDosServicos, apagar = apagarPasta,
+    parar = pararServicos, remover = removerServicos, estado = estadoDosServicos, registros = registrosDosServicos, apagar = apagarPasta,
+    donoDoBanco = (projeto) => donoDoBancoNoDocker(projeto, { executar }),
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar, ambiente }),
   } = dep;
   const instalacao = lerInstalacao({ motor });
@@ -226,9 +207,10 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
     const cliente = soFaltaApagar ? null : clienteDaInstalacao(ws);
     const volume = cliente && `${cliente.projetoBanco}_dados`;
     const perfil = cliente?.perfil ? pastaDoPerfil(casa, cliente.perfil) : null;
-    if (perfil) {
-      recusarLink(perfil);
-      exigirPerfilDesteMotor(perfil, motor);
+    if (perfil) recusarLink(perfil);
+    if (cliente) {
+      exigirNomesDaqui(ws, { motor, ws, casa, registros });
+      exigirBancoDaqui(ws, { motor, ws, donoDoBanco });
     }
     if (apagarDados) {
       exigirApagavel(ws, { motor, casa });

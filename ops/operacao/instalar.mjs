@@ -30,13 +30,14 @@ import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { SAIDA_CANCELADO, SAIDA_SEM_TERMINAL } from "../comum/terminal.mjs";
 import { lerSenhas, pedirSenhaNova } from "../pessoas/senha.mjs";
 import { MAX_SAIDA, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, ateDarCerto, bancoDoWorkspace, dormirDeVerdade } from "./instalar-comum.mjs";
+import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui } from "./instalar-donos.mjs";
 import { atualizar, desinstalar } from "./instalar-manutencao.mjs";
 import { conferirRequisitos } from "./instalar-requisitos.mjs";
 import { instalarRuntime, pastaDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
 import {
-  FaltaIdentidade, copiarModelo, donoDaInstalacao, exigirMesmoWorkspace, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
+  FaltaIdentidade, MODELO_WORKSPACE, copiarModelo, donoDaInstalacao, exigirMesmoWorkspace, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
 } from "./instalar-workspace.mjs";
-import { CONJUNTO_LOCAL, acharBash, instalar as instalarServicos } from "./servico.mjs";
+import { CONJUNTO_LOCAL, acharBash, instalar as instalarServicos, registros as registrosDosServicos } from "./servico.mjs";
 
 export { SAIDA, bancoDoWorkspace };
 export const FALTA_SENHA = "falta a senha: rode `node ops/operacao/instalar.mjs senha` no seu terminal e depois rode o instalar de novo";
@@ -122,12 +123,17 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar }),
     validarConfig = (alvo) => validarConfigDoGateway(alvo, { motor, executar }),
     servicos = instalarServicos,
+    registros = registrosDosServicos,
+    donoDoBanco = (projeto) => donoDoBancoNoDocker(projeto, { executar }),
     esperar = esperarSaude,
   } = dep;
   const ws = resolve(workspace ?? lerInstalacao({ motor })?.workspace ?? join(casa, "brain"));
   const limpar = (texto) => mascarar(texto, [...segredosDoEnv(join(ws, ".env")), ...segredosDoProcesso()]);
   try {
-    exigirMesmoWorkspace(motor, ws); // antes de tudo, para não deixar uma pasta pela metade
+    // Antes de tudo, para não deixar uma pasta pela metade. Workspace novo ganha os nomes do modelo.
+    exigirMesmoWorkspace(motor, ws);
+    const nomesDe = existsSync(join(ws, "config", "cliente.json")) ? ws : (modelo ?? MODELO_WORKSPACE);
+    exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalando: true });
 
     const { faltas, avisos } = requisitos();
     if (faltas.length) {
@@ -136,6 +142,7 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     }
     log("requisitos: ok");
     for (const aviso of avisos) log(`aviso: ${aviso}`);
+    exigirBancoDaqui(nomesDe, { motor, ws, donoDoBanco, instalando: true }); // precisa do Docker, conferido acima
 
     const feito = runtime();
     log(`OpenClaw ${versaoFixa(motor)}: ${feito === "instalado" ? `instalado em ${pastaDoRuntime(motor)}` : "em dia"}`);

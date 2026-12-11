@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { isAbsolute, join, parse, relative } from "node:path";
 import { SAIDA } from "./instalar-comum.mjs";
-import { atualizar, desinstalar, exigirApagavel, pastaDoPerfil } from "./instalar-manutencao.mjs";
+import { pastaDoPerfil } from "./instalar-donos.mjs";
+import { atualizar, desinstalar, exigirApagavel } from "./instalar-manutencao.mjs";
 import { principal } from "./instalar.mjs";
 import { CONJUNTO_LOCAL, estado as estadoDosServicos, parar as pararServicos, remover as removerServicos } from "./servico.mjs";
 
@@ -52,8 +53,10 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado } = {}) {
   const gits = [];
   const dep = (troca = {}) => ({
     motor, casa, plataforma: "win32", dormir: async () => {},
+    registros: () => [],
     executar: (comando, args) => {
       assert.equal(comando, "docker");
+      if (args.includes("inspect")) return { status: 1, stdout: "", stderr: "no such object" };
       docker.push(args);
       ordem.push(`docker ${args.slice(args.indexOf("-f") + 2).join(" ")}`);
       return { status: 0, stdout: "", stderr: "" };
@@ -324,17 +327,35 @@ test("cliente.json que falta, não é local ou não diz os nomes: não mexe em n
   assert.equal(existsSync(perfil), true);
 });
 
-test("perfil que é de outro motor deste computador: recusa, porque serviços e banco têm os mesmos nomes", async (t) => {
-  const { motor, perfil, ordem, linhas, dep } = instalada(t);
+test("perfil, serviço ou banco de outra instalação com os mesmos nomes: desinstalar e atualizar recusam, mesmo sem a pasta do perfil", async (t) => {
+  const { motor, ws, perfil, ordem, linhas, dep, migra } = instalada(t);
   const barras = (p) => p.split("\\").join("/");
   const outro = temporaria(t, "instalar-outro-motor-");
   const geradaPor = (m) => writeFileSync(join(perfil, "openclaw.json"), JSON.stringify({ plugins: { load: { paths: [`${barras(m)}/ops/agente/plugin`] } } }));
   geradaPor(outro);
   for (const apagarDados of [false, true]) {
     assert.equal(await desinstalar({ apagarDados }, dep()), SAIDA.erro);
-    assert.equal(linhas.at(-1), `${perfil} é da instalação do motor ${barras(outro)}, com os mesmos nomes de serviço e de banco: não mexi em nada. Desinstale por lá`);
+    assert.equal(linhas.at(-1), `${perfil} é de outra instalação deste computador (motor ${outro}). Não mexi em nada. Desinstale por lá`);
   }
+  assert.equal(await atualizar(dep(migra)), SAIDA.erro);
+  assert.match(linhas.at(-1), /é de outra instalação deste computador/);
+  rmSync(perfil, { recursive: true });
+  const outroWs = temporaria(t, "instalar-outro-ws-");
+  for (const dono of [{ motor: outro, workspace: ws }, { motor, workspace: outroWs }]) {
+    const registros = () => [{ rotulo: "revy-timer", ...dono }];
+    const frase = `o serviço revy-timer é de outra instalação deste computador (workspace ${dono.workspace}, motor ${dono.motor}). Não mexi em nada. Desinstale por lá`;
+    for (const acao of [() => desinstalar({}, dep({ registros })), () => desinstalar({ apagarDados: true }, dep({ registros })), () => atualizar(dep({ ...migra, registros }))]) {
+      assert.equal(await acao(), SAIDA.erro);
+      assert.equal(linhas.at(-1), frase);
+    }
+  }
+  // O container guarda de qual .env e de qual motor subiu.
+  const rotulos = { "com.docker.compose.project.environment_file": join(outroWs, ".env"), "com.docker.compose.project.config_files": join(outro, "ops", "comum", "banco", "compose.yml") };
+  const executar = (comando, args) => (args[0] === "inspect" ? { status: 0, stdout: JSON.stringify(rotulos), stderr: "" } : assert.fail(`não devia rodar ${args}`));
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ executar })), SAIDA.erro);
+  assert.equal(linhas.at(-1), `o banco revy-banco é de outra instalação deste computador (workspace ${outroWs}, motor ${outro}). Não mexi em nada. Desinstale por lá`);
   assert.deepEqual(ordem, []);
+  mkdirSync(perfil);
   // O de um motor que não existe mais (a pasta mudou de lugar) e o dele mesmo seguem.
   geradaPor(join(outro, "sumiu"));
   assert.equal(await desinstalar({}, dep()), SAIDA.ok);
@@ -376,7 +397,11 @@ test("com as variáveis de outro brain no shell, só o que é deste workspace é
   const dockers = [];
   const codigo = await desinstalar({ apagarDados: true }, dep({
     parar: comSistemaFalso(pararServicos), remover: comSistemaFalso(removerServicos), estado: comSistemaFalso(estadoDosServicos), ler: apagarSim,
-    executar: (comando, args, { env }) => { dockers.push({ comando, args, env }); return { status: 0, stdout: "", stderr: "" }; },
+    executar: (comando, args, { env }) => {
+      if (args.includes("inspect")) return { status: 1, stdout: "", stderr: "" };
+      dockers.push({ comando, args, env });
+      return { status: 0, stdout: "", stderr: "" };
+    },
   }));
   assert.equal(codigo, SAIDA.ok);
 

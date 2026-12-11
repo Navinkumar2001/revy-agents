@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { CONJUNTO_LOCAL, ehDoServico, estado, instalar, listarProcessos, montarTarefas, parar, reiniciar, remover, rodar, unitDoServico } from "./servico.mjs";
+import { CONJUNTO_LOCAL, ehDoServico, estado, instalar, listarProcessos, montarTarefas, parar, registros, reiniciar, remover, rodar, unitDoServico } from "./servico.mjs";
 
 const NODE = "C:\\Runtimes\\node24\\node.exe";
 const AMBIENTE = { SystemRoot: "C:\\Windows", ProgramFiles: "C:\\Program Files" };
@@ -363,6 +363,35 @@ test("Linux local: remover desliga, apaga e recarrega; estado só olha o conjunt
   assert.deepEqual(readdirSync(join(casa, ".config", "systemd", "user")).filter((f) => f.startsWith("revy-")), []);
   const lista = estado({ raiz: ws, plataforma: "linux", executar: () => ({ status: 0, stdout: "", stderr: "" }) });
   assert.deepEqual(lista.map((l) => l.nome), [...CONJUNTO_LOCAL]);
+});
+
+test("registros: o motor e o workspace que cada serviço registrado aponta, lidos da tarefa, do plist ou da unit", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const motor = "C:\\Users\\João\\meu motor";
+  const raiz = "C:\\Users\\João\\brain";
+  const lidas = [
+    { nome: "revy-gateway", linha: `--headless "${NODE}" "${motor}\\ops\\operacao\\servico.mjs" rodar gateway --raiz "${raiz}"` },
+    { nome: "revy-painel", linha: "notepad.exe" },
+    { nome: "revy-teste-gateway", linha: "de outro prefixo" },
+  ];
+  const s = sistema(lidas);
+  assert.deepEqual(registros({ raiz: ws, plataforma: "win32", executar: s.executar }), [
+    { rotulo: "revy-gateway", motor, workspace: raiz },
+    { rotulo: "revy-painel", motor: null, workspace: null },
+  ]);
+  assert.match(s.chamadas[0].at(-1), /OutputEncoding=.*UTF8; Get-ScheduledTask .*-like 'revy-\*'/);
+  assert.deepEqual(registros({ raiz: ws, plataforma: "win32", executar: () => ({ status: 0, stdout: "", stderr: "" }) }), []);
+  assert.throws(() => registros({ raiz: ws, plataforma: "win32", executar: () => ({ status: 1, stdout: "", stderr: "negado" }) }), /não li as tarefas agendadas: negado/);
+
+  const proibido = () => assert.fail("no macOS e no Linux basta ler os arquivos");
+  for (const [plataforma, prefixo] of [["darwin", "dev.revy."], ["linux", "revy-"]]) {
+    const casa = casaTemporaria();
+    assert.deepEqual(registros({ raiz: ws, plataforma, casa, executar: proibido }), []);
+    const dono = { motor: '/opt/joão & cia/100% "meu"', workspace: ws };
+    instalar({ raiz: ws, motor: dono.motor, node: "/usr/bin/node", plataforma, executar: falso().executar, casa, uid: 501 });
+    const normal = (p) => (plataforma === "linux" ? p.split("\\").join("/") : p);
+    assert.deepEqual(registros({ raiz: ws, plataforma, casa, executar: proibido }), CONJUNTO_LOCAL.map((n) => ({ rotulo: prefixo + n, motor: dono.motor, workspace: normal(ws) })));
+  }
 });
 
 test("fora do modo local, macOS e Linux continuam sem instalador", () => {
