@@ -37,7 +37,8 @@ function completarGitignore(destino, origem) {
   const tem = new Set(atual.split(/\r?\n/).map((l) => l.trim()));
   const faltam = readFileSync(origem, "utf8").split(/\r?\n/).filter((l) => l.trim() && !tem.has(l.trim()));
   if (!faltam.length) return;
-  appendFileSync(destino, (atual && !atual.endsWith("\n") ? "\n" : "") + faltam.join("\n") + "\n");
+  const eol = atual.includes("\r\n") ? "\r\n" : "\n";
+  appendFileSync(destino, (atual && !atual.endsWith("\n") ? eol : "") + faltam.join(eol) + eol);
 }
 
 // Copia só o que falta: arquivo editado ou semeado no workspace fica. Devolve os criados (relativos, com "/").
@@ -130,8 +131,9 @@ export async function prepararEnv(workspace, { livre = portaLivre, aleatorio = r
   const novos = {};
   const usadas = [];
   const porta = async (nome, inicio) => {
-    const valor = atual[nome] ? Number(atual[nome]) : await primeiraLivre(inicio, { livre, evitar: usadas });
-    if (!atual[nome]) novos[nome] = String(valor);
+    const existe = /^\d+$/.test(atual[nome] ?? "");
+    const valor = existe ? Number(atual[nome]) : await primeiraLivre(inicio, { livre, evitar: usadas });
+    if (!existe) novos[nome] = String(valor);
     usadas.push(valor);
     return valor;
   };
@@ -141,19 +143,20 @@ export async function prepararEnv(workspace, { livre = portaLivre, aleatorio = r
   const url = atual.BRAIN_DB_URL ? dadosDaUrl(atual.BRAIN_DB_URL) : null;
   const avisos = [];
   // A porta do banco e a da URL são a mesma: com a URL válida e sem BRAIN_DB_PORTA, a porta sai da URL, sem sorteio.
-  if (url && !atual.BRAIN_DB_PORTA) {
+  const temPorta = /^\d+$/.test(atual.BRAIN_DB_PORTA ?? "");
+  if (url && !temPorta) {
     novos.BRAIN_DB_PORTA = String(url.porta);
     usadas.push(url.porta);
     portas.banco = url.porta;
   } else {
     portas.banco = await porta("BRAIN_DB_PORTA", 5434);
-    if (url && atual.BRAIN_DB_PORTA && portas.banco !== url.porta) avisos.push(AVISO_PORTA);
+    if (url && portas.banco !== url.porta) avisos.push(AVISO_PORTA);
   }
   if (!atual.OPENCLAW_GATEWAY_TOKEN) novos.OPENCLAW_GATEWAY_TOKEN = aleatorio(32).toString("hex");
   // Senha e URL do banco nunca podem discordar: a que existe dá a outra; as duas existindo e diferentes, nada muda.
   if (atual.BRAIN_DB_URL) {
     const daUrl = url?.senha ?? null;
-    if (!atual.BRAIN_DB_SENHA && daUrl) novos.BRAIN_DB_SENHA = daUrl;
+    if (!atual.BRAIN_DB_SENHA && daUrl && SENHA_SEGURA.test(daUrl)) novos.BRAIN_DB_SENHA = daUrl;
     else if (daUrl === null || atual.BRAIN_DB_SENHA !== daUrl) avisos.push(AVISO_BANCO);
   } else {
     const senha = atual.BRAIN_DB_SENHA || (novos.BRAIN_DB_SENHA = aleatorio(24).toString("hex"));
@@ -165,6 +168,7 @@ export async function prepararEnv(workspace, { livre = portaLivre, aleatorio = r
 }
 
 const AVISO_BANCO = "BRAIN_DB_SENHA e BRAIN_DB_URL não batem; confira o .env";
+const SENHA_SEGURA = /^[A-Za-z0-9._~@+-]+$/; // o que o `. .env` do gateway.sh lê sem aspas
 const AVISO_PORTA = "BRAIN_DB_PORTA e BRAIN_DB_URL não batem; confira o .env";
 
 // Senha decodificada (null se vazia) e porta (5432 se a URL não traz) da URL do Postgres; URL inválida dá null.

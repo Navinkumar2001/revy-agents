@@ -87,6 +87,15 @@ test(".gitignore que já existe ganha só as linhas que faltam", (t) => {
   assert.equal(readFileSync(join(ws, ".gitignore"), "utf8"), depois);
 });
 
+test(".gitignore com CRLF ganha as linhas que faltam também em CRLF", (t) => {
+  const ws = temporaria(t);
+  writeFileSync(join(ws, ".gitignore"), "meu-lixo/\r\n.env\r\n");
+  copiarModelo(ws);
+  const texto = readFileSync(join(ws, ".gitignore"), "utf8");
+  assert.ok(texto.includes("privado/*/AGENTS.md"));
+  assert.equal(texto.replace(/\r\n/g, "").includes("\n"), false);
+});
+
 test(".env mínimo: só os nomes da spec, segredos em hex, portas livres; o que existe não muda", async (t) => {
   const ws = temporaria(t);
   const ocupadas = new Set([18800, 8787, 5434]);
@@ -157,6 +166,24 @@ test("porta do banco: só a porta existe, a URL sai dela; porta e URL diferentes
   const igual = temporaria(t);
   writeFileSync(join(igual, ".env"), "BRAIN_DB_SENHA=cafe01\nBRAIN_DB_URL=postgres://brain:cafe01@127.0.0.1:5999/brain\nBRAIN_DB_PORTA=5999\n");
   assert.deepEqual((await prepararEnv(igual, { livre: async () => true })).avisos, []);
+});
+
+test("senha do banco: a senha da URL que não é segura para o source vira aviso e não é escrita", async (t) => {
+  for (const senha of ["a%24b", "a%20b", "a%27b", "a%3Bb", "a%0Ab"]) {
+    const ws = temporaria(t);
+    writeFileSync(join(ws, ".env"), `BRAIN_DB_URL=postgres://brain:${senha}@127.0.0.1:5999/brain\n`);
+    const r = await prepararEnv(ws, { livre: async () => true });
+    assert.equal(lerVariaveis(ws).BRAIN_DB_SENHA, undefined, senha);
+    assert.deepEqual(r.avisos, [AVISO_BANCO], senha);
+  }
+});
+
+test("porta do banco: valor não numérico no .env conta como ausente", async (t) => {
+  const ws = temporaria(t);
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=cafe01\nBRAIN_DB_PORTA=abc\n");
+  const r = await prepararEnv(ws, { livre: async () => true });
+  assert.ok(Number.isInteger(r.portas.banco));
+  assert.match(lerVariaveis(ws).BRAIN_DB_URL, /:\d+\/brain$/);
 });
 
 test("banco: URL inválida não escreve nada do banco e dá um aviso só", async (t) => {
