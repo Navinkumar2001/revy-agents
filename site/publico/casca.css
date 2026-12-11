@@ -139,5 +139,5 @@ html{background:var(--bg)}
 
 /* Aviso que some sozinho (toast.mjs): agente e perfil. */
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toast-sobe .3s var(--mola) both}
-@keyframes toast-sobe{from{opacity:0;transform:translateY(8px)}}
+@keyframes toast-sobe{from{opacity:0;transform:translate(-50%,8px)}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
