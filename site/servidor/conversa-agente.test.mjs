@@ -17,6 +17,7 @@ const AGENTES = {
   // Agentes gravados antes de o modelo sair do agente: o campo fica no arquivo e não decide nada.
   codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude-code', contas: [] },
   clone: { nome: 'Clone', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] },
+  pros: { nome: 'Prospecção', personagem: 'prospeccao', faz: '', instrucoes: '', contas: [], prospeccao: {} },
   dev: { nome: 'Desenvolvedor', personagem: 'ideias', faz: '', instrucoes: '', contas: [], esteira: { etapas: { grill: true } } },
 };
 
@@ -36,6 +37,7 @@ test('motorDoAgente: só a entrada pessoa--agente; o modelo gravado no agente n�
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'codigo'), { agente: 'codigo', entrada: 'ana--codigo' });
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'clone'), { agente: 'clone', entrada: 'ana--clone' });
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'dev'), { agente: 'dev', entrada: 'ana--dev', soClaudeCode: true });
+  assert.deepEqual(motorDoAgente(raiz, 'ana', 'pros'), { agente: 'pros', entrada: 'ana--pros', soClaudeCode: true, tipo: 'prospeccao' });
   assert.throws(() => motorDoAgente(raiz, 'ana', 'sumiu'), (e) => e.status === 404 && e.message === 'Esse agente não existe mais.');
 });
 

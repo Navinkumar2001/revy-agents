@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
-import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirBot, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
+import { PROSPECCAO_PADRAO } from "../prospeccao/config.mjs";
+import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirBot, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -158,3 +159,33 @@ test("bot: botDoAgente recusa usuário ou id fora do formato", () => {
   assert.equal(botDoAgente({ telegram: { usuario: "ana_k3f9_bot", id: 1.5 } }), null);
   assert.equal(botDoAgente({}), null);
   assert.deepEqual(botDoAgente({ telegram: { usuario: "ana_k3f9_bot", id: 5 } }), { usuario: "ana_k3f9_bot", id: 5 }); });
+
+test("tipoDoAgente sai dos blocos; os dois juntos são recusados", () => {
+  assert.equal(tipoDoAgente({ esteira: {} }), "desenvolvedor");
+  assert.equal(tipoDoAgente({ prospeccao: {} }), "prospeccao");
+  assert.equal(tipoDoAgente({}), "comum");
+  assert.throws(() => validarAgente({ ...ok, esteira: {}, prospeccao: {} }), (e) => e.status === 400 && /dois tipos/.test(e.message));
+});
+test("prospeccao: o bloco é validado e guardado; {} guarda o padrão; bloco ruim recusa", () => {
+  const r = tmp();
+  const { id } = criarAgente(r, { ...ok, prospeccao: { fila: { notaMin: 4.5 } } });
+  assert.equal(lerAgentes(r)[id].prospeccao.fila.notaMin, 4.5);
+  assert.equal(lerAgentes(r)[id].prospeccao.fila.avaliacoesMin, 15);
+  assert.deepEqual(validarAgente({ ...ok, prospeccao: {} }).prospeccao, PROSPECCAO_PADRAO);
+  assert.equal(validarAgente(ok).prospeccao, undefined);
+  assert.throws(() => validarAgente({ ...ok, prospeccao: { x: 1 } }), (e) => e.status === 400);
+});
+test("prospeccao: salvar sem o bloco preserva o gravado; bloco inválido no arquivo vale o padrão e não lança", (t) => {
+  const r = tmp();
+  const { id } = criarAgente(r, { ...ok, prospeccao: { busca: { profundidade: 7 } } });
+  salvarAgente(r, id, { ...ok, nome: "Outro nome" });
+  assert.equal(lerAgentes(r)[id].prospeccao.busca.profundidade, 7);
+  salvarAgente(r, id, { ...ok, prospeccao: { busca: { profundidade: 9 } } });
+  assert.equal(lerAgentes(r)[id].prospeccao.busca.profundidade, 9);
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { p: { nome: "P", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: { busca: { profundidade: 99 } } } } }));
+  const aviso = t.mock.method(console, "warn", () => {});
+  assert.deepEqual(lerAgentes(r).p.prospeccao, PROSPECCAO_PADRAO);
+  assert.equal(aviso.mock.callCount(), 1);
+  salvarAgente(r, "p", { ...ok });
+  assert.deepEqual(lerAgentes(r).p.prospeccao, PROSPECCAO_PADRAO);
+});

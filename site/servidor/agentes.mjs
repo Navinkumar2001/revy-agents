@@ -1,7 +1,7 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { readFileSync, rmSync } from 'node:fs';
-import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, botDoAgente, variavelDoBot, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, tipoDoAgente, botDoAgente, variavelDoBot, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
@@ -14,6 +14,7 @@ import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../o
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
+import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 
@@ -26,6 +27,9 @@ const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsa
 // Desligado, o agente vira um agente Claude comum na tela (salvar sem `esteira` não apaga o bloco gravado).
 export function estadoAgentes(raiz, pessoa, id = null) {
   const comEsteira = moduloLigado('desenvolvedor', raiz);
+  const comProspeccao = moduloLigado('prospeccao', raiz);
+  // O tipo só vale com o módulo do tipo ligado; desligado, o agente é comum na tela e o bloco gravado fica.
+  const tipo = (a) => { const t = tipoDoAgente(a); return (t === 'desenvolvedor' && comEsteira) || (t === 'prospeccao' && comProspeccao) ? t : 'comum'; };
   const donas = lerDonas(raiz).contas;
   const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
@@ -36,7 +40,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), tipo: tipo(a), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }), ...(comProspeccao && a.prospeccao !== undefined && { prospeccao: a.prospeccao }),
     // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
     telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
     // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
@@ -65,6 +69,8 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
     contas, personagens: [...PERSONAGENS],
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
     desenvolvedor: moduloLigado('desenvolvedor', raiz),
+    prospeccao: moduloLigado('prospeccao', raiz),
+    opcoesDaProspeccao: { padrao: PROSPECCAO_PADRAO },
     ...opcoesDaEsteira(),
   };
 }

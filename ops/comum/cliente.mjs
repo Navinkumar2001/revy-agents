@@ -13,7 +13,7 @@ import { raizDoWorkspace } from "./raizes.mjs";
 
 export const MODULOS = Object.freeze([
   "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
-  "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes",
+  "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "prospeccao",
 ]);
 
 export const OCULTAVEIS = Object.freeze(["tela", "whatsapp", "telegram"]);
@@ -96,4 +96,6 @@ export const moduloLigado = (nome, raiz = raizDoWorkspace()) => lerCliente(raiz)
 
 export const containerDoBanco = (c) => `${c.projetoBanco}-banco-1`;
 export const pastaNavegador = (c, casa) => posix.join(casa, c.pastaDados, "navegador");
+// Pasta de trabalho do agente de Prospecção: busca, prints e prévias, fora do git.
+export const pastaDaProspeccao = (c, casa, agente) => posix.join(casa, c.pastaDados, "prospeccao", agente);
 export const pastaNavegadorClaudeCode = (c, casa) => posix.join(casa, c.pastaDados, "navegador-claude-code");

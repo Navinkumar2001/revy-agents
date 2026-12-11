@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { arquivoAgentes, relativo } from "../comum/caminhos.mjs";
 import { ESTEIRA_PADRAO, validarEsteira } from "../esteira/config.mjs";
+import { PROSPECCAO_PADRAO, validarProspeccao } from "../prospeccao/config.mjs";
 import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
@@ -56,8 +57,10 @@ export function validarAgente(dados) {
   if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
   for (const c of dados.contas)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
+  if (dados.esteira !== undefined && dados.prospeccao !== undefined) throw erro(400, "Um agente não pode ser de dois tipos: Desenvolvedor e Prospecção.");
   const esteira = dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
-  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...esteira };
+  const prospeccao = dados.prospeccao !== undefined ? { prospeccao: validarProspeccao(dados.prospeccao) } : {};
+  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...esteira, ...prospeccao };
 }
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -87,10 +90,26 @@ function esteiraLida(id, bruto) {
 }
 const comEsteiraLida = (id, a) => (objeto(a) && a.esteira !== undefined ? { ...a, esteira: esteiraLida(id, a.esteira) } : a);
 
+// Bloco `prospeccao`: mesma regra da esteira, inválido vale o padrão e avisa.
+function prospeccaoLida(id, bruto) {
+  try { return validarProspeccao(bruto); } catch (e) {
+    console.warn(`config/agentes.json: prospeccao de ${id} inválida (${e.message}); vale o padrão`);
+    return structuredClone(PROSPECCAO_PADRAO);
+  }
+}
+const comProspeccaoLida = (id, a) => (objeto(a) && a.prospeccao !== undefined ? { ...a, prospeccao: prospeccaoLida(id, a.prospeccao) } : a);
+
+// O tipo sai do bloco que o agente tem: esteira = desenvolvedor, prospeccao = prospecção, nenhum = comum.
+export function tipoDoAgente(agente) {
+  if (agente?.esteira !== undefined) return "desenvolvedor";
+  if (agente?.prospeccao !== undefined) return "prospeccao";
+  return "comum";
+}
+
 export function lerAgentes(raiz) {
   const gravado = lerArquivo(raiz);
   const { revy, ...brutos } = gravado;
-  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)).map(([id, v]) => [id, comEsteiraLida(id, v)]));
+  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)).map(([id, v]) => [id, comProspeccaoLida(id, comEsteiraLida(id, v))]));
   const revyFinal = { ...REVY_PADRAO, ...(objeto(revy) ? revy : {}), contas: "todas" };
   return { [REVY]: revyFinal, ...outros };
 }
@@ -116,6 +135,8 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   // O painel não edita os freios e manda a esteira sem eles: o que já está gravado fica, em vez de voltar ao padrão.
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
+  // Idem para `prospeccao`: salvar sem o bloco não o apaga.
+  if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
   const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };

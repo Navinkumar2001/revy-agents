@@ -15,18 +15,19 @@ export const IDEIAS = [
   { rotulo: 'Acompanhar as vendas', personagem: 'vendas', nome: 'Vendas', faz: 'Junta os pedidos da semana e me mostra como estamos indo.', instrucoes: 'Toda segunda de manhã, me mande o total da semana anterior e compare com a semana de antes. Só leia, nunca altere nada.', contas: ['gmail', 'telegram'] },
   { rotulo: 'Divulgar nas redes', personagem: 'divulgacao', nome: 'Divulgação', faz: 'Prepara posts e campanhas para eu aprovar.', instrucoes: 'Escreva posts curtos e animados sobre as novidades da loja. Nunca publique sem eu aprovar.', contas: ['telegram'] },
   { rotulo: 'Desenvolver código', personagem: 'trabalho', nome: 'Desenvolvedor', faz: 'Leva um pedido de código até a PR: grill, spec, código e checagem.', instrucoes: 'Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.', contas: ['github', 'navegador'], esteira: {} },
+  { rotulo: 'Prospectar clientes', personagem: 'prospeccao', nome: 'Prospecção', faz: 'Acha negócios no Google Maps, monta a fila e prepara a abordagem.', instrucoes: '', contas: [], prospeccao: {} },
 ];
 
 // Ideia com esteira (o Desenvolvedor) só com o módulo `desenvolvedor` ligado (`opcoes.desenvolvedor`). O data-i é o índice em IDEIAS.
-export const ideiasHtml = (opcoes) => IDEIAS.map((d, i) => (d.esteira && opcoes?.desenvolvedor !== true ? ''
+export const ideiasHtml = (opcoes) => IDEIAS.map((d, i) => ((d.esteira && opcoes?.desenvolvedor !== true) || (d.prospeccao && opcoes?.prospeccao !== true) ? ''
   : `<button type="button" data-i="${i}">${escapar(d.rotulo)}</button>`)).join('');
 
 export function aplicarIdeia(estado, ideia, opcoes) {
   const contas = ideia.contas.map((t) => opcoes.contas.find((c) => c.toolkit === t || c.id === t)?.id).filter(Boolean);
   // A esteira vale a da ideia; sem ela, some (a ideia anterior não deixa resto). O modelo não é do agente: é da conversa.
-  const { esteira, ...resto } = estado;
+  const { esteira, prospeccao, ...resto } = estado;
   return { ...resto, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
-    ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }) };
+    ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }), ...(ideia.prospeccao && { prospeccao: structuredClone(ideia.prospeccao) }) };
 }
 
 // `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
