@@ -57,6 +57,34 @@ test('lista velha ou sem uma das tools busca de novo; rede fora usa a velha', as
   assert.equal(c.gravou, 2);
 });
 
+test('cache vencido responde sem esperar a rede e renova uma vez só', async () => {
+  const tools = ['GMAIL_FETCH_EMAILS'];
+  const { c, cache } = memoria();
+  await criarLeituras({ tools, chamar: async () => resposta(tools), cache, agora: () => 0 }).listar();
+  let rede = 0, soltar;
+  const presa = new Promise((ok) => { soltar = ok; });
+  const l = criarLeituras({ tools, cache, agora: () => 2 * DIA, chamar: async () => { rede++; await presa; return resposta(tools); } });
+  assert.equal((await Promise.all([l.listar(), l.listar()]))[0].length, 1);
+  assert.equal(rede, 1);
+  soltar(); await l.renovacao();
+  assert.equal(c.valor.quando, 2 * DIA);
+});
+
+test('renovação que falha mantém o cache antigo', async () => {
+  const tools = ['GMAIL_FETCH_EMAILS'];
+  const { c, cache } = memoria();
+  await criarLeituras({ tools, chamar: async () => resposta(tools), cache, agora: () => 0 }).listar();
+  const l = criarLeituras({ tools, cache, agora: () => 2 * DIA, chamar: async () => { throw new Error('fora'); } });
+  assert.equal((await l.listar()).length, 1);
+  await l.renovacao();
+  assert.equal(c.valor.quando, 0);
+});
+
+test('sem cache, a rede tem prazo', async () => {
+  const l = criarLeituras({ tools: ['GMAIL_FETCH_EMAILS'], prazoMs: 20, chamar: () => new Promise(() => {}) });
+  await assert.rejects(l.listar(), /não respondeu/);
+});
+
 test('cache em disco: grava em estado/, lê de volta e ignora arquivo corrompido', () => {
   const pasta = mkdtempSync(join(tmpdir(), 'composio-cache-'));
   const arquivo = join(pasta, 'estado', 'cache', 'composio-definicoes.json');
