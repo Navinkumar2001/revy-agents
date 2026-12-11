@@ -92,16 +92,20 @@ function juntarJids(conversas) {
   return [...juntas.values()].map((c) => ({ ...c, mensagens: [...c.mensagens.values()].sort((a, b) => a.ts - b.ts) }));
 }
 
-// O lead da conversa: pelo telefone (gravado, ou os dígitos do jid quando ele é um número) ou, em @lid, pelo nome.
-// Se mais de um serve, fica quem já foi abordado: quem só está na fila não tem conversa.
+// O lead da conversa: pelo telefone (gravado, ou os dígitos do jid quando ele é um número). Se mais de um tem o mesmo,
+// fica quem já foi abordado: quem só está na fila não tem conversa. O nome só vale em @lid sem telefone nenhum e quando
+// um lead só tem esse nome: na dúvida a conversa é ignorada, porque pode ser particular ou de outra loja.
 function acharLead(conversa, leads, titulos) {
   const doJid = conversa.jid.endsWith("@s.whatsapp.net") ? conversa.jid.split("@")[0] : null;
   const chave = chaveTelefone(conversa.telefone) ?? chaveTelefone(doJid);
-  const nome = conversa.jid.endsWith("@lid") && conversa.nome ? normalizar(conversa.nome) : null;
-  const escolher = (serve) => { const l = leads.filter(serve); return l.find((x) => x.etapa !== "fila") ?? l[0]; };
-  return (chave && escolher((l) => l.chaveTelefone === chave))
-    || (nome && escolher((l) => normalizar(l.nome) === nome || titulos.get(l.placeId) === nome))
-    || null;
+  if (chave) {
+    const donos = leads.filter((l) => l.chaveTelefone === chave);
+    return donos.find((l) => l.etapa !== "fila") ?? donos[0] ?? null;
+  }
+  if (conversa.telefone || !conversa.nome || !conversa.jid.endsWith("@lid")) return null;
+  const nome = normalizar(conversa.nome);
+  const xaras = leads.filter((l) => normalizar(l.nome) === nome || titulos.get(l.placeId) === nome);
+  return xaras.length === 1 ? xaras[0] : null;
 }
 
 const paraMensagem = (m, pix) => ({

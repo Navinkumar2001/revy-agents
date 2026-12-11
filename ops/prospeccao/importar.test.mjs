@@ -116,6 +116,18 @@ test("jid: telefone gravado, dígitos ou nome em @lid; grupo e número de @lid n
   assert.deepEqual(casadas(c("555199990001@s.whatsapp.net"), (e) => { e.conversas["p-5"].telefone = "+5551999990001"; }), ["p-5"]);
 });
 
+test("@lid por nome: só sem telefone e com um lead só; o resto é ignorado e contado", () => {
+  const conta = (extra, mexer) => {
+    const p = planoDe((e, g) => { mexer?.(e); g.conversas = { "222@lid": { jid: "222@lid", telefone: null, nome: "Loja Exemplo Cinco", lidaAte: 0, mensagens: [], ...extra } }; });
+    return [p.conversas.map((x) => x.lead), p.contagens.conversasCasadas, p.contagens.conversasIgnoradas];
+  };
+  assert.deepEqual(conta({}), [["p-5"], 1, 0], "um lead só, sem telefone");
+  for (const telefone of ["+5551999990099", "+12025550100"]) assert.deepEqual(conta({ telefone }), [[], 0, 1], "o telefone não é de nenhum lead");
+  assert.deepEqual(conta({}, (e) => { e.conversas["p-4"].nome = "Loja Exemplo Cinco"; }), [[], 0, 1], "dois leads com o nome");
+  assert.deepEqual(conta({}, (e) => { e.conversas["p-1"].tituloWa = "loja exemplo cinco"; }), [[], 0, 1], "nome de um, título do outro, mesmo na fila");
+  assert.deepEqual(conta({}, (e) => { e.conversas["p-5"].tituloWa = "Loja Exemplo Cinco"; }), [["p-5"], 1, 0], "nome e título do mesmo lead");
+});
+
 test("junta o sufixo :N@, sem repetir mensagem, e guarda só as 500 mais novas", () => {
   const m = (i) => ({ id: `n-${i}`, deMim: false, texto: `t${i}`, ts: i });
   const { conversas, contagens } = planoDe((e, g) => {
