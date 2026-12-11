@@ -323,6 +323,16 @@ test('vazio e erro de leitura', { skip: !CHROME, timeout: 60000 }, async (t) => 
   const b = await abrir(t, { rotas: { '**/api/rotinas': { status: 500, contentType: 'application/json', body: '{"erro":"x"}' } } });
   await b.p.locator('#rotinas-erro').waitFor({ state: 'visible' });
   assert.equal(await b.p.locator('#rotinas-erro').getAttribute('role'), 'alert');
+  // A frase é nossa; o detalhe do servidor fica pequeno e cinza, não em vermelho como se fosse o recado.
+  assert.equal(await b.p.locator('#rotinas-erro strong').textContent(), 'Não consegui ler as rotinas agora.');
+  assert.equal(await b.p.locator('#rotinas-erro button').textContent(), 'Tentar de novo');
+  const detalhe = await b.p.locator('#rotinas-erro-texto').evaluate((n) => {
+    const cor = (v) => { const s = document.createElement('span'); s.style.color = v; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+    const st = getComputedStyle(n);
+    return { cor: st.color, cinza: cor('var(--muted)'), tamanho: parseFloat(st.fontSize), frase: parseFloat(getComputedStyle(n.previousElementSibling).fontSize) };
+  });
+  assert.equal(detalhe.cor, detalhe.cinza, 'detalhe em cinza');
+  assert.ok(detalhe.tamanho < detalhe.frase, `detalhe menor que a frase (${detalhe.tamanho} < ${detalhe.frase})`);
   assert.equal(await escondido(b.p, '#semana'), true);
 });
 

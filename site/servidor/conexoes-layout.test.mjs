@@ -114,6 +114,10 @@ test('celular 390x844: "Conectar nova" abaixo da lista', { skip: !CHROME, timeou
 test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { dono: false });
   await p.locator('.conexoes-vazio').waitFor();
+  // O 403 não é "nenhuma conta": a lista do escritório é do dono.
+  assert.equal(await p.locator('.conexoes-vazio').textContent(), 'Só o dono vê as contas conectadas do escritório.');
+  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
+  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
   assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
   assert.deepEqual(p.erros, []);
@@ -161,4 +165,22 @@ test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada
   await p.locator('.toast', { hasText: 'Agora é da equipe.' }).waitFor();
   assert.equal(await p.locator('.conta-painel .contas-msg').first().textContent(), '');
   assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
+});
+
+test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de novo, sem o erro cru; ao ler, a lista volta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  let falhar = true;
+  await p.route('**/api/estado', (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.continue()));
+  await p.reload();
+  const falha = p.locator('.conexoes-vazio.falhou');
+  await falha.waitFor();
+  assert.match(await falha.textContent(), /^Não consegui ler as contas agora\./);
+  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
+  assert.equal(await p.getByText('ECONNREFUSED').count(), 0);
+  falhar = false;
+  await falha.getByRole('button', { name: 'Tentar de novo' }).click();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  assert.equal(await p.locator('.conexoes-vazio').count(), 0);
+  await foto(p, 'conexoes-erro-lido');
 });

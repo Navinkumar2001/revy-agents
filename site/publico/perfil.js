@@ -66,21 +66,36 @@ function listaModelos(ul, itens) {
     return li;
   }));
 }
-function total(id, usd, texto) { $(id).textContent = texto ?? dolar(usd); $(id).classList.toggle('sem', !!texto); }
+function total(id, usd, texto) {
+  $(id).textContent = texto ?? dolar(usd); $(id).classList.toggle('sem', !!texto);
+  $(id).parentElement.querySelector('.tentar')?.remove();
+}
+// Leitura que falhou não é "nada usado": diz que não deu para ler e oferece tentar de novo.
+function semLeitura(id, lista) {
+  total(id, 0, 'Não consegui ler agora.'); $(lista).replaceChildren();
+  const b = el('button', 'tentar', 'Tentar de novo'); b.type = 'button';
+  b.addEventListener('click', () => { total(id, 0, 'Lendo…'); carregarUso(); });
+  $(id).after(b);
+}
 async function carregarUso() {
   try {
-    const e = await (await fetch('/api/estado', { cache: 'no-store' })).json();
-    const eu = e.consumo?.pessoas?.find(p => p.id === perfil.id);
-    if (!eu?.hoje) { total('hoje-total', 0, 'Sem leitura de hoje.'); }
-    else { total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []); }
-  } catch { total('hoje-total', 0, 'Sem leitura de hoje.'); }
+    const r = await fetch('/api/estado', { cache: 'no-store' });
+    // O consumo de hoje vem do /api/estado, que é só do dono: para o colaborador, a coluna Hoje não aparece.
+    if (r.status === 403) { $('hoje-total').closest('.uso-col').hidden = true; }
+    else {
+      if (!r.ok) throw new Error();
+      const eu = (await r.json()).consumo?.pessoas?.find(p => p.id === perfil.id);
+      if (!eu?.hoje) { total('hoje-total', 0, 'Sem leitura de hoje.'); }
+      else { total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []); }
+    }
+  } catch { semLeitura('hoje-total', 'hoje-modelos'); }
   try {
     const r = await fetch('/api/perfil/uso', { cache: 'no-store' });
     if (!r.ok) throw new Error();
     const { mes } = await r.json();
     total('mes-total', mes.reduce((s, m) => s + m.usd, 0), mes.length ? null : 'Nada usado este mês.');
     listaModelos($('mes-modelos'), mes);
-  } catch { total('mes-total', 0, 'Sem leitura do mês agora.'); }
+  } catch { semLeitura('mes-total', 'mes-modelos'); }
 }
 
 // ---- avisos no celular ----

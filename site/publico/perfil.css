@@ -31,6 +31,9 @@
 .uso-col{padding:18px;border-radius:12px;background:var(--poco);border:1px solid var(--line)}
 .total{margin:6px 0 12px;font-size:26px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .total.sem{font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0}
+/* Leitura que falhou: a frase fica e o Tentar de novo vem logo abaixo, pequeno. Sem a coluna Hoje (colaborador), o mês ocupa a linha. */
+.uso-col .tentar{margin:-4px 0 4px;padding:6px 12px;font-size:13px}
+.uso-col[hidden]{display:none}.uso:has(.uso-col[hidden]){grid-template-columns:1fr}
 .modelos{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .modelos li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 10px;font-size:13.5px}
 .modelos .brand-chip{grid-row:span 2;width:30px;height:30px;font-weight:700}

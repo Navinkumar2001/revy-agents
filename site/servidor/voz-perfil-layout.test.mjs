@@ -33,7 +33,7 @@ async function subir(t, { modulos = { voz: true }, voz } = {}) {
 }
 let navegadorUnico;
 test.after(async () => { await navegadorUnico?.close(); });
-async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, ...opcoes } = {}) {
+async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, rotas = {}, ...opcoes } = {}) {
   const srv = await subir(t, opcoes);
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: pessoa, senha: `senha-da-${pessoa}-123` }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
@@ -44,6 +44,7 @@ async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, ...opcoe
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   const p = await ctx.newPage();
   const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
+  for (const [padrao, f] of Object.entries(rotas)) await p.route(padrao, f);
   await p.goto(srv.url + '/perfil');
   await p.locator('#p-nome').waitFor();
   return { ...srv, p, pedidos, cookie: `${nome}=${valor}` };
@@ -156,4 +157,32 @@ test('perfil: sucesso vira aviso (toast) com role=status; erro e "Enviando" fica
   assert.equal(await p.locator('#cracha-msg').innerText(), 'Use uma foto png, jpg ou webp.');
   assert.equal(await p.locator('#cracha-msg').evaluate((e) => e.classList.contains('erro')), true);
   assert.equal(await semRolagem(p), true);
+});
+
+// Leitura que falha não é "nada usado": "Não consegui ler agora." com Tentar de novo; o erro cru não aparece.
+test('Meu uso: leitura que falha diz "Não consegui ler agora" com Tentar de novo; depois de ler, "Nada usado" é outra frase', sem, async (t) => {
+  let falhar = true;
+  const responder = (corpo) => (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.fulfill({ json: corpo }));
+  const { p } = await abrir(t, { modulos: {}, rotas: {
+    '**/api/estado': responder({ consumo: { pessoas: [{ id: 'ana', hoje: { usd: 0, porModelo: [] } }] } }),
+    '**/api/perfil/uso': responder({ mes: [] }),
+  } });
+  for (const id of ['#hoje-total', '#mes-total']) await p.locator(id, { hasText: 'Não consegui ler agora.' }).waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 2);
+  assert.equal(await p.getByText('ECONNREFUSED').count(), 0, 'o erro do servidor não vira texto da tela');
+  assert.equal(await p.getByText(/Sem leitura/).count(), 0);
+  falhar = false;
+  await p.getByRole('button', { name: 'Tentar de novo' }).first().click();
+  await p.locator('#hoje-total', { hasText: 'Nada usado hoje.' }).waitFor();
+  await p.locator('#mes-total', { hasText: 'Nada usado este mês.' }).waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
+  await foto(p, 'perfil-uso-lido-1440.png');
+});
+
+test('Meu uso do colaborador: sem a coluna Hoje (o consumo do dia é só do dono), nada de "sem leitura"', sem, async (t) => {
+  const { p } = await abrir(t, { pessoa: 'bia', modulos: {}, rotas: { '**/api/perfil/uso': (r) => r.fulfill({ json: { mes: [] } }) } });
+  await p.locator('#mes-total', { hasText: 'Nada usado este mês.' }).waitFor();
+  await p.waitForFunction(() => document.getElementById('hoje-total').closest('.uso-col').hidden);
+  assert.equal(await p.locator('#hoje-total').isVisible(), false);
+  assert.equal(await p.getByText(/Sem leitura|Não consegui/).count(), 0);
 });

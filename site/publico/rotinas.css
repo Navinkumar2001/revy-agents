@@ -177,7 +177,9 @@
 .falha-ico{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--error) 12%,transparent);color:var(--red)}
 .falha-ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .falha-leitura strong{font-size:14px;color:var(--ink)}
-.falha-leitura p{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--red);overflow-wrap:anywhere}
+/* O detalhe do servidor é técnico: fica pequeno e cinza, abaixo da frase. */
+.falha-leitura p{margin:2px 0 0;font-size:12px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.falha-leitura p:empty{display:none}
 
 .vazio-rotinas{margin:28px auto 8px;max-width:520px;text-align:center;display:grid;justify-items:center;gap:12px}
 .vazio-rotinas p{margin:0;font-size:14px;line-height:1.65;color:var(--muted);text-wrap:pretty}
