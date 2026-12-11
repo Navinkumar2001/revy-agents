@@ -1,7 +1,9 @@
-// Telegram das pessoas do registro (peça 4 da fase 2). Só vale com `telegramMultipessoaLigado(raiz)`. O dono do bot segue pelo caminho de sempre (`para: "dono"`). Mensagem fora da conversa para outra pessoa passa por `enviarAPessoaNoTelegram`, que relê o registro. `BRAIN_TELEGRAM_SAIDA` é o transporte falso dos testes: só dentro de estado/ e nunca num .env.
+// Telegram das pessoas do registro (peça 4 da fase 2). Só vale com `telegramMultipessoaLigado(raiz)`, menos o bot de um agente (`enviarPeloBotDoAgente`), que depende só do módulo telegramAgentes. O dono do bot segue pelo caminho de sempre (`para: "dono"`). Mensagem fora da conversa para outra pessoa passa por `enviarAPessoaNoTelegram`, que relê o registro. `BRAIN_TELEGRAM_SAIDA` é o transporte falso dos testes: só dentro de estado/ e nunca num .env.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { agenteDaEntrada, botDoAgente, contaDoBot, lerAgentes, pessoaDaEntrada, REVY, variavelDoBot } from "../agente/agentes.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
+import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { dentroDeEstado } from "../comum/util.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { configDoTelegram, donoDoTelegram, enviarTelegram } from "./telegram.mjs";
@@ -56,6 +58,17 @@ export function alvoDaConversa(raiz, pessoa, chat) {
   return idPessoa != null && id === idPessoa ? { pessoa, chat: id } : null;
 }
 
+// Transporte falso dos testes: grava a linha e devolve true. Sem a variável, devolve false e o envio segue pela API.
+function gravarNaSaida(raiz, ambiente, linha) {
+  const saida = ambiente.BRAIN_TELEGRAM_SAIDA;
+  if (!saida) return false;
+  const caminho = resolve(saida);
+  if (!dentroDeEstado(raiz, caminho)) throw new Error("BRAIN_TELEGRAM_SAIDA fora de estado/");
+  mkdirSync(dirname(caminho), { recursive: true });
+  appendFileSync(caminho, JSON.stringify({ quando: new Date().toISOString(), ...linha }) + "\n");
+  return true;
+}
+
 // Envio à pessoa: relê o registro e só manda se o módulo está ligado, o id cadastrado dela é o `chat`
 // e esse chat não é o do dono do bot. Quem chama nunca passa um id livre.
 export async function enviarAPessoaNoTelegram(raiz, { pessoa, chat }, texto, { ambiente = process.env, buscar } = {}) {
@@ -63,15 +76,39 @@ export async function enviarAPessoaNoTelegram(raiz, { pessoa, chat }, texto, { a
   if (!pessoas || !telegramMultipessoaLigado(raiz)) throw new Error("destino do Telegram fora do cadastro");
   const idPessoa = idValido(pessoas[pessoa]?.telegram?.id);
   if (idPessoa == null || idPessoa !== chat || chat === idDoDono(pessoas)) throw new Error("destino do Telegram fora do cadastro");
-  const saida = ambiente.BRAIN_TELEGRAM_SAIDA;
-  if (saida) {
-    const caminho = resolve(saida);
-    if (!dentroDeEstado(raiz, caminho)) throw new Error("BRAIN_TELEGRAM_SAIDA fora de estado/");
-    mkdirSync(dirname(caminho), { recursive: true });
-    appendFileSync(caminho, JSON.stringify({ quando: new Date().toISOString(), pessoa, chat, texto }) + "\n");
-    return;
-  }
+  if (gravarNaSaida(raiz, ambiente, { pessoa, chat, texto })) return;
   const cfg = configDoTelegram(ambiente, pessoas);
   if (!cfg) throw new Error("Telegram não configurado");
   await enviarTelegram(cfg, { para: "pessoa", chat, texto }, buscar ? { buscar } : undefined);
+}
+
+// A conta do gateway (agente-<id>) do bot do agente da entrada, para a resposta fora do turno sair pelo mesmo bot da conversa.
+// null para a Revy, agente sem bot ou módulo telegramAgentes desligado: aí a resposta segue pela conta padrão, como sempre.
+export function contaDaEntrada(raiz, entrada) {
+  if (typeof entrada !== "string" || !entrada.includes("--")) return null;
+  const agente = agenteDaEntrada(entrada);
+  if (agente === REVY) return null;
+  try {
+    if (!moduloLigado("telegramAgentes", raiz)) return null;
+    const agentes = lerAgentes(raiz);
+    return Object.hasOwn(agentes, agente) && botDoAgente(agentes[agente]) ? contaDoBot(agente) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Envio pelo bot do agente da entrada (conversa com o bot dele). Relê o registro e só manda ao id cadastrado da pessoa da
+// entrada, com o token do bot no .env: nunca pelo da Revy. Vale com telegramMultipessoa desligado, porque o bot do agente
+// fala com quem usa o agente sem ele. O dono também conversa com o bot, então o chat dele vale para a entrada dele.
+export async function enviarPeloBotDoAgente(raiz, { entrada, chat }, texto, { ambiente = process.env, buscar } = {}) {
+  if (!contaDaEntrada(raiz, entrada)) throw new Error("bot do agente desligado");
+  const pessoas = lerRegistro(raiz);
+  const pessoa = pessoaDaEntrada(entrada);
+  const idPessoa = idValido(pessoas?.[pessoa]?.telegram?.id);
+  if (idPessoa == null || String(chat) !== String(idPessoa)) throw new Error("destino do Telegram fora do cadastro");
+  if (gravarNaSaida(raiz, ambiente, { pessoa, entrada, chat: idPessoa, texto })) return;
+  let token;
+  try { token = lerVariaveis(raiz)[variavelDoBot(agenteDaEntrada(entrada))]?.trim(); } catch { token = undefined; }
+  if (!token) throw new Error("bot do agente sem token no .env");
+  await enviarTelegram({ token }, { para: "pessoa", chat: idPessoa, texto }, buscar ? { buscar } : undefined);
 }

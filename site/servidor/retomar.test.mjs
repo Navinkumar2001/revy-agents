@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { retomarNoCanal, retomarNoWhatsapp } from "./retomar.mjs";
@@ -53,4 +53,43 @@ test("retomarNoCanal escolhe pelo caminho do pedido: WhatsApp aqui, Telegram pel
   // Chave do Telegram: cai no caminho dele, que recusa chave sem chat antes de iniciar qualquer processo.
   await assert.rejects(retomarNoCanal("/raiz", { ...pedido, canal: "telegram", chave: "agent:ana:main" }, "aceitar", { estado, iniciar }), /chave sem chat do Telegram/);
   assert.equal(chamadas.length, 1);
+});
+
+// ---- Agentes nos canais: a retomada sai pelo bot da conversa ----
+
+function raizComBot({ ligado = true } = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), "retomar-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramAgentes: ligado } }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: {
+    financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } },
+    vendas: { nome: "Vendas", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" },
+  } }));
+  return raiz;
+}
+const doTelegram = (agente) => ({ agente, chave: `agent:${agente}:telegram:direct:555`, canal: "telegram", sessao: "s", titulo: "Você quer mandar um e-mail para x?" });
+const valor = (args, f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
+
+test("retomarNoTelegram: conversa com o bot do agente sai pela conta dele, junto do canal e do chat", async () => {
+  const raiz = raizComBot(), { chamadas, iniciar } = falso();
+  await retomarNoCanal(raiz, doTelegram("dono--financas"), "aceitar", { iniciar });
+  const { args } = chamadas[0];
+  assert.equal(valor(args, "--agent"), "dono--financas");
+  assert.equal(valor(args, "--session-key"), "agent:dono--financas:telegram:direct:555");
+  assert.equal(valor(args, "--reply-channel"), "telegram");
+  assert.equal(valor(args, "--reply-account"), "agente-financas");
+  assert.equal(valor(args, "--reply-to"), "555");
+  assert.ok(args.includes("--deliver"));
+});
+
+test("retomarNoTelegram: Revy, agente sem bot e módulo desligado seguem sem --reply-account, como hoje", async () => {
+  const { chamadas, iniciar } = falso();
+  await retomarNoCanal(raizComBot(), doTelegram("dono"), "aceitar", { iniciar });
+  await retomarNoCanal(raizComBot(), doTelegram("dono--vendas"), "aceitar", { iniciar });
+  await retomarNoCanal(raizComBot({ ligado: false }), doTelegram("dono--financas"), "aceitar", { iniciar });
+  assert.equal(chamadas.length, 3);
+  for (const { args } of chamadas) {
+    assert.ok(!args.includes("--reply-account"));
+    assert.equal(valor(args, "--reply-to"), "555");
+  }
 });

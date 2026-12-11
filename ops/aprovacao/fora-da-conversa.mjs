@@ -1,5 +1,6 @@
 // Mensagem do agente fora da conversa (o "Não fiz" depois de 30 min e a pergunta de uma rotina): por qual canal e para quem. No Telegram, o dono do bot segue pelo privado de sempre. Com telegramMultipessoa (peça 4), cada pessoa recebe no próprio chat, conferido contra o registro. O WhatsApp segue a peça 3.
-import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram } from "../canal/telegram-pessoas.mjs";
+import { pessoaDaEntrada } from "../agente/agentes.mjs";
+import { alvoDaConversa, alvoDaPessoa, contaDaEntrada, enviarAPessoaNoTelegram, enviarPeloBotDoAgente } from "../canal/telegram-pessoas.mjs";
 import { formasDoNumero, numeroParaEnvio, whatsappAtivo } from "../canal/whatsapp.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 
@@ -13,9 +14,16 @@ export function destinoDaRotina(raiz, pessoa, { estado }) {
   return { canal: null, destino: null };
 }
 
-export async function enviarForaDaConversa(raiz, { canal, pessoa, destino }, texto, { enviarAoDono, enviarPeloZap, enviarAPessoa = (alvo, t) => enviarAPessoaNoTelegram(raiz, alvo, t) }) {
+// Entrada de agente (`pessoa--agente`, só quando a conversa foi com o bot dele): a mensagem sai pelo mesmo bot, nunca pelo da Revy.
+const doBotDoAgente = (entrada) => typeof entrada === "string" && entrada.includes("--");
+
+export async function enviarForaDaConversa(raiz, { canal, pessoa, destino, entrada }, texto, { enviarAoDono, enviarPeloZap, enviarAPessoa = (alvo, t) => enviarAPessoaNoTelegram(raiz, alvo, t), enviarPeloBot = (alvo, t) => enviarPeloBotDoAgente(raiz, alvo, t) }) {
   if (canal === "whatsapp") return enviarPeloZap(destino, texto);
   if (canal !== "telegram") return;
+  if (doBotDoAgente(entrada)) {
+    if (pessoaDaEntrada(entrada) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");
+    return enviarPeloBot({ entrada, chat: destino?.chat }, texto);
+  }
   const alvo = alvoDaConversa(raiz, pessoa, destino?.chat);
   if (alvo?.chat) return enviarAPessoa(alvo, texto);
   if (alvo) return enviarAoDono(texto);
@@ -24,10 +32,12 @@ export async function enviarForaDaConversa(raiz, { canal, pessoa, destino }, tex
 
 // O destino de uma conversa é da própria pessoa? Telegram: o chat cadastrado dela (o do dono só vale para o dono); WhatsApp:
 // o número cadastrado, em qualquer das duas formas. A chave de uma conversa pode vir de um arquivo ou de um agente: sem esta
-// conferência, uma chave forjada levaria a resposta de um agente a outro número.
-export function destinoEhDaPessoa(raiz, pessoa, { canal, destino }) {
+// conferência, uma chave forjada levaria a resposta de um agente a outro número. Com `entrada` de agente (conversa com o bot
+// dele): a entrada é da pessoa, o bot está ligado e o chat é o id cadastrado dela, com ou sem telegramMultipessoa.
+export function destinoEhDaPessoa(raiz, pessoa, { canal, destino, entrada }) {
   const perfil = lerPessoas(raiz)[pessoa];
   if (!perfil) return false;
+  if (doBotDoAgente(entrada)) return canal === "telegram" && pessoaDaEntrada(entrada) === pessoa && contaDaEntrada(raiz, entrada) !== null && Number.isSafeInteger(perfil.telegram?.id) && String(destino) === String(perfil.telegram.id);
   if (canal === "whatsapp") return typeof perfil.numero === "string" && formasDoNumero(perfil.numero).includes(String(destino));
   if (canal !== "telegram") return false;
   const alvo = alvoDaConversa(raiz, pessoa, destino);

@@ -641,3 +641,15 @@ test("M-b: ida e volta do dono com o agente delegado: pedido, sim pela Revy, ace
   assert.equal((await lerAprovacao(e, alvo.id)).estado, "usado");
   assert.equal((await pede(4000)).passa, false);
 });
+
+test("alvoDoSim na conversa com o bot de um agente: o pedido de rotina só vale se for da mesma entrada", async () => {
+  const e = registroEmMemoria(), agora = 5_000_000, chave = "agent:dono--financas:telegram:direct:555";
+  const daRevy = (await conferir(e, { agente: "dono", chave: "rotina-s", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x" }, cron: "c1" }, agora)).aprovacao;
+  assert.equal(await alvoDoSim(e, "dono--financas", chave, agora), null);
+  assert.equal((await alvoDoSim(e, "dono", "agent:dono:telegram:direct:555", agora)).id, daRevy.id);
+  const doAgente = (await conferir(e, { agente: "dono--financas", chave: "rotina-t", sessao: "t", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "y" }, cron: "c2" }, agora)).aprovacao;
+  await conferir(e, { agente: "dono--vendas", chave: "rotina-u", sessao: "u", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "z" }, cron: "c3" }, agora);
+  assert.equal((await alvoDoSim(e, "dono--financas", chave, agora)).id, doAgente.id);
+  // Na Revy segue como hoje: o mais recente de qualquer entrada da pessoa.
+  assert.notEqual((await alvoDoSim(e, "dono", "agent:dono:telegram:direct:555", agora)).id, daRevy.id);
+});

@@ -275,9 +275,11 @@ export function executarNoGateway(raiz, { iniciar = spawn } = {}) {
 }
 
 // Argumentos do gateway.sh que mandam uma mensagem pela conversa de uma pessoa, no canal dela, como retomarNoTelegram/retomarNoWhatsapp.
-export function argvDeEntrega(raiz, { pessoa, chave, canal, destino, aviso, estado }) {
+// Sem `entrada`, roda a Revy da pessoa. `conta` (a do bot do agente, contaDaEntrada) vai junto do canal e do chat: só com
+// --reply-channel e --reply-to o OpenClaw 2026.9.6 entrega pela conta padrão, a da Revy, mesmo na sessão do bot do agente.
+export function argvDeEntrega(raiz, { pessoa, entrada, conta, chave, canal, destino, aviso, estado }) {
   const para = canal === "whatsapp" ? numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) : destino;
-  return [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", pessoa, "--session-key", chave, "--message", aviso, "--deliver", "--reply-channel", canal, "--reply-to", para];
+  return [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", entrada ?? pessoa, "--session-key", chave, "--message", aviso, "--deliver", "--reply-channel", canal, ...(conta ? ["--reply-account", conta] : []), "--reply-to", para];
 }
 
 // Roda o gateway.sh com esses argumentos e espera sair. Custa dinheiro quando o agente responde: o teste injeta um falso.

@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { retomarPedido, avisarVencidos } from "./retomar-pedido.mjs";
 import { conferir, decidir, registroEmMemoria, VALIDADE_MS } from "./aprovacao.mjs";
+import { enviosDoMotor } from "./envios-do-motor.mjs";
 
 const SESSAO = "0f3a9c1e-1111-4222-8333-444455556666";
 const CHAVE_ANA = "agent:ana:telegram:direct:123";
@@ -146,4 +147,69 @@ test("I4: WhatsApp só no número cadastrado da pessoa, em qualquer das duas for
   await retomarPedido({ raiz, aprovacao: aprovacaoDe({ conversa: "agent:ana:whatsapp:direct:+551199999999", chave: "x" }), decisao: "aceitar", estado: {}, rodar });
   await retomarPedido({ raiz, aprovacao: aprovacaoDe({ conversa: "agent:ana:whatsapp:direct:+5511999999999", chave: "x" }), decisao: "aceitar", estado: {}, rodar });
   assert.equal(rodou.length, 2);
+});
+
+// ---- Agentes nos canais: a conversa com o bot do agente continua pelo mesmo bot ----
+
+const CHAVE_BOT = "agent:ana--financas:telegram:direct:123";
+
+// telegramMultipessoa desligado de propósito: o bot do agente fala com quem usa o agente sem ele.
+function montarComBot({ ligado = true } = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), "retomar-bot-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  mkdirSync(join(raiz, "estado"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramAgentes: ligado } }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono: { dono: true, telegram: { id: 555 } }, ana: { agentes: ["financas"], telegram: { id: 123 } }, bia: { agentes: ["financas"], telegram: { id: 777 } } }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } } } }));
+  return raiz;
+}
+const doBot = (extra) => ({ id: "b1", agente: "ana--financas", chave: CHAVE_BOT, sessao: "s-bot", canal: "telegram", titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito", aprovador: "dono", ...extra });
+
+test("bot do agente, aprovado: roda a entrada do agente na conversa dele, pela conta do bot", async () => {
+  const raiz = montarComBot(), chamadas = [];
+  await retomarPedido({ raiz, aprovacao: doBot(), decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
+  assert.equal(chamadas.length, 1);
+  const argv = chamadas[0], val = (o) => argv[argv.indexOf(o) + 1];
+  assert.equal(val("--agent"), "ana--financas");
+  assert.equal(val("--session-key"), CHAVE_BOT);
+  assert.equal(val("--reply-channel"), "telegram");
+  assert.equal(val("--reply-account"), "agente-financas");
+  assert.equal(val("--reply-to"), "123");
+  assert.ok(argv.includes("--deliver"));
+  assert.equal(val("--message"), 'O dono aprovou "mandar um e-mail para joao@x.com". Pode fazer agora.');
+});
+
+test("bot do agente: chave de outra pessoa, de outro agente ou com chat que não é o dela não retoma nem avisa", async () => {
+  const raiz = montarComBot(), rodou = [], enviados = [];
+  const enviar = { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async (d, t) => enviados.push(t), enviarAPessoa: async (a, t) => enviados.push(t), enviarPeloBot: async (a, t) => enviados.push(t) };
+  const chaves = ["agent:bia--financas:telegram:direct:777", "agent:bia--financas:telegram:direct:123", "agent:ana--vendas:telegram:direct:123", "agent:ana--financas:telegram:direct:555", "agent:ana--financas:telegram:direct:777", "agent:ana--financas:whatsapp:direct:+5511999999999"];
+  for (const chave of chaves) for (const decisao of ["aceitar", "recusar"]) {
+    await retomarPedido({ raiz, aprovacao: doBot({ chave }), decisao, estado: {}, rodar: async (a) => { rodou.push([chave, a]); }, enviar });
+    await retomarPedido({ raiz, aprovacao: doBot({ chave: "x", conversa: chave }), decisao, estado: {}, rodar: async (a) => { rodou.push([chave, a]); }, enviar });
+  }
+  assert.deepEqual([rodou, enviados], [[], []]);
+});
+
+test("bot do agente desligado: a conversa dele não é retomada pelo bot da Revy", async () => {
+  const raiz = montarComBot({ ligado: false }), rodou = [], enviados = [];
+  const enviar = { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async (d, t) => enviados.push(t), enviarAPessoa: async (a, t) => enviados.push(t), enviarPeloBot: async (a, t) => enviados.push(t) };
+  for (const decisao of ["aceitar", "recusar"]) await retomarPedido({ raiz, aprovacao: doBot(), decisao, rodar: async (a) => { rodou.push(a); }, enviar });
+  assert.deepEqual([rodou.length, enviados.length], [0, 0]);
+});
+
+test("bot do agente, recusado: o aviso sai pelo bot do agente (saída falsa com a entrada), sem o token da Revy", async () => {
+  const raiz = montarComBot(), rodou = [], saida = join(raiz, "estado", "tg.jsonl");
+  const enviar = enviosDoMotor(raiz, { ambiente: { BRAIN_TELEGRAM_SAIDA: saida } });
+  await retomarPedido({ raiz, aprovacao: doBot({ estado: "recusado" }), decisao: "recusar", rodar: async (a) => { rodou.push(a); }, enviar });
+  assert.equal(rodou.length, 0);
+  const linhas = readFileSync(saida, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepEqual(linhas.map(({ entrada, chat, texto }) => ({ entrada, chat, texto })), [{ entrada: "ana--financas", chat: 123, texto: "O dono não aprovou: mandar um e-mail para joao@x.com." }]);
+});
+
+test("bot do agente, vencido: avisarVencidos manda pelo bot do agente, uma vez", async () => {
+  const raiz = montarComBot(), registro = registroEmMemoria(), agora = 70_000_000, enviados = [];
+  const r = (await conferir(registro, { agente: "ana--financas", chave: CHAVE_BOT, sessao: "s-bot", ...envio, aprovador: "dono" }, agora)).aprovacao;
+  const enviar = { enviarAoDono: async (t) => enviados.push(["dono", t]), enviarPeloZap: async () => {}, enviarAPessoa: async (a, t) => enviados.push(["pessoa", t]), enviarPeloBot: async (a, t) => enviados.push(["bot", a.entrada, a.chat, t]) };
+  assert.deepEqual(await avisarVencidos({ registro, raiz, enviar, agora: agora + VALIDADE_MS + 1000 }), [r.id]);
+  assert.deepEqual(enviados, [["bot", "ana--financas", "123", 'O pedido "mandar um e-mail para joao@x.com" venceu antes da aprovação. Peça de novo se ainda precisar.']]);
 });

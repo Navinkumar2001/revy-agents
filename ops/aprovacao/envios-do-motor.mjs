@@ -1,7 +1,7 @@
 // Os envios fora da conversa para quem roda fora do gateway (painel, timer e o processo da delegação). Fica à parte para
 // retomar-pedido.mjs e ops/agente/delegacao.mjs usarem os mesmos sem um importar o outro.
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
-import { enviarAPessoaNoTelegram } from "../canal/telegram-pessoas.mjs";
+import { enviarAPessoaNoTelegram, enviarPeloBotDoAgente } from "../canal/telegram-pessoas.mjs";
 import { enviarWhatsapp } from "../canal/whatsapp.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -25,6 +25,7 @@ export function enviosDoMotor(raiz, { ambiente = process.env } = {}) {
       await enviarTelegram(cfg, { para: "dono", texto });
     },
     enviarAPessoa: (alvo, texto) => enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente: env }),
+    enviarPeloBot: (alvo, texto) => enviarPeloBotDoAgente(raiz, alvo, texto, { ambiente: env }),
     enviarPeloZap: (destino, texto) => enviarWhatsapp(destino, texto, { raiz, env: ambiente }),
   };
 }

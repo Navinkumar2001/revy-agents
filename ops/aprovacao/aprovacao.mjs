@@ -395,12 +395,14 @@ export async function vencerDaConversa(registro, agente, chave, agora = Date.now
   return vencidos;
 }
 // O "sim" do Telegram: o pedido desta conversa (da Revy, ou de um agente dela que nasceu nesta conversa) e, sem ele, o pedido
-// de rotina mais recente da pessoa (a rotina grava o pedido na entrada em que roda, que pode ser a de um agente).
+// de rotina mais recente da pessoa (a rotina grava o pedido na entrada em que roda, que pode ser a de um agente). Na conversa
+// com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
 export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
   const pessoa = pessoaDaEntrada(agente ?? "");
   const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador);
   const daConversa = abertos.filter((r) => (r.agente === agente && r.chave === chave) || (r.conversa && r.conversa === chave && pessoaDaEntrada(r.agente ?? "") === pessoa));
-  return daConversa.at(-1) ?? abertos.filter((r) => r.cron && pessoaDaEntrada(r.agente ?? "") === pessoa).at(-1) ?? null;
+  const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
+  return daConversa.at(-1) ?? abertos.filter((r) => r.cron && daEntrada(r)).at(-1) ?? null;
 }
 
 // A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do
