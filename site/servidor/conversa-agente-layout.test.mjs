@@ -265,6 +265,22 @@ test('aba escondida e a gravação falha: ao voltar para a aba, avisa "Históric
   assert.deepEqual(r.erros, []);
 });
 
+test('agente fora do ar: a mensagem que não foi volta ao campo e não deixa um item vazio no histórico', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const antes = await titulos(r.p);
+  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.locator('#chat-erro:not([hidden])').waitFor();
+  assert.equal(await r.p.locator('#chat-erro').textContent(), 'O agente está fora do ar.');
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'oi', 'o texto volta ao campo');
+  assert.deepEqual(await titulos(r.p), antes, 'nenhum item "oi" vazio na lista');
+  await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor(); await r.p.locator('.hist-titulo').first().waitFor();
+  assert.deepEqual(await titulos(r.p), antes, 'nem depois de recarregar');
+  assert.deepEqual(r.erros, []);
+});
+
 test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece depois dele', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
   await r.p.locator('.hist-titulo').first().waitFor();

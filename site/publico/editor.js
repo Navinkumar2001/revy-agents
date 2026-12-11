@@ -96,6 +96,7 @@ function documento() {
   $('contagem-diff').children[0].textContent = `+${inclusoes}`;
   $('contagem-diff').children[1].textContent = `−${remocoes}`;
   $('contagem-diff').setAttribute('aria-label', `${inclusoes} linhas adicionadas e ${remocoes} removidas`);
+  $('contagem-diff').hidden = !inclusoes && !remocoes; // "+0 −0" em verde e vermelho seria cor sem estado
   $('markdown').textContent = a.conteudo || 'Arquivo vazio.';
   if ($('texto-md').value !== a.conteudo) $('texto-md').value = a.conteudo;
   $('arquivo-caminho').textContent = `Skills/${skill}/${nome}`;

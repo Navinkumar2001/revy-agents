@@ -197,6 +197,22 @@ test('editor de skill: salvar diz "salvo" no aviso, não na faixa verde do topo'
   assert.match(await readFile(join(raiz, 'Skills', 'relatorio', 'SKILL.md'), 'utf8'), /Relatório novo/);
 });
 
+test('editor de skill: os contadores +N −N só aparecem quando há mudança', sem, async (t) => {
+  const { p } = await abrir(t, '/skill?skill=relatorio');
+  await p.locator('#arquivos button').first().waitFor();
+  await p.waitForFunction(() => !/Carregando/.test(document.getElementById('markdown').textContent));
+  const contagem = p.locator('#contagem-diff');
+  assert.equal(await contagem.isVisible(), false, 'nada mudou: sem "+0 −0"');
+  await p.locator('#ver-editar').click();
+  await p.locator('#texto-md').fill('---\nname: relatorio\ndescription: Relatório do trabalho\n---\n\n# Relatório\n\nLinha nova\n');
+  await p.waitForFunction(() => !document.getElementById('contagem-diff').hidden);
+  assert.equal(await contagem.isVisible(), true);
+  assert.match(await contagem.textContent(), /\+\d+/);
+  await p.locator('#salvar').click();
+  await p.locator('.toast', { hasText: 'Alterações salvas na skill.' }).waitFor();
+  assert.equal(await contagem.isVisible(), false, 'salvo: os contadores somem');
+});
+
 test('projeto: salvar diz "Projeto salvo." no aviso, sem linha solta acima da trilha', sem, async (t) => {
   const { p } = await abrir(t, '/projetos?projeto=projeto-alfa');
   await p.locator('#form-tela:not([hidden]) #p-desc').waitFor();

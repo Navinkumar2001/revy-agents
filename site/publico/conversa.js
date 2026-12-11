@@ -1691,6 +1691,8 @@ async function enviar(evento, daFila) {
       if (daFila) devolverAFila(id, daFila, motivo);
       else { $('pedido').value = texto; escolher(skill); pend = guardados; pintarAnexos(); }
       inicio(); erroDoChat(motivo); tinha = atuais.length;
+      // Conversa nova cuja primeira pergunta não foi: o texto voltou ao campo, e a lista não guarda um item vazio.
+      if (!hist.itens.find(x => x.id === id)?.mensagens.length) { hist.itens = hist.itens.filter(x => x.id !== id); gravarHist(); }
     } else {
       // Em outra conversa: a pergunta volta ao campo (ou à fila) quando a pessoa abrir esta.
       if (daFila) devolverAFila(id, daFila, motivo);

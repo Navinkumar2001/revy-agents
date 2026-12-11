@@ -181,6 +181,36 @@ test('colaborador: contas da equipe por e-mail com caixa por app, "Pode agir sem
   assert.equal(await p.locator('#agir-sem-aprovacao').isChecked(), true);
 });
 
+test('colaborador com outro dono: o papel é texto, não um rádio de uma opção só', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana' });
+  assert.equal(await p.locator('.papeis').isVisible(), false, 'sem o grupo de rádio');
+  assert.equal(await p.locator('#papel-texto').isVisible(), true);
+  assert.match(await p.locator('#papel-texto').textContent(), /^Colaborador/);
+});
+
+test('dono: os dois papéis ficam como opção, sem a linha de texto', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'chefe' });
+  assert.equal(await p.locator('.papeis').isVisible(), true);
+  assert.equal(await p.locator('[data-papel=colaborador]').isVisible(), true);
+  assert.equal(await p.locator('#papel-texto').isVisible(), false);
+});
+
+test('adicionar pessoa com campo vazio: o erro aparece no formulário, não no balão do navegador', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana' });
+  await p.click('#abrir-novo');
+  assert.equal(await p.locator('#novo').evaluate(f => f.noValidate), true, 'sem validação nativa');
+  await p.locator('#novo [type=submit]').click();
+  assert.equal(await p.locator('#novo-msg').textContent(), 'Preencha o nome.');
+  assert.equal(await p.locator('#novo-msg').evaluate(n => n.classList.contains('erro')), true);
+  assert.equal(await p.locator('#novo-nome').getAttribute('aria-invalid'), 'true');
+  assert.equal(await p.locator('#novo-nome').evaluate(n => n === document.activeElement), true, 'o foco vai para o campo');
+  await p.fill('#novo-nome', 'Bia');
+  await p.locator('#novo [type=submit]').click();
+  assert.equal(await p.locator('#novo-msg').textContent(), 'Preencha o celular.');
+  assert.equal(await p.locator('#novo-nome').getAttribute('aria-invalid'), null);
+  assert.equal(await p.locator('#novo-cel').getAttribute('aria-invalid'), 'true');
+});
+
 test('dono: a ficha fica como era, sem contas da equipe nem "agir sem aprovação"', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { pessoa: 'chefe' });
   await p.locator('#contas-pessoa .linha-conta').first().waitFor();

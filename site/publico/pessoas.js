@@ -85,7 +85,11 @@ function ficha() {
   timesheet(p);
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
   // Um dono por instalação: com outro dono no registro, "Dono" nem aparece.
-  document.querySelector('[data-papel=dono]').hidden = dados.pessoas.some(x => x.papel === 'dono' && x.id !== p.id);
+  // Sem a opção Dono sobra uma só: o grupo de rádio dá lugar a uma linha de texto.
+  const outroDono = dados.pessoas.some(x => x.papel === 'dono' && x.id !== p.id);
+  document.querySelector('[data-papel=dono]').hidden = outroDono;
+  document.querySelector('.papeis').hidden = outroDono && rascunho.papel !== 'dono';
+  $('papel-texto').hidden = !document.querySelector('.papeis').hidden;
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave. "Agir sem aprovação" é só do colaborador.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
   $('desenvolvedor').checked = rascunho.desenvolvedor;
@@ -451,8 +455,18 @@ function abrirNovo(aberto) {
 }
 $('abrir-novo').addEventListener('click', () => abrirNovo($('novo').hidden));
 $('novo-cancelar').addEventListener('click', () => { abrirNovo(false); $('abrir-novo').focus(); });
+// Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
+function faltando(campos, msg) {
+  for (const [id] of campos) $(id).removeAttribute('aria-invalid');
+  const vazio = campos.find(([id]) => !$(id).value.trim());
+  if (!vazio) return false;
+  $(vazio[0]).setAttribute('aria-invalid', 'true'); $(vazio[0]).focus();
+  $(msg).textContent = vazio[1]; $(msg).classList.add('erro');
+  return true;
+}
 $('novo').addEventListener('submit', async e => {
   e.preventDefault();
+  if (faltando([['novo-nome', 'Preencha o nome.'], ['novo-cel', 'Preencha o celular.']], 'novo-msg')) return;
   const botao = $('novo').querySelector('[type=submit]'); botao.disabled = true; $('novo-msg').classList.remove('erro'); $('novo-msg').textContent = 'Adicionando…';
   try {
     const d = await pedir('/api/pessoas/adicionar', { nome: $('novo-nome').value, celular: $('novo-cel').value });

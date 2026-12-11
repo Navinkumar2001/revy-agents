@@ -160,6 +160,21 @@ test('perfil: sucesso vira aviso (toast) com role=status; erro e "Enviando" fica
 });
 
 // Leitura que falha não é "nada usado": "Não consegui ler agora." com Tentar de novo; o erro cru não aparece.
+test('trocar senha com campo vazio: o erro aparece no formulário, não no balão do navegador', sem, async (t) => {
+  const { p } = await abrir(t);
+  await p.click('#senha-abrir');
+  assert.equal(await p.locator('#senha-form').evaluate((f) => f.noValidate), true, 'sem validação nativa');
+  await p.locator('#senha-form [type=submit]').click();
+  assert.equal(await p.locator('#senha-msg').textContent(), 'Preencha a senha atual.');
+  assert.equal(await p.locator('#senha-msg').evaluate((n) => n.classList.contains('erro')), true);
+  assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), 'true');
+  assert.equal(await p.locator('#s-atual').evaluate((n) => n === document.activeElement), true);
+  await p.fill('#s-atual', 'senha-da-ana-123');
+  await p.locator('#senha-form [type=submit]').click();
+  assert.equal(await p.locator('#senha-msg').textContent(), 'Preencha a senha nova.');
+  assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), null);
+});
+
 test('Meu uso: leitura que falha diz "Não consegui ler agora" com Tentar de novo; depois de ler, "Nada usado" é outra frase', sem, async (t) => {
   let falhar = true;
   const responder = (corpo) => (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.fulfill({ json: corpo }));

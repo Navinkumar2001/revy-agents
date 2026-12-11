@@ -24,7 +24,7 @@
 </header>
 <p id="erro" class="aviso erro" role="alert" hidden></p>
 
-<form id="novo" class="novo-form" hidden>
+<form id="novo" class="novo-form" novalidate hidden>
 <h2>Quem vai usar o agente?</h2>
 <div class="novo-campos">
 <label>Nome<input id="novo-nome" maxlength="60" autocomplete="off" placeholder="Como a pessoa é chamada" required></label>
@@ -51,6 +51,7 @@
 <button type="button" class="papel" role="radio" data-papel="dono" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5Z"/></svg><b>Dono</b><span>Vê tudo e aprova</span></button>
 <button type="button" class="papel" role="radio" data-papel="colaborador" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><b>Colaborador</b><span>Usa o que você liberar</span></button>
 </div>
+<p id="papel-texto" class="papel-texto" hidden><b>Colaborador</b><span>Usa o que você liberar</span></p>
 <label class="chave" id="chave-dev"><input type="checkbox" id="desenvolvedor" role="switch" aria-describedby="dev-explica"><span class="chave-trilho" aria-hidden="true"></span><span><b>Pode aprovar automações</b><span id="dev-explica">Algumas skills rodam um pequeno programa no computador do escritório, como a que fecha o mês. Antes de valer, alguém da área de tecnologia confere e aprova. Ligue só para essa pessoa; para o resto da equipe, deixe desligado.</span></span></label>
 <label class="chave" id="chave-agir" hidden><input type="checkbox" id="agir-sem-aprovacao" role="switch" aria-describedby="agir-explica"><span class="chave-trilho" aria-hidden="true"></span><span><b>Pode agir sem aprovação</b><span id="agir-explica">O que ela pedir para enviar ou mudar sai sem o seu cartão: ela mesma confirma, como você faz. Vale também para os scripts que rodam um programa no computador do escritório.</span></span></label>
 </section>

@@ -126,6 +126,11 @@ $('senha-abrir').addEventListener('click', () => abrirSenha(true));
 $('senha-cancelar').addEventListener('click', () => abrirSenha(false));
 $('senha-form').addEventListener('submit', async e => {
   e.preventDefault();
+  // Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
+  const campos = [['s-atual', 'Preencha a senha atual.'], ['s-nova', 'Preencha a senha nova.'], ['s-conf', 'Repita a senha nova.']];
+  for (const [id] of campos) $(id).removeAttribute('aria-invalid');
+  const vazio = campos.find(([id]) => !$(id).value);
+  if (vazio) { $(vazio[0]).setAttribute('aria-invalid', 'true'); $(vazio[0]).focus(); return msg('senha-msg', vazio[1], true); }
   const nova = $('s-nova').value;
   if ([...nova].length < perfil.minSenha) return msg('senha-msg', `A senha nova precisa de pelo menos ${perfil.minSenha} letras ou números.`, true);
   if (nova !== $('s-conf').value) return msg('senha-msg', 'As duas senhas novas não são iguais.', true);

@@ -126,6 +126,21 @@ test('a rotina que roda a cada 30 min vira uma faixa em cima, e o "Agora" só ap
   assert.ok(await y('.agora') < await y('.coluna[data-quando="hoje"] .vez[data-rotina="r4"]'));
 });
 
+// DESIGN.md: cor só para estado. A hora que ainda vai rodar hoje e a faixa do dia todo são texto comum.
+test('cor só para estado: a hora prevista de hoje e a faixa do dia todo não usam âmbar', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t);
+  await p.locator('#dia-todo .faixa').waitFor();
+  const cor = (loc, prop = 'color') => loc.first().evaluate((n, x) => getComputedStyle(n)[x], prop);
+  const ambar = await p.evaluate(() => [...['--amber', '--warn']].map((v) => { const s = document.createElement('span'); s.style.color = `var(${v})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }));
+  const comum = await cor(carta(p, 'r2', '2026-12-08').locator('.vez-hora'));
+  assert.equal(await carta(p, 'r2').getAttribute('data-estado'), 'previsto');
+  assert.equal(await cor(carta(p, 'r2').locator('.vez-hora')), comum, 'a hora de hoje tem a cor da hora dos outros dias');
+  const faixa = p.locator('#dia-todo .faixa[data-rotina="r3"]');
+  assert.ok(!ambar.includes(await cor(faixa.locator('.faixa-hora'))), 'a frequência da faixa sem âmbar');
+  const css = readFileSync(new URL('../publico/rotinas.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css.match(/\.faixa\{[^}]*\}/)[0], /--warn|--amber/, 'a faixa não puxa a cor de atenção');
+});
+
 test('dia sem nada: "Nada programado"', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { crons: [{ id: 'so-sabado', pessoa: 'ana', nome: 'Só no sábado', horario: '0 8 * * 6', pedido: 'x', enviaPara: [] }] });
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });

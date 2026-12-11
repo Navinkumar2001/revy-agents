@@ -64,7 +64,10 @@
 .pessoas .papel:hover{border-color:var(--revy-cinza);background:var(--raised)}
 .pessoas .papel[aria-checked=true]{border-color:var(--claro);background:var(--hover)}
 .pessoas .papel[aria-checked=true] svg{color:var(--claro)}
-.pessoas .papel[hidden]{display:none}
+.pessoas .papel[hidden],.papeis[hidden],.papel-texto[hidden]{display:none}
+/* Com outro dono no registro sobra uma opção só: o papel vira texto, não um rádio de uma opção. */
+.papel-texto{display:flex;align-items:baseline;gap:10px;margin:0;font-size:15px}
+.papel-texto span{font-size:13px;font-weight:500;color:var(--muted)}
 
 /* Chave liga/desliga do desenvolvedor. */
 .chave{position:relative;display:inline-flex;align-items:center;gap:12px;margin-top:16px;cursor:pointer}
