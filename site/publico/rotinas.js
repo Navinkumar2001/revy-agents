@@ -2,6 +2,7 @@
 // a faixa das que rodam o dia todo e a ficha lateral com o interruptor e a troca de horário. Só o dono chega aqui.
 // O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
 import { DIAS } from '/criar.mjs';
+import { mostrarAviso } from '/toast.mjs';
 import {
   dataCurta, diaDaSemana, diaEmPalavras, diasEmTexto, faixaDeDias, fraseDoCartao, horaSP, lerHorario, minutoSP, nomeDoDia, PALAVRA,
   parteDoDia, passadoCurto, proximaEmPalavras, quandoFoi, SEMANA, SEMANA_CURTA, somarDias, vezesDoDia, diasEntre,
@@ -349,7 +350,7 @@ $('ficha-horario').addEventListener('submit', async (e) => {
     botao.textContent = 'Salvar horário'; botao.removeAttribute('aria-busy'); travar(false);
     baseHorario = null;
     trocar(d.rotina);
-    $('ficha-proxima').textContent = 'Horário salvo. A próxima execução já segue o novo.';
+    mostrarAviso('Horário salvo. A próxima execução já segue o novo.', { ms: 4000 });
   } catch (err) {
     botao.textContent = 'Salvar horário'; botao.removeAttribute('aria-busy'); travar(false);
     mostrarErro(`Não deu para salvar o horário: ${semPonto(err.message)}.`);

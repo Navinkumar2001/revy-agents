@@ -145,3 +145,5 @@ html{background:var(--bg)}
 .toast-acao:focus-visible{outline:2px solid var(--bg);outline-offset:-4px}
 @keyframes toast-sobe{from{opacity:0;transform:translate(-50%,8px)}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
+/* O contêiner é popover (toast.mjs) para ficar acima de diálogo modal; sem tamanho nem estilo próprio. */
+#avisos[popover]{position:fixed;inset:auto;width:0;height:0;margin:0;padding:0;border:0;background:none;overflow:visible}

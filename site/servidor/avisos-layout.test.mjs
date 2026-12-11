@@ -57,6 +57,20 @@ const avisar = (p, texto, opcoes = {}) => p.evaluate(async ([texto, o]) => {
 const caixa = (p, sel) => p.locator(sel).first().evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
 const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome) }); };
 
+test('Mapa: o aviso aparece; a faixa de dados do index não toma o lugar do contêiner do toast', sem, async (t) => {
+  const { p, erros } = await abrir(t, '/mapa');
+  await p.locator('#trilho').waitFor();
+  await avisar(p, 'Salvo.');
+  const t1 = p.locator('.toast');
+  await t1.waitFor();
+  assert.equal(await t1.isVisible(), true, 'o toast fica visível');
+  assert.equal(await p.locator('#avisos').getAttribute('role'), 'status');
+  assert.equal(await p.locator('#avisos').getAttribute('aria-live'), 'polite');
+  assert.equal(await p.locator('#avisos').evaluate((n) => n.tagName), 'DIV');
+  assert.equal(await p.locator('[id="avisos"]').count(), 1, 'um id avisos só');
+  assert.deepEqual(erros, []);
+});
+
 test('aviso com ação: botão de verdade, alcançável pelo teclado, para enquanto tem foco; Enter faz e não chama aoSumir', sem, async (t) => {
   const { p } = await abrir(t, '/');
   await p.locator('#trilho').waitFor();
@@ -93,4 +107,38 @@ test('aviso com ação: sem clique, some no prazo e chama aoSumir uma vez; um av
   assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu'], 'o aviso trocado encerrou o anterior');
   assert.equal(await p.locator('.toast').count(), 1);
   assert.equal(await p.locator('.toast').textContent(), 'Segundo');
+});
+
+test('editor de skill: salvar diz "salvo" no aviso, não na faixa verde do topo', sem, async (t) => {
+  const { p, raiz } = await abrir(t, '/skill?skill=relatorio');
+  await p.locator('#arquivos button').first().waitFor();
+  await p.locator('#ver-editar').click();
+  await p.locator('#texto-md').fill('---\nname: relatorio\ndescription: Relatório do trabalho\n---\n\n# Relatório novo\n');
+  await p.locator('#salvar').click();
+  await p.locator('.toast', { hasText: 'Alterações salvas na skill.' }).waitFor();
+  assert.equal(await p.locator('#mensagem-status').isVisible(), false, 'a faixa do topo fica só para problema');
+  assert.match(await readFile(join(raiz, 'Skills', 'relatorio', 'SKILL.md'), 'utf8'), /Relatório novo/);
+});
+
+test('projeto: salvar diz "Projeto salvo." no aviso, sem linha solta acima da trilha', sem, async (t) => {
+  const { p } = await abrir(t, '/projetos?projeto=projeto-alfa');
+  await p.locator('#form-tela:not([hidden]) #p-desc').waitFor();
+  await p.locator('#p-desc').fill('Outra descrição');
+  await p.locator('#salvar').click();
+  await p.locator('.toast', { hasText: 'Projeto salvo.' }).waitFor();
+  assert.equal(await p.locator('#proj-msg').isVisible(), false);
+});
+
+test('Mapa: salvar o token do navegador diz "Token salvo" no aviso, não numa linha da ficha', sem, async (t) => {
+  const { p } = await abrir(t, '/mapa');
+  await p.route('**/api/fontes/navegador', (r) => r.fulfill({ json: { ok: true } }));
+  await p.locator('[data-k="fonte:navegador"]').first().waitFor({ state: 'attached' });
+  await p.locator('[data-k="fonte:navegador"]').first().evaluate((b) => b.click());
+  await p.locator('.navegador').waitFor();
+  const form = p.locator('.navegador .fonte-form');
+  if (!(await form.isVisible())) await p.locator('.nav-troca > summary').click();
+  await form.locator('input').fill('token-de-teste');
+  await form.locator('button[type=submit]').click();
+  await p.locator('.toast', { hasText: 'Token salvo. Reinicie o gateway para o navegador valer.' }).waitFor();
+  assert.equal(await p.locator('.navegador').getByText('Token salvo. Reinicie').count(), 0);
 });

@@ -18,8 +18,9 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
   };
 }
 
-// `dados`: { padrao, contas: [{ nome, estado, limites }] }; `pedir(rota, corpo)`; `antes`: nó antes do qual a seção entra.
-export function montarContas({ dados, pedir, antes }) {
+// `dados`: { padrao, contas: [{ nome, estado, limites }] }; `pedir(rota, corpo)`; `antes`: nó antes do qual a seção entra;
+// `avisar(texto)`: o aviso (toast) de quando deu certo. A linha `cc-msg` fica para o erro.
+export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   let { padrao, contas } = dados;
   const secao = el('section', 'bloco'); secao.id = 'contas-claude'; secao.setAttribute('aria-labelledby', 'contas-claude-titulo');
   const h = el('h2', null, 'Contas do Claude'); h.id = 'contas-claude-titulo';
@@ -44,7 +45,7 @@ export function montarContas({ dados, pedir, antes }) {
     caixa.addEventListener('submit', (e) => { e.preventDefault(); ok.disabled = true; acao(async () => {
       const r = await pedir('/api/claude-contas/codigo', { nome, codigo: campo.value });
       contas = contas.map((c) => (c.nome === nome ? { ...c, estado: r.estado?.estado } : c));
-      pintar(); dizer(`Conta ${nome} logada.`);
+      pintar(); avisar(`Conta ${nome} logada.`);
     }).finally(() => { ok.disabled = false; }); });
     li.append(caixa);
     link.focus();
@@ -73,7 +74,7 @@ export function montarContas({ dados, pedir, antes }) {
       const para = campo.value.trim();
       const r = await pedir('/api/claude-contas/renomear', { de: nome, para });
       if (padrao === nome) padrao = para;
-      contas = r.contas; pintar(); dizer(`Conta ${nome} agora é ${para}.`);
+      contas = r.contas; pintar(); avisar(`Conta ${nome} agora é ${para}.`);
     }); });
     li.append(caixa); campo.select();
   }
@@ -88,7 +89,7 @@ export function montarContas({ dados, pedir, antes }) {
     acao(async () => {
       const r = await pedir('/api/claude-contas/remover', { nome });
       if (padrao === nome) padrao = 'pessoal';
-      contas = r.contas; pintar(); dizer(`Conta ${nome} removida. O histórico das conversas fica.`);
+      contas = r.contas; pintar(); avisar(`Conta ${nome} removida. O histórico das conversas fica.`);
     });
   }
 

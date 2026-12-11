@@ -3,6 +3,9 @@
 // "Adicionar outra conta" abre o formulário: apelido, de quem é (da equipe ou só minha) e o login em outra aba.
 // Só o dono chega aqui (o painel inteiro de conexões é dele). Criado uma vez por app: a leitura a cada 5 s redesenha a
 // ficha, mas o que se digitou fica; a lista só é refeita quando nenhum formulário está aberto.
+// O que deu certo vai no aviso (toast); a linha `msg` fica para erro e para o próximo passo (entrar na aba que abriu).
+import { mostrarAviso } from '/toast.mjs';
+
 const SVG = {
   lapis: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
   lixo: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
@@ -56,7 +59,7 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
     let aberto = 0, atual = item;
     const botao = (texto, classe, fn) => { const b = elemento('button', texto, classe || 'acao'); b.type = 'button'; b.addEventListener('click', fn); return b; };
     const botaoIcone = (nome, rotulo, classe, fn) => { const b = botao(undefined, `conta-icone ${classe}`, fn); b.setAttribute('aria-label', rotulo); b.title = rotulo; b.append(icone(nome)); return b; };
-    const executar = async (rota, corpo, ok) => { msg.textContent = ''; try { const r = await api(rota, corpo); if (ok) msg.textContent = ok; await aoMudar(); return r; } catch (e) { msg.textContent = e.message || 'Não foi possível concluir.'; throw e; } };
+    const executar = async (rota, corpo, ok) => { msg.textContent = ''; try { const r = await api(rota, corpo); if (ok) mostrarAviso(ok); await aoMudar(); return r; } catch (e) { msg.textContent = e.message || 'Não foi possível concluir.'; throw e; } };
 
     // Um formulário por vez dentro da linha (ou no rodapé); enquanto está aberto, a lista não é redesenhada.
     const formulario = (alvo, classe, conteudo) => {
@@ -130,7 +133,8 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
         const abrir = async () => {
           const pessoal = quem.querySelector('input:checked')?.value === 'pessoal';
           try {
-            const r = await executar('/api/composio/adicionar', { toolkit: atual.toolkit, apelido: apelido.value, pessoal }, 'Entre na conta na aba que abriu. Quando voltar, ela aparece aqui.');
+            const r = await executar('/api/composio/adicionar', { toolkit: atual.toolkit, apelido: apelido.value, pessoal });
+            msg.textContent = 'Entre na conta na aba que abriu. Quando voltar, ela aparece aqui.';
             window.open(r.url, '_blank', 'noopener');
             window.addEventListener('focus', () => { api('/api/composio/atualizar').then(aoMudar).catch(() => {}); }, { once: true });
             fechar();

@@ -158,6 +158,7 @@ test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada
   assert.equal(await p.getByText('Todos os donos').count(), 0);
   assert.equal(await p.locator('.conta-painel [title]:not(button)').count(), 0);
   await botoes.nth(0).click();
-  await p.locator('.conta-painel .contas-msg', { hasText: 'Agora é da equipe.' }).waitFor();
+  await p.locator('.toast', { hasText: 'Agora é da equipe.' }).waitFor();
+  assert.equal(await p.locator('.conta-painel .contas-msg').first().textContent(), '');
   assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
 });

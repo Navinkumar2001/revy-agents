@@ -170,7 +170,12 @@ test('colaborador: contas da equipe por e-mail com caixa por app, "Pode agir sem
   await p.locator('#chave-agir .chave-trilho').click();
   assert.equal(await p.locator('#barra').isVisible(), true);
   await p.click('#salvar');
-  await p.locator('#salvo:not(:empty)').waitFor();
+  // O "Salvo" é o aviso (toast), dentro da tela, mesmo com a ficha comprida: antes era uma linha no fim do cartão, fora da vista.
+  const aviso = p.locator('.toast', { hasText: 'Salvo. O agente passa a seguir em alguns minutos.' });
+  await aviso.waitFor();
+  const caixa = await aviso.boundingBox(), vista = p.viewportSize();
+  assert.ok(caixa.y >= 0 && caixa.y + caixa.height <= vista.height, `aviso na tela (${caixa.y}..${caixa.y + caixa.height})`);
+  assert.equal(await p.locator('#salvo').count(), 0);
   const ficha = JSON.parse(await readFile(join(p.raiz, 'config', 'pessoas.json'), 'utf8')).ana;
   assert.deepEqual([ficha.contas, ficha.agirSemAprovacao], [['g1', 'g2'], true]);
   assert.equal(await p.locator('#agir-sem-aprovacao').isChecked(), true);

@@ -5,6 +5,7 @@ import { criarLigarApp } from '/ligar-app.mjs';
 import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } from '/contas-lista.mjs';
 import { chaveDaConta } from '/contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
+import { mostrarAviso } from '/toast.mjs';
 const $ = id => document.getElementById(id);
 let conexoes = { itens: [], soApps: [] }; // as ligações do escritório (GET /api/estado, só o dono), as mesmas da tela Conexões
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
@@ -69,7 +70,6 @@ function escolher(id, foco) {
   sel = id;
   rascunho = doRascunho(pessoa(id)); original = JSON.stringify(rascunho);
   history.replaceState(null, '', '/pessoas?pessoa=' + encodeURIComponent(id));
-  $('salvo').textContent = '';
   elenco(); ficha(); carregarUso(); carregarSozinha();
   if (foco) $('ficha').focus();
 }
@@ -123,7 +123,8 @@ async function gravarTelegram(id, valor, ok) {
     const d = await pedir('/api/pessoas/telegram', { pessoa: id, id: valor });
     dados.pessoas = dados.pessoas.map(x => (x.id === id ? d.pessoa : x));
     telegramOcupado = false;
-    if (sel === id) { elenco(); ficha(); $('telegram-nota').textContent = ok; }
+    if (sel === id) { elenco(); ficha(); }
+    mostrarAviso(ok);
   } catch (e) { telegramOcupado = false; if ($('telegram-nota')) { $('telegram-nota').classList.add('erro'); $('telegram-nota').textContent = e.message; } }
 }
 
@@ -167,7 +168,8 @@ async function gravarTimesheet(id, corpo, ok) {
     const d = await pedir('/api/pessoas/timesheet', { pessoa: id, ...corpo });
     dados.pessoas = dados.pessoas.map(x => (x.id === id ? d.pessoa : x));
     timesheetOcupado = false;
-    if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); $('ts-nota').textContent = d.aviso || ok; }
+    if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); if (d.aviso) $('ts-nota').textContent = d.aviso; }
+    if (!d.aviso) mostrarAviso(ok);
   } catch (e) { timesheetOcupado = false; if ($('ts-nota')) { $('ts-nota').classList.add('erro'); $('ts-nota').textContent = e.message; } }
 }
 // Agentes que a pessoa usa (a Revy é de todos e não entra). Cada troca grava na hora, sem passar pela barra Salvar.
@@ -316,7 +318,6 @@ function barra() {
   const s = sujo();
   $('barra').hidden = !s;
   $('salvar').disabled = salvando || !csrf;
-  if (s) $('salvo').textContent = '';
 }
 async function salvar() {
   if (!sujo() || salvando) return;
@@ -327,7 +328,7 @@ async function salvar() {
     rascunho = doRascunho(d.pessoa); original = JSON.stringify(rascunho);
     salvando = false; elenco(); ficha(); carregarSozinha();
     $('salvar-nota').textContent = 'Mudanças não salvas';
-    $('salvo').textContent = 'Salvo. O agente passa a seguir em alguns minutos.';
+    mostrarAviso('Salvo. O agente passa a seguir em alguns minutos.', { ms: 4000 });
   } catch (e) { salvando = false; barra(); $('salvar-nota').textContent = e.message; }
 }
 
@@ -459,7 +460,7 @@ $('novo').addEventListener('submit', async e => {
     abrirNovo(false);
     if (sujo()) { rascunho = JSON.parse(original); }
     escolher(d.pessoa.id, true);
-    $('salvo').textContent = `Pronto: ${d.pessoa.nome} já pode falar com o agente.`;
+    mostrarAviso(`Pronto: ${d.pessoa.nome} já pode falar com o agente.`, { ms: 4000 });
   } catch (err) { $('novo-msg').textContent = err.message; $('novo-msg').classList.add('erro'); }
   botao.disabled = false;
 });

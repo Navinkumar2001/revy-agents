@@ -5,6 +5,7 @@ import { chipDoModelo, dolar, nomeDoModelo } from './modelos-ui.js';
 import { criarLigarApp } from './ligar-app.mjs';
 import { criarContasDoApp } from './contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from './personagens.mjs';
+import { mostrarAviso } from './toast.mjs';
 
 const $ = id => document.getElementById(id);
 let estado, selecionado = null, secao = null, anterior = new Set(), ocupado = false, assinatura = '';
@@ -176,7 +177,6 @@ function nova(texto,tipo) {
 function lista(itens) {
   const ul=elemento('ul',undefined,'linhas');itens.forEach((li,i)=>{li.style.setProperty('--i',i);ul.append(li);});return ul;
 }
-let avisoRemocao='';
 // Navegador: o token da extensão do Chrome. O formulário é criado uma vez, como o de adicionar fonte:
 // a leitura a cada 5 s redesenha a ficha, mas o que se colou fica.
 let formNavegador=null;
@@ -190,7 +190,7 @@ function criarNavegador() {
   const f=elemento('form',undefined,'fonte-form'),l=elemento('label','Token da extensão'),i=elemento('input'),b=elemento('button','Salvar token','acao pri'),msg=elemento('small');
   i.type='password';i.autocomplete='off';i.spellcheck=false;b.type='submit';msg.setAttribute('role','status');l.append(i);f.append(l,b);
   f.onsubmit=async e=>{e.preventDefault();b.disabled=true;msg.textContent='';
-    try{await api('/api/fontes/navegador',{token:i.value});i.value='';msg.textContent='Token salvo. Reinicie o gateway para o navegador valer.';troca.open=false;await atualizar();}
+    try{await api('/api/fontes/navegador',{token:i.value});i.value='';mostrarAviso('Token salvo. Reinicie o gateway para o navegador valer.',{ms:5000});troca.open=false;await atualizar();}
     catch(x){msg.textContent=x.message||'Não foi possível salvar o token.';}
     b.disabled=false;};
   // Com token, os passos e o campo ficam recolhidos em "Trocar token"; sem token, abertos.
@@ -258,13 +258,13 @@ function ferramentasDoApp(item) {
   }).catch(e=>{painelFerramentas.delete(chave);lista.replaceChildren(elemento('li',e.message||'Não foi possível ler as ferramentas.','carregando'));});
   salvar.onclick=async()=>{
     salvar.disabled=true;salvar.textContent='Salvando…';msg.textContent='';
-    try{const r=await api('/api/fontes/ligar',{id,tipo,tools:marcadas()});original=new Set(marcadas());titulo.textContent=`Ferramentas · ${r.ligadas} de ${caixas.length}`;msg.textContent='Salvo.';}
+    try{const r=await api('/api/fontes/ligar',{id,tipo,tools:marcadas()});original=new Set(marcadas());titulo.textContent=`Ferramentas · ${r.ligadas} de ${caixas.length}`;mostrarAviso('Salvo.');}
     catch(e){msg.textContent=e.message||'Não foi possível salvar.';}
     salvar.textContent='Salvar';atualizar();
   };
   return caixa;
 }
-// Remover conexão (só fontes ligadas pelo painel): ícone/botão discreto → confirmação inline → aviso no topo da lista.
+// Remover conexão (só fontes ligadas pelo painel): ícone/botão discreto → confirmação inline → aviso (toast).
 let fecharConfirmacao=null;
 function removerConexao(item,detalhe=false) {
   const nome=item.nome||item.id,t=item.remocao?.tipo,ehComposio=t==='composio';
@@ -283,7 +283,7 @@ function removerConexao(item,detalhe=false) {
   gatilho.onclick=abrir;nao.onclick=()=>fechar();
   area.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ok.disabled){e.stopPropagation();fechar();}});
   ok.onclick=async()=>{ok.disabled=nao.disabled=true;ok.textContent='Desconectando…';msg.textContent='';
-    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});avisoRemocao=r.reiniciar?'Token apagado. Reinicie o gateway para valer.':r.tipo||r.revogado?'Removida.':'Removida. Para cortar o acesso de vez, remova também nas configurações do app.';fecharConfirmacao=null;await atualizar();}
+    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();mostrarAviso(r.reiniciar?'Token apagado. Reinicie o gateway para valer.':r.tipo||r.revogado?'Removida.':'Removida. Para cortar o acesso de vez, remova também nas configurações do app.',{ms:5000});}
     catch(e){msg.textContent=e.message||'Não foi possível remover.';ok.disabled=nao.disabled=false;ok.textContent=ehComposio?'Desconectar':'Remover';}};
   return {gatilho,area};
 }
@@ -427,7 +427,6 @@ const SECOES={
   }},
   conexoes:{titulo:'Conexões',tipo:'fonte',render(c) {
     c.append(adicionar??=criarAdicionar());
-    if(avisoRemocao){const p=elemento('p',avisoRemocao,'remover-ok');p.setAttribute('role','status');setTimeout(()=>p.remove(),5200);c.append(p);avisoRemocao='';}
     if(estado.conexoes.some(f=>f.id==='composio'&&f.estado==='configurado'))c.append(botaoComposio());
     c.append(lista(estado.conexoes.map(f=>linha(f,'fonte',f.nota||'Sem medição de acesso',f.estado,pastilha(f.id,f.modelo,f.estado==='não configurado'?'off':'',f.marca)))));
     return {resumo:'Configurado não significa conectado.'};
@@ -491,8 +490,8 @@ function render(novos) {
   const item=itemSelecionado();if(item)desenharDetalhe(item,selecionado.tipo);
   const navConsumo=document.querySelector('#eu-menu [data-s="consumo"]');if(navConsumo)navConsumo.hidden=!estado.consumo;if(!estado.consumo&&secao==='consumo')abrirSecao(null);
   renderSecao(false);
-  $('avisos').hidden=!estado.avisos.length;
-  $('avisos').textContent='Alguns dados locais estão indisponíveis. Confira os arquivos de configuração.';
+  $('dados-avisos').hidden=!estado.avisos.length;
+  $('dados-avisos').textContent='Alguns dados locais estão indisponíveis. Confira os arquivos de configuração.';
 }
 async function atualizar() {
   if(ocupado)return;ocupado=true;$('atualizar').disabled=true;

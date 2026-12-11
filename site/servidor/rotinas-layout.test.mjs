@@ -200,6 +200,12 @@ test('clique no cartão abre a ficha; trocar o horário grava, manda HH:MM e mov
   await p.locator('#ficha-dias').selectOption('todos');
   await p.locator('#ficha-salvar-horario').click();
   await p.locator('#ficha-quando', { hasText: 'Todo dia, às 07:30' }).waitFor();
+  await p.locator('.toast', { hasText: 'Horário salvo. A próxima execução já segue o novo.' }).waitFor();
+  // A ficha é um diálogo modal: o aviso tem de ficar por cima dele, não atrás do fundo borrado. Fora do diálogo tudo é inerte
+  // (elementFromPoint não acha), então o teste olha a camada de cima: o contêiner do aviso é um popover aberto.
+  assert.equal(await p.locator('dialog#ficha-rotina').evaluate((d) => d.matches(':modal')), true);
+  assert.equal(await p.locator('#avisos').evaluate((c) => c.matches(':popover-open')), true, 'o aviso sobe para a camada de cima, acima da ficha');
+  assert.doesNotMatch(await p.locator('#ficha-proxima').textContent(), /Horário salvo/);
   assert.equal(lerRotina(raiz, 'r1').horario, '30 7 * * *');
   await p.waitForFunction(() => document.querySelector('.coluna[data-quando="hoje"] .vez[data-rotina="r1"] .vez-hora')?.textContent === '07:30');
   assert.equal(await carta(p, 'r1').getAttribute('data-estado'), 'sem registro');

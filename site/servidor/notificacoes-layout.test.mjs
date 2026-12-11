@@ -194,7 +194,7 @@ test('aviso novo traz negrito, bullets e Ver mais; o link ?fila=<id> abre o pop-
   await p.waitForLoadState('networkidle');
   pendentes.push(novo);
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  const aviso = p.locator('.notif-toast');
+  const aviso = p.locator('.notif-cartao');
   await aviso.waitFor();
   assert.equal(await aviso.locator('strong').innerText(), 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.');
   assert.match(await aviso.locator('ul').innerText(), /Tipo: Pendência[\s\S]*Prazo: 20\/11\/2026/);
@@ -224,8 +224,12 @@ test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje
   await p.waitForLoadState('networkidle');
   pendentes.push({ ...proposta, pessoa: 'ana' });
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await p.locator('.notif-toast').waitFor();
-  assert.equal(await p.locator('.notif-toast').innerText(), 'Nova proposta de @ana');
+  // O aviso simples é o mesmo toast do painel, com "Ver" para abrir a gaveta.
+  await p.locator('.toast').waitFor();
+  assert.equal(await p.locator('.toast .toast-texto').innerText(), 'Nova proposta de @ana');
+  assert.equal(await p.locator('.notif-toast').count(), 0);
+  await p.locator('.toast').getByRole('button', { name: 'Ver' }).click();
+  await p.locator('.notif.aberta').waitFor();
   await p.goto(new URL(p.url()).origin + '/?fila=p1');
   await p.locator('.notif.aberta').waitFor();
   await p.waitForSelector('.fila-card');

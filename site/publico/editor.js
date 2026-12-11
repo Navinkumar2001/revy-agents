@@ -1,5 +1,6 @@
 import { diferenca } from '../diff.mjs';
 import { semJson } from './resposta.mjs';
+import { mostrarAviso } from './toast.mjs';
 
 const $ = id => document.getElementById(id);
 const skill = new URL(location.href).searchParams.get('skill');
@@ -42,11 +43,13 @@ function contasNoCabecalho(lista) {
   $('conta-caixa').hidden = false;
   sincronizarConta();
 }
+// A faixa do topo diz o que está em andamento e os problemas; o "deu certo" vai no aviso (toast).
 function avisar(texto, problema = false) {
   $('mensagem-status').textContent = texto;
   $('mensagem-status').classList.toggle('problem', problema);
   $('mensagem-status').hidden = !texto;
 }
+function pronto(texto) { avisar(''); mostrarAviso(texto); }
 async function api(url, dados, signal) {
   const resposta = await fetch(url, dados ? {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf },
@@ -138,7 +141,7 @@ function scripts(lista = []) {
       b.addEventListener('click', async () => {
         if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = 'Confirmar revogação'; return; }
         b.disabled = true;
-        try { const r = await api('/api/skills/revogar-script', { skill, acao: s.acao }); scripts(r.scripts); avisar(`Script ${s.acao} revogado. Ele só volta a rodar com uma nova proposta aprovada.`); }
+        try { const r = await api('/api/skills/revogar-script', { skill, acao: s.acao }); scripts(r.scripts); pronto(`Script ${s.acao} revogado. Ele só volta a rodar com uma nova proposta aprovada.`); }
         catch (e) { b.disabled = false; avisar(e.message, true); }
       });
       li.append(b);
@@ -171,7 +174,7 @@ async function salvar() {
   try {
     const salvo = await api('/api/skills/salvar', { skill, nome, conteudo: a.conteudo, revisao: a.revisao });
     a.salvo = salvo.conteudo; a.conteudo = salvo.conteudo; a.revisao = salvo.revisao;
-    documento(); avisar('Alterações salvas na skill.');
+    documento(); pronto('Alterações salvas na skill.');
   } catch (e) { if (e.status === 409) a.conflito = true; avisar(e.message, true); }
   finally { trabalhando = false; controles(); }
 }
@@ -189,7 +192,7 @@ $('conta-claude').addEventListener('change', async () => {
     const fresco = dados.arquivos.find(x => x.nome === 'SKILL.md');
     if (a && fresco) a.revisao = fresco.revisao;
     documento();
-    avisar(conta ? `Conta do Claude: ${conta}.` : 'Skill sem conta padrão do Claude.');
+    pronto(conta ? `Conta do Claude: ${conta}.` : 'Skill sem conta padrão do Claude.');
   } catch (e) { avisar(e.message, true); sincronizarConta(); }
   finally { trabalhando = false; controles(); }
 });

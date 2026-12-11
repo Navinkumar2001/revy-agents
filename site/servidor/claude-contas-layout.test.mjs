@@ -100,7 +100,8 @@ for (const largura of [1440, 390]) {
     await p.locator('#cc-codigo-trabalho').fill('codigo-certo-1');
     await trabalho.getByRole('button', { name: 'Confirmar' }).click();
     await p.waitForFunction(() => /● logada/.test(document.querySelector('[data-conta="trabalho"]').textContent));
-    assert.match(await p.locator('#cc-msg').textContent(), /Conta trabalho logada/);
+    await p.locator('.toast', { hasText: 'Conta trabalho logada.' }).waitFor();
+    assert.equal(await p.locator('#cc-msg').textContent(), '');
     const remover = trabalho.getByRole('button', { name: 'Remover' });
     await remover.click();
     assert.equal(await p.locator('[data-conta="trabalho"]').count(), 1);

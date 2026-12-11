@@ -1,4 +1,5 @@
 import { dataDoTexto } from './fato-texto.mjs';
+import { mostrarAviso } from './toast.mjs';
 const $ = id => document.getElementById(id);
 const EXT = ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'md', 'png', 'jpg', 'jpeg'];
 const MAX = 20 * 1048576;
@@ -23,10 +24,11 @@ function h(tag, classe, ...filhos) { const e = el(tag, classe); for (const f of 
 const tamanho = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 const gitAviso = d => d.commit && d.commit !== 'ok' && d.commit !== 'nada' ? ` (git: ${d.commit})` : '';
 function travar(v) { ocupado = v; for (const b of [$('novo'), $('salvar'), $('enviar-arq'), $('arquivar'), $('arquivar-sim'), $('buscar-colheita'), $('remover-imagem')]) b.disabled = v || !csrf; }
+// `proj-msg` só diz o que está em andamento; o "deu certo" vai no aviso (toast). Sem `ok`, quem chamou avisa depois.
 async function agir(fn, ok) {
   if (ocupado) return null;
   travar(true); aviso('proj-erro', null); aviso('proj-msg', 'Salvando…');
-  try { const d = await fn(); aviso('proj-msg', ok + gitAviso(d)); return d; }
+  try { const d = await fn(); aviso('proj-msg', null); if (ok) mostrarAviso(ok + gitAviso(d)); return d; }
   catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); return null; }
   finally { travar(false); }
 }
@@ -125,7 +127,8 @@ async function buscarColheita() {
     const d = await buscar('/api/projetos/colheita');
     colheita(d.colheita);
     const n = d.colheita.length;
-    aviso('proj-msg', n ? `${n} projeto${n === 1 ? '' : 's'} do claude.ai encontrado${n === 1 ? '' : 's'}.` : 'Nenhum projeto do claude.ai colhido ainda.');
+    aviso('proj-msg', null);
+    mostrarAviso(n ? `${n} projeto${n === 1 ? '' : 's'} do claude.ai encontrado${n === 1 ? '' : 's'}.` : 'Nenhum projeto do claude.ai colhido ainda.');
   } catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); }
   finally { travar(false); }
 }
@@ -134,7 +137,7 @@ async function importar(nome) {
   travar(true); aviso('proj-erro', null); aviso('proj-msg', 'Importando…');
   try {
     const d = await pedir('/api/projetos/importar', { nome });
-    aviso('proj-msg', `"${nome}" importado.` + gitAviso(d));
+    aviso('proj-msg', null); mostrarAviso(`"${nome}" importado.` + gitAviso(d));
     await lista();
   } catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); }
   finally { travar(false); }
@@ -224,12 +227,12 @@ $('form-proj').addEventListener('submit', async e => {
     if (d) { atual = { ...atual, ...dados(), instrucoes: $('p-instr').value }; $('form-titulo').textContent = atual.nome; }
   } else {
     const pendente = imagemPendente;
-    const d = await agir(() => pedir('/api/projetos/criar', { ...dados(), instrucoes: $('p-instr').value }), 'Projeto criado.');
+    const d = await agir(() => pedir('/api/projetos/criar', { ...dados(), instrucoes: $('p-instr').value }));
     if (d) {
-      let msg = $('proj-msg').textContent, falhou = null;
+      let msg = 'Projeto criado.' + gitAviso(d), falhou = null;
       // O projeto já existe; se a imagem falhar, ele fica sem ela e o aviso diz o porquê.
-      if (pendente) try { await enviarImagem(d.slug, pendente); msg = 'Projeto criado com a imagem.'; } catch (e) { falhou = `O projeto foi criado, mas a imagem não: ${e.message}`; }
-      await abrir(d.slug); aviso('proj-msg', msg); if (falhou) aviso('proj-erro', falhou);
+      if (pendente) try { await enviarImagem(d.slug, pendente); msg = 'Projeto criado com a imagem.' + gitAviso(d); } catch (e) { falhou = `O projeto foi criado, mas a imagem não: ${e.message}`; }
+      await abrir(d.slug); if (falhou) aviso('proj-erro', falhou); else mostrarAviso(msg);
     }
   }
 });
@@ -265,8 +268,8 @@ $('arquivar-nao').addEventListener('click', () => confirmarArquivo(false));
 $('confirma-arquivar').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); confirmarArquivo(false); } });
 $('arquivar-sim').addEventListener('click', async () => {
   const nome = atual.nome;
-  const d = await agir(() => pedir('/api/projetos/remover', { slug: atual.slug }), `${nome} arquivado em Archives/projetos/.`);
-  if (d) { const msg = $('proj-msg').textContent; atual = null; mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } aviso('proj-msg', msg); }
+  const d = await agir(() => pedir('/api/projetos/remover', { slug: atual.slug }));
+  if (d) { atual = null; mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } mostrarAviso(`${nome} arquivado em Archives/projetos/.` + gitAviso(d), { ms: 4000 }); }
   else confirmarArquivo(false);
 });
 
@@ -287,7 +290,7 @@ async function escolherImagem(a) {
   if (ruim) { aviso('proj-msg', null); aviso('proj-erro', ruim); return; }
   if (!atual) {
     limparPrevia(); imagemPendente = a; previa = URL.createObjectURL(a); cracha();
-    aviso('proj-erro', null); aviso('proj-msg', 'Imagem pronta. Ela vai junto quando você criar o projeto.');
+    aviso('proj-erro', null); mostrarAviso('Imagem pronta. Ela vai junto quando você criar o projeto.', { ms: 4000 });
     return;
   }
   const d = await agir(() => enviarImagem(atual.slug, a), 'Imagem do projeto salva.');
@@ -301,7 +304,7 @@ for (const t of ['dragleave', 'drop']) crachaIco.addEventListener(t, () => crach
 crachaIco.addEventListener('drop', e => { e.preventDefault(); escolherImagem(e.dataTransfer.files[0]); });
 $('p-imagem').addEventListener('change', () => { const a = $('p-imagem').files[0]; $('p-imagem').value = ''; escolherImagem(a); });
 $('remover-imagem').addEventListener('click', async () => {
-  if (!atual) { limparPrevia(); cracha(); aviso('proj-msg', 'Imagem retirada.'); return; }
+  if (!atual) { limparPrevia(); cracha(); mostrarAviso('Imagem retirada.'); return; }
   const d = await agir(() => pedir('/api/projetos/remover-imagem', { slug: atual.slug }), 'Imagem tirada.');
   if (d) { atual = { ...atual, imagem: null }; cracha(); $('cracha-ico').focus(); }
 });

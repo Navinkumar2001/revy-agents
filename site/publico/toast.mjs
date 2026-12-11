@@ -11,6 +11,12 @@ export function mostrarAviso(texto, { ms = 2600, acao, aoSumir } = {}) {
     caixa.setAttribute('role', 'status'); caixa.setAttribute('aria-live', 'polite');
     document.body.append(caixa);
   }
+  // Com um diálogo modal aberto (a ficha da rotina), só a camada de cima aparece: o contêiner vira popover e sobe acima dele.
+  if ('popover' in caixa) {
+    caixa.popover ||= 'manual';
+    if (caixa.matches(':popover-open') && document.querySelector('dialog:modal')) caixa.hidePopover();
+    if (!caixa.matches(':popover-open')) caixa.showPopover();
+  }
   atual?.('trocado');
   caixa.querySelector('.toast')?.remove();
   const t = document.createElement('div'); t.className = 'toast';

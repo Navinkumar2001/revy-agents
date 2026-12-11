@@ -142,7 +142,6 @@
 .barra-salvar[hidden]{display:none}
 @media(min-width:701px){.barra-salvar{bottom:-24px}}
 .barra-botoes{display:flex;gap:8px}
-.salvo{margin:14px 0 0;font-size:14px;color:var(--green)}.salvo:empty{display:none}
 
 /* O que fez por último: um título por dia, uma linha curta por ação; o detalhe abre na própria linha. */
 .uso{margin:14px 0 0;display:grid;gap:18px}
