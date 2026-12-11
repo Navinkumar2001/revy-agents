@@ -10,11 +10,11 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerInstalacao } from "../comum/raizes.mjs";
 import { lerJson } from "../comum/util.mjs";
 import { ABRA_O_DOCKER, ultimaLinha } from "./instalar-comum.mjs";
-import { NOMES_DA_INSTALACAO, NOMES_PROPRIOS, nomesEscritos } from "./instalar-workspace.mjs";
+import { COMO_TER_NOMES_PROPRIOS, NOMES_DA_INSTALACAO, nomesEscritos } from "./instalar-workspace.mjs";
 
 const TETO_DOCKER_MS = 15_000;
 const DESINSTALE_POR_LA = "Desinstale por lá";
-const USE_OUTROS_NOMES = `Use ${NOMES_PROPRIOS} neste workspace`;
+export const USE_OUTROS_NOMES = `Use nomes próprios neste workspace: ${COMO_TER_NOMES_PROPRIOS}`;
 const DESINSTALAR = "node ops/operacao/instalar.mjs --desinstalar";
 
 // O caminho sem link, junção nem nome curto do Windows. Do que ainda não existe, vale o da pasta de cima que existe.

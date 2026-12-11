@@ -8,7 +8,7 @@ import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosDoEnv, segredosDoProcesso } from "../comum/mascara.mjs";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { lerEscondido } from "../comum/terminal.mjs";
-import { gravarAtomico } from "../comum/util.mjs";
+import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
 import {
@@ -49,7 +49,8 @@ function clienteDaInstalacao(instalacao) {
   exigirWorkspace(ws);
   const cliente = lerCliente(ws);
   const nomes = nomesEscritos(ws);
-  if (cliente.local === true) exigirNomesGravados(instalacao, ws, { ws });
+  // Nomes que mudaram, "local" inclusive, são ditos campo a campo; o arquivo que sumiu ou não se lê cai na frase de baixo.
+  if (lerJson(join(ws, "config", "cliente.json"))) exigirNomesGravados(instalacao, ws, { ws });
   if (cliente.local !== true || ["prefixoUnits", "rotuloMac", "projetoBanco"].some((campo) => nomes[campo] === undefined)) {
     throw new Error(`config/cliente.json de ${ws} falta ou não diz quais são os serviços e o banco desta instalação: não mexi em nada. Conserte o arquivo; se ele sumiu, rode node ops/operacao/instalar.mjs, que o recria`);
   }

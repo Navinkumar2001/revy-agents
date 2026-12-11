@@ -10,6 +10,7 @@ import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { conferirSenha, definirSenha, lerSenhas } from "../pessoas/senha.mjs";
 import { donoDoPerfil } from "./instalar-donos.mjs";
+import { COMO_TER_NOMES_PROPRIOS } from "./instalar-workspace.mjs";
 import { acharBash } from "./servico.mjs";
 import {
   FALTA_SENHA, SAIDA, bancoDoWorkspace, definirSenhaDaInstalacao, esperarSaude, instalar, principal, validarConfigDoGateway,
@@ -17,7 +18,7 @@ import {
 
 const SENHA = "senha-bem-longa";
 // O que o instalacao.json ganha com os nomes do modelo e uma pasta de workspace nova.
-const NOMES = { perfil: "revy", prefixoUnits: "revy-", rotuloMac: "dev.revy.", projetoBanco: "revy-banco", jaTinhaConteudo: false };
+const NOMES = { local: true, perfil: "revy", prefixoUnits: "revy-", rotuloMac: "dev.revy.", projetoBanco: "revy-banco", jaTinhaConteudo: false };
 const MODELO_JSON = (ws) => join(ws, "config", "modelo.json");
 
 function temporaria(t, prefixo) {
@@ -174,7 +175,7 @@ test("motor que já instala outro workspace: para com 1 antes de qualquer passo 
   linhas.length = 0;
   const outro = join(casa, "outro");
   assert.equal(await instalar({ workspace: outro }, dep()), SAIDA.erro);
-  assert.deepEqual(linhas, [`este motor já instala ${ws}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, num workspace com nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)`]);
+  assert.deepEqual(linhas, [`este motor já instala ${ws}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, com nomes próprios no workspace dela: ${COMO_TER_NOMES_PROPRIOS}`]);
   assert.equal(existsSync(outro), false);
   assert.deepEqual(ordem, []);
   assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e", ...NOMES });
@@ -188,7 +189,7 @@ function vizinha(t) {
   writeFileSync(join(motor, "estado", "instalacao.json"), JSON.stringify({ workspace: ws, dono: "bia" }));
   return { motor, ws };
 }
-const OUTROS_NOMES = "Não mexi em nada. Use nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json) neste workspace";
+const OUTROS_NOMES = `Não mexi em nada. Use nomes próprios neste workspace: ${COMO_TER_NOMES_PROPRIOS}`;
 
 test("nomes que já são de outra instalação: recusa antes de criar qualquer coisa e diz de quem são", async (t) => {
   const outra = vizinha(t);
@@ -460,6 +461,25 @@ test("runtime velho ou pela metade com os serviços de pé: não troca ao vivo, 
   const deAntes = () => [{ rotulo: "revy-gateway", motor: join(casa, "motor-que-sumiu"), workspace: ws }];
   assert.equal(await instalar({ workspace: ws }, dep({ registros: deAntes })), SAIDA.faltaSenha);
   assert.ok(ordem.includes("runtime"));
+});
+
+test("cliente.json sem local: true: o instalar recusa antes de criar nada, dizendo o campo; o que já foi instalado como local também", async (t) => {
+  const { motor, ws, ordem, linhas, dep } = bancada(t);
+  const arquivo = join(ws, "config", "cliente.json");
+  mkdirSync(dirname(arquivo), { recursive: true });
+  // O que alguém escreveria lendo só "perfil, prefixoUnits, rotuloMac e projetoBanco".
+  writeFileSync(arquivo, JSON.stringify({ perfil: "bia", prefixoUnits: "bia-", rotuloMac: "dev.bia.", projetoBanco: "bia-banco" }));
+  assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.erro);
+  assert.equal(linhas.at(-1), `${arquivo} não tem "local": true, e este instalador só faz instalação local. Não mexi em nada. Use nomes próprios neste workspace: ${COMO_TER_NOMES_PROPRIOS}`);
+  assert.deepEqual(ordem, []);
+  assert.equal(lerInstalacao({ motor }), null);
+  writeFileSync(arquivo, JSON.stringify({ local: true, perfil: "bia", prefixoUnits: "bia-", rotuloMac: "dev.bia.", projetoBanco: "bia-banco" }));
+  assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.faltaSenha, linhas.at(-1));
+  for (const local of [undefined, false]) {
+    writeFileSync(arquivo, JSON.stringify({ local, perfil: "bia", prefixoUnits: "bia-", rotuloMac: "dev.bia.", projetoBanco: "bia-banco" }));
+    assert.equal(await instalar({}, dep()), SAIDA.erro);
+    assert.match(linhas.at(-1), /: local era true e agora (falta ou não vale|é false)\. Não mexi em nada\. Nesse arquivo, ponha "local": true e rode de novo/);
+  }
 });
 
 test("config recusada: para com 12 e mostra o fim da saída sem segredo", async (t) => {

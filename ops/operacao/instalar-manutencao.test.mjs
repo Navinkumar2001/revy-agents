@@ -22,7 +22,7 @@ const SENHA_DO_BANCO = "senha-do-banco-de-teste";
 const DESINSTALAR = "node ops/operacao/instalar.mjs --desinstalar";
 const PARAR = `parar ${CONJUNTO_LOCAL}`;
 const apagarSim = async () => "apagar";
-const { local: _, ...NOMES } = CLIENTE; // os que o instalar anota
+const NOMES = CLIENTE; // os que o instalar anota
 
 // A config que o gateway.sh grava no perfil: o plugin fica no motor de quem o usa.
 const configDoPerfil = (motor) => JSON.stringify({ plugins: { load: { paths: [`${motor.split("\\").join("/")}/ops/agente/plugin`] } } });
@@ -65,7 +65,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado, motor: mo
   porRuntime(motor, "2026.9.6");
   mkdirSync(join(motor, "estado"), { recursive: true });
   const arquivo = join(motor, "estado", "instalacao.json");
-  const { local: _local, ...nomes } = cliente;
+  const nomes = Object.fromEntries(["local", "perfil", "prefixoUnits", "rotuloMac", "projetoBanco"].map((campo) => [campo, cliente[campo]]));
   const registro = { workspace: ws, dono: "ana", ...nomes, jaTinhaConteudo: false };
   const anotar = (campos = {}) => writeFileSync(arquivo, JSON.stringify({ ...registro, ...campos }));
   anotar();
@@ -455,8 +455,8 @@ test("perfil que é link: recusa antes de mexer em qualquer coisa", async (t) =>
 
 test("cliente.json que falta, não é local ou não diz os nomes: não mexe em nada, nem com os nomes padrão", async (t) => {
   const { ws, perfil, ordem, linhas, dep, migra, anotar } = instalada(t);
-  anotar({ perfil: undefined, prefixoUnits: undefined, rotuloMac: undefined, projetoBanco: undefined });
-  const casos = [null, { ...CLIENTE, local: false }, { ...CLIENTE, prefixoUnits: undefined }, { ...CLIENTE, projetoBanco: "NÃO VALE" }];
+  anotar({ local: undefined, perfil: undefined, prefixoUnits: undefined, rotuloMac: undefined, projetoBanco: undefined });
+  const casos = [null, { ...CLIENTE, local: false }, { ...CLIENTE, local: undefined }, { ...CLIENTE, prefixoUnits: undefined }, { ...CLIENTE, projetoBanco: "NÃO VALE" }];
   for (const cliente of casos) {
     if (cliente) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
     else rmSync(join(ws, "config", "cliente.json"));
@@ -665,11 +665,11 @@ test("perfil trocado no cliente.json depois de instalar: recusa antes de mexer, 
 
 test("cada nome trocado, tirado ou inválido é dito com o valor de antes, e nada é tocado", async (t) => {
   const { ws, ordem, linhas, dep, migra } = instalada(t);
-  for (const [campo, novo, agora] of [["prefixoUnits", "novo-", 'é "novo-"'], ["rotuloMac", "dev.novo.", 'é "dev.novo."'], ["projetoBanco", "novo-banco", 'é "novo-banco"'], ["projetoBanco", "NÃO VALE", "falta ou não vale"], ["perfil", undefined, "falta ou não vale"]]) {
+  for (const [campo, novo, agora] of [["local", undefined, "falta ou não vale"], ["local", false, "é false"], ["prefixoUnits", "novo-", 'é "novo-"'], ["rotuloMac", "dev.novo.", 'é "dev.novo."'], ["projetoBanco", "novo-banco", 'é "novo-banco"'], ["projetoBanco", "NÃO VALE", "falta ou não vale"], ["perfil", undefined, "falta ou não vale"]]) {
     writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ ...CLIENTE, [campo]: novo }));
     for (const acao of [() => desinstalar({}, dep()), () => atualizar(dep(migra))]) {
       assert.equal(await acao(), SAIDA.erro);
-      assert.ok(linhas.at(-1).includes(`: ${campo} era "${NOMES[campo]}" e agora ${agora}. Não mexi em nada. Nesse arquivo, ponha "${campo}": "${NOMES[campo]}" e rode de novo`), linhas.at(-1));
+      assert.ok(linhas.at(-1).includes(`: ${campo} era ${JSON.stringify(NOMES[campo])} e agora ${agora}. Não mexi em nada. Nesse arquivo, ponha "${campo}": ${JSON.stringify(NOMES[campo])} e rode de novo`), linhas.at(-1));
     }
   }
   assert.deepEqual(ordem, []);

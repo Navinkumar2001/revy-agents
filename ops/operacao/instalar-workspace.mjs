@@ -182,8 +182,11 @@ function dadosDaUrl(url) {
   }
 }
 
-export const NOMES_PROPRIOS = "nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)";
-export const NOMES_DA_INSTALACAO = Object.freeze(["perfil", "prefixoUnits", "rotuloMac", "projetoBanco"]);
+// Como ter nomes próprios: o cliente.json inteiro do modelo com outro nome. Só os quatro nomes não bastam: sem "local": true
+// a instalação não seria local, e sem o resto os módulos ficariam desligados.
+const NOMES_DE_EXEMPLO = { nome: "Ana", perfil: "ana", prefixoUnits: "ana-", rotuloMac: "dev.ana.", projetoBanco: "ana-banco", pastaDados: ".local/share/ana" };
+export const COMO_TER_NOMES_PROPRIOS = `grave no config/cliente.json dele ${JSON.stringify({ ...lerJson(join(MODELO_WORKSPACE, "config", "cliente.json")), ...NOMES_DE_EXEMPLO })}, trocando "ana" por um nome só seu`;
+export const NOMES_DA_INSTALACAO = Object.freeze(["local", "perfil", "prefixoUnits", "rotuloMac", "projetoBanco"]);
 
 // Os nomes que o config/cliente.json de `pasta` traz escritos e válidos. O que falta não vira o padrão do lerCliente
 // ("brain-", "brain-banco"), que pode ser o nome de outro brain deste computador.
@@ -199,10 +202,10 @@ export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.pl
   const comparavel = (p) => (plataforma === "win32" ? resolve(p).toLowerCase() : resolve(p));
   if (atual && comparavel(atual.workspace) !== comparavel(workspace)) {
     if (!existsSync(atual.workspace)) {
-      throw new Error(`este motor já instala ${atual.workspace}, que não está mais lá. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo sem --workspace; para instalar em outra, use outra cópia do motor, num workspace com ${NOMES_PROPRIOS}`);
+      throw new Error(`este motor já instala ${atual.workspace}, que não está mais lá. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo sem --workspace; para instalar em outra, use outra cópia do motor, com nomes próprios no workspace dela: ${COMO_TER_NOMES_PROPRIOS}`);
     }
     // O --desinstalar sozinho guarda os dados e o instalacao.json: depois dele esta recusa continuaria.
-    throw new Error(`este motor já instala ${atual.workspace}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, num workspace com ${NOMES_PROPRIOS}`);
+    throw new Error(`este motor já instala ${atual.workspace}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, com nomes próprios no workspace dela: ${COMO_TER_NOMES_PROPRIOS}`);
   }
 }
 

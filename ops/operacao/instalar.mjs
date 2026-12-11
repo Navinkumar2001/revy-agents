@@ -30,7 +30,7 @@ import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { SAIDA_CANCELADO, SAIDA_SEM_TERMINAL } from "../comum/terminal.mjs";
 import { lerSenhas, pedirSenhaNova } from "../pessoas/senha.mjs";
 import { MAX_SAIDA, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, ateDarCerto, bancoDoWorkspace, dormirDeVerdade } from "./instalar-comum.mjs";
-import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, mesmaPasta } from "./instalar-donos.mjs";
+import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, mesmaPasta, USE_OUTROS_NOMES } from "./instalar-donos.mjs";
 import { atualizar, desinstalar } from "./instalar-manutencao.mjs";
 import { conferirRequisitos } from "./instalar-requisitos.mjs";
 import { descreverRuntime, instalarRuntime, pastaDoRuntime, runtimeEmDia, versaoFixa } from "./instalar-runtime.mjs";
@@ -136,7 +136,10 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     const nomesDe = existsSync(join(ws, "config", "cliente.json")) ? ws : (modelo ?? MODELO_WORKSPACE);
     // Trocar de nome só depois de desinstalar, e o do banco nem assim: o volume com os dados tem o nome de antes.
     const instalacao = lerInstalacao({ motor });
-    exigirNomesGravados(instalacao, nomesDe, { ws, campos: instalacao?.desinstalado ? ["projetoBanco"] : undefined, depois: "rode de novo; para trocar de nome, depois disso rode node ops/operacao/instalar.mjs --desinstalar" });
+    exigirNomesGravados(instalacao, nomesDe, { ws, campos: instalacao?.desinstalado ? ["local", "projetoBanco"] : undefined, depois: "rode de novo; para trocar de nome, depois disso rode node ops/operacao/instalar.mjs --desinstalar" });
+    if (nomesDe === ws && lerCliente(ws).local !== true) {
+      throw new Error(`${join(ws, "config", "cliente.json")} não tem "local": true, e este instalador só faz instalação local. Não mexi em nada. ${USE_OUTROS_NOMES}`);
+    }
     const jaRegistrados = exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalando: true });
 
     const { faltas, avisos } = requisitos();
