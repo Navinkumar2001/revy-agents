@@ -48,7 +48,8 @@ test('salvar o login da Ana manda usuario e token, e o token não volta', { skip
   await page.fill('#ts-usuario', 'ana@exemplo.com');
   await page.fill('#ts-token', 'segredo-123');
   await page.click('#ts-salvar');
-  await page.waitForFunction(() => document.querySelector('#ts-nota')?.textContent.includes('salvo'));
+  await page.locator('.toast', { hasText: 'Login do timesheet salvo.' }).waitFor();
+  assert.equal(await page.locator('#ts-nota').textContent(), '');
   assert.deepEqual(posts, [{ pessoa: 'ana', usuario: 'ana@exemplo.com', token: 'segredo-123' }]);
   assert.equal(lerPessoas(raiz).ana.timesheet.usuario, 'ana@exemplo.com');
   assert.deepEqual(chamadas, [['gerarConfig'], ['reiniciar', ['gateway']]]);
@@ -60,7 +61,7 @@ test('salvar o login da Ana manda usuario e token, e o token não volta', { skip
   assert.equal(await page.locator('#ts-acoes').count(), 1);
   assert.equal(await page.locator('#ts-acoes').isChecked(), false);
   await page.locator('#ts-acoes').evaluate(el => el.click());
-  await page.waitForFunction(() => document.querySelector('#ts-nota')?.textContent.includes('Pode lançar'));
+  await page.locator('.toast', { hasText: 'Pode lançar e alterar horas.' }).waitFor();
   assert.deepEqual(posts.at(-1), { pessoa: 'ana', usuario: 'ana@exemplo.com', timesheetAcoes: true });
   assert.equal(lerPessoas(raiz).ana.timesheetAcoes, true);
   assert.equal(lerPessoas(raiz).ana.timesheet.usuario, 'ana@exemplo.com');

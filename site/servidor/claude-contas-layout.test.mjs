@@ -22,9 +22,11 @@ const LIMITES = { janelas: { cincoHoras: { uso: 0.34, renovaEm: Date.parse('2026
 
 test('resumoDaConta: login, padrão e o uso das duas janelas; sem leitura diz sem dado', () => {
   const r = resumoDaConta({ nome: 'pessoal', estado: 'logado', limites: LIMITES }, { padrao: 'pessoal', agora: AGORA });
-  assert.deepEqual(r, { estado: 'logada', logada: true, padrao: true, uso: ['5h 34% · renova 21h', '7d 65% · renova 11 dez'] });
+  assert.deepEqual(r, { estado: 'logada', logada: true, padrao: true, uso: ['Limite de 5 horas: 34% · renova 21h', 'Limite da semana: 65% · renova 11 dez'] });
   const t = resumoDaConta({ nome: 'trabalho', estado: 'qualquer', limites: null }, { padrao: 'pessoal', agora: AGORA });
-  assert.deepEqual(t, { estado: 'login expirou', logada: false, padrao: false, uso: ['5h sem dado', '7d sem dado'] });
+  assert.deepEqual(t, { estado: 'login expirou', logada: false, padrao: false, uso: ['Limite de 5 horas: sem dado', 'Limite da semana: sem dado'] });
+  // Sem o Claude Code instalado, o mesmo rótulo da bolinha da conversa, sem "binário".
+  assert.equal(resumoDaConta({ nome: 'x', estado: 'ausente', limites: null }, { padrao: 'pessoal', agora: AGORA }).estado, 'não instalado');
 });
 
 async function subir(t, { modulos = { contasClaude: true } } = {}) {
@@ -83,8 +85,9 @@ for (const largura of [1440, 390]) {
     const pessoal = p.locator('[data-conta="pessoal"]');
     await pessoal.waitFor();
     assert.match(await pessoal.textContent(), /● logada/);
-    assert.match(await pessoal.textContent(), /5h 34% · renova 21h/);
-    assert.match(await pessoal.textContent(), /7d 65% · renova 11 dez/);
+    assert.match(await pessoal.textContent(), /Limite de 5 horas: 34% · renova 21h/);
+    assert.match(await pessoal.textContent(), /Limite da semana: 65% · renova 11 dez/);
+    assert.doesNotMatch(await p.locator('#contas-claude, .contas-claude').first().textContent(), /VPS|Claude Code na/, 'sem VPS na explicação');
     assert.match(await pessoal.textContent(), /padrão/);
     assert.ok(await semRolagem(p));
     await foto(p, `perfil-contas-${largura}.png`);
@@ -100,7 +103,8 @@ for (const largura of [1440, 390]) {
     await p.locator('#cc-codigo-trabalho').fill('codigo-certo-1');
     await trabalho.getByRole('button', { name: 'Confirmar' }).click();
     await p.waitForFunction(() => /● logada/.test(document.querySelector('[data-conta="trabalho"]').textContent));
-    assert.match(await p.locator('#cc-msg').textContent(), /Conta trabalho logada/);
+    await p.locator('.toast', { hasText: 'Conta trabalho logada.' }).waitFor();
+    assert.equal(await p.locator('#cc-msg').textContent(), '');
     const remover = trabalho.getByRole('button', { name: 'Remover' });
     await remover.click();
     assert.equal(await p.locator('[data-conta="trabalho"]').count(), 1);

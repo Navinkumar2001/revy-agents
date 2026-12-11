@@ -70,6 +70,28 @@ test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar mand
   assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
 });
 
+// O display:contents do Configurar largo vazava para o #form do Novo agente e os cartões encostavam (vão de 0 px).
+test('Novo: cartões com vão, prévia alinhada ao primeiro cartão e o Criar desabilitado diz o que falta, a 1440 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const largura of [1440, 390]) {
+    const { p } = await subir(t, { caminho: '/agentes/novo', largura });
+    await p.waitForSelector('.agente-form .ideias-rapidas');
+    const blocos = await p.locator('.af-bloco').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { topo: r.top, fundo: r.bottom }; }));
+    assert.equal(blocos.length, 3);
+    for (let i = 1; i < blocos.length; i++) assert.ok(blocos[i].topo - blocos[i - 1].fundo >= 14, `a ${largura}, vão entre o cartão ${i} e o ${i + 1}: ${blocos[i].topo - blocos[i - 1].fundo}`);
+    if (largura === 1440) {
+      const cartao = await p.locator('#cartao').evaluate(e => e.getBoundingClientRect().top);
+      assert.ok(Math.abs(cartao - blocos[0].topo) <= 1, `prévia (${cartao}) alinhada ao primeiro cartão (${blocos[0].topo})`);
+    }
+    const dica = await p.locator('#criar').getAttribute('aria-describedby');
+    assert.ok(dica, 'o Criar aponta para a dica');
+    assert.equal(await p.locator('#' + dica).textContent(), 'Escolha um nome para criar.');
+    assert.equal(await p.locator('#' + dica).isVisible(), true);
+    await p.locator('[data-af=nome]').fill('Compras');
+    assert.equal(await p.locator('#criar').isDisabled(), false);
+    assert.equal(await p.locator('#' + dica).isVisible(), false);
+  }
+});
+
 test('módulo desenvolvedor desligado: sem a ideia "Desenvolver código" e o Configurar do Desenvolvedor sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
   const ligado = await subir(t, { caminho: '/agentes/novo' });
   await ligado.p.waitForSelector('.agente-form .ideias-rapidas');
@@ -132,6 +154,18 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
   assert.equal(await p.locator('[data-af=nome]').isDisabled(), false);
 });
 
+test('Configurar: rotina sem frase curta diz "Horário personalizado" e guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ctx => ctx.route('**/api/rotinas', r => r.fulfill({ json: { rotinas: [
+    { id: 'r1', agente: 'financas', nome: 'Dia sim, dia não', quando: 'Horário personalizado', personalizado: true, horario: '0 8 */2 * *', ligada: true },
+    { id: 'r2', agente: 'financas', nome: 'Conferir faturas', quando: 'Todo dia, às 18:00', horario: '0 18 * * *', ligada: true },
+  ] } })) });
+  await p.waitForSelector('#rotinas .troca');
+  const quando = p.locator('#rotinas li small');
+  assert.deepEqual(await quando.allTextContents(), ['Horário personalizado', 'Todo dia, às 18:00']);
+  assert.equal(await quando.nth(0).getAttribute('title'), '0 8 */2 * *');
+  assert.equal(await quando.nth(1).getAttribute('title'), null);
+});
+
 test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmação das rotinas', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
   await p.waitForSelector('#rotinas .troca');
@@ -166,7 +200,15 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
 test('Configurar o Desenvolvedor: só "Como ele trabalha" antes do Salvar, sem Repos, e o Salvar faz um POST só, sem repos', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
   await p.waitForSelector('.esteira-config [data-etapa]');
-  assert.match(await p.locator('.es-nota').textContent(), /Roda com shell livre na VPS, sem sandbox\./);
+  const nota = await p.locator('.es-nota').textContent();
+  assert.match(nota, /qualquer comando/);
+  assert.doesNotMatch(nota, /VPS|sandbox|shell/i, 'aviso em palavras do dono');
+  // Cada etapa diz o que faz; os nomes das skills (ids) ficam em "Detalhes", fechado.
+  assert.equal(await p.locator('.esteira-config .es-skills').count(), 0, 'sem lista de ids na linha da etapa');
+  assert.equal(await p.locator('.esteira-config details.es-detalhes:not([open]) > summary').textContent(), 'Detalhes');
+  assert.match(await p.locator('.esteira-config details.es-detalhes').textContent(), /grilling/);
+  assert.equal(await p.getByText('grilling').isVisible(), false);
+  assert.match(await p.locator('.esteira-config [data-etapa="grill"]').locator('xpath=..').textContent(), /entender o pedido/i);
   assert.deepEqual(await p.locator('.esteira-config h2').allTextContents(), ['Como ele trabalha']);
   const antes = await p.evaluate(() => {
     const sal = document.getElementById('salvar'), h = [...document.querySelectorAll('h2')].find(x => x.textContent === 'Como ele trabalha');
@@ -175,18 +217,18 @@ test('Configurar o Desenvolvedor: só "Como ele trabalha" antes do Salvar, sem R
   assert.equal(antes, true);
   assert.equal(await p.getByRole('heading', { name: 'Repos' }).count(), 0);
   assert.equal(await p.locator('.es-repo, [data-es-add], [data-es]').count(), 0);
-  assert.equal(await p.getByRole('switch', { name: 'QA' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Review' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Testar' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Conferir' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Segurança' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Design' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Design' }).getAttribute('aria-checked'), 'true');
-  assert.equal(await p.getByRole('switch', { name: 'Código' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Código' }).getAttribute('aria-checked'), 'true');
+  assert.equal(await p.getByRole('switch', { name: 'Tela' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Tela' }).getAttribute('aria-checked'), 'true');
+  assert.equal(await p.getByRole('switch', { name: 'Fazer' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Fazer' }).getAttribute('aria-checked'), 'true');
   assert.equal(await p.locator('.es-tag').count(), 0);
   assert.equal(await p.locator('[role=switch][data-etapa]').count(), 7);
   assert.equal(await p.locator('[role=switch][data-etapa]:disabled').count(), 0);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
-  await p.getByRole('switch', { name: 'QA' }).click();
+  await p.getByRole('switch', { name: 'Testar' }).click();
   assert.equal(await p.locator('#salvar').isDisabled(), false);
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');

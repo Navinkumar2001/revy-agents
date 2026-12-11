@@ -64,7 +64,8 @@ test('ligar o id na ficha da dani grava no registro', { skip: !CHROME }, async (
   await page.fill('#telegram-id', '990000000004');
   await page.click('#telegram-ligar');
   await page.waitForFunction(() => document.querySelector('#ficha-ligacoes').textContent.includes('Telegram ligado'));
-  assert.match(await page.locator('#telegram-nota').textContent(), /Telegram ligado/);
+  await page.locator('.toast', { hasText: 'Telegram ligado.' }).waitFor();
+  assert.equal(await page.locator('#telegram-nota').textContent(), '', 'o "deu certo" vai no aviso, não na linha do campo');
   assert.equal(lerPessoas(raiz).dani.telegram.id, 990000000004);
   assert.equal((await page.locator('#telegram-ligar').textContent()).trim(), 'Trocar');
 });
@@ -75,7 +76,7 @@ test('salvar uma liberação na ficha da carla não faz o bloco do Telegram sumi
   await page.click('.app.solta .text-button'); // tira a liberação de uma conexão que não existe mais: muda o rascunho
   await page.waitForSelector('#barra:not([hidden])');
   await page.click('#salvar');
-  await page.waitForFunction(() => document.querySelector('#salvo').textContent.startsWith('Salvo'));
+  await page.locator('.toast', { hasText: /^Salvo\./ }).waitFor();
   assert.equal(await page.locator('#ficha-telegram').count(), 1);
 });
 

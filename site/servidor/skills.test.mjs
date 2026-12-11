@@ -67,6 +67,19 @@ test('resumirSkills devolve contaClaude só quando o frontmatter tem a linha', (
  } finally {rmSync(raiz,{recursive:true,force:true});}
 });
 
+test('resumirSkills dá o título da skill: o # do SKILL.md; sem ele, o nome em palavras', () => {
+ const raiz=mkdtempSync(join(tmpdir(),'skill-titulo-'));
+ try {
+  mkdirSync(join(raiz,'Skills/relatorio'),{recursive:true});mkdirSync(join(raiz,'Skills/fechar-mes'),{recursive:true});
+  writeFileSync(join(raiz,'SKILLS.md'),'| `relatorio` | r |\n| `fechar-mes` | f |');
+  writeFileSync(join(raiz,'Skills/relatorio/SKILL.md'),'---\nname: relatorio\ndescription: r\n---\n\n# Relatório da semana\n\n## Passos\n');
+  writeFileSync(join(raiz,'Skills/fechar-mes/SKILL.md'),'---\nname: fechar-mes\ndescription: f\n---\n\nSem título.\n');
+  const lista=resumirSkills(raiz);
+  assert.equal(lista.find(s=>s.nome==='relatorio').titulo,'Relatório da semana');
+  assert.equal(lista.find(s=>s.nome==='fechar-mes').titulo,'Fechar mes');
+ } finally {rmSync(raiz,{recursive:true,force:true});}
+});
+
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 test('HTTP autentica editor, bloqueia CSRF e origem, grava com revisão e chat saiu',async()=>{
@@ -82,6 +95,7 @@ test('HTTP autentica editor, bloqueia CSRF e origem, grava com revisão e chat s
   const auth={cookie:entrada.headers.get('set-cookie').split(';')[0]};
   assert.equal((await fetch(base+'/api/skills?skill=anotar')).status,401);
   const estado=await (await fetch(base+'/api/skills?skill=anotar',{headers:auth})).json();
+  assert.equal(estado.titulo,'Antes'); // o editor mostra o título que o servidor calcula (tituloDaSkill)
   const dados={skill:'anotar',nome:'SKILL.md',conteudo:'# Salvo',revisao:estado.arquivos[0].revisao};
   const post=(rota,headers={},body=dados)=>fetch(base+rota,{method:'POST',headers:{...auth,'content-type':'application/json',...headers},body:JSON.stringify(body)});
   assert.equal((await post('/api/skills/salvar')).status,403);

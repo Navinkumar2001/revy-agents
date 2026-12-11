@@ -138,8 +138,10 @@ function corpo(p, multi) {
   } else if (tipo === 'cron') {
     const fatos = el('dl', undefined, 'fila-fatos');
     if (p.nome) fatos.append(fato('Nome', p.nome));
-    // Com a fila compartilhada, `quandoTexto` vem do servidor ("Todo dia, às 09:25"); o cron cru só se faltar.
-    fatos.append(fato('Horário', multi ? (p.quandoTexto || p.horario) : p.horario), fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || (multi ? 'só quem pediu' : 'ninguém'))); c.append(fatos);
+    // `quandoTexto` vem do servidor ("Todo dia, às 09:25"); o cron cru só se faltar, ou na dica do horário personalizado.
+    const horario = fato('Horário', p.quandoTexto || p.horario);
+    if (p.personalizado) horario.querySelector('dd').title = p.horario;
+    fatos.append(horario, fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || (multi ? 'só quem pediu' : 'ninguém'))); c.append(fatos);
     // O que a rotina pode fazer sem perguntar: aprovar a rotina aprova estas ações.
     c.append(el('p', p.acoes?.length ? 'Ações com efeito aprovadas junto: ' + p.acoes.join(', ') : 'Sem ação com efeito: só lê e responde.', p.acoes?.length ? 'fila-aviso' : 'fila-vazio'));
     if (riscos(p)) c.append(riscos(p));

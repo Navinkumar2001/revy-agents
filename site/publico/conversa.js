@@ -10,7 +10,8 @@ import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fi
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
-import { comentarioHtml, faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { mostrarAviso } from './toast.mjs';
+import { comentarioHtml, faixaHtml, ondeDoCard, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -32,6 +33,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('pagehide', () => filas.sair());
 // Skill chamada com `/`: skills do projeto, a escolhida (chip) e o item destacado no popover.
 let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
+// slug -> título, para o passo "Usando a skill …" dizer o nome que o dono vê (o slug fica na dica)
+const titulosDasSkills = () => Object.fromEntries(skills.filter(s => s?.nome && s.titulo).map(s => [s.nome, s.titulo]));
 let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
 const MAX_GRAVACAO_S = 120;
 // Histórico no banco (/api/conversas): até 20 {id,titulo,quando,projeto,canal,mensagens}, 100 mensagens cada.
@@ -58,6 +61,7 @@ const EXT_IMAGEM = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
 // Modo de criação (/conversa?criar=rotina|skill): 'rotina', 'skill' ou null. Vale até a primeira mensagem ser entregue.
 let criando = null;
 let hist = { ativa: null, itens: [] };
+const ocultando = new Set(); // apagadas que esperam o fim do Desfazer (apagarComDesfazer)
 // Projeto da conversa aberta (slug ou null) e os projetos ativos {slug: {nome, icone, cor}}. Projeto arquivado some do mapa.
 let projetoAtual = null, projetos = {};
 // Tela de onde veio o Conversar: {de, skill|pessoa, selo, chips}. Sai com o clique no selo.
@@ -233,10 +237,14 @@ function lerAtiva() {
 async function lerHist(doAgente = agenteId, quieto = false) {
   try {
     const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''));
-    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
-    return { itens };
-  } catch (e) { if (!quieto) avisar(e.message); return { itens: [] }; }
+    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
+    limparErroDoHist(); return { itens };
+  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [] }; }
 }
+// O erro de leitura do histórico fica na linha de status até o banco responder de novo: uma leitura ou uma gravação que
+// dá certo o tira. Só ele: a linha também leva outras notas (NOTA_FECHANDO, erro da abertura), que não são dele.
+let erroDoHist = '';
+function limparErroDoHist() { if (erroDoHist && $('mensagem-status').textContent === erroDoHist) avisar(''); erroDoHist = ''; }
 function gravarHist() {
   try {
     const { atual } = chaves();
@@ -245,7 +253,8 @@ function gravarHist() {
   } catch { /* sem armazenamento: o ponteiro fica só na memória */ }
 }
 function enfileirar(url, dados) {
-  gravando = gravando.then(() => pedir(url, dados)).then(() => avisar(''), e => avisar(`Histórico não salvo: ${e.message}`));
+  // A falha vai no toast, o mesmo canal da exclusão que não salvou (avisarNaoSalvo).
+  gravando = gravando.then(() => pedir(url, dados)).then(limparErroDoHist, e => mostrarAviso(`Histórico não salvo: ${e.message}`, { ms: 6000 }));
   return gravando;
 }
 function tituloDe(msgs) {
@@ -337,6 +346,7 @@ function renderHist() {
     }
     for (const e of itens) {
       const li = elemento('li', undefined, `hist-item${e.id === conversa ? ' atual' : ''}${emCurso.has(e.id) ? ' respondendo' : prontas.has(e.id) ? ' pronta' : ''}`);
+      li.dataset.id = e.id;
       const abrir = elemento('button', undefined, 'hist-abrir');
       abrir.type = 'button';
       if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
@@ -1018,7 +1028,8 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     const feito = p.ok !== undefined;
     const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
-    linha.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'));
+    const nome = elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'); if (p.skill) nome.title = p.skill; // o slug só na dica
+    linha.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), nome);
     if (feito && p.ms != null && p.ms >= 1000) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo')); // abaixo de 1 s é ruído
     const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('div', p.detalhe, 'cv-passo-detalhe') : null;
     if (detalhe) detalhe.title = p.detalhe; // a linha corta com reticências; o texto inteiro fica no title
@@ -1124,7 +1135,7 @@ function acompanhar(pendente, id) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos); desenharVivo(); }
+      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=-1`).then(r => { pos = r.pos; }, () => { pos = 0; });
@@ -1216,8 +1227,8 @@ async function abrir() {
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);
     // Sem botão, a tela diz por quê: senão parece que o áudio não foi feito.
-    audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: falta a chave de transcrição (GROQ_API_KEY) no .env do painel.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
-    $('nome-agente').textContent = agente.disponivel ? `Agente · perfil ${agente.dono}` : 'Agente · indisponível';
+    audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou a Revy.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
+    $('nome-agente').textContent = !agente.disponivel ? 'Agente indisponível' : agente.donoNome ? `Agente de ${agente.donoNome}` : 'Agente';
     const msg = agente.disponivel ? agente.aviso : (agente.motivo || 'O agente não está disponível.');
     $('agente-motivo').hidden = !msg;
     $('agente-motivo').textContent = msg ?? '';
@@ -1394,15 +1405,16 @@ function pintarEsteira() {
   const { card, arquivos, perguntaAberta } = c;
   faixa.innerHTML = faixaHtml(c.etapas); // escapado em esteira-conversa.mjs
   // Onde o card trabalha, fixo desde a escolha do repo. Sem repo, a pergunta do repo está aberta na ponta.
-  const onde = elemento('span', `Repo: ${card.repo ? `${card.repo}${card.projeto ? ` · projeto ${card.projeto}` : ''}` : 'a escolher'}`, 'es-onde');
-  onde.title = 'Repo e projeto deste card'; faixa.append(onde);
+  // Na tela, o projeto ou o nome do repo em palavras; o slug dono/repo só na dica (ondeDoCard).
+  const lugar = ondeDoCard(card), onde = elemento('span', `Onde: ${lugar.texto ?? 'a escolher'}`, 'es-onde');
+  onde.title = lugar.dica || 'Onde este pedido vai ser feito'; faixa.append(onde);
   const links = elemento('span', undefined, 'es-links');
-  for (const [chave, nome] of [['decisoes', 'decisoes.md'], ['spec', 'spec.md']]) {
+  for (const [chave, nome] of [['decisoes', 'Decisões'], ['spec', 'Plano']]) {
     if (!arquivos?.[chave]) continue;
     const b = botaoDeAcao(nome, 'es-link', () => { arquivoAberto = arquivoAberto === chave ? null : chave; pintarEsteira(); });
     b.setAttribute('aria-pressed', String(arquivoAberto === chave)); links.append(b);
   }
-  if (urlDaPr(card.pr)) { const a = elemento('a', 'PR', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
+  if (urlDaPr(card.pr)) { const a = elemento('a', 'Ver as mudanças', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
   if (links.childElementCount) faixa.append(links);
   const ativo = card.estado !== 'feito' && card.estado !== 'cancelado';
   // Avisos do card (empate de projeto, conta, sem testes...): o servidor manda até 5, do mais novo ao mais velho, já mascarados.
@@ -1714,6 +1726,8 @@ async function enviar(evento, daFila) {
       if (daFila) devolverAFila(id, daFila, motivo);
       else { $('pedido').value = texto; escolher(skill); pend = guardados; pintarAnexos(); }
       inicio(); erroDoChat(motivo); tinha = atuais.length;
+      // Conversa nova cuja primeira pergunta não foi: o texto voltou ao campo, e a lista não guarda um item vazio.
+      if (!hist.itens.find(x => x.id === id)?.mensagens.length) { hist.itens = hist.itens.filter(x => x.id !== id); gravarHist(); }
     } else {
       // Em outra conversa: a pergunta volta ao campo (ou à fila) quando a pessoa abrir esta.
       if (daFila) devolverAFila(id, daFila, motivo);
@@ -2041,22 +2055,59 @@ function retomar(id) {
   trocouConversa();
   seguirFila(id);
 }
-// Lixeira de cada item: esconde aquela conversa no banco. Se for a aberta, a tela vai para uma conversa nova antes.
+// Apagar some da lista na hora e só vai ao banco (que só esconde: a linha fica) quando o aviso com Desfazer vai embora,
+// em 6 s; outro aviso que chegue espera na fila (toast.mjs). Sair da página ou esconder a aba antes disso grava na hora,
+// com keepalive e fora da corrente `gravando`. Enquanto espera, a releitura não traz de volta (`ocultando`, lá em cima).
+// Foco: o botão apertado sumiu, então o foco vai para o Desfazer; quando o aviso sai, volta para a lista, na posição
+// `pos` (ou em "Nova conversa", se a lista ficou vazia).
+function apagarComDesfazer(texto, ids, antes, pos = 0) {
+  for (const id of ids) ocultando.add(id);
+  const soltar = () => { for (const id of ids) ocultando.delete(id); };
+  const ocultarJa = () => fetch('/api/conversas/ocultar', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ ids }) })
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); }).catch(() => naoSalvo({ antes, ids })).finally(soltar);
+  mostrarAviso(texto, { ms: 6000, focar: true,
+    acao: { texto: 'Desfazer', fazer: () => { soltar(); devolver(antes, ids); } },
+    aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); },
+    voltarFoco: () => { const itens = $('historico').querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('nova-conversa'); } });
+}
+// A gravação da saída falhou: as conversas seguem no banco. Com a aba escondida, ninguém veria o aviso; ele espera a
+// aba voltar. Na volta, as conversas voltam à lista e o aviso diz que não deu.
+const semGravar = [];
+function naoSalvo(apagado) {
+  semGravar.push(apagado);
+  if (document.visibilityState === 'visible') avisarNaoSalvo();
+}
+function avisarNaoSalvo() {
+  if (!semGravar.length) return;
+  for (const { antes, ids } of semGravar.splice(0)) devolver(antes, ids);
+  mostrarAviso('Histórico não salvo. Tente apagar de novo.', { ms: 6000 });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') avisarNaoSalvo(); });
+// Desfazer: as conversas voltam ao lugar de antes; as que chegaram nesse meio-tempo ficam no topo.
+function devolver(antes, ids) {
+  const voltam = new Set(ids), agora = new Map(hist.itens.map(e => [e.id, e]));
+  hist.itens = [...hist.itens.filter(e => !antes.some(a => a.id === e.id)), ...antes.filter(e => voltam.has(e.id) || agora.has(e.id)).map(e => agora.get(e.id) ?? e)];
+  renderHist();
+  if (document.activeElement === document.body) $('historico').querySelector(`li[data-id="${ids[0]}"] .hist-abrir`)?.focus();
+}
+// Lixeira de cada item. Se for a aberta, a tela vai para uma conversa nova antes.
 function apagarConversa(id) {
   if (emCurso.has(id)) return;
+  const antes = hist.itens.slice(), pos = Math.max(0, [...$('historico').querySelectorAll('.hist-item')].findIndex(li => li.dataset.id === id));
   falhas.delete(id); prontas.delete(id);
   if (id === conversa) nova();
   hist.itens = hist.itens.filter(e => e.id !== id);
-  enfileirar('/api/conversas/ocultar', { ids: [id] });
   gravarHist(); renderHist();
+  apagarComDesfazer('Conversa apagada', [id], antes, pos);
 }
-// "Apagar" só esconde no banco: a linha fica.
+// Apagar histórico: todas menos a aberta e as que estão respondendo.
 function limparHistorico() {
   const fica = e => e.id === conversa || emCurso.has(e.id);
-  const ids = hist.itens.filter(e => !fica(e)).map(e => e.id);
+  const antes = hist.itens.slice(), ids = antes.filter(e => !fica(e)).map(e => e.id);
+  if (!ids.length) return;
   hist.itens = hist.itens.filter(fica);
-  if (ids.length) enfileirar('/api/conversas/ocultar', { ids });
   gravarHist(); renderHist();
+  apagarComDesfazer('Histórico apagado', ids, antes);
 }
 // De volta à aba: outro aparelho pode ter gravado depois. Recarrega a lista e, se a conversa aberta mudou lá, redesenha.
 async function recarregar() {

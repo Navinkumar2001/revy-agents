@@ -21,7 +21,7 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
   const raiz = el('div', 'ligar');
   const form = el('form', 'ligar-busca'); form.setAttribute('role', 'search');
   form.innerHTML = LUPA;
-  const campo = el('input'); campo.type = 'search'; campo.placeholder = 'Buscar app para ligar ao escritório'; campo.setAttribute('aria-label', 'Buscar app para ligar ao escritório');
+  const campo = el('input'); campo.type = 'search'; campo.placeholder = 'Buscar app'; campo.setAttribute('aria-label', 'Buscar app para ligar ao escritório');
   campo.autocomplete = 'off'; campo.spellcheck = false; campo.maxLength = 40;
   const buscar = el('button', 'ligar-ir', 'Buscar'); buscar.type = 'submit';
   form.append(campo, buscar);

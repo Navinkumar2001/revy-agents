@@ -11,6 +11,8 @@ export const MOTIVOS_DA_VOZ = {
   queda: 'A conversa por voz caiu. Toque em Falar para tentar de novo.',
 };
 
+// Para o dono, só a frase de NAO_PRONTA; o técnico (`partes`: variável, .env, gateway) vai num "Detalhes" fechado.
+const NAO_PRONTA = 'A voz ainda não está pronta. Avise quem instalou a Revy.';
 const FRASE_GATEWAY = 'O gateway ainda não carregou a voz. Reinicie o gateway.';
 // O servidor não conhece mais esta chamada (teto, segunda chamada, reinício do painel): a tela fecha como numa queda.
 const encerradaNoServidor = (e) => [403, 404, 410].includes(e?.status);
@@ -25,17 +27,17 @@ export function fraseDaFalta(falta) {
   const quais = [];
   if (chave) quais.push(['a chave do Gemini', 'GEMINI_API_KEY']);
   if (token) quais.push(['o token do gateway', 'OPENCLAW_GATEWAY_TOKEN']);
-  const partes = ['A voz ainda não está pronta: falta '];
+  const partes = ['Falta '];
   quais.forEach(([nome, variavel], i) => { partes.push(`${i ? ' e ' : ''}${nome} (`, { codigo: variavel }, ')'); });
   partes.push(` no .env do servidor. ${AVISO_FIM}`);
-  return { status: chave ? (token ? 'Falta configurar a voz' : 'Falta a chave do Gemini') : 'Falta o token do gateway', partes };
+  return { status: 'Falta configurar a voz', texto: NAO_PRONTA, partes };
 }
 
 // A mensagem do servidor no /iniciar -> o que a tela mostra. "O gateway não carregou a voz" é o 503 de sessão recusada.
 export function quadroDoErroDeIniciar(mensagem) {
   const m = String(mensagem ?? '');
-  if (/não está disponível agora/i.test(m)) return { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Falta reiniciar o gateway', texto: FRASE_GATEWAY };
-  if (/não está ligada/i.test(m)) return { estado: 'nao-pronta', sinal: 'chave', status: 'A voz ainda não está pronta', texto: `A voz ainda não está ligada no servidor. ${AVISO_FIM}` };
+  if (/não está disponível agora/i.test(m)) return { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Falta reiniciar o agente', texto: NAO_PRONTA, partes: [FRASE_GATEWAY] };
+  if (/não está ligada/i.test(m)) return { estado: 'nao-pronta', sinal: 'chave', status: 'Falta ligar a voz', texto: NAO_PRONTA, partes: [`A voz ainda não está ligada no servidor. ${AVISO_FIM}`] };
   return { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Não consegui conectar a voz', texto: m && m.length < 160 ? m : 'Tente de novo em instantes.' };
 }
 
@@ -106,14 +108,16 @@ function montarDom() {
   const estado = el('p', { id: 'voz-estado', classe: 'vz-estado', atributos: { role: 'status' } });
   const legenda = el('p', { id: 'voz-legenda', classe: 'vz-legenda' });
   const falta = el('p', { id: 'voz-falta', classe: 'vz-falta', atributos: { hidden: '' } });
+  const detalhesTexto = el('p', {});
+  const detalhes = el('details', { id: 'voz-detalhes', classe: 'vz-detalhes', atributos: { hidden: '' } }, el('summary', {}, 'Detalhes'), detalhesTexto);
   const aprovacao = el('section', { id: 'voz-aprovacao', classe: 'cv-aprov pendente esperando vz-aprov', atributos: { 'aria-labelledby': 'voz-aprov-acao', hidden: '' } });
-  const centro = el('div', { classe: 'vz-centro' }, orbe, sinal, estado, legenda, falta, aprovacao);
+  const centro = el('div', { classe: 'vz-centro' }, orbe, sinal, estado, legenda, falta, detalhes, aprovacao);
   const encerrarTexto = el('span', { id: 'voz-encerrar-t', texto: 'Encerrar' });
   const encerrar = el('button', { id: 'voz-encerrar', classe: 'vz-encerrar', atributos: { type: 'button' } }, icone(ICONES.desligar, { classe: 'vz-encerrar-ic' }), encerrarTexto);
   const pe = el('div', { classe: 'vz-pe' }, encerrar, el('p', { classe: 'vz-dica', texto: 'Esc também encerra' }));
   const tela = el('div', { id: 'voz-tela', classe: 'vz', atributos: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'voz-titulo', 'data-estado': 'conectando', hidden: '' } },
     el('h2', { id: 'voz-titulo', classe: 'visually-hidden', texto: 'Conversa por voz' }), teto, centro, pe);
-  return { botao, tela, orbe, sinal, sinais, teto, tetoTempo, estado, legenda, falta, aprovacao, encerrar, encerrarTexto };
+  return { botao, tela, orbe, sinal, sinais, teto, tetoTempo, estado, legenda, falta, detalhes, detalhesTexto, aprovacao, encerrar, encerrarTexto };
 }
 
 export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = () => '', aoFalar = () => {}, aoFechar = () => {}, aoErro = () => {} }) {
@@ -140,7 +144,9 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     d.orbe.toggleAttribute('hidden', true); d.sinal.toggleAttribute('hidden', false);
     for (const [nome, s] of Object.entries(d.sinais)) s.toggleAttribute('hidden', nome !== q.sinal);
     d.falta.toggleAttribute('hidden', false);
-    d.falta.replaceChildren(...(q.partes ?? [q.texto]).map((p) => (typeof p === 'string' ? document.createTextNode(p) : el('code', { texto: p.codigo }))));
+    d.falta.textContent = q.texto ?? '';
+    d.detalhes.open = false; d.detalhes.toggleAttribute('hidden', !q.partes?.length);
+    d.detalhesTexto.replaceChildren(...(q.partes ?? []).map((p) => (typeof p === 'string' ? document.createTextNode(p) : el('code', { texto: p.codigo }))));
     d.encerrarTexto.textContent = 'Fechar';
   }
   function pintarChamada() {
@@ -150,7 +156,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     tela.classList.toggle('vz-esperando', esperando);
     tela.toggleAttribute('data-fechar', false);
     d.estado.textContent = esperando ? 'Esperando sua aprovação' : rotuloDaVoz(tela.dataset.estado, c.dados?.nome);
-    d.orbe.toggleAttribute('hidden', false); d.sinal.toggleAttribute('hidden', true); d.falta.toggleAttribute('hidden', true);
+    d.orbe.toggleAttribute('hidden', false); d.sinal.toggleAttribute('hidden', true); d.falta.toggleAttribute('hidden', true); d.detalhes.toggleAttribute('hidden', true);
     const aviso = c.aviso, mostrarLegenda = !esperando;
     d.legenda.toggleAttribute('hidden', !mostrarLegenda);
     if (aviso) { d.legenda.dataset.lado = aviso.lado; d.legenda.textContent = aviso.texto; }

@@ -464,7 +464,7 @@ test("rodarDevidos com rotinas: marca a sessão antes de perguntar, passa a mesm
   assert.ok(ordem.every((o) => o[1] === ordem[0][1]));
 });
 
-test("horário em português para o painel; o que não cabe numa frase volta cru", () => {
+test("horário em português para o painel; o que não cabe numa frase vira \"Horário personalizado\"", () => {
   const casos = {
     "0 3 1 1 *": "Dia 1º de janeiro, às 03:00",
     "0 8 * * 1-5": "De segunda a sexta, às 08:00",
@@ -477,8 +477,15 @@ test("horário em português para o painel; o que não cabe numa frase volta cru
     "0 9 1,15 * *": "Dias 1º e 15 de todo mês, às 09:00",
     "0 9 * * 1,3,5": "Segunda, quarta e sexta, às 09:00",
     "0 9 1 * 1": "Dia 1º de todo mês e toda segunda, às 09:00",
-    "0 8 */2 * *": "0 8 */2 * *",
-    "0 */2 * * *": "0 */2 * * *",
+    "*/30 9-18 * * 1-5": "De segunda a sexta, a cada 30 minutos, das 09:00 às 18:30",
+    "*/15 8-12 * * *": "Todo dia, a cada 15 minutos, das 08:00 às 12:45",
+    "0 9-18 * * 1-5": "De segunda a sexta, de hora em hora, das 09:00 às 18:00",
+    "30 8-17 * * *": "Todo dia, de hora em hora, das 08:30 às 17:30",
+    "0 */2 * * *": "Todo dia, a cada 2 horas",
+    "15 */3 * * *": "Todo dia, a cada 3 horas, aos 15 minutos",
+    "0 8-18/2 * * 1-5": "De segunda a sexta, a cada 2 horas, das 08:00 às 18:00",
+    "0 8 */2 * *": "Horário personalizado",
+    "5,35 9,14 * * *": "Horário personalizado",
     "nunca": "Horário inválido",
   };
   for (const [horario, texto] of Object.entries(casos)) assert.equal(descreverHorario(horario), texto, horario);

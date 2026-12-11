@@ -60,3 +60,25 @@ test('celular 390x844: o trilho vira barra no pé da tela, com os três lugares 
   assert.equal(itens.length, 3);
   assert.ok(itens.every(i => Math.abs(i.y - itens[0].y) < 2) && itens[0].x < itens[1].x && itens[1].x < itens[2].x, 'itens na mesma linha');
 });
+
+test('menu do perfil: aberto com o mouse, Esc fecha e devolve o foco ao botão; com o foco fora dele, também', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, true);
+  await p.click('#eu-botao');
+  await p.locator('#eu-menu:not([hidden])').waitFor();
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#eu-menu').isHidden(), true, 'Esc com o foco no botão fecha');
+  assert.equal(await p.getAttribute('#eu-botao', 'aria-expanded'), 'false');
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'eu-botao');
+  await p.click('#eu-botao');
+  await p.locator('#eu-menu:not([hidden])').waitFor();
+  await p.evaluate(() => document.activeElement.blur());
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#eu-menu').isHidden(), true, 'Esc com o foco na página fecha');
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'eu-botao');
+  // Pelo teclado, dentro do menu, segue igual.
+  await p.focus('#eu-botao'); await p.keyboard.press('ArrowDown');
+  await p.locator('#eu-menu:not([hidden])').waitFor();
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#eu-menu').isHidden(), true);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'eu-botao');
+});

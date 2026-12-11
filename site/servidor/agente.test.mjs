@@ -53,7 +53,7 @@ test('rotas novas recusam sem sessão, sem CSRF e com origem de fora', async t =
 test('mensagem chega ao agente com perfil do dono, conversa e prefixo de skill', async t => {
  const raiz = await fixture(t); const { post, get, chamadas } = await subir(t, raiz);
  const estado = await (await get('/api/agente')).json();
- assert.deepEqual(estado.agente, { disponivel: true, dono: 'ana', motivo: null, aviso: null });
+ assert.deepEqual(estado.agente, { disponivel: true, dono: 'ana', donoNome: 'Ana', motivo: null, aviso: null });
  const r = await post('/api/agente/mensagem', { texto: 'Olá', conversa: CONVERSA });
  assert.equal(r.status, 200); const corpo = await r.json(); assert.equal(corpo.mensagem, 'Oi, dono.'); assert.deepEqual(corpo.escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
  assert.deepEqual(chamadas[0].slice(0, 3), ['ana', `${NOTA}\nOlá`, CONVERSA]); assert.ok(chamadas[0][3] instanceof AbortSignal);
@@ -68,7 +68,7 @@ test('/api/skills/lista traz nome e descrição de cada skill do índice', async
  await writeFile(join(raiz, 'Skills/anotar/SKILL.md'), '---\nname: anotar\ndescription: Anota preferência da pessoa.\n---\n# Anotar\n');
  const { get } = await subir(t, raiz);
  const r = await get('/api/skills/lista');
- assert.equal(r.status, 200); assert.deepEqual((await r.json()).skills, [{ nome: 'anotar', descricao: 'Anota preferência da pessoa.' }]);
+ assert.equal(r.status, 200); assert.deepEqual((await r.json()).skills, [{ nome: 'anotar', titulo: 'Anotar', descricao: 'Anota preferência da pessoa.' }]);
 });
 
 test('criação pelo painel: o agente recebe nome, horário e a tool a usar', async t => {

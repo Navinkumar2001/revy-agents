@@ -44,5 +44,9 @@
 /* esteira do Desenvolvedor (esteira-config.mjs) */
 .esteira-config{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap-cartoes,18px)}
 .es-nota{margin:0 0 6px;color:var(--muted);font-size:13px}
-.es-skills{display:block;font:12px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.es-detalhes{margin-top:14px;font-size:13px;color:var(--muted)}
+.es-detalhes summary{cursor:pointer;width:max-content}
+.es-detalhes dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:10px 0 0}
+.es-detalhes dt{color:var(--text)}
+.es-detalhes dd{margin:0;font:12px var(--mono);overflow-wrap:anywhere}
 .es-tag{flex:none;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}

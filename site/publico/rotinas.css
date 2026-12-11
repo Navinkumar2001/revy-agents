@@ -37,11 +37,12 @@
 .dia-todo{margin-top:24px}
 .dia-todo ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .faixa{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px 18px;align-items:center;min-height:56px;padding:12px 18px;border-radius:12px;
-  border:1px solid color-mix(in srgb,var(--warn) 28%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--warn) 9%,transparent),color-mix(in srgb,var(--warn) 2%,transparent));cursor:pointer;transition:border-color .2s}
-.faixa:hover{border-color:color-mix(in srgb,var(--warn) 50%,transparent)}
+  border:1px solid var(--line);background:color-mix(in srgb,var(--hover) 66%,transparent);cursor:pointer;transition:background .2s,border-color .2s}
+/* Cor só para estado (DESIGN.md): a faixa e a hora de hoje são texto comum; o estado fica no ponto e na frase. */
+.faixa:hover{background:var(--line-forte);border-color:var(--line-forte)}
 .faixa:hover .faixa-nome{color:var(--claro)}
 .faixa:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
-.faixa-hora{font-size:13px;font-weight:650;color:var(--warn)}
+.faixa-hora{font-size:13px;font-weight:650;color:var(--text)}
 .faixa-nome{font-size:15px;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere;transition:color .2s}
 .faixa-dias{font-size:13px;color:var(--text)}
 .faixa-ultima{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--text)}
@@ -80,7 +81,6 @@
 .vez-frase{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:550;color:var(--text)}
 .vez[data-estado=falha]{border-color:color-mix(in srgb,var(--error) 45%,transparent);background:color-mix(in srgb,var(--error) 6%,transparent)}
 .vez[data-estado=falha] .vez-frase{color:var(--red)}
-.vez[data-estado=previsto] .vez-hora{color:var(--amber)}
 .vez[data-lembrete]{border-color:color-mix(in srgb,var(--warn) 38%,transparent)}
 .vez[data-lembrete] .vez-frase{color:var(--warn)}
 .coluna[data-quando=passou] .vez-nome{color:var(--text)}
@@ -177,7 +177,9 @@
 .falha-ico{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:color-mix(in srgb,var(--error) 12%,transparent);color:var(--red)}
 .falha-ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .falha-leitura strong{font-size:14px;color:var(--ink)}
-.falha-leitura p{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--red);overflow-wrap:anywhere}
+/* O detalhe do servidor é técnico: fica pequeno e cinza, abaixo da frase. */
+.falha-leitura p{margin:2px 0 0;font-size:12px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.falha-leitura p:empty{display:none}
 
 .vazio-rotinas{margin:28px auto 8px;max-width:520px;text-align:center;display:grid;justify-items:center;gap:12px}
 .vazio-rotinas p{margin:0;font-size:14px;line-height:1.65;color:var(--muted);text-wrap:pretty}
@@ -197,7 +199,7 @@
 @keyframes fundo-entra{from{opacity:0}}
 .ficha-rolo{flex:1;min-height:0;overflow:auto;padding:24px 24px 12px;overscroll-behavior:contain}
 .ficha-cab{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:14px;align-items:center}
-.ficha-ico{display:grid;place-items:center;width:48px;height:48px;border-radius:13px;background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--amber)}
+.ficha-ico{display:grid;place-items:center;width:48px;height:48px;border-radius:13px;background:var(--raised);border:1px solid var(--line);color:var(--text)}
 .ficha-ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ficha-rotina[data-ligada=false] .ficha-ico{background:var(--raised);color:var(--muted)}
 .ficha-titulo{min-width:0}
@@ -231,7 +233,7 @@
 .ficha-bloco h3{margin:0 0 12px;font-size:13px;font-weight:650;color:var(--muted)}
 .ficha-quando{margin:0;font-size:17px;font-weight:650;letter-spacing:-.02em}
 .ficha-proxima{margin:6px 0 0;font-size:13px;color:var(--muted)}
-.ficha-proxima b{color:var(--amber);font-weight:650}
+.ficha-proxima b{color:var(--text);font-weight:650}
 .ficha-horario{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px 14px;margin-top:18px}
 .campo{display:grid;gap:8px;min-width:0}
 .campo-hora{flex:0 0 auto}

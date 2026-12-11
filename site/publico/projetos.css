@@ -104,7 +104,9 @@
 .cracha-troca svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .cracha-ico:hover .cracha-troca,.cracha-ico:focus-visible .cracha-troca,.cracha-ico.sobre .cracha-troca{opacity:1}
 .cracha-ico.sobre{outline:2px dashed var(--claro);outline-offset:4px}
-@media(hover:none){.cracha-troca{opacity:1;inset:auto 4px 4px auto;width:30px;height:30px;border-radius:50%;background:var(--acao);color:var(--on-accent);border:2px solid var(--surface)}.cracha-troca svg{width:17px;height:17px}}
+/* No toque a câmera fica sempre à mostra, no canto e meio para fora do crachá: dentro dele cobria a letra. */
+@media(hover:none){.cracha-ico{overflow:visible}.cracha-letra{border-radius:inherit;overflow:hidden}
+  .cracha-troca{opacity:1;inset:auto -4px -10px auto;width:26px;height:26px;border-radius:50%;background:var(--acao);color:var(--on-accent);border:2px solid var(--surface)}.cracha-troca svg{width:15px;height:15px}}
 .projetos .tirar-imagem{align-self:center;min-height:32px;padding:4px 6px;font-size:13px}
 .projetos .tirar-imagem:hover{color:var(--red)}
 .cracha-ico::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 12%,transparent);transition:box-shadow .2s}
@@ -179,6 +181,8 @@
 .projetos .abas button{min-height:42px;padding:8px 14px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
 .projetos .abas button:hover{color:var(--ink);background:none}
 .projetos .abas button[aria-selected=true]{color:var(--gelo);border-bottom-color:var(--claro)}
+/* Celular: as abas dividem a faixa e a contagem desce de linha só se não couber; nada fica cortado na borda. */
+@media(max-width:700px){.abas{gap:0}.projetos .abas button{flex:1 1 auto;min-width:0;padding:8px 4px;font-size:11px;letter-spacing:.04em;white-space:normal;line-height:1.3}}
 .painel-aba{margin-top:8px}
 .cliente{width:min(100%,var(--col));padding-top:20px}
 .simples{width:min(100%,var(--col));padding-top:8px}

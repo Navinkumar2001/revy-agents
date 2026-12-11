@@ -55,7 +55,8 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   };
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
-  const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+  const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
+  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
@@ -64,7 +65,7 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   const s = criarServidor({ raiz, ...(voz && { voz }), ...(banco && { banco }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
-  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, iniciosDaVoz, travar: (f) => { segurar = f; } };
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, ocultadas, iniciosDaVoz, travar: (f) => { segurar = f; } };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
@@ -152,6 +153,182 @@ test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o s
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
   assert.equal('agente' in r.posts.find((x) => x.url === '/api/agente/mensagem').corpo, false);
+});
+
+// Apagar some na hora e só chega ao banco quando o aviso com Desfazer vai embora (6 s); Desfazer traz de volta e nada é enviado.
+const ocultar = (r) => r.posts.filter((x) => x.url === '/api/conversas/ocultar');
+const fingirOcultar = (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ json: { ocultas: 1 } }));
+test('Apagar histórico: some na hora, "Histórico apagado · Desfazer" por 6 s e só então o POST; Desfazer traz de volta', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#hist-limpar').click();
+  assert.deepEqual(await titulos(r.p), []);
+  const aviso = r.p.locator('.toast');
+  await aviso.waitFor();
+  assert.equal(await aviso.locator('.toast-texto').textContent(), 'Histórico apagado');
+  assert.equal(await aviso.getByRole('button', { name: 'Desfazer' }).count(), 1);
+  await aviso.getByRole('button', { name: 'Desfazer' }).click();
+  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  assert.equal(await r.p.locator('.toast').count(), 0);
+  await r.p.waitForTimeout(6500);
+  assert.deepEqual(ocultar(r), [], 'desfeito: nada vai ao banco');
+  // De novo, sem desfazer: o POST só sai depois do aviso.
+  const clique = Date.now();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.waitForTimeout(4000);
+  assert.deepEqual(ocultar(r), [], 'ainda dentro do prazo do Desfazer');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 5000 });
+  await r.p.waitForTimeout(300);
+  assert.equal(ocultar(r).length, 1);
+  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
+  assert.ok(Date.now() - clique >= 5500, 'o POST esperou o aviso');
+  assert.deepEqual(await titulos(r.p), []);
+  assert.deepEqual(r.erros, []);
+});
+
+// Só teclado: Tab até a lixeira, Enter; o foco vai para o Desfazer (não cai no body) e volta para a lista quando o aviso sai.
+const focado = (p) => p.evaluate(() => { const a = document.activeElement; return a === document.body ? 'body' : a.id ? '#' + a.id : a.className + (a.closest('.hist-item') ? ' ' + a.closest('.hist-item').querySelector('.hist-titulo').textContent : ''); });
+async function tabAte(p, alvo) {
+  for (let i = 0; i < 40; i++) { if (await p.evaluate(alvo)) return; await p.keyboard.press('Tab'); }
+  throw new Error('Tab não chegou: ' + await focado(p));
+}
+const lixeiraDa = (titulo) => new Function(`const a = document.activeElement; return a?.classList.contains('hist-apagar') && a.closest('.hist-item').textContent.includes(${JSON.stringify(titulo)});`);
+test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter desfaz e o foco volta na conversa; no prazo, o foco vai para a vizinha', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await tabAte(r.p, lixeiraDa('Conversa antiga'));
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual(await titulos(r.p), ['Conversa da Revy']);
+  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Conversa apagada');
+  assert.equal(await focado(r.p), 'toast-acao', 'o foco foi para o Desfazer');
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  assert.equal(await focado(r.p), 'hist-abrir Conversa antiga', 'o foco volta para a conversa que voltou');
+  // Sem desfazer: o prazo corre com o foco no Desfazer, o POST sai e o foco vai para a conversa que ficou.
+  await r.p.keyboard.press('Tab');
+  assert.equal(await r.p.evaluate(lixeiraDa('Conversa antiga')), true);
+  await r.p.keyboard.press('Enter');
+  assert.equal(await focado(r.p), 'toast-acao');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
+  await r.p.waitForTimeout(300);
+  assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
+  assert.equal(await focado(r.p), 'hist-abrir Conversa da Revy', 'o foco fica na lista, na vizinha');
+  // Apagar histórico pelo teclado: lista vazia, o foco termina em "Nova conversa".
+  await tabAte(r.p, () => document.activeElement?.id === 'hist-limpar');
+  await r.p.keyboard.press('Enter');
+  assert.equal(await focado(r.p), 'toast-acao');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
+  assert.deepEqual(await titulos(r.p), []);
+  assert.equal(await focado(r.p), '#nova-conversa');
+  assert.deepEqual(r.erros, []);
+});
+
+// Sair da página fecha a janela do Desfazer: o que estava pendente (o da tela e o da fila) é gravado na saída.
+test('apagar e sair da página antes dos 6 s: a exclusão sai na saída, a da fila também', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa');
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  await r.p.locator('#hist-limpar').click();
+  await r.p.waitForTimeout(1000);
+  assert.deepEqual(r.ocultadas, []);
+  await r.p.goto(r.url + '/mapa');
+  await r.p.waitForTimeout(500);
+  assert.deepEqual(r.ocultadas, [[ID(2)], [ID(1)]]);
+});
+
+test('aba escondida antes dos 6 s: a exclusão é gravada e o aviso sai', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  await r.p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await r.p.waitForTimeout(500);
+  assert.equal(ocultar(r).length, 1);
+  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
+  assert.equal(await r.p.locator('.toast').count(), 0);
+  assert.deepEqual(r.erros, []);
+});
+
+test('aba escondida e a gravação falha: ao voltar para a aba, avisa "Histórico não salvo" e a lista volta', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ status: 500, json: { erro: 'falhou' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const antes = await r.p.locator('.hist-titulo').count();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  const aba = (estado) => r.p.evaluate((e) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => e }); document.dispatchEvent(new Event('visibilitychange')); }, estado);
+  await aba('hidden');
+  await r.p.waitForTimeout(500);
+  assert.equal(await r.p.locator('.toast').count(), 0, 'escondida, nada aparece');
+  await aba('visible');
+  await r.p.locator('.toast', { hasText: 'Histórico não salvo' }).waitFor({ timeout: 3000 });
+  assert.equal(await r.p.locator('.hist-titulo').count(), antes, 'as conversas que não saíram do banco voltam à lista');
+  assert.deepEqual(r.erros, []);
+});
+
+test('histórico que não abriu: o aviso na linha de status some quando a conversa seguinte grava', sem, async (t) => {
+  let falhar = true;
+  const preparar = (p) => p.route((u) => new URL(u).pathname === '/api/conversas', (x) => (falhar ? x.fulfill({ status: 503, json: { erro: 'Não consegui ler o histórico agora.' } }) : x.fallback()));
+  const r = await abrir(t, '/conversa', { preparar });
+  await r.p.locator('#mensagem-status:not([hidden])', { hasText: 'Não consegui ler o histórico agora.' }).waitFor();
+  falhar = false;
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  for (let i = 0; i < 60 && !r.posts.some((x) => x.url === '/api/conversas/salvar'); i++) await r.p.waitForTimeout(50);
+  await r.p.waitForFunction(() => document.getElementById('mensagem-status').hidden, null, { timeout: 5000 });
+});
+
+test('gravar o histórico falha: avisa no toast, como a exclusão que não salvou, e não na linha de status', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/salvar', (x) => x.fulfill({ status: 500, json: { erro: 'Disco cheio.' } })) });
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.locator('.toast', { hasText: 'Histórico não salvo' }).waitFor({ timeout: 5000 });
+  assert.equal(await r.p.locator('#mensagem-status').evaluate((n) => n.hidden || !n.textContent.includes('Histórico')), true);
+});
+
+test('agente fora do ar: a mensagem que não foi volta ao campo e não deixa um item vazio no histórico', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const antes = await titulos(r.p);
+  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.locator('#chat-erro:not([hidden])').waitFor();
+  assert.equal(await r.p.locator('#chat-erro').textContent(), 'O agente está fora do ar.');
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'oi', 'o texto volta ao campo');
+  assert.deepEqual(await titulos(r.p), antes, 'nenhum item "oi" vazio na lista');
+  await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor(); await r.p.locator('.hist-titulo').first().waitFor();
+  assert.deepEqual(await titulos(r.p), antes, 'nem depois de recarregar');
+  assert.deepEqual(r.erros, []);
+});
+
+test('cabeçalho da conversa: o agente é de uma pessoa, dita pelo nome, sem "perfil" e sem id', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
+  await r.p.waitForFunction(() => document.getElementById('nome-agente')?.textContent.trim());
+  assert.equal(await r.p.locator('#nome-agente').textContent(), 'Agente de Ana');
+});
+
+test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece depois dele', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const clique = Date.now();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  await r.p.waitForTimeout(1000);
+  // O mesmo módulo que a página usa: o servidor põe `?v=` no endereço, e outro endereço seria outra fila.
+  await r.p.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => new URL(n).pathname === '/toast.mjs');
+    const { mostrarAviso } = await import(url);
+    mostrarAviso('Salvo.');
+  });
+  await r.p.waitForTimeout(300);
+  assert.deepEqual(ocultar(r), [], 'o "Salvo" não encerrou o Desfazer');
+  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Histórico apagado');
+  assert.equal(await r.p.locator('.toast-acao').textContent(), 'Desfazer');
+  await r.p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Salvo.', null, { timeout: 8000 });
+  assert.ok(Date.now() - clique >= 5500, 'o "Salvo" esperou o Desfazer sair');
+  await r.p.waitForTimeout(300);
+  assert.equal(ocultar(r).length, 1, 'a exclusão foi gravada quando o Desfazer saiu');
+  assert.deepEqual(r.erros, []);
 });
 
 test('?abrir= de uma conversa de agente: o agente e o modelo vêm da conversa, sem linha de troca', sem, async (t) => {
@@ -284,10 +461,10 @@ const ETAPA_RODANDO = [{ conversa: ID(7), texto: 'prompt da etapa', agente: 'des
 test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andamento e os arquivos', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Grill ✓ Spec ✓ Aprovação ▸ Dev ○ PR');
-  assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Dev');
-  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['decisoes.md', 'spec.md']);
-  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+  assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Entender ✓ Plano ✓ Aprovação ▸ Fazer ○ Revisar');
+  assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Fazer');
+  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['Decisões', 'Plano']);
+  await r.p.locator('.es-link', { hasText: 'Plano' }).click();
   assert.match(await r.p.locator('#esteira-ponta .es-arquivo').innerText(), /Fazer a tela\./);
   assert.deepEqual(r.erros, []);
 });
@@ -352,6 +529,7 @@ test('esteira: Mandar na main só existe quando o servidor permite', sem, async 
   await sem_.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   assert.equal(await sem_.p.getByRole('button', { name: 'Mandar na main' }).count(), 0);
   assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').getAttribute('href'), 'https://github.com/gacherubini/app-a/pull/3');
+  assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').innerText(), 'Ver as mudanças');
   const com = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: true }, { estado: 'pr-pronta', etapa: 'pr' }) }) });
   await com.p.getByRole('button', { name: 'Mandar na main' }).click();
   await com.p.getByRole('button', { name: 'Confirmar: mandar na main?' }).waitFor();
@@ -378,7 +556,7 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
   await r.p.locator('.cv-cartao-topo').click();
-  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Dev começou/);
+  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Começou a etapa Fazer/);
   assert.equal(await r.p.locator('#cancelar').isVisible(), true);
   assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
   await r.p.locator('#cancelar').click();
@@ -389,6 +567,20 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
+});
+
+test('passo de skill: diz o título da skill (de /api/skills/lista) e deixa o slug só na dica', sem, async (t) => {
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', skill: 'relatorio-semanal' }];
+  const preparar = async (p) => {
+    await stubEsteira({ card: CARD(), passos })(p);
+    await p.route('**/api/skills/lista', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ skills: [{ nome: 'relatorio-semanal', titulo: 'Relatório da semana', descricao: '' }] }) }));
+  };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('.cv-cartao-topo').click();
+  const nome = r.p.locator('.cv-passo-nome', { hasText: 'Usando a skill' });
+  assert.equal(await nome.innerText(), 'Usando a skill Relatório da semana…');
+  assert.equal(await nome.getAttribute('title'), 'relatorio-semanal');
 });
 
 test('esteira: Novo pedido usa o seletor da conversa (Claude Code e Claude Code (DeepSeek), com esforço), sem o OpenClaw nem o padrão da conta', sem, async (t) => {
@@ -485,7 +677,8 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   }
   assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code');
   assert.equal(await r.p.locator('#escolher-esforco option:checked').innerText(), 'máximo');
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a · projeto app-a');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: App a');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
   assert.match(await r.p.locator('#faixa-esteira .es-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
   // DeepSeek: travado, e sem a pílula da conta.
@@ -505,7 +698,7 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   assert.equal(await antigo.p.locator('#escolher-modelo').isDisabled(), true);
   assert.equal(await antigo.p.locator('#escolher-esforco').isVisible(), false);
   assert.equal(await antigo.p.locator('#escolher-conta').inputValue(), 'pessoal');
-  assert.equal(await antigo.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a');
+  assert.equal(await antigo.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: App a');
   assert.deepEqual([...r.erros, ...ds.erros, ...antigo.erros], []);
 });
 
@@ -525,7 +718,7 @@ test('esteira: card sem repo mostra a pergunta do repo com as opções e o Outro
   // "Outro" é o único jeito de digitar um repo fora das opções: tem cara de campo (borda e cantos de 10px).
   const campo = await r.p.locator('.es-outro input').evaluate((e) => { const c = getComputedStyle(e); return { borda: c.borderTopWidth, estilo: c.borderTopStyle, raio: c.borderTopLeftRadius }; });
   assert.deepEqual(campo, { borda: '1px', estilo: 'solid', raio: '10px' });
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: a escolher');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: a escolher');
   // O pedido do dono vem antes da pergunta e do Cancelar card.
   await r.p.locator('#conversa .cv-msg.user').first().waitFor();
   assert.deepEqual(await depoisDoPedido(r.p, ['.es-pergunta', '.es-cancelar']), [true, true]);
@@ -586,7 +779,7 @@ test('esteira: o que a pessoa marcou ou escreveu na pergunta sobrevive à atuali
   await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
   await r.p.locator('input[name=o1]').fill('Só a home');
   estado.card = CARD({ perguntaAberta: PERGUNTA, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'pr', estado: 'agora' }] }, { estado: 'grill', etapa: 'grill' });
-  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ PR'));
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ Revisar'));
   assert.equal(await r.p.locator('input[name=q0][value="Reusar"]').isChecked(), true);
   assert.equal(await r.p.locator('input[name=o1]').inputValue(), 'Só a home');
 });
@@ -685,7 +878,7 @@ test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false }) }) });
   await r.p.locator('.es-qa').waitFor();
   const faixa = (await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ');
-  assert.match(faixa, /▸ QA ○ Review/);
+  assert.match(faixa, /▸ Testar ○ Conferir/);
   const qa = await r.p.locator('.es-qa').innerText();
   assert.match(qa, /✓/); assert.match(qa, /✗/);
   assert.equal(await r.p.locator('.es-qa img').count(), 1);
@@ -789,7 +982,7 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   const { frame } = await quadroDoDesign(r);
   await frame.evaluate(() => { window.__marca = 1; });
   // Repintar a ponta (abrir o spec.md) põe o arquivo antes do pacote e não recarrega a tela.
-  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+  await r.p.locator('.es-link', { hasText: 'Plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
   assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote');
   assert.equal(await frame.evaluate(() => window.__marca), 1);

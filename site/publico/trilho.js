@@ -48,10 +48,11 @@ if (botao && menu) {
   botao.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); abrir(true, true); } });
   menu.addEventListener('keydown', e => {
     const itens = [...menu.querySelectorAll('[role=menuitem]')], i = itens.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.preventDefault(); abrir(false, true); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); itens[(i + (e.key === 'ArrowDown' ? 1 : -1) + itens.length) % itens.length].focus(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); itens[(i + (e.key === 'ArrowDown' ? 1 : -1) + itens.length) % itens.length].focus(); }
     else if (e.key === 'Tab') abrir(false, false);
   });
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && !botao.contains(e.target)) abrir(false, false); });
+  // Esc fecha o menu de onde estiver o foco (no botão, depois de abrir com o mouse, ou dentro do menu) e o devolve ao botão.
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); abrir(false, true); } });
   fetch('/api/perfil', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => { if (p) pintarAvatar(p); }).catch(() => {});
 }

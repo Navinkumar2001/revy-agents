@@ -13,9 +13,9 @@ export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cance
 export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente }) => ({ texto, conversa, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
 
 const ROTULOS = {
-  logado: ['logado', 'Claude Code logado na VPS.'],
-  expirou: ['login expirou', 'O login do Claude Code expirou: rode /login na VPS.'],
-  ausente: ['binário ausente', 'O binário claude não está instalado na VPS.'],
+  logado: ['logado', 'Claude Code conectado.'],
+  expirou: ['login expirou', 'O login do Claude Code expirou. Entre de novo em Meu perfil, Contas do Claude.'],
+  ausente: ['não instalado', 'O Claude Code não está instalado. Avise quem instalou a Revy.'],
 };
 // Estado desconhecido ou torto vale "login expirou" (mesma regra do servidor).
 export function bolinha(estado) {
@@ -60,9 +60,9 @@ export function contaDaConversa({ contas, padrao, escolhida, skill, projeto } = 
   return { conta, aviso: perdida ? `A conta ${perdida} não existe mais; usando ${conta}.` : null };
 }
 
-// A opção do seletor: "trabalho · 5h 34% · 7d 65%"; janela sem leitura fica de fora.
+// A opção do seletor: "trabalho · 5 horas: 34% · semana: 65%"; janela sem leitura fica de fora.
 export function rotuloDaConta(conta) {
   const j = conta?.limites?.janelas ?? {};
-  const pct = (janela, rotulo) => (Number.isFinite(janela?.uso) ? `${rotulo} ${Math.round(janela.uso * 100)}%` : null);
-  return [conta?.nome ?? '', pct(j.cincoHoras, '5h'), pct(j.seteDias, '7d')].filter(Boolean).join(' · ');
+  const pct = (janela, rotulo) => (Number.isFinite(janela?.uso) ? `${rotulo}: ${Math.round(janela.uso * 100)}%` : null);
+  return [conta?.nome ?? '', pct(j.cincoHoras, '5 horas'), pct(j.seteDias, 'semana')].filter(Boolean).join(' · ');
 }

@@ -53,17 +53,26 @@ export function listarSkill(raiz,skill) {
  visitar(pasta);
  return arquivos.sort((a,b)=>a.nome==='SKILL.md'?-1:b.nome==='SKILL.md'?1:a.nome.localeCompare(b.nome));
 }
+// O nome da skill para o dono: o primeiro "# " do SKILL.md; sem ele, o slug em palavras ("fechar-mes" vira "Fechar mes").
+export function tituloDaSkill(conteudo, slug) {
+ const corpo = String(conteudo ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---/, '');
+ const h1 = /^# (.+)$/m.exec(corpo)?.[1].trim();
+ if (h1) return h1;
+ const t = String(slug).replace(/[-_]+/g, ' ').trim();
+ return t ? t[0].toUpperCase() + t.slice(1) : String(slug);
+}
 // Nome e primeira linha da descrição de cada skill do índice, para o autocomplete `/` da conversa.
 export function resumirSkills(raiz) {
  const indice = readFileSync(join(raiz,'SKILLS.md'),'utf8'), lista = [];
  for (const [,nome] of indice.matchAll(/^\|\s*`([a-z][a-z0-9-]*)`\s*\|/gm)) {
-  let descricao = '', contaClaude = '';
+  let descricao = '', contaClaude = '', titulo = '';
   try {
-   const cab = ler(pastaSkill(raiz,nome),'SKILL.md').conteudo.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+   const conteudo = ler(pastaSkill(raiz,nome),'SKILL.md').conteudo, cab = conteudo.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+   titulo = tituloDaSkill(conteudo, nome);
    descricao = cab?.[1].match(/^description:\s*(.*)$/m)?.[1].replace(/^["']|["']$/g,'').trim() ?? '';
    contaClaude = cab?.[1].match(/^conta-claude:\s*(.*)$/m)?.[1].replace(/^["']|["']$/g,'').trim() ?? '';
   } catch { continue; }
-  lista.push({nome,descricao:descricao.slice(0,160),...(contaClaude && {contaClaude})});
+  lista.push({nome,titulo,descricao:descricao.slice(0,160),...(contaClaude && {contaClaude})});
  }
  return lista.sort((a,b)=>a.nome.localeCompare(b.nome));
 }

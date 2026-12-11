@@ -126,6 +126,36 @@ test('a rotina que roda a cada 30 min vira uma faixa em cima, e o "Agora" só ap
   assert.ok(await y('.agora') < await y('.coluna[data-quando="hoje"] .vez[data-rotina="r4"]'));
 });
 
+// DESIGN.md: cor só para estado. A hora que ainda vai rodar hoje e a faixa do dia todo são texto comum.
+test('cor só para estado: a hora prevista de hoje e a faixa do dia todo não usam âmbar', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t);
+  await p.locator('#dia-todo .faixa').waitFor();
+  const cor = (loc, prop = 'color') => loc.first().evaluate((n, x) => getComputedStyle(n)[x], prop);
+  const ambar = await p.evaluate(() => [...['--amber', '--warn']].map((v) => { const s = document.createElement('span'); s.style.color = `var(${v})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }));
+  const comum = await cor(carta(p, 'r2', '2026-12-08').locator('.vez-hora'));
+  assert.equal(await carta(p, 'r2').getAttribute('data-estado'), 'previsto');
+  assert.equal(await cor(carta(p, 'r2').locator('.vez-hora')), comum, 'a hora de hoje tem a cor da hora dos outros dias');
+  const faixa = p.locator('#dia-todo .faixa[data-rotina="r3"]');
+  assert.ok(!ambar.includes(await cor(faixa.locator('.faixa-hora'))), 'a frequência da faixa sem âmbar');
+  const css = readFileSync(new URL('../publico/rotinas.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css.match(/\.faixa\{[^}]*\}/)[0], /--warn|--amber/, 'a faixa não puxa a cor de atenção');
+  // Na ficha também: a próxima vez e o ícone não são estado.
+  for (const sel of ['.ficha-ico', '.ficha-proxima b']) assert.doesNotMatch(css.match(new RegExp(sel.replace(/\./g, '\\.') + '\\{[^}]*\\}'))[0], /--warn|--amber/, sel);
+});
+
+test('a ficha diz o horário em palavras; o que não cabe numa frase diz "Horário personalizado" e guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t, { crons: [...CRONS_RICAS, { id: 'r9', pessoa: 'ana', nome: 'Dia sim, dia não', horario: '0 8 */2 * *', pedido: 'olhar', enviaPara: [] }] });
+  await carta(p, 'r9').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Horário personalizado');
+  assert.equal(await p.locator('#ficha-quando').getAttribute('title'), '0 8 */2 * *');
+  await p.keyboard.press('Escape');
+  await carta(p, 'agenda').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Todo dia, às 07:00');
+  assert.equal(await p.locator('#ficha-quando').getAttribute('title'), null, 'sem dica quando a frase já diz tudo');
+});
+
 test('dia sem nada: "Nada programado"', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { crons: [{ id: 'so-sabado', pessoa: 'ana', nome: 'Só no sábado', horario: '0 8 * * 6', pedido: 'x', enviaPara: [] }] });
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
@@ -200,6 +230,12 @@ test('clique no cartão abre a ficha; trocar o horário grava, manda HH:MM e mov
   await p.locator('#ficha-dias').selectOption('todos');
   await p.locator('#ficha-salvar-horario').click();
   await p.locator('#ficha-quando', { hasText: 'Todo dia, às 07:30' }).waitFor();
+  await p.locator('.toast', { hasText: 'Horário salvo. A próxima execução já segue o novo.' }).waitFor();
+  // A ficha é um diálogo modal: o aviso tem de ficar por cima dele, não atrás do fundo borrado. Fora do diálogo tudo é inerte
+  // (elementFromPoint não acha), então o teste olha a camada de cima: o contêiner do aviso é um popover aberto.
+  assert.equal(await p.locator('dialog#ficha-rotina').evaluate((d) => d.matches(':modal')), true);
+  assert.equal(await p.locator('#avisos').evaluate((c) => c.matches(':popover-open')), true, 'o aviso sobe para a camada de cima, acima da ficha');
+  assert.doesNotMatch(await p.locator('#ficha-proxima').textContent(), /Horário salvo/);
   assert.equal(lerRotina(raiz, 'r1').horario, '30 7 * * *');
   await p.waitForFunction(() => document.querySelector('.coluna[data-quando="hoje"] .vez[data-rotina="r1"] .vez-hora')?.textContent === '07:30');
   assert.equal(await carta(p, 'r1').getAttribute('data-estado'), 'sem registro');
@@ -317,6 +353,16 @@ test('vazio e erro de leitura', { skip: !CHROME, timeout: 60000 }, async (t) => 
   const b = await abrir(t, { rotas: { '**/api/rotinas': { status: 500, contentType: 'application/json', body: '{"erro":"x"}' } } });
   await b.p.locator('#rotinas-erro').waitFor({ state: 'visible' });
   assert.equal(await b.p.locator('#rotinas-erro').getAttribute('role'), 'alert');
+  // A frase é nossa; o detalhe do servidor fica pequeno e cinza, não em vermelho como se fosse o recado.
+  assert.equal(await b.p.locator('#rotinas-erro strong').textContent(), 'Não consegui ler as rotinas agora.');
+  assert.equal(await b.p.locator('#rotinas-erro button').textContent(), 'Tentar de novo');
+  const detalhe = await b.p.locator('#rotinas-erro-texto').evaluate((n) => {
+    const cor = (v) => { const s = document.createElement('span'); s.style.color = v; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+    const st = getComputedStyle(n);
+    return { cor: st.color, cinza: cor('var(--muted)'), tamanho: parseFloat(st.fontSize), frase: parseFloat(getComputedStyle(n.previousElementSibling).fontSize) };
+  });
+  assert.equal(detalhe.cor, detalhe.cinza, 'detalhe em cinza');
+  assert.ok(detalhe.tamanho < detalhe.frase, `detalhe menor que a frase (${detalhe.tamanho} < ${detalhe.frase})`);
   assert.equal(await escondido(b.p, '#semana'), true);
 });
 

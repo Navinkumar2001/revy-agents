@@ -11,15 +11,16 @@ function quando(valor) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
+// O que só quem instalou usa (variável, comando) fica recolhido em "Detalhes"; a frase de cima é para o dono.
 function dica(partes) {
   const dom = $('zap-dica');
   dom.replaceChildren();
-  if (!partes) { dom.hidden = true; return; }
+  if (!partes) { $('zap-detalhes').hidden = true; return; }
   for (const p of partes) {
     if (p.codigo) { const c = document.createElement('code'); c.textContent = p.codigo; dom.append(c); }
     else dom.append(p);
   }
-  dom.hidden = false;
+  $('zap-detalhes').hidden = false;
 }
 
 function linhaDoPedido(rotulo, pedido, { emCurso }) {
@@ -44,7 +45,7 @@ function desenharPedidos(pedido, { lido }) {
   const vazio = document.createElement('p'); vazio.className = 'zap-vazio';
   vazio.textContent = lido
     ? 'Nenhum pedido ainda. No chat, peça "roda a prospecção" e ele aparece aqui.'
-    : 'Os pedidos aparecem aqui quando o servidor responder.';
+    : 'Os pedidos aparecem aqui quando a prospecção responder.';
   lista.append(vazio);
 }
 
@@ -56,28 +57,28 @@ function desenhar(estado) {
   $('zap-parear').hidden = !parear;
   if (e === 'conectado') {
     estadoDaPilula('Conectado', 'conectado');
-    msg.textContent = 'O WhatsApp está conectado e o servidor responde as lojas sozinho.'; dica(null);
+    msg.textContent = 'O WhatsApp está conectado e responde sozinho a quem escrever.'; dica(null);
   } else if (parear) {
     estadoDaPilula('Esperando o celular', 'qr');
     msg.textContent = ''; dica(null);
   } else if (e === 'carregando') {
     estadoDaPilula('Conectando…', 'carregando');
-    msg.textContent = 'O servidor está abrindo a sessão do WhatsApp. Leva alguns segundos.'; dica(null);
+    msg.textContent = 'A prospecção está abrindo o WhatsApp. Leva alguns segundos.'; dica(null);
   } else if (estado?.erro === 'sem-acesso') {
     estadoDaPilula('Sem acesso', 'fora');
     msg.textContent = 'Só o dono do painel vê o WhatsApp da prospecção.'; dica(null);
   } else if (estado?.erro === 'sem-token') {
-    estadoDaPilula('Sem token', 'fora');
-    msg.textContent = 'O painel não tem o token para falar com o servidor da prospecção.';
+    estadoDaPilula('Não configurada', 'fora');
+    msg.textContent = 'O painel ainda não foi ligado à prospecção. Avise quem instalou a Revy.';
     dica(['Defina ', { codigo: 'PROSPECCAO_TOKEN' }, ' nos dois arquivos .env (o da Revy e o do serviço) e reinicie o painel.']);
   } else if (estado?.erro === 'token-invalido') {
-    estadoDaPilula('Token recusado', 'fora');
-    msg.textContent = 'O servidor da prospecção recusou o token do painel.';
+    estadoDaPilula('Acesso recusado', 'fora');
+    msg.textContent = 'A prospecção recusou o acesso do painel. Avise quem instalou a Revy.';
     dica(['Confira se ', { codigo: 'PROSPECCAO_TOKEN' }, ' é o mesmo nos dois arquivos .env.']);
   } else {
     estadoDaPilula('Fora do ar', 'fora');
-    msg.textContent = 'O servidor da prospecção não respondeu.';
-    dica(['Na VPS: ', { codigo: 'systemctl --user status lacerda-prospeccao' }]);
+    msg.textContent = 'A prospecção não respondeu. Avise quem instalou a Revy.';
+    dica(['No servidor: ', { codigo: 'systemctl --user list-units "*prospeccao*"' }]);
   }
   if (parear) { rodada += 1; qr.src = `/api/whatsapp/qr?${rodada}`; qr.hidden = false; }
   else { qr.hidden = true; qr.removeAttribute('src'); }

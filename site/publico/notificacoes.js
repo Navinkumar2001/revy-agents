@@ -1,6 +1,7 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
 import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
+import { mostrarAviso } from '/toast.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
 function gruposDaColheita(g) {
@@ -134,23 +135,21 @@ if (botao) {
     novosAvisos = 0; contar();
     try { await pegarCsrf(); await fetch('/api/avisos/lidos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' }); } catch {}
   }
+  // O mesmo aviso (toast) do resto do painel; "Ver" abre a gaveta.
   function toast(texto) {
     botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
-    avisos ||= document.body.appendChild(el('div', undefined, 'notif-avisos'));
-    const t = el('button', texto, 'notif-toast'); t.type = 'button'; t.setAttribute('role', 'status');
-    const fechar = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
-    t.addEventListener('click', () => { fechar(); abrir(); }); avisos.append(t); setTimeout(fechar, 7000);
+    mostrarAviso(texto, { ms: 7000, acao: { texto: 'Ver', fazer: () => abrir() } });
   }
-  // Com a fila compartilhada: aviso em negrito e bullets; "Ver mais" abre o pop-up da proposta, ou a gaveta quando são várias.
-  // Parado com o mouse em cima, não some.
+  // Com a fila compartilhada: cartão com o título em negrito e bullets; "Ver mais" abre o pop-up da proposta, ou a gaveta
+  // quando são várias. Parado com o mouse em cima, não some.
   function toastDaProposta({ titulo, itens = [], id }) {
     botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
     avisos ||= document.body.appendChild(el('div', undefined, 'notif-avisos'));
-    const t = el('div', undefined, 'notif-toast rico'); t.setAttribute('role', 'status');
+    const t = el('div', undefined, 'notif-cartao'); t.setAttribute('role', 'status');
     const some = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
     let prazo; const esperar = () => { prazo = setTimeout(some, 12000); };
-    const x = el('button', '×', 'notif-toast-x'); x.type = 'button'; x.setAttribute('aria-label', 'Dispensar aviso'); x.addEventListener('click', some);
-    const ver = el('button', 'Ver mais', 'notif-toast-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-toast-x')) return; some(); abrir(id); });
+    const x = el('button', '×', 'notif-cartao-x'); x.type = 'button'; x.setAttribute('aria-label', 'Dispensar aviso'); x.addEventListener('click', some);
+    const ver = el('button', 'Ver mais', 'notif-cartao-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-cartao-x')) return; some(); abrir(id); });
     t.append(el('strong', titulo));
     if (itens.length) { const ul = el('ul'); for (const i of itens) { const li = el('li'); if (i.rotulo) li.append(el('b', i.rotulo + ': ')); li.append(i.valor); ul.append(li); } t.append(ul); }
     t.append(ver, x);

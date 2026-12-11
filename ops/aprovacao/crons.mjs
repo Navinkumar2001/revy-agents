@@ -111,8 +111,10 @@ export function validarHorario(horario) {
   return lerHorario(horario).campos.join(" ");
 }
 
-// O horário em português, para quem lê o painel: "De segunda a sexta, às 08:00". O que não couber
-// numa frase curta (passo em hora, muitas horas) volta como o cron cru.
+// O horário em português, para quem lê o painel: "De segunda a sexta, às 08:00", "a cada 30 minutos, das 09:00 às
+// 18:30". O que não couber numa frase curta (passo no dia, minutos soltos em várias horas) vira HORARIO_PERSONALIZADO:
+// a tela mostra a frase e guarda o cron cru numa dica (title), para quem instalou.
+export const HORARIO_PERSONALIZADO = "Horário personalizado";
 const DIAS_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const emLista = (itens) => (itens.length < 2 ? itens.join("") : `${itens.slice(0, -1).join(", ")} e ${itens.at(-1)}`);
@@ -125,15 +127,25 @@ export function descreverHorario(horario) {
   try { ({ lidos, campos } = lerHorario(horario)); } catch { return "Horário inválido"; }
   const [min, hora, dia, mes, sem] = lidos;
   // Passo no dia, no mês ou na semana ("*/2") não cabe em frase curta.
-  if (campos.slice(2).some((c) => c.includes("/"))) return campos.join(" ");
+  if (campos.slice(2).some((c) => c.includes("/"))) return HORARIO_PERSONALIZADO;
   const minutos = ordenados(min), horas = ordenados(hora);
   const semana = [...new Set(ordenados(sem).map((d) => d % 7))].sort((a, b) => a - b);
+  const hm = (h, m) => `${doisDigitos(h)}:${doisDigitos(m)}`;
+  // Horas de uma faixa só ("9-18", ou "8-18/2"): da primeira à última vez que roda.
+  const faixa = /^\d+-\d+(\/\d+)?$/.test(campos[1]) && horas.length >= 2;
+  const daAte = (mIni, mFim) => `das ${hm(horas[0], mIni)} às ${hm(horas.at(-1), mFim)}`;
+  const passoHora = /\/(\d+)$/.exec(campos[1])?.[1];
 
   let quando;
-  if (campos[0].startsWith("*/") && hora.curinga) quando = `a cada ${campos[0].slice(2)} minutos`;
-  else if (minutos.length === 1 && hora.curinga && campos[1] === "*") quando = minutos[0] === 0 ? "de hora em hora" : `de hora em hora, aos ${doisDigitos(minutos[0])} minutos`;
-  else if (minutos.length === 1 && horas.length <= 6) quando = `às ${emLista(horas.map((h) => `${doisDigitos(h)}:${doisDigitos(minutos[0])}`))}`;
-  else return campos.join(" ");
+  if (campos[0].startsWith("*/") && campos[1] === "*") quando = `a cada ${campos[0].slice(2)} minutos`;
+  else if (campos[0].startsWith("*/") && faixa && !passoHora) quando = `a cada ${campos[0].slice(2)} minutos, ${daAte(minutos[0], minutos.at(-1))}`;
+  else if (minutos.length !== 1) return HORARIO_PERSONALIZADO;
+  else if (campos[1] === "*") quando = minutos[0] === 0 ? "de hora em hora" : `de hora em hora, aos ${doisDigitos(minutos[0])} minutos`;
+  else if (passoHora && campos[1].startsWith("*")) quando = `a cada ${passoHora} horas${minutos[0] ? `, aos ${doisDigitos(minutos[0])} minutos` : ""}`;
+  else if (passoHora && faixa) quando = `a cada ${passoHora} horas, ${daAte(minutos[0], minutos[0])}`;
+  else if (horas.length <= 6) quando = `às ${emLista(horas.map((h) => hm(h, minutos[0])))}`;
+  else if (faixa) quando = `de hora em hora, ${daAte(minutos[0], minutos[0])}`;
+  else return HORARIO_PERSONALIZADO;
 
   const nomeDia = (d) => (d === 1 ? "1º" : String(d));
   const meses = mes.curinga ? "" : ` de ${emLista(ordenados(mes).map((m) => MESES[m - 1]))}`;

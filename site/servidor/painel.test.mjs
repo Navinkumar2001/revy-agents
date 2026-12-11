@@ -756,6 +756,8 @@ test('aprovações: pedido de colaborador sobe para o dono, e decidir retoma a c
  const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
  const sino=await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json();
  assert.deepEqual(sino.aprovacoes.map(a=>[a.id,a.aprovador,a.pessoa]),[[dela.id,'gustavo','ana']]);
+ // A tela mostra as pessoas pelo nome (nomeDe), não pelo id.
+ assert.deepEqual(sino.aprovacoes.map(a=>[a.pessoaNome,a.aprovadorNome]),[['Ana','Gustavo']]);
  const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
  assert.equal((await decidir({id:dela.id,decisao:'aceitar'})).status,200);
  await new Promise(r=>setTimeout(r,20));

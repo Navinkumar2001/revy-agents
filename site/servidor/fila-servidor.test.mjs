@@ -46,7 +46,9 @@ test('módulo desligado, duas pessoas: menu e /api/fila como hoje', async (t) =>
   assert.ok(!html.includes('data-s="fila"'));
   const corpo = await (await g.get('/api/fila')).json();
   assert.deepEqual(Object.keys(corpo), ['pendentes']);
-  assert.ok(corpo.pendentes.every((p) => !('quandoTexto' in p)));
+  // O horário em palavras vale com ou sem a fila compartilhada: é o que a gaveta do sino mostra.
+  assert.equal(corpo.pendentes.find((p) => p.tipo === 'cron').quandoTexto, descreverHorario('25 9 * * *'));
+  assert.ok(corpo.pendentes.every((p) => !p.personalizado));
 });
 test('módulo ligado, uma pessoa: igual a desligado', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: { fila: true } });

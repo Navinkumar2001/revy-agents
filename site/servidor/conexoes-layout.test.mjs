@@ -114,6 +114,10 @@ test('celular 390x844: "Conectar nova" abaixo da lista', { skip: !CHROME, timeou
 test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { dono: false });
   await p.locator('.conexoes-vazio').waitFor();
+  // O 403 não é "nenhuma conta": a lista do escritório é do dono.
+  assert.equal(await p.locator('.conexoes-vazio').textContent(), 'Só o dono vê as contas conectadas do escritório.');
+  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
+  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
   assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
   assert.deepEqual(p.erros, []);
@@ -158,6 +162,57 @@ test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada
   assert.equal(await p.getByText('Todos os donos').count(), 0);
   assert.equal(await p.locator('.conta-painel [title]:not(button)').count(), 0);
   await botoes.nth(0).click();
-  await p.locator('.conta-painel .contas-msg', { hasText: 'Agora é da equipe.' }).waitFor();
+  await p.locator('.toast', { hasText: 'Agora é da equipe.' }).waitFor();
+  assert.equal(await p.locator('.conta-painel .contas-msg').first().textContent(), '');
   assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
+});
+
+test('conta só minha: "Passar para a equipe" é botão, o renomear diz o que renomeia, a busca cabe e as colunas começam juntas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
+  const arquivo = join(p.raiz, 'config', 'composio-contas.json'), d = JSON.parse(await readFile(arquivo, 'utf8'));
+  for (const id of ['gmail_a', 'gmail_c']) d.contas[id].dona = 'ana';
+  await writeFile(arquivo, JSON.stringify(d));
+  await p.reload();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  const topos = await p.evaluate(() => [document.querySelector('.duas>section>.bloco'), document.getElementById('nova')].map(e => e.getBoundingClientRect().top));
+  assert.ok(Math.abs(topos[0] - topos[1]) <= 1, `os cartões das duas colunas começam juntos: ${topos.join(' e ')}`);
+  const busca = p.locator('.ligar-busca input');
+  assert.equal(await busca.getAttribute('placeholder'), 'Buscar app');
+  assert.ok(await busca.evaluate(e => { const c = getComputedStyle(e), m = document.createElement('canvas').getContext('2d'); m.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; return m.measureText(e.placeholder).width <= e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); }), 'o placeholder cabe inteiro');
+  await p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'pessoal' }).click();
+  const passar = p.locator('.conta-painel button', { hasText: 'Passar para a equipe' });
+  assert.match(await passar.getAttribute('class'), /\bacao\b/, 'botão secundário, não link de texto');
+  assert.ok((await passar.boundingBox()).height >= 32, 'alvo de toque de botão');
+  await p.locator('.conta-painel .conta-icone[aria-label^="Renomear"]').click();
+  const campo = p.locator('.conta-painel .conta-form.renomear input');
+  await campo.waitFor();
+  assert.equal(await campo.evaluate(e => e.labels?.[0]?.textContent), 'Apelido da conta');
+  assert.equal(await campo.inputValue(), 'pessoal');
+  assert.equal(await passar.isVisible(), false, 'com o renomear aberto, o "Passar para a equipe" sai do meio');
+});
+
+test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de novo, sem o erro cru; ao ler, a lista volta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  let falhar = true;
+  await p.route('**/api/estado', (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.continue()));
+  await p.reload();
+  const falha = p.locator('.conexoes-vazio.falhou');
+  await falha.waitFor();
+  assert.match(await falha.textContent(), /^Não consegui ler as contas agora\./);
+  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
+  assert.equal(await p.getByText('ECONNREFUSED').count(), 0);
+  falhar = false;
+  await falha.getByRole('button', { name: 'Tentar de novo' }).click();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  assert.equal(await p.locator('.conexoes-vazio').count(), 0);
+  // O botão sumiu com a lista nova: o foco fica na lista, não no body.
+  assert.equal(await p.evaluate(() => document.activeElement?.closest('.conexoes-lista') !== null), true, 'o foco fica na lista');
+  await foto(p, 'conexoes-erro-lido');
+  // Releitura em segundo plano (voltar à aba) que falha mantém a lista boa na tela.
+  falhar = true;
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForTimeout(600);
+  assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista boa não vira erro');
+  assert.ok(await p.locator('.conexoes-lista .linha-conta').count() > 0);
 });
