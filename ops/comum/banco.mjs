@@ -106,12 +106,15 @@ export function bancoPreguicoso(opcoes = {}) {
 
 // O nome do projeto do compose (e do container, <projeto>-banco-1) vem só de config/cliente.json. Ele vai como
 // BRAIN_DB_PROJETO no ambiente, que vence o --env-file; o compose.yml recusa subir sem ele.
-export function comandoDeSubir({ workspace, projeto }) {
-  return {
-    args: ["compose", "--env-file", join(workspace, ".env"), "-f", join(PASTA, "banco", "compose.yml"), "up", "-d"],
-    env: { BRAIN_DB_PROJETO: projeto },
-  };
-}
+const comandoDoCompose = ({ workspace, projeto }, fim) => ({
+  args: ["compose", "--env-file", join(workspace, ".env"), "-f", join(PASTA, "banco", "compose.yml"), ...fim],
+  env: { BRAIN_DB_PROJETO: projeto },
+});
+
+export const comandoDeSubir = ({ workspace, projeto }) => comandoDoCompose({ workspace, projeto }, ["up", "-d"]);
+
+// Para o container e guarda os dados; com `apagarVolume`, tira o container e o volume com os dados.
+export const comandoDeParar = ({ workspace, projeto, apagarVolume = false }) => comandoDoCompose({ workspace, projeto }, apagarVolume ? ["down", "-v"] : ["stop"]);
 
 async function principal(argv) {
   const [comando] = argv;

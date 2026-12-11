@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { abrir, comandoDeSubir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
+import { abrir, comandoDeParar, comandoDeSubir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
 import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
 
 test("URL: ambiente primeiro; senão só a linha BRAIN_DB_URL do .env", (t) => {
@@ -68,4 +68,14 @@ test("subir: projeto do cliente.json no ambiente, .env do workspace, compose do 
   assert.deepEqual(args.slice(0, 3), ["compose", "--env-file", join("/w", ".env")]);
   assert.equal(args[4], join(import.meta.dirname, "banco", "compose.yml"));
   assert.deepEqual(args.slice(-2), ["up", "-d"]);
+});
+
+test("parar: stop por padrão, down -v só ao apagar o volume, com o projeto do cliente.json", () => {
+  const subir = comandoDeSubir({ workspace: "/w", projeto: "p" });
+  const { args, env } = comandoDeParar({ workspace: "/w", projeto: "p" });
+  assert.deepEqual(args, [...subir.args.slice(0, -2), "stop"]);
+  assert.deepEqual(env, { BRAIN_DB_PROJETO: "p" });
+  const apagar = comandoDeParar({ workspace: "/w", projeto: "p", apagarVolume: true });
+  assert.deepEqual(apagar.args, [...subir.args.slice(0, -2), "down", "-v"]);
+  assert.deepEqual(apagar.env, { BRAIN_DB_PROJETO: "p" });
 });
