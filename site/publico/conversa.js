@@ -1301,7 +1301,7 @@ function botaoConfirmado(texto, confirmar, classe, aoConfirmar) {
 const pararArmado = () => Boolean(confirmandoParar && cardAtual && confirmandoParar.numero === cardAtual.card.numero && confirmandoParar.conversa === conversa);
 function desarmarParar() { if (confirmandoParar) clearTimeout(confirmandoParar.timer); confirmandoParar = null; }
 function repintarParar() {
-  const card = Boolean(cardAtual) && emCurso.get(conversa)?.card !== undefined, conf = $('parar-conf');
+  const card = emCurso.get(conversa)?.card !== undefined, conf = $('parar-conf');
   if (!card || !pararArmado()) desarmarParar();
   const pedindo = card && pararArmado();
   conf.hidden = !pedindo; conf.textContent = pedindo ? 'Confirmar: cancelar o card?' : '';
