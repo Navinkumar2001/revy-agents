@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { zstdCompressSync } from "node:zlib";
-import { FRASE_TETO_DIA, FRASE_TETO_TOOLS, TETOS_PADRAO, criarGuarda, diarioDe, diarioEmMemoria, diarioNoBanco, lerTetos, tetoDe, usoDoDia, validarTetos } from "./consumo.mjs";
+import { FRASE_TETO_DIA, FRASE_TETO_TOOLS, TETOS_PADRAO, criarGuarda, diarioDe, diarioEmMemoria, diarioNoBanco, estadoDoOpenClaw, lerTetos, tetoDe, usoDoDia, validarTetos } from "./consumo.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { diaDe } from "../comum/erros.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
@@ -300,4 +300,11 @@ test("liberar mais: hoje soma ao teto só no dia; teto troca o diário de vez", 
   assert.equal(JSON.parse(readFileSync(arquivoTetos(raiz), "utf8")).pessoas.ana.usdPorDia, 2);
   assert.throws(() => liberarMais(raiz, "ana", { modo: "hoje", usd: -1 }, hoje));
   assert.throws(() => liberarMais(raiz, "ana", { modo: "outro", usd: 1 }, hoje));
+});
+
+test("estadoDoOpenClaw lê o perfil do cliente.json quando BRAIN_PERFIL falta", (t) => {
+  const ws = mkdtempSync(join(tmpdir(), "consumo-ws-")); t.after(() => rmSync(ws, { recursive: true, force: true }));
+  mkdirSync(join(ws, "config")); writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ perfil: "revy" }));
+  assert.equal(estadoDoOpenClaw({ BRAIN_WORKSPACE: ws }), join(homedir(), ".openclaw-revy"));
+  assert.equal(estadoDoOpenClaw({ BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "x" }), join(homedir(), ".openclaw-x"));
 });

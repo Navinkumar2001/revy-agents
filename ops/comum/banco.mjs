@@ -104,15 +104,6 @@ export function bancoPreguicoso(opcoes = {}) {
   };
 }
 
-// O nome do projeto do compose (e do container, <projeto>-banco-1) vem só de config/cliente.json. Ele vai como
-// BRAIN_DB_PROJETO no ambiente, que vence o --env-file; o compose.yml recusa subir sem ele.
-export function comandoDeSubir({ workspace, projeto }) {
-  return {
-    args: ["compose", "--env-file", join(workspace, ".env"), "-f", join(PASTA, "banco", "compose.yml"), "up", "-d"],
-    env: { BRAIN_DB_PROJETO: projeto },
-  };
-}
-
 async function principal(argv) {
   const [comando] = argv;
   if (!["subir", "migrar", "saude"].includes(comando)) { console.error("Uso: node ops/comum/banco.mjs subir|migrar|saude"); return 2; }
@@ -120,6 +111,7 @@ async function principal(argv) {
   const { raizDoWorkspace } = await import("./raizes.mjs");
   if (comando === "subir") {
     const { lerCliente } = await import("./cliente.mjs");
+    const { comandoDeSubir } = await import("./banco-compose.mjs");
     const { args, env } = comandoDeSubir({ workspace: raizDoWorkspace(), projeto: lerCliente().projetoBanco });
     console.log(`docker ${args.join(" ")} (projeto ${env.BRAIN_DB_PROJETO})`);
     return spawnSync("docker", args, { stdio: "inherit", env: { ...process.env, ...env } }).status ?? 1;

@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";
+import { perfilDoOpenClaw } from "../comum/cliente.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, registrarErro } from "../comum/erros.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -58,7 +59,7 @@ const marcaDeCron = () => PREAMBULO.slice(0, PREAMBULO.indexOf(","));
 
 // Onde o OpenClaw guarda o estado do perfil: o mesmo caminho que ops/agente/gateway.sh monta.
 export function estadoDoOpenClaw(ambiente = process.env) {
-  const perfil = ambiente.BRAIN_PERFIL || "";
+  const perfil = perfilDoOpenClaw({ env: ambiente });
   return join(homedir(), perfil ? `.openclaw-${perfil}` : ".openclaw");
 }
 

@@ -9,6 +9,7 @@ import { filaDe, proporEdicao, pendentes, usarFila } from '../../ops/empresa/bra
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { criarServidor } from './server.mjs';
+import { CONECTE_UM_MODELO } from '../../ops/agente/modelo.mjs';
 import { arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 
 const NOTA = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
@@ -27,7 +28,7 @@ async function subir(t, raiz, opcoes = {}) {
  const chamadas = [], sync = [];
  const perguntar = opcoes.perguntar ?? (async (...a) => { chamadas.push(a); return 'Oi, dono.'; });
  const sincronizar = opcoes.sincronizar ?? ((a) => { sync.push(a); return { status: 'ok' }; });
- const s = criarServidor({ raiz, senha: 'x', agente: opcoes.agente ?? (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env: opcoes.env ?? {} }), sincronizar, pausaSync: 0 });
+ const s = criarServidor({ raiz, senha: 'x', agente: opcoes.agente ?? (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env: opcoes.env ?? {} }), sincronizar, pausaSync: 0, env: { OPENCODE_API_KEY: 'chave-de-teste' } });
  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
  const url = `http://127.0.0.1:${s.address().port}`;
  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) });
@@ -52,7 +53,7 @@ test('rotas novas recusam sem sessão, sem CSRF e com origem de fora', async t =
 test('mensagem chega ao agente com perfil do dono, conversa e prefixo de skill', async t => {
  const raiz = await fixture(t); const { post, get, chamadas } = await subir(t, raiz);
  const estado = await (await get('/api/agente')).json();
- assert.deepEqual(estado.agente, { disponivel: true, dono: 'ana', donoNome: 'Ana', motivo: null });
+ assert.deepEqual(estado.agente, { disponivel: true, dono: 'ana', donoNome: 'Ana', motivo: null, aviso: null });
  const r = await post('/api/agente/mensagem', { texto: 'Olá', conversa: CONVERSA });
  assert.equal(r.status, 200); const corpo = await r.json(); assert.equal(corpo.mensagem, 'Oi, dono.'); assert.deepEqual(corpo.escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
  assert.deepEqual(chamadas[0].slice(0, 3), ['ana', `${NOTA}\nOlá`, CONVERSA]); assert.ok(chamadas[0][3] instanceof AbortSignal);
@@ -176,6 +177,10 @@ test('PAINEL_DONO escolhe entre vários; sem .env fica indisponível', async t =
  const unico = await fixture(t);
  assert.match(criarAgente({ raiz: unico, env: {} }).estado().motivo, /\.env/);
  await writeFile(join(unico, '.env'), 'X=1'); assert.equal(criarAgente({ raiz: unico, env: {} }).estado().disponivel, true);
+ assert.equal(criarAgente({ raiz: unico, env: {} }).estado().aviso, CONECTE_UM_MODELO);
+ assert.equal(criarAgente({ raiz: unico, env: { OPENCODE_API_KEY: 'x' } }).estado().aviso, null);
+ await assert.rejects(criarAgente({ raiz: unico, env: {} }).enviar({ texto: 'oi', conversa: randomUUID() }), (e) => e.status === 503 && e.message === CONECTE_UM_MODELO);
+ assert.equal(criarAgente({ raiz: unico, env: {} }).cancelar({ conversa: randomUUID() }), false);
 });
 
 test('fila mostra atual/mudou, aprova edição, recusa, e detecta arquivo mudado', async t => {
@@ -368,12 +373,42 @@ test('modelo da conversa: vai ao gateway; Claude no teto do mês volta ao DeepSe
  assert.deepEqual(chamadas.at(-1)[4], { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' }); assert.match(r2.aviso, /teto de US\$ 100/);
  assert.equal((await post({ modelo: 'anthropic/claude-nada' })).status, 400);
 });
+test('só o Claude conectado: o padrão é o Sonnet; no teto ou com o banco fora recusa em vez de responder com o Claude; nenhum conectado pede para conectar', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ const chamadas = [];
+ let resumo = async () => ({ mes: 100, claudeMes: 100, conversa: 0 });
+ const perguntar = async (...a) => { chamadas.push(a); return { texto: 'ok', custo: 0, modelo: a[4]?.modelo }; };
+ const gastos = { resumo: (...a) => resumo(...a), registrar: async () => {} };
+ const subirCom = async env => {
+  const s = criarServidor({ raiz, senha: 'x', env, gastos, agente: (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env }) });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const cookie = (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) })).headers.get('set-cookie').split(';')[0];
+  const estado = await (await fetch(url + '/api/agente', { headers: { cookie } })).json();
+  const post = (rota, corpo) => fetch(url + rota, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': estado.csrf }, body: JSON.stringify(corpo) });
+  return { estado, post };
+ };
+ const { estado, post } = await subirCom({ ANTHROPIC_API_KEY: 'k' });
+ assert.deepEqual(estado.padrao, { modelo: 'anthropic/claude-sonnet-5-5', esforco: 'high' });
+ const noTeto = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA });
+ assert.equal(noTeto.status, 429); assert.equal((await noTeto.json()).erro, 'O Claude chegou ao teto de US$ 100 deste mês.');
+ resumo = async () => { throw new Error('banco fora'); };
+ const semBanco = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA });
+ assert.equal(semBanco.status, 503); assert.equal((await semBanco.json()).erro, 'Não consegui conferir o gasto do Claude (banco fora do ar).');
+ assert.equal(chamadas.length, 0);
+ const nenhum = await subirCom({});
+ assert.equal(nenhum.estado.padrao, null);
+ const semModelo = await nenhum.post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA });
+ assert.equal(semModelo.status, 503); assert.equal((await semModelo.json()).erro, CONECTE_UM_MODELO);
+ const melhorar = await nenhum.post('/api/projetos/melhorar', { texto: 'instruções' });
+ assert.equal(melhorar.status, 503); assert.equal((await melhorar.json()).erro, CONECTE_UM_MODELO);
+});
 
 test('sinais: pergunta refeita logo depois e turno cortado viram sinal; recusar no cartão também', async t => {
  const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
  const gravados = [];
  const perguntar = async (p, texto, c, sinal) => { if (texto.includes('demora')) await new Promise((ok, falha) => sinal.addEventListener('abort', () => falha(new Error('x')))); return 'ok'; };
- const s = criarServidor({ raiz, senha: 'x', sinais: { registrar: async x => gravados.push(x) }, agente: (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env: {} }) });
+ const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, sinais: { registrar: async x => gravados.push(x) }, agente: (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env: {} }) });
  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
  const url = `http://127.0.0.1:${s.address().port}`;
  const cookie = (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) })).headers.get('set-cookie').split(';')[0];

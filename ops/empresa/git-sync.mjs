@@ -130,7 +130,7 @@ function commitar(raiz, comoDono, itens, mensagem) {
   const arquivos = itens.map((i) => i.caminho).sort();
   exigir(raiz, ["add", "-A", "--", ...arquivos]);
   if (git(raiz, ["diff", "--cached", "--quiet"]).ok) return null;
-  exigir(raiz, ["commit", "-q", "-m", mensagem ?? mensagemDosArquivos(itens), "--", ...arquivos], { env: comoDono });
+  exigir(raiz, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", mensagem ?? mensagemDosArquivos(itens), "--", ...arquivos], { env: comoDono });
   return { arquivos, sha: exigir(raiz, ["rev-parse", "HEAD"]) };
 }
 
@@ -192,6 +192,14 @@ function executar({ raiz, gitDir, mensagem, remoto, agora, apenas }) {
     r.status = "offline";
     r.detalhe = detalhe;
   };
+
+  // Workspace local, sem remoto: o commit acima basta, e falta de remoto não é queda de rede.
+  if (!git(raiz, ["remote", "get-url", remoto]).ok) {
+    delete estado.offlineDesde;
+    r.status = "local";
+    writeFileSync(estadoArq, JSON.stringify(estado, null, 2));
+    return r;
+  }
 
   const fetch = git(raiz, ["fetch", "-q", remoto]);
   if (!fetch.ok) {

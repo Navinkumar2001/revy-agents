@@ -7,10 +7,12 @@
 // Uma conexão ao gateway por chamada: é nela que chegam os eventos `chat` da consulta, como no Control UI.
 import { randomUUID } from 'node:crypto';
 import { erro } from '../../ops/comum/util.mjs';
+import { portaDoGateway } from '../../ops/comum/portas.mjs';
 
 export function chaveDaConversa(pessoa, conversa) { return `agent:${pessoa}:explicit:${conversa.toLowerCase()}`; }
 
 export const URL_GATEWAY = 'ws://127.0.0.1:18789';
+export const urlDoGateway = (env = process.env) => `ws://127.0.0.1:${portaDoGateway(env)}`;
 // Teto de uso: a chamada cai sozinha. O navegador avisa a pessoa; o servidor é a trava de verdade.
 export const MINUTOS_POR_CHAMADA = 10;
 export const SEGUNDOS_DE_SILENCIO = 60;
@@ -125,7 +127,7 @@ export function textoDaMensagem(m) {
 // Cliente do protocolo do gateway (v4): o gateway manda `connect.challenge`, o cliente responde com `connect`
 // (backend local com o token compartilhado, sem dispositivo) e dali em diante é pedido/resposta e eventos.
 // `Socket` é injetável: os testes usam um falso.
-export function abrirGateway({ url = URL_GATEWAY, token, Socket = globalThis.WebSocket, tempoDeConexao = 20_000 } = {}) {
+export function abrirGateway({ url = urlDoGateway(), token, Socket = globalThis.WebSocket, tempoDeConexao = 20_000 } = {}) {
   return new Promise((pronto, falhou) => {
     if (!Socket) return falhou(new Error('sem WebSocket neste Node'));
     if (!token) return falhou(new Error('falta OPENCLAW_GATEWAY_TOKEN'));
