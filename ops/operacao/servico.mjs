@@ -41,7 +41,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
-import { escapar } from "../comum/util.mjs";
+import { escapar, gravarAtomico } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { ambienteLocal, comNaFrenteDoPath } from "../comum/ambiente-local.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
@@ -701,17 +701,21 @@ function tarefasRegistradas(raiz, executar) {
   const nomes = montarTarefas({ tunel: true, comResumo: true }).map((t) => prefixo + t.nome);
   return (texto ? [JSON.parse(texto)].flat() : []).filter((t) => nomes.includes(t.nome)).map(({ nome, linha }) => {
     const m = String(linha ?? "").match(/"([^"]+)[\\/]ops[\\/]operacao[\\/]servico\.mjs"\s+rodar\s+\S+\s+--raiz\s+"([^"]+)"/);
-    return { rotulo: nome, motor: m?.[1] ?? null, workspace: m?.[2] ?? null };
+    return m ? { rotulo: nome, motor: m[1], workspace: m[2] } : { rotulo: nome, motor: null, workspace: null, alheio: true };
   });
 }
 
-// Uma entrada por plist ou unit que existe em disco, com o BRAIN_MOTOR e o BRAIN_WORKSPACE de dentro dela.
-function arquivosRegistrados(prefixo, { pasta, extensao, variavel }) {
+// Uma entrada por plist ou unit que existe em disco, com o BRAIN_MOTOR e o BRAIN_WORKSPACE de dentro dela. Sem nenhum dos dois,
+// o arquivo inteiro é de outro programa (`alheio`); o vazio, cortado ou ilegível não diz de quem é, e vai com o `arquivo`.
+function arquivosRegistrados(prefixo, { pasta, extensao, variavel, inteiro }) {
   return CONJUNTO_LOCAL.flatMap((nome) => {
     const arquivo = join(pasta, `${prefixo}${nome}.${extensao}`);
     if (!existsSync(arquivo)) return [];
-    const texto = readFileSync(arquivo, "utf8");
-    return [{ rotulo: prefixo + nome, motor: variavel(texto, "BRAIN_MOTOR"), workspace: variavel(texto, "BRAIN_WORKSPACE") }];
+    let texto = "";
+    try { texto = readFileSync(arquivo, "utf8"); } catch { /* ilegível: fica sem dono */ }
+    const dono = { rotulo: prefixo + nome, motor: variavel(texto, "BRAIN_MOTOR"), workspace: variavel(texto, "BRAIN_WORKSPACE") };
+    if (dono.motor || dono.workspace) return [dono];
+    return [inteiro.test(texto) ? { ...dono, alheio: true } : { ...dono, arquivo }];
   });
 }
 
@@ -721,7 +725,7 @@ const variavelDoPlist = (texto, nome) => {
 };
 // O inverso de linhaEnv.
 const variavelDaUnit = (texto, nome) => {
-  const m = texto.match(new RegExp(`^Environment=(?:"${nome}=(.+)"|${nome}=(.+))$`, "m"));
+  const m = texto.match(new RegExp(`^Environment=(?:"${nome}=(.+)"|${nome}=(.+))\\r?\\n`, "m"));
   if (!m) return null;
   return (m[1] === undefined ? m[2] : m[1].replace(/\\(["\\])/g, "$1")).replace(/%%/g, "%");
 };
@@ -730,8 +734,8 @@ const variavelDaUnit = (texto, nome) => {
 // para a instalação local ver se os nomes são de outra; só lê.
 export function registros({ raiz, plataforma = process.platform, executar = executarDeVerdade, casa = homedir() } = {}) {
   if (plataforma === "win32") return tarefasRegistradas(raiz, executar);
-  if (plataforma === "darwin") return arquivosRegistrados(LABEL_MAC(raiz), { pasta: pastaAgentes(casa), extensao: "plist", variavel: variavelDoPlist });
-  return arquivosRegistrados(UNIT_PREFIXO(raiz), { pasta: pastaUnits(casa), extensao: "service", variavel: variavelDaUnit });
+  if (plataforma === "darwin") return arquivosRegistrados(LABEL_MAC(raiz), { pasta: pastaAgentes(casa), extensao: "plist", variavel: variavelDoPlist, inteiro: /<\/plist>/ });
+  return arquivosRegistrados(UNIT_PREFIXO(raiz), { pasta: pastaUnits(casa), extensao: "service", variavel: variavelDaUnit, inteiro: /^ExecStart=/m });
 }
 
 // ---- Modo local: macOS (launchd) e Linux (systemd --user) ----
@@ -767,7 +771,7 @@ function instalarMac({ raiz, motor, node, seco, executar, casa, uid, dormir }) {
     const entra = ["bootstrap", `gui/${uid}`, plist];
     passos.push({ linha: linhaCmd("launchctl", sai) }, { linha: linhaCmd("launchctl", entra) });
     if (seco) continue;
-    writeFileSync(plist, plistDoServico(nome, { raiz, motor, node }));
+    gravarAtomico(plist, plistDoServico(nome, { raiz, motor, node }));
     executar("launchctl", sai);
     const r = bootstrapTeimoso(entra, { executar, dormir });
     if (r.status !== 0) throw new Error(`launchctl recusou ${rotulo} (código ${r.status}): ${(r.stderr ?? "").trim()}`);
@@ -810,8 +814,8 @@ function instalarLinux({ raiz, motor, node, seco, executar, casa }) {
   for (const nome of CONJUNTO_LOCAL) {
     const u = unitDoServico(nome, { motor, workspace: raiz, node, casa });
     if (!seco) {
-      writeFileSync(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.service`), u.service);
-      if (u.timer) writeFileSync(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.timer`), u.timer);
+      gravarAtomico(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.service`), u.service);
+      if (u.timer) gravarAtomico(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.timer`), u.timer);
     }
     ligar.push(unidadeLigada(raiz, nome, u));
   }

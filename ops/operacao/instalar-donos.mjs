@@ -127,18 +127,22 @@ function exigirPerfilLivre(pasta, achado, anotado) {
 
 // Lança se a pasta do perfil ou um serviço com os nomes de `nomesDe` (a pasta que tem o config/cliente.json) é de outra
 // instalação. `registros` é o do servico.mjs. `instalando` troca o conselho do fim da frase e não aceita perfil sem dono.
-// Devolve os serviços registrados.
+// Serviço com o arquivo estragado só passa se os nomes anotados dizem que ele é daqui. Devolve os serviços registrados.
 export function exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalando = false }) {
   const instalaEm = instalando ? ws : null;
+  const instalacao = lerInstalacao({ motor });
   const { perfil } = lerCliente(nomesDe);
   const pasta = perfil && pastaDoPerfil(casa, perfil);
   const achado = pasta && donoDoPerfil(pasta, { motor });
   if (pasta && instalando) exigirPastasSeparadas(pasta, { motor, ws, instalando });
   if (achado?.dono === "outra") recusar(pasta, { motor: achado.motor }, instalaEm);
-  if (achado && instalando) exigirPerfilLivre(pasta, achado, lerInstalacao({ motor })?.perfil === perfil);
+  if (achado && instalando) exigirPerfilLivre(pasta, achado, instalacao?.perfil === perfil);
   const registrados = registros({ raiz: nomesDe, casa });
   for (const r of registrados) {
-    if (!r.motor && !r.workspace) throw new Error(`o serviço ${r.rotulo} já existe e não é de um brain. Não mexi em nada. ${instalando ? USE_OUTROS_NOMES : DESINSTALE_POR_LA}`);
+    if (r.arquivo && !temNomesGravados(instalacao)) {
+      throw new Error(`o arquivo do serviço ${r.rotulo}, ${r.arquivo}, está estragado ou não deu para ler, e não dá para saber de quem é. Não mexi em nada. Se ele não serve mais, apague e rode de novo`);
+    }
+    if (r.alheio) throw new Error(`o serviço ${r.rotulo} já existe e não é de um brain. Não mexi em nada. ${instalando ? USE_OUTROS_NOMES : DESINSTALE_POR_LA}`);
     const donos = [[r.motor, deQuem(r.motor, motor)], [r.workspace, deQuem(r.workspace, ws)]];
     if (donos.some(([, dono]) => dono === "outra")) recusar(`o serviço ${r.rotulo}`, r, instalaEm);
     const fora = donos.find(([, dono]) => dono === "fora");
@@ -160,7 +164,11 @@ export function donoDoBancoNoDocker(projeto, { executar = spawnSync } = {}) {
   }
   let rotulos = {};
   try { rotulos = JSON.parse(r.stdout) ?? {}; } catch { /* sem rótulo que sirva: dono desconhecido */ }
-  const arquivo = (nome) => String(rotulos[`com.docker.compose.project.${nome}`] ?? "").split(",")[0];
+  // O compose junta com vírgula os arquivos que recebeu, e o caminho pode ter vírgula: antes vale o rótulo inteiro.
+  const arquivo = (nome) => {
+    const rotulo = String(rotulos[`com.docker.compose.project.${nome}`] ?? "");
+    return existsSync(rotulo) || existsSync(dirname(rotulo)) ? rotulo : rotulo.split(",")[0];
+  };
   const motor = arquivo("config_files").match(/^(.+)[\\/]ops[\\/]comum[\\/]banco[\\/]compose\.yml$/)?.[1] ?? null;
   const env = arquivo("environment_file");
   return { motor, workspace: env ? dirname(env) : null };

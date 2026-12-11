@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import {
@@ -430,7 +430,7 @@ test("registros: o motor e o workspace que cada serviço registrado aponta, lido
   const s = sistema(lidas);
   assert.deepEqual(registros({ raiz: ws, plataforma: "win32", executar: s.executar }), [
     { rotulo: "revy-gateway", motor, workspace: raiz },
-    { rotulo: "revy-painel", motor: null, workspace: null },
+    { rotulo: "revy-painel", motor: null, workspace: null, alheio: true },
   ]);
   assert.match(s.chamadas[0].at(-1), /OutputEncoding=.*UTF8; Get-ScheduledTask .*-like 'revy-\*'/);
   assert.deepEqual(registros({ raiz: ws, plataforma: "win32", executar: () => ({ status: 0, stdout: "", stderr: "" }) }), []);
@@ -444,6 +444,46 @@ test("registros: o motor e o workspace que cada serviço registrado aponta, lido
     instalar({ raiz: ws, motor: dono.motor, node: "/usr/bin/node", plataforma, executar: falso().executar, casa, uid: 501 });
     const normal = (p) => (plataforma === "linux" ? p.split("\\").join("/") : p);
     assert.deepEqual(registros({ raiz: ws, plataforma, casa, executar: proibido }), CONJUNTO_LOCAL.map((n) => ({ rotulo: prefixo + n, motor: dono.motor, workspace: normal(ws) })));
+  }
+});
+
+test("registros: plist ou unit vazio, cortado ou ilegível não é de ninguém e diz o arquivo; inteiro e sem as raízes é de outro programa", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  for (const [plataforma, rotulo, pasta, nome, inteiro] of [
+    ["darwin", "dev.revy.gateway", agentes, "dev.revy.gateway.plist", "<plist version=\"1.0\"><dict><key>Label</key><string>x</string></dict></plist>"],
+    ["linux", "revy-gateway", (casa) => join(casa, ".config", "systemd", "user"), "revy-gateway.service", "[Service]\nExecStart=/bin/true\n"],
+  ]) {
+    const casa = casaTemporaria();
+    const ler = () => registros({ raiz: ws, plataforma, casa }).filter((r) => r.rotulo === rotulo);
+    instalar({ raiz: ws, motor: MOTOR, node: "/usr/bin/node", plataforma, executar: falso().executar, casa, uid: 501 });
+    const arquivo = join(pasta(casa), nome);
+    const bom = readFileSync(arquivo, "utf8");
+    const noCaminho = bom.indexOf(MOTOR.split("\\").join(plataforma === "linux" ? "/" : "\\"), bom.indexOf("BRAIN_MOTOR")) + 2; // "C:" ou "/x": metade do caminho não é o caminho
+    for (const texto of ["", bom.slice(0, 60), bom.slice(0, noCaminho)]) {
+      writeFileSync(arquivo, texto);
+      assert.deepEqual(ler(), [{ rotulo, motor: null, workspace: null, arquivo }], JSON.stringify(texto));
+    }
+    writeFileSync(arquivo, inteiro);
+    assert.deepEqual(ler(), [{ rotulo, motor: null, workspace: null, alheio: true }]);
+    rmSync(arquivo);
+    mkdirSync(arquivo); // existe e o readFileSync não lê
+    assert.deepEqual(ler(), [{ rotulo, motor: null, workspace: null, arquivo }]);
+  }
+});
+
+test("plist e unit entram inteiros: escritos ao lado e trocados de nome, sem sobra na pasta", () => {
+  for (const [plataforma, pasta, nome] of [["darwin", agentes, "dev.revy.gateway.plist"], ["linux", (casa) => join(casa, ".config", "systemd", "user"), "revy-gateway.service"]]) {
+    const casa = casaTemporaria();
+    const opcoes = { raiz: workspaceLocal(CLIENTE_MAC), motor: MOTOR, node: "/usr/bin/node", plataforma, executar: falso().executar, casa, uid: 501 };
+    instalar(opcoes);
+    // Um segundo nome do arquivo antigo: gravar por cima mudaria os dois; trocar de nome deixa este como estava.
+    const antigo = join(casa, "antigo");
+    writeFileSync(join(pasta(casa), nome), "antigo");
+    linkSync(join(pasta(casa), nome), antigo);
+    instalar(opcoes);
+    assert.equal(readFileSync(antigo, "utf8"), "antigo");
+    assert.ok(readFileSync(join(pasta(casa), nome), "utf8").includes("BRAIN_MOTOR"));
+    assert.ok(readdirSync(pasta(casa)).every((f) => /\.(plist|service|timer)$/.test(f)));
   }
 });
 

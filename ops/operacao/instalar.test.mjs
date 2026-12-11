@@ -57,6 +57,14 @@ function bancada(t, { identidade = true } = {}) {
   return { motor, casa, ws: join(casa, "ws"), ordem, linhas, dep, git };
 }
 
+// O OpenClaw instalado até o fim no motor, na versão dada.
+function porRuntime(motor, version) {
+  const pasta = join(motor, "runtime", "node_modules", "openclaw");
+  mkdirSync(pasta, { recursive: true });
+  writeFileSync(join(pasta, "package.json"), JSON.stringify({ version }));
+  writeFileSync(join(motor, "runtime", ".completo"), version);
+}
+
 test("falta pré-requisito: lista e para com 10, sem criar o workspace", async (t) => {
   const { ws, linhas, dep } = bancada(t);
   const requisitos = () => ({ faltas: [{ item: "docker", como: "Docker rodando" }, { item: "git", como: "Git: git-scm.com" }], avisos: [] });
@@ -192,7 +200,8 @@ test("nomes que já são de outra instalação: recusa antes de criar qualquer c
       return {};
     }, (casa) => `${join(casa, ".openclaw-revy")} é ${de}`, apagar],
     [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: outra.motor, workspace: outra.ws }] }), () => `o serviço revy-gateway é ${de}`, apagar],
-    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: null, workspace: null }] }), () => "o serviço revy-gateway já existe e não é de um brain", OUTROS_NOMES],
+    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: null, workspace: null, alheio: true }] }), () => "o serviço revy-gateway já existe e não é de um brain", OUTROS_NOMES],
+    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: null, workspace: null, arquivo: "/a/revy-gateway.service" }] }), () => "o arquivo do serviço revy-gateway, /a/revy-gateway.service, está estragado ou não deu para ler, e não dá para saber de quem é", "Não mexi em nada. Se ele não serve mais, apague e rode de novo"],
     [() => ({ donoDoBanco: () => ({ motor: outra.motor, workspace: outra.ws }) }), () => `o banco revy-banco é ${de}`, apagar],
   ];
   for (const [preparar, frase, saida] of casos) {
@@ -332,6 +341,33 @@ test("Docker que não responde, ou banco num disco que não responde: não insta
   assert.equal(await instalar({ workspace: ws }, dep({ donoDoBanco: () => ({ motor: longe, workspace: longe }) })), SAIDA.erro);
   assert.equal(linhas.at(-1), `o banco revy-banco aponta para ${longe}, num disco que não responde: não dá para saber de quem é. Não mexi em nada. Ligue o disco e rode de novo`);
   assert.equal(existsSync(ws), false);
+});
+
+test("serviço desta instalação com o arquivo estragado: rodar o instalar de novo passa e o refaz", async (t) => {
+  const { ws, ordem, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws, dono: "ana" }, dep());
+  definirSenha(ws, "ana", SENHA);
+  const registros = () => [{ rotulo: "revy-gateway", motor: null, workspace: null, arquivo: "/a/revy-gateway.service" }];
+  porRuntime(dep().motor, "2026.9.6");
+  assert.equal(await instalar({}, dep({ registros })), SAIDA.ok, linhas.at(-1));
+  assert.ok(ordem.includes("servicos"));
+});
+
+test("workspace com vírgula no caminho: o banco dele é reconhecido pelo rótulo inteiro", async (t) => {
+  const { motor, casa, linhas, dep } = bancada(t);
+  const ws = join(casa, "Silva, Ana", "brain");
+  mkdirSync(join(casa, "Silva"));
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=a-senha-de-antes\n");
+  const rotulos = { "com.docker.compose.project.environment_file": join(ws, ".env"), "com.docker.compose.project.config_files": join(motor, "ops", "comum", "banco", "compose.yml") };
+  const executar = () => ({ status: 0, stdout: JSON.stringify(rotulos), stderr: "" });
+  assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.faltaSenha, linhas.at(-1));
+  // O de outra pasta com vírgula continua sendo de outra, com o caminho inteiro na mensagem.
+  const outro = join(casa, "Souza, Bia");
+  mkdirSync(outro);
+  rotulos["com.docker.compose.project.environment_file"] = join(outro, ".env");
+  assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.erro);
+  assert.ok(linhas.at(-1).includes(`(workspace ${outro}, motor ${motor})`), linhas.at(-1));
 });
 
 test("volume do banco que ficou de outra vez e workspace sem a senha dele: recusa antes de criar; com a senha no .env, segue", async (t) => {

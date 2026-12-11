@@ -123,7 +123,8 @@ export async function atualizar(dep = {}) {
   };
   try {
     clienteDaInstalacao(instalacao);
-    const temServicos = exigirNomesDaqui(ws, { motor, ws, casa, registros }).length > 0 || !peloInstalar;
+    const registrados = exigirNomesDaqui(ws, { motor, ws, casa, registros });
+    const temServicos = registrados.length > 0 || !peloInstalar;
     exigirDeFora(ws, dentroDe);
     const limpo = ambienteDaInstalacao(ws, { motor, ambiente });
     const parar = plataforma === "win32" && temServicos;
@@ -178,6 +179,7 @@ export async function atualizar(dep = {}) {
     }
     if (falta) return falhar(`o motor está atualizado, mas ${naoVoltou(falta)}`);
     if (temServicos) log("serviços: gateway e painel reiniciados");
+    for (const { rotulo, arquivo } of registrados) if (arquivo) log(`aviso: o arquivo do serviço ${rotulo}, ${arquivo}, está estragado; para refazer, rode node ops/operacao/servico.mjs instalar`);
     desmarcar();
     return SAIDA.ok;
   } catch (e) {

@@ -799,3 +799,20 @@ test("o motor sem node_modules: --atualizar, --desinstalar e o instalar ainda ab
     assert.equal(r.status, SAIDA.erro);
   }
 });
+
+test("plist ou unit estragado: com os nomes anotados, atualizar avisa e desinstalar remove; sem eles, diz o arquivo e não mexe em nada", async (t) => {
+  const { motor, ws, arquivo, ordem, linhas, dep, migra } = instalada(t);
+  const estragado = { rotulo: "revy-gateway", motor: null, workspace: null, arquivo: "/a/revy-gateway.service" };
+  const registros = () => [estragado, { rotulo: "revy-painel", motor, workspace: ws }];
+  assert.equal(await atualizar(dep({ ...migra, registros })), SAIDA.ok);
+  assert.equal(linhas.at(-1), "aviso: o arquivo do serviço revy-gateway, /a/revy-gateway.service, está estragado; para refazer, rode node ops/operacao/servico.mjs instalar");
+  assert.equal(await desinstalar({}, dep({ registros })), SAIDA.ok);
+  assert.ok(ordem.includes("remover"));
+  ordem.length = 0;
+  writeFileSync(arquivo, JSON.stringify({ workspace: ws, dono: "ana" }));
+  for (const acao of [() => desinstalar({}, dep({ registros })), () => atualizar(dep({ ...migra, registros }))]) {
+    assert.equal(await acao(), SAIDA.erro);
+    assert.equal(linhas.at(-1), "o arquivo do serviço revy-gateway, /a/revy-gateway.service, está estragado ou não deu para ler, e não dá para saber de quem é. Não mexi em nada. Se ele não serve mais, apague e rode de novo");
+  }
+  assert.deepEqual(ordem, []);
+});
