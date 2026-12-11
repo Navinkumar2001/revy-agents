@@ -1,7 +1,8 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { readFileSync, rmSync } from 'node:fs';
-import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, botDoAgente, variavelDoBot, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
@@ -36,6 +37,8 @@ export function estadoAgentes(raiz, pessoa, id = null) {
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
     id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
+    // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
+    telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
     // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
     contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
       : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
@@ -114,11 +117,14 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 
 // Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
+const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, agora = Date.now() }) {
+async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now() }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
+  // Agente apagado com bot conectado: a conta dele sai da config, mas o gateway só a larga reiniciando.
+  const comBot = acao === 'apagar' && Object.hasOwn(lerAgentes(raiz), id) && (botDoAgente(lerAgentes(raiz)[id]) !== null || Object.hasOwn(lerVariaveis(raiz), variavelDoBot(id)));
   const crons = arquivoCrons(raiz);
   const quemArq = arquivoPessoas(raiz), pessoasAntes = acao === 'apagar' ? lerTexto(quemArq) : null;
   const mexidos = [relativo.agentes];
@@ -149,5 +155,15 @@ async function aplicar({ raiz, acao, id, dados, regenerar, agora = Date.now() })
     await regenerar().catch(() => {});
     throw erro(500, RECUSA[acao]);
   }
-  return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.length } : {}) };
+  // O token do bot do agente apagado sai do .env só agora: com o gateway recusando, o agente e o token ficam.
+  if (acao === 'apagar') {
+    try { const variavel = variavelDoBot(id); if (Object.hasOwn(lerVariaveis(raiz), variavel)) definirVariavel(raiz, variavel, null); }
+    catch { /* o agente já saiu; a linha que sobrar não é lida por nenhuma conta */ }
+  }
+  let aviso;
+  if (comBot) {
+    try { const r = await reiniciar(); if (Array.isArray(r) && r.some((x) => x?.subiu === false)) aviso = NAO_SUBIU; }
+    catch { aviso = NAO_SUBIU; }
+  }
+  return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.length } : {}), ...(aviso && { aviso }) };
 }

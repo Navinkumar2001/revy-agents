@@ -342,3 +342,157 @@ test('Desenvolvedor: sem a seção Freios, e o salvar não manda freios (ficam n
   const corpo = posts.find((x) => x.rota === 'salvar').corpo;
   assert.equal(Object.hasOwn(corpo.dados.esteira, 'freios'), false);
 });
+
+// Bloco Telegram: as rotas do bot ficam falsas (o estado lembra o que conectar e desconectar fizeram). O token é falso.
+const TOKEN = '123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+const QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><path fill="#fff" d="M0 0h29v29H0z"/><path d="M4 4h7v7H4zM18 4h7v7h-7zM4 18h7v7H4zM14 14h3v3h-3z"/></svg>';
+const BOT = { usuario: 'financas_k3f9_bot', link: 'https://t.me/financas_k3f9_bot' };
+function botFalso({ bot = null, conectado = bot !== null, conectar = null, extra = {} } = {}) {
+  const estado = { bot, conectado, ...extra };
+  const pedidos = [];
+  const anotar = (rota, r) => pedidos.push({ rota, url: r.request().url(), csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON?.() ?? null });
+  const rotas = async (ctx) => {
+    await ctx.route((u) => u.pathname === '/api/agentes/telegram', (r) => { anotar('estado', r); r.fulfill({ json: { ...estado, sugestao: estado.bot ? null : { nome: 'Finanças', usuario: 'financas_k3f9_bot' }, csrf: 'x' } }); });
+    await ctx.route((u) => u.pathname === '/api/agentes/telegram/qr', (r) => { anotar('qr', r); r.fulfill({ contentType: 'image/svg+xml', body: QR }); });
+    await ctx.route('**/api/agentes/telegram/conectar', (r) => {
+      anotar('conectar', r);
+      if (conectar) return r.fulfill(conectar);
+      estado.bot = BOT; estado.conectado = true;
+      r.fulfill({ json: { telegram: { usuario: BOT.usuario }, commit: 'ok' } });
+    });
+    await ctx.route('**/api/agentes/telegram/desconectar', (r) => { anotar('desconectar', r); estado.bot = null; estado.conectado = false; r.fulfill({ json: { telegram: null, commit: 'ok' } }); });
+  };
+  return { pedidos, rotas };
+}
+
+test('Telegram: sem bot, "Conectar no Telegram" abre o passo guiado; Conectar manda o token e mostra "Conectado: @…" com o QR', { skip: !CHROME, timeout: 60000 }, async t => {
+  // O servidor de antes mandava `quem` no estado; a tela não mostra essa lista nem se ela vier.
+  const falso = botFalso({ extra: { quem: [{ pessoa: 'ana', nome: 'Ana', temTelegram: true }, { pessoa: 'bia', nome: 'Bia', temTelegram: false }] } });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: falso.rotas });
+  const bloco = p.locator('#telegram');
+  await bloco.waitFor();
+  assert.equal(await bloco.getByRole('heading', { name: 'Telegram' }).count(), 1);
+  assert.equal(await bloco.locator('ol li').count(), 0);
+  await bloco.getByRole('button', { name: 'Conectar no Telegram' }).click();
+  const passos = bloco.locator('ol > li');
+  assert.equal(await passos.count(), 3);
+  const botfather = bloco.getByRole('link', { name: /BotFather/ });
+  assert.equal(await botfather.getAttribute('href'), 'https://t.me/BotFather');
+  assert.equal(await botfather.getAttribute('rel'), 'noopener noreferrer');
+  assert.match(await passos.nth(1).textContent(), /Mande \/newbot/);
+  assert.match(await passos.nth(2).textContent(), /Nome:\s*Finanças/);
+  assert.match(await passos.nth(2).textContent(), /@ do bot:\s*financas_k3f9_bot/);
+  assert.equal(await passos.nth(2).getByRole('button', { name: /^Copiar/ }).count(), 2);
+  const campo = bloco.getByLabel('Token que o BotFather mandou');
+  assert.equal(await campo.getAttribute('type'), 'password');
+  assert.equal(await campo.getAttribute('autocomplete'), 'off');
+  assert.match(await bloco.textContent(), /Conectar reinicia os agentes por alguns segundos\./);
+  await campo.fill(TOKEN);
+  await bloco.getByRole('button', { name: 'Conectar', exact: true }).click();
+  await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
+  const c = falso.pedidos.find((x) => x.rota === 'conectar');
+  assert.deepEqual(c.corpo, { id: 'financas', token: TOKEN }); assert.ok(c.csrf);
+  assert.ok(falso.pedidos.every((x) => !x.url.includes(TOKEN)), 'token em URL');
+  assert.equal(await bloco.getByRole('link', { name: 't.me/financas_k3f9_bot' }).getAttribute('href'), 'https://t.me/financas_k3f9_bot');
+  const qr = bloco.locator('img.tg-qr');
+  assert.match(await qr.getAttribute('src'), /^\/api\/agentes\/telegram\/qr\?id=financas&/);
+  await p.waitForFunction(() => document.querySelector('#telegram img.tg-qr')?.naturalWidth > 0);
+  assert.equal(await p.locator('.toast').textContent(), 'Conectado');
+  // O token não fica na página: nem no campo (que sumiu), nem no HTML.
+  assert.equal(await p.evaluate((tk) => document.documentElement.outerHTML.includes(tk) || [...document.querySelectorAll('input')].some((i) => i.value.includes(tk)), TOKEN), false);
+  // Quem fala com ele já está no bloco de cima: o Telegram não repete a lista.
+  assert.doesNotMatch(await bloco.textContent(), /Quem fala por ali|sem Telegram/);
+  assert.equal(await bloco.locator('ul').count(), 0);
+});
+
+test('Telegram: token recusado (400) aparece no alerta do bloco e o token continua no campo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const falso = botFalso({ conectar: { status: 400, json: { erro: 'Esse token não funcionou. Copie de novo a mensagem do BotFather.' } } });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: falso.rotas });
+  const bloco = p.locator('#telegram');
+  await bloco.getByRole('button', { name: 'Conectar no Telegram' }).click();
+  await bloco.getByLabel('Token que o BotFather mandou').fill('123:ruim');
+  await bloco.getByRole('button', { name: 'Conectar', exact: true }).click();
+  const alerta = bloco.getByRole('alert');
+  await alerta.waitFor();
+  assert.equal(await alerta.textContent(), 'Esse token não funcionou. Copie de novo a mensagem do BotFather.');
+  assert.equal(await bloco.getByLabel('Token que o BotFather mandou').inputValue(), '123:ruim');
+  assert.equal(await bloco.getByRole('button', { name: 'Conectar', exact: true }).isDisabled(), false);
+  assert.equal(await bloco.getByText(/^Conectado:/).count(), 0);
+});
+
+test('Telegram: Desconectar pede confirmação com /deletebot e só então faz o POST', { skip: !CHROME, timeout: 60000 }, async t => {
+  const falso = botFalso({ bot: BOT });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: falso.rotas });
+  const bloco = p.locator('#telegram');
+  await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
+  await bloco.getByRole('button', { name: 'Desconectar' }).click();
+  const dialogo = p.locator('dialog#tg-sair[open]');
+  assert.equal(await dialogo.count(), 1);
+  assert.match(await dialogo.textContent(), /\/deletebot/);
+  await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+  assert.equal(await p.locator('dialog#tg-sair[open]').count(), 0);
+  assert.equal(falso.pedidos.some((x) => x.rota === 'desconectar'), false);
+  await bloco.getByRole('button', { name: 'Desconectar' }).click();
+  await p.locator('dialog#tg-sair[open]').getByRole('button', { name: 'Desconectar' }).click();
+  await bloco.getByRole('button', { name: 'Conectar no Telegram' }).waitFor();
+  const d = falso.pedidos.find((x) => x.rota === 'desconectar');
+  assert.deepEqual(d.corpo, { id: 'financas' }); assert.ok(d.csrf);
+  assert.equal(await p.locator('dialog#tg-sair[open]').count(), 0);
+  assert.equal(await p.locator('.toast').textContent(), 'Desconectado');
+});
+
+test('Telegram: bot que o Telegram recusa mostra o aviso e "Trocar token" abre o campo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const falso = botFalso({ bot: BOT, conectado: false });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: falso.rotas });
+  const bloco = p.locator('#telegram');
+  await bloco.getByText('O Telegram recusou o token deste bot').waitFor();
+  assert.equal(await bloco.getByText(/^Conectado:/).count(), 0);
+  await bloco.getByRole('button', { name: 'Trocar token' }).click();
+  const campo = bloco.getByLabel('Token que o BotFather mandou');
+  assert.equal(await campo.getAttribute('type'), 'password');
+  await campo.fill(TOKEN);
+  await bloco.getByRole('button', { name: 'Conectar', exact: true }).click();
+  await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
+});
+
+test('Telegram: sem conseguir conferir o bot (conectado null), "não consegui conferir agora", sem "Trocar token"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const falso = botFalso({ bot: BOT, conectado: null });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: falso.rotas });
+  const bloco = p.locator('#telegram');
+  await bloco.getByText('Conectado: @financas_k3f9_bot · não consegui conferir agora').waitFor();
+  assert.equal(await bloco.getByRole('button', { name: 'Trocar token' }).count(), 0);
+  assert.doesNotMatch(await bloco.textContent(), /recusou/);
+  assert.equal(await bloco.locator('img.tg-qr').count(), 1);
+  assert.equal(await bloco.getByRole('link', { name: 't.me/financas_k3f9_bot' }).count(), 1);
+  assert.equal(await bloco.getByRole('button', { name: 'Desconectar' }).count(), 1);
+});
+
+test('Telegram: o bloco não existe na Revy nem com o módulo desligado (409 do servidor de verdade)', { skip: !CHROME, timeout: 60000 }, async t => {
+  const falso = botFalso();
+  const revy = await subir(t, { caminho: '/agente?id=revy', rotas: falso.rotas });
+  // Na Revy o bloco nem pergunta: o pedido sairia logo depois do Quem fala com ele.
+  await revy.p.waitForSelector('#quem-fala'); await revy.p.waitForTimeout(400);
+  assert.equal(await revy.p.locator('#telegram').count(), 0);
+  assert.equal(falso.pedidos.length, 0);
+  const desligado = await subir(t, { caminho: '/agente?id=financas' });
+  await desligado.p.waitForFunction(() => performance.getEntriesByType('resource').some((e) => new URL(e.name).pathname === '/api/agentes/telegram'));
+  await desligado.p.waitForTimeout(100);
+  assert.equal(await desligado.p.locator('#telegram').count(), 0);
+});
+
+test('Telegram a 390 e a 1440: sem rolagem horizontal no passo guiado nem conectado; o bloco no mesmo espaço dos outros cartões', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const largura of [390, 1440]) {
+    const { p } = await subir(t, { caminho: '/agente?id=financas', largura, altura: 900, rotas: botFalso().rotas });
+    const bloco = p.locator('#telegram');
+    await bloco.getByRole('button', { name: 'Conectar no Telegram' }).click();
+    const largo = () => p.evaluate(() => ({ sw: document.documentElement.scrollWidth, vw: innerWidth, r: document.getElementById('telegram').getBoundingClientRect().right }));
+    let m = await largo(); assert.ok(m.sw <= m.vw && m.r <= m.vw, `${largura}: passo guiado passa da tela`);
+    const gaps = (await menorEspaco(p)).filter((g) => g.de === 'Telegram' || g.para === 'Telegram');
+    assert.ok(gaps.length >= 1, `${largura}: Telegram sem vizinho medido`);
+    for (const g of gaps) assert.ok(g.gap >= 16 && g.gap <= 40, `${largura}: ${g.de} -> ${g.para} a ${g.gap}px`);
+    await bloco.getByLabel('Token que o BotFather mandou').fill(TOKEN);
+    await bloco.getByRole('button', { name: 'Conectar', exact: true }).click();
+    await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
+    m = await largo(); assert.ok(m.sw <= m.vw && m.r <= m.vw, `${largura}: conectado passa da tela`);
+  }
+});

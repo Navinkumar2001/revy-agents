@@ -5,7 +5,7 @@ Complementa o `AGENTS.md` da raiz. Caminhos conferidos contra o código; se muda
 ## Quem fala com o motor
 
 ```
-Telegram / WhatsApp ──► gateway OpenClaw ──► agente (modelo) ──► tools
+Telegram (bot da Revy e um bot por agente) / WhatsApp ──► gateway OpenClaw ──► agente (modelo) ──► tools
 Painel (chat)       ──► gateway.sh agent ─┘                       │
 Painel (Claude Code) ─► ops/claude-code/execucao.mjs ──► `claude` │
 Esteira (Desenvolvedor) ► ops/esteira/ ──► `claude` por etapa     │
@@ -15,9 +15,11 @@ Timer (rotinas) ──────► ops/operacao/timer.mjs ──► gateway  
 
 - **Gateway.** Config gerada por `ops/agente/config.mjs` (de `config/pessoas.json`); subida por `ops/agente/gateway.sh`.
   Telegram entra pelo binding de cada pessoa; WhatsApp é módulo opcional (`ops/canal/whatsapp.mjs`).
+  Com o módulo `telegramAgentes`, cada agente pode ter o próprio bot (ver "Bot do agente" abaixo).
 - **Painel.** `site/servidor/server.mjs` chama o gateway por `gateway.sh agent --agent <entrada> --session-id <conversa>` (`site/servidor/agente.mjs`).
 - **Claude Code.** `site/servidor/claude-code.mjs` junta login, repo, worktree (`ciclo.mjs`), permissões e `execucao.mjs`.
   Só o binário oficial `claude`, na assinatura do dono.
+- **Contexto do Telegram.** `ops/agente/nota-do-canal.mjs`: quem pede trabalho de código ao Desenvolvedor pelo Telegram é apontado ao painel.
 - **Tools.** MCP `brain` por pessoa (`ops/empresa/brain-mcp.mjs`: ler, buscar, propor), Composio (`ops/conexoes/composio-mcp.mjs`),
   navegador (`ops/conexoes/navegador-mcp.mjs`) e os MCPs do workspace (`ops/agente/mcps-workspace.mjs`, declarados em `config/mcps.json`).
 - **Timer.** `ops/operacao/timer.mjs`, duas partes: rápida (1 min: rotinas no horário, retomada depois do "sim") e lenta (15 min: sincronizar, expirar, git).
@@ -29,6 +31,7 @@ Timer (rotinas) ──────► ops/operacao/timer.mjs ──► gateway  
 | **Dono** | Pessoa com `dono: true` em `config/pessoas.json`, uma só por instalação (salvar um segundo é recusado). Recebe o bot, as aprovações e as ferramentas mais amplas. | `ops/pessoas/pessoa.mjs` (`papel <pessoa> dono\|colaborador`) |
 | **Colaborador** | Qualquer outra pessoa do registro. Área privada própria, sem ver a dos outros. Sem shell, navegador e `github_escrita`, sempre. | `ops/pessoas/`, `privado/<pessoa>/` no workspace |
 | **Agente por pessoa** | Cada pessoa tem a Revy e, se criar, outros agentes. Entrada no gateway: `pessoa` ou `pessoa--agente`. Cada agente vê só as contas marcadas (`contas`). | `ops/agente/agentes.mjs`, `config/agentes.json` |
+| **Bot do agente** | Com o módulo `telegramAgentes` (`MODULOS` em `ops/comum/cliente.mjs`), o dono cola o token do BotFather no Configurar do agente (bloco Telegram). O token vai ao `.env` do workspace como `TELEGRAM_BOT_TOKEN_<AGENTE>`; o registro de agentes guarda só `{usuario,id}` (`definirBot`). A config ganha `accounts["agente-<id>"]` (`dmPolicy` allowlist) e bindings; `defaultAccount` segue `"default"`, o bot da Revy. Resposta fora do turno sai pelo bot do agente (`--reply-account`); rotinas e avisos do timer ao dono seguem pelo bot da Revy. Sem bot ou sem módulo, a config não muda. | `ops/agente/config.mjs`, `ops/agente/agentes.mjs`, `site/servidor/agentes-telegram.mjs` (conectar, desconectar, estado, QR) |
 | **Dona da conta** | Cada conta da Composio é `"empresa"` ("Da equipe") ou do dono ("Só minha"). "Só minha" nunca chega a um colaborador, nem por agente. | `ops/conexoes/composio-donas.mjs` |
 | **Contas do colaborador (dois portões)** | A Revy do colaborador não tem conta nenhuma. Dentro de um agente liberado a ele, usa a conta que está nas `contas` do agente **e** nas `contas` da ficha dele, e é da equipe. Sem `contas` na ficha vale a união das contas dos agentes dele (só as da equipe); `[]` é nenhuma. A config gera as tools da interseção e o adaptador confere de novo com `BRAIN_FALANTE`. O dono usa todas as contas do agente. | `contasDoColaborador` em `composio-donas.mjs`, `ops/agente/config.mjs`, `ops/conexoes/composio-mcp.mjs` |
 | **Escrita no brain** | O agente não escreve na pasta de conhecimento: propõe, e a proposta só entra depois do "sim". | `ops/empresa/brain.mjs`, `fila.mjs` |

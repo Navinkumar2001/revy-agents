@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
-import { agenteDaEntrada, apagarAgente, criarAgente, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirBot, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -136,3 +136,25 @@ test("esteira gravada inválida lê como o padrão e avisa; a válida volta igua
   salvarAgente(r, "ruim", { ...base, nome: "Dev2" });
   assert.deepEqual(lerAgentes(r).ruim.esteira, ESTEIRA_PADRAO);
 });
+
+test("bot: nomes da conta e da variável saem do id", () => {
+  assert.equal(variavelDoBot("financas-pessoais"), "TELEGRAM_BOT_TOKEN_FINANCAS_PESSOAIS");
+  assert.equal(contaDoBot("financas"), "agente-financas"); });
+test("bot: definirBot grava, salvarAgente sem telegram mantém, null tira", () => {
+  const r = tmp(); const { id } = criarAgente(r, ok, 5);
+  assert.equal(definirBot(r, id, { usuario: "financas_k3f9_bot", id: 777 }).arquivo, "config/agentes.json");
+  salvarAgente(r, id, { ...ok, nome: "Outro" });
+  assert.deepEqual(lerAgentes(r)[id].telegram, { usuario: "financas_k3f9_bot", id: 777 });
+  assert.deepEqual(botDoAgente(lerAgentes(r)[id]), { usuario: "financas_k3f9_bot", id: 777 });
+  definirBot(r, id, null);
+  assert.equal(lerAgentes(r)[id].telegram, undefined); assert.equal(lerAgentes(r)[id].nome, "Outro"); });
+test("bot: Revy dá 400, agente que não existe dá 404, bot inválido dá 400", () => {
+  const r = tmp(); const { id } = criarAgente(r, ok, 5);
+  assert.throws(() => definirBot(r, "revy", { usuario: "revy_k3f9_bot", id: 1 }), (e) => e.status === 400);
+  assert.throws(() => definirBot(r, "nao-existe", null), (e) => e.status === 404);
+  assert.throws(() => definirBot(r, id, { usuario: "x", id: 1 }), (e) => e.status === 400); });
+test("bot: botDoAgente recusa usuário ou id fora do formato", () => {
+  assert.equal(botDoAgente({ telegram: { usuario: "x", id: -1 } }), null);
+  assert.equal(botDoAgente({ telegram: { usuario: "ana_k3f9_bot", id: 1.5 } }), null);
+  assert.equal(botDoAgente({}), null);
+  assert.deepEqual(botDoAgente({ telegram: { usuario: "ana_k3f9_bot", id: 5 } }), { usuario: "ana_k3f9_bot", id: 5 }); });

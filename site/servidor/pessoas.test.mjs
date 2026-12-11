@@ -395,10 +395,10 @@ test('/api/pessoas: sem o módulo nenhuma chave nova; com ele, telegramMultipess
   assert.deepEqual(com.pessoas.map(p => [p.id, p.telegramEditavel]), [['ana', true], ['gustavo', false]]);
   assert.ok(!JSON.stringify(com).includes('1000000001'));
 });
-test('/api/pessoas/telegram: desligado 404 antes do csrf; ligado grava, troca e tira, e passa pelo git', async t => {
-  const raiz = await fixture(t); const { post, sync } = await subir(t, raiz);
+test('/api/pessoas/telegram: desligado 404 antes do csrf; ligado grava, troca e tira, regenera e passa pelo git', async t => {
+  const raiz = await fixture(t); let n = 0; const { post, sync } = await subir(t, raiz, { regenerarConfig: async () => { n++; } });
   assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id: '990000000002' }, {})).status, 404);
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true, telegramAgentes: true } }));
   assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id: '990000000002' }, {})).status, 403);
   const r = await post('/api/pessoas/telegram', { pessoa: 'ana', id: '990000000002' });
   assert.equal(r.status, 200); assert.equal((await r.json()).pessoa.telegram, true);
@@ -406,6 +406,35 @@ test('/api/pessoas/telegram: desligado 404 antes do csrf; ligado grava, troca e 
   assert.deepEqual(sync.map(s => s.apenas), [[relativo.pessoas]]);
   assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id: null })).status, 200);
   assert.equal(lerPessoas(raiz).ana.telegram, undefined);
+  assert.equal(n, 2);
+});
+test('/api/pessoas/telegram sem o módulo telegramAgentes: grava como antes, sem config nova', async t => {
+  const raiz = await fixture(t); let n = 0; const { post } = await subir(t, raiz, { regenerarConfig: async () => { n++; throw new Error('não deveria rodar'); } });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
+  const r = await post('/api/pessoas/telegram', { pessoa: 'ana', id: '990000000002' });
+  assert.equal(r.status, 200); assert.equal((await r.json()).pessoa.telegram, true);
+  assert.equal(lerPessoas(raiz).ana.telegram.id, 990000000002);
+  assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id: null })).status, 200);
+  assert.equal(lerPessoas(raiz).ana.telegram, undefined);
+  assert.equal(n, 0);
+});
+test('/api/pessoas/telegram com o gateway recusando: o id de antes volta e a config é gerada de novo', async t => {
+  const raiz = await fixture(t); let n = 0;
+  const { post } = await subir(t, raiz, { regenerarConfig: async () => { if (++n === 1) throw new Error('não'); } });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true, telegramAgentes: true } }));
+  const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+  const r = await post('/api/pessoas/telegram', { pessoa: 'ana', id: '990000000002' });
+  assert.equal(r.status, 500); assert.equal((await r.json()).erro, 'O gateway recusou a mudança; nada foi salvo.');
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes); assert.equal(n, 2);
+});
+test('/api/pessoas/telegram com o gateway recusando: o que outra tela gravou nesse meio tempo fica', async t => {
+  const raiz = await fixture(t);
+  const regenerarConfig = async () => { const p = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')); if (p.ana.desenvolvedor) return; p.ana.desenvolvedor = true; await writeFile(arquivoPessoas(raiz), JSON.stringify(p)); throw new Error('não'); };
+  const { post } = await subir(t, raiz, { regenerarConfig });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true, telegramAgentes: true } }));
+  assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id: null })).status, 500);
+  const ana = lerPessoas(raiz).ana;
+  assert.equal(ana.desenvolvedor, true); assert.equal(ana.telegram.id, 1000000001);
 });
 test('salvar papel ou liberação com o módulo: a pessoa devolvida ainda traz telegramEditavel', async t => {
   const raiz = await fixture(t); const { post } = await subir(t, raiz);
@@ -416,14 +445,14 @@ test('salvar papel ou liberação com o módulo: a pessoa devolvida ainda traz t
   assert.equal(g.pessoa.telegramEditavel, false);
 });
 test('/api/pessoas/telegram recusa sem gravar: dono do bot, id de outro, id torto, pessoa de fora', async t => {
-  const raiz = await fixture(t); const { post } = await subir(t, raiz);
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
+  const raiz = await fixture(t); let n = 0; const { post } = await subir(t, raiz, { regenerarConfig: async () => { n++; } });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true, telegramAgentes: true } }));
   const antes = await readFile(arquivoPessoas(raiz), 'utf8');
   assert.equal((await post('/api/pessoas/telegram', { pessoa: 'gustavo', id: '990000000009' })).status, 400);
   assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id: '1000000009' })).status, 409);
   for (const id of ['@ana', '-5', '1.5', '', '007', '1234567890123456', 990000000002]) assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ana', id })).status, 400, String(id));
   assert.equal((await post('/api/pessoas/telegram', { pessoa: 'ze', id: '990000000005' })).status, 404);
-  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes); assert.equal(n, 0);
 });
 
 // Agentes de cada pessoa (entrega 6): grava, regenera e volta atrás se o gateway recusar.

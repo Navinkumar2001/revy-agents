@@ -11,12 +11,13 @@ import { raizDoMotor } from "../../comum/raizes.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
 
-function rodar(t, passos) {
+function rodar(t, passos, agentes) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-entrada-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   mkdirSync(join(ws, "config"), { recursive: true });
   mkdirSync(join(ws, "estado-perfil"), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true }, bia: {} }));
+  if (agentes) writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes }));
   const script = `
     const handlers = {};
     const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
@@ -47,5 +48,19 @@ test("permissões: o agente de uma pessoa sem liberação é barrado como a pess
   ]);
   assert.match(r[0]?.blockReason ?? "", /^@bia não tem liberação/);
   assert.match(r[1]?.blockReason ?? "", /^@bia não tem liberação/);
+  assert.equal(r[2], null);
+});
+
+test("Telegram: a entrada de um agente com esteira recebe a nota que aponta para o painel", (t) => {
+  const antes = process.env.PAINEL_DOMINIO;
+  process.env.PAINEL_DOMINIO = "painel.exemplo.com";
+  t.after(() => { if (antes === undefined) delete process.env.PAINEL_DOMINIO; else process.env.PAINEL_DOMINIO = antes; });
+  const r = rodar(t, [
+    ["before_prompt_build", { agentId: "dono--dev", channel: "telegram", sessionKey: "agent:dono--dev:telegram:direct:1" }],
+    ["before_prompt_build", { agentId: "dono--financas", channel: "telegram", sessionKey: "agent:dono--financas:telegram:direct:1" }],
+    ["before_prompt_build", { agentId: "dono--dev", channel: "webchat" }],
+  ], { dev: { nome: "Dev", personagem: "financas", faz: "", instrucoes: "", contas: [], esteira: {} }, financas: { nome: "Finanças", personagem: "financas", faz: "", instrucoes: "", contas: [] } });
+  assert.match(r[0]?.appendSystemContext ?? "", /https:\/\/painel\.exemplo\.com\/conversa\?agente=dev/);
+  assert.equal(r[1], null);
   assert.equal(r[2], null);
 });

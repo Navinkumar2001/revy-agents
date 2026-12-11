@@ -11,7 +11,7 @@ import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerAvisos } from "./avisos.mjs";
 import { lerErros } from "../comum/erros.mjs";
 import { alertasDasTarefas, avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, perguntarAoGateway, rodada } from "./timer.mjs";
-import { montarConfig } from "../agente/config.mjs";
+import { agentesParaConfig, montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { relativo } from "../comum/caminhos.mjs";
@@ -623,6 +623,32 @@ test("aviso da sessão: forma de hoje ao dono; pessoa no próprio chat; chat for
   await assert.rejects(enviar({ canal: "telegram", pessoa: "lu", chat: "990000000003", texto: "d" }), /fora do cadastro/);
   assert.deepEqual(chats(buscar), [990000000001, 990000000001, 990000000002]);
 });
+// Agentes nos canais: a conversa com o bot de um agente tem o aviso pelo mesmo bot. telegramMultipessoa desligado de propósito.
+const TOKEN_FINANCAS = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+function raizComBotDoAgente({ ligado = true } = {}) {
+  const r = raizTg();
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: ligado ? { telegramAgentes: true } : {} }));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, telegram: { id: 990000000001 } }, lu: { telegram: { id: 990000000002 }, agentes: ["financas"] } }));
+  writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } } } }));
+  writeFileSync(join(r, ".env"), `TELEGRAM_BOT_TOKEN_FINANCAS=${TOKEN_FINANCAS}\n`);
+  return r;
+}
+test("aviso da sessão na conversa da colaboradora com o bot do agente: sai pela conta do agente ao chat dela, nunca ao privado do dono", async () => {
+  const buscar = buscarFalso();
+  const enviar = enviarAvisoDaSessao(raizComBotDoAgente(), { ambiente: { TELEGRAM_BOT_TOKEN: "999:REVY" }, buscar });
+  await enviar({ canal: "telegram", pessoa: "lu", entrada: "lu--financas", chat: "990000000002", texto: "a" });
+  assert.deepEqual(chats(buscar), [990000000002]);
+  assert.ok(buscar.chamadas[0].url.includes(`/bot${TOKEN_FINANCAS}/`));
+  assert.ok(!buscar.chamadas[0].url.includes("REVY"));
+});
+test("aviso da sessão do bot do agente falha fechado: bot fora do gateway, chat de outro ou entrada de outra pessoa não enviam por nenhum bot", async () => {
+  const buscar = buscarFalso(), ambiente = { TELEGRAM_BOT_TOKEN: "999:REVY" };
+  await assert.rejects(enviarAvisoDaSessao(raizComBotDoAgente({ ligado: false }), { ambiente, buscar })({ canal: "telegram", pessoa: "lu", entrada: "lu--financas", chat: "990000000002", texto: "a" }), /bot do agente desligado/);
+  const enviar = enviarAvisoDaSessao(raizComBotDoAgente(), { ambiente, buscar });
+  await assert.rejects(enviar({ canal: "telegram", pessoa: "lu", entrada: "lu--financas", chat: "990000000001", texto: "b" }), /fora do cadastro/);
+  await assert.rejects(enviar({ canal: "telegram", pessoa: "lu", entrada: "ana--financas", chat: "990000000002", texto: "c" }), /fora do cadastro/);
+  assert.equal(buscar.chamadas.length, 0);
+});
 test("aviso da sessão do WhatsApp segue pelo número, como na peça 3 (fixa)", async () => {
   const zaps = [];
   const enviar = enviarAvisoDaSessao(raizTg({ whatsapp: true }), { ambiente: {}, enviarZap: async (d, t) => zaps.push([d.chat, t]), estado: mkdtempSync(join(tmpdir(), "est-")) });
@@ -902,4 +928,29 @@ test("rodada lenta: esteira-limpeza só com o módulo desenvolvedor ligado, só 
   assert.deepEqual(ordem, ["limpeza"]);
   assert.equal(git(pc, "ls-files", "marca-da-limpeza.md"), "marca-da-limpeza.md");
   assert.notEqual(lenta.sync.status, "erro");
+});
+
+test("permissões: o bot do agente vem do arquivo .env; config em uso que já tem a conta não é gerada de novo", async () => {
+  const raiz = mkdtempSync(join(tmpdir(), "timer-bot-"));
+  const estado = join(raiz, "estado");
+  mkdirSync(estado);
+  escrever(raiz, relativo.pessoas, JSON.stringify({ dono: { dono: true, telegram: { id: 1 } }, ana: { telegram: { id: 2 }, agentes: ["financas"] } }));
+  escrever(raiz, "config/cliente.json", JSON.stringify({ modulos: { telegramAgentes: true } }));
+  const agente = { nome: "Financas", personagem: "financas", faz: "", instrucoes: "", modelo: "openclaw", contas: [] };
+  escrever(raiz, relativo.agentes, JSON.stringify({ agentes: { financas: { ...agente, telegram: { usuario: "financas_k3f9_bot", id: 777 } } } }));
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
+  const AGORA = Date.parse("2026-12-11T15:00:00Z");
+  const emUso = montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA, false, false, {}, [], { telegramAgentes: true }, undefined, true, agentesParaConfig(raiz), [], ["financas"]);
+  assert.ok(emUso.channels.telegram.accounts["agente-financas"]);
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(emUso));
+  const rodar = () => conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
+  assert.equal((await rodar()).regenerada, false);
+  // Dois agentes com o mesmo bot: a config leva um só, e o aviso vai para o registro de erros, sem o token.
+  escrever(raiz, relativo.agentes, JSON.stringify({ agentes: { financas: { ...agente, telegram: { usuario: "financas_k3f9_bot", id: 777 } }, vendas: { ...agente, nome: "Vendas", telegram: { usuario: "vendas_k3f9_bot", id: 777 } } } }));
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nTELEGRAM_BOT_TOKEN_VENDAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
+  await conferirPermissoes(raiz, { estado, regenerar: async () => {} })(AGORA);
+  const erros = lerErros(raiz, { mes: "2026-12" }).filter((e) => e.origem === "timer" && e.tipo === "config-bot-repetido");
+  assert.equal(erros.length, 1);
+  assert.match(erros[0].frase, /vendas/);
+  assert.ok(!JSON.stringify(erros).includes("AAAAAAAAAA"));
 });

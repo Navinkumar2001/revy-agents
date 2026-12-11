@@ -69,3 +69,38 @@ body.casa:has(.config){overflow:visible}
 /* Salvar sem mudança fica no fluxo, opaco e apagado; só com mudança ele acompanha a rolagem, em cor cheia. */
 .config>.barra-salvar:has(#salvar:disabled){position:static;border-top:0;box-shadow:none;padding:0;background:none}
 #salvar:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line)}
+
+/* Telegram: bot próprio do agente. Passo guiado numerado, campo do token, e conectado com QR e link. */
+#telegram .tg-corpo{display:grid;gap:12px;padding:6px 0 8px}
+#telegram .tg-nota{margin:0;color:var(--muted);font-size:13px;line-height:1.55}
+#telegram .tg-acoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#telegram .tg-acoes .acao{min-height:44px;padding:10px 18px;font-size:14px}
+#telegram code{font:500 13px var(--mono);color:var(--ink);background:var(--poco);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+#telegram a{color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte)}
+.tg-passos{margin:0;padding:0;list-style:none;counter-reset:tg;display:grid;gap:12px}
+.tg-passos>li{counter-increment:tg;position:relative;padding:2px 0 0 38px;min-height:26px;font-size:14px;line-height:1.6;color:var(--text)}
+.tg-passos>li::before{content:counter(tg);position:absolute;left:0;top:0;width:26px;height:26px;box-sizing:border-box;border-radius:50%;border:1px solid var(--line-forte);display:grid;place-items:center;font:600 12px var(--mono);color:var(--ink)}
+.tg-copias{display:grid;grid-template-columns:auto minmax(0,max-content) auto;justify-content:start;align-items:center;gap:8px 12px;margin-top:10px}
+.tg-copia{display:contents}
+.tg-copia>span{color:var(--muted);font-size:13px}
+.tg-copia code{justify-self:start;min-width:0;font-size:14px;line-height:1.5;padding:4px 8px}
+.tg-copia .acao{min-height:36px;padding:6px 12px;font-size:13px}
+#telegram .tg-token{margin:4px 0 -4px;color:var(--ink);font-weight:650}
+#erro-tg{margin:0 0 10px}
+#telegram .tg-token input{font:500 15px var(--mono);letter-spacing:.04em}
+#telegram .tg-token input:disabled{opacity:.6}
+.tg-estado{display:flex;align-items:flex-start;gap:8px;margin:0;font-size:15px;line-height:1.4;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.tg-ponto{flex:none;width:8px;height:8px;margin-top:6.5px;border-radius:50%;background:var(--green)}
+.tg-estado.ruim .tg-ponto{background:var(--red)}
+.tg-estado.sem-conferir .tg-ponto{box-sizing:border-box;background:none;border:1.5px solid var(--muted)}
+.tg-estado small{font-size:13px;font-weight:500;color:var(--muted)}
+.tg-bot{display:flex;align-items:center;gap:18px}
+.tg-qr{flex:none;width:132px;height:132px;padding:8px;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.tg-bot-txt{display:grid;gap:6px;min-width:0}
+.tg-link{font-size:14px;justify-self:start;overflow-wrap:anywhere}
+@media(max-width:700px){
+  .tg-bot{flex-direction:column;align-items:flex-start}
+  .tg-copias{grid-template-columns:minmax(0,max-content) auto;row-gap:4px}
+  .tg-copia>span{grid-column:1 / -1;margin-top:6px}
+  #telegram .tg-acoes .acao{flex:1}
+}

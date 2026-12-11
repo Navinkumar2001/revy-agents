@@ -3,6 +3,7 @@
 // entrada e hash, ops/aprovacao/aprovacao.mjs). Recusado ou vencido, a pessoa recebe o aviso fora da conversa.
 import { chaveDaSessao, destinoDaChave, argvDeEntrega, rodarNoGateway } from "../agente/delegacao.mjs";
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada, REVY } from "../agente/agentes.mjs";
+import { contaDaEntrada } from "../canal/telegram-pessoas.mjs";
 import { numeroParaEnvio } from "../canal/whatsapp.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
 import { acaoDoTitulo, marcarAvisado, vencidosSemAviso } from "./aprovacao.mjs";
@@ -11,20 +12,29 @@ import { destinoEhDaPessoa, enviarForaDaConversa } from "./fora-da-conversa.mjs"
 
 export { enviosDoMotor };
 
-// A conversa da pessoa: a que o pedido do agente guardou (`conversa`), a chave do próprio pedido (Revy dela no canal) ou a da
-// sessão delegada. Só a conversa da própria pessoa, com o destino do cadastro dela: chave de outra pessoa ou número que não é o
-// dela não é retomado nem recebe aviso.
+// A conversa da pessoa: a que o pedido do agente guardou (`conversa`), a chave do próprio pedido (Revy dela no canal ou bot do
+// agente) ou a da sessão delegada. Só a conversa da própria pessoa, com o destino do cadastro dela: chave de outra pessoa ou
+// número que não é o dela não é retomado nem recebe aviso. A conversa com o bot do agente (agent:<pessoa>--<agente>:telegram:
+// direct:<id>) só vale na entrada do próprio pedido; ela leva `entrada` e `conta` para sair pelo mesmo bot. Se a conta do bot
+// saiu do gateway, lança: nada sai, e nunca pelo bot da Revy.
 function conversaDe(raiz, r) {
-  const pessoa = pessoaDaEntrada(r.agente ?? "");
+  const entrada = r.agente ?? "", pessoa = pessoaDaEntrada(entrada);
   const chave = r.conversa ?? (destinoDaChave(r.chave) ? r.chave : chaveDaSessao(raiz, r.agente, r.sessao));
   const alvo = destinoDaChave(chave);
-  if (!alvo || !String(chave).startsWith(`agent:${pessoa}:`) || !destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
+  if (!alvo) return null;
+  if (entrada.includes("--") && chave === `agent:${entrada}:telegram:direct:${alvo.destino}`) {
+    const conta = contaDaEntrada(raiz, entrada);
+    if (!conta) throw new Error(`a conversa de ${entrada} é com o bot do agente, que não está no gateway: nada foi enviado`);
+    if (!destinoEhDaPessoa(raiz, pessoa, { ...alvo, entrada })) return null;
+    return { chave, ...alvo, entrada, conta };
+  }
+  if (!String(chave).startsWith(`agent:${pessoa}:`) || !destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
   return { chave, ...alvo };
 }
 
-async function avisarNoCanal(raiz, r, { canal, destino }, texto, enviar, estado) {
+async function avisarNoCanal(raiz, r, { canal, destino, entrada }, texto, enviar, estado) {
   const alvo = canal === "whatsapp" ? { chat: numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) } : { chat: destino };
-  await enviarForaDaConversa(raiz, { canal, pessoa: pessoaDaEntrada(r.agente), destino: alvo }, texto, enviar);
+  await enviarForaDaConversa(raiz, { canal, pessoa: pessoaDaEntrada(r.agente), destino: alvo, entrada }, texto, enviar);
 }
 
 export async function retomarPedido({ raiz, aprovacao: r, decisao, rodar = rodarNoGateway(raiz), enviar = enviosDoMotor(raiz), estado }) {
@@ -35,22 +45,26 @@ export async function retomarPedido({ raiz, aprovacao: r, decisao, rodar = rodar
   if (decisao !== "aceitar") return avisarNoCanal(raiz, r, conversa, `${quem} não aprovou: ${acao}.`, enviar, estado);
   const pessoa = pessoaDaEntrada(r.agente), agente = agenteDaEntrada(r.agente);
   let aviso = `${quem} aprovou "${acao}". Pode fazer agora.`;
-  if (agente !== REVY) {
+  // Na conversa com o bot do agente, é o próprio agente que continua; nas outras, a Revy pede de novo a ele.
+  if (agente !== REVY && !conversa.entrada) {
     const nome = lerAgentes(raiz)[agente]?.nome ?? agente;
     aviso = `${quem} aprovou "${acao}". Peça de novo a ${nome} com perguntar_ao_agente para fazer agora, e mande à pessoa: "${r.aprovador ? `O ${r.aprovador} aprovou` : "Aprovado"}. ${nome} vai fazer agora."`;
   }
-  await rodar(argvDeEntrega(raiz, { pessoa, chave: conversa.chave, canal: conversa.canal, destino: conversa.destino, aviso, estado }));
+  await rodar(argvDeEntrega(raiz, { pessoa, entrada: conversa.entrada, conta: conversa.conta, chave: conversa.chave, canal: conversa.canal, destino: conversa.destino, aviso, estado }));
 }
 
 // Passo do timer: pedido de colaborador (ou de agente delegado, com conversa) que venceu sem o dono responder. A troca para `avisado` é o desempate: um só envia.
-export async function avisarVencidos({ registro, raiz, enviar = enviosDoMotor(raiz), agora = Date.now(), estado }) {
+// O aviso que não sai (conversa de um bot que saiu do gateway, envio recusado) vai para `registrar` e não para os outros.
+export async function avisarVencidos({ registro, raiz, enviar = enviosDoMotor(raiz), agora = Date.now(), estado, registrar = console.error }) {
   const avisados = [];
+  const falhou = (r) => (err) => registrar(`Aviso do pedido vencido ${r.id} não enviado: ${err?.message ?? err}`);
   for (const r of await vencidosSemAviso(registro, agora)) {
     if (!(await marcarAvisado(registro, r, agora))) continue;
-    const conversa = conversaDe(raiz, r);
     avisados.push(r.id);
+    let conversa;
+    try { conversa = conversaDe(raiz, r); } catch (err) { falhou(r)(err); continue; }
     if (!conversa) continue;
-    await avisarNoCanal(raiz, r, conversa, `O pedido "${acaoDoTitulo(r.titulo)}" venceu antes da aprovação. Peça de novo se ainda precisar.`, enviar, estado).catch(() => {});
+    await avisarNoCanal(raiz, r, conversa, `O pedido "${acaoDoTitulo(r.titulo)}" venceu antes da aprovação. Peça de novo se ainda precisar.`, enviar, estado).catch(falhou(r));
   }
   return avisados;
 }

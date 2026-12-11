@@ -36,7 +36,8 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'nome', 'personagem', 'quem', 'revy']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'nome', 'personagem', 'quem', 'revy', 'telegram']);
+  assert.equal(e.agentes[2].telegram, null);
 });
 
 test('agente não-Revy mantém github e navegador como especiais', async (t) => {

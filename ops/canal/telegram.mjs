@@ -1,6 +1,8 @@
 // Envio pela Bot API do Telegram (rotinas, alertas e perguntas de aprovação do dono)
 // e mensagens ao privado de cada pessoa (peça 4).
 // Pura: sem rede própria, o `buscar` (fetch) entra por injeção. O token nunca aparece em erro.
+import { randomBytes } from "node:crypto";
+
 const API = "https://api.telegram.org";
 export const LIMITE_TELEGRAM = 4096;
 
@@ -111,4 +113,40 @@ export async function consultarBot(token, { buscar = fetch, tempoMs = 5_000 } = 
   } catch {
     return { conectado: false, bot: null };
   }
+}
+
+export const TOKEN_BOT = /^\d{5,15}:[A-Za-z0-9_-]{30,80}$/;
+
+// Lê o bot por trás do token (getMe). Nunca lança e nunca devolve o token nem a URL (ela o contém).
+// `motivo: "rede"` quer dizer que não deu para conferir (fetch que falha, 429 ou 5xx) e não diz nada do token; o resto é "recusado".
+export async function lerBot(token, { buscar = fetch, tempoMs = 5_000 } = {}) {
+  if (typeof token !== "string" || !TOKEN_BOT.test(token)) return { ok: false, motivo: "formato" };
+  try {
+    const resposta = await buscar(`${API}/bot${token}/getMe`, { signal: AbortSignal.timeout(tempoMs) });
+    if (resposta.status === 429 || resposta.status >= 500) return { ok: false, motivo: "rede" };
+    const corpo = await resposta.json().catch(() => ({}));
+    const bot = corpo?.result;
+    if (!resposta.ok || corpo?.ok !== true || bot?.is_bot !== true || String(bot.id) !== token.split(":")[0]) {
+      return { ok: false, motivo: "recusado" };
+    }
+    return {
+      ok: true,
+      id: bot.id,
+      usuario: typeof bot.username === "string" ? bot.username : null,
+      podeCriarBots: bot.can_manage_bots === true,
+    };
+  } catch {
+    return { ok: false, motivo: "rede" };
+  }
+}
+
+// Sugere nome e @ para o bot de um agente: `<id>_<4 letras/dígitos>_bot`, no máximo 32 caracteres, começando por letra.
+export function sugestaoDeBot({ id, nome }, aleatorio = randomBytes) {
+  const alfabeto = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const sufixo = Array.from(aleatorio(4), (b) => alfabeto[b % alfabeto.length]).join("");
+  const fim = `_${sufixo}_bot`;
+  let base = String(id ?? "").toLowerCase().replace(/[^a-z0-9]/g, "_").replace(/^[^a-z]+/, "");
+  if (!base) base = "agente";
+  base = base.slice(0, 32 - fim.length);
+  return { nome, usuario: `${base}${fim}` };
 }

@@ -210,5 +210,27 @@ test("cuidarDasSessoes: acha as sessões das entradas de agente, reseta pela ent
   assert.deepEqual(c.chamadas, [["sessions.reset", { key: k, agentId: "gustavo--financas", reason: "reset", expectedSessionId: "s1" }]]);
   // O pedido de aprovação fica na entrada (gustavo--financas), e o aviso vai à pessoa, não à entrada.
   assert.equal([...reg.linhas.values()][0].estado, "expirado");
-  assert.deepEqual(c.enviados, [{ canal: "telegram", pessoa: "gustavo", chat: "990000000001", texto: `${AVISO}\n${AVISO_APROVACAO}` }]);
+  // A conversa é com o bot do agente: o aviso leva a entrada para sair pelo mesmo bot.
+  assert.deepEqual(c.enviados, [{ canal: "telegram", pessoa: "gustavo", entrada: "gustavo--financas", chat: "990000000001", texto: `${AVISO}\n${AVISO_APROVACAO}` }]);
+});
+
+test("conversa da colaboradora com o bot do agente, sem telegramPorPessoa: o aviso leva a entrada e o chat dela, nunca { para: 'dono' }", async () => {
+  const c = cenario({ pessoas: ["dono", "ana"], telegramPorPessoa: false });
+  mkdirSync(join(c.base.estado, "agents", "ana--financas", "agent"), { recursive: true });
+  writeFileSync(join(c.base.estado, "agents", "ana--financas", "agent", "openclaw-agent.sqlite"), "");
+  const k = "agent:ana--financas:telegram:direct:123";
+  const lerSessoes = (sqlite) => (sqlite.includes("ana--financas") ? [sessao({ chave: k, lastInteractionAt: c.parada })] : []);
+  const r = await cuidarDasSessoes({ ...c.base, lerSessoes });
+  assert.deepEqual(r.limpas, [k]);
+  assert.deepEqual(c.enviados, [{ canal: "telegram", pessoa: "ana", entrada: "ana--financas", chat: "123", texto: AVISO }]);
+});
+
+test("aviso que falha na conversa do bot do agente vira falha, sem outro envio", async () => {
+  const c = cenario({ pessoas: ["dono", "ana"], enviar: async (m) => { if (m.entrada) throw new Error("bot do agente desligado"); c.enviados.push(m); } });
+  mkdirSync(join(c.base.estado, "agents", "ana--financas", "agent"), { recursive: true });
+  writeFileSync(join(c.base.estado, "agents", "ana--financas", "agent", "openclaw-agent.sqlite"), "");
+  const k = "agent:ana--financas:telegram:direct:123";
+  const r = await cuidarDasSessoes({ ...c.base, lerSessoes: (sqlite) => (sqlite.includes("ana--financas") ? [sessao({ chave: k, lastInteractionAt: c.parada })] : []) });
+  assert.deepEqual(r.falhas, [{ chave: k, causa: "aviso: bot do agente desligado" }]);
+  assert.deepEqual(c.enviados, []);
 });

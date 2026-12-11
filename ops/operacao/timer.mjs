@@ -21,7 +21,7 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet } from "../agente/config.mjs";
+import { agentesComBot, agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet } from "../agente/config.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
 import { limpar as limparEsteira } from "../esteira/pasta.mjs";
@@ -36,8 +36,8 @@ import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../comum/banco.mjs";
 import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
-import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
-import { REVY, idDaEntrada } from "../agente/agentes.mjs";
+import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, enviarPeloBotDoAgente, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
+import { REVY, idDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
@@ -122,9 +122,14 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
 }
 
 // O aviso é da própria conversa, então não depende de BRAIN_ENTREGA. Com telegramMultipessoa vai ao privado de quem conversava, conferido contra o registro.
+// Conversa com o bot de um agente (`entrada`): sai pelo mesmo bot, ao chat cadastrado da pessoa da entrada; sem a conta no gateway, lança.
 export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
-  return async ({ canal, numero, pessoa, chat, para, texto }) => {
+  return async ({ canal, numero, pessoa, entrada, chat, para, texto }) => {
     if (canal === "whatsapp") return enviarZap({ chat: numeroParaEnvio(estado, numero) }, texto, { raiz });
+    if (canal === "telegram" && entrada !== undefined) {
+      if (pessoaDaEntrada(String(entrada)) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");
+      return enviarPeloBotDoAgente(raiz, { entrada, chat }, texto, { ambiente, buscar });
+    }
     if (canal === "telegram") {
       const alvo = alvoDaConversa(raiz, pessoa, chat);
       if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
@@ -311,7 +316,10 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const arquivo = join(estado, "openclaw.json");
     if (!existsSync(arquivo)) return { regenerada: false, vencidas };
     const atual = JSON.parse(readFileSync(arquivo, "utf8"));
-    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true })), comTokenNoArquivo(raiz, pessoas));
+    const agentes = agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true }));
+    // O token do bot do agente também vem do arquivo .env, como o do timesheet.
+    const comBot = agentesComBot(agentes, lerVariaveis(raiz), (frase) => registrarErro(raiz, { origem: "timer", tipo: "config-bot-repetido", frase, agora, unico: true }));
+    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentes, comTokenNoArquivo(raiz, pessoas), comBot);
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };
