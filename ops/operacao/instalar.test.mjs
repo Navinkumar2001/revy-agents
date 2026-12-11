@@ -161,7 +161,7 @@ test("motor que já instala outro workspace: para com 1 antes de qualquer passo 
   linhas.length = 0;
   const outro = join(casa, "outro");
   assert.equal(await instalar({ workspace: outro }, dep()), SAIDA.erro);
-  assert.deepEqual(linhas, [`este motor já instala ${ws}; rode node ops/operacao/instalar.mjs --desinstalar antes ou use outro clone`]);
+  assert.deepEqual(linhas, [`este motor já instala ${ws}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, num workspace com nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)`]);
   assert.equal(existsSync(outro), false);
   assert.deepEqual(ordem, []);
   assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e" });

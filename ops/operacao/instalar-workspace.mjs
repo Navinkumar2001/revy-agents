@@ -181,12 +181,15 @@ function dadosDaUrl(url) {
   }
 }
 
+export const NOMES_PROPRIOS = "nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)";
+
 // Um motor instala um workspace só (R1): lança se este já instala outro. No Windows c:\x e C:\X são a mesma pasta.
 export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.platform } = {}) {
   const atual = lerInstalacao({ motor });
   const comparavel = (p) => (plataforma === "win32" ? resolve(p).toLowerCase() : resolve(p));
   if (atual && comparavel(atual.workspace) !== comparavel(workspace)) {
-    throw new Error(`este motor já instala ${atual.workspace}; rode node ops/operacao/instalar.mjs --desinstalar antes ou use outro clone`);
+    // O --desinstalar sozinho guarda os dados e o instalacao.json: depois dele esta recusa continuaria.
+    throw new Error(`este motor já instala ${atual.workspace}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, num workspace com ${NOMES_PROPRIOS}`);
   }
 }
 

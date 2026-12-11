@@ -313,7 +313,7 @@ test("instalacao.json grava { workspace, dono }; outro workspace no mesmo motor 
   gravarInstalacao(motor, { workspace: ws, dono: "jose-da-silva" });
   const outro = temporaria(t);
   assert.throws(() => gravarInstalacao(motor, { workspace: outro, dono: "jose-da-silva" }), (e) => {
-    assert.equal(e.message, `este motor já instala ${ws}; rode node ops/operacao/instalar.mjs --desinstalar antes ou use outro clone`);
+    assert.equal(e.message, `este motor já instala ${ws}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, num workspace com nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)`);
     return true;
   });
   assert.ok(!existsSync(arquivoDaInstalacao(motor) + ".tmp"));
