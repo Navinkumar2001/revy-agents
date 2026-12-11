@@ -49,6 +49,8 @@ async function esperandoCards() {
   } catch {}
   return [];
 }
+const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
+const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p><small>Quando um agente precisar de um sim, o pedido aparece aqui.</small></div>';
 const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou' };
 
 function quando(ms) {
@@ -77,7 +79,8 @@ function desenhar() {
     a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
     const q = document.createElement('div'); q.className = 'q';
     const p = document.createElement('p'); p.textContent = `${FRASE_CARD[i.tipo]}: ${i.titulo ?? ''}`;
-    q.append(p); a.append(q); return a;
+    const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = `Abrir conversa${SETA}`;
+    q.append(p, ir); a.append(q); return a;
   });
   espera.innerHTML = abertas.length ? abertas.map((p) => {
     const a = porId[dono(p)] ?? { id: 'revy', nome: 'Agente apagado', personagem: 'revy' };
@@ -86,8 +89,10 @@ function desenhar() {
     const titulo = tituloDoPedido(p, a.nome);
     const acoes = aguarda ? `<small>Esperando o ${esc(p.aprovador)}</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Ver na conversa</a>`}`;
     return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
-  }).join('') : (cardsEsperando.length ? '' : '<p class="nada">Nada esperando por você.</p>');
+  }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
+  const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
+  n.hidden = !total; n.textContent = total; n.setAttribute('aria-label', `${total} ${total === 1 ? 'pedido' : 'pedidos'}`);
   ajustarAvatares(); for (const c of equipe.querySelectorAll(".ag-caixa[data-i] a.ag")) c.style.setProperty("--i", c.dataset.i);
 }
 desenhar();

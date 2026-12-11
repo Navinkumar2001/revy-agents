@@ -20,9 +20,24 @@
 .novo .mais svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
 .novo b{color:var(--ink)}
 
-/* Esperando você: uma linha por pedido, com o rosto de quem pediu */
+/* Esperando você: um painel à direita, com um cartão por pedido (rosto de quem pediu) ou o estado vazio */
+.lado-espera{border-radius:16px;padding:18px 18px 20px;margin-top:calc(clamp(25px,2.3vw,34px)*1.25 + 22px)}
+.espera-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
+.espera-cab h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
+.espera-n{min-width:26px;height:26px;padding:0 8px;border-radius:13px;background:var(--amber);color:var(--bg);font:700 13px/26px var(--mono);text-align:center}
+.lado-espera .aviso{background:var(--poco);backdrop-filter:none;border-radius:12px}
+.espera .vazio{display:grid;justify-items:center;gap:6px;padding:26px 12px 22px;border:1px dashed var(--line-forte);border-radius:12px;text-align:center}
+.vazio-ico{display:grid;place-items:center;width:48px;height:48px;margin-bottom:6px;border-radius:50%;background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green)}
+.vazio-ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.espera .vazio .nada{margin:0;color:var(--ink);font-size:15px;font-weight:650}
+.espera .vazio small{max-width:26ch;color:var(--muted);font-size:13px;line-height:1.5}
+.card-esperando .ir{display:inline-flex;align-items:center;gap:6px;margin-top:10px;color:var(--claro);font-size:13px;font-weight:650}
+.card-esperando .ir svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.card-esperando:hover .ir svg{transform:translateX(3px)}
+.card-esperando:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+@media(max-width:1100px){.lado-espera{margin-top:8px}}
+@media(prefers-reduced-motion:reduce){.card-esperando:hover .ir svg{transform:none}}
 .espera{display:flex;flex-direction:column;gap:12px}
-.espera .nada{color:var(--muted);font-size:15px}
 .aviso{border-radius:14px;padding:16px;display:flex;gap:12px;align-items:flex-start}
 .aviso .q{flex:1;min-width:0}
 .aviso .quem{display:flex;gap:8px;align-items:baseline}
