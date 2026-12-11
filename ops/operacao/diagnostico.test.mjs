@@ -81,3 +81,25 @@ test("CLI funciona sem .env e sai com pendências, sem vazar o ambiente", () => 
   assert.ok(d.verificacoes.some((v) => v.id === "mcp:ana" && v.estado === "ok"));
   assert.doesNotMatch(res.stdout + res.stderr, /nao-expor-esta-string/);
 });
+
+test("instalação local avisa quando o runtime do OpenClaw não é o fixo", () => {
+  const achar = (d) => d.verificacoes.find((v) => v.id === "openclaw-runtime");
+  const motor = mkdtempSync(join(tmpdir(), "motor-"));
+  writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { openclaw: "2026.9.6" } }));
+  const local = raiz();
+  mkdirSync(join(local, "config"), { recursive: true });
+  writeFileSync(join(local, "config", "cliente.json"), JSON.stringify({ local: true }));
+  const pendente = achar(diagnostico.diagnosticar(local, { ambiente: {}, motor }));
+  assert.equal(pendente.estado, "pendente");
+  assert.match(pendente.detalhe, /runtime ausente, fixo 2026\.9\.6: rode node ops\/operacao\/instalar\.mjs --atualizar/);
+  mkdirSync(join(motor, "runtime", "node_modules", "openclaw"), { recursive: true });
+  writeFileSync(join(motor, "runtime", "node_modules", "openclaw", "package.json"), JSON.stringify({ version: "2026.9.6" }));
+  assert.equal(achar(diagnostico.diagnosticar(local, { ambiente: {}, motor })).estado, "ok");
+});
+
+test("instalação que não é local não tem a linha openclaw-runtime", () => {
+  const motor = mkdtempSync(join(tmpdir(), "motor-"));
+  writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { openclaw: "2026.9.6" } }));
+  const d = diagnostico.diagnosticar(raiz(), { ambiente: {}, motor });
+  assert.equal(d.verificacoes.some((v) => v.id === "openclaw-runtime"), false);
+});

@@ -14,7 +14,8 @@ import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerModelo, CHAVES_MODELO } from "../agente/modelo.mjs";
-import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { versaoDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
 
 export function verificarMcp(raiz, pessoa) {
   if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return { estado: "erro", tools: [] };
@@ -34,7 +35,7 @@ export function verificarMcp(raiz, pessoa) {
   }
 }
 
-export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {}) {
+export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor = raizDoMotor() } = {}) {
   const verificacoes = [];
   const anotar = (id, estado, detalhe) => verificacoes.push({ id, estado, detalhe });
   const exigir = (nome) => anotar(nome, ambiente[nome]?.trim() ? "ok" : "pendente", "variável do ambiente; valor não exibido");
@@ -51,6 +52,12 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false } = {})
   if (chave === 'ANTHROPIC_API_KEY' && ambiente.CLAUDE_API_KEY?.trim()) anotar(chave, 'ok', 'CLAUDE_API_KEY no ambiente; valor não exibido');
   else exigir(chave);
   exigir("OPENCLAW_GATEWAY_TOKEN");
+  // Só na instalação no PC do cliente: na VPS o OpenClaw vem de fora do motor e a versão do Node não é cobrada.
+  if (lerCliente(raiz).local) {
+    const instalada = versaoDoRuntime(motor);
+    const fixa = versaoFixa(motor);
+    anotar("openclaw-runtime", instalada === fixa ? "ok" : "pendente", instalada === fixa ? `runtime ${fixa}` : `runtime ${instalada ?? "ausente"}, fixo ${fixa}: rode node ops/operacao/instalar.mjs --atualizar`);
+  }
   // Não impedem o gateway de subir, mas sem elas o agente fica mudo se o provedor cair e ninguém é avisado.
   anotar("DEEPSEEK_API_KEY", ambiente.DEEPSEEK_API_KEY?.trim() ? "ok" : "pendente", "reserva de modelo; sem ela não há fallback");
   anotar("GROQ_API_KEY", ambiente.GROQ_API_KEY?.trim() ? "ok" : "pendente", "transcrição de áudio; sem ela o agente não entende áudio");

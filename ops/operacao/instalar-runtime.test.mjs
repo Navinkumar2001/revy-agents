@@ -1,0 +1,74 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { raizDoMotor } from "../comum/raizes.mjs";
+import { versaoFixa, pastaDoRuntime, versaoDoRuntime, acharNpm, rodarNpm, instalarRuntime } from "./instalar-runtime.mjs";
+
+function motorTemporario(fixa = "2026.9.6", instalada = null) {
+  const motor = mkdtempSync(join(tmpdir(), "runtime-"));
+  writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { openclaw: fixa } }));
+  if (instalada) {
+    mkdirSync(join(motor, "runtime", "node_modules", "openclaw"), { recursive: true });
+    writeFileSync(join(motor, "runtime", "node_modules", "openclaw", "package.json"), JSON.stringify({ version: instalada }));
+  }
+  return motor;
+}
+
+test("versão fixa do OpenClaw e do Node lidas do package.json do motor", () => {
+  assert.equal(versaoFixa(), "2026.9.6");
+  const pkg = JSON.parse(readFileSync(join(raizDoMotor(), "package.json"), "utf8"));
+  assert.equal(pkg.engines.node, ">=24.16 <25");
+  assert.equal(readFileSync(join(raizDoMotor(), ".nvmrc"), "utf8").trim(), "24");
+});
+
+test("runtime/ e estado/ ficam fora do git do motor (R4)", () => {
+  const linhas = readFileSync(join(raizDoMotor(), ".gitignore"), "utf8").split(/\r?\n/);
+  assert.ok(linhas.includes("runtime/") && linhas.includes("estado/"));
+});
+
+test("pastaDoRuntime e versaoDoRuntime leem do disco a cada chamada", () => {
+  const motor = motorTemporario();
+  assert.equal(pastaDoRuntime(motor), join(motor, "runtime"));
+  assert.equal(versaoDoRuntime(motor), null);
+  mkdirSync(join(motor, "runtime", "node_modules", "openclaw"), { recursive: true });
+  writeFileSync(join(motor, "runtime", "node_modules", "openclaw", "package.json"), JSON.stringify({ version: "1.2.3" }));
+  assert.equal(versaoDoRuntime(motor), "1.2.3");
+  writeFileSync(join(motor, "runtime", "node_modules", "openclaw", "package.json"), "{ruim");
+  assert.equal(versaoDoRuntime(motor), null);
+});
+
+test("acharNpm: ao lado do node no Windows, em lib/node_modules nos outros", () => {
+  const sempre = () => true;
+  assert.equal(acharNpm({ node: "C:\\n\\node.exe", plataforma: "win32", existe: sempre }), join("C:\\n", "node_modules", "npm", "bin", "npm-cli.js"));
+  assert.equal(acharNpm({ node: "/u/bin/node", plataforma: "linux", existe: sempre }), join("/u/bin", "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"));
+  assert.equal(acharNpm({ node: "/u/bin/node", plataforma: "linux", existe: () => false }), null);
+});
+
+test("rodarNpm roda node npm-cli.js sem shell e lança sem npm", () => {
+  const chamadas = [];
+  const executar = (...a) => { chamadas.push(a); return { status: 0, stderr: "" }; };
+  rodarNpm(["ls"], { cwd: "/x", node: "/n/node", npm: "/n/npm-cli.js", executar });
+  assert.equal(chamadas[0][0], "/n/node");
+  assert.deepEqual(chamadas[0][1], ["/n/npm-cli.js", "ls"]);
+  assert.equal(chamadas[0][2].cwd, "/x");
+  assert.notEqual(chamadas[0][2].shell, true);
+  assert.throws(() => rodarNpm(["ls"], { cwd: "/x", npm: null, executar }), /npm não encontrado ao lado do Node/);
+});
+
+test("instalarRuntime em dia não chama o npm; diferente instala a versão fixa no runtime do motor", () => {
+  const chamadas = [];
+  const executar = (...a) => { chamadas.push(a); return { status: 0, stderr: "" }; };
+  const npm = "/n/npm-cli.js";
+  assert.equal(instalarRuntime({ motor: motorTemporario("2026.9.6", "2026.9.6"), node: "/n/node", npm, executar }), "em-dia");
+  assert.equal(chamadas.length, 0);
+  const motor = motorTemporario("2026.9.6", "2026.1.1");
+  assert.equal(instalarRuntime({ motor, node: "/n/node", npm, executar }), "instalado");
+  assert.deepEqual(chamadas[0].slice(1)[0], [npm, "install", "--prefix", join(motor, "runtime"), "--no-fund", "--no-audit", "--save-exact", "openclaw@2026.9.6"]);
+});
+
+test("npm que falha: lança com a última linha, nada de 'em-dia'", () => {
+  const executar = () => ({ status: 1, stderr: "a\nERR 404\n" });
+  assert.throws(() => instalarRuntime({ motor: motorTemporario(), node: "/n/node", npm: "/n/npm-cli.js", executar }), /npm não instalou o OpenClaw 2026\.9\.6: ERR 404/);
+});
