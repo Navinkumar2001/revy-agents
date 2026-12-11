@@ -8,7 +8,7 @@ import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
 import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
-import { cardDaConversa, eventos, listarCards } from "../../ops/esteira/cards.mjs";
+import { cardDaConversa, eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
 import { podeMandarNaMain } from "../../ops/esteira/config.mjs";
 import { gravarComandos } from "../../ops/esteira/pasta.mjs";
 import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
@@ -27,6 +27,9 @@ const LIMITE_COMANDO = 1000;
 const NOME_DO_PRINT = /^[A-Za-z0-9_][\w.-]{0,79}\.(png|jpe?g|webp)$/i;
 const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 const LIMITE_PRINT = 20 * 1024 * 1024;
+// O mesmo teto que a etapa de Design confere (ops/esteira/etapas.mjs): acima dele o design.html não passa.
+const LIMITE_DESIGN = 1_048_576;
+const SEM_TELA = "Este card não tem tela.";
 
 // Perguntas do card sem resposta gravada, na ordem em que foram feitas. Vale também depois de um restart (vem do diário).
 function perguntasAbertas(lidos) {
@@ -65,6 +68,19 @@ function listarPrints(pasta) {
   try { return readdirSync(join(pasta, "prints")).filter((n) => NOME_DO_PRINT.test(n) && !n.includes("..")).sort(); } catch { return []; }
 }
 
+// O design.html que a rota de design serviria: arquivo comum até o teto, sem link simbólico no caminho (nem o card,
+// nem o arquivo). Senão null. Só lê: não cria a pasta do card.
+function designDoCard(raiz, numero) {
+  const base = pastaEsteira(raiz), n = String(numero), arquivo = join(base, n, "design.html");
+  try {
+    if (lstatSync(join(base, n)).isSymbolicLink()) return null;
+    const st = lstatSync(arquivo);
+    if (st.isSymbolicLink() || !st.isFile() || st.size > LIMITE_DESIGN) return null;
+    if (realpathSync(arquivo) !== join(realpathSync(base), n, "design.html")) return null;
+    return arquivo;
+  } catch { return null; }
+}
+
 // O relógio do painel chama isto a cada minuto: com o módulo desligado em runtime, nada é despachado.
 export function tiqueSeLigado(esteira, raiz) {
   if (!esteira || !moduloLigado("desenvolvedor", raiz)) return null;
@@ -101,7 +117,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
-      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review },
+      // design: só se há tela; o HTML vai pela rota de design, nunca no JSON.
+      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review, design: pasta ? designDoCard(raiz, c.numero) !== null : false },
       // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
       criterios: qa ? lerQa(qa).criterios : [],
       achados: review ? lerReview(review).achados : [],
@@ -117,7 +134,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     const itens = [];
     for (const c of await listarCards(banco, { estados: ["grill", "spec-para-aprovar", "travou"] })) {
       const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou" : (await perguntaDo(banco, c)) ? "pergunta" : null;
-      if (tipo) itens.push({ numero: c.numero, titulo: c.titulo, tipo, conversa: c.conversa });
+      if (!tipo) continue;
+      const item = { numero: c.numero, titulo: c.titulo, tipo, conversa: c.conversa };
+      if (tipo === "aprovar") item.comTela = !c.limpoEm && designDoCard(raiz, c.numero) !== null;
+      itens.push(item);
     }
     return { itens };
   }
@@ -161,6 +181,16 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
       } catch { throw erro(404, "Imagem não encontrada."); }
       return { tipo: TIPO_DO_PRINT[nome.split(".").pop().toLowerCase()], dados };
     },
+    // GET /api/esteira/design: o design.html do card (Buffer) ou 404. Card limpo não tem tela, mesmo com o arquivo lá.
+    async design(consulta) {
+      const n = consulta.get("numero") ?? "";
+      // Até 9 dígitos: cabe no integer do banco (um número maior seria erro 500 do pg, não 404).
+      if (!/^[1-9]\d{0,8}$/.test(n)) throw erro(400, "Card inválido.");
+      const c = await lerCard(banco, Number(n));
+      const arquivo = c && !c.limpoEm ? designDoCard(raiz, n) : null;
+      try { if (arquivo) return readFileSync(arquivo); } catch { /* sumiu entre a conferência e a leitura */ }
+      throw erro(404, SEM_TELA);
+    },
     // A rota comum do Claude Code recusa conversa de card (até a de card na fila, que ainda não passou pelo rodarEtapa).
     // Banco fora: false; a marca do card no estado do ciclo ainda segura as que já rodaram etapa.
     async ehDeCard(conversa) {
@@ -181,7 +211,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
         case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas });
         case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true });
         case "/api/esteira/aprovar": return { card: await esteira.aprovar(d.numero) };
-        case "/api/esteira/mudar": return { card: await esteira.pedirMudanca(d.numero, d.texto) };
+        case "/api/esteira/mudar": {
+          const etapa = d.etapa === undefined ? "produto" : d.etapa;
+          if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
+          return { card: await esteira.pedirMudanca(d.numero, d.texto, { etapa }) };
+        }
         case "/api/esteira/cancelar": return { card: await esteira.cancelar(d.numero) };
         case "/api/esteira/main": {
           try { return { card: await esteira.mandarNaMain(d.numero) }; } catch (e) { return como409(e); }

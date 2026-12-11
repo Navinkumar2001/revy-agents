@@ -161,13 +161,13 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const sem = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
-  assert.deepEqual(sem.arquivos, { decisoes: '', spec: '', qa: '', review: '' });
+  assert.deepEqual(sem.arquivos, { decisoes: '', spec: '', qa: '', review: '', design: false });
   assert.deepEqual([sem.prints, sem.discordancias, sem.podeRetomar], [[], [], false]);
   assert.equal(existsSync(pastaEsteira(raiz)), false);
   const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
   await writeFile(join(pasta, 'spec.md'), '# Spec'); await writeFile(join(pasta, 'decisoes.md'), 'dec');
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
-  assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '' });
+  assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', design: false });
   assert.equal(r.card.numero, 7);
   assert.equal(r.perguntaAberta, null);
   assert.equal(r.podeMandarNaMain, true);
@@ -352,4 +352,116 @@ test('print: prints/ ou o card como link simbólico dá 404', async (t) => {
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   for (const n of [7, 8]) assert.equal((await fetch(url + `/api/esteira/print?numero=${n}&nome=c1.png`, { headers: dono })).status, 404);
+});
+
+const DESIGN = '<!doctype html><html><body><h1>Tela</h1><script>document.body.dataset.ok = 1</script></body></html>';
+const linhaDoCard = (extra = {}) => ({ numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, ...extra });
+const bancoComCard = (linha) => ({ consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? [] : /where numero = \$1/.test(sql) ? (Number(v?.[0]) === linha.numero ? [linha] : []) : [linha] }) });
+async function comDesign(t) {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
+  await writeFile(join(pasta, 'design.html'), DESIGN); await writeFile(join(pasta, '.env'), 'SEGREDO=1');
+  return raiz;
+}
+
+test('design: serve o design.html numa origem opaca (CSP sandbox sem allow-same-origin) e sem pedido nenhum', async (t) => {
+  const raiz = await comDesign(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await fetch(url + '/api/esteira/design?numero=7', { headers: dono });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'text/html; charset=utf-8');
+  const csp = r.headers.get('content-security-policy');
+  assert.equal(csp, "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+  assert.match(csp, /sandbox allow-scripts/); assert.doesNotMatch(csp, /allow-same-origin/); assert.match(csp, /default-src 'none'/);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(r.headers.get('cross-origin-resource-policy'), 'same-origin');
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal(await r.text(), DESIGN);
+  // A CSP do painel volta nas outras respostas.
+  assert.doesNotMatch((await fetch(url + '/api/esteira/cards', { headers: dono })).headers.get('content-security-policy'), /sandbox/);
+});
+
+test('design: sem o arquivo, card limpo, card que não existe ou número forjado dão 404/400', async (t) => {
+  const raiz = await comDesign(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  assert.equal((await fetch(url + '/api/esteira/design?numero=..', { headers: dono })).status, 400);
+  const outro = await fetch(url + '/api/esteira/design?numero=8', { headers: dono });
+  assert.equal(outro.status, 404);
+  assert.equal((await outro.json()).erro, 'Este card não tem tela.');
+  const limpo = await subir(t, { raiz, banco: bancoComCard(linhaDoCard({ limpo_em: '2026-12-09T00:00:00Z' })), esteira: esteiraFalsa([]) });
+  const d2 = await limpo.entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await fetch(limpo.url + '/api/esteira/design?numero=7', { headers: d2 });
+  assert.equal(r.status, 404);
+  assert.equal((await r.json()).erro, 'Este card não tem tela.');
+  const vazia = await fixture(t);
+  const terceiro = await subir(t, { raiz: vazia, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const d3 = await terceiro.entrar('gustavo', 'senha-do-gustavo-1');
+  const sem = await fetch(terceiro.url + '/api/esteira/design?numero=7', { headers: d3 });
+  assert.equal(sem.status, 404);
+  assert.equal((await sem.json()).erro, 'Este card não tem tela.');
+  assert.equal(existsSync(pastaEsteira(vazia)), false);
+});
+
+test('design: colaborador dá 403, sem login não serve, módulo desligado dá 404', async (t) => {
+  const raiz = await comDesign(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const colab = await entrar('ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await fetch(url + '/api/esteira/design?numero=7', { headers: colab })).status, 403);
+  assert.notEqual((await fetch(url + '/api/esteira/design?numero=7')).status, 200);
+  const sem = await fixture(t, { ligado: false });
+  const outro = await subir(t, { raiz: sem, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const dono = await outro.entrar('gustavo', 'senha-do-gustavo-1');
+  assert.equal((await fetch(outro.url + '/api/esteira/design?numero=7', { headers: dono })).status, 404);
+});
+
+test('design: design.html ou o card como link simbólico dá 404 e não serve o alvo', async (t) => {
+  const raiz = await fixture(t);
+  const base = pastaEsteira(raiz), fora = join(raiz, 'fora');
+  await mkdir(fora, { recursive: true }); await writeFile(join(fora, 'design.html'), '<p>SEGREDO</p>');
+  await mkdir(join(base, '7'), { recursive: true });
+  try { await symlink(join(fora, 'design.html'), join(base, '7', 'design.html')); await symlink(fora, join(base, '8'), 'dir'); }
+  catch (e) { if (process.platform === 'win32' && /EPERM|EACCES/.test(e.code)) return t.skip('criar link simbólico exige privilégio no Windows; roda na VPS'); throw e; }
+  const linhas = { 7: linhaDoCard(), 8: linhaDoCard({ numero: 8 }) };
+  const banco = { consultar: async (sql, v) => ({ rows: linhas[Number(v?.[0])] ? [linhas[Number(v[0])]] : [] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  for (const n of [7, 8]) {
+    const r = await fetch(url + `/api/esteira/design?numero=${n}`, { headers: dono });
+    assert.equal(r.status, 404);
+    assert.doesNotMatch(await r.text(), /SEGREDO/);
+  }
+});
+
+test('card e esperando: arquivos.design e comTela dizem se há tela, sem mandar o HTML', async (t) => {
+  const raiz = await comDesign(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono });
+  const texto = await r.text();
+  assert.equal(JSON.parse(texto).arquivos.design, true);
+  assert.doesNotMatch(texto, /<html/i);
+  const { itens } = await (await fetch(url + '/api/esteira/esperando', { headers: dono })).json();
+  assert.deepEqual(itens.map((i) => [i.numero, i.tipo, i.comTela]), [[7, 'aprovar', true]]);
+  const vazia = await fixture(t); await comAgenteDev(vazia);
+  const outro = await subir(t, { raiz: vazia, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const d2 = await outro.entrar('gustavo', 'senha-do-gustavo-1');
+  assert.equal((await (await fetch(outro.url + `/api/esteira/card?conversa=${UUID}`, { headers: d2 })).json()).arquivos.design, false);
+  assert.deepEqual((await (await fetch(outro.url + '/api/esteira/esperando', { headers: d2 })).json()).itens.map((i) => i.comTela), [false]);
+  assert.equal(existsSync(pastaEsteira(vazia)), false);
+});
+
+test('mudar: etapa fora de produto|design dá 400; sem etapa é produto; design passa adiante', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  for (const etapa of ['dev', '', null, 3]) assert.equal((await post(url, '/api/esteira/mudar', dono, csrf, { numero: 7, texto: 'x', etapa })).status, 400);
+  assert.equal(chamadas.length, 0);
+  assert.equal((await post(url, '/api/esteira/mudar', dono, csrf, { numero: 7, texto: 'mude o spec' })).status, 200);
+  assert.equal((await post(url, '/api/esteira/mudar', dono, csrf, { numero: 7, texto: 'mude a tela', etapa: 'design' })).status, 200);
+  assert.deepEqual(chamadas, [['pedirMudanca', 7, 'mude o spec', { etapa: 'produto' }], ['pedirMudanca', 7, 'mude a tela', { etapa: 'design' }]]);
 });
