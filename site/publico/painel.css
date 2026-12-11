@@ -274,15 +274,18 @@ html:has(body.casa),body.casa{height:auto;overflow:auto}
 .casa [hidden]{display:none!important}
 .casa a{color:inherit;text-decoration:none}
 .casa h1,.casa h2,.casa p{margin:0}
-.casa h1{font-size:clamp(30px,2.6vw,42px);font-weight:650;letter-spacing:-.035em;line-height:1.2;text-wrap:balance}
+.casa{--tam-h1:clamp(30px,2.6vw,42px)}
+.casa h1{font-size:var(--tam-h1);font-weight:650;letter-spacing:-.035em;line-height:1.2;text-wrap:balance}
 .casa h2{font-size:20px;font-weight:650;letter-spacing:-.025em}
 .casa .acao{font-size:14px;padding:9px 14px}
 [data-theme=light] .brand-chip.light{background:var(--surface);border-color:var(--line)}
 .duas{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,24vw,460px);gap:40px;align-items:start}
-.duas>aside{position:sticky;top:16px}
+/* Sem sticky: body.casa é o contêiner de rolagem e nunca rola (quem rola é o html), então o aside nunca grudava.
+   Só ganhava 16 px a mais no topo quando a página passava da tela, e a coluna da direita descia em relação à da esquerda. */
 .duas>section>h1:first-child{margin:0 0 22px}
-.duas>aside>h2:first-child{margin:25px 0 22px;line-height:25px}
-@media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside{position:static}}
+/* O título da coluna da direita ocupa a altura do h1 (texto embaixo): os cartões das duas colunas começam na mesma linha. */
+.duas>aside>h2:first-child{margin:0 0 22px;min-height:calc(var(--tam-h1) * 1.2);display:flex;align-items:flex-end;line-height:25px}
+@media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside>h2:first-child{min-height:0;margin-top:25px}}
 /* avatar do agente */
 .ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);color:var(--ink);overflow:hidden}
 .ag-av img{width:100%;height:100%;object-fit:cover;display:block}

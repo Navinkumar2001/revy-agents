@@ -70,6 +70,28 @@ test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar mand
   assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
 });
 
+// O display:contents do Configurar largo vazava para o #form do Novo agente e os cartões encostavam (vão de 0 px).
+test('Novo: cartões com vão, prévia alinhada ao primeiro cartão e o Criar desabilitado diz o que falta, a 1440 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const largura of [1440, 390]) {
+    const { p } = await subir(t, { caminho: '/agentes/novo', largura });
+    await p.waitForSelector('.agente-form .ideias-rapidas');
+    const blocos = await p.locator('.af-bloco').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { topo: r.top, fundo: r.bottom }; }));
+    assert.equal(blocos.length, 3);
+    for (let i = 1; i < blocos.length; i++) assert.ok(blocos[i].topo - blocos[i - 1].fundo >= 14, `a ${largura}, vão entre o cartão ${i} e o ${i + 1}: ${blocos[i].topo - blocos[i - 1].fundo}`);
+    if (largura === 1440) {
+      const cartao = await p.locator('#cartao').evaluate(e => e.getBoundingClientRect().top);
+      assert.ok(Math.abs(cartao - blocos[0].topo) <= 1, `prévia (${cartao}) alinhada ao primeiro cartão (${blocos[0].topo})`);
+    }
+    const dica = await p.locator('#criar').getAttribute('aria-describedby');
+    assert.ok(dica, 'o Criar aponta para a dica');
+    assert.equal(await p.locator('#' + dica).textContent(), 'Escolha um nome para criar.');
+    assert.equal(await p.locator('#' + dica).isVisible(), true);
+    await p.locator('[data-af=nome]').fill('Compras');
+    assert.equal(await p.locator('#criar').isDisabled(), false);
+    assert.equal(await p.locator('#' + dica).isVisible(), false);
+  }
+});
+
 test('módulo desenvolvedor desligado: sem a ideia "Desenvolver código" e o Configurar do Desenvolvedor sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
   const ligado = await subir(t, { caminho: '/agentes/novo' });
   await ligado.p.waitForSelector('.agente-form .ideias-rapidas');
