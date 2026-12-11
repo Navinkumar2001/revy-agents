@@ -41,7 +41,6 @@
 .config .apagar-bloco{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px}
 .nao-existe{display:grid;gap:12px;justify-items:start}
 .nao-existe p{font-size:17px;color:var(--ink)}
-.agente-pagina .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:sobe .3s var(--mola) both}
 /* linhas, pastilhas e o respiro do mockup agentes-fiel */
 .agente-pagina .linha{padding:14px 0;gap:14px}
 .agente-pagina .linha strong{font-size:15px}
