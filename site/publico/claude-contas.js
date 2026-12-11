@@ -5,7 +5,7 @@ import { textoDoLimite } from './claude-code.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 const botao = (texto, classe) => { const b = el('button', classe, texto); b.type = 'button'; return b; };
-const ESTADOS = { logado: 'logada', expirou: 'login expirou', ausente: 'binário ausente' };
+const ESTADOS = { logado: 'logada', expirou: 'login expirou', ausente: 'não instalado' };
 
 // O que a linha da conta mostra, sem DOM (o teste confere o texto).
 export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {

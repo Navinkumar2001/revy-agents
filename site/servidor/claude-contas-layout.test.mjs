@@ -25,6 +25,8 @@ test('resumoDaConta: login, padrão e o uso das duas janelas; sem leitura diz se
   assert.deepEqual(r, { estado: 'logada', logada: true, padrao: true, uso: ['Limite de 5 horas: 34% · renova 21h', 'Limite da semana: 65% · renova 11 dez'] });
   const t = resumoDaConta({ nome: 'trabalho', estado: 'qualquer', limites: null }, { padrao: 'pessoal', agora: AGORA });
   assert.deepEqual(t, { estado: 'login expirou', logada: false, padrao: false, uso: ['Limite de 5 horas: sem dado', 'Limite da semana: sem dado'] });
+  // Sem o Claude Code instalado, o mesmo rótulo da bolinha da conversa, sem "binário".
+  assert.equal(resumoDaConta({ nome: 'x', estado: 'ausente', limites: null }, { padrao: 'pessoal', agora: AGORA }).estado, 'não instalado');
 });
 
 async function subir(t, { modulos = { contasClaude: true } } = {}) {

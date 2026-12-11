@@ -60,9 +60,9 @@ export function contaDaConversa({ contas, padrao, escolhida, skill, projeto } = 
   return { conta, aviso: perdida ? `A conta ${perdida} não existe mais; usando ${conta}.` : null };
 }
 
-// A opção do seletor: "trabalho · 5h 34% · 7d 65%"; janela sem leitura fica de fora.
+// A opção do seletor: "trabalho · 5 horas: 34% · semana: 65%"; janela sem leitura fica de fora.
 export function rotuloDaConta(conta) {
   const j = conta?.limites?.janelas ?? {};
-  const pct = (janela, rotulo) => (Number.isFinite(janela?.uso) ? `${rotulo} ${Math.round(janela.uso * 100)}%` : null);
-  return [conta?.nome ?? '', pct(j.cincoHoras, '5h'), pct(j.seteDias, '7d')].filter(Boolean).join(' · ');
+  const pct = (janela, rotulo) => (Number.isFinite(janela?.uso) ? `${rotulo}: ${Math.round(janela.uso * 100)}%` : null);
+  return [conta?.nome ?? '', pct(j.cincoHoras, '5 horas'), pct(j.seteDias, 'semana')].filter(Boolean).join(' · ');
 }
