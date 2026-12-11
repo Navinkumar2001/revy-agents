@@ -1,10 +1,9 @@
-// Configurar do Desenvolvedor: etapas, repos e freios da esteira. `montarEsteira` desenha as três seções e devolve o que salvar.
+// Configurar do Desenvolvedor: etapas e repos da esteira (os freios ficam no padrão ou no que já está gravado). `montarEsteira` desenha as seções e devolve o que salvar.
 import { escapar } from './personagens.mjs';
 
 const ETAPAS = [['grill', 'Grill'], ['produto', 'Produto'], ['design', 'Design'], ['dev', 'Código'], ['qa', 'QA'], ['review', 'Review'], ['seguranca', 'Segurança']];
 // Sem `opcoes.etapasNoAr` (servidor antigo), vale a lista de antes: design, QA, Review e Segurança chegam depois.
 const NO_AR_ANTES = ['grill', 'produto', 'dev'];
-const FREIOS = [['voltas', 'Voltas', 20], ['semProgresso', 'Voltas sem mudança', 20], ['mesmaFalha', 'Mesma falha', 20], ['processos', 'Cards ao mesmo tempo', 4]];
 const LIMITE = 1000;
 
 const opcaoHtml = (valor, rotulo, sel) => `<option value="${escapar(valor)}"${valor === sel ? ' selected' : ''}>${escapar(rotulo)}</option>`;
@@ -17,7 +16,6 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   const noAr = new Set(Array.isArray(opcoes.etapasNoAr) ? opcoes.etapasNoAr : NO_AR_ANTES);
   const DEPOIS = new Set(ETAPAS.map(([id]) => id).filter((id) => !noAr.has(id)));
   for (const e of DEPOIS) etapas[e] = false;
-  const freios = { ...padrao.freios, ...esteira?.freios };
   let repos = (esteira?.repos ?? padrao.repos ?? []).map((r) => ({ ...r }));
   const original = opcoes.comandos ?? {};
   // Checagem e Preparo por projeto; `base` é o que o painel leu, para só mandar o que mudou.
@@ -42,8 +40,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
       + `${travada ? '<span class="es-tag">chega depois</span>' : ''}<button type="button" class="troca" role="switch" data-etapa="${id}" aria-checked="${etapas[id] === true}" aria-label="${nome}"${travada ? ' disabled' : ''}></button></div></li>`;
   };
   raiz.innerHTML = `<div class="af-bloco vidro"><h2>Como ele trabalha</h2><p class="es-nota">Roda com shell livre na VPS, sem sandbox.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul></div>
-<div class="af-bloco vidro"><h2>Repos</h2><ul class="linhas es-repos" data-es-lista></ul><button type="button" class="acao" data-es-add>Adicionar repo</button></div>
-<div class="af-bloco vidro"><h2>Freios</h2><div class="es-freios">${FREIOS.map(([k, nome, max]) => `<label class="campo-m">${nome}<input type="number" min="1" max="${max}" step="1" data-freio="${k}" value="${freios[k]}"></label>`).join('')}</div></div>`;
+<div class="af-bloco vidro"><h2>Repos</h2><ul class="linhas es-repos" data-es-lista></ul><button type="button" class="acao" data-es-add>Adicionar repo</button></div>`;
   const lista = raiz.querySelector('[data-es-lista]');
   const desenharRepos = () => { lista.innerHTML = repos.map(linhaRepo).join('') || '<li><p class="vazio">Nenhum repo ainda.</p></li>'; };
   desenharRepos();
@@ -58,14 +55,6 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   });
   const pegar = (e) => {
     const campo = e.target.dataset?.es, linha = e.target.closest('.es-repo');
-    if (e.target.dataset?.freio) {
-      // Campo vazio não vira 0: o freio fica com o valor anterior e o campo é marcado.
-      const vazio = e.target.value.trim() === '' || !Number.isInteger(Number(e.target.value));
-      e.target.setAttribute('aria-invalid', String(vazio));
-      if (!vazio) freios[e.target.dataset.freio] = Number(e.target.value);
-      if (e.type === 'change' && vazio) { e.target.value = freios[e.target.dataset.freio]; e.target.removeAttribute('aria-invalid'); }
-      aoMudar?.(); return;
-    }
     if (!campo || !linha) return;
     const r = repos[Number(linha.dataset.i)], v = e.target.value;
     if (campo === 'repo') r.repo = v;
@@ -83,7 +72,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   return {
     // `esteira` vai no salvar do agente; `comandos` (só o que mudou) vai depois, um POST por projeto, porque a rota só aceita pares já salvos.
     estado: () => ({
-      esteira: { etapas: { ...etapas }, repos: montado(), freios: { ...freios } },
+      esteira: { etapas: { ...etapas }, repos: montado() },
       comandos: montado().filter((r) => r.projeto).flatMap((r) => {
         const base = original[r.projeto] ?? { checagem: '', preparo: '' }, c = doProjeto(r.projeto);
         return c.checagem === base.checagem && c.preparo === base.preparo ? [] : [{ projeto: r.projeto, repo: r.repo, checagem: c.checagem, preparo: c.preparo }];
