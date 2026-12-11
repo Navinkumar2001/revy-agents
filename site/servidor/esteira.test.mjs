@@ -1,7 +1,7 @@
 // Rotas /api/esteira/* do painel: módulo, dono, CSRF e o repasse dos erros do criarEsteira (falso).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
@@ -241,6 +241,7 @@ test('print: nome forjado dá 400, arquivo some dá 404, imagem boa sai com CSP 
   assert.equal((await ver('numero=7&nome=' + encodeURIComponent('..\\x.png'))).status, 400);
   assert.equal((await ver('numero=7&nome=a..b.png')).status, 400);
   assert.equal((await ver('numero=7&nome=x.svg')).status, 400);
+  assert.equal((await ver('numero=7&nome=.hidden.png')).status, 400);
   assert.equal((await ver('numero=..&nome=c1.png')).status, 400);
   assert.equal((await ver('numero=7&nome=c2.png')).status, 404);
   assert.equal((await ver('numero=8&nome=c1.png')).status, 404);
@@ -309,4 +310,16 @@ test('card: qa, review, prints, discordâncias pendentes e podeRetomar', async (
   r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   assert.deepEqual([r.discordancias, r.podeRetomar], [[], true]);
   assert.equal(r.etapas.some((e) => e.etapa === 'seguranca'), false);
+});
+
+test('print: link simbólico em prints/ dá 404 e não serve o alvo', async (t) => {
+  const raiz = await comPrint(t);
+  const prints = join(pastaEsteira(raiz), '7', 'prints');
+  try { await symlink(join(pastaEsteira(raiz), '7', '.env'), join(prints, 'a.png')); }
+  catch (e) { if (process.platform === 'win32' && /EPERM|EACCES/.test(e.code)) return t.skip('criar link simbólico exige privilégio no Windows; roda na VPS'); throw e; }
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await fetch(url + '/api/esteira/print?numero=7&nome=a.png', { headers: dono });
+  assert.equal(r.status, 404);
+  assert.doesNotMatch(await r.text(), /SEGREDO/);
 });

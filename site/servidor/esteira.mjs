@@ -1,8 +1,8 @@
 // Rotas do painel para a esteira do Desenvolvedor (/api/esteira/*). Só montam as respostas: quem decide é o criarEsteira
 // (ops/esteira/esteira.mjs). Cada função devolve o corpo JSON ou lança erro(status, mensagem); o server.mjs cuida de
 // dono, CSRF e origem, e do 404 com o módulo desligado.
-import { join } from "node:path";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
+import { existsSync, readFileSync, readdirSync, lstatSync, realpathSync } from "node:fs";
 import { lerAgentes } from "../../ops/agente/agentes.mjs";
 import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
 import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
@@ -24,7 +24,7 @@ const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review",
 const SEMPRE = new Set(["aprovacao", "pr"]);
 const LIMITE_COMANDO = 1000;
 // Só imagem, nome simples, sem barra nem "..": o que a rota de prints serve de dentro de prints/ do card.
-const NOME_DO_PRINT = /^[\w.-]{1,80}\.(png|jpe?g|webp)$/i;
+const NOME_DO_PRINT = /^[A-Za-z0-9_][\w.-]{0,79}\.(png|jpe?g|webp)$/i;
 const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 const LIMITE_PRINT = 20 * 1024 * 1024;
 
@@ -149,10 +149,13 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
       const n = consulta.get("numero") ?? "", nome = consulta.get("nome") ?? "";
       if (!/^[1-9]\d{0,9}$/.test(n)) throw erro(400, "Card inválido.");
       if (!NOME_DO_PRINT.test(nome) || nome.includes("..")) throw erro(400, "Nome de imagem inválido.");
-      const arquivo = join(pastaEsteira(raiz), n, "prints", nome);
+      const pasta = join(pastaEsteira(raiz), n, "prints"), arquivo = join(pasta, nome);
       let dados;
       try {
-        if (!statSync(arquivo).isFile() || statSync(arquivo).size > LIMITE_PRINT) throw new Error("fora do limite");
+        // Link simbólico não vale (o QA escreve em prints/): só arquivo comum, que resolve para dentro da própria pasta.
+        const st = lstatSync(arquivo);
+        if (st.isSymbolicLink() || !st.isFile() || st.size > LIMITE_PRINT) throw new Error("fora do limite");
+        if (!realpathSync(arquivo).startsWith(realpathSync(pasta) + sep)) throw new Error("fora da pasta");
         dados = readFileSync(arquivo);
       } catch { throw erro(404, "Imagem não encontrada."); }
       return { tipo: TIPO_DO_PRINT[nome.split(".").pop().toLowerCase()], dados };
