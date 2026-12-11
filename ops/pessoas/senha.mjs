@@ -14,7 +14,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { lerPessoas } from "./pessoa.mjs";
 import { relConexao, arquivoConexao } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
-import { lerEscondido } from "../comum/terminal.mjs";
+import { lerEscondido, SAIDA_CANCELADO, SAIDA_SEM_TERMINAL } from "../comum/terminal.mjs";
 
 export const ARQUIVO_SENHAS = relConexao("senhas");
 export const MIN_SENHA = 10;
@@ -106,6 +106,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
   } catch (err) {
     console.error(err.message);
-    process.exitCode = 1;
+    process.exitCode = err.codigo === "SEM_TERMINAL" ? SAIDA_SEM_TERMINAL : err.codigo === "CANCELADO" ? SAIDA_CANCELADO : 1;
   }
 }
