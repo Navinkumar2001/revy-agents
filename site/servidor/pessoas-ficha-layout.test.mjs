@@ -35,7 +35,7 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana' } = {})
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ chefe: { dono: true, numero: '+5551900000009' }, ana: { numero: '+5551900000001' } }));
-  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], googlecalendar: ['CAL_LIST'] } } }));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } } }));
   definirSenha(raiz, 'chefe', 'senha-do-chefe-123');
   const rede = async (u, o) => {
     const m = JSON.parse(o.body);
@@ -88,4 +88,22 @@ test('sem TS_MCP_URL não há seção Timesheet; com ela, a seção continua', {
   assert.equal(await sem.getByText('Timesheet', { exact: false }).count(), 0);
   const com = await subir(t, { env: { TS_MCP_URL: 'https://ts.exemplo/mcp' } });
   assert.equal(await com.locator('#ficha-timesheet #ts-usuario').count(), 1);
+});
+
+test('dono: as contas ligadas aparecem uma por e-mail, acima da busca de novo app', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'chefe' });
+  const linhas = p.locator('#contas-pessoa .linha-conta');
+  await linhas.first().waitFor();
+  // 3 ligações do Gmail + 1 da Agenda, 2 e-mails: duas linhas (o duplicado de a@x.com se junta), com o apelido de quem tem.
+  assert.deepEqual((await linhas.locator('strong').allTextContents()).sort(), ['pessoal', 'trabalho']);
+  assert.match(await linhas.filter({ hasText: 'pessoal' }).locator('small').textContent(), /a@x\.com · 2 apps/);
+  assert.match(await linhas.filter({ hasText: 'trabalho' }).locator('small').textContent(), /b@x\.com · Gmail/);
+  const { lista, busca } = await p.evaluate(() => ({ lista: document.querySelector('#contas-pessoa').getBoundingClientRect().bottom, busca: document.querySelector('#ligar-app').getBoundingClientRect().top }));
+  assert.ok(lista <= busca, 'a lista vem antes da busca');
+  assert.equal(await p.locator('#apps-dono').isVisible(), true);
+});
+
+test('colaborador: sem a lista de contas do escritório', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana' });
+  assert.equal(await p.locator('#contas-pessoa').isVisible(), false);
 });

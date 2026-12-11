@@ -63,6 +63,7 @@
 <section class="bloco" aria-labelledby="apps-titulo">
 <h3 id="apps-titulo">O que pode usar</h3>
 <p id="apps-dono" class="tudo" hidden>Como dono, usa todas as conexões do escritório.</p>
+<ul id="contas-pessoa" class="contas-pessoa" aria-label="Contas conectadas" hidden></ul>
 <dl class="legenda" id="apps-legenda"><div><dt>Só ler</dt><dd>o agente consulta para esta pessoa, mas não envia nem muda nada.</dd></div><div><dt>Ler e fazer</dt><dd>também pode enviar e alterar, sempre pedindo um "sim" antes de cada envio.</dd></div></dl>
 <label class="busca-apps" id="busca-apps" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input type="search" id="filtro-apps" placeholder="Buscar aplicativo" aria-label="Buscar aplicativo" aria-controls="apps" autocomplete="off" spellcheck="false"><span class="busca-conta" id="busca-conta" aria-live="polite"></span></label>
 <ul id="apps" class="apps"></ul>
@@ -78,7 +79,8 @@
 <section class="bloco" aria-labelledby="uso-titulo">
 <div class="bloco-cabeca"><h3 id="uso-titulo">O que fez por último</h3><button id="uso-atualizar" class="text-button" type="button">Atualizar</button></div>
 <p id="uso-aviso" class="aviso" role="status" hidden></p>
-<ul id="uso" class="uso"></ul>
+<div id="uso" class="uso"></div>
+<button id="uso-mais" class="text-button uso-mais" type="button" hidden></button>
 </section>
 </section>
 </div>

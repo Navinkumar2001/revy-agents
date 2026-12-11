@@ -84,6 +84,19 @@
 /* O que pode usar: um aplicativo por linha, com a marca e o acesso escolhido. */
 .tudo{margin:0;font-size:14px;color:var(--muted)}
 .apps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+/* Contas ligadas: as mesmas linhas da tela Conexões (marcas empilhadas, nome, apps), só para ler. */
+.contas-pessoa{list-style:none;margin:12px 0 18px;padding:0}
+.contas-pessoa>li{border-top:1px solid var(--line)}
+.contas-pessoa>li:first-child{border-top:0}
+.contas-pessoa .linha{display:flex;align-items:center;gap:14px;min-width:0;padding:12px 0}
+.contas-pessoa .txt{flex:1;min-width:0}
+.contas-pessoa strong{display:block;font-size:15px;font-weight:650;overflow-wrap:anywhere}
+.contas-pessoa small{display:block;font-size:13px;color:var(--muted)}
+.contas-pessoa .marcas{display:flex;flex:none;align-items:center}
+.contas-pessoa .marcas .brand-chip{margin-left:-12px;box-shadow:0 0 0 2px var(--surface)}
+.contas-pessoa .marcas .brand-chip:first-child{margin-left:0}
+.contas-pessoa .tag{flex:none;font-size:13px;padding:3px 9px;border:1px solid var(--line);border-radius:8px;color:var(--c,var(--muted))}
+.contas-pessoa .vazio{padding:12px 0}
 /* Busca na lista: mesmo cartão dos apps, lupa azul, letras achadas grifadas no nome. */
 .busca-apps{display:flex;align-items:center;gap:10px;margin-bottom:10px;min-height:48px;padding:0 14px;border-radius:12px;background:var(--poco);border:1px solid var(--line);cursor:text;transition:border-color .2s,background .2s}
 .busca-apps[hidden]{display:none}

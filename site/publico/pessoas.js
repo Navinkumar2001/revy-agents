@@ -2,8 +2,10 @@
 // O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
 import { marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
+import { porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 const $ = id => document.getElementById(id);
+let conexoes = { itens: [], soApps: [] }; // as ligações do escritório (GET /api/estado, só o dono), as mesmas da tela Conexões
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
 
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
@@ -222,14 +224,25 @@ function nomeAchado(nome, termo) {
   else b.append(nome.slice(0, i), el('mark', null, nome.slice(i, i + termo.length)), nome.slice(i + termo.length));
   return b;
 }
+// Contas ligadas do escritório, uma linha por e-mail como em Conexões. O dono usa todas; o colaborador só usa os
+// apps liberados abaixo (a Composio é um adaptador do dono e não chega até ele).
+function contasLigadas() {
+  const ul = $('contas-pessoa'), grupos = porEmail(conexoes.itens);
+  ul.hidden = rascunho.papel !== 'dono';
+  if (ul.hidden) return;
+  const linhas = grupos.map(g => { const li = el('li'), d = el('div', 'linha linha-conta'); d.dataset.conta = g.chave; d.append(...miolo(g)); li.append(d); return li; });
+  conexoes.soApps.forEach((item, i) => linhas.push(linhaDoApp(item, grupos.length + i)));
+  ul.replaceChildren(...(linhas.length ? linhas : [el('li', 'vazio', 'Nenhuma conta conectada ainda.')]));
+}
 function apps() {
   const dono = rascunho.papel === 'dono';
+  contasLigadas();
   $('apps-dono').hidden = !dono; $('apps').hidden = dono; $('apps-legenda').hidden = dono;
   $('busca-apps').hidden = dono || dados.apps.length < MIN_BUSCA;
   if (dono) return;
   const busca = $('busca-apps').hidden ? '' : $('filtro-apps').value.trim(), termo = semAcento(busca);
   const acha = nome => !termo || semAcento(nome).includes(termo);
-  const visiveis = dados.apps.filter(app => acha(app.nome));
+  const visiveis = dados.apps.filter(app => acha(app.nome)).sort((a, b) => (acessoDe(b).modo !== 'nenhum') - (acessoDe(a).modo !== 'nenhum'));
   $('busca-conta').textContent = termo ? `${visiveis.length} de ${dados.apps.length}` : '';
   const conhecidas = new Set(dados.apps.flatMap(a => a.tools));
   const itens = visiveis.map(app => {
@@ -333,12 +346,16 @@ $('novo').addEventListener('submit', async e => {
   botao.disabled = false;
 });
 
+async function lerConexoes() {
+  try { conexoes = separarConexoes((await buscar('/api/estado')).conexoes ?? []); } catch { /* sem leitura: a lista fica vazia */ }
+}
+
 // ---- início ----
 for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('click', () => { rascunho.papel = b.dataset.papel; if (rascunho.papel !== 'dono') rascunho.desenvolvedor = false; ficha(); });
 $('filtro-apps').addEventListener('input', apps);
 $('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
 // App ligado aqui entra na lista na hora, sem perder o que se mudou na ficha.
-$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { dados.apps = (await buscar('/api/pessoas')).apps; apps(); } }), { id: 'ligar-app' }));
+$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { dados.apps = (await buscar('/api/pessoas')).apps; await lerConexoes(); apps(); } }), { id: 'ligar-app' }));
 $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
 $('salvar').addEventListener('click', salvar);
 $('descartar').addEventListener('click', () => { rascunho = JSON.parse(original); ficha(); });
@@ -349,6 +366,7 @@ try {
   dados = await buscar('/api/pessoas');
   csrf = dados.csrf;
   dados.agentes = (await buscar('/api/agentes').catch(() => ({ agentes: [] }))).agentes.filter(a => !a.revy);
+  await lerConexoes();
   const pedida = new URLSearchParams(location.search).get('pessoa');
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];
