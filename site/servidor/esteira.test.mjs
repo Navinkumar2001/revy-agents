@@ -224,6 +224,24 @@ test('claude-code/mensagem numa conversa de card dá 409 e não chega ao Claude 
   assert.equal(enviados.length, 1);
 });
 
+// A conversa de um card roda no Claude Code: com o modelo agora na conversa, a rota do gateway também a recusa.
+test('agente/mensagem numa conversa de card dá 409 e não chega ao gateway; conversa comum segue', async (t) => {
+  const raiz = await fixture(t);
+  const enviados = [];
+  const banco = { consultar: async (sql, valores) => ({ rows: /esteira_cards where conversa/.test(sql) && valores?.[0] === UUID ? [{ numero: 7, conversa: UUID, estado: 'na-fila' }] : [] }) };
+  const agente = { estado: () => ({ disponivel: true, dono: 'gustavo' }), andamento: () => [], falhas: () => [], cancelar: () => true, enviar: async (a) => { enviados.push(a); return { mensagem: 'feito', custo: null, modelo: 'm', uso: null }; } };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]), agente });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const r = await post(url, '/api/agente/mensagem', dono, csrf, { texto: 'manda na main', conversa: UUID });
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).erro, 'Essa conversa é de um card da esteira; fale pelo card.');
+  assert.equal(enviados.length, 0);
+  const comum = await post(url, '/api/agente/mensagem', dono, csrf, { texto: 'oi', conversa: '22222222-2222-4333-8444-555555555555' });
+  assert.equal(comum.status, 200);
+  assert.equal(enviados.length, 1);
+});
+
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 async function comPrint(t, nome = 'c1.png') {
   const raiz = await fixture(t);

@@ -986,3 +986,20 @@ test("timesheet: timesheetAcoes na ficha tira acao_* do deny da entrada do colab
   // bia não ganha nada por causa da ana
   assert.ok(!com.agents.entries["bia--trabalho"].tools.allow.some((t) => t.startsWith("timesheet_")));
 });
+
+// ---- Telegram e WhatsApp: sempre OpenClaw com o DeepSeek, não importa o que o registro guarda de modelo ----
+
+test("telegram e whatsapp: o modelo gravado no agente não muda a config; os bindings só apontam para a pessoa", () => {
+  const pessoas = { gustavo: { dono: true, telegram: { id: 1000000009 }, numero: "+5551900000001" }, ana: { telegram: { id: 1000000001 } } };
+  const modulos = { pessoas: true, whatsapp: true, telegramMultipessoa: true };
+  const com = (modelo) => montarConfig(pessoas, integracoesAgentes, undefined, {}, 1, false, false, {}, [], modulos, false, true,
+    { revy: { ...REVY_DO_ARQUIVO, modelo }, financas: { ...financas, modelo }, codigo: { ...financas, nome: "Código", modelo }, __toolkits: toolkitsAg });
+  const base = com("openclaw");
+  for (const modelo of ["claude", "claude-code", "gpt-qualquer"]) assert.deepEqual(com(modelo), base, modelo);
+  const canais = base.bindings.filter((b) => ["telegram", "whatsapp"].includes(b.match.channel));
+  assert.ok(canais.some((b) => b.match.channel === "telegram") && canais.some((b) => b.match.channel === "whatsapp"));
+  for (const b of canais) assert.ok(!b.agentId.includes("--"), `${b.match.channel} -> ${b.agentId}`);
+  // Um só modelo para o canal: o padrão do gateway (DeepSeek pelo OpenCode Go), sem `model` por entrada.
+  assert.equal(base.agents.defaults.model.primary, "opencode-go/deepseek-v4.1-flash");
+  for (const [id, e] of Object.entries(base.agents.entries ?? base.agents.list ?? {})) assert.equal("model" in e, false, id);
+});

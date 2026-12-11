@@ -7,12 +7,11 @@ import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
 export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
-export const MODELOS_DO_AGENTE = Object.freeze(["openclaw", "claude-code", "claude"]);
 export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador", "timesheet"]);
 
 const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
 const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
-const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", modelo: "openclaw", contas: "todas" };
+const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: "todas" };
 
 export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id); }
 
@@ -54,12 +53,11 @@ export function validarAgente(dados) {
   const faz = texto("faz", "O campo 'faz'", false);
   const instrucoes = texto("instrucoes", "As instruções", false);
   if (!PERSONAGENS.includes(dados.personagem)) throw erro(400, `Personagem desconhecido: ${String(dados.personagem)}.`);
-  if (!MODELOS_DO_AGENTE.includes(dados.modelo)) throw erro(400, `Modelo desconhecido: ${String(dados.modelo)}.`);
   if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
   for (const c of dados.contas)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
-  const esteira = dados.modelo === "claude" && dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
-  return { nome, personagem: dados.personagem, faz, instrucoes, modelo: dados.modelo, contas: [...new Set(dados.contas)], ...esteira };
+  const esteira = dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
+  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...esteira };
 }
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -115,7 +113,7 @@ export function salvarAgente(raiz, id, dados) {
   if (id !== REVY && !Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
   const novo = validarAgente(dados);
   // Quem não manda `esteira` (a tela Configurar antiga) não apaga o bloco gravado.
-  if (dados?.esteira === undefined && novo.modelo === "claude" && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
+  if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };

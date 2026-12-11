@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
 import { agenteDaEntrada, apagarAgente, criarAgente, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
 
-const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", modelo: "openclaw", contas: [] };
+const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
 const escrever = (r, rel, texto) => { const a = join(r, rel); mkdirSync(dirname(a), { recursive: true }); writeFileSync(a, texto); };
 
@@ -14,14 +14,14 @@ test("sem arquivo, só a Revy", () => { const r = tmp(); assert.deepEqual(Object
 test("arquivo ilegível lança com o caminho", () => { const r = tmp(); escrever(r, "config/agentes.json", "{"); assert.throws(() => lerAgentes(r), /config\/agentes\.json/); });
 test("arquivo com forma errada também lança", () => { const r = tmp(); escrever(r, "config/agentes.json", "[]"); assert.throws(() => lerAgentes(r), /config\/agentes\.json/); });
 test("criar deriva o id do nome, sem acento, e não repete", () => {
-  const r = tmp(); const d = { nome: "Finanças", personagem: "financas", faz: "x", instrucoes: "y", modelo: "openclaw", contas: [] };
+  const r = tmp(); const d = { nome: "Finanças", personagem: "financas", faz: "x", instrucoes: "y", contas: [] };
   assert.equal(criarAgente(r, d).id, "financas"); assert.equal(criarAgente(r, d).id, "financas-2"); assert.equal(criarAgente(r, d).id, "financas-3"); });
 test("criar devolve o arquivo relativo e grava", () => {
   const r = tmp(); const res = criarAgente(r, ok, 123);
   assert.equal(res.arquivo, "config/agentes.json"); assert.equal(res.agente.criadoEm, new Date(123).toISOString());
   assert.equal(JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes.carreira.nome, "Carreira"); });
-test("recusa personagem, modelo ou conta desconhecidos", () => {
-  for (const ruim of [{ personagem: "pikachu" }, { modelo: "gpt" }, { contas: ["../x"] }, { contas: "todas" }, { nome: "" }, { nome: "x".repeat(41) }, { faz: "x".repeat(161) }, { instrucoes: "x".repeat(4001) }])
+test("recusa personagem ou conta desconhecidos", () => {
+  for (const ruim of [{ personagem: "pikachu" }, { contas: ["../x"] }, { contas: "todas" }, { nome: "" }, { nome: "x".repeat(41) }, { faz: "x".repeat(161) }, { instrucoes: "x".repeat(4001) }])
     assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400); });
 test("aceita contas especiais e ids de conta Composio", () => {
   assert.deepEqual(validarAgente({ ...ok, contas: ["github", "navegador", "ca_abc-123"] }).contas, ["github", "navegador", "ca_abc-123"]); });
@@ -77,7 +77,7 @@ test("aceita id de conta Composio de 100 caracteres (o mesmo limite do registro 
 });
 test("aceita a conta especial timesheet", () => { assert.deepEqual(validarAgente({ ...ok, contas: ["timesheet"] }).contas, ["timesheet"]); });
 
-test("esteira: modelo claude guarda o bloco validado; {} guarda o padrão", () => {
+test("esteira: o bloco do agente é validado e guardado, sem depender de modelo; {} guarda o padrão", () => {
   const r = tmp(); const claude = { ...ok, nome: "Dev", modelo: "claude" };
   const { id } = criarAgente(r, { ...claude, esteira: { repos: [{ repo: "a/b", projeto: "p" }] } });
   assert.deepEqual(lerAgentes(r)[id].esteira.repos, [{ repo: "a/b", projeto: "p" }]);
@@ -85,14 +85,28 @@ test("esteira: modelo claude guarda o bloco validado; {} guarda o padrão", () =
   assert.deepEqual(lerAgentes(r)[outro.id].esteira, ESTEIRA_PADRAO);
   assert.throws(() => validarAgente({ ...claude, esteira: { freios: { voltas: 0 } } }), (e) => e.status === 400);
 });
-test("esteira: salvar sem o bloco mantém o gravado; trocar de modelo ou mandar com openclaw descarta", () => {
-  const r = tmp(); const claude = { ...ok, nome: "Dev", modelo: "claude" };
-  const { id } = criarAgente(r, { ...claude, esteira: { freios: { voltas: 7 } } });
-  salvarAgente(r, id, { ...claude, nome: "Dev2" });
+test("esteira: o bloco vale sem modelo e com qualquer modelo antigo, e salvar sem o bloco mantém o gravado", () => {
+  const r = tmp(); const dev = { ...ok, nome: "Dev" };
+  assert.equal("modelo" in dev, false);
+  const { id } = criarAgente(r, { ...dev, esteira: { freios: { voltas: 7 } } });
+  salvarAgente(r, id, { ...dev, nome: "Dev2" });
   assert.equal(lerAgentes(r)[id].esteira.freios.voltas, 7);
-  assert.equal(validarAgente({ ...ok, modelo: "openclaw", esteira: {} }).esteira, undefined);
-  salvarAgente(r, id, { ...ok, nome: "Dev3" });
-  assert.equal(lerAgentes(r)[id].esteira, undefined);
+  // Payload antigo, ainda com modelo: aceito, o campo é ignorado e a esteira segue.
+  for (const modelo of ["openclaw", "claude", "claude-code", "qualquer"]) {
+    salvarAgente(r, id, { ...dev, modelo, nome: "Dev3" });
+    assert.equal(lerAgentes(r)[id].esteira.freios.voltas, 7, modelo);
+    assert.equal("modelo" in lerAgentes(r)[id], false, modelo);
+  }
+  assert.equal(validarAgente({ ...ok, modelo: "openclaw", esteira: {} }).esteira.repos.length, 0);
+  assert.equal(validarAgente({ ...ok }).esteira, undefined);
+});
+test("agente gravado com modelo antigo continua carregando, com a esteira dele", () => {
+  const r = tmp();
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "", instrucoes: "", modelo: "openclaw", contas: [], esteira: { freios: { voltas: 7 } }, criadoEm: "2026-12-09T10:00:00.000Z" } } }));
+  const a = lerAgentes(r).dev;
+  assert.equal(a.esteira.freios.voltas, 7);
+  assert.equal(a.modelo, "openclaw");
+  assert.equal("modelo" in lerAgentes(r).revy, false);
 });
 
 test("esteira gravada inválida lê como o padrão e avisa; a válida volta igual", (t) => {

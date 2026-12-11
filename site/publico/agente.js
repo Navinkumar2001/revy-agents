@@ -57,12 +57,12 @@ const retrato = raiz.querySelector('[data-re=retrato]');
 const pintarRetrato = (personagem) => { retrato.innerHTML = avatarHtml({ nome: agente.nome, personagem }, 120); ajustarAvatares(retrato); };
 const salvar = document.getElementById('salvar'), erro = document.getElementById('erro');
 let es = null;
-const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; es?.mostrar(e.modelo === 'claude'); } });
+const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
 // O aoMudar do primeiro desenho não conta como mudança.
 salvar.disabled = true;
 
-// Só o agente Claude com esteira (o Desenvolvedor) ganha as seções de como trabalha, repos e freios.
-if (inicial.modelo === 'claude' && inicial.esteira) {
+// Só o agente com esteira (o Desenvolvedor) ganha as seções de como trabalha, repos e freios.
+if (inicial.esteira) {
   const caixa = document.createElement('div'); caixa.id = 'esteira';
   salvar.before(caixa);
   es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
@@ -89,7 +89,7 @@ salvar.addEventListener('click', async () => {
     const mais = es?.estado();
     await enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado() });
     // A rota de comandos só aceita repo que já está salvo na esteira: vem depois do salvar do agente.
-    if (mais && f.estado().modelo === 'claude') {
+    if (mais) {
       for (const c of mais.comandos) {
         try { await enviar('/api/esteira/comandos', csrf, c); }
         catch (e) { e.parcial = `Salvo, mas a checagem de ${c.projeto} não foi gravada: ${e.message}`; throw e; }

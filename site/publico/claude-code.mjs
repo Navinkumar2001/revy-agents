@@ -5,11 +5,6 @@ export const CLAUDE_CODE_DEEPSEEK = 'claude-code-deepseek';
 export const ehClaudeCode = ref => ref === CLAUDE_CODE || ref === CLAUDE_CODE_DEEPSEEK;
 export const usaConta = ref => ref === CLAUDE_CODE;
 export const rotaDaMensagem = ref => ehClaudeCode(ref) ? '/api/claude-code/mensagem' : '/api/agente/mensagem';
-// O modelo e o esforço que cada motor de agente usa (o servidor ignora o que o navegador mandar quando vai `agente`).
-// openclaw responde com o padrão da conversa no painel; claude-code, pelo Claude Code com o DeepSeek; claude, pelo Claude Code.
-export const escolhaDoAgente = (motor, padrao) => motor === 'claude-code' ? { modelo: CLAUDE_CODE_DEEPSEEK, esforco: 'high' }
-  : motor === 'claude' ? { modelo: CLAUDE_CODE, esforco: 'high' } : { modelo: padrao?.modelo ?? null, esforco: padrao?.esforco ?? 'max' };
-export const agenteSoClaudeCode = motor => motor === 'claude-code' || motor === 'claude';
 export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cancelar' : '/api/agente/cancelar';
 
 // O Claude Code só leva texto, conversa e esforço: anexos, skill, projeto e criação são do agente.

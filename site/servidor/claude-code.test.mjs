@@ -819,7 +819,7 @@ test('enviar com agente sem AGENTE.md em disco monta o texto do registro', async
   assert.match(chamadas[0].sistema, /Seja direto/);
 });
 
-test('rota com agente: claude deslogado dá o mesmo 503 de hoje; openclaw 409; revy e agente de outro motor seguem as regras', async (t) => {
+test('rota com agente: claude deslogado dá o mesmo 503 de hoje; agente de modelo antigo roda pelo Claude Code; agente ausente 404', async (t) => {
   const raiz0 = raizComAgentes(t); void raiz0;
   const a = await subir(t, { ana: { dono: true } }, falsoCC());
   writeFileSync(join(a.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
@@ -829,22 +829,25 @@ test('rota com agente: claude deslogado dá o mesmo 503 de hoje; openclaw 409; r
   } }));
   const bloqueado = await subir(t, { ana: { dono: true } }, criarClaudeCode({ raiz: a.raiz, estadoPassos: () => a.raiz, login: async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }), rodar: async () => { throw new Error('não deveria rodar'); }, ciclo: cicloFalso() }));
   writeFileSync(join(bloqueado.raiz, 'config', 'agentes.json'), readFileSync(join(a.raiz, 'config', 'agentes.json')));
-  const e = await bloqueado.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'clone', modelo: 'claude-code-deepseek', esforco: 'low' });
+  const e = await bloqueado.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'clone', modelo: 'claude-code', esforco: 'low' });
   assert.equal(e.status, 503); assert.match((await e.json()).erro, /logado|login/i);
+  // O modelo gravado no agente (openclaw) não manda mais: quem escolhe é a conversa.
   const g = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'fin' });
-  assert.equal(g.status, 409); assert.equal((await g.json()).erro, 'Este agente responde pelo painel.');
+  assert.equal(g.status, 200);
   assert.equal((await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'sumiu' })).status, 404);
 });
 
-test('rota com agente: o modelo e o esforço do registro valem, o do navegador é ignorado', async (t) => {
+test('rota com agente: o modelo e o esforço da conversa valem, não o do registro', async (t) => {
   const recebidos = [];
   const a = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: async (x) => { recebidos.push(x); return { mensagem: 'ok', custo: null, modelo: 'claude-code', uso: null }; } }));
   writeFileSync(join(a.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
     codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] },
   } }));
-  const r = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'codigo', modelo: 'claude-code-deepseek', esforco: 'low' });
+  const r = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'codigo', modelo: 'claude-code', esforco: 'low' });
   assert.equal(r.status, 200);
-  assert.equal(recebidos[0].agente, 'codigo'); assert.equal(recebidos[0].modelo, 'claude-code'); assert.equal(recebidos[0].esforco, 'high');
+  assert.equal(recebidos[0].agente, 'codigo'); assert.equal(recebidos[0].modelo, 'claude-code'); assert.equal(recebidos[0].esforco, 'low');
+  const sem = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: 'codigo' });
+  assert.equal(sem.status, 200); assert.equal(recebidos[1].modelo, 'claude-code');
 });
 
 test('agente: sem prospecção, sem navegador que não é dele e nunca em modo livre; a Revy segue livre', async (t) => {

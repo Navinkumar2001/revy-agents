@@ -461,8 +461,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
         // Modelo e esforço são do dono: de colaborador a lista vai vazia e a escolha na mensagem é ignorada (vale o padrão).
         const ehDono = () => lerPessoas(raiz)[sessaoAtual.pessoa ?? estadoDoAgente().dono]?.dono === true;
-        // Com `agente`: só o dono; a entrada, a rota e o modelo vêm do registro. Sem `agente`: null, tudo como antes.
-        const motorDaConversa = async (d, quem, rota = 'gateway') => {
+        // Com `agente`: só o dono; a entrada vem do registro, e o modelo e o esforço são os da conversa (os que o navegador mandou,
+        // como na Revy). Sem `agente`: null, tudo como antes.
+        const motorDaConversa = async (d, quem) => {
           if (d.agente === undefined || d.agente === null) {
             // Sem `agente` numa conversa que é de um agente: rodaria na entrada da Revy com o id da conversa dele.
             let g = null;
@@ -472,7 +473,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
           if (!ehDono()) throw erro(403,'Só o dono.');
           const motor = motorDoAgente(raiz,quem,d.agente);
-          if (motor.rota !== rota) throw Object.assign(erro(409,rota === 'gateway' ? 'Este agente responde pelo Claude Code.' : 'Este agente responde pelo painel.'),{codigo:'rota-do-agente'});
           // Banco fora: a conferência de agente é pulada de propósito (o mesmo recuo da conferência de dono), a conversa não existe para conferir.
           let gravada = null;
           try { gravada = typeof d.conversa === 'string' ? await conversas.daPessoa?.(d.conversa.toLowerCase(),quem) : null; } catch { /* banco fora */ }
@@ -487,12 +487,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
         // Quem está no painel (a pessoa da sessão; o login antigo cai no único dono) e se pode mexer nas contas da Composio: só dono.
         const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
-        // Opções do formulário de agente. O login do Claude só é perguntado com o terminal ligado; falha ali vale como "não logado", não como 500.
-        const opcoesAgente = async () => {
-          let claudeLogado = false;
-          if (lerCliente(raiz).terminal === true) { try { claudeLogado = (await claudeCode.estado({rapido:true})).estado === 'logado'; } catch { /* sem resposta: Claude indisponível */ } }
-          return opcoesDoAgente({raiz,env:env ?? process.env,claudeLogado,pessoa:eu()});
-        };
+        // Opções do formulário de agente: contas e personagens. O modelo não é do agente, é da conversa.
+        const opcoesAgente = async () => opcoesDoAgente({raiz,env:env ?? process.env,pessoa:eu()});
         const podeComposio = () => !sessaoAtual.pessoa || ehDono();
         if (['GET','HEAD'].includes(pedido.method)) {
           // O link da linha "Fonte:" da conversa: arquivo .md da pasta da Revy, nas regras do brain__ler (podeVer, sem travessia).
@@ -880,9 +876,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-          // Modelo sem chave ou sem terminal não vale: a mesma lista de disponibilidade que a tela recebe em /api/agentes/opcoes.
-          const modeloDisponivel = async (m) => (await opcoesAgente()).modelos.some((o) => o.id === m && o.disponivel === true);
-          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), modeloDisponivel, agora: agora() });
+          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), agora: agora() });
           return json(200,{ ...r, commit: await gravarNoGit(mexidos) });
         }
         if (caminho === '/api/conversas/salvar') { const quem = dono(); if (dados.agente && !ehDono()) throw erro(403,'Só o dono.'); return json(200,await conversas.salvar(quem,dados)); }
@@ -951,7 +945,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const quem = dono(), motor = await motorDaConversa(dados,quem);
-          const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(motor ? {...dados,...motor.escolha} : dados), quem);
+          const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
           const r = await agente.resumir({conversa:dados.conversa,escolha,sinal:desistiu.signal,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada})});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa.toLowerCase(),modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
           resposta.setHeader('Cache-Control','no-store');
@@ -1036,9 +1030,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Conversa de card: só a esteira fala nela (o claude-code.mjs também recusa pela marca do ciclo).
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           const quem = dono();
-          // Com `agente`: o modelo e o esforço vêm do registro e os do navegador são ignorados.
-          const motor = await motorDaConversa(dados,quem,'claude-code');
-          if (motor) dados = {...dados,...motor.escolha};
+          // Com `agente`: a entrada vem do registro; o modelo e o esforço são os da conversa, como na Revy.
+          const motor = await motorDaConversa(dados,quem);
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
           const modeloCC = dados.modelo === undefined || dados.modelo === null ? CLAUDE_CODE.ref : dados.modelo;
           if (!ehClaudeCode(modeloCC) || (modeloCC === CLAUDE_CODE_DEEPSEEK.ref && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude Code.');
@@ -1065,12 +1058,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // O agente segue mesmo com a aba fechada: a troca vai para o banco e o push avisa. Quem para é /api/agente/cancelar.
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           // "Meu navegador" só vale para quem está na máquina do gateway; pelo túnel vira o PC do escritório.
+          // Conversa de card: só a esteira fala nela, e ela roda no Claude Code (o gateway não é o motor do card).
+          if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           const naMaquina = !doTunel(pedido) && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(pedido.socket.remoteAddress);
           const navegador = dados.navegador === 'meu' && !naMaquina ? 'escritorio' : dados.navegador;
           const quem = dono();
-          // Com `agente`: a entrada, a rota e o modelo vêm do registro do agente; modelo e esforço do navegador são ignorados.
+          // Com `agente`: a entrada vem do registro do agente; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
-          const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(motor ? {...dados,...motor.escolha} : dados), quem);
+          if (motor?.soClaudeCode) throw erro(409,'Esse agente roda no Claude Code.');
+          const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' ? reformulou(quem, dados.texto, agora()) : null;
           if (refeita) sinalizar({pessoa:quem,tipo:'reformulada',conversa:conversaDoSinal,detalhe:refeita});

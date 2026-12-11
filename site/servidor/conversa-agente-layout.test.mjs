@@ -1,5 +1,5 @@
-// A Conversa presa a um agente: cabeçalho, modelo fixo (sem seletor), rota e `agente` em todo envio, histórico só do
-// agente, agente apagado em leitura e a linha de troca de motor. Servidor real, agente e Claude Code falsos.
+// A Conversa presa a um agente: cabeçalho, o seletor de modelo da conversa (como na Revy), rota pelo modelo escolhido e `agente`
+// em todo envio, histórico só do agente, agente apagado em leitura e a linha de troca de motor. Servidor real, agente e Claude Code falsos.
 // Foto: AGENTE_FOTOS=<pasta>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,10 +37,10 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true }
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }) } }));
   const base = { personagem: 'financas', instrucoes: '', contas: [] };
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
-    financas: { ...base, nome: 'Finanças', faz: 'Fecha o mês e cobra o que falta', modelo: 'openclaw', criadoEm: '2026-12-01T00:00:00Z' },
+    financas: { ...base, nome: 'Finanças', faz: 'Fecha o mês e cobra o que falta', criadoEm: '2026-12-01T00:00:00Z' },
     codigo: { ...base, nome: 'Código', personagem: 'trabalho', faz: 'Revisa e escreve código', modelo: 'claude', criadoEm: '2026-12-02T00:00:00Z' },
-    'desenvolvedor-2': { ...base, nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', modelo: 'claude', criadoEm: '2026-12-03T00:00:00Z', esteira: { repos: [{ repo: 'gacherubini/app-a', projeto: 'app-a' }, { repo: 'gacherubini/app-b', projeto: 'app-b' }] } },
-    desenvolvedor: { ...base, nome: 'Dev sem esteira', personagem: 'trabalho', faz: 'Só conversa', modelo: 'claude', criadoEm: '2026-12-04T00:00:00Z' },
+    'desenvolvedor-2': { ...base, nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', criadoEm: '2026-12-03T00:00:00Z', esteira: { repos: [{ repo: 'gacherubini/app-a', projeto: 'app-a' }, { repo: 'gacherubini/app-b', projeto: 'app-b' }] } },
+    desenvolvedor: { ...base, nome: 'Dev sem esteira', personagem: 'trabalho', faz: 'Só conversa', criadoEm: '2026-12-04T00:00:00Z' },
   } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
@@ -85,15 +85,18 @@ async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false,
 const titulos = (p) => p.locator('.hist-titulo').allTextContents();
 const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome) }); };
 
-test('agente openclaw: cabeçalho, sem seletor de modelo, histórico só dele e envio pelo painel com agente', sem, async (t) => {
+test('agente: cabeçalho, seletor de modelo como o da Revy com o mesmo padrão, histórico só dele e envio pelo painel com agente', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=financas', { largura: 1920, altura: 1000 });
   await r.p.locator('#cabeca-agente').waitFor();
   assert.match(await r.p.locator('#cabeca-agente').innerText(), /Finanças/);
   assert.match(await r.p.locator('#cabeca-agente').innerText(), /Fecha o mês e cobra o que falta/);
   assert.equal(await r.p.locator('#cabeca-agente .ag-av').evaluate((e) => getComputedStyle(e).width), '56px');
   assert.equal(await r.p.locator('#cabeca-agente a').getAttribute('href'), '/agente?id=financas');
-  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), false);
-  assert.equal(await r.p.locator('#escolher-esforco').isVisible(), false);
+  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), true);
+  assert.equal(await r.p.locator('#escolher-esforco').isVisible(), true);
+  const revy = await abrir(t, '/conversa');
+  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), await revy.p.locator('#escolher-modelo').inputValue());
+  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'opencode-go/deepseek-v4.1-flash');
   assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
   assert.ok(r.gets.includes('/api/conversas?agente=financas'));
   // Abertura: o rosto e o nome do agente, sem as sugestões da Revy.
@@ -106,24 +109,34 @@ test('agente openclaw: cabeçalho, sem seletor de modelo, histórico só dele e 
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
   const envio = r.posts.find((x) => x.url === '/api/agente/mensagem');
   assert.equal(envio.corpo.agente, 'financas');
+  assert.equal(envio.corpo.modelo, 'opencode-go/deepseek-v4.1-flash');
+  assert.equal(r.envios[0].entrada, 'ana--financas');
   const salvar = r.posts.find((x) => x.url === '/api/conversas/salvar');
   assert.equal(salvar?.corpo.agente, 'financas');
   assert.deepEqual(r.erros, []);
 });
 
-test('agente claude: o envio vai pelo Claude Code com agente', sem, async (t) => {
+test('agente: o modelo escolhido na conversa decide a rota, mesmo num agente gravado com modelo antigo', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=codigo');
   await r.p.locator('#cabeca-agente').waitFor();
-  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), false);
+  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), true);
   assert.deepEqual(await titulos(r.p), ['Revisar o código']);
-  await r.p.locator('#pedido').fill('oi');
+  // Padrão da conversa: DeepSeek pelo gateway, apesar do modelo antigo `claude` gravado no agente.
+  await r.p.locator('#pedido').fill('um');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
-  const envio = r.posts.find((x) => x.url === '/api/claude-code/mensagem');
-  assert.equal(envio.corpo.agente, 'codigo');
+  assert.equal(r.posts.find((x) => x.url === '/api/agente/mensagem').corpo.agente, 'codigo');
+  assert.equal(r.envios[0].entrada, 'ana--codigo');
+  // Trocou para o Claude Code no seletor: a mensagem seguinte vai pela rota dele, com o agente.
+  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Código responde com .*Claude Code.*\.$/);
+  await r.p.locator('#pedido').fill('dois');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
+  const cc = r.posts.find((x) => x.url === '/api/claude-code/mensagem');
+  assert.equal(cc.corpo.agente, 'codigo');
   assert.equal(r.claude[0].agente, 'codigo');
-  assert.equal(r.posts.some((x) => x.url === '/api/agente/mensagem'), false);
-  assert.equal(await r.p.locator('#resumir').isVisible(), false);
+  assert.equal(r.posts.filter((x) => x.url === '/api/agente/mensagem').length, 1);
   assert.deepEqual(r.erros, []);
 });
 
@@ -138,15 +151,16 @@ test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o s
   assert.equal('agente' in r.posts.find((x) => x.url === '/api/agente/mensagem').corpo, false);
 });
 
-test('?abrir= de uma conversa de agente: o agente vem da conversa, e a troca de motor vira uma linha', sem, async (t) => {
+test('?abrir= de uma conversa de agente: o agente e o modelo vêm da conversa, sem linha de troca', sem, async (t) => {
   const r = await abrir(t, `/conversa?abrir=${ID(4)}`);
   await r.p.locator('#cabeca-agente').waitFor();
   assert.match(await r.p.locator('#cabeca-agente').innerText(), /Finanças/);
-  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*DeepSeek.*\.$/);
+  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
   assert.equal(await r.p.locator('#pedido').isDisabled(), false);
-  // A conversa que já está no motor do agente não leva a linha.
   await r.p.locator('.hist-abrir', { hasText: 'Fechar o mês' }).click();
-  await r.p.waitForFunction(() => !document.querySelector('.cv-aviso-motor'));
+  await r.p.waitForFunction(() => document.querySelector('#escolher-modelo').value === 'opencode-go/deepseek-v4.1-flash');
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
   assert.deepEqual(r.erros, []);
 });
 
@@ -191,19 +205,16 @@ test('aprovação de um agente aparece na conversa dele, decide-se de lá e não
   assert.deepEqual(res, { doAgente: 1, daRevy: 0, decisao: 200, depois: 'aceito' });
 });
 
-test('motor do agente trocado com a aba aberta: o 409 relê o agente, avisa e reenvia pela rota nova', sem, async (t) => {
-  const r = await abrir(t, '/conversa?agente=financas');
+test('troca de motor no seletor de uma conversa de agente: a linha avisa uma vez e só quando o motor muda', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(3)}`);
   await r.p.locator('#cabeca-agente').waitFor();
-  const arquivo = join(r.raiz, 'config', 'agentes.json'), reg = JSON.parse(await readFile(arquivo, 'utf8'));
-  reg.agentes.financas.modelo = 'claude';
-  await writeFile(arquivo, JSON.stringify(reg));
-  await r.p.locator('#pedido').fill('oi');
-  await r.p.locator('#enviar').click();
-  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
-  assert.deepEqual(r.posts.filter((x) => x.url.includes('/mensagem')).map((x) => x.url), ['/api/agente/mensagem', '/api/claude-code/mensagem']);
-  assert.equal(r.claude[0].agente, 'financas');
-  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*Claude Code.*.$/);
-  assert.equal(await r.p.locator('#conversa .cv-msg.user').count(), 1);
+  // Gateway -> Claude Code: linha. Entre os dois Claude Code (mesma rota): nada. De volta ao gateway: outra linha.
+  await r.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*Claude Code.*\.$/);
+  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 1);
+  await r.p.locator('#escolher-modelo').selectOption('opencode-go/deepseek-v4.1-flash');
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 2);
   assert.deepEqual(r.erros, []);
 });
 
@@ -453,6 +464,12 @@ test('esteira: o cabeçalho ganha o link Quadro só no agente que tem esteira', 
   assert.equal(await com.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).getAttribute('href'), '/quadro?agente=desenvolvedor-2');
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor');
   assert.equal(await sem_.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
+  // O seletor de modelo não vale onde há esteira (a conversa do card roda no Claude Code); no agente sem esteira ele aparece.
+  assert.equal(await com.p.locator('#escolher-modelo').isVisible(), false);
+  assert.equal(await sem_.p.locator('#escolher-modelo').isVisible(), true);
+  const card = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
+  await card.p.locator('#faixa-esteira').waitFor();
+  assert.equal(await card.p.locator('#escolher-modelo').isVisible(), false);
 });
 
 // Revisão final, I1: com o módulo desligado o agente com esteira vira um agente Claude comum na conversa.

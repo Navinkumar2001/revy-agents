@@ -2,15 +2,14 @@
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { join } from 'node:path';
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
-import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, MODELOS_DO_AGENTE, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
 import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
-import { temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
-import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
+import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
@@ -39,7 +38,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), modelo: a.modelo, revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
     // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
     contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
       : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
@@ -54,17 +53,16 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };
 }
 
-// Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados), modelos e personagens.
-export function opcoesDoAgente({ raiz, env, claudeLogado, pessoa }) {
+// Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
+export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
   const contas = contasDoDono(lerDonas(raiz).contas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
   if (env.GITHUB_TOKEN?.trim()) contas.push(especial('github'));
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
-  const disponivel = { openclaw: true, 'claude-code': temClaudeCodeDeepseek(env), claude: lerCliente(raiz).terminal === true && claudeLogado === true };
   return {
-    contas, modelos: MODELOS_DO_AGENTE.map((id) => ({ id, disponivel: disponivel[id] })), personagens: [...PERSONAGENS],
+    contas, personagens: [...PERSONAGENS],
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
     desenvolvedor: moduloLigado('desenvolvedor', raiz),
     ...opcoesDaEsteira(raiz),
@@ -127,7 +125,7 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 // Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, agora = Date.now() }) {
+async function aplicar({ raiz, acao, id, dados, regenerar, agora = Date.now() }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
@@ -137,8 +135,6 @@ async function aplicar({ raiz, acao, id, dados, regenerar, modeloDisponivel, ago
   let resposta, movidas = [], pessoasDepois = null;
   // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1). O id vem do nome; um agente renomeado pode ter ficado com ele.
   if (acao === 'criar' && typeof dados?.nome === 'string') { const novoId = slugDoNome(dados.nome, []); if (Object.hasOwn(lerAgentes(raiz), novoId)) throw erro(409, `Já existe um agente com esse endereço (${novoId}).`); }
-  // Modelo que a máquina não tem (sem chave, sem terminal) só passa se já era o do agente.
-  if (acao !== 'apagar' && typeof modeloDisponivel === 'function' && typeof dados?.modelo === 'string' && !(acao === 'salvar' && lerAgentes(raiz)[id]?.modelo === dados.modelo) && !(await modeloDisponivel(dados.modelo))) throw erro(400, 'Esse modelo não está disponível agora.');
   try {
     if (acao === 'apagar') {
       const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; movidas.push(c.id); const { agente, ...resto } = c; return resto; });
