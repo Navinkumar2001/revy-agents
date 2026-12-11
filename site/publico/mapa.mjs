@@ -312,7 +312,8 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     const postos = [], vez = v => v.n === foco ? 0 : v.n.tipo === 'agente' ? 1 : v.n.tipo === 'pessoa' ? 2 : 3;
     for (const v of vistos) v.n.rotStr = null;
     for (const v of vistos.filter(v => v.rotulo).sort((a, b) => vez(a) - vez(b))) nomear(v, k, foco, postos);
-    if (gravarLi) for (const { n, x, y, r } of vistos) if (n.tipo !== 'agente') {   // caixa do rosto e da rotina, e a do nome de qualquer nó, na lista acessível
+    if (gravarLi) for (const { n, x, y, r } of vistos) if (n.tipo === 'agente') { if (n.rotStr) cv.dataset.centro = n.rotStr; else cv.removeAttribute('data-centro'); }   // o centro não está na lista
+    else {   // caixa do rosto e da rotina, e a do nome de qualquer nó, na lista acessível
       if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`);
       if (n.li) {
         if ((n.tipo === 'pessoa' && n.rosto) || n.tipo === 'cron') n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' ');

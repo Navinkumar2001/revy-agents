@@ -130,21 +130,10 @@ test('com 6 e 8 agentes a 1920 os nomes aparecem embaixo dos rostos e não cobre
 // mostra, "Fila de pedidos da Ana" caía sobre "Caixa de entrada" e "Agenda da manhã" sobre o rosto da Revy.
 const ROTINAS_LONGAS = [['agenda', 'Agenda da manhã'], ['almoco', 'Pausa do almoço'], ['conta', 'Pagar a conta de luz'], ['semana', 'Relatório da semana'], ['fila', 'Fila de pedidos da Ana'], ['caixa', 'Caixa de entrada', 'financas'], ['fatura', 'Conferir faturas', 'financas']]
   .map(([id, nome, agente]) => ({ id, nome, pessoa: 'ana', horario: '0 8 * * *', ...(agente && { agente }) }));
-const rotulos = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-rotulo]')].map(li => ({ id: li.dataset.id, caixa: li.dataset.rotulo })))
+// Os nomes à mostra: o de cada nó da lista e o do centro, que o canvas guarda em data-centro.
+const rotulos = p => p.evaluate(() => [...document.querySelectorAll('#nos-do-mapa li[data-rotulo]')].map(li => ({ id: li.dataset.id, caixa: li.dataset.rotulo }))
+  .concat(document.getElementById('mapa').dataset.centro ? [{ id: 'centro', caixa: document.getElementById('mapa').dataset.centro }] : []))
   .then(l => l.map(({ id, caixa }) => { const [x, y, w, h] = nums(caixa); return { id, x, y, w, h }; }));
-
-test('rotinas mostram o nome só no foco; os rótulos não se cruzam nem saem do canvas, a 1440 e a 390', { skip: !CHROME, timeout: 90000 }, async t => {
-  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
-    const p = await subir(t, { agentes: 3, largura, altura, rotinas: ROTINAS_LONGAS });
-    const rs = await rotulos(p);
-    assert.ok(rs.some(r => r.id.startsWith('fonte:')), `a ${largura}, as fontes têm nome`);
-    assert.deepEqual(rs.filter(r => r.id.startsWith('cron:')).map(r => r.id), [], `a ${largura}, nenhuma rotina com nome fora do foco`);
-    for (const r of rs) assert.ok(r.x >= 0 && r.x + r.w <= largura, `a ${largura}, rótulo de ${r.id} sai do canvas: x ${r.x}, largura ${r.w}`);
-    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) assert.ok(!cruzaCaixas(rs[i], rs[j]), `a ${largura}, rótulos de ${rs[i].id} e ${rs[j].id} se cruzam`);
-    await p.locator('#nos-do-mapa li[data-id="cron:fila"] button').focus();
-    await p.waitForFunction(() => document.querySelector('#nos-do-mapa li[data-id="cron:fila"][data-rotulo]'));
-  }
-});
 
 // Nenhum nome visível cruza um rosto ou outro nome, e nenhum sai do canvas.
 const rotulosLimpos = async (p, largura, estado) => {
@@ -157,6 +146,18 @@ const rotulosLimpos = async (p, largura, estado) => {
   for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) assert.ok(!cruzaCaixas(rs[i], rs[j]), `a ${largura}, ${estado}: rótulos de ${rs[i].id} e ${rs[j].id} se cruzam`);
   return rs;
 };
+
+test('rotinas mostram o nome só no foco; os rótulos não se cruzam nem saem do canvas, a 1440 e a 390', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { agentes: 3, largura, altura, rotinas: ROTINAS_LONGAS });
+    const rs = await rotulosLimpos(p, largura, 'repouso');
+    assert.ok(rs.some(r => r.id.startsWith('fonte:')), `a ${largura}, as fontes têm nome`);
+    assert.ok(rs.some(r => r.id === 'centro'), `a ${largura}, o centro tem nome`);
+    assert.deepEqual(rs.filter(r => r.id.startsWith('cron:')).map(r => r.id), [], `a ${largura}, nenhuma rotina com nome fora do foco`);
+    await p.locator('#nos-do-mapa li[data-id="cron:fila"] button').focus();
+    await p.waitForFunction(() => document.querySelector('#nos-do-mapa li[data-id="cron:fila"][data-rotulo]'));
+  }
+});
 
 test('passar o mouse, focar ou selecionar o agente das rotinas soltas: os nomes não se cruzam nem cobrem rostos, a 1440 e a 390', { skip: !CHROME, timeout: 120000 }, async t => {
   for (const [largura, altura] of [[1440, 900], [390, 844]]) {
