@@ -114,6 +114,8 @@ export function salvarAgente(raiz, id, dados) {
   const novo = validarAgente(dados);
   // Quem não manda `esteira` (a tela Configurar antiga) não apaga o bloco gravado.
   if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
+  // O painel não edita os freios e manda a esteira sem eles: o que já está gravado fica, em vez de voltar ao padrão.
+  if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
   const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };

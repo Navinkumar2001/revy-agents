@@ -42,7 +42,7 @@
 .previa .ag .contas .brand-chip img,.previa .ag .contas .brand-chip svg{width:18px;height:18px}
 
 /* esteira do Desenvolvedor (esteira-config.mjs) */
-.esteira-config{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.esteira-config{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap-cartoes,18px)}
 .es-nota{margin:0 0 6px;color:var(--muted);font-size:13px}
 .es-skills{display:block;font:12px var(--mono);color:var(--muted);overflow-wrap:anywhere}
 .es-tag{flex:none;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
@@ -55,6 +55,5 @@
 .es-repo [data-tirar]{grid-column:4;grid-row:1;align-self:end;margin-bottom:12px;min-height:48px;padding:0 16px}
 .esteira-config select,.esteira-config input[type=number]{border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);padding:11px 12px;font:15px/1.6 Manrope,system-ui,sans-serif}
 .esteira-config [data-es-add]{margin-top:8px}
-.es-freios{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .esteira-config label.campo-m{font-weight:650}
-@media(max-width:760px){.esteira-config .es-repos>.es-repo,.es-freios{grid-template-columns:minmax(0,1fr)}.es-repo [data-tirar]{grid-column:1;grid-row:auto;justify-self:end;margin-bottom:0;order:9}}
+@media(max-width:760px){.esteira-config .es-repos>.es-repo{grid-template-columns:minmax(0,1fr)}.es-repo [data-tirar]{grid-column:1;grid-row:auto;justify-self:end;margin-bottom:0;order:9}}

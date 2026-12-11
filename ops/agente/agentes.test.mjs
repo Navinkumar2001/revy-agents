@@ -85,6 +85,19 @@ test("esteira: o bloco do agente é validado e guardado, sem depender de modelo;
   assert.deepEqual(lerAgentes(r)[outro.id].esteira, ESTEIRA_PADRAO);
   assert.throws(() => validarAgente({ ...claude, esteira: { freios: { voltas: 0 } } }), (e) => e.status === 400);
 });
+test("esteira: salvar a esteira sem freios (o painel não os edita) mantém os gravados, e sem gravados vale o padrão", () => {
+  const r = tmp(); const dev = { ...ok, nome: "Dev" };
+  const { id } = criarAgente(r, { ...dev, esteira: { freios: { voltas: 7, mesmaFalha: 9 } } });
+  salvarAgente(r, id, { ...dev, esteira: { etapas: { qa: false }, repos: [] } });
+  const e = lerAgentes(r)[id].esteira;
+  assert.equal(e.freios.voltas, 7); assert.equal(e.freios.mesmaFalha, 9); assert.equal(e.etapas.qa, false);
+  // Freios mandados explicitamente ainda valem.
+  salvarAgente(r, id, { ...dev, esteira: { freios: { voltas: 4 } } });
+  assert.equal(lerAgentes(r)[id].esteira.freios.voltas, 4);
+  const { id: outro } = criarAgente(r, { ...dev, nome: "Outro", esteira: {} });
+  salvarAgente(r, outro, { ...dev, nome: "Outro", esteira: { repos: [] } });
+  assert.deepEqual(lerAgentes(r)[outro].esteira.freios, ESTEIRA_PADRAO.freios);
+});
 test("esteira: o bloco vale sem modelo e com qualquer modelo antigo, e salvar sem o bloco mantém o gravado", () => {
   const r = tmp(); const dev = { ...ok, nome: "Dev" };
   assert.equal("modelo" in dev, false);

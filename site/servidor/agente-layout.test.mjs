@@ -165,15 +165,15 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
   assert.equal(await p.locator('.nao-existe a').getAttribute('href'), '/');
 });
 
-test('Configurar o Desenvolvedor: três seções antes do Salvar, Design ligado por padrão, comandos preenchidos e salvar em ordem', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar o Desenvolvedor: duas seções antes do Salvar, Design ligado por padrão, comandos preenchidos e salvar em ordem', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
   await p.waitForSelector('.esteira-config .es-repo');
   assert.match(await p.locator('.es-nota').textContent(), /Roda com shell livre na VPS, sem sandbox\./);
   const ordem = await p.evaluate(() => {
     const sal = document.getElementById('salvar'), pos = (h) => [...document.querySelectorAll('h2')].find(x => x.textContent === h);
-    return ['Como ele trabalha', 'Repos', 'Freios'].map(h => !!pos(h) && !!(pos(h).compareDocumentPosition(sal) & Node.DOCUMENT_POSITION_FOLLOWING));
+    return ['Como ele trabalha', 'Repos'].map(h => !!pos(h) && !!(pos(h).compareDocumentPosition(sal) & Node.DOCUMENT_POSITION_FOLLOWING));
   });
-  assert.deepEqual(ordem, [true, true, true]);
+  assert.deepEqual(ordem, [true, true]);
   assert.equal(await p.getByRole('switch', { name: 'QA' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Review' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Segurança' }).isDisabled(), false);
@@ -208,12 +208,9 @@ test('Configurar a Finanças e a Revy: sem as seções da esteira', { skip: !CHR
   }
 });
 
-test('Configurar o Desenvolvedor: a esteira aparece sem modelo, freio vazio não vira 0 e comando que falha avisa', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar o Desenvolvedor: a esteira aparece sem modelo, comando que falha avisa', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: async ctx => { await ctx.unroute('**/api/esteira/comandos'); await ctx.route('**/api/esteira/comandos', r => r.fulfill({ status: 400, json: { erro: 'Sem permissão.' } })); } });
   await p.waitForSelector('.esteira-config .es-repo');
-  const freio = p.locator('[data-freio=voltas]');
-  await freio.fill('');
-  assert.equal(await freio.getAttribute('aria-invalid'), 'true');
   await p.locator('[data-es=checagem]').fill('make');
   await p.locator('#salvar').click();
   await p.waitForSelector('#erro:not([hidden])');
@@ -323,4 +320,41 @@ test('Configurar o Desenvolvedor: com mudança, o Salvar vira uma barra no pé q
   const r = await p.evaluate(() => { const b = document.getElementById('barra-salvar').getBoundingClientRect(), c = document.querySelector('[data-es=checagem]').getBoundingClientRect(); return { bt: b.top, bb: b.bottom, bw: b.width, cb: c.bottom, ct: c.top, vh: innerHeight, cw: document.getElementById('config').getBoundingClientRect().width }; });
   assert.ok(r.bb <= r.vh && r.bw > r.cw * 0.9, 'barra de largura toda, dentro da janela');
   assert.ok(r.cb <= r.bt || r.ct >= r.bb, 'a barra não cobre o campo Checagem');
+});
+
+// Um espaço só entre todos os cartões (o mesmo da coluna ao lado), nas duas colunas, nas seções de largura toda e até o Salvar.
+async function menorEspaco(p) {
+  return p.evaluate(() => {
+    window.scrollTo(0, document.body.scrollHeight);
+    const caixas = [...document.querySelectorAll('.config .bloco, .config .af-bloco, #barra-salvar')].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { n: e.querySelector('h2')?.textContent ?? e.id, t: r.top, b: r.bottom, l: r.left, r: r.right }; });
+    const gaps = [];
+    for (const x of caixas) {
+      const acima = caixas.filter((a) => a !== x && a.b <= x.t + 1 && a.l < x.r - 1 && a.r > x.l + 1).sort((a, b) => b.b - a.b)[0];
+      if (acima) gaps.push({ de: acima.n, para: x.n, gap: Math.round(x.t - acima.b) });
+    }
+    return gaps;
+  });
+}
+
+test('Configurar a 1850px: cartões e Salvar com pelo menos 16px entre si, Desenvolvedor e Revy', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const id of ['desenvolvedor', 'revy']) {
+    const { p } = await subir(t, { caminho: `/agente?id=${id}`, largura: id === 'revy' ? 1890 : 1850, altura: 900, env: ENV_CONTAS });
+    await p.waitForSelector('#quem-fala');
+    await p.fill('[data-af=nome]', 'Outro nome');
+    const gaps = await menorEspaco(p);
+    assert.ok(gaps.length >= 3, `${id}: mediu ${gaps.length} pares`);
+    for (const g of gaps) assert.ok(g.gap >= 16 && g.gap <= 40, `${id}: ${g.de} -> ${g.para} a ${g.gap}px`);
+  }
+});
+
+test('Desenvolvedor: sem a seção Freios, e o salvar não manda freios (ficam no padrão ou no gravado)', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
+  await p.waitForSelector('.esteira-config .es-repo');
+  assert.equal(await p.getByRole('heading', { name: 'Freios' }).count(), 0);
+  assert.equal(await p.locator('[data-freio]').count(), 0);
+  await p.fill('[data-af=nome]', 'Outro nome');
+  await p.locator('#salvar').click();
+  await p.waitForFunction(() => document.querySelector('.toast, #erro:not([hidden])'));
+  const corpo = posts.find((x) => x.rota === 'salvar').corpo;
+  assert.equal(Object.hasOwn(corpo.dados.esteira, 'freios'), false);
 });
