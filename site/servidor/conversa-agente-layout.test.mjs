@@ -324,7 +324,9 @@ test('esteira: spec para aprovar vem renderizado, sem HTML do modelo, e Aprovar 
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
   assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).isVisible(), true);
-  assert.equal(await r.p.getByRole('button', { name: 'Cancelar' }).isVisible(), true);
+  // Cancelar card fica na fileira do pacote, junto do Aprovar, e não solto embaixo.
+  assert.equal(await r.p.locator('#esteira-ponta .es-caixa .es-acoes').first().getByRole('button', { name: 'Cancelar card', exact: true }).isVisible(), true);
+  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
   await r.p.getByRole('button', { name: 'Aprovar' }).click();
   await r.p.waitForFunction(() => true);
   for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/aprovar'); i++) await r.p.waitForTimeout(50);
@@ -412,7 +414,9 @@ test('esteira: o link da PR só vale para github.com', sem, async (t) => {
 
 test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz POST', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
-  await r.p.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  // Fora do pacote de aprovação, Cancelar card fica numa fileira própria no fim da ponta.
+  const cancelar = r.p.locator('#esteira-ponta > .es-acoes').getByRole('button', { name: 'Cancelar card', exact: true });
+  await cancelar.click();
   await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
   await r.p.waitForTimeout(200);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
@@ -616,15 +620,26 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   // Repintar a ponta (abrir o spec.md) põe o arquivo antes do pacote e não recarrega a tela.
   await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
-  assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote outro');
+  assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote');
   assert.equal(await frame.evaluate(() => window.__marca), 1);
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
   const campo = r.p.locator('.es-mudanca textarea');
   assert.equal(await campo.getAttribute('placeholder'), 'O que mudar na tela?');
   // O campo segue os campos do painel (Manrope, borda fina na cor da linha), não o textarea do navegador em monoespaçada.
-  const estilo = await campo.evaluate((x) => { const c = getComputedStyle(x); return { foco: document.activeElement === x, fonte: c.fontFamily, borda: c.borderTopWidth, contorno: c.outlineStyle, anel: c.boxShadow, raio: c.borderTopLeftRadius }; });
+  // Focado: borda fina, um anel suave de 3px, nada do anel global de 5px; o placeholder na mesma fonte do texto.
+  const estilo = await campo.evaluate((x) => { const c = getComputedStyle(x); return { foco: document.activeElement === x, fonte: c.fontFamily, dica: getComputedStyle(x, '::placeholder').fontFamily, borda: c.borderTopWidth, contorno: c.outlineStyle, anel: c.boxShadow, raio: c.borderTopLeftRadius }; });
   assert.match(estilo.fonte, /^Manrope/);
-  assert.deepEqual([estilo.foco, estilo.borda, estilo.contorno, estilo.anel, estilo.raio], [true, '1px', 'none', 'none', '10px']);
+  assert.equal(estilo.dica, estilo.fonte);
+  assert.deepEqual([estilo.foco, estilo.borda, estilo.contorno, estilo.raio], [true, '1px', 'none', '10px']);
+  assert.match(estilo.anel, /^\S.*0px 0px 0px 3px$/);
+  assert.doesNotMatch(estilo.anel, /5px/);
+  // O compositor focado: o textarea sem anel próprio, a moldura dele com borda clara e o mesmo anel suave.
+  await r.p.locator('#pedido').focus();
+  const comp = await r.p.evaluate(() => { const t = getComputedStyle(document.getElementById('pedido')), f = getComputedStyle(document.getElementById('chat-form')); return { t: [t.outlineStyle, t.boxShadow], moldura: f.boxShadow }; });
+  assert.deepEqual(comp.t, ['none', 'none']);
+  assert.match(comp.moldura, /0px 0px 0px 3px$/);
+  assert.doesNotMatch(comp.moldura, /5px$/);
+  await campo.focus();
   assert.equal(await frame.evaluate(() => window.__marca), 1);
   await campo.fill('Botão maior');
   await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
@@ -652,6 +667,22 @@ test('design: o card volta a spec-para-aprovar com tela nova sem nenhuma pintura
   await r.p.frameLocator('#esteira-ponta .es-design iframe').locator('h1', { hasText: 'Tela nova' }).waitFor();
   assert.equal(await r.p.locator('#esteira-ponta .es-design iframe').count(), 1);
   assert.deepEqual(r.erros, []);
+});
+
+test('design: Fechar fecha o campo da mudança e devolve o foco ao botão; Cancelar card fica na fileira do pacote', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  await quadroDoDesign(r);
+  const pacote = r.p.locator('#esteira-ponta .es-pacote');
+  const fileira = pacote.locator(':scope > .es-acoes');
+  assert.deepEqual(await fileira.getByRole('button').allInnerTexts(), ['Aprovar', 'Mudar o spec', 'Mudar a tela', 'Cancelar card']);
+  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
+  await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
+  assert.deepEqual(await pacote.locator('.es-mudanca .es-acoes').getByRole('button').allInnerTexts(), ['Enviar mudança', 'Fechar']);
+  await r.p.getByRole('button', { name: 'Fechar', exact: true }).click();
+  assert.equal(await r.p.locator('.es-mudanca').count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.evaluate(() => document.activeElement?.textContent), 'Mudar a tela');
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/mudar' || x.url === '/api/esteira/cancelar'), false);
 });
 
 test('design: Mudar o spec manda etapa produto', sem, async (t) => {

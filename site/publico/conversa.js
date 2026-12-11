@@ -1395,6 +1395,8 @@ function pintarEsteira() {
       agirNoCard('/api/esteira/responder', { id: perguntaAberta.id, respostas });
     });
   }
+  // Cancelar card: no pacote de aprovação vai na fileira dos botões dele; nos outros estados, numa fileira própria no fim.
+  const cancelar = ativo ? botaoConfirmado('Cancelar card', 'Confirmar: cancelar o card?', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')) : null;
   if (card.estado === 'spec-para-aprovar') {
     // Com tela (o design.html do Design), o pacote traz o spec e a tela abaixo dele, e cada um tem o seu pedido de mudança.
     const comTela = arquivos?.design === true, rotulo = comTela ? 'Spec e tela para aprovar' : 'Spec para aprovar';
@@ -1415,7 +1417,7 @@ function pintarEsteira() {
     const pedidos = comTela ? [['Mudar o spec', 'produto'], ['Mudar a tela', 'design']] : [['Pedir mudança', 'produto']];
     acoes.append(botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')), ...pedidos.map(([texto, etapa]) => {
       const b = botaoDeAcao(texto, 'es-secundario', () => mudar(etapa)); b.dataset.mudar = etapa; return b;
-    }));
+    }), ...(cancelar ? [cancelar] : []));
     caixa.append(acoes);
     campoDeMudanca(caixa, comTela, antes);
     if (!pacoteFica) ponta.append(caixa);
@@ -1423,7 +1425,7 @@ function pintarEsteira() {
   if (pacote && !pacoteFica) pacote.remove();
   const botoes = elemento('div', undefined, 'es-acoes');
   if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
-  if (ativo) botoes.append(botaoConfirmado('Cancelar', 'Confirmar: cancelar o card?', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')));
+  if (cancelar && card.estado !== 'spec-para-aprovar') botoes.append(cancelar);
   if (botoes.childElementCount) ponta.append(botoes);
   ponta.hidden = ponta.childElementCount === 0;
   controles();
@@ -1440,7 +1442,10 @@ function campoDeMudanca(caixa, comTela, antes) {
   const etapa = pedindoMudanca, oQue = etapa === 'design' ? 'O que mudar na tela' : 'O que mudar no spec';
   const f = elemento('form', undefined, 'es-mudanca'), t = elemento('textarea'); t.rows = 3; t.maxLength = 4000; t.setAttribute('aria-label', oQue); t.placeholder = `${oQue}?`; t.value = texto;
   const ok = elemento('button', 'Enviar mudança', 'primary-button'); ok.type = 'submit';
-  f.append(t, ok);
+  // Fechar só fecha o campo e devolve o foco ao botão que o abriu; não mexe no card.
+  const fechar = botaoDeAcao('Fechar', 'es-secundario', () => { pedindoMudanca = false; campoDeMudanca(caixa, comTela); caixa.querySelector(`button[data-mudar="${etapa}"]`)?.focus(); });
+  const linha = elemento('div', undefined, 'es-acoes'); linha.append(ok, fechar);
+  f.append(t, linha);
   f.addEventListener('submit', e => { e.preventDefault(); if (t.value.trim()) { pedindoMudanca = false; agirNoCard('/api/esteira/mudar', { texto: t.value.trim(), ...(comTela && { etapa }) }); } });
   if (antes) restaurarCampos(antes, f);
   caixa.append(f);
