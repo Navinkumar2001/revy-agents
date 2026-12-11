@@ -133,7 +133,8 @@ export async function atualizar(dep = {}) {
   try {
     clienteDaInstalacao(instalacao);
     const registrados = exigirNomesDaqui(ws, { motor, ws, casa, registros });
-    const temServicos = registrados.length > 0 || !peloInstalar;
+    const temServicos = registrados.length > 0;
+    if (!temServicos && !peloInstalar) return falhar("não atualizei: os serviços desta instalação não estão registrados. Rode node ops/operacao/instalar.mjs, que os registra, e depois o --atualizar de novo");
     exigirDeFora(ws, dentroDe);
     const limpo = ambienteDaInstalacao(ws, { motor, ambiente });
     const parar = plataforma === "win32" && temServicos;

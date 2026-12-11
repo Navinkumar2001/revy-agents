@@ -845,3 +845,13 @@ test("workspace que sumiu ou está num disco desligado: diz para pôr de volta o
   assert.deepEqual(ordem, []);
   for (const p of [arquivo, perfil]) assert.equal(existsSync(p), true);
 });
+
+test("--atualizar sem serviço registrado, depois de um --desinstalar: manda rodar o instalar e não puxa nada", async (t) => {
+  const { arquivo, registro, ordem, gits, linhas, dep, migra } = instalada(t);
+  assert.equal(await desinstalar({}, dep()), SAIDA.ok);
+  ordem.length = 0;
+  assert.equal(await atualizar(dep({ ...migra, registros: () => [] })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "não atualizei: os serviços desta instalação não estão registrados. Rode node ops/operacao/instalar.mjs, que os registra, e depois o --atualizar de novo");
+  assert.deepEqual([ordem, gits], [[], []]);
+  assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), { ...registro, desinstalado: true });
+});
