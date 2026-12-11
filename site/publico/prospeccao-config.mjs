@@ -290,8 +290,8 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     porNicho('fila', (slug) => {
       const propria = el('p', 'pc-dica');
       const nova = forma({ campos: [
-        campoDeLista({ chave: 'entra', dica: 'Uma expressão por linha, comparada com a categoria e o nome da loja. A barra quer dizer "ou": mármore|granito aceita as duas palavras.' }),
-        campoDeLista({ chave: 'corta', dica: 'Mesma regra, para recusar. Ex.: lápide|túmulo.' }), campoDeAlvo(),
+        campoDeLista({ chave: 'entra', dica: 'Uma palavra por linha, como mármore. Entra a loja que tiver uma delas na categoria ou no nome.' }),
+        campoDeLista({ chave: 'corta', dica: 'Uma palavra por linha, como lápide. A loja que tiver uma delas fica de fora.' }), campoDeAlvo(),
       ], rotulo: 'Salvar este nicho', salvar: (_todos, mudados) => salvarNicho(slug, mudados), aoMudar: repintar });
       nova.caixa.prepend(propria);
       nova.aoPintar = (n) => {
@@ -313,7 +313,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     function linha(slug) {
       const li = el('li'), topo = el('div', 'linha fixa'), textos = el('span', 'txt'), nome = el('strong'), detalhe = el('small'), editar = botao('Editar', 'fantasma'), trocar = botao(''), erro = el('p', 'erro');
       erro.hidden = true; erro.setAttribute('role', 'alert'); editar.setAttribute('aria-expanded', 'false');
-      const f = porForma('nichos', forma({ campos: [campoDoNome(), campoDoCanal(), campo({ chave: 'link', controle: Object.assign(texto(), { type: 'url', placeholder: 'https://' }), dica: 'Um site que ele mostra como exemplo. Pode ficar vazio.', ler: (v) => v.trim() || null })],
+      const f = porForma('nichos', forma({ campos: [campoDoNome(), campoDoCanal(), campo({ chave: 'link', controle: Object.assign(texto(), { type: 'url', placeholder: 'https://' }), dica: 'Um site que ele vai mostrar como exemplo quando o envio de mensagens for ligado. Pode ficar vazio.', ler: (v) => v.trim() || null })],
         rotulo: 'Salvar nicho', salvar: (_todos, mudados) => salvarNicho(slug, mudados), aoMudar: repintar }), doNicho(slug));
       f.caixa.hidden = true;
       editar.addEventListener('click', () => { f.caixa.hidden = !f.caixa.hidden; editar.setAttribute('aria-expanded', String(!f.caixa.hidden)); });
@@ -335,7 +335,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     const novo = botao('Novo nicho'), vazio = { canal: 'whatsapp', nome: '', buscas: [], entra: [] };
     const abrirNovo = (sim) => { f.caixa.hidden = !sim; novo.setAttribute('aria-expanded', String(sim)); };
     const f = porForma('nichos', forma({ campos: [campoDoNome(), campoDoCanal(), campoDeLista({ chave: 'buscas', dica: 'Uma busca por linha, como você digitaria no Google Maps.' }),
-      campoDeLista({ chave: 'entra', dica: 'Palavras da categoria ou do nome da loja, uma por linha. A barra quer dizer "ou": pet|ração aceita as duas.' })],
+      campoDeLista({ chave: 'entra', dica: 'Uma palavra por linha, como ração. Entra a loja que tiver uma delas na categoria ou no nome.' })],
     rotulo: 'Criar nicho', aoMudar: repintar,
     async salvar(v) { await salvarNicho(null, v, 'ativo'); abrirNovo(false); novo.focus(); return { valores: vazio, aviso: 'Nicho criado e ativo. As cidades ficam em Busca.' }; } }), vazio);
     f.caixa.classList.add('pc-novo'); abrirNovo(false);
@@ -345,7 +345,8 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
   }
 
   function montarTextos() {
-    const lista = el('ul', 'linhas'); secoes.textos.noBanco.append(lista);
+    const lista = el('ul', 'linhas');
+    secoes.textos.noBanco.append(el('p', 'pc-dica', 'Ficam guardados aqui. Ele começa a usar estes textos quando o envio de mensagens for ligado.'), lista);
     for (const [chave, nome] of Object.entries(NOMES_DOS_TEXTOS)) lista.append(linhaDeTexto(chave, nome));
   }
   // Cada gravação é uma versão nova, então duas abas nunca apagam uma à outra: a segunda avisa que houve uma no meio.

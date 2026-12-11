@@ -345,6 +345,20 @@ test("Textos: nomes legíveis; salvar cria versão, ver uma antiga e voltar a el
   assert.equal((await resumos(p))[4], "2 de 7 escritos");
 });
 
+test("a tela não promete o que ainda não existe, e as dicas das expressões não pedem a barra", sem, async (t) => {
+  const { p } = await abrir(t), textos = await abrirSecao(p, "Textos"), nichos = await abrirSecao(p, "Nichos"), fila = await abrirSecao(p, "Fila");
+  const aviso = textos.getByText("Ficam guardados aqui. Ele começa a usar estes textos quando o envio de mensagens for ligado.", { exact: true });
+  assert.ok((await aviso.boundingBox()).y < (await textos.locator("li").first().boundingBox()).y, "antes dos textos");
+  await nichos.getByRole("button", { name: "Editar Marmoraria" }).click();
+  assert.ok(await nichos.locator(".pc-dica:visible", { hasText: "Um site que ele vai mostrar como exemplo quando o envio de mensagens for ligado. Pode ficar vazio." }).isVisible());
+  await nichos.getByRole("button", { name: "Novo nicho" }).click();
+  for (const s of [fila, nichos]) {
+    const campo = s.locator(".pc-campo:visible", { has: p.getByLabel("Quem entra na fila") });
+    assert.match(await campo.locator(".pc-dica").innerText(), /^Uma palavra por linha, como /);
+  }
+  assert.equal(await p.locator(".pc-dica", { hasText: "|" }).count(), 0);
+});
+
 test("mexer numa linha não apara as outras: expressão que termina em espaço continua como estava", sem, async (t) => {
   const { p, banco } = await abrir(t, { dados: (b) => salvarNicho(b, { agente: "vendas", nicho: nicho("pedra", "Pedra", { entra: ["pedra ", " vidro"] }), estado: "ativo" }) });
   const s = await abrirSecao(p, "Fila");
