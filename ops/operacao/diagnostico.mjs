@@ -10,10 +10,11 @@ import { configDaNuvem } from "./nuvem.mjs";
 import { abrir, saude, urlDoBanco } from "../comum/banco.mjs";
 import { montarConfig } from "../agente/config.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
-import { lerModelo, CHAVES_MODELO } from "../agente/modelo.mjs";
+import { lerModelo, CHAVES_MODELO, CONECTE_UM_MODELO, credencialDoPrimario } from "../agente/modelo.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { descreverRuntime, runtimeEmDia, versaoFixa } from "./instalar-runtime.mjs";
 
@@ -36,6 +37,9 @@ export function verificarMcp(raiz, pessoa) {
 }
 
 export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor = raizDoMotor() } = {}) {
+  // Instalação local: a única fonte é o .env do workspace, e só os nomes importam. O resto do ambiente não vale.
+  const local = lerCliente(raiz).local === true;
+  if (local) ambiente = lerVariaveis(raiz);
   const verificacoes = [];
   const anotar = (id, estado, detalhe) => verificacoes.push({ id, estado, detalhe });
   const exigir = (nome) => anotar(nome, ambiente[nome]?.trim() ? "ok" : "pendente", "variável do ambiente; valor não exibido");
@@ -49,29 +53,33 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor 
     anotar("config", "erro", "corrija o registro de pessoas ou integrações");
   }
   const chave = config ? CHAVES_MODELO[config.agents.defaults.model.primary.split('/')[0]] : 'OPENCODE_API_KEY';
-  if (chave === 'ANTHROPIC_API_KEY' && ambiente.CLAUDE_API_KEY?.trim()) anotar(chave, 'ok', 'CLAUDE_API_KEY no ambiente; valor não exibido');
+  const credencial = local ? credencialDoPrimario(raiz, ambiente) : null;
+  if (credencial?.estado === 'nenhuma') anotar('modelo', 'aviso', CONECTE_UM_MODELO);
+  else if (credencial?.estado === 'ok') anotar(chave, 'ok', 'credencial do modelo escolhido; valor não exibido');
+  else if (chave === 'ANTHROPIC_API_KEY' && ambiente.CLAUDE_API_KEY?.trim()) anotar(chave, 'ok', 'CLAUDE_API_KEY no ambiente; valor não exibido');
   else exigir(chave);
   exigir("OPENCLAW_GATEWAY_TOKEN");
   // Só na instalação no PC do cliente: na VPS o OpenClaw vem de fora do motor e a versão do Node não é cobrada.
-  if (lerCliente(raiz).local) {
+  if (local) {
     const fixa = versaoFixa(motor);
     const emDia = runtimeEmDia(motor);
     anotar("openclaw-runtime", emDia ? "ok" : "pendente", emDia ? `runtime ${fixa}` : `runtime ${descreverRuntime(motor)}, fixo ${fixa}: rode node ops/operacao/instalar.mjs --atualizar`);
   }
+  // Reserva de modelo, áudio, alerta, backup e Telegram são só da VPS: numa instalação local não se aplicam.
   // Não impedem o gateway de subir, mas sem elas o agente fica mudo se o provedor cair e ninguém é avisado.
-  anotar("DEEPSEEK_API_KEY", ambiente.DEEPSEEK_API_KEY?.trim() ? "ok" : "pendente", "reserva de modelo; sem ela não há fallback");
-  anotar("GROQ_API_KEY", ambiente.GROQ_API_KEY?.trim() ? "ok" : "pendente", "transcrição de áudio; sem ela o agente não entende áudio");
-  anotar("alerta", canalDoAlerta(raiz, ambiente) ? "ok" : "pendente", "canal de alerta: grupo Brain do Telegram com tópico alertas (config/pessoas.json) ou email (ALERTA_* no ambiente); sem canal o alerta fica só no stderr");
+  if (!local) anotar("DEEPSEEK_API_KEY", ambiente.DEEPSEEK_API_KEY?.trim() ? "ok" : "pendente", "reserva de modelo; sem ela não há fallback");
+  if (!local) anotar("GROQ_API_KEY", ambiente.GROQ_API_KEY?.trim() ? "ok" : "pendente", "transcrição de áudio; sem ela o agente não entende áudio");
+  if (!local) anotar("alerta", canalDoAlerta(raiz, ambiente) ? "ok" : "pendente", "canal de alerta: grupo Brain do Telegram com tópico alertas (config/pessoas.json) ou email (ALERTA_* no ambiente); sem canal o alerta fica só no stderr");
   // Sem banco não há histórico, fila nem aprovação: o painel e as tools respondem "banco fora do ar".
   anotar("BRAIN_DB_URL", urlDoBanco({ raiz, env: ambiente }) ? "ok" : "pendente", "endereço do banco do brain (ambiente ou .env); valor não exibido");
-  anotar("BACKUP_DESTINO", ambiente.BACKUP_DESTINO?.trim() ? "ok" : "pendente", "pasta do backup noturno; sem ela as sessões e credenciais não têm cópia");
-  anotar("backup-nuvem", configDaNuvem(ambiente) ? "ok" : "pendente", "cópia do backup num bucket (BACKUP_S3_*); sem ela, só se BACKUP_DESTINO for nuvem ou disco externo há cópia fora da máquina");
-  anotar("TELEGRAM_BOT_TOKEN", ambiente.TELEGRAM_BOT_TOKEN?.trim() ? "ok" : "pendente", "token do bot do Telegram (canal do dono); valor não exibido");
+  if (!local) anotar("BACKUP_DESTINO", ambiente.BACKUP_DESTINO?.trim() ? "ok" : "pendente", "pasta do backup noturno; sem ela as sessões e credenciais não têm cópia");
+  if (!local) anotar("backup-nuvem", configDaNuvem(ambiente) ? "ok" : "pendente", "cópia do backup num bucket (BACKUP_S3_*); sem ela, só se BACKUP_DESTINO for nuvem ou disco externo há cópia fora da máquina");
+  if (!local) anotar("TELEGRAM_BOT_TOKEN", ambiente.TELEGRAM_BOT_TOKEN?.trim() ? "ok" : "pendente", "token do bot do Telegram (canal do dono); valor não exibido");
   if (config) {
     const nomes = Object.keys(pessoas);
     anotar("pessoas", nomes.length ? "ok" : "pendente", `${nomes.length} perfil(is) cadastrado(s)`);
     anotar("dono", nomes.some((p) => pessoas[p].dono === true) ? "ok" : "pendente", "necessário para integrações externas; escolha pelo comando pessoa.mjs papel");
-    anotar("telegram-dono", Object.values(pessoas).some((p) => p?.dono === true && Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0) ? "ok" : "pendente", "id do Telegram do dono em config/pessoas.json; sem ele não há entrega nem resposta no Telegram");
+    if (!local) anotar("telegram-dono", Object.values(pessoas).some((p) => p?.dono === true && Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0) ? "ok" : "pendente", "id do Telegram do dono em config/pessoas.json; sem ele não há entrega nem resposta no Telegram");
     for (const p of nomes) {
       if (mcp) {
         const res = verificarMcp(raiz, p);
@@ -91,7 +99,7 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor 
     for (const nome of necessarias) if (!verificacoes.some((v) => v.id === nome)) exigir(nome);
   }
   return {
-    pronto: verificacoes.every((v) => v.estado === "ok" || ["dono", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "telegram-dono", "alerta", "BACKUP_DESTINO", "backup-nuvem"].includes(v.id)),
+    pronto: verificacoes.every((v) => v.estado === "ok" || v.estado === "aviso" || ["dono", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "telegram-dono", "alerta", "BACKUP_DESTINO", "backup-nuvem"].includes(v.id)),
     verificacoes,
     limites: ["não mede conexão externa", "não valida credenciais", "Telegram, modelo e contas exigem teste real"],
   };
