@@ -10,6 +10,7 @@ import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fi
 import { bolinha, CLAUDE_CODE, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
+import { mostrarAviso } from './toast.mjs';
 import { comentarioHtml, faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
@@ -58,6 +59,7 @@ const EXT_IMAGEM = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
 // Modo de criação (/conversa?criar=rotina|skill): 'rotina', 'skill' ou null. Vale até a primeira mensagem ser entregue.
 let criando = null;
 let hist = { ativa: null, itens: [] };
+const ocultando = new Set(); // apagadas que esperam o fim do Desfazer (apagarComDesfazer)
 // Projeto da conversa aberta (slug ou null) e os projetos ativos {slug: {nome, icone, cor}}. Projeto arquivado some do mapa.
 let projetoAtual = null, projetos = {};
 // Tela de onde veio o Conversar: {de, skill|pessoa, selo, chips}. Sai com o clique no selo.
@@ -232,7 +234,7 @@ function lerAtiva() {
 async function lerHist(doAgente = agenteId, quieto = false) {
   try {
     const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''));
-    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
+    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
     return { itens };
   } catch (e) { if (!quieto) avisar(e.message); return { itens: [] }; }
 }
@@ -336,6 +338,7 @@ function renderHist() {
     }
     for (const e of itens) {
       const li = elemento('li', undefined, `hist-item${e.id === conversa ? ' atual' : ''}${emCurso.has(e.id) ? ' respondendo' : prontas.has(e.id) ? ' pronta' : ''}`);
+      li.dataset.id = e.id;
       const abrir = elemento('button', undefined, 'hist-abrir');
       abrir.type = 'button';
       if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
@@ -2015,22 +2018,41 @@ function retomar(id) {
   trocouConversa();
   seguirFila(id);
 }
-// Lixeira de cada item: esconde aquela conversa no banco. Se for a aberta, a tela vai para uma conversa nova antes.
+// Apagar some da lista na hora e só vai ao banco (que só esconde: a linha fica) quando o aviso com Desfazer vai embora,
+// em 6 s ou trocado por outro aviso. Fechar a página antes disso não apaga nada. Enquanto espera, a releitura não traz de
+// volta (`ocultando`, lá em cima).
+function apagarComDesfazer(texto, ids, antes) {
+  for (const id of ids) ocultando.add(id);
+  const soltar = () => { for (const id of ids) ocultando.delete(id); };
+  mostrarAviso(texto, { ms: 6000,
+    acao: { texto: 'Desfazer', fazer: () => { soltar(); devolver(antes, ids); } },
+    aoSumir: () => { enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); } });
+}
+// Desfazer: as conversas voltam ao lugar de antes; as que chegaram nesse meio-tempo ficam no topo.
+function devolver(antes, ids) {
+  const voltam = new Set(ids), agora = new Map(hist.itens.map(e => [e.id, e]));
+  hist.itens = [...hist.itens.filter(e => !antes.some(a => a.id === e.id)), ...antes.filter(e => voltam.has(e.id) || agora.has(e.id)).map(e => agora.get(e.id) ?? e)];
+  renderHist();
+  if (document.activeElement === document.body) $('historico').querySelector(`li[data-id="${ids[0]}"] .hist-abrir`)?.focus();
+}
+// Lixeira de cada item. Se for a aberta, a tela vai para uma conversa nova antes.
 function apagarConversa(id) {
   if (emCurso.has(id)) return;
+  const antes = hist.itens.slice();
   falhas.delete(id); prontas.delete(id);
   if (id === conversa) nova();
   hist.itens = hist.itens.filter(e => e.id !== id);
-  enfileirar('/api/conversas/ocultar', { ids: [id] });
   gravarHist(); renderHist();
+  apagarComDesfazer('Conversa apagada', [id], antes);
 }
-// "Apagar" só esconde no banco: a linha fica.
+// Apagar histórico: todas menos a aberta e as que estão respondendo.
 function limparHistorico() {
   const fica = e => e.id === conversa || emCurso.has(e.id);
-  const ids = hist.itens.filter(e => !fica(e)).map(e => e.id);
+  const antes = hist.itens.slice(), ids = antes.filter(e => !fica(e)).map(e => e.id);
+  if (!ids.length) return;
   hist.itens = hist.itens.filter(fica);
-  if (ids.length) enfileirar('/api/conversas/ocultar', { ids });
   gravarHist(); renderHist();
+  apagarComDesfazer('Histórico apagado', ids, antes);
 }
 // De volta à aba: outro aparelho pode ter gravado depois. Recarrega a lista e, se a conversa aberta mudou lá, redesenha.
 async function recarregar() {

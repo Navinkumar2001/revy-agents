@@ -1,0 +1,96 @@
+// O aviso que some sozinho (toast.mjs) no navegador: um só jeito de dizer "deu certo" em toda tela, o botão de ação
+// (Desfazer) que o teclado alcança, e o lugar dele no celular, acima da barra do trilho. Servidor real, nada de rede.
+// Fotos: AVISOS_FOTOS=<pasta>.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+
+const CHROME = encontrarChrome();
+const FOTOS = process.env.AVISOS_FOTOS;
+const sem = { skip: !CHROME, timeout: 60_000 };
+
+async function subir(t) {
+  const raiz = await mkdtemp(join(tmpdir(), 'avisos-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  for (const d of ['config', 'estado', 'Skills/relatorio', 'Projects/projeto-alfa']) await mkdir(join(raiz, d), { recursive: true });
+  await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
+  await writeFile(join(raiz, 'Skills', 'relatorio', 'SKILL.md'), '---\nname: relatorio\ndescription: Relatório do trabalho\n---\n\n# Relatório\n');
+  await writeFile(join(raiz, 'SKILLS.md'), ['| Skill | Faz |', '|---|---|', '| `relatorio` | Relatório do trabalho |', ''].join('\n'));
+  await writeFile(join(raiz, 'Projects/_indice.md'), '# Projetos\n\n## Ativos\n\n## Encerrados\n');
+  await writeFile(join(raiz, 'Projects/projeto-alfa/projeto.json'), JSON.stringify({ nome: 'Projeto Alfa', descricao: 'Projeto de teste', icone: 'A', cor: '#112233', colaboradores: [], skills: [], fontes: [] }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), env: {}, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscar: async () => ({ json: async () => ({}) }) });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
+  return { raiz, url: `http://127.0.0.1:${s.address().port}` };
+}
+let navegador;
+test.after(async () => { await navegador?.close(); });
+async function abrir(t, caminho, { largura = 1440, altura = 900, tema = 'light' } = {}) {
+  const srv = await subir(t);
+  const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce' });
+  t.after(() => ctx.close());
+  await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
+  const p = await ctx.newPage();
+  if (tema === 'dark') await p.addInitScript(() => localStorage.setItem('tema', 'dark'));
+  const erros = []; p.on('pageerror', (x) => erros.push(x.message));
+  await p.goto(srv.url + caminho);
+  return { ...srv, p, erros };
+}
+const avisar = (p, texto, opcoes = {}) => p.evaluate(async ([texto, o]) => {
+  const { mostrarAviso } = await import('/toast.mjs');
+  window.__aviso = [];
+  mostrarAviso(texto, { ms: o.ms, ...(o.acao && { acao: { texto: o.acao, fazer: () => window.__aviso.push('fez') } }), aoSumir: () => window.__aviso.push('sumiu') });
+}, [texto, opcoes]);
+const caixa = (p, sel) => p.locator(sel).first().evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
+const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome) }); };
+
+test('aviso com ação: botão de verdade, alcançável pelo teclado, para enquanto tem foco; Enter faz e não chama aoSumir', sem, async (t) => {
+  const { p } = await abrir(t, '/');
+  await p.locator('#trilho').waitFor();
+  await avisar(p, 'Histórico apagado', { ms: 400, acao: 'Desfazer' });
+  const botao = p.locator('.toast .toast-acao');
+  await botao.waitFor();
+  assert.equal(await botao.evaluate((b) => b.tagName), 'BUTTON');
+  assert.equal(await botao.textContent(), 'Desfazer');
+  assert.equal(await botao.evaluate((b) => b.tabIndex), 0);
+  assert.equal(await p.locator('.toast').evaluate((n) => n.closest('[aria-live="polite"]') !== null), true, 'texto e botão dentro do aria-live');
+  assert.equal(await p.locator('.toast-texto').textContent(), 'Histórico apagado');
+  // Pelo teclado: Tab a partir do fim da página chega no botão.
+  await p.evaluate(() => { const ultimo = [...document.querySelectorAll('a[href],button:not([disabled])')].filter((b) => !b.closest('.toast') && b.offsetParent).at(-1); ultimo.focus(); });
+  for (let i = 0; i < 5 && !(await botao.evaluate((b) => b === document.activeElement)); i++) await p.keyboard.press('Tab');
+  assert.equal(await botao.evaluate((b) => b === document.activeElement), true, 'Tab chega no Desfazer');
+  await p.waitForTimeout(700);
+  assert.equal(await p.locator('.toast').count(), 1, 'com foco, o aviso não some');
+  await p.keyboard.press('Enter');
+  assert.equal(await p.locator('.toast').count(), 0);
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['fez']);
+});
+
+test('aviso com ação: sem clique, some no prazo e chama aoSumir uma vez; um aviso novo encerra o anterior', sem, async (t) => {
+  const { p } = await abrir(t, '/');
+  await p.locator('#trilho').waitFor();
+  await avisar(p, 'Conversa apagada', { ms: 300, acao: 'Desfazer' });
+  await p.waitForFunction(() => window.__aviso.length === 1);
+  await p.waitForTimeout(400);
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu']);
+  assert.equal(await p.locator('.toast').count(), 0);
+  await avisar(p, 'Primeiro', { ms: 5000, acao: 'Desfazer' });
+  assert.deepEqual(await p.evaluate(() => window.__aviso), []);
+  await p.evaluate(async () => { const { mostrarAviso } = await import('/toast.mjs'); mostrarAviso('Segundo'); });
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu'], 'o aviso trocado encerrou o anterior');
+  assert.equal(await p.locator('.toast').count(), 1);
+  assert.equal(await p.locator('.toast').textContent(), 'Segundo');
+});

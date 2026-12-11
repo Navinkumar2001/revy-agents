@@ -154,6 +154,57 @@ test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o s
   assert.equal('agente' in r.posts.find((x) => x.url === '/api/agente/mensagem').corpo, false);
 });
 
+// Apagar some na hora e só chega ao banco quando o aviso com Desfazer vai embora (6 s); Desfazer traz de volta e nada é enviado.
+const ocultar = (r) => r.posts.filter((x) => x.url === '/api/conversas/ocultar');
+const fingirOcultar = (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ json: { ocultas: 1 } }));
+test('Apagar histórico: some na hora, "Histórico apagado · Desfazer" por 6 s e só então o POST; Desfazer traz de volta', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#hist-limpar').click();
+  assert.deepEqual(await titulos(r.p), []);
+  const aviso = r.p.locator('.toast');
+  await aviso.waitFor();
+  assert.equal(await aviso.locator('.toast-texto').textContent(), 'Histórico apagado');
+  assert.equal(await aviso.getByRole('button', { name: 'Desfazer' }).count(), 1);
+  await aviso.getByRole('button', { name: 'Desfazer' }).click();
+  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  assert.equal(await r.p.locator('.toast').count(), 0);
+  await r.p.waitForTimeout(6500);
+  assert.deepEqual(ocultar(r), [], 'desfeito: nada vai ao banco');
+  // De novo, sem desfazer: o POST só sai depois do aviso.
+  const clique = Date.now();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.waitForTimeout(4000);
+  assert.deepEqual(ocultar(r), [], 'ainda dentro do prazo do Desfazer');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 5000 });
+  await r.p.waitForTimeout(300);
+  assert.equal(ocultar(r).length, 1);
+  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
+  assert.ok(Date.now() - clique >= 5500, 'o POST esperou o aviso');
+  assert.deepEqual(await titulos(r.p), []);
+  assert.deepEqual(r.erros, []);
+});
+
+test('lixeira de um item: "Conversa apagada · Desfazer"; o teclado alcança o Desfazer e a conversa volta', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  assert.deepEqual(await titulos(r.p), ['Conversa da Revy']);
+  await r.p.locator('.toast').waitFor();
+  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Conversa apagada');
+  await r.p.locator('.toast-acao').focus();
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  assert.equal(await r.p.evaluate(() => document.activeElement?.closest('.hist-item')?.textContent.includes('Conversa antiga')), true, 'o foco volta para a conversa que voltou');
+  await r.p.waitForTimeout(6500);
+  assert.deepEqual(ocultar(r), []);
+  // Sem desfazer, o POST sai depois do prazo, com só aquela conversa.
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
+  await r.p.waitForTimeout(300);
+  assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
+});
+
 test('?abrir= de uma conversa de agente: o agente e o modelo vêm da conversa, sem linha de troca', sem, async (t) => {
   const r = await abrir(t, `/conversa?abrir=${ID(4)}`);
   await r.p.locator('#cabeca-agente').waitFor();

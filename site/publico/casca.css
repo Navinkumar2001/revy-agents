@@ -137,7 +137,11 @@ html{background:var(--bg)}
 .eu-menu hr{border:0;border-top:1px solid var(--line);margin:8px 2px}
 @media(max-width:760px){.eu-menu.grande{left:8px;top:58px;bottom:auto;width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - 150px)}}
 
-/* Aviso que some sozinho (toast.mjs): agente e perfil. */
-.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toast-sobe .3s var(--mola) both}
+/* Aviso que some sozinho (toast.mjs). Com ação (Desfazer), o botão fica dentro da pílula. */
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px/1.4 Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toast-sobe .3s var(--mola) both}
+.toast:has(.toast-acao){padding:5px 5px 5px 20px}
+.toast-acao{flex:none;min-height:36px;padding:0 14px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bg) 16%,transparent);color:inherit;font:inherit;cursor:pointer}
+.toast-acao:hover{background:color-mix(in srgb,var(--bg) 28%,transparent)}
+.toast-acao:focus-visible{outline:2px solid var(--bg);outline-offset:-4px}
 @keyframes toast-sobe{from{opacity:0;transform:translate(-50%,8px)}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
