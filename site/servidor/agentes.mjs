@@ -16,7 +16,7 @@ import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
-import { SKILLS_DA_ETAPA } from '../../ops/esteira/etapas.mjs';
+import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 import { lerComandos } from '../../ops/esteira/pasta.mjs';
 import { lerContas } from '../../ops/claude-code/contas.mjs';
 
@@ -80,7 +80,7 @@ function opcoesDaEsteira(raiz) {
     if (comandos[r.projeto]) continue;
     try { comandos[r.projeto] = lerComandos(raiz, r.projeto); } catch { /* slug que o brain recusa */ }
   }
-  return { skills: SKILLS_DA_ETAPA, projetos, comandos, contasClaude: lerContas(raiz).contas.map((c) => c.nome), esteiraPadrao: ESTEIRA_PADRAO };
+  return { skills: SKILLS_DA_ETAPA, projetos, comandos, contasClaude: lerContas(raiz).contas.map((c) => c.nome), esteiraPadrao: ESTEIRA_PADRAO, etapasNoAr: ETAPAS_NO_AR };
 }
 
 const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };

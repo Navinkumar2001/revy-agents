@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { argumentos, comandoDoClaude, matarArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
+import { EventEmitter } from 'node:events';
+import { argumentos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
@@ -559,6 +560,75 @@ test('matarArvoreDoClaude: no scope para a unidade com o sufixo .scope; fora del
   assert.equal(chamadas[0].op.timeout, 5000);
   matarArvoreDoClaude({ filho, unidade: 'brain-claude-abc', escopo: false, executar: () => chamadas.push('x') });
   assert.equal(chamadas.length, 1);
+});
+
+// --- Task 5 da entrega 2: o scope da etapa é parado no fim dela (MCP, Chromium e servidor de dev do QA caem juntos) ---
+test('rodar esteira: no close chama parar uma vez, fora do scope, e só resolve depois dele; conversa comum não chama', async (t) => {
+  const dir = pasta(t), chamadas = [], ordem = [];
+  const parar = (o) => { chamadas.push(o); return new Promise((ok) => setTimeout(() => { ordem.push('parou'); ok(); }, 150)); };
+  const r = await rodar(base({ cwd: dir, esteira: true, parar, matar: () => ordem.push('matar'), env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES('feito') }] }) }));
+  ordem.push('voltou');
+  assert.equal(r.texto, 'feito');
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].escopo, false);
+  assert.match(chamadas[0].unidade, /^brain-claude-[0-9a-f-]{36}$/);
+  assert.ok(chamadas[0].filho?.pid > 0);
+  assert.deepEqual(ordem, ['parou', 'voltou'], 'o matar síncrono não roda no fim normal');
+  const comum = [];
+  await rodar(base({ cwd: dir, parar: (o) => comum.push(o), env: falso({ linhas: [RES()] }) }));
+  assert.equal(comum.length, 0);
+});
+
+test('rodar esteira: parar que lança ou rejeita não segura o resultado nem o erro da etapa', async (t) => {
+  const dir = pasta(t);
+  const r = await rodar(base({ cwd: dir, esteira: true, parar: () => { throw new Error('x'); }, env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES('a') }] }) }));
+  assert.equal(r.texto, 'a');
+  const r2 = await rodar(base({ cwd: dir, esteira: true, parar: async () => { throw new Error('y'); }, env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES('b') }] }) }));
+  assert.equal(r2.texto, 'b');
+  let vezes = 0;
+  const r3 = await rodar(base({ cwd: dir, esteira: true, parar: () => { vezes++; }, silencioMax: 5000, env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES_ERRO }], codigo: 1 }) }));
+  assert.ok(r3.erro, 'o erro da etapa volta como hoje');
+  assert.equal(vezes, 1);
+});
+
+test('pararArvoreDoClaude: no scope roda systemctl --user stop <unidade>.scope assíncrono, com teto de 5 s, e espera ele sair', async () => {
+  const chamadas = [];
+  let proc;
+  const executar = (cmd, args, op) => { chamadas.push({ cmd, args, op }); proc = new EventEmitter(); return proc; };
+  let resolveu = false;
+  const p = pararArvoreDoClaude({ filho: { pid: 2147483000 }, unidade: 'brain-claude-abc', escopo: true, env: { X: '1' }, executar }).then(() => { resolveu = true; });
+  await esperar(20);
+  assert.equal(resolveu, false, 'espera o systemctl sair');
+  assert.equal(chamadas[0].cmd, 'systemctl');
+  assert.deepEqual(chamadas[0].args, ['--user', 'stop', 'brain-claude-abc.scope']);
+  assert.equal(chamadas[0].op.timeout, 5000);
+  assert.deepEqual(chamadas[0].op.env, { X: '1' });
+  proc.emit('close', 0);
+  await p;
+  assert.equal(resolveu, true);
+  // systemctl ausente (error) ou spawn que lança: resolve do mesmo jeito.
+  const q = pararArvoreDoClaude({ unidade: 'u', escopo: true, executar: () => { const e = new EventEmitter(); setImmediate(() => e.emit('error', new Error('ENOENT'))); return e; } });
+  await q;
+  await pararArvoreDoClaude({ unidade: 'u', escopo: true, executar: () => { throw new Error('spawn'); } });
+});
+
+test('pararArvoreDoClaude: fora do scope não chama systemctl; no Windows não faz nada', async () => {
+  const chamadas = [];
+  const executar = () => { chamadas.push(1); return new EventEmitter(); };
+  await pararArvoreDoClaude({ filho: { pid: 2147483000 }, unidade: 'u', escopo: false, executar, plataforma: 'linux' });
+  await pararArvoreDoClaude({ filho: { pid: 2147483000 }, unidade: 'u', escopo: false, executar, plataforma: 'win32' });
+  await pararArvoreDoClaude({ filho: null, unidade: 'u', escopo: false, executar, plataforma: 'linux' });
+  assert.equal(chamadas.length, 0);
+});
+
+test('fim da etapa derruba o que o claude deixou vivo no grupo (servidor de dev do QA)', { skip: process.platform === 'win32' && 'no Windows não há grupo de processos' }, async (t) => {
+  const dir = pasta(t), arq = join(dir, 'neto.pid');
+  const r = await rodar(base({ cwd: dir, esteira: true, env: falso({ roteiro: [{ esperarStdin: 'user' }, { neto: arq }, { escrever: RES('pronto') }] }) }));
+  assert.equal(r.texto, 'pronto');
+  const pid = Number(readFileSync(arq, 'utf8'));
+  t.after(() => { try { process.kill(pid); } catch { /* já morreu */ } });
+  for (let i = 0; i < 20 && vivo(pid); i++) await esperar(100);
+  assert.equal(vivo(pid), false);
 });
 
 test('pergunta respondida depois do abort: nada de deny no stdin do processo que morre', async (t) => {

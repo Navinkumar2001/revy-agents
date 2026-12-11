@@ -8,13 +8,17 @@ import { existsSync, writeFileSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { raizDoMotor } from "../../comum/raizes.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const ia = process.argv.indexOf("--saida");
 if (ia > 0 && (!process.argv[ia + 1] || process.argv[ia + 1].startsWith("--"))) { console.error("--saida precisa de um caminho de arquivo: --saida <arquivo.jsonl>"); process.exit(2); }
 const is = process.argv.indexOf("--so");
 const SO = is > 0 ? process.argv[is + 1] : null;
-const CASOS_AVULSOS = ["interrupt-e-mensagem"];
+const CASOS_AVULSOS = ["interrupt-e-mensagem", "qa-review"];
+// `--so qa-review`: casos 6-8 (skills de QA e review), com o vendor/superpowers em --plugin-dir; grava em fluxo-qa-review.jsonl.
+const MOTOR = raizDoMotor();
+const PLUGIN_SUPERPOWERS = join(MOTOR, "vendor", "superpowers");
 if (is > 0 && !CASOS_AVULSOS.includes(SO)) { console.error(`--so precisa de um destes: ${CASOS_AVULSOS.join(", ")}`); process.exit(2); }
 const SAIDA = resolve(ia > 0 ? process.argv[ia + 1] : join(AQUI, SO ? `fluxo-${SO}.jsonl` : "fluxo-entrada.jsonl"));
 // Depois de fechar o stdin, quanto a sonda espera o claude sair sozinho antes de matar.
@@ -207,9 +211,9 @@ function resumoInterruptEMensagem(r) {
     + `control_response=[${ctl.join(" || ")}]; stdin fechado=${fechou ? `${JSON.parse(fechou.texto).fechou_stdin} ms` : "não"}; fim=${r.motivo}; texto=${textos(r).slice(0, 200)}`;
 }
 
-function testeMensagem(nome, modo, cwd, texto) {
+function testeMensagem(nome, modo, cwd, texto, extras = []) {
   const pedidos = [];
-  return rodar(nome, baseArgs(modo), cwd, texto, (o, ctx) => {
+  return rodar(nome, [...baseArgs(modo), ...extras], cwd, texto, (o, ctx) => {
     responderPermissao(o, ctx, pedidos);
     if (o.type === "result") setTimeout(() => ctx.concluir("result"), 2000);
   }).then((r) => ({ ...r, pedidos }));
@@ -226,6 +230,25 @@ function resumoPergunta(r) {
   return `${r.nome}: fim=${r.motivo}; control_request AskUserQuestion=${ask}; prompts de outras ferramentas=[${outros.join(",")}]; results=${res.length} (${res.map((x) => x.subtype + (x.is_error ? "!err" : "")).join(",")}); usos=[${usos(r).map((b) => b.name).join(",")}]`;
 }
 
+// Casos 6-8, indexados por nome (nunca por posição).
+const CASOS_QA_REVIEW = [
+  ["qa-6a-superpowers-verification", "/superpowers:verification-before-completion"],
+  ["qa-6b-verification-curto", "/verification-before-completion"],
+  ["qa-7-code-review", "/code-review"],
+  ["qa-8a-security-review", "/security-review"],
+  ["qa-8b-security-e-code-review", "/security-review\n/code-review"],
+];
+
+function resumoQaReview(r) {
+  const init = r.objs.find((o) => o.type === "system" && o.subtype === "init");
+  const lista = Array.isArray(init?.skills) ? init.skills : [];
+  const relevantes = lista.filter((k) => /verification|code-review|security-review/i.test(k));
+  const erros = r.linhas.filter((l) => l.dir === "out" && /unknown (command|skill)|<local-command-stderr>|"is_error":true/i.test(l.texto)).map((l) => l.texto.slice(0, 160));
+  const res = results(r).map((x) => `${x.subtype}${x.is_error ? "!err" : ""}`);
+  return `${r.nome}: skills no init(relevantes)=[${relevantes}] (${lista.length} no total); abertas via Skill=[${skillsAbertas(r)}]; usos=[${usos(r).map((b) => b.name)}]; `
+    + `erros=[${erros.join(" || ")}]; result=[${res}]; fim=${r.motivo}; texto=${textos(r).slice(0, 200)}`;
+}
+
 async function main() {
   const cwd = mkdtempSync(join(tmpdir(), "sonda-entrada-"));
   let versao = "?";
@@ -238,6 +261,18 @@ async function main() {
     rs.push(await testeInterruptEMensagem("manual", cwd));
     gravar(rs, versao, cwd);
     console.log(`\nstdout gravado em ${SAIDA}\n\n${resumoInterruptEMensagem(rs[0])}`);
+    return;
+  }
+  if (SO === "qa-review") {
+    if (!existsSync(PLUGIN_SUPERPOWERS)) { console.error(`não achei ${PLUGIN_SUPERPOWERS} (vendor/superpowers)`); process.exit(2); }
+    const extras = ["--plugin-dir", PLUGIN_SUPERPOWERS];
+    for (const [nome, texto] of CASOS_QA_REVIEW) {
+      rs.push(await testeMensagem(nome, "manual", cwd, texto, extras));
+      console.log(resumoQaReview(rs.at(-1)));
+    }
+    gravar(rs, versao, cwd);
+    console.log(`\nstdout gravado em ${SAIDA}\n\n=== Resumo por nome (${versao}) ===`);
+    for (const r of rs) console.log(resumoQaReview(r));
     return;
   }
   for (const modo of ["dontAsk", "manual", "default"]) { rs.push(await testePergunta(modo, cwd)); console.log(resumoPergunta(rs.at(-1))); }

@@ -28,6 +28,8 @@ import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
 import { segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
+import { criarAvisos } from '../../ops/esteira/avisos.mjs';
+import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
@@ -261,6 +263,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
         raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude,
+        avisos: criarAvisos({ enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env }),
         // Os passos da etapa vão para o mesmo registro das conversas comuns (/api/agente/passos).
         registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
       }))
@@ -531,6 +534,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!cron) throw erro(404,'Rotina não encontrada.');
             resposta.setHeader('Cache-Control','no-store');
             return json(200,detalheDaRotina(cron));
+          }
+          // Print do QA: ramo próprio, binário (o GET genérico abaixo responde JSON). Só o dono, módulo ligado.
+          if (caminho === '/api/esteira/print') {
+            if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            const { tipo, dados } = rotasEsteira.print(new URL(pedido.url,'http://localhost').searchParams);
+            resposta.setHeader('Content-Type',tipo);
+            resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+            resposta.setHeader('X-Content-Type-Options','nosniff');
+            resposta.setHeader('Cache-Control','no-store');
+            return terminar(200,dados);
           }
           // Esteira do Desenvolvedor: só o dono; com o módulo desligado a rota não existe.
           if (caminho.startsWith('/api/esteira/')) {
