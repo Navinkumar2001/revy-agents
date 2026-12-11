@@ -520,3 +520,24 @@ test('salvar grava contas (só as da equipe) e agirSemAprovacao; [] fica explíc
  assert.equal(lerPessoas(raiz).ana.agirSemAprovacao, undefined);
  for (const ruim of [{ contas: 'todas' }, { contas: [1] }, { agirSemAprovacao: 'sim' }]) assert.equal((await post('/api/pessoas/salvar', { ...base, ...ruim })).status, 400, JSON.stringify(ruim));
 });
+
+test('/api/pessoas/pedidos: o dono lê o que o colaborador confirmou sozinho, mas não decide', async t => {
+ const { registroEmMemoria, avaliarChamada } = await import('../../ops/aprovacao/aprovacao.mjs');
+ const raiz = await fixture(t), aprovacoes = registroEmMemoria();
+ const pessoas = { gustavo: { dono: true }, ana: { agirSemAprovacao: true } };
+ const envio = { toolName: 'composio_ana--financas__GMAIL_SEND_EMAIL', params: { recipient_email: 'x@y.com', subject: 'Oi' } };
+ const r = await avaliarChamada(aprovacoes, { entrada: 'ana--financas', pessoas, agentes: {}, chamada: { chave: 'k', sessao: 's', ...envio } }, AGORA - 60_000);
+ await avaliarChamada(aprovacoes, { entrada: 'gustavo', pessoas, agentes: {}, chamada: { chave: 'k2', sessao: 's', ...envio } }, AGORA - 30_000);
+ const { url, auth, post } = await subir(t, raiz, { aprovacoes });
+ const d = await (await fetch(url + '/api/pessoas/pedidos?pessoa=ana', { headers: auth })).json();
+ assert.deepEqual(d.pedidos.map(p => [p.id, p.agente, p.estado]), [[r.aprovacao.id, 'financas', 'pendente']]);
+ assert.equal(JSON.stringify(d).includes('"chave"'), false);
+ assert.deepEqual((await (await fetch(url + '/api/pessoas/pedidos?pessoa=gustavo', { headers: auth })).json()).pedidos, []);
+ assert.equal((await fetch(url + '/api/pessoas/pedidos?pessoa=ze', { headers: auth })).status, 404);
+ const decide = await post('/api/aprovacoes/decidir', { id: r.aprovacao.id, decisao: 'aceitar' });
+ assert.equal(decide.status, 409);
+ assert.equal((await decide.json()).erro, 'Pedido não encontrado.');
+ assert.equal((await aprovacoes.ler(r.aprovacao.id)).estado, 'pendente');
+ const fora = await subir(t, raiz, { aprovacoes: { listar: async () => { throw new Error('banco fora'); } } });
+ assert.equal((await fetch(fora.url + '/api/pessoas/pedidos?pessoa=ana', { headers: fora.auth })).status, 503);
+});

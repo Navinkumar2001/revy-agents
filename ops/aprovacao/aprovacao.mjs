@@ -375,6 +375,11 @@ export const daSessao = async (registro, sessao, agora = Date.now()) => (await t
 // O sino do painel: tudo o que espera o "sim" desta pessoa, em qualquer conversa.
 export const pendentesDoAgente = async (registro, agente, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (r.agente === agente || r.aprovador === agente) && r.estado === "pendente");
 // A tela Equipe: o que espera o "sim" de qualquer entrada da pessoa (Revy e agentes).
+// Pedidos de `pessoa` que ela mesma decide (sem aprovador: colaborador com agirSemAprovacao), do mais novo ao mais antigo.
+// Só para o dono ver na ficha: decidir continua recusando o dono nesses pedidos. Rotina e "quer liberar?" ficam de fora.
+export const confirmadosSemDono = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora))
+  .filter((r) => !r.aprovador && !r.cron && r.tipo !== "liberar" && pessoaDaEntrada(r.agente ?? "") === pessoa)
+  .reverse().map((r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), titulo: r.titulo, onde: r.onde ?? null, criado: r.criado, estado: r.estado, decidido: r.decidido ?? null }));
 export const pendentesDaPessoa = async (registro, pessoa, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (pessoaDaEntrada(r.agente ?? "") === pessoa || r.aprovador === pessoa) && r.estado === "pendente");
 // Pedido de colaborador que venceu sem resposta e ainda não foi avisado (o timer avisa a pessoa; ops/aprovacao/retomar-pedido.mjs).
 export const vencidosSemAviso = async (registro, agora = Date.now()) => (await todas(registro, agora)).filter((r) => (r.aprovador || r.conversa) && r.estado === "expirado" && !r.avisado);

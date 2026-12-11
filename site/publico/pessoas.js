@@ -70,7 +70,7 @@ function escolher(id, foco) {
   rascunho = doRascunho(pessoa(id)); original = JSON.stringify(rascunho);
   history.replaceState(null, '', '/pessoas?pessoa=' + encodeURIComponent(id));
   $('salvo').textContent = '';
-  elenco(); ficha(); carregarUso();
+  elenco(); ficha(); carregarUso(); carregarSozinha();
   if (foco) $('ficha').focus();
 }
 function ficha() {
@@ -325,7 +325,7 @@ async function salvar() {
     const d = await pedir('/api/pessoas/salvar', { pessoa: sel, ...rascunho });
     dados.pessoas = dados.pessoas.map(p => (p.id === sel ? d.pessoa : p));
     rascunho = doRascunho(d.pessoa); original = JSON.stringify(rascunho);
-    salvando = false; elenco(); ficha();
+    salvando = false; elenco(); ficha(); carregarSozinha();
     $('salvar-nota').textContent = 'Mudanças não salvas';
     $('salvo').textContent = 'Salvo. O agente passa a seguir em alguns minutos.';
   } catch (e) { salvando = false; barra(); $('salvar-nota').textContent = e.message; }
@@ -416,6 +416,33 @@ async function carregarUso() {
   }
 }
 
+// ---- o que confirmou sem o dono (agir sem aprovação): só leitura ----
+const ESTADO_PEDIDO = { aceito: ['Confirmou', 'ok'], usado: ['Confirmou e fez', 'ok'], recusado: ['Recusou', 'barrado'], pendente: ['Esperando a pessoa', ''], expirado: ['Sem resposta', 'barrado'] };
+async function carregarSozinha() {
+  const pedido = sel, p = pessoa(pedido), bloco = $('sozinha');
+  aviso('sozinha-aviso', null);
+  if (p.papel === 'dono') { bloco.hidden = true; return; }
+  try {
+    const { pedidos } = await buscar('/api/pessoas/pedidos?pessoa=' + encodeURIComponent(pedido));
+    if (pedido !== sel) return;
+    bloco.hidden = !pedidos.length && !p.agirSemAprovacao;
+    if (!pedidos.length) { $('sozinha-lista').replaceChildren(el('li', 'vazio', 'Nenhum pedido confirmado pela pessoa nos últimos 7 dias.')); return; }
+    const peloAgente = id => id === 'revy' ? 'pela Revy' : `pelo ${(dados.agentes ?? []).find(a => a.id === id)?.nome ?? id}`;
+    $('sozinha-lista').replaceChildren(...pedidos.map(r => {
+      const li = el('li', 'pedido'), [rotulo, classe] = ESTADO_PEDIDO[r.estado] ?? [r.estado, ''];
+      const quando = el('time', null, `${rotuloDoDia(DIA.format(new Date(r.criado)), dados.hoje)}, ${HORA.format(new Date(r.criado))}`); quando.dateTime = new Date(r.criado).toISOString();
+      const texto = el('span', 'oque'); texto.append(el('b', null, r.titulo), el('small', null, [r.onde, peloAgente(r.agente)].filter(Boolean).join(' · ')));
+      li.append(texto, quando, el('span', `res ${classe}`, rotulo));
+      return li;
+    }));
+  } catch (e) {
+    if (pedido !== sel) return;
+    bloco.hidden = !p.agirSemAprovacao;
+    $('sozinha-lista').replaceChildren();
+    aviso('sozinha-aviso', e.status === 503 ? 'O registro de pedidos não está disponível agora.' : e.message);
+  }
+}
+
 // ---- adicionar pessoa ----
 function abrirNovo(aberto) {
   $('novo').hidden = !aberto; $('abrir-novo').setAttribute('aria-expanded', String(aberto));
@@ -452,6 +479,7 @@ $('agir-sem-aprovacao').addEventListener('change', e => { rascunho.agirSemAprova
 $('salvar').addEventListener('click', salvar);
 $('descartar').addEventListener('click', () => { rascunho = JSON.parse(original); ficha(); });
 $('uso-atualizar').addEventListener('click', carregarUso);
+$('sozinha-atualizar').addEventListener('click', carregarSozinha);
 $('uso-mais').addEventListener('click', e => { usoVisiveis = e.currentTarget.dataset.acao === 'mais' ? usoVisiveis + POR_VEZ : VISIVEIS; desenharUso(); });
 addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 

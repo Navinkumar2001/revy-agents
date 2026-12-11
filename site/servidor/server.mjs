@@ -33,7 +33,7 @@ import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
-import { caminhoDaDecisao, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
+import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
@@ -561,6 +561,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const pessoa = pessoaValida(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa'));
             resposta.setHeader('Cache-Control','no-store');
             return json(200,{uso:await uso.listar({pessoa,limite:50})});
+          }
+          // O que um colaborador com "agir sem aprovação" confirmou sozinho: o dono só lê (decidir recusa o dono nesses pedidos).
+          if (caminho === '/api/pessoas/pedidos') {
+            dono();
+            const pessoa = pessoaValida(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa'));
+            resposta.setHeader('Cache-Control','no-store');
+            if (lerPessoas(raiz)[pessoa]?.dono === true) return json(200,{pedidos:[]});
+            let pedidos;
+            try { pedidos = await confirmadosSemDono(aprovacoes,pessoa,agora()); } catch { throw erro(503,'O registro de pedidos não está disponível agora.'); }
+            return json(200,{pedidos});
           }
           // Meu perfil: quem está na sessão (o login antigo cai no dono). A foto de qualquer pessoa vale para o avatar.
           if (caminho === '/api/perfil') {
