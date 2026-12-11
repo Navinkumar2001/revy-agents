@@ -14,7 +14,7 @@ function workspace(t, env) {
 
 // O que o shell de quem já usa outro brain, o OpenClaw ou uma chave de modelo costuma ter.
 const DE_FORA = {
-  ANTHROPIC_API_KEY: "de-fora", ANTHROPIC_API_KEYS: "de-fora", ANTHROPIC_API_KEY_2: "de-fora", ANTHROPIC_OAUTH_TOKEN: "de-fora", ANTHROPIC_ADMIN_KEY: "de-fora",
+  ANTHROPIC_API_KEY: "de-fora", ANTHROPIC_API_KEYS: "de-fora", ANTHROPIC_API_KEY_2: "de-fora", ANTHROPIC_OAUTH_TOKEN: "de-fora", ANTHROPIC_ADMIN_KEY: "de-fora", ANTHROPIC_WORKSPACE_ID: "de-fora",
   CLAUDE_API_KEY: "de-fora", DEEPSEEK_API_KEY: "de-fora", OPENCODE_API_KEY: "de-fora", OPENCODE_ZEN_API_KEY: "de-fora",
   OPENCLAW_STATE_DIR: "/outro", OPENCLAW_CONFIG_PATH: "/outro/openclaw.json", OPENCLAW_HOME: "/outro", OPENCLAW_LIVE_ANTHROPIC_KEY: "de-fora",
   COMPOSE_PROJECT_NAME: "outro", COMPOSE_FILE: "outro.yml",

@@ -33,7 +33,7 @@ export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: [MODELOS[1].r
 const CREDENCIAIS = { anthropic: ['ANTHROPIC_API_KEY', 'CLAUDE_API_KEY'], 'opencode-go': ['OPENCODE_API_KEY'], deepseek: ['DEEPSEEK_API_KEY'] };
 // Outros nomes que o OpenClaw 2026.9.6 lê para os mesmos provedores (o setup.providers[].envVars de cada plugin e a chave
 // de administração da Anthropic). De toda *_API_KEY ele lê também a lista *_API_KEYS e as numeradas *_API_KEY_1.
-const APELIDOS = ['ANTHROPIC_OAUTH_TOKEN', 'ANTHROPIC_ADMIN_KEY', 'ANTHROPIC_ADMIN_API_KEY', 'OPENCODE_ZEN_API_KEY', 'OPENCODE_GO_API_KEY'];
+const APELIDOS = ['ANTHROPIC_OAUTH_TOKEN', 'ANTHROPIC_ADMIN_KEY', 'ANTHROPIC_ADMIN_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'OPENCODE_ZEN_API_KEY', 'OPENCODE_GO_API_KEY'];
 const NOMES_DE_CREDENCIAL = [...Object.values(CREDENCIAIS).flat(), ...APELIDOS];
 export const ehCredencialDeModelo = (nome) => NOMES_DE_CREDENCIAL.some((v) => nome === v || (v.endsWith('_API_KEY') && (nome === `${v}S` || nome.startsWith(`${v}_`))));
 export const CHAVES_MODELO = Object.fromEntries(Object.entries(CREDENCIAIS).map(([provedor, [variavel]]) => [provedor, variavel]));
