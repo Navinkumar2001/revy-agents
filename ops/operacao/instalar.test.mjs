@@ -1,0 +1,445 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { CONECTE_UM_MODELO, lerModelo, salvarModelo } from "../agente/modelo.mjs";
+import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
+import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
+import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
+import { conferirSenha, definirSenha, lerSenhas } from "../pessoas/senha.mjs";
+import { acharBash } from "./servico.mjs";
+import {
+  FALTA_SENHA, SAIDA, bancoDoWorkspace, definirSenhaDaInstalacao, esperarSaude, instalar, principal, validarConfigDoGateway,
+} from "./instalar.mjs";
+
+const SENHA = "senha-bem-longa";
+const MODELO_JSON = (ws) => join(ws, "config", "modelo.json");
+
+function temporaria(t, prefixo) {
+  const pasta = mkdtempSync(join(tmpdir(), prefixo));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  return pasta;
+}
+
+// Um motor e uma casa temporários, git sem a config desta máquina, e todo o resto falso: nada de docker, npm,
+// serviço, porta ou OpenClaw de verdade. `ordem` guarda os passos falsos e `linhas` tudo o que foi impresso.
+function bancada(t, { identidade = true } = {}) {
+  const motor = temporaria(t, "instalar-motor-");
+  writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { openclaw: "2026.9.6" } }));
+  const casa = temporaria(t, "instalar-casa-");
+  const global = join(temporaria(t, "instalar-gitconfig-"), "gitconfig");
+  writeFileSync(global, identidade ? "[user]\n\tname = Ana Maria\n\temail = ana@exemplo.com\n" : "");
+  const git = (args, { cwd, env } = {}) => spawnSync("git", args, {
+    cwd, encoding: "utf8",
+    env: { ...(env ?? process.env), GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" },
+  });
+  const ordem = [];
+  const linhas = [];
+  const dep = (troca = {}) => ({
+    motor, casa, git, terminal: false,
+    executar: (comando) => { throw new Error(`não devia rodar ${comando}`); },
+    livre: async () => true,
+    requisitos: () => { ordem.push("requisitos"); return { faltas: [], avisos: [] }; },
+    runtime: () => { ordem.push("runtime"); return "instalado"; },
+    banco: () => ({ subir: async () => { ordem.push("banco"); }, migrar: async () => { ordem.push("migrar"); }, saude: async () => true }),
+    validarConfig: () => { ordem.push("validarConfig"); return { status: 0, stdout: "", stderr: "" }; },
+    servicos: () => { ordem.push("servicos"); return { avisos: [] }; },
+    esperar: async () => { ordem.push("esperar"); return { ok: true }; },
+    log: (l) => linhas.push(l),
+    erro: (l) => linhas.push(l),
+    ...troca,
+  });
+  return { motor, casa, ws: join(casa, "ws"), ordem, linhas, dep };
+}
+
+test("falta pré-requisito: lista e para com 10, sem criar o workspace", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  const requisitos = () => ({ faltas: [{ item: "docker", como: "Docker rodando" }, { item: "git", como: "Git: git-scm.com" }], avisos: [] });
+  assert.equal(await instalar({ workspace: ws }, dep({ requisitos })), SAIDA.faltaRequisito);
+  assert.deepEqual(linhas, ["falta docker: Docker rodando", "falta git: Git: git-scm.com"]);
+  assert.equal(existsSync(ws), false);
+});
+
+test("sem senha: prepara tudo na ordem da spec e para com 11 e a frase própria; nenhum serviço", async (t) => {
+  const { motor, ws, ordem, linhas, dep } = bancada(t);
+  assert.equal(await instalar({ workspace: ws, dono: "ana" }, dep()), SAIDA.faltaSenha);
+  assert.deepEqual(ordem, ["requisitos", "runtime", "banco", "migrar", "validarConfig"]);
+  assert.deepEqual(linhas, [
+    "requisitos: ok",
+    `OpenClaw 2026.9.6: instalado em ${join(motor, "runtime")}`,
+    `workspace: ${ws}`,
+    "dono: ana",
+    ".env: gerei OPENCLAW_GATEWAY_TOKEN, BRAIN_DB_SENHA, BRAIN_DB_URL, BRAIN_DB_PORTA, BRAIN_GATEWAY_PORTA, PAINEL_PORT",
+    "portas: gateway 18800, painel 8787, banco 5434",
+    "banco: de pé e migrado",
+    "modelo: nenhum conectado ainda",
+    "config do gateway: válida",
+    FALTA_SENHA,
+  ]);
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "ana" });
+});
+
+test("com senha: registra os serviços, espera a saúde e imprime a URL e o conecte um modelo", async (t) => {
+  const { ws, ordem, linhas, dep } = bancada(t);
+  const recebidos = [];
+  const d = dep({
+    runtime: () => "em-dia",
+    servicos: (o) => { ordem.push("servicos"); recebidos.push(o.raiz); return { avisos: ["o gateway não subiu agora"] }; },
+    esperar: async (o) => { ordem.push("esperar"); recebidos.push([o.portaGateway, o.portaPainel, await o.bancoOk()]); return { ok: true }; },
+  });
+  assert.equal(await instalar({ workspace: ws, dono: "ana" }, d), SAIDA.faltaSenha);
+  definirSenha(ws, "ana", SENHA);
+  linhas.length = 0;
+  assert.equal(await instalar({ workspace: ws, dono: "ana" }, d), SAIDA.ok);
+  assert.deepEqual(ordem.slice(-2), ["servicos", "esperar"]);
+  assert.deepEqual(recebidos, [ws, [18800, 8787, true]]);
+  assert.ok(linhas.includes("OpenClaw 2026.9.6: em dia"));
+  assert.ok(linhas.includes(".env: nada a gerar"));
+  assert.deepEqual(linhas.slice(-5), [
+    "serviços: revy-gateway, revy-painel, revy-timer, revy-timer-lento, revy-vigia",
+    "aviso: o gateway não subiu agora",
+    "esperando o gateway ficar pronto (leva de 1 a 2 minutos)...",
+    "pronto: painel em http://127.0.0.1:8787 (usuário ana)",
+    CONECTE_UM_MODELO,
+  ]);
+});
+
+test("com um modelo conectado, a última linha é a URL", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws, dono: "ana" }, dep());
+  definirSenha(ws, "ana", SENHA);
+  definirVariavel(ws, "ANTHROPIC_API_KEY", "chave-de-teste-1234");
+  assert.equal(await instalar({}, dep()), SAIDA.ok);
+  assert.equal(linhas.at(-1), "pronto: painel em http://127.0.0.1:8787 (usuário ana)");
+});
+
+test("avisos dos requisitos saem logo depois do requisitos: ok", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws }, dep({ requisitos: () => ({ faltas: [], avisos: ["um", "dois"] }) }));
+  assert.deepEqual(linhas.slice(0, 3), ["requisitos: ok", "aviso: um", "aviso: dois"]);
+});
+
+test("avisos do .env saem sem o valor", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  mkdirSync(ws);
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=uma-senha-do-banco\nBRAIN_DB_URL=postgres://brain:outra-senha-aqui@127.0.0.1:5434/brain\n");
+  await instalar({ workspace: ws }, dep());
+  assert.ok(linhas.includes("aviso: BRAIN_DB_SENHA e BRAIN_DB_URL não batem; confira o .env"));
+  assert.doesNotMatch(linhas.join("\n"), /uma-senha-do-banco|outra-senha-aqui/);
+});
+
+test("sem --workspace: <casa>/brain na primeira vez", async (t) => {
+  const { casa, motor, dep } = bancada(t);
+  await instalar({}, dep());
+  assert.equal(lerInstalacao({ motor }).workspace, join(casa, "brain"));
+});
+
+test("rodar de novo sem --workspace e sem --dono fica no mesmo workspace e no primeiro dono", async (t) => {
+  const { motor, casa, ws, linhas, dep } = bancada(t);
+  assert.equal(await instalar({ workspace: ws, dono: "e2e" }, dep()), SAIDA.faltaSenha);
+  linhas.length = 0;
+  assert.equal(await instalar({}, dep()), SAIDA.faltaSenha);
+  assert.ok(linhas.includes(`workspace: ${ws}`));
+  assert.ok(linhas.includes("dono: e2e"));
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e" });
+  assert.equal(existsSync(join(casa, "brain")), false);
+});
+
+test("sem --dono na primeira vez: o dono vem do nome do git", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws }, dep());
+  assert.ok(linhas.includes("dono: ana-maria"));
+});
+
+test("motor que já instala outro workspace: para com 1 e não passa o dono gravado para o outro", async (t) => {
+  const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws, dono: "e2e" }, dep());
+  ordem.length = 0;
+  const outro = join(casa, "outro");
+  assert.equal(await instalar({ workspace: outro }, dep()), SAIDA.erro);
+  assert.match(linhas.at(-1), /^este motor já instala /);
+  assert.equal(donoDe(lerPessoas(outro)), "ana-maria");
+  assert.equal(lerInstalacao({ motor }).workspace, ws);
+  assert.deepEqual(ordem, ["requisitos", "runtime"]);
+});
+
+test("config recusada: para com 12 e mostra o fim da saída sem segredo", async (t) => {
+  const { ws, ordem, linhas, dep } = bancada(t);
+  const validarConfig = () => ({
+    status: 1,
+    stdout: Array.from({ length: 30 }, (_, i) => `linha ${i + 1}`).join("\n") + "\n",
+    stderr: `token ${lerVariaveis(ws).OPENCLAW_GATEWAY_TOKEN} recusado\n`,
+  });
+  assert.equal(await instalar({ workspace: ws }, dep({ validarConfig })), SAIDA.configInvalida);
+  const fim = linhas.at(-1).split("\n");
+  assert.equal(fim.length, 20);
+  assert.equal(fim[0], "linha 12");
+  assert.equal(fim.at(-1), "token ••• recusado");
+  assert.ok(!linhas.join("\n").includes(lerVariaveis(ws).OPENCLAW_GATEWAY_TOKEN));
+  assert.ok(!ordem.includes("servicos"));
+});
+
+test("config recusada sem saída nenhuma: ainda diz o que houve", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  const validarConfig = () => ({ status: null, stdout: "", stderr: "", error: Object.assign(new Error("x"), { code: "ETIMEDOUT" }) });
+  assert.equal(await instalar({ workspace: ws }, dep({ validarConfig })), SAIDA.configInvalida);
+  assert.equal(linhas.at(-1), "gateway.sh config validate falhou sem dizer nada (ETIMEDOUT)");
+});
+
+test("saúde que não chega: 13 e o caminho do log do gateway", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws, dono: "ana" }, dep());
+  definirSenha(ws, "ana", SENHA);
+  const d = dep({ esperar: async () => ({ ok: false, falta: ["gateway", "painel"] }) });
+  assert.equal(await instalar({}, d), SAIDA.semSaude);
+  assert.equal(linhas.at(-1), `não ficou de pé: gateway, painel; veja ${join(ws, ".git", "brain-servico-gateway.log")}`);
+  assert.ok(!linhas.some((l) => l.startsWith("pronto:")));
+});
+
+test("rodar de novo não apaga nem regenera: .env, cliente.json e arquivo editado iguais", async (t) => {
+  const { ws, dep } = bancada(t);
+  await instalar({ workspace: ws }, dep());
+  writeFileSync(join(ws, "SOUL.md"), "meu tom\n");
+  const arquivos = [".env", "config/cliente.json", "config/pessoas.json", "config/identidade-git.json", "SOUL.md"];
+  const ler = () => arquivos.map((a) => readFileSync(join(ws, a), "utf8"));
+  const antes = ler();
+  await instalar({}, dep());
+  assert.deepEqual(ler(), antes);
+});
+
+test("nenhum valor do .env aparece na saída de uma instalação inteira", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws, dono: "ana" }, dep());
+  definirSenha(ws, "ana", SENHA);
+  assert.equal(await instalar({}, dep()), SAIDA.ok);
+  const valores = Object.values(lerVariaveis(ws)).filter((v) => v.length > 6);
+  assert.equal(valores.length, 3);
+  for (const v of [...valores, SENHA]) assert.ok(!linhas.join("\n").includes(v));
+});
+
+test("passo que falha: para com 1 e a mensagem sai sem segredo", async (t) => {
+  const { ws, ordem, linhas, dep } = bancada(t);
+  // O banco é o de verdade; o docker é falso e devolve a senha no stderr.
+  const executar = () => ({ status: 1, stdout: "", stderr: `puxando\nrecusou ${lerVariaveis(ws).BRAIN_DB_SENHA}\n\n` });
+  assert.equal(await instalar({ workspace: ws }, dep({ banco: undefined, executar })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "o docker não subiu o banco: recusou •••");
+  assert.deepEqual(ordem, ["requisitos", "runtime"]);
+});
+
+test("modelo.json só com credencial: sem chave não grava; com OPENCODE_API_KEY no .env grava o DeepSeek", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws }, dep());
+  assert.equal(existsSync(MODELO_JSON(ws)), false);
+  definirVariavel(ws, "OPENCODE_API_KEY", "chave-de-teste-1234");
+  await instalar({}, dep());
+  assert.equal(lerModelo(ws).primary, "opencode-go/deepseek-v4.1-flash");
+  assert.ok(linhas.includes("modelo: opencode-go/deepseek-v4.1-flash"));
+  assert.ok(!linhas.join("\n").includes("chave-de-teste-1234"));
+});
+
+test("modelo.json que já existe fica como está, mesmo com outra chave conectada", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  await instalar({ workspace: ws }, dep());
+  salvarModelo(ws, { primary: "anthropic/claude-opus-5-5", fallbacks: [] });
+  const antes = readFileSync(MODELO_JSON(ws), "utf8");
+  definirVariavel(ws, "OPENCODE_API_KEY", "chave-de-teste-1234");
+  linhas.length = 0;
+  await instalar({}, dep());
+  assert.equal(readFileSync(MODELO_JSON(ws), "utf8"), antes);
+  assert.ok(linhas.includes("modelo: anthropic/claude-opus-5-5"));
+});
+
+test("identidade do git vazia e sem terminal: 14, com a frase, sem esperar", async (t) => {
+  const { motor, ws, ordem, linhas, dep } = bancada(t, { identidade: false });
+  assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.faltaIdentidade);
+  assert.match(linhas.at(-1), /^falta nome e e-mail do git: rode git config --global user\.name/);
+  assert.deepEqual(ordem, ["requisitos", "runtime"]);
+  assert.equal(lerInstalacao({ motor }), null);
+});
+
+// ---- banco ----
+
+function workspaceDeBanco(t) {
+  const ws = temporaria(t, "instalar-banco-");
+  mkdirSync(join(ws, "config"));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ local: true, projetoBanco: "teste-banco" }));
+  writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=abc123\nBRAIN_DB_PORTA=5999\nBRAIN_DB_URL=postgres://brain:abc123@127.0.0.1:5999/brain\n");
+  return ws;
+}
+
+test("banco: sobe pelo compose com o projeto do cliente.json; senha, porta e URL só do .env do workspace", async (t) => {
+  const ws = workspaceDeBanco(t);
+  const urlAntes = process.env.BRAIN_DB_URL;
+  process.env.BRAIN_DB_URL = "postgres://outro";
+  t.after(() => { if (urlAntes === undefined) delete process.env.BRAIN_DB_URL; else process.env.BRAIN_DB_URL = urlAntes; });
+  const chamadas = [];
+  const urls = [];
+  let tentativas = 0;
+  let abertos = 0;
+  const abrirBanco = (url) => {
+    urls.push(url);
+    abertos++;
+    return { consultar: async () => { if (++tentativas < 3) throw new Error("fora"); }, transacao: async (f) => f(async () => ({ rows: [] })), fechar: async () => { abertos--; } };
+  };
+  const banco = bancoDoWorkspace(ws, {
+    executar: (...a) => { chamadas.push(a); return { status: 0, stdout: "", stderr: "" }; },
+    abrirBanco, dormir: async () => {},
+    ambiente: { PATH: "x", BRAIN_DB_SENHA: "de-outro-brain", BRAIN_DB_PORTA: "5434", BRAIN_DB_URL: "postgres://outro" },
+  });
+  await banco.subir();
+  const [[comando, args, opcoes]] = chamadas;
+  assert.equal(comando, "docker");
+  assert.deepEqual(args.slice(0, 3), ["compose", "--env-file", join(ws, ".env")]);
+  assert.deepEqual(args.slice(-2), ["up", "-d"]);
+  assert.equal(opcoes.env.BRAIN_DB_PROJETO, "teste-banco");
+  // O ambiente vence o --env-file no compose: a senha de outro brain criaria o volume errado.
+  for (const nome of ["BRAIN_DB_SENHA", "BRAIN_DB_PORTA", "BRAIN_DB_URL"]) assert.equal(opcoes.env[nome], undefined);
+  assert.equal(tentativas, 3);
+  await banco.migrar();
+  assert.equal(await banco.saude(), true);
+  assert.deepEqual([...new Set(urls)], ["postgres://brain:abc123@127.0.0.1:5999/brain"]);
+  assert.equal(abertos, 0);
+});
+
+test("banco que não responde no prazo: diz onde olhar", async (t) => {
+  const ws = workspaceDeBanco(t);
+  const banco = bancoDoWorkspace(ws, {
+    executar: () => ({ status: 0, stdout: "", stderr: "" }),
+    abrirBanco: () => ({ consultar: async () => { throw new Error("fora"); }, fechar: async () => {} }),
+    dormir: async () => {}, limiteMs: 0,
+  });
+  await assert.rejects(banco.subir(), /^Error: o banco não respondeu em 60 s: veja docker logs teste-banco-banco-1$/);
+});
+
+// ---- config do gateway ----
+
+test("validarConfig: bash gateway.sh config validate, sem o perfil e a config de fora, com o Node na frente do PATH", (t) => {
+  const ws = workspaceDeBanco(t);
+  const chamadas = [];
+  validarConfigDoGateway(ws, {
+    motor: "/motor", node: join("/node24", "node"), bash: "bash-do-git",
+    executar: (...a) => { chamadas.push(a); return { status: 0 }; },
+    ambiente: {
+      Path: "antigo", PATH: "repetido", OUTRA: "fica", BRAIN_PERFIL: "gab", BRAIN_RAIZ: "/outro", BRAIN_CONFIG: "x.json", BRAIN_CONFIG_GERAR: "0",
+      BRAIN_WORKSPACE: "/outro", BRAIN_DB_PORTA: "5434",
+    },
+  });
+  const [[comando, args, { cwd, env }]] = chamadas;
+  assert.equal(comando, "bash-do-git");
+  assert.ok(args[0].endsWith("/motor/ops/agente/gateway.sh"), args[0]);
+  assert.deepEqual(args.slice(1), ["config", "validate"]);
+  assert.equal(cwd, ws);
+  assert.deepEqual(env, { Path: `${join("/node24")}${delimiter}antigo`, OUTRA: "fica", BRAIN_MOTOR: "/motor", BRAIN_WORKSPACE: ws });
+});
+
+const BASH = acharBash();
+const [maior, menor] = process.versions.node.split(".").map(Number);
+const PULAR = !BASH ? "sem Git Bash" : maior < 24 || (maior === 24 && menor < 16) ? `o gateway.sh precisa de Node >= 24.16 (este é ${process.versions.node})` : false;
+
+test("validarConfig com o gateway.sh de verdade: config gerada no perfil do workspace, openclaw só o do runtime do motor", { skip: PULAR }, async (t) => {
+  const { casa, ws, linhas, dep } = bancada(t);
+  const motor = temporaria(t, "instalar-motor-ops-");
+  cpSync(join(raizDoMotor(), "ops"), join(motor, "ops"), { recursive: true });
+  cpSync(join(raizDoMotor(), "package.json"), join(motor, "package.json"));
+  // O config.mjs importa o pg sem abrir banco: um pacote vazio basta na cópia.
+  mkdirSync(join(motor, "node_modules", "pg"), { recursive: true });
+  writeFileSync(join(motor, "node_modules", "pg", "index.js"), "module.exports = {};\n");
+  const bin = join(motor, "runtime", "node_modules", ".bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "openclaw"), '#!/usr/bin/env bash\necho "OPENCLAW-FALSO $*"\n');
+  chmodSync(join(bin, "openclaw"), 0o755);
+  const ambiente = { ...process.env, HOME: casa, USERPROFILE: casa, BRAIN_PERFIL: "outro-brain" };
+  let saida;
+  const validarConfig = (alvo) => (saida = validarConfigDoGateway(alvo, { motor, ambiente }));
+  assert.equal(await instalar({ workspace: ws }, dep({ motor, validarConfig })), SAIDA.faltaSenha, linhas.join("\n"));
+  assert.match(saida.stdout, /OPENCLAW-FALSO --profile revy config validate/);
+  assert.equal(existsSync(join(casa, ".openclaw-revy", "openclaw.json")), true);
+  for (const d of [".openclaw", ".openclaw-outro-brain"]) assert.equal(existsSync(join(casa, d)), false);
+});
+
+// ---- saúde ----
+
+const resposta = (corpo, status = 200) => ({ ok: status === 200, status, json: async () => corpo });
+
+test("esperarSaude: ready do gateway, /saude do painel e banco; porta aberta sem ready não basta", async () => {
+  const buscar = async (url) => resposta({ ready: url.includes("/readyz") ? false : undefined });
+  assert.deepEqual(await esperarSaude({ portaGateway: 1, portaPainel: 2, bancoOk: async () => true, buscar, dormir: async () => {}, limiteMs: 0 }), { ok: false, falta: ["gateway"] });
+});
+
+test("esperarSaude: tenta de novo até os três ficarem prontos, nas URLs certas", async () => {
+  const urls = new Set();
+  let rodada = 0;
+  const buscar = async (url) => {
+    urls.add(url);
+    if (rodada === 0) throw new Error("ECONNREFUSED");
+    return url.includes("/readyz") ? resposta({ ready: rodada >= 2 }) : resposta({});
+  };
+  const esperas = [];
+  const r = await esperarSaude({ portaGateway: 1, portaPainel: 2, bancoOk: async () => true, buscar, dormir: async (ms) => { esperas.push(ms); rodada++; } });
+  assert.deepEqual(r, { ok: true });
+  assert.deepEqual(esperas, [3000, 3000]);
+  assert.deepEqual([...urls].sort(), ["http://127.0.0.1:1/readyz", "http://127.0.0.1:2/saude"]);
+});
+
+test("esperarSaude: painel com erro e banco que lança entram na falta", async () => {
+  const buscar = async (url) => (url.includes("/readyz") ? resposta({ ready: true }) : resposta({}, 500));
+  const bancoOk = async () => { throw new Error("fora"); };
+  assert.deepEqual(await esperarSaude({ portaGateway: 1, portaPainel: 2, bancoOk, buscar, dormir: async () => {}, limiteMs: 0 }), { ok: false, falta: ["painel", "banco"] });
+});
+
+// ---- senha ----
+
+test("senha: acha workspace e dono por instalacao.json; sem instalação, diz o que rodar", async (t) => {
+  const { motor, ws, linhas, dep } = bancada(t);
+  const ler = async () => SENHA;
+  const log = (l) => linhas.push(l);
+  await assert.rejects(definirSenhaDaInstalacao({ motor, ler, log }), { message: "nada instalado neste motor: rode node ops/operacao/instalar.mjs" });
+  await instalar({ workspace: ws, dono: "ana" }, dep());
+  linhas.length = 0;
+  await definirSenhaDaInstalacao({ motor, ler, log });
+  assert.ok(conferirSenha(SENHA, lerSenhas(ws).ana));
+  assert.deepEqual(linhas, ["senha de ana gravada; agora rode o instalar de novo"]);
+});
+
+// ---- linha de comando ----
+
+test("CLI senha: 0 gravada, 1 sem instalação, 2 sem terminal, 130 no Ctrl-C, cada um com a sua mensagem", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  const falha = (codigo) => async () => { throw Object.assign(new Error("cancelado"), { codigo }); };
+  assert.equal(await principal(["senha"], dep({ ler: async () => SENHA })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "nada instalado neste motor: rode node ops/operacao/instalar.mjs");
+  await instalar({ workspace: ws, dono: "ana" }, dep());
+  assert.equal(await principal(["senha"], dep({ ler: falha("SEM_TERMINAL") })), 2);
+  assert.equal(linhas.at(-1), "sem terminal: rode `node ops/operacao/instalar.mjs senha` no seu terminal; a senha é pedida sem eco");
+  assert.equal(await principal(["senha"], dep({ ler: falha("CANCELADO") })), 130);
+  assert.equal(linhas.at(-1), "cancelado");
+  assert.deepEqual(lerSenhas(ws), {});
+  assert.equal(await principal(["senha"], dep({ ler: async () => SENHA })), SAIDA.ok);
+});
+
+test("CLI: --workspace e --dono chegam ao instalar", async (t) => {
+  const { motor, ws, dep } = bancada(t);
+  assert.equal(await principal(["--workspace", ws, "--dono", "José"], dep()), SAIDA.faltaSenha);
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "jose" });
+});
+
+test("CLI: opção desconhecida, valor faltando ou mistura mostram o uso no stderr com 2 e não instalam", async (t) => {
+  const { ordem, dep } = bancada(t);
+  for (const argv of [["--nope"], ["instalar"], ["desinstalar"], ["--workspace", ""], ["--workspace"], ["--dono", ""], ["senha", "--dono", "ana"], ["--apagar-dados"], ["--atualizar", "--desinstalar"]]) {
+    const erros = [];
+    assert.equal(await principal(argv, dep({ erro: (l) => erros.push(l) })), SAIDA.uso, argv.join(" "));
+    assert.match(erros.join("\n"), /^uso: node ops\/operacao\/instalar\.mjs \[--workspace <pasta>\] \[--dono <nome>\]/, argv.join(" "));
+  }
+  assert.deepEqual(ordem, []);
+});
+
+test("CLI: --atualizar e --desinstalar respondem ainda não", async (t) => {
+  const { ordem, linhas, dep } = bancada(t);
+  for (const argv of [["--atualizar"], ["--desinstalar"], ["--desinstalar", "--apagar-dados"]]) {
+    assert.equal(await principal(argv, dep()), SAIDA.uso);
+    assert.equal(linhas.at(-1), "ainda não");
+  }
+  assert.deepEqual(ordem, []);
+});
