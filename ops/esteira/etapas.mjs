@@ -288,8 +288,13 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
   }
   if (etapa === "review") {
     const arq = join(pasta, "review.md");
-    if (!existsSync(arq) || !reviewLegivel(readFileSync(arq, "utf8"))) return { ok: false, motivo: "review.md sem a seção Findings" };
-    return { ok: true };
+    const txt = existsSync(arq) ? readFileSync(arq, "utf8") : null;
+    if (txt !== null && reviewLegivel(txt)) return { ok: true };
+    // O motivo volta ao Review na reabertura: diz o que está errado de fato, não manda criar uma seção que já existe.
+    const { ilegiveis } = lerReview(txt ?? "");
+    if (ilegiveis?.length) return { ok: false, motivo: `linha fora do formato no review.md: ${ilegiveis[0].slice(0, 80)}` };
+    if (ilegiveis) return { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." };
+    return { ok: false, motivo: "review.md sem a seção Findings" };
   }
   return { ok: true };
 }

@@ -201,6 +201,18 @@ test("pronta review: precisa da seção Findings legível", () => {
   writeFileSync(join(p, "review.md"), "## Findings\nlixo\n");
   assert.equal(pronta("review", p).ok, false);
 });
+test("pronta review: o motivo cita a primeira linha fora do formato (até 80 caracteres); sem a seção, diz que ela falta", () => {
+  const p = pasta();
+  writeFileSync(join(p, "review.md"), "## Findings\n- R1 [blocking] src/a.mjs:12: texto\n- R2 sem local\n");
+  assert.deepEqual(pronta("review", p), { ok: false, motivo: "linha fora do formato no review.md: - R1 [blocking] src/a.mjs:12: texto" });
+  const longa = `- R1 [blocking] ${"x".repeat(100)}`;
+  writeFileSync(join(p, "review.md"), `## Findings\n${longa}\n`);
+  assert.deepEqual(pronta("review", p), { ok: false, motivo: `linha fora do formato no review.md: ${longa.slice(0, 80)}` });
+  writeFileSync(join(p, "review.md"), "# Review\n- R1 [blocking] a.mjs:1 — x\n");
+  assert.deepEqual(pronta("review", p), { ok: false, motivo: "review.md sem a seção Findings" });
+  writeFileSync(join(p, "review.md"), "## Findings\n\n## Outra\n");
+  assert.equal(pronta("review", p).ok, false);
+});
 test("ultimoRetorno: a volta vale até uma checagem verde", () => {
   const volta = { tipo: "volta", dados: { origem: "qa", itens: [{ numero: 2 }], contarProgresso: false } };
   assert.deepEqual(ultimoRetorno([volta, { tipo: "checagem", dados: { ok: false } }]), volta.dados);
