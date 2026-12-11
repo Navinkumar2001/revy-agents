@@ -13,7 +13,7 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
   const l = conta?.limites ?? {};
   return {
     estado: ESTADOS[chave], logada: chave === 'logado', padrao: conta?.nome === padrao,
-    // Na ficha da conta o limite vem por extenso; o seletor da conversa segue com o curto ("5h 34%").
+    // Na ficha da conta o limite vem por extenso ("Limite de 5 horas: 34%"); o seletor da conversa usa o curto, "5 horas: 34%" (claude-code.mjs).
     uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: 'Limite de 5 horas:', agora }),
       textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: 'Limite da semana:', agora })],
   };
