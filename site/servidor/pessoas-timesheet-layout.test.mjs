@@ -1,4 +1,4 @@
-// Seção Timesheet na ficha da pessoa (entrega 8): login e token, token que não volta, e o servidor sem TS_MCP_URL.
+// Seção Timesheet na ficha da pessoa (entrega 8): login e token, token que não volta, e o servidor sem TS_MCP_URL (a seção some).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -73,9 +73,10 @@ test('o dono não vê o interruptor de lançar horas', { skip: !CHROME }, async 
   assert.equal(await page.locator('#ts-acoes').count(), 0);
 });
 
-test('sem TS_MCP_URL a seção diz que não está configurado e some com os campos', { skip: !CHROME }, async (t) => {
+test('sem TS_MCP_URL a seção do timesheet não aparece', { skip: !CHROME }, async (t) => {
   const { page } = await abrir(t, {});
-  assert.match(await page.locator('#ficha-timesheet').textContent(), /não configurado neste servidor/);
+  assert.equal(await page.locator('#ficha-timesheet').count(), 0);
+  assert.equal(await page.getByText('Timesheet').count(), 0);
   assert.equal(await page.locator('#ts-usuario').count(), 0);
   assert.equal(await page.locator('#ts-salvar').count(), 0);
 });

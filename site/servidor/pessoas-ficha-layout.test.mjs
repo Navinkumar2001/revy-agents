@@ -81,3 +81,11 @@ for (const [nome, largura, pessoa] of [['1440', 1440, 'chefe'], ['390', 390, 'ch
     await foto(p, `${process.env.FOTO ?? 'depois'}-${nome}`);
   });
 }
+
+test('sem TS_MCP_URL não há seção Timesheet; com ela, a seção continua', { skip: !CHROME, timeout: 60000 }, async t => {
+  const sem = await subir(t);
+  assert.equal(await sem.locator('#ficha-timesheet').count(), 0);
+  assert.equal(await sem.getByText('Timesheet', { exact: false }).count(), 0);
+  const com = await subir(t, { env: { TS_MCP_URL: 'https://ts.exemplo/mcp' } });
+  assert.equal(await com.locator('#ficha-timesheet #ts-usuario').count(), 1);
+});

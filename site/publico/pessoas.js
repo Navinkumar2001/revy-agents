@@ -117,15 +117,16 @@ async function gravarTelegram(id, valor, ok) {
 }
 
 // Timesheet da pessoa (entrega 8): login (e-mail) e token. O token nunca volta do servidor: o campo nasce vazio e, com o
-// login salvo, mostra "Token salvo"; campo vazio ao salvar mantém o token guardado. Sem TS_MCP_URL, só o aviso.
+// login salvo, mostra "Token salvo"; campo vazio ao salvar mantém o token guardado. Sem TS_MCP_URL, a seção não aparece.
 let timesheetOcupado = false;
 function timesheet(p) {
   const antigo = $('ficha-timesheet'), digitado = antigo?.dataset.pessoa === p.id ? { usuario: $('ts-usuario')?.value, token: $('ts-token')?.value } : {};
   antigo?.remove();
+  // Timesheet é de uma instalação só: sem TS_MCP_URL no servidor a seção nem aparece.
+  if (!dados.timesheetDisponivel) return;
   const bloco = el('section', 'bloco'); bloco.id = 'ficha-timesheet'; bloco.dataset.pessoa = p.id; bloco.setAttribute('aria-labelledby', 'timesheet-titulo');
   const titulo = el('h3', null, 'Timesheet'); titulo.id = 'timesheet-titulo';
   bloco.append(titulo);
-  if (!dados.timesheetDisponivel) { bloco.append(el('p', 'tudo', 'Timesheet não configurado neste servidor.')); document.querySelector('#ficha .bloco').after(bloco); return; }
   const rUsuario = el('label', null, 'Login (e-mail)'); rUsuario.htmlFor = 'ts-usuario';
   const usuario = el('input'); usuario.id = 'ts-usuario'; usuario.type = 'email'; usuario.autocomplete = 'off'; usuario.value = digitado.usuario || p.timesheet?.usuario || '';
   const rToken = el('label', null, 'Token'); rToken.htmlFor = 'ts-token';
