@@ -312,9 +312,9 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       const rotulo = n === foco || viz || n.tipo === 'agente' || (!foco && !apertado && (n.tipo !== 'cron' || falhou(n)) && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
       vistos.push({ n, x, y, r, al, rotulo: rotulo && n.a > .5 });
     }
-    // nomes por cima dos nós, nesta ordem: o do foco, o do centro, os rostos e o resto, e no mesmo grupo o da frente
-    // antes do de trás; quem chega antes fica com o lugar
-    const postos = [], vez = v => v.n === foco ? 0 : v.n.tipo === 'agente' ? 1 : v.n.tipo === 'pessoa' ? 2 : 3;
+    // nomes por cima dos nós, nesta ordem: o do foco, os rostos, o do centro (o dono logado, que já está no canto) e o
+    // resto, e no mesmo grupo o da frente antes do de trás; quem chega antes fica com o lugar
+    const postos = [], vez = v => v.n === foco ? 0 : v.n.tipo === 'pessoa' ? 1 : v.n.tipo === 'agente' ? 2 : 3;
     for (const v of vistos) v.n.rotStr = null;
     for (const v of vistos.filter(v => v.rotulo).sort((a, b) => vez(a) - vez(b) || b.n.d - a.n.d)) nomear(v, k, foco, postos);
     if (gravarLi) for (const { n, x, y, r } of vistos) if (n.tipo === 'agente') { if (n.rotStr) cv.dataset.centro = n.rotStr; else cv.removeAttribute('data-centro'); }   // o centro não está na lista

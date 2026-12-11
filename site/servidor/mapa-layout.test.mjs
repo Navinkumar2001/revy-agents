@@ -247,6 +247,7 @@ test('nome de agente nunca sai cortado: o inteiro cabe ao lado ou em cima do ros
     const textos = await textosDesenhados(p);
     assert.deepEqual(textos.filter(x => x.endsWith('…')), [], `a ${largura}, nenhum nome cortado`);
     assert.ok(textos.includes('Desenvolvedor'), `a ${largura}, o nome inteiro do Desenvolvedor acha lugar`);
+    assert.ok(textos.includes('Finanças'), `a ${largura}, o nome da Finanças acha lugar antes do nome do centro`);
     await rotulosLimpos(p, largura, 'repouso');
   }
 });
