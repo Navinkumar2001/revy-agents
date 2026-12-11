@@ -53,6 +53,26 @@ test('dono: dois cartões, Finanças sem .contas vazio, link para a conversa e a
   assert.equal((await p.locator('#espera').textContent()).trim(), 'Nada esperando por você.');
 });
 
+test('dono: cada cartão tem o botão Configurar, visível, focável e que leva a /agente?id=', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  for (const [nome, id] of [['Revy', 'revy'], ['Finanças', 'financas']]) {
+    const b = p.getByRole('link', { name: `Configurar ${nome}` });
+    assert.equal(await b.count(), 1);
+    assert.equal(await b.isVisible(), true);
+    assert.equal(await b.getAttribute('href'), `/agente?id=${id}`);
+    await b.focus();
+    assert.equal(await b.evaluate(e => e === document.activeElement), true);
+  }
+  await p.getByRole('link', { name: 'Configurar Revy' }).click();
+  await p.waitForURL('**/agente?id=revy');
+  assert.equal(await p.locator('h1#t-config').textContent(), 'Configurar Revy');
+});
+
+test('colaborador: sem botão Configurar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { dono: false });
+  assert.equal(await p.locator('.ag-config').count(), 0);
+});
+
 test('celular 390x844: .equipe em 2 colunas e o aside abaixo', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 390, altura: 844 });
   const colunas = await p.locator('.equipe').evaluate(e => getComputedStyle(e).gridTemplateColumns.split(' ').length);

@@ -3,6 +3,11 @@
 .casa .brand-chip img,.casa .brand-chip svg{width:18px;height:18px}
 
 .equipe{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.ag-caixa{position:relative;display:flex;flex-direction:column}
+.ag-caixa>.ag{flex:1}
+.ag-config{position:absolute;top:10px;left:10px;z-index:1;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:var(--muted);transition:color .2s,background .2s}
+.ag-config svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.ag-config:hover{color:var(--ink);background:var(--raised)}
 .ag{position:relative;border-radius:16px;padding:22px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;color:inherit;transition:border-color .2s,transform .3s var(--mola);animation:sobe .45s var(--mola) both;animation-delay:calc(var(--i,0)*40ms)}
 .ag:hover{border-color:var(--line-forte);transform:translateY(-2px)}
 .ag .ag-av{border:0;border-radius:0;background:radial-gradient(closest-side,var(--raised),transparent);transition:transform .35s var(--mola)}
