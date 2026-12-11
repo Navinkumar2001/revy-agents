@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
+import { assinaturaDaFalha } from "./checagem.mjs";
 
 // Decide, depois de cada volta (Dev+checagem, QA ou Review), se o card segue, passa ou trava. Ordem dos freios: mesma falha, sem progresso, voltas.
 // origem "checagem": ok passa (contarProgresso só vale com ok; vermelha sempre conta); sem diff soma semProgresso (se contarProgresso), com diff zera.
-// origem "qa"/"review": sempre uma volta devolvida; soma volta e falhas, não mexe em semProgresso.
+// origem "qa"/"review"/"ci"/"comentario": sempre uma volta devolvida; soma volta e falhas, não mexe em semProgresso.
 export function avaliarVolta(card, { ok, mudou, assinatura, origem = "checagem", contarProgresso = true }, freios) {
   const volta = card.volta ?? 0;
   const semProgresso = card.semProgresso ?? 0;
   const falhas = { ...(card.falhas ?? {}) };
-  const etapa = origem === "checagem" ? "checagem" : origem === "qa" ? "QA" : "review";
+  const etapa = { checagem: "checagem", qa: "QA", review: "review", ci: "CI", comentario: "comentários na PR" }[origem] ?? "review";
   let campos;
   if (origem === "checagem") {
     const sp = mudou ? 0 : ok && !contarProgresso ? semProgresso : semProgresso + 1;
@@ -23,7 +24,9 @@ export function avaliarVolta(card, { ok, mudou, assinatura, origem = "checagem",
   let motivo = null;
   if (campos.falhas[assinatura] >= freios.mesmaFalha) motivo = `a mesma falha ${freios.mesmaFalha} vezes`;
   else if (origem === "checagem" && campos.semProgresso >= freios.semProgresso) motivo = `${freios.semProgresso} voltas sem mudar nada`;
-  else if (campos.volta >= freios.voltas) motivo = `${freios.voltas} voltas sem passar ${origem === "checagem" ? "na" : "no"} ${etapa}`;
+  else if (campos.volta >= freios.voltas) {
+    motivo = origem === "comentario" ? `${freios.voltas} voltas com ${etapa}` : `${freios.voltas} voltas sem passar ${origem === "checagem" ? "na" : "no"} ${etapa}`;
+  }
   return motivo ? { estado: "travou", motivo, campos } : { estado: "dev", campos };
 }
 
@@ -34,5 +37,8 @@ export function assinaturaDaEtapa(origem, itens = []) {
     const arquivos = [...new Set(itens.map((i) => String(i.local ?? "").replace(/:\d+(-\d+)?$/, "")))].sort();
     return createHash("sha1").update(arquivos.join("\n")).digest("hex").slice(0, 12);
   }
+  // ci: assinaturaDaFalha dos logs. comentario: "comentario:" + ids em ordem.
+  if (origem === "ci") return assinaturaDaFalha(itens.join("\n"));
+  if (origem === "comentario") return `comentario:${itens.join(",")}`;
   throw new Error(`origem sem assinatura: ${origem}`);
 }
