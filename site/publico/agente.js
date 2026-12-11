@@ -2,12 +2,12 @@
 import { montarFormulario } from '/agente-form.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from '/personagens.mjs';
 import { marcaFonte } from '/galaxia.mjs';
+import { nomeDaConta } from '/nomes-contas.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
 import { montarEsteira } from '/esteira-config.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
-const nomeDaConta = (c) => { const t = (c.toolkit ?? '').charAt(0).toUpperCase() + (c.toolkit ?? '').slice(1); return c.apelido ? `${t} · ${c.apelido}` : t; };
 
 function naoExiste(texto) {
   document.title = 'Configurar agente · Revy';
