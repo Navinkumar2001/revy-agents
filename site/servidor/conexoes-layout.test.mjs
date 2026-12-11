@@ -1,7 +1,7 @@
 // Tela Conexões no servidor de verdade: uma linha por conta, os rostos de quem usa, o painel de contas ao clicar e "Conectar nova".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -45,6 +45,7 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
   p.on('response', r => r.status() >= 400 && !new URL(r.url()).pathname.startsWith('/api/') && p.erros.push(r.status() + ' ' + r.url()));
   p.on('pageerror', e => p.erros.push(e.message)); p.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && p.erros.push(m.text()));
   await p.goto(url + '/conexoes');
+  p.raiz = raiz;
   return p;
 }
 
@@ -136,4 +137,27 @@ test('"Conectar nova": o campo de busca é uma pílula só, sem borda nem contor
   // Entre a lupa e o botão não passa nenhuma linha vertical: nenhuma borda lateral em nenhum filho.
   const laterais = await p.locator('.ligar-busca > *').evaluateAll(l => l.map(e => { const c = getComputedStyle(e); return c.borderLeftWidth + '/' + c.borderRightWidth + '/' + c.outlineWidth; }));
   assert.equal(laterais[1], '0px/0px/0px');
+});
+
+test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada uma; "Todos os donos" não existe mais', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
+  const arquivo = join(p.raiz, 'config', 'composio-contas.json'), d = JSON.parse(await readFile(arquivo, 'utf8'));
+  for (const id of ['gmail_b', 'gmail_d']) d.contas[id].dona = null;
+  await writeFile(arquivo, JSON.stringify(d));
+  await p.reload();
+  const pessoal = p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'pessoal' });
+  await pessoal.click();
+  assert.match(await p.locator('.conta-painel .conta-dona').first().textContent(), /^Da equipe$/);
+  await pessoal.click();
+  await p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'trabalho' }).click();
+  const botoes = p.locator('.conta-painel .conta-decidir button');
+  await botoes.first().waitFor();
+  assert.deepEqual(await botoes.allTextContents(), ['Da equipe', 'Só minha']);
+  assert.match(await botoes.nth(0).getAttribute('title'), /pessoas da equipe/);
+  assert.match(await botoes.nth(1).getAttribute('title'), /Nunca sai de você, nem por um agente/);
+  assert.equal(await p.getByText('Todos os donos').count(), 0);
+  assert.equal(await p.locator('.conta-painel [title]:not(button)').count(), 0);
+  await botoes.nth(0).click();
+  await p.locator('.conta-painel .contas-msg', { hasText: 'Agora é da equipe.' }).waitFor();
+  assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
 });

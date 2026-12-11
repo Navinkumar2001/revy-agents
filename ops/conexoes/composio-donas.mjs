@@ -1,11 +1,12 @@
 // Quem é dono de cada conta da Composio. Um app pode ter várias contas (vários Gmails, várias agendas); cada uma é
-// "empresa" (todos os donos usam) ou de um dono (só ele usa). Quem não é dono nunca usa conta nenhuma.
+// "empresa" ("Da equipe" na tela: o dono usa e pode dar a pessoas da equipe pelos agentes) ou do dono ("Só minha": nunca
+// sai dele, nem por agente). O colaborador só usa conta da equipe, dentro de um agente (contasDoColaborador).
 // O arquivo (config/composio-contas.json) guarda só id, app, apelido e dona: nenhum segredo.
 // Este módulo não importa composio.mjs nem composio-mcp.mjs: os dois dependem dele.
 import { existsSync, readFileSync } from 'node:fs';
 import { erro, gravarAtomico, ID_CONTA } from '../comum/util.mjs';
 import { arquivoComposioContas } from '../comum/caminhos.mjs';
-import { lerPessoas } from '../pessoas/pessoa.mjs';
+import { agentesDaPessoa, lerPessoas } from '../pessoas/pessoa.mjs';
 import { lerIntegracoes } from './integracoes.mjs';
 
 export const EMPRESA = 'empresa';
@@ -121,6 +122,16 @@ export function podeUsar(conta, pessoa, dono) {
   return dono === true && !!conta.dona && (conta.dona === EMPRESA || conta.dona === pessoa);
 }
 export const soDaEmpresa = contas => contas.filter(c => c.dona === EMPRESA);
+
+// Dois portões (decisão de 11 dez 2026): dentro de um agente, o colaborador usa a conta que está nas `contas` do agente E
+// nas `contas` da ficha dele, e só se ela é da equipe. Ficha sem `contas` (de antes da regra): vale a união das contas dos
+// agentes liberados a ele, só as da equipe, que é o que ele já alcançava. Lista vazia é nenhuma.
+// `agentes` é o registro (lerAgentes); `donas`, id -> dona. Devolve os ids, em ordem.
+export function contasDoColaborador(perfil, agentes, donas) {
+  const base = Array.isArray(perfil?.contas) ? perfil.contas
+    : agentesDaPessoa(perfil, agentes ?? {}).flatMap(a => (Array.isArray(agentes[a]?.contas) ? agentes[a].contas : []));
+  return [...new Set(base)].filter(id => typeof id === 'string' && donas?.[id] === EMPRESA).sort();
+}
 
 // Contas que `pessoa` pode usar num app. Com `chamar` confere na Composio (e migra); sem ele usa só o registro em disco.
 // É o ponto de entrada do adaptador MCP, da coleta e do panorama da voz.

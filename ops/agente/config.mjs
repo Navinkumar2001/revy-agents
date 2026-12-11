@@ -26,7 +26,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { REVY, idDaEntrada, lerAgentes } from "./agentes.mjs";
-import { lerDonas } from "../conexoes/composio-donas.mjs";
+import { contasDoColaborador, lerDonas } from "../conexoes/composio-donas.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 export const VOZ_PADRAO = "Charon";
@@ -87,9 +87,9 @@ function regrasDoTimesheet(p, tem, dono, servidores) {
 
 // Entrada do agente: workspace próprio, sem shell, só com o que o dono deu a ele. `composio` é o que composioDoAgente
 // devolveu; `servidoresDosAgentes` são os adaptadores de todos os agentes (os dos outros vão para o deny).
-// `soLeitura` (quem não é dono): github_escrita e playwright são sempre negados. As tools de escrita da Composio ficam no
-// allow: cada uma pede o cartão do dono (aprovadorDe), e o adaptador não filtra por BRAIN_SO_LEITURA. `timesheetAcoes`
-// (ficha da pessoa) abre as ações do timesheet, também com o cartão.
+// `soLeitura` (quem não é dono): github_escrita e playwright são sempre negados, com ou sem `agirSemAprovacao`. As tools de
+// escrita da Composio ficam no allow: cada uma pede o cartão do dono (aprovadorDe), salvo `agirSemAprovacao` na ficha, e o
+// adaptador não filtra por BRAIN_SO_LEITURA. `timesheetAcoes` (ficha da pessoa) abre as ações do timesheet, também com o cartão.
 function entradaDeAgente({ p, a, agente, composio, externas, navegar, escreve, nomes, donos, porDono, doWorkspace, servidoresDosAgentes, servidoresTs = [], soLeitura = false, timesheetAcoes = false }) {
   const contas = contasDoAgente(agente);
   const proprios = composio.map((c) => c.nome);
@@ -146,8 +146,8 @@ function validar(pessoas) {
 // prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
 // modulos: liga/desliga do cliente (lerCliente(raiz).modulos). Com pessoas === true, a Composio é um adaptador por dono.
 // terminal: lerCliente(raiz).terminal. false = o dono fica sem shell e com arquivos só na área privada, como os outros perfis.
-// agentes: lerAgentes(raiz) mais `__toolkits` (conta -> toolkit, de lerDonas). Cada agente que não é a Revy, de cada dono,
-// ganha entrada própria (pessoa--agente). Sem agentes além da Revy, a config é a mesma de antes.
+// agentes: lerAgentes(raiz) mais `__toolkits` (conta -> toolkit) e `__donas` (conta -> dona), de lerDonas. Cada agente que não
+// é a Revy ganha entrada própria por pessoa que o usa (pessoa--agente). Sem agentes além da Revy, a config é a mesma de antes.
 // Quem ganha o servidor do timesheet: tem login e token não vazio em `env`, e há TS_MCP_URL. Sem isso a variável faltaria.
 export function pessoasComTokenDoTimesheet(pessoas, env = process.env, url = env.TS_MCP_URL) {
   if (!url?.trim()) return [];
@@ -235,16 +235,22 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // própria pessoa; as das outras ficam negadas.
   // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
   // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
-  // Agentes por pessoa (agentesDaPessoa): o dono usa todos; o colaborador, os que o dono liberou, só em leitura. O adaptador
-  // Composio do colaborador é o das contas do dono (BRAIN_PESSOA = dono). Sem dono, ele fica sem Composio.
-  const { __toolkits: toolkitsDasContas, ...registroAgentes } = agentes ?? {};
+  // Agentes por pessoa (agentesDaPessoa): o dono usa todos; o colaborador, os que o dono liberou. O adaptador Composio do
+  // colaborador é o das contas do dono (BRAIN_PESSOA = dono), com BRAIN_FALANTE = quem fala. Sem dono, ele fica sem Composio.
+  // Dois portões para o colaborador: das contas da Composio do agente, só as que estão também na ficha dele e são da equipe
+  // (contasDoColaborador; `__donas`: id -> dona, sem ele nenhuma). O dono fica com todas as do agente. As outras marcas
+  // (timesheet, github, navegador) seguem as regras de sempre. O adaptador confere o mesmo de novo (composio-mcp.mjs).
+  const { __toolkits: toolkitsDasContas, __donas: donasDasContas, ...registroAgentes } = agentes ?? {};
+  const toolkits = toolkitsDasContas ?? {};
   const agentesDasPessoas = [];
   for (const p of nomes) for (const a of agentesDaPessoa(pessoas[p], registroAgentes)) {
-    const agente = registroAgentes[a];
-    if (!agente || typeof agente !== "object") continue;
+    const doRegistro = registroAgentes[a];
+    if (!doRegistro || typeof doRegistro !== "object") continue;
     const eDono = pessoas[p].dono === true, donoDasContas = eDono ? p : dono;
-    const composio = porDono && donoDasContas ? composioDoAgente({ p, a, agente, externas, toolkits: toolkitsDasContas ?? {} }) : [];
-    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, ...variaveisDe(c.integracao) } };
+    const permitidas = eDono ? null : new Set(contasDoColaborador(pessoas[p], registroAgentes, donasDasContas ?? {}));
+    const agente = eDono ? doRegistro : { ...doRegistro, contas: contasDoAgente(doRegistro).filter((c) => !Object.hasOwn(toolkits, c) || permitidas.has(c)) };
+    const composio = porDono && donoDasContas ? composioDoAgente({ p, a, agente, externas, toolkits }) : [];
+    for (const c of composio) servers[c.nome] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: donoDasContas, BRAIN_AGENTE: a, BRAIN_FALANTE: p, ...variaveisDe(c.integracao) } };
     agentesDasPessoas.push({ p, a, agente, composio, soLeitura: !eDono });
   }
   // Quem não é agente (a Revy de cada um, os colaboradores, a reflexão) nunca vê esses adaptadores.
@@ -528,13 +534,17 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 }
 
-// Registro de agentes mais `__toolkits` (conta -> toolkit, do registro de donas): o que montarConfig precisa para saber
-// que tools do Composio cada agente pode ter. Arquivo de agentes quebrado lança, para a config não sair sem agentes.
+// Registro de agentes mais `__toolkits` (conta -> toolkit) e `__donas` (conta -> dona), do registro de donas: o que
+// montarConfig precisa para saber que tools do Composio cada agente pode ter e que contas chegam a um colaborador.
+// Arquivo de agentes quebrado lança, para a config não sair sem agentes.
+const doRegistroDeDonas = (raiz) => {
+  const contas = Object.entries(lerDonas(raiz).contas);
+  return { __toolkits: Object.fromEntries(contas.map(([id, c]) => [id, c.toolkit])), __donas: Object.fromEntries(contas.map(([id, c]) => [id, c.dona])) };
+};
 export function agentesComToolkits(raiz) {
   const agentes = lerAgentes(raiz);
   if (Object.keys(agentes).length <= 1) return agentes;
-  const __toolkits = Object.fromEntries(Object.entries(lerDonas(raiz).contas).map(([id, c]) => [id, c.toolkit]));
-  return { ...agentes, __toolkits };
+  return { ...agentes, ...doRegistroDeDonas(raiz) };
 }
 
 // Para gerar a config: nunca lança por causa do registro de agentes ou das contas. Registro ilegível = só a Revy
@@ -543,9 +553,9 @@ export function agentesParaConfig(raiz, aoFalhar = () => {}) {
   let agentes;
   try { agentes = lerAgentes(raiz); } catch (err) { aoFalhar(err, "agentes"); return {}; }
   if (Object.keys(agentes).length <= 1) return agentes;
-  let __toolkits = {};
-  try { __toolkits = Object.fromEntries(Object.entries(lerDonas(raiz).contas).map(([id, c]) => [id, c.toolkit])); } catch (err) { aoFalhar(err, "contas"); }
-  return { ...agentes, __toolkits };
+  let contas = { __toolkits: {}, __donas: {} };
+  try { contas = doRegistroDeDonas(raiz); } catch (err) { aoFalhar(err, "contas"); }
+  return { ...agentes, ...contas };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

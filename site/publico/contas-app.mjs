@@ -1,6 +1,6 @@
 // Contas de um app da Composio na ficha da fonte. Cada conta é uma linha: apelido, e-mail (se for diferente do
 // apelido), uma etiqueta com a dona e dois ícones (renomear, remover). Conta sem dona pede a decisão ali mesmo.
-// "Adicionar outra conta" abre o formulário: apelido, quem usa (todos os donos ou só eu) e o login em outra aba.
+// "Adicionar outra conta" abre o formulário: apelido, de quem é (da equipe ou só minha) e o login em outra aba.
 // Só o dono chega aqui (o painel inteiro de conexões é dele). Criado uma vez por app: a leitura a cada 5 s redesenha a
 // ficha, mas o que se digitou fica; a lista só é refeita quando nenhum formulário está aberto.
 const SVG = {
@@ -8,9 +8,10 @@ const SVG = {
   lixo: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
   mais: '<path d="M12 5v14M5 12h14"/>',
 };
+// Guardado como "empresa" ou o dono (ops/conexoes/composio-donas.mjs); na tela, "Da equipe" e "Só minha".
 const DONAS = {
-  empresa: { texto: 'Empresa', classe: 'dona-empresa', dica: 'O agente usa esta conta nas conversas de todos os donos.' },
-  minha: { texto: 'Só minha', classe: 'dona-minha', dica: 'Só você vê. O agente usa esta conta só nas suas conversas.' },
+  empresa: { texto: 'Da equipe', classe: 'dona-empresa', dica: 'Pode ser dada a pessoas da equipe, pelos agentes que você liberar a elas.' },
+  minha: { texto: 'Só minha', classe: 'dona-minha', dica: 'Nunca sai de você, nem por um agente.' },
   nenhuma: { texto: 'Sem dona', classe: 'dona-nenhuma', dica: 'Ninguém usa até você decidir.' },
 };
 let serie = 0;
@@ -99,12 +100,15 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
       li.append(topo);
       if (c.dona === null) {
         const decidir = elemento('div', undefined, 'conta-decidir');
-        decidir.append(elemento('p', 'Quem usa esta conta? Até você decidir, o agente não mexe nela.'), linhaDeBotoes(
-          botao('Todos os donos', 'acao', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da empresa.').catch(() => {})),
-          botao('Só eu', 'acao', () => executar('/api/composio/dona', { id: c.id, pessoal: true }, 'Agora é só sua.').catch(() => {}))));
+        const equipe = botao(DONAS.empresa.texto, 'acao', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da equipe.').catch(() => {}));
+        const minha = botao(DONAS.minha.texto, 'acao', () => executar('/api/composio/dona', { id: c.id, pessoal: true }, 'Agora é só sua.').catch(() => {}));
+        equipe.title = DONAS.empresa.dica; minha.title = DONAS.minha.dica;
+        decidir.append(elemento('p', 'De quem é esta conta? Até você decidir, o agente não mexe nela.'), linhaDeBotoes(equipe, minha));
         li.append(decidir);
       } else if (c.meu) {
-        li.append(botao('Passar para a empresa', 'conta-link', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da empresa.').catch(() => {})));
+        const passar = botao('Passar para a equipe', 'conta-link', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da equipe.').catch(() => {}));
+        passar.title = DONAS.empresa.dica;
+        li.append(passar);
       }
       return li;
     }
@@ -114,10 +118,10 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
         const id = `conta-${++serie}`;
         const rotulo = elemento('label', 'Apelido'); rotulo.htmlFor = `${id}-apelido`;
         const apelido = elemento('input'); apelido.id = `${id}-apelido`; apelido.maxLength = 40; apelido.placeholder = 'Ex.: Agenda do financeiro';
-        const rotuloQuem = elemento('span', 'Quem usa', 'conta-rotulo'); rotuloQuem.id = `${id}-quem`;
+        const rotuloQuem = elemento('span', 'De quem é', 'conta-rotulo'); rotuloQuem.id = `${id}-quem`;
         const quem = elemento('div', undefined, 'conta-quem'), dica = elemento('small', DONAS.empresa.dica, 'conta-dica');
         quem.setAttribute('role', 'radiogroup'); quem.setAttribute('aria-labelledby', rotuloQuem.id);
-        for (const [valor, texto] of [['empresa', 'Todos os donos'], ['pessoal', 'Só eu']]) {
+        for (const [valor, texto] of [['empresa', DONAS.empresa.texto], ['pessoal', DONAS.minha.texto]]) {
           const op = elemento('label', undefined, 'conta-opcao'), r = elemento('input');
           r.type = 'radio'; r.name = `${id}-quem`; r.value = valor; r.checked = valor === 'empresa';
           r.addEventListener('change', () => { dica.textContent = valor === 'empresa' ? DONAS.empresa.dica : DONAS.minha.dica; });

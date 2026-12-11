@@ -7,9 +7,10 @@ Palavras em português que o código e os commits usam. Uma linha cada; o detalh
 | **motor** | Este repo: o código igual para todo cliente. | `AGENTS.md` |
 | **workspace** | O repo de dados de um cliente (config, pessoas, skills, projetos, `.env`). | `ops/comum/raizes.mjs` |
 | **Revy** | O produto e o agente padrão de cada pessoa; sempre existe. | `ops/agente/agentes.mjs` |
-| **dono** | A pessoa com `dono: true` no registro (nos comentários, às vezes "dona"). Aprova ações. | `ops/pessoas/pessoa.mjs` |
+| **dono** | A pessoa com `dono: true` no registro. Um só por instalação. Aprova ações. | `ops/pessoas/pessoa.mjs` |
 | **colaborador** | Pessoa do registro que não é o dono. | `ops/pessoas/pessoa.mjs` |
 | **agente** | Persona de uma pessoa, com trabalho e contas próprios (`financas`, `vendas`...). | `config/agentes.json` |
+| **dona** (da conta) | De quem é uma conta da Composio: `"empresa"` ("Da equipe" na tela, pode chegar a colaboradores pelos agentes) ou o dono ("Só minha", nunca sai dele). | `ops/conexoes/composio-donas.mjs` |
 | **entrada** | O id que o gateway usa para um agente: `pessoa` (Revy) ou `pessoa--agente`. | `ops/agente/agentes.mjs` |
 | **brain** | A pasta de conhecimento do cliente que o agente lê e propõe mudanças. Nome antigo do motor também. | `ops/empresa/brain.mjs` |
 | **proposta** | Mudança no brain sugerida pelo agente; só entra depois do "sim". | `ops/empresa/fila.mjs` |

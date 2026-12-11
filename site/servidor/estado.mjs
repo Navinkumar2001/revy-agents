@@ -324,7 +324,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   // Lista por conta (cada uma com `id`, apelido e dona) só existe com o módulo de pessoas ligado; sem `id`, uma entrada por app como antes.
   const porConta = ativas.some(c => typeof c.id === 'string');
   const nomeDe = id => pessoas.find(p => p.id === id)?.nome ?? id;
-  const daConta = c => ({ id: c.id, apelido: c.apelido || c.conta || c.id, conta: c.conta ?? '', dona: c.dona ?? null, donaNome: c.dona === 'empresa' ? 'Empresa' : c.dona ? nomeDe(c.dona) : 'Sem dona', meu: c.meu === true });
+  const daConta = c => ({ id: c.id, apelido: c.apelido || c.conta || c.id, conta: c.conta ?? '', dona: c.dona ?? null, donaNome: c.dona === 'empresa' ? 'Da equipe' : c.dona ? nomeDe(c.dona) : 'Sem dona', meu: c.meu === true });
   const nota = cs => `via Composio${porConta && cs.length > 1 ? ` · ${cs.length} contas` : cs[0]?.conta ? ` · ${cs[0].conta}` : ''}`;
   const contasDe = id => ativas.filter(c => FONTE_DO_TOOLKIT[c.toolkit] === id);
   const extras = [...new Set(ativas.filter(c => !FONTE_DO_TOOLKIT[c.toolkit]).map(c => c.toolkit))].map(toolkit => {

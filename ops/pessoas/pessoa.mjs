@@ -26,6 +26,7 @@ import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { REVY, idValido, lerAgentes } from "../agente/agentes.mjs";
 import { indiceDeSkills } from "../skills/skills-do-motor.mjs";
+import { ID_CONTA } from "../comum/util.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
 // não tem Telegram nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
@@ -45,7 +46,7 @@ export function paraPerfil(texto, pessoa) {
   return texto.replaceAll("brain__", `brain_${pessoa}__`).replaceAll("mcp:brain:", `mcp:brain_${pessoa}:`);
 }
 
-// Quem existe: config/pessoas.json, slug -> { numero?, dono?, desenvolvedor?, liberado? }.
+// Quem existe: config/pessoas.json, slug -> { numero?, dono?, desenvolvedor?, liberado?, contas?, agirSemAprovacao? }.
 
 export function lerPessoas(raiz) {
   const arquivo = arquivoPessoas(raiz);
@@ -58,6 +59,10 @@ export function lerPessoas(raiz) {
 //   liberado: [{ tool, modo, ate? }]
 //                            exceção por tool de integração: modo leitura ou escrita, validade
 //                            opcional (AAAA-MM-DD, vale até o fim do dia). Quem aplica é ops/aprovacao/permissoes.mjs.
+//   contas: [id]             contas da Composio que a pessoa pode usar dentro de um agente (segundo portão; o primeiro
+//                            são as `contas` do agente). Sem o campo vale a união dos agentes dela (contasDoColaborador,
+//                            ops/conexoes/composio-donas.mjs); [] é nenhuma.
+//   agirSemAprovacao: true   o que ela pede com efeito não espera o cartão do dono (aprovadorDe, ops/aprovacao/aprovacao.mjs).
 // A pasta do brain e o navegador não entram por exceção: são da própria pessoa ou do dono.
 const TOOL_DE_INTEGRACAO = /^[a-z0-9][a-z0-9_-]*__[A-Za-z0-9_-]+$/;
 const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__|^timesheet(_[a-z0-9-]+)?__/i;
@@ -79,6 +84,8 @@ export function validarPermissoes(pessoas) {
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
     if (perfil.agentes !== undefined && perfil.agentes !== "todos" && !(Array.isArray(perfil.agentes) && perfil.agentes.every(idValido))) throw new Error(`${pessoa}: agentes deve ser "todos" ou uma lista de ids de agente`);
     if (perfil.timesheetAcoes !== undefined && typeof perfil.timesheetAcoes !== "boolean") throw new Error(`${pessoa}: timesheetAcoes deve ser booleano`);
+    if (perfil.agirSemAprovacao !== undefined && typeof perfil.agirSemAprovacao !== "boolean") throw new Error(`${pessoa}: agirSemAprovacao deve ser booleano`);
+    if (perfil.contas !== undefined && !(Array.isArray(perfil.contas) && perfil.contas.every((c) => typeof c === "string" && ID_CONTA.test(c)) && new Set(perfil.contas).size === perfil.contas.length)) throw new Error(`${pessoa}: contas deve ser uma lista de ids de conta, sem repetição`);
     if (perfil.timesheet !== undefined) {
       const t = perfil.timesheet;
       if (!t || typeof t !== "object" || Array.isArray(t) || typeof t.usuario !== "string" || !EMAIL.test(t.usuario) || (t.id !== undefined && !UUID.test(t.id)) || (t.tokenId !== undefined && !UUID.test(t.tokenId))) throw new Error(`${pessoa}: timesheet deve ser { usuario (e-mail), id? (uuid), tokenId? (uuid) }`);
@@ -100,16 +107,28 @@ export function validarPermissoes(pessoas) {
   return pessoas;
 }
 
-// Papel, marca e exceções de uma vez (tela Pessoas do painel). Número fica.
+// Uma instalação tem um dono só (decisão de 11 dez 2026): ninguém vira dono enquanto existe outro.
+function conferirUmDono(pessoas, pessoa) {
+  const outro = Object.keys(pessoas).sort().find((p) => p !== pessoa && pessoas[p]?.dono === true);
+  if (outro) throw new Error(`Esta instalação já tem um dono (${outro}). Só pode haver um.`);
+}
+
+// Papel, marca, exceções, contas e "agir sem aprovação" de uma vez (tela Pessoas do painel). Número fica.
 // Sem marca e sem exceção, as chaves saem do arquivo. Não deixa o registro sem dono: o painel e as
-// integrações dependem de um.
-export function definirPermissoes(raiz, pessoa, { papel, desenvolvedor = false, liberado = [] } = {}) {
+// integrações dependem de um. `contas` e `agirSemAprovacao` ausentes ficam como estão; o dono não os guarda.
+export function definirPermissoes(raiz, pessoa, { papel, desenvolvedor = false, liberado = [], contas, agirSemAprovacao } = {}) {
   if (!["dono", "colaborador"].includes(papel)) throw new Error("papel inválido: use dono ou colaborador");
   const pessoas = lerPessoas(raiz);
   if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
   if (papel !== "dono" && pessoas[pessoa].dono === true && !Object.entries(pessoas).some(([p, perfil]) => p !== pessoa && perfil.dono === true)) throw new Error("não dá para tirar o último dono");
-  const { dono, desenvolvedor: _d, liberado: _l, ...resto } = pessoas[pessoa];
-  const novo = { ...resto, ...(papel === "dono" ? { dono: true } : {}), ...(desenvolvedor === true ? { desenvolvedor: true } : {}), ...(Array.isArray(liberado) && liberado.length ? { liberado } : {}) };
+  if (papel === "dono" && pessoas[pessoa].dono !== true) conferirUmDono(pessoas, pessoa);
+  if (agirSemAprovacao !== undefined && typeof agirSemAprovacao !== "boolean") throw new Error(`${pessoa}: agirSemAprovacao deve ser booleano`);
+  const { dono, desenvolvedor: _d, liberado: _l, contas: contasAntes, agirSemAprovacao: agirAntes, ...resto } = pessoas[pessoa];
+  const colaborador = papel !== "dono";
+  const novasContas = colaborador ? (contas === undefined ? contasAntes : contas) : undefined;
+  const agir = colaborador ? (agirSemAprovacao === undefined ? agirAntes : agirSemAprovacao) : undefined;
+  const novo = { ...resto, ...(papel === "dono" ? { dono: true } : {}), ...(desenvolvedor === true ? { desenvolvedor: true } : {}), ...(Array.isArray(liberado) && liberado.length ? { liberado } : {}),
+    ...(novasContas !== undefined ? { contas: novasContas } : {}), ...(agir === true ? { agirSemAprovacao: true } : {}) };
   if (desenvolvedor !== true && desenvolvedor !== false) throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
   validarPermissoes({ [pessoa]: { ...novo, liberado } });
   gravarPessoas(raiz, { ...pessoas, [pessoa]: novo });
@@ -137,8 +156,17 @@ export function definirAgentesDaPessoa(raiz, pessoa, lista) {
   return novo;
 }
 
+// Toda escrita do registro passa aqui: além das permissões, no máximo um dono. Ler um registro antigo com dois continua
+// valendo (lerPessoas não confere); só gravar é recusado.
+export function validarUmDono(pessoas) {
+  const donos = Object.keys(pessoas ?? {}).sort().filter((p) => pessoas[p]?.dono === true);
+  if (donos.length > 1) throw new Error(`Só pode haver um dono por instalação, e o registro teria ${donos.length} (${donos.join(", ")}).`);
+  return pessoas;
+}
+
 export function gravarPessoas(raiz, pessoas) {
   validarPermissoes(pessoas);
+  validarUmDono(pessoas);
   const ordenado = Object.fromEntries(Object.entries(pessoas).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
   writeFileSync(arquivoPessoas(raiz), JSON.stringify(ordenado, null, 2) + "\n");
@@ -159,6 +187,8 @@ export function definirPapel(raiz, pessoa, papel) {
   if (!["dono", "colaborador"].includes(papel)) throw new Error("papel inválido: use dono ou colaborador");
   const pessoas = lerPessoas(raiz);
   if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
+  if (papel !== "dono" && pessoas[pessoa].dono === true && !Object.entries(pessoas).some(([p, perfil]) => p !== pessoa && perfil?.dono === true)) throw new Error("não dá para tirar o último dono");
+  if (papel === "dono" && pessoas[pessoa].dono !== true) conferirUmDono(pessoas, pessoa);
   const { dono, ...perfil } = pessoas[pessoa];
   pessoas[pessoa] = papel === "dono" ? { ...perfil, dono: true } : perfil;
   gravarPessoas(raiz, pessoas);

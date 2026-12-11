@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarLeituras, contasDoDono, ErroDeUso } from './composio-mcp.mjs';
 import { contasAtivas, contasPorConta, removerConta, renomearConta, listarContas, lerContasSalvas, salvarContas } from './composio.mjs';
-import { listarAtivas, lerDonas, reconciliar, sincronizarContas, contasPermitidas, contasDaEmpresa, registrarPendente, atualizarConta, validarApelido, apelidoLivre } from './composio-donas.mjs';
+import { listarAtivas, lerDonas, reconciliar, sincronizarContas, contasPermitidas, contasDaEmpresa, registrarPendente, atualizarConta, validarApelido, apelidoLivre, contasDoColaborador } from './composio-donas.mjs';
 
 const raiz = (pessoas = { gustavo: { dono: true }, joao: { dono: true }, ana: {} }) => {
   const r = mkdtempSync(join(tmpdir(), 'contas-'));
@@ -296,4 +296,21 @@ test('adaptador por dono: registro migrado serve só o que a pessoa pode usar', 
   const contas = pessoa => contasDoDono({ raiz: r, pessoa, apps: ['gmail'], chamar: chamarLista() });
   assert.deepEqual(await contas('gustavo')('gmail'), [{ id: 'gmail_a', apelido: 'Contato' }]);
   assert.deepEqual(await contas('ana')('gmail'), []);
+});
+
+// ---- Dois portões (11 dez 2026) ----
+const agentesDoisPortoes = { revy: { contas: 'todas' }, financas: { contas: ['ca_equipe', 'ca_minha', 'timesheet'] }, vendas: { contas: ['ca_vendas'] }, outro: { contas: ['ca_outro'] } };
+const donasDoisPortoes = { ca_equipe: 'empresa', ca_minha: 'chefe', ca_vendas: 'empresa', ca_outro: 'empresa', ca_sem: null };
+
+test('contasDoColaborador: sem `contas` na ficha vale a união dos agentes dele, só as da equipe', () => {
+  assert.deepEqual(contasDoColaborador({ agentes: ['financas', 'vendas'] }, agentesDoisPortoes, donasDoisPortoes), ['ca_equipe', 'ca_vendas']);
+  assert.deepEqual(contasDoColaborador({ agentes: 'todos' }, agentesDoisPortoes, donasDoisPortoes), ['ca_equipe', 'ca_outro', 'ca_vendas']);
+  assert.deepEqual(contasDoColaborador({}, agentesDoisPortoes, donasDoisPortoes), []);
+});
+
+test('contasDoColaborador: lista explícita vale como está ([] é nenhuma) e "Só minha" nunca entra', () => {
+  assert.deepEqual(contasDoColaborador({ agentes: ['financas'], contas: [] }, agentesDoisPortoes, donasDoisPortoes), []);
+  assert.deepEqual(contasDoColaborador({ agentes: ['financas'], contas: ['ca_vendas', 'ca_minha', 'ca_sem', 'ca_sumida'] }, agentesDoisPortoes, donasDoisPortoes), ['ca_vendas']);
+  assert.deepEqual(contasDoColaborador({ agentes: ['financas'] }, agentesDoisPortoes, {}), [], 'sem donas, nenhuma');
+  assert.deepEqual(contasDoColaborador({ contas: ['CA_EQUIPE', 'Ca_Vendas'] }, agentesDoisPortoes, donasDoisPortoes), [], 'id com outra caixa não casa');
 });
