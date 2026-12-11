@@ -237,6 +237,15 @@ test("resumoDoAgente: sem envio antes de hoje vale o teto do primeiro dia", { sk
   assert.equal(r.filaDeEnvio, 1);
 });
 
+test("aguardandoVoce conta todo lead com a marca, perdido inclusive (como o antigo)", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const marca = { tipo: "pix-entrada", desde: AGORA.toISOString() };
+  await inserirLead(b, lead({ etapa: "negociando", aguardandoDono: marca }));
+  await inserirLead(b, lead({ etapa: "perdido", motivoPerda: "sumiu", aguardandoDono: marca }));
+  await inserirLead(b, lead({ etapa: "perdido", motivoPerda: "sumiu" }));
+  assert.equal((await resumoDoAgente(b, "vendas", { agora: AGORA, ritmo })).aguardandoVoce, 2);
+});
+
 test("respostasEsperando conta conversas cuja última mensagem é dela, fora perdido e assumido", { skip: semBanco }, async (t) => {
   const b = await bancoDeTeste(t, { migrado: true });
   const espera = await inserirLead(b, lead({ etapa: "abordada" }));

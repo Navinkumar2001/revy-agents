@@ -148,7 +148,7 @@ export async function resumoDoAgente(banco, agente, { agora, ritmo = PROSPECCAO_
     porColuna[colunaDoLead(l)]++;
     if (devidoLembrete(l, agora, { canal: l.canal ?? "whatsapp", dias: dias.lembrete })) devidos.lembrete++;
     if (!l.assumida && motivoSemFollowUp(l, agora) === null) devidos.followUp++;
-    if (l.aguardandoDono && l.etapa !== "perdido") aguardandoVoce++;
+    if (l.aguardandoDono) aguardandoVoce++;
   }
   const envios = await enviosDoAgente(banco, agente, "whatsapp");
   const { rows: [contas] } = await banco.consultar(
