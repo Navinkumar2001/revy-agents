@@ -222,7 +222,10 @@ export function criarBuscas({
     const sairam = {};
     const sai = (motivo) => { sairam[motivo] = (sairam[motivo] || 0) + 1; };
     const candidatos = [];
+    let devolvido = performance.now();
     for (const loja of lojas) {
+      // Conferir as lojas é trabalho direto no processo do painel: a cada 50 ms ele volta a atender.
+      if (performance.now() - devolvido > 50) { await new Promise((ok) => setImmediate(ok)); devolvido = performance.now(); }
       if (vistos.has(loja.id)) { sai("duplicada no CSV"); continue; }
       vistos.add(loja.id);
       if (noEstado.has(loja.id)) { sai("já está no estado"); continue; }

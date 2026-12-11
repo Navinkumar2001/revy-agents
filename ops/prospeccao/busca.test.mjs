@@ -288,6 +288,36 @@ test("duas buscas não rodam juntas: a segunda espera a primeira", { skip: semBa
   assert.equal(chamadas.length, 2);
 });
 
+// Cabeçalho do gosom e uma loja por nome, todas de nota e celular que passam.
+const csvDe = (nomes) => ["title,category,place_id,review_count,review_rating,phone,complete_address",
+  ...nomes.map((n, i) => `${n},Marmoraria,lugar-${i},40,4.8,(51) 9${String(99990000 + i).slice(-8)},"{""city"":""Canoas""}"`)].join("\n");
+
+test("expressão pesada demais: a busca falha dizendo o nicho, nada entra na fila e a próxima busca roda", { skip: semBanco, timeout: 30_000 }, async (t) => {
+  const exec = falso({ csv: csvDe(["a".repeat(200), "Marmoraria Dois"]) });
+  const { b, buscas } = await preparar(t, { exec, nicho: { ...MARMORARIA, entra: [`${"\\w*".repeat(12)}!`] } });
+  const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
+  await esperarEstado(b, id, "falhou");
+  const [busca] = await buscas.ultimas("vendas", 1);
+  assert.match(busca.erro, /^A busca parou: .*nicho "Marmoraria"/);
+  assert.deepEqual(await listarLeads(b, { agente: "vendas" }), []);
+  await salvarNicho(b, { agente: "vendas", nicho: MARMORARIA, estado: "ativo" });
+  await esperarEstado(b, (await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" })).id, "pronta");
+});
+
+test("expressões lentas, mas dentro do limite: entre uma loja e outra o painel responde", { skip: semBanco, timeout: 60_000 }, async (t) => {
+  // O nome que custa uns 20 ms nesta máquina, medido com a expressão já aquecida.
+  const expressao = `${"\\w*".repeat(5)}!`, r = new RegExp(expressao, "i");
+  let nome = "a".repeat(10), custo = 0;
+  while (custo < 20 && nome.length < 150) { nome += "aa"; const antes = performance.now(); r.test(`Marmoraria ${nome}`); custo = performance.now() - antes; }
+  const exec = falso({ csv: csvDe(Array(40).fill(nome)) });
+  const { b, buscas } = await preparar(t, { exec, nicho: { ...MARMORARIA, entra: [expressao] } });
+  let ultimo = performance.now(), maiorPausa = 0;
+  const relogio = setInterval(() => { maiorPausa = Math.max(maiorPausa, performance.now() - ultimo); ultimo = performance.now(); }, 5);
+  t.after(() => clearInterval(relogio));
+  await esperarEstado(b, (await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" })).id, "pronta");
+  assert.ok(maiorPausa < 10 * custo, `o painel ficou ${Math.round(maiorPausa)} ms parado, com ${Math.round(custo)} ms por loja`);
+});
+
 test("sem Docker a busca falha com o aviso, e a próxima ainda roda", { skip: semBanco }, async (t) => {
   let vez = 0;
   const chamadas = [];

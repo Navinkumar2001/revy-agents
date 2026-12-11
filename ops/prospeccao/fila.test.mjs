@@ -12,6 +12,7 @@ import {
   auditarHtml, avaliarLoja, buscarHtml, classificarSite, completarFila, ehEnderecoPublico, fotoGrande, lerCsvGosom, ordenarFila,
   textoDoHtml,
 } from "./fila.mjs";
+import { validarNicho } from "./nichos.mjs";
 
 const zlib = createRequire(import.meta.url)("node:zlib");
 const fixture = fileURLToPath(new URL("./teste/gosom-amostra.csv", import.meta.url));
@@ -68,6 +69,24 @@ test("cada nicho tem as próprias categorias", () => {
   assert.equal(av("Loja de vidros automotivos", "Sul", "vidracaria"), false);
   assert.equal(av("Vidraçaria", "Auto Vidros Sul", "vidracaria"), false);
   assert.equal(av("Floricultura", "Flor Sul", "vidracaria"), false);
+});
+
+// Passa no salvar (nenhum grupo repetido) e ainda assim leva anos num nome comprido: várias repetições seguidas.
+const PESADA = `${"\\w*".repeat(12)}!`;
+test("expressão pesada demais para no limite de tempo, com uma frase que diz o nicho", () => {
+  const n = nicho("pesado", PESADA, "nunca");
+  n.nome = "Pet shop";
+  validarNicho(n);
+  const inicio = performance.now();
+  assert.throws(() => avaliarLoja({ ...base, nome: "a".repeat(200) }, { ...ctx, nicho: n }), (e) => e.paraODono === true && /nicho "Pet shop"/.test(e.message) && /Configurar/.test(e.message));
+  assert.ok(performance.now() - inicio < 1500, "o limite interrompe a expressão de verdade");
+  assert.equal(avaliarLoja(base, vazio()).entra, true, "e a próxima conferência funciona");
+});
+
+test("o nome é conferido até 200 caracteres", () => {
+  const n = nicho("fim", "planejad", "lápide");
+  assert.equal(avaliarLoja({ ...base, nome: `${"x".repeat(194)}lápide` }, { ...ctx, nicho: n }).motivo, "categoria fora do alvo");
+  assert.equal(avaliarLoja({ ...base, nome: `${"x".repeat(200)}lápide` }, { ...ctx, nicho: n }).entra, true);
 });
 
 test("critérios na ordem, com motivo", () => {

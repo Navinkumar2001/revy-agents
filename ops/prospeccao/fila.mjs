@@ -8,6 +8,7 @@ import { lookup as resolverDns } from "node:dns";
 import { request as pedirHttp } from "node:http";
 import { request as pedirHttps } from "node:https";
 import { BlockList, isIP } from "node:net";
+import { Script, createContext } from "node:vm";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 import { marcarPerdido } from "./etapas.mjs";
@@ -40,6 +41,22 @@ const trechosIgnorados = new WeakMap();
 function memo(mapa, chave, fazer) {
   if (!mapa.has(chave)) mapa.set(chave, fazer(chave));
   return mapa.get(chave);
+}
+
+// As expressões do nicho são texto do dono e rodam no processo do painel. `validarNicho` recusa as piores; as que sobram
+// rodam no `vm`, que interrompe uma expressão no meio quando o tempo acaba. O nome da loja é dado: entra como valor.
+const TEMPO_DAS_EXPRESSOES = 250;
+const MAX_TEXTO = 200;
+const caixa = createContext(Object.create(null));
+const conferir = new Script("!corta.some((r) => r.test(tipo)) && entra.some((r) => r.test(tipo))");
+function categoriaServe(nicho, tipo) {
+  Object.assign(caixa, memo(regexesDoNicho, nicho, compilar), { tipo });
+  try {
+    return conferir.runInContext(caixa, { timeout: TEMPO_DAS_EXPRESSOES });
+  } catch {
+    // Estourou o tempo, ou a expressão é grande demais para rodar.
+    throw Object.assign(new Error(`A busca parou: uma expressão do nicho "${nicho.nome}" é pesada demais para conferir os nomes das lojas. No Configurar do agente, em Fila, simplifique "Quem entra na fila" e "Quem fica de fora".`), { paraODono: true });
+  }
 }
 
 /** Parser RFC 4180: campos entre aspas podem ter vírgula, aspas duplas e quebra de linha. */
@@ -136,17 +153,14 @@ const limiteDe = (campo, nicho, limites) => nicho?.[campo] ?? limites?.[campo] ?
  * Critérios na ordem antiga. Antes de tudo, um nome que contém um trecho de `listas.ignorar` sai como "já abordada"
  * (as iscas de fila.mjs:57-59 do antigo, agora dado). Depois: categoria, franquia, região, avaliações, nota, celular,
  * já abordada (id ou nome normalizado em `jaVistos`) e, por último, "telefone repetido" (`tel:<chave>` em `jaVistos`).
- * Região vazia não filtra. Nota mínima, avaliações mínimas e exige celular: ver `limiteDe`.
+ * Lança (com `paraODono`) se as expressões do nicho passam do tempo. Região vazia não filtra. Nota mínima, avaliações mínimas e exige celular: ver `limiteDe`.
  */
 export function avaliarLoja(loja, { nicho, listas = LISTAS_PADRAO, limites, jaVistos = new Set() }) {
   const nomeN = normalizar(loja.nome);
   const ignorados = memo(trechosIgnorados, listas.ignorar ?? [], (l) => l.map(normalizar).filter(Boolean));
   if (ignorados.some((p) => nomeN.includes(p))) return { entra: false, motivo: "já abordada" };
-  const tipo = `${loja.categoria} ${loja.nome}`;
-  const { entra, corta } = memo(regexesDoNicho, nicho, compilar);
-  if (corta.some((r) => r.test(tipo)) || !entra.some((r) => r.test(tipo))) {
-    return { entra: false, motivo: "categoria fora do alvo" };
-  }
+  const tipo = `${loja.categoria.slice(0, MAX_TEXTO)} ${loja.nome.slice(0, MAX_TEXTO)}`;
+  if (!categoriaServe(nicho, tipo)) return { entra: false, motivo: "categoria fora do alvo" };
   const franquias = memo(regexesDasFranquias, listas.franquias ?? [], (l) => l.filter((f) => f.trim()).map(regexFranquia));
   if (franquias.some((r) => r.test(loja.nome))) return { entra: false, motivo: "franquia" };
   const regiao = listas.regiao ?? [];
