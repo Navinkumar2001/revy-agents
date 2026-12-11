@@ -78,10 +78,15 @@ test('seis colunas na ordem, cada card na sua, com o motivo do que travou', sem,
   assert.equal(await p.locator('.trilho a[data-s="equipe"]').getAttribute('aria-current'), 'page');
 });
 
-test('card sem repo (a pergunta do repo ainda aberta) aparece com "repo a escolher"', sem, async (t) => {
-  const { p } = await abrir(t, { cards: [card(6, 'grill', { etapa: 'grill', titulo: 'Sem repo ainda', repo: null, projeto: null })] });
-  assert.equal(await p.locator('[data-coluna="grill"] .card .repo').textContent(), 'repo a escolher');
-  assert.deepEqual(await naColuna(p, 'grill'), ['Sem repo ainda']);
+test('card sem repo (a pergunta do repo ainda aberta) aparece com "Repo: a escolher" na fonte da interface, não na do slug', sem, async (t) => {
+  const { p } = await abrir(t, { cards: [card(6, 'grill', { etapa: 'grill', titulo: 'Sem repo ainda', repo: null, projeto: null }), card(7, 'grill', { etapa: 'grill', titulo: 'Com repo' })] });
+  const semRepo = p.locator('[data-coluna="grill"] .card[data-numero="6"] .repo');
+  assert.equal(await semRepo.textContent(), 'Repo: a escolher');
+  const fonte = (l) => l.evaluate((n) => getComputedStyle(n).fontFamily);
+  const doCorpo = await p.evaluate(() => getComputedStyle(document.body).fontFamily);
+  assert.equal(await fonte(semRepo), doCorpo);
+  assert.notEqual(await fonte(p.locator('[data-coluna="grill"] .card[data-numero="7"] .repo')), doCorpo, "o slug segue em monoespaçada");
+  assert.deepEqual(await naColuna(p, 'grill'), ['Sem repo ainda', 'Com repo']);
 });
 
 test('Mostrar terminados faz aparecer o card feito', sem, async (t) => {
