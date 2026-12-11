@@ -58,7 +58,7 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
   const contas = contasDoDono(lerDonas(raiz).contas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
-  if (env.GITHUB_TOKEN?.trim()) contas.push(especial('github'));
+  if (env.GITHUB_TOKEN?.trim()) contas.push({ ...especial('github'), marca: marca('github') });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   return {

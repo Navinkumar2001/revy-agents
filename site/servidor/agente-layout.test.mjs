@@ -17,7 +17,7 @@ const ROTINAS = { rotinas: [
   { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
 ] };
 
-async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true } = {}) {
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env, escuro = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...(desenvolvedor ? { desenvolvedor: true } : {}) } }));
@@ -28,8 +28,10 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
     desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } } } }));
   await mkdir(join(raiz, 'Projects', 'x'), { recursive: true });
   await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: `npm ci`\n');
+  await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
+  await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#000"/></svg>');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
+  const s = criarServidor({ raiz, ...(env && { env }), agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -39,6 +41,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
+  if (escuro) await ctx.addInitScript(() => { localStorage.setItem('revy-tema', 'dark'); });
   const posts = [];
   for (const rota of ['criar', 'salvar', 'apagar']) await ctx.route(`**/api/agentes/${rota}`, r => { posts.push({ rota, csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); r.fulfill({ json: { id: r.request().postDataJSON().id ?? 'vendas', ...(rota === 'apagar' ? { rotinasMovidas: 2 } : {}) } }); });
   await ctx.route('**/api/esteira/comandos', r => { posts.push({ rota: 'comandos', ordem: posts.length, csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); r.fulfill({ json: { ok: true } }); });
@@ -237,7 +240,7 @@ test('Configurar: ocupa a largura toda em 1440 e 1920, cartões lado a lado, e e
     if (lado) {
       assert.ok(m.vw - m.cr <= 48, `${largura}: sobra ${m.vw - m.cr}px à direita`);
       assert.ok(m.campo > 400);
-      assert.ok(m.eleE.l > m.contas.l && Math.abs(m.eleE.t - m.contas.t) < 400 || m.eleE.l > m.quem.l, `${largura}: cartões não ficam lado a lado`);
+      assert.ok(new Set([m.eleE.l, m.contas.l, m.quem.l].map(Math.round)).size > 1, `${largura}: cartões não ficam lado a lado`);
       assert.ok(m.cr - m.cl > (largura === 1920 ? 1500 : 1100));
     } else {
       assert.equal(Math.round(m.quem.l), Math.round(m.eleE.l)); // uma coluna só
@@ -258,4 +261,66 @@ test('Configurar: a pessoa dona e a Revy mostram "Sempre ligado" (cadeado), sem 
     assert.equal(await fixo.getAttribute('title'), 'Sempre ligado para você');
     assert.equal(await fixo.evaluate(e => getComputedStyle(e).cursor), 'default');
   }
+});
+
+const ENV_CONTAS = { GITHUB_TOKEN: 'x', PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'x' };
+
+test('Configurar: contas especiais com nome claro, Navegador com a marca do Chrome e GitHub em pastilha clara', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', env: ENV_CONTAS });
+  await p.waitForSelector('[data-af=contas] li');
+  const nomes = await p.locator('[data-af=contas] strong').allTextContents();
+  assert.deepEqual(nomes, ['Gmail · pessoal', 'GitHub do brain', 'Navegador']);
+  const chip = (nome) => p.locator('[data-af=contas] li', { hasText: nome }).locator('.brand-chip');
+  assert.equal(await chip('Navegador').locator('svg').count(), 1);
+  assert.equal(await chip('Navegador').textContent(), '');
+  assert.equal(await chip('GitHub do brain').locator('img').count(), 1);
+  assert.match(await chip('GitHub do brain').getAttribute('class'), /\blight\b/);
+});
+
+test('Configurar a 1850px: Contas e Rotinas começam na mesma altura, sem buraco, e o Salvar cabe na janela', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', largura: 1850, altura: 700, env: ENV_CONTAS });
+  await p.waitForSelector('#rotinas');
+  const caixa = (sel) => p.locator(sel).first().evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, b: r.bottom, w: r.width }; });
+  const contas = await caixa('.af-bloco:has([data-af=contas])'), rotinas = await caixa('.bloco:has(#rotinas)'), quem = await caixa('.af-bloco:has(input[data-af=nome])'), retrato = await caixa('.bloco:has(.retrato)');
+  assert.ok(retrato.x < contas.x, 'colunas lado a lado');
+  assert.ok(Math.abs(retrato.y - contas.y) <= 1, 'topo das duas colunas alinhado');
+  assert.ok(quem.y - retrato.b <= 24, 'Quem ele é logo abaixo do Personagem');
+  assert.ok(rotinas.y - contas.b <= 24, 'Rotinas logo abaixo das Contas');
+  await p.fill('[data-af=nome]', 'Outro nome');
+  const salvar = await caixa('#barra-salvar');
+  assert.ok(salvar.b <= 700, 'Salvar com mudança fica visível sem rolar');
+  assert.equal(await p.locator('#salvar').isEnabled(), true);
+  assert.match(await p.locator('.af-bloco:has(.es-nota) h2').first().textContent(), /Como ele trabalha/);
+  assert.equal(await p.locator('.es-nota').evaluate(e => e.parentElement.classList.contains('af-bloco')), true);
+});
+
+test('Configurar a Revy a 1890px: Quem fala com ele sobe, sem buraco embaixo do Personagem', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=revy', largura: 1890, altura: 1000 });
+  await p.waitForSelector('#quem-fala');
+  const caixa = (sel) => p.locator(sel).evaluate(e => { const r = e.getBoundingClientRect(); return { y: r.y, b: r.bottom }; });
+  const retrato = await caixa('.bloco:has(.retrato)'), quem = await caixa('#quem-fala');
+  assert.ok(quem.y - retrato.b <= 24, `buraco de ${quem.y - retrato.b}px`);
+});
+
+test('Desenvolvedor: cada repo em linhas alinhadas, Tirar no fim da linha e Adicionar repo como botão', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', largura: 1850 });
+  await p.waitForSelector('.es-repo');
+  const x = (sel) => p.locator(`.es-repo ${sel}`).evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right }; });
+  const repo = await x('[data-es=repo]'), projeto = await x('[data-es=projeto]'), conta = await x('[data-es=conta]'), tirar = await x('[data-tirar]'), checagem = await x('[data-es=checagem]'), preparo = await x('[data-es=preparo]');
+  assert.ok(tirar.x >= conta.r, 'Tirar depois da última coluna');
+  assert.ok(tirar.r >= conta.r && tirar.r > projeto.r, 'Tirar no fim');
+  assert.equal(checagem.x, repo.x); assert.equal(preparo.x, projeto.x);
+  assert.ok(checagem.y > repo.y);
+  const borda = await p.locator('[data-es-add]').evaluate(e => getComputedStyle(e).borderTopWidth);
+  assert.equal(borda, '1px');
+});
+
+test('Configurar o Desenvolvedor: com mudança, o Salvar vira uma barra no pé que não cobre nenhum campo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', largura: 1850, altura: 700 });
+  await p.waitForSelector('.es-repo');
+  await p.fill('[data-af=nome]', 'Outro nome');
+  await p.locator('[data-es=checagem]').scrollIntoViewIfNeeded();
+  const r = await p.evaluate(() => { const b = document.getElementById('barra-salvar').getBoundingClientRect(), c = document.querySelector('[data-es=checagem]').getBoundingClientRect(); return { bt: b.top, bb: b.bottom, bw: b.width, cb: c.bottom, ct: c.top, vh: innerHeight, cw: document.getElementById('config').getBoundingClientRect().width }; });
+  assert.ok(r.bb <= r.vh && r.bw > r.cw * 0.9, 'barra de largura toda, dentro da janela');
+  assert.ok(r.cb <= r.bt || r.ct >= r.bb, 'a barra não cobre o campo Checagem');
 });

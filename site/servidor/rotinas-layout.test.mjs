@@ -43,18 +43,28 @@ const escondido = (p, sel) => p.locator(sel).evaluate((n) => getComputedStyle(n)
 const crons = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
 const lerRotina = (raiz, id) => crons(raiz).find((c) => c.id === id);
 
-test('desligado: /rotinas dá 404 e o item Rotinas do trilho segue abrindo a seção do mapa', { skip: !CHROME, timeout: 60000 }, async (t) => {
+test('desligado: /rotinas dá 404 e o item Rotinas some do trilho e do menu do perfil', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p, url, cookie } = await abrir(t, { modulos: {}, caminho: '/mapa' });
   assert.equal((await fetch(url + '/rotinas', { headers: { cookie } })).status, 404);
-  const item = p.locator('a[data-s="rotinas"]');
-  assert.equal(await item.getAttribute('href'), '/mapa#rotinas');
-  // Casca da entrega 2: Rotinas mora no menu do perfil. Antes do primeiro /api/estado o clique não faz nada: tenta até a seção abrir.
-  for (let i = 0; i < 30 && !(await p.locator('#painel.on').count()); i++) {
-    if (!(await item.isVisible())) await p.click('#eu-botao');
-    await item.click(); await p.waitForTimeout(150);
+  assert.equal(await p.locator('a[data-s="rotinas"]').count(), 0);
+});
+
+test('ligado: Rotinas é o 4º item do trilho principal, depois de Mapa, e não está no menu do perfil', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  for (const largura of [1890, 390]) {
+    const { p } = await abrir(t, { largura });
+    const item = p.locator('#trilho a[data-s="rotinas"]');
+    assert.equal(await item.getAttribute('href'), '/rotinas');
+    assert.equal(await item.getAttribute('aria-current'), 'page');
+    assert.deepEqual(await p.locator('#trilho a').evaluateAll((as) => as.map((a) => a.dataset.s)), ['equipe', 'conexoes', 'mapa', 'rotinas']);
+    assert.equal(await p.locator('#eu-menu a[data-s="rotinas"]').count(), 0);
+    const caixa = await item.boundingBox(), trilho = await p.locator('#trilho').boundingBox();
+    assert.ok(caixa.x >= trilho.x - 1 && caixa.x + caixa.width <= trilho.x + trilho.width + 1 && caixa.y + caixa.height <= trilho.y + trilho.height + 1, `cabe no trilho a ${largura}px`);
+    if (process.env.SHOT_PREFIX) {
+      await p.screenshot({ path: `${process.env.SHOT_PREFIX}-trilho-${largura}.png` });
+      await p.evaluate(() => localStorage.setItem('revy-tema', 'dark')); await p.reload(); await p.waitForTimeout(500);
+      await p.screenshot({ path: `${process.env.SHOT_PREFIX}-trilho-escuro-${largura}.png` });
+    }
   }
-  assert.equal(await p.evaluate(() => location.pathname), '/mapa');
-  assert.equal(await p.locator('#painel.on').count(), 1);
 });
 
 test('mapa com rotina desligada (módulo desligado): texto e etiqueta de desligada, ficha com "Desligada, não roda"', { skip: !CHROME, timeout: 60000 }, async (t) => {

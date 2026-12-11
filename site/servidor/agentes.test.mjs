@@ -318,3 +318,10 @@ test('opcoesDoAgente: traz skills, projetos, comandos dos repos da esteira e o p
   assert.equal(o.esteiraPadrao.freios.voltas, 5);
   assert.equal(o.esteiraPadrao.etapas.dev, true);
 });
+
+test('opcoesDoAgente: o github do brain leva a marca do GitHub quando ela já foi baixada', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const c = opcoesDoAgente({ raiz, env: { GITHUB_TOKEN: 'x' }, pessoa: 'gustavo' }).contas.find((x) => x.id === 'github');
+  assert.equal(c.marca, '/marcas/composio/github.svg');
+});

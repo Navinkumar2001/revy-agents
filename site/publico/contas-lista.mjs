@@ -1,6 +1,7 @@
 // Peças da lista de contas ligadas, usadas pela tela Conexões e pela ficha da pessoa: uma entrada por e-mail,
 // a marca de cada app e o texto da linha. Quem desenha a interação (clique, rostos, seta) é a tela.
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
+import { nomeDoApp } from '/nomes-contas.mjs';
 import { agruparContas, chaveDaConta } from '/contas-app.mjs';
 
 export function elemento(tag, texto, classe) {
@@ -10,7 +11,7 @@ export function elemento(tag, texto, classe) {
   return n;
 }
 
-export const nomeDoApp = (toolkit) => toolkit.charAt(0).toUpperCase() + toolkit.slice(1).replaceAll('_', ' ');
+export { nomeDoApp };
 
 export function pastilha(item) {
   const m = marcaFonte(item.id, item.modelo, item.marca), chip = elemento('span', undefined, 'brand-chip' + (m?.clara ? ' light' : ''));

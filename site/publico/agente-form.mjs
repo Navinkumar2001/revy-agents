@@ -1,6 +1,7 @@
 // Formulário do agente, compartilhado por "Novo agente" e "Configurar". As partes puras (prévia, ideias, estado) não tocam o DOM.
 import { avatarHtml, escapar } from './personagens.mjs';
 import { marcaFonte } from './galaxia.mjs';
+import { nomeDaConta } from './nomes-contas.mjs';
 
 export const limiteInstrucoes = 4000, contadorDesde = 3500;
 const NOMES = {
@@ -35,9 +36,10 @@ export function estadoInicial(inicial, opcoes) {
 
 const svgDe = (m) => `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>`;
 const pastilha = (conteudo, classe = '') => `<span class="brand-chip${classe}" aria-hidden="true">${conteudo}</span>`;
-const nomeDaConta = (c) => { const t = (c.toolkit ?? '').charAt(0).toUpperCase() + (c.toolkit ?? '').slice(1); return c.apelido ? `${t} · ${c.apelido}` : t; };
+// Marcas da Composio desenhadas em preto: pedem a pastilha clara, como as de galaxia.mjs.
+const MARCAS_PRETAS = new Set(['github', 'notion']);
 function pastilhaDaConta(c) {
-  if (c.marca) return pastilha(`<img src="${escapar(c.marca)}" alt="">`);
+  if (c.marca) return pastilha(`<img src="${escapar(c.marca)}" alt="">`, MARCAS_PRETAS.has(c.toolkit) ? ' light' : '');
   const m = marcaFonte(c.toolkit);
   return m ? pastilha(svgDe(m), m.clara ? ' light' : '') : pastilha(escapar([...c.toolkit][0].toUpperCase()));
 }

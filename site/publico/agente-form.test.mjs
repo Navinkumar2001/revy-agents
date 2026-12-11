@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { nomeDaConta, nomeDoApp } from './nomes-contas.mjs';
+import { marcaFonte } from './galaxia.mjs';
 import { previaHtml, aplicarIdeia, ideiasHtml, estadoInicial, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
 
 const opcoes = {
@@ -66,4 +68,23 @@ test('ideiasHtml: "Desenvolver código" só com o módulo desenvolvedor ligado; 
   const ligado = ideiasHtml({ ...opcoes, desenvolvedor: true });
   assert.ok(ligado.includes(`data-i="${i}">Desenvolver código`));
   assert.equal((ligado.match(/<button/g) ?? []).length, IDEIAS.length);
+});
+
+test('nomeDaConta: apps da Composio com nome de tela, e o fallback põe a inicial em maiúscula', () => {
+  const nomes = { googledocs: 'Google Docs', googlecalendar: 'Google Calendar', googlesheets: 'Google Sheets', googledrive: 'Google Drive', gmail: 'Gmail', linkedin: 'LinkedIn', github: 'GitHub', notion: 'Notion', slack: 'Slack', outlook: 'Outlook' };
+  for (const [toolkit, nome] of Object.entries(nomes)) assert.equal(nomeDoApp(toolkit), nome);
+  assert.equal(nomeDoApp('hubspot'), 'Hubspot');
+  assert.equal(nomeDoApp('some_app'), 'Some app');
+  assert.equal(nomeDaConta({ id: 'ca_1', toolkit: 'googlecalendar', apelido: 'pessoal' }), 'Google Calendar · pessoal');
+});
+
+test('nomeDaConta: o github do brain não se confunde com o GitHub da Composio', () => {
+  assert.equal(nomeDaConta({ id: 'github', toolkit: 'github', apelido: '' }), 'GitHub do brain');
+  assert.equal(nomeDaConta({ id: 'ca_9', toolkit: 'github', apelido: '' }), 'GitHub');
+  assert.equal(nomeDaConta({ id: 'navegador', toolkit: 'navegador', apelido: '' }), 'Navegador');
+  assert.equal(nomeDaConta({ id: 'timesheet', toolkit: 'timesheet', apelido: 'login de quem fala' }), 'Timesheet · login de quem fala');
+});
+
+test('marcaFonte: o navegador tem a marca do Chrome, sem letra', () => {
+  assert.ok(marcaFonte('navegador').miolo.includes('#4285f4'));
 });

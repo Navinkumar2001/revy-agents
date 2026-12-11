@@ -32,7 +32,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
 <label class="campo-m">Repo<input data-es="repo" maxlength="${LIMITE}" autocomplete="off" placeholder="dono/nome" value="${escapar(r.repo)}"></label>
 <label class="campo-m">Projeto<select data-es="projeto">${opcaoHtml('', 'Escolha', r.projeto)}${comOQueTem(opcoes.projetos ?? [], r.projeto).map((p) => opcaoHtml(p, p, r.projeto)).join('')}</select></label>
 <label class="campo-m">Conta do Claude<select data-es="conta">${opcaoHtml('', 'Padrão', r.conta ?? '')}${comOQueTem(contas, r.conta).map((n) => opcaoHtml(n, n, r.conta)).join('')}</select></label>
-<button type="button" class="acao fantasma" data-tirar="${i}">Tirar</button></div>
+<button type="button" class="acao" data-tirar="${i}">Tirar</button></div>
 <label class="campo-m">Checagem<input data-es="checagem" maxlength="${LIMITE}" autocomplete="off" placeholder="npm test" value="${escapar(c.checagem)}"></label>
 <label class="campo-m">Preparo<input data-es="preparo" maxlength="${LIMITE}" autocomplete="off" placeholder="npm ci" value="${escapar(c.preparo)}"></label></li>`;
   };
@@ -41,9 +41,8 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
     return `<li><div class="linha fixa"><span class="txt"><strong>${nome}</strong><small class="es-skills">${escapar((opcoes.skills?.[id] ?? []).join(', '))}</small></span>`
       + `${travada ? '<span class="es-tag">chega depois</span>' : ''}<button type="button" class="troca" role="switch" data-etapa="${id}" aria-checked="${etapas[id] === true}" aria-label="${nome}"${travada ? ' disabled' : ''}></button></div></li>`;
   };
-  raiz.innerHTML = `<p class="es-nota">Roda com shell livre na VPS, sem sandbox.</p>
-<div class="af-bloco vidro"><h2>Como ele trabalha</h2><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul></div>
-<div class="af-bloco vidro"><h2>Repos</h2><ul class="linhas es-repos" data-es-lista></ul><button type="button" class="acao fantasma" data-es-add>Adicionar repo</button></div>
+  raiz.innerHTML = `<div class="af-bloco vidro"><h2>Como ele trabalha</h2><p class="es-nota">Roda com shell livre na VPS, sem sandbox.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul></div>
+<div class="af-bloco vidro"><h2>Repos</h2><ul class="linhas es-repos" data-es-lista></ul><button type="button" class="acao" data-es-add>Adicionar repo</button></div>
 <div class="af-bloco vidro"><h2>Freios</h2><div class="es-freios">${FREIOS.map(([k, nome, max]) => `<label class="campo-m">${nome}<input type="number" min="1" max="${max}" step="1" data-freio="${k}" value="${freios[k]}"></label>`).join('')}</div></div>`;
   const lista = raiz.querySelector('[data-es-lista]');
   const desenharRepos = () => { lista.innerHTML = repos.map(linhaRepo).join('') || '<li><p class="vazio">Nenhum repo ainda.</p></li>'; };

@@ -307,16 +307,17 @@ test('ligado: quem deixou de ser dono com a sessão aberta leva 403 e nada muda'
   assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), CRU);
 });
 
-test('página: desligado, /rotinas 404 e o trilho em /mapa#rotinas; ligado, 200 e o trilho em /rotinas', async (t) => {
+test('página: desligado, /rotinas 404 e sem item Rotinas no trilho; ligado, 200 e o trilho em /rotinas', async (t) => {
   const off = await servidor(t, ws(t, { modulos: {} }));
   assert.equal((await fetch(off.url + '/rotinas', { headers: { cookie: off.cookie } })).status, 404);
   const homeOff = await (await fetch(off.url + '/', { headers: { cookie: off.cookie } })).text();
-  assert.match(homeOff, /href="\/mapa#rotinas" data-s="rotinas"/);
+  assert.doesNotMatch(homeOff, /data-s="rotinas"|mapa#rotinas/);
   const on = await servidor(t, ws(t));
   const pag = await fetch(on.url + '/rotinas', { headers: { cookie: on.cookie } });
   assert.equal(pag.status, 200);
   assert.match(await pag.text(), /href="\/rotinas" data-s="rotinas" aria-current="page"/);
   assert.match(await (await fetch(on.url + '/', { headers: { cookie: on.cookie } })).text(), /href="\/rotinas" data-s="rotinas"/);
+  assert.doesNotMatch(await (await fetch(on.url + '/', { headers: { cookie: on.cookie } })).text(), /mapa#rotinas/);
 });
 
 test('página: quem deixou de ser dono leva 403 em /rotinas', async (t) => {
