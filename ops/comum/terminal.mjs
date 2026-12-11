@@ -12,15 +12,21 @@ export function lerEscondido(pergunta, { entrada = process.stdin, saida = proces
     saida.write(pergunta);
     entrada.setRawMode(true); entrada.resume(); entrada.setEncoding("utf8");
     let texto = "";
-    const fim = () => { entrada.off("data", ler); entrada.setRawMode(false); entrada.pause(); saida.write("\n"); };
+    // Todo caminho de saída passa por aqui: terminal de volta ao normal e nenhum ouvinte pendurado.
+    const fim = () => {
+      entrada.off("data", ler); entrada.off("end", acabou); entrada.off("close", acabou); entrada.off("error", acabou);
+      entrada.setRawMode(false); entrada.pause(); saida.write("\n");
+    };
+    const acabou = () => { fim(); falha(erroComCodigo("cancelado", "CANCELADO")); };
     const ler = (pedaco) => {
       for (const c of pedaco) {
         if (c === "\r" || c === "\n") { fim(); return ok(texto); }
-        if (c === "\u0003") { fim(); return falha(erroComCodigo("cancelado", "CANCELADO")); }
+        if (c === "\u0003") return acabou();
         if (c === "\u007f" || c === "\b") texto = [...texto].slice(0, -1).join("");
         else texto += c;
       }
     };
+    entrada.on("end", acabou); entrada.on("close", acabou); entrada.on("error", acabou);
     entrada.on("data", ler);
   });
 }
