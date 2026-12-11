@@ -264,6 +264,13 @@ test("identidade do git vazia e sem terminal: 14, com a frase, sem esperar", asy
 
 // ---- banco ----
 
+// O shell de quem já usa outro brain, o OpenClaw ou uma chave de modelo.
+const DE_FORA = {
+  ANTHROPIC_API_KEY: "de-fora", DEEPSEEK_API_KEY: "de-fora", OPENCLAW_STATE_DIR: "/outro", OPENCLAW_CONFIG_PATH: "/outro/openclaw.json",
+  OPENCLAW_HOME: "/outro", COMPOSE_PROJECT_NAME: "outro",
+};
+const DO_ENV = { BRAIN_DB_SENHA: "abc123", BRAIN_DB_PORTA: "5999", BRAIN_DB_URL: "postgres://brain:abc123@127.0.0.1:5999/brain" };
+
 function workspaceDeBanco(t) {
   const ws = temporaria(t, "instalar-banco-");
   mkdirSync(join(ws, "config"));
@@ -289,16 +296,15 @@ test("banco: sobe pelo compose com o projeto do cliente.json; senha, porta e URL
   const banco = bancoDoWorkspace(ws, {
     executar: (...a) => { chamadas.push(a); return { status: 0, stdout: "", stderr: "" }; },
     abrirBanco, dormir: async () => {},
-    ambiente: { PATH: "x", BRAIN_DB_SENHA: "de-outro-brain", BRAIN_DB_PORTA: "5434", BRAIN_DB_URL: "postgres://outro" },
+    ambiente: { ...DE_FORA, PATH: "x", BRAIN_DB_SENHA: "de-outro-brain", BRAIN_DB_PORTA: "5434", BRAIN_DB_URL: "postgres://outro" },
   });
   await banco.subir();
   const [[comando, args, opcoes]] = chamadas;
   assert.equal(comando, "docker");
   assert.deepEqual(args.slice(0, 3), ["compose", "--env-file", join(ws, ".env")]);
   assert.deepEqual(args.slice(-2), ["up", "-d"]);
-  assert.equal(opcoes.env.BRAIN_DB_PROJETO, "teste-banco");
-  // O ambiente vence o --env-file no compose: a senha de outro brain criaria o volume errado.
-  for (const nome of ["BRAIN_DB_SENHA", "BRAIN_DB_PORTA", "BRAIN_DB_URL"]) assert.equal(opcoes.env[nome], undefined);
+  // O ambiente vence o --env-file e o nome do compose.yml: com a senha ou o projeto de outro brain o volume sairia errado.
+  assert.deepEqual(opcoes.env, { ...DO_ENV, PATH: "x", BRAIN_DB_PROJETO: "teste-banco", BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws });
   assert.equal(tentativas, 3);
   await banco.migrar();
   assert.equal(await banco.saude(), true);
@@ -325,7 +331,7 @@ test("validarConfig: bash gateway.sh config validate, sem o perfil e a config de
     motor: "/motor", node: join("/node24", "node"), bash: "bash-do-git",
     executar: (...a) => { chamadas.push(a); return { status: 0 }; },
     ambiente: {
-      Path: "antigo", PATH: "repetido", OUTRA: "fica", BRAIN_PERFIL: "gab", BRAIN_RAIZ: "/outro", BRAIN_CONFIG: "x.json", BRAIN_CONFIG_GERAR: "0",
+      ...DE_FORA, Path: "antigo", PATH: "repetido", OUTRA: "fica", BRAIN_PERFIL: "gab", BRAIN_RAIZ: "/outro", BRAIN_CONFIG: "x.json", BRAIN_CONFIG_GERAR: "0",
       BRAIN_WORKSPACE: "/outro", BRAIN_DB_PORTA: "5434",
     },
   });
@@ -334,7 +340,7 @@ test("validarConfig: bash gateway.sh config validate, sem o perfil e a config de
   assert.ok(args[0].endsWith("/motor/ops/agente/gateway.sh"), args[0]);
   assert.deepEqual(args.slice(1), ["config", "validate"]);
   assert.equal(cwd, ws);
-  assert.deepEqual(env, { Path: `${join("/node24")}${delimiter}antigo`, OUTRA: "fica", BRAIN_MOTOR: "/motor", BRAIN_WORKSPACE: ws });
+  assert.deepEqual(env, { ...DO_ENV, Path: `${join("/node24")}${delimiter}antigo`, OUTRA: "fica", BRAIN_MOTOR: "/motor", BRAIN_WORKSPACE: ws });
 });
 
 const BASH = acharBash();
@@ -351,13 +357,13 @@ test("validarConfig com o gateway.sh de verdade: config gerada no perfil do work
   writeFileSync(join(motor, "node_modules", "pg", "index.js"), "module.exports = {};\n");
   const bin = join(motor, "runtime", "node_modules", ".bin");
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "openclaw"), '#!/usr/bin/env bash\necho "OPENCLAW-FALSO $*"\n');
+  writeFileSync(join(bin, "openclaw"), '#!/usr/bin/env bash\necho "OPENCLAW-FALSO $* [${OPENCLAW_STATE_DIR:-}${OPENCLAW_CONFIG_PATH:-}${OPENCLAW_HOME:-}]"\n');
   chmodSync(join(bin, "openclaw"), 0o755);
-  const ambiente = { ...process.env, HOME: casa, USERPROFILE: casa, BRAIN_PERFIL: "outro-brain" };
+  const ambiente = { ...process.env, ...DE_FORA, HOME: casa, USERPROFILE: casa, BRAIN_PERFIL: "outro-brain" };
   let saida;
   const validarConfig = (alvo) => (saida = validarConfigDoGateway(alvo, { motor, ambiente }));
   assert.equal(await instalar({ workspace: ws }, dep({ motor, validarConfig })), SAIDA.faltaSenha, linhas.join("\n"));
-  assert.match(saida.stdout, /OPENCLAW-FALSO --profile revy config validate/);
+  assert.match(saida.stdout, /OPENCLAW-FALSO --profile revy config validate \[\]/);
   assert.equal(existsSync(join(casa, ".openclaw-revy", "openclaw.json")), true);
   for (const d of [".openclaw", ".openclaw-outro-brain"]) assert.equal(existsSync(join(casa, d)), false);
 });

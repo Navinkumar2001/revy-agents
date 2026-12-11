@@ -81,6 +81,50 @@ test("rodar fora do modo local: o perfil do cliente.json vai ao filho, mas o PAT
   assert.equal("BRAIN_PERFIL" in env, false);
 });
 
+// Variável de usuário do Windows, ou do shell, que é de outra instalação.
+const DE_FORA = {
+  ANTHROPIC_API_KEY: "de-fora", DEEPSEEK_API_KEY: "de-fora", OPENCLAW_STATE_DIR: "C:\\outro", OPENCLAW_CONFIG_PATH: "C:\\outro\\openclaw.json",
+  OPENCLAW_HOME: "C:\\outro", COMPOSE_PROJECT_NAME: "outro",
+};
+
+test("rodar, local: chave de modelo e OPENCLAW_* de fora não chegam ao serviço; as do .env do workspace chegam", () => {
+  const ws = workspaceLocal();
+  writeFileSync(join(ws, ".env"), "DEEPSEEK_API_KEY=do-workspace\nOPENCLAW_GATEWAY_TOKEN=abc\nBRAIN_PERFIL=do-env\nTZ=UTC\n");
+  const motor = join(ws, "motor");
+  const ambiente = { ...DE_FORA, Path: "x", TZ: "America/Sao_Paulo", BRAIN_WORKSPACE: "C:\\outro", BRAIN_RAIZ: "C:\\outro" };
+  for (const nome of ["gateway", "painel"]) {
+    let env;
+    rodar(nome, { raiz: ws, motor, node: NODE, bash: "bash", ambiente, executar: (comando, args, opcoes) => ((env = opcoes.env), { status: 0 }) });
+    delete env.BRAIN_SERVICO_LOG;
+    assert.deepEqual(env, {
+      DEEPSEEK_API_KEY: "do-workspace", OPENCLAW_GATEWAY_TOKEN: "abc", BRAIN_PERFIL: "revy", TZ: "America/Sao_Paulo",
+      Path: [dirname(NODE), "x"].join(delimiter), BRAIN_MOTOR: motor, BRAIN_WORKSPACE: ws, BRAIN_RAIZ: ws,
+    });
+  }
+});
+
+test("rodar fora do modo local: o ambiente do filho é o de sempre, com o que veio de fora e sem o .env", () => {
+  const ws = workspaceLocal({ perfil: "revy" });
+  writeFileSync(join(ws, ".env"), "DEEPSEEK_API_KEY=do-workspace\n");
+  const motor = join(ws, "motor");
+  const bash = "C:\\Program Files\\Git\\bin\\bash.exe";
+  const base = { ...DE_FORA, TZ: "America/Sao_Paulo" };
+  const envDe = (nome, extra) => {
+    let env;
+    rodar(nome, { raiz: ws, motor, node: NODE, executar: (comando, args, opcoes) => ((env = opcoes.env), { status: 0 }), ...extra });
+    return env;
+  };
+  // Linux: bash do PATH, nada muda no PATH.
+  assert.deepEqual(envDe("painel", { bash: "bash", ambiente: { ...base, PATH: "/usr/bin" } }), {
+    ...base, PATH: "/usr/bin", BRAIN_PERFIL: "revy", BRAIN_MOTOR: motor, BRAIN_WORKSPACE: ws,
+  });
+  // Windows: Git Bash na frente, uma chave só.
+  assert.deepEqual(envDe("gateway", { bash, ambiente: { ...base, PATH: "velho", Path: "atual", BRAIN_PERFIL: "outro", BRAIN_RAIZ: "C:\\outro" } }), {
+    ...base, Path: [dirname(bash), resolve(dirname(bash), "..", "usr", "bin"), "atual"].join(delimiter),
+    BRAIN_PERFIL: "outro", BRAIN_MOTOR: motor, BRAIN_WORKSPACE: ws, BRAIN_RAIZ: ws, BRAIN_SERVICO_LOG: join(ws, ".git", "brain-servico-gateway.log"),
+  });
+});
+
 // Duas instalações no mesmo PC: o gateway deste workspace, o de outro workspace (com nome parecido), os órfãos.
 function processosDeDoisWorkspaces(ws) {
   return [

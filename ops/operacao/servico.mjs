@@ -38,11 +38,12 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, posix, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
+import { ambienteLocal, comNaFrenteDoPath } from "../comum/ambiente-local.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente, perfilDoOpenClaw } from "../comum/cliente.mjs";
 
@@ -137,26 +138,20 @@ export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPa
       writeSync(log, "Git Bash não encontrado: instale o Git for Windows\n");
       return 1;
     }
-    const env = ambienteComRaizes(raiz, { env: ambiente, motor });
+    // Na instalação local, chave de modelo e caminho do OpenClaw só do .env do workspace.
+    const { local } = lerCliente(raiz);
+    let env = ambienteComRaizes(raiz, { env: local ? ambienteLocal(raiz, { ambiente }) : ambiente, motor });
     // O filho usa o perfil desta instalação (o gateway.sh, o timer e o painel falam com o mesmo ~/.openclaw-<perfil>).
     const perfil = perfilDoOpenClaw({ env: ambiente, raiz });
-    if (perfil && !env.BRAIN_PERFIL) env.BRAIN_PERFIL = perfil;
+    if (perfil) env.BRAIN_PERFIL = perfil;
     // ops/operacao/timer.mjs chama `bash ops/agente/gateway.sh` pelo PATH: o do Git tem de vir antes do System32.
     // Na instalação local o node do serviço vem antes de tudo: o gateway.sh e o openclaw acham o node pelo PATH,
     // e o do sistema pode ser outro (mais velho).
     const naFrente = [
-      ...(lerCliente(raiz).local ? [dirname(node)] : []),
+      ...(local ? [dirname(node)] : []),
       ...(bash !== "bash" ? [dirname(bash), resolve(dirname(bash), "..", "usr", "bin")] : []),
     ];
-    if (naFrente.length) {
-      // No Windows alguns hosts entregam PATH e Path ao mesmo tempo. O spawn preserva só
-      // uma das duas sem garantir qual; se a antiga vencer, o Git Bash perde /usr/bin.
-      const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
-      const atual = env.Path ?? env.PATH ?? env[chaves[0]];
-      const chave = chaves.includes("Path") ? "Path" : (chaves[0] ?? "PATH");
-      for (const duplicada of chaves) delete env[duplicada];
-      env[chave] = [...naFrente, atual].filter(Boolean).join(delimiter);
-    }
+    if (naFrente.length) env = comNaFrenteDoPath(env, naFrente);
     // O Git Bash não escreve num handle que o node abriu só para acrescentar: a saída sumia e
     // o `set -e` do gateway.sh saía com 1 no primeiro echo. O próprio bash abre o log com >>.
     if (servico.bash) env.BRAIN_SERVICO_LOG = arquivo;

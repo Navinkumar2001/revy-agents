@@ -15,10 +15,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { CONECTE_UM_MODELO, lerModelo, modeloDoConectado, provedoresConectados, salvarModelo } from "../agente/modelo.mjs";
+import { ambienteLocal, comNaFrenteDoPath } from "../comum/ambiente-local.mjs";
 import { abrir, comandoDeSubir, migrar, saude, urlDoBanco } from "../comum/banco.mjs";
 import { arquivoModelo } from "../comum/caminhos.mjs";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
@@ -54,23 +55,11 @@ async function ateDarCerto(conferir, { limiteMs, passoMs, dormir }) {
   }
 }
 
-// Ambiente dos filhos desta instalação. Tanto no compose quanto no gateway.sh o ambiente vence o .env, e quem chama
-// pode ser o agente de outro brain da máquina: sai o que aponta outro perfil ou config e tudo o que o .env define.
+// Ambiente dos filhos do instalador: o da instalação local, sem o perfil e a config que o shell apontar.
 function ambienteDaInstalacao(workspace, { motor, ambiente }) {
-  const env = { ...ambiente };
-  for (const nome of ["BRAIN_PERFIL", "BRAIN_RAIZ", "BRAIN_CONFIG", "BRAIN_CONFIG_GERAR", ...Object.keys(lerVariaveis(workspace))]) delete env[nome];
+  const env = ambienteLocal(workspace, { ambiente });
+  for (const nome of ["BRAIN_PERFIL", "BRAIN_RAIZ", "BRAIN_CONFIG", "BRAIN_CONFIG_GERAR"]) delete env[nome];
   return ambienteComRaizes(workspace, { env, motor });
-}
-
-// No Windows o ambiente pode trazer PATH e Path juntos, e o filho fica com um só: aqui sobra uma chave.
-function comNaFrenteDoPath(env, pasta) {
-  const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
-  const chave = chaves.includes("Path") ? "Path" : (chaves[0] ?? "PATH");
-  const atual = env[chave];
-  const novo = { ...env };
-  for (const k of chaves) delete novo[k];
-  novo[chave] = [pasta, atual].filter(Boolean).join(delimiter);
-  return novo;
 }
 
 // O Postgres deste workspace, com a URL só do .env dele. `subir` volta quando o banco responde.
@@ -101,7 +90,7 @@ export function bancoDoWorkspace(workspace, { motor = raizDoMotor(), executar = 
 // Gera a config do gateway no perfil desta instalação e a confere com o OpenClaw do motor. Devolve o resultado do processo.
 export function validarConfigDoGateway(workspace, { motor = raizDoMotor(), executar = spawnSync, node = process.execPath, ambiente = process.env, bash = acharBash({ ambiente }) } = {}) {
   const script = join(motor, "ops", "agente", "gateway.sh").split(sep).join("/");
-  const env = comNaFrenteDoPath(ambienteDaInstalacao(workspace, { motor, ambiente }), dirname(node));
+  const env = comNaFrenteDoPath(ambienteDaInstalacao(workspace, { motor, ambiente }), [dirname(node)]);
   return executar(bash, [script, "config", "validate"], { cwd: workspace, env, encoding: "utf8", timeout: TETO_CONFIG_MS, maxBuffer: MAX_SAIDA, windowsHide: true });
 }
 
