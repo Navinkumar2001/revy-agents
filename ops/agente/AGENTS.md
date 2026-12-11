@@ -1,0 +1,28 @@
+# ops/agente
+
+A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes existem e como um passa trabalho a outro.
+
+## Entradas
+
+- `config.mjs`: gera a config do gateway a partir de `config/pessoas.json` (`node ops/agente/config.mjs [--raiz <dir>]` imprime o JSON).
+  Cada pessoa vira um servidor MCP da pasta da empresa, uma entrada de agente e, se tem Telegram, um binding.
+  Sem segredo na saída: segredo entra por `${VARIAVEL}` do `.env`, trocada pelo OpenClaw.
+- `gateway.sh`: sobe o gateway ou repassa um comando do `openclaw` no perfil do brain (`BRAIN_PERFIL`, `BRAIN_CONFIG`).
+  `bash ops/agente/gateway.sh config validate` valida a config gerada. Pré-requisito: plugin `@openclaw/parallel-plugin`.
+- `agentes.mjs`: registro `config/agentes.json`. A Revy sempre existe; entrada no gateway é `pessoa` (a Revy) ou `pessoa--agente`.
+- `delegacao.mjs`: a Revy da pessoa passa um pedido a um agente dela, em processo à parte; resposta acima de 45 s volta pelo canal.
+- `plugin/`: plugin `brain-tetos`, roda dentro do gateway (teto de tools por turno, gasto por pessoa por dia, guarda de aprovação).
+  Só liga ganchos; a regra mora em `ops/operacao/consumo.mjs` e `ops/aprovacao/`.
+- `modelo.mjs`, `provedor.mjs`, `passos.mjs`, `contexto.mjs`: modelos e esforço, provedor, passos mostrados no painel, contexto do turno.
+- `portao-delegacao.md`: medição da entrega 7 (histórico).
+
+## Invariantes
+
+- O agente não edita a config do gateway: ela é regenerada a cada subida. Pessoa ou agente novo entra em `config/pessoas.json` ou `config/agentes.json`, não em `config.mjs`.
+- O plugin roda no processo do OpenClaw e importa código do motor: ache o motor por `raizDoMotor()` (`ops/agente/plugin/raizes.test.mjs` trava isso).
+- Um "sim" falado não aprova nada: só canal de texto ou botão do cartão (`plugin/voz.test.mjs`).
+- Mudou `config.mjs`: rode `config.test.mjs`; ele checa a forma exata da config por cenário.
+
+## Testar
+
+`node --test ops/agente/config.test.mjs` (e o arquivo da área). Os testes do plugin sobem um subprocesso com uma `api` de mentira.
