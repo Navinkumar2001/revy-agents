@@ -188,7 +188,7 @@ function trocadoEmTudo(pix, texto) {
   return l.notas;
 }
 
-test("a chave PIX é achada com qualquer pontuação, mas não dentro de um número ou palavra maior", () => {
+test("a chave PIX é achada com qualquer pontuação; fora da grafia guardada, não dentro de um número ou palavra maior", () => {
   const UUID = "00000000-aaaa-4bbb-8ccc-dddddddddddd";
   const casos = [
     ...["111.222.333-00", "11122233300"].flatMap((pix) => ["111.222.333-00", "11122233300", "111 222 333 / 00"].map((dita) => [pix, dita])),
@@ -199,9 +199,16 @@ test("a chave PIX é achada com qualquer pontuação, mas não dentro de um núm
   for (const [pix, dita] of casos) assert.equal(trocadoEmTudo(pix, `a chave é ${dita}, ok?`), "a chave é {{pix}}, ok?", `${pix} dita ${dita}`);
 
   for (const [pix, texto] of [
-    ["111.222.333-00", "pedido 9111222333001"], ["111.222.333-00", "pedido 111222333001"], ["111.222.333-00", "pedido 911122233300"], ["111.222.333-00", "nota x11122233300"],
-    [UUID, `f${UUID}`], ["loja_falsa@exemplo.com", "loja falsa exemplo com"],
+    ["111.222.333-00", "pedido 9111222333001"], ["111.222.333-00", "pedido 111222333001"], ["111.222.333-00", "pedido 911122233300"], [UUID, `f${UUID.replaceAll("-", "")}`],
+    ["loja_falsa@exemplo.com", "loja falsa exemplo com"],
   ]) assert.equal(trocadoEmTudo(pix, texto), texto);
+
+  // Colada em outra coisa: a grafia guardada sai sempre, e chave só de números não se importa com letra em volta.
+  for (const [pix, texto, esperado] of [
+    ["111.222.333-00", "pix 111.222.333-00reais", "pix {{pix}}reais"], ["111.222.333-00", "pix11122233300reais", "pix{{pix}}reais"], ["111.222.333-00", "nota x11122233300", "nota x{{pix}}"],
+    ["5551999990077", "pix:+5551999990077reais", "pix:{{pix}}reais"],
+    [UUID, `f${UUID}`, "f{{pix}}"],
+  ]) assert.equal(trocadoEmTudo(pix, texto), esperado);
 });
 
 test("chave com menos de 8 letras e números só troca escrita igual", () => {

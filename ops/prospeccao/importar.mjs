@@ -41,13 +41,16 @@ export const variavelDoPix = (agente) => `PROSPECCAO_PIX_${agente.toUpperCase().
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const contarPor = (lista, campo) => lista.reduce((n, l) => ({ ...n, [l[campo]]: (n[l[campo]] ?? 0) + 1 }), {});
 
-// A chave como alguém a digitaria: os mesmos caracteres, com ou sem separador entre eles, e nunca dentro de um número ou
-// palavra maior. O que não é separador (o @ de um e-mail) tem de estar lá. Chave curta casaria à toa: só escrita igual.
+// A chave PIX num texto: a grafia guardada casa sempre, mesmo colada em letra ou número. Além dela, a chave como alguém
+// a digitaria: os mesmos caracteres, com ou sem separador entre eles, fora de um número maior (e de uma palavra maior, se
+// a chave tem letra). O que não é separador (o @ de um e-mail) tem de estar lá. Chave curta casaria à toa: só a guardada.
 // Sem diferenciar maiúscula: `enviadasPelaIA` vem em minúsculas.
 function regexDaChave(pix) {
   if ((pix.match(/[\p{L}\p{N}]/gu) ?? []).length < 8) return new RegExp(escapar(pix), "gi");
-  const caracteres = [...pix.replace(/[\s.\-/()+]/g, "")].map(escapar).join("[\\s.\\-/()+]*");
-  return new RegExp(`(?<![\\p{L}\\p{N}])\\+?${caracteres}(?![\\p{L}\\p{N}])`, "giu");
+  const caracteres = pix.replace(/[\s.\-/()+]/g, "");
+  const vizinho = /^\d+$/.test(caracteres) ? "\\d" : "[\\p{L}\\p{N}]";
+  const digitada = [...caracteres].map(escapar).join("[\\s.\\-/()+]*");
+  return new RegExp(`\\+?(?:${escapar(pix)}|(?<!${vizinho})${digitada}(?!${vizinho}))`, "giu");
 }
 
 // Troca a chave PIX por `{{pix}}` em todo texto de `v`.
