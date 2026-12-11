@@ -180,6 +180,7 @@ test('PAINEL_DONO escolhe entre vários; sem .env fica indisponível', async t =
  assert.equal(criarAgente({ raiz: unico, env: {} }).estado().aviso, CONECTE_UM_MODELO);
  assert.equal(criarAgente({ raiz: unico, env: { OPENCODE_API_KEY: 'x' } }).estado().aviso, null);
  await assert.rejects(criarAgente({ raiz: unico, env: {} }).enviar({ texto: 'oi', conversa: randomUUID() }), (e) => e.status === 503 && e.message === CONECTE_UM_MODELO);
+ assert.equal(criarAgente({ raiz: unico, env: {} }).cancelar({ conversa: randomUUID() }), false);
 });
 
 test('fila mostra atual/mudou, aprova edição, recusa, e detecta arquivo mudado', async t => {

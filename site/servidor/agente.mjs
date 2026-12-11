@@ -175,7 +175,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const aviso = conferirEnv && !provedoresConectados(env).length ? CONECTE_UM_MODELO : null;
     return { disponivel: dono !== null, dono, motivo, aviso };
   }
-  // Sem dono ou sem modelo conectado o pedido para aqui; só `andamento` segue devolvendo lista vazia.
+  // Sem dono ou sem modelo conectado o pedido para aqui; `andamento` e `cancelar` não barram por falta de modelo: sem modelo não há turno a parar nem lista a mostrar.
   function exigir(atual) {
     if (!atual.disponivel) throw erro(503, atual.motivo);
     if (atual.aviso) throw erro(503, atual.aviso);
@@ -318,7 +318,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   // O botão de parar. Sem turno em andamento não há o que fazer: devolve false.
   function cancelar({ conversa, pessoa } = {}) {
     const atual = estado(pessoa);
-    exigir(atual);
+    if (!atual.disponivel) throw erro(503, atual.motivo);
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     const turno = ocupados.get(chave(atual.dono, conversa));
     if (!turno?.parar) return false;
