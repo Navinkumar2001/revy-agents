@@ -25,7 +25,8 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000 } = {}) {
   }
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: lista }));
   // cinco rotinas sem agente (giram em volta da Revy, espalhadas) e uma por agente
-  const crons = [1, 2, 3, 4, 5].map(i => ({ id: 'solta-' + i, pessoa: 'ana', horario: '0 8 * * *' }));
+  // solta-1 tem um horário que o descritor não sabe dizer ("Horário personalizado").
+  const crons = [1, 2, 3, 4, 5].map(i => ({ id: 'solta-' + i, pessoa: 'ana', horario: i === 1 ? '0 8 */2 * *' : '0 8 * * *' }));
   for (const id of Object.keys(lista)) crons.push({ id: 'de-' + id, pessoa: 'ana', agente: id, horario: '0 9 * * *' });
   await writeFile(join(raiz, relativo.crons), JSON.stringify(crons));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
@@ -129,6 +130,20 @@ test('a busca ignora acento: "financas" acha Finanças', { skip: !CHROME, timeou
   await p.fill('#busca', 'financas');
   await p.waitForSelector('#ficha.on');
   assert.equal(await p.locator('#detalhe a[href="/conversa?agente=financas"]').count(), 1);
+});
+
+test('fichas em palavras: a pessoa conta "Rotinas", e o horário personalizado guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.goto(p.url().replace(/#.*$/, '') + '#pessoas'); await p.reload();
+  await p.locator('button.linha[data-k="pessoa:ana"]').click();
+  await p.waitForSelector('#ficha.on');
+  const rotulos = await p.locator('#detalhe dt').allTextContents();
+  assert.ok(rotulos.includes('Rotinas') && !rotulos.includes('Crons'), rotulos.join(', '));
+  await p.locator('#nos-do-mapa li[data-id="cron:solta-1"] button, button.linha[data-k="cron:solta-1"]').first().evaluate(b => b.click());
+  const quando = p.locator('#detalhe dt', { hasText: 'Quando' }).locator('xpath=following-sibling::dd[1]');
+  await quando.waitFor();
+  assert.equal(await quando.textContent(), 'Horário personalizado');
+  assert.equal(await quando.getAttribute('title'), '0 8 */2 * *');
 });
 
 test('/mapa#pessoas: escolher uma pessoa mantém a ficha aberta depois da leitura seguinte', { skip: !CHROME, timeout: 60000 }, async t => {

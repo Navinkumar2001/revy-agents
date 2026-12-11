@@ -326,3 +326,14 @@ test('página: quem deixou de ser dono leva 403 em /rotinas', async (t) => {
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ bia: { dono: true }, ana: {} }));
   assert.equal((await fetch(url + '/rotinas', { headers: { cookie } })).status, 403);
 });
+
+test('horário que o descritor não sabe dizer: Rotinas e Mapa mandam personalizado, e a tela põe o cron na dica', async (t) => {
+  const crons = [...CRONS, { id: 'r9', pessoa: 'ana', nome: 'Dia sim, dia não', horario: '0 8 */2 * *', pedido: 'olhar', enviaPara: [] }];
+  const raiz = ws(t, { crons });
+  const tela = estadoRotinas(raiz, { agora: AGORA }).rotinas;
+  assert.equal(tela.find((r) => r.id === 'r9').personalizado, true);
+  assert.equal('personalizado' in tela.find((r) => r.id === 'r1'), false);
+  const mapa = (await snapshot({ raiz, agora: AGORA, buscar: async () => ({ json: async () => ({ ready: true, failing: [] }) }) })).crons;
+  assert.equal(mapa.find((c) => c.id === 'r9').personalizado, true);
+  assert.equal('personalizado' in mapa.find((c) => c.id === 'r1'), false);
+});

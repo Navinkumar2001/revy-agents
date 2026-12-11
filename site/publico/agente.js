@@ -39,7 +39,7 @@ const inicial = { ...agente, contas: agente.contas.filter((c) => idsDasOpcoes.ha
 document.title = `Configurar ${agente.nome} · Revy`;
 const relogio = '<span class="brand-chip" aria-hidden="true"><svg viewBox="0 0 24 24" class="inline-icon"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span>';
 // Sem frase curta para o horário (HORARIO_PERSONALIZADO em ops/aprovacao/crons.mjs): o cron cru fica na dica.
-const dicaDoCron = (r) => (r.quando === 'Horário personalizado' && r.horario ? ` title="${escapar(r.horario)}"` : '');
+const dicaDoCron = (r) => (r.personalizado && r.horario ? ` title="${escapar(r.horario)}"` : '');
 const linhaRotina = (r) => `<li><div class="linha fixa">${relogio}<span class="txt"><strong>${escapar(r.nome)}</strong><small${dicaDoCron(r)}>${escapar(r.quando ?? '')}</small></span><button type="button" class="troca" role="switch" data-r="${escapar(r.id)}" aria-checked="${r.ligada === true}" aria-label="${escapar(r.nome)}"></button></div></li>`;
 function pastilhaSumida(c) {
   const m = marcaFonte(c.toolkit);

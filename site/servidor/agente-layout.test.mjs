@@ -134,7 +134,7 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
 
 test('Configurar: rotina sem frase curta diz "Horário personalizado" e guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ctx => ctx.route('**/api/rotinas', r => r.fulfill({ json: { rotinas: [
-    { id: 'r1', agente: 'financas', nome: 'Dia sim, dia não', quando: 'Horário personalizado', horario: '0 8 */2 * *', ligada: true },
+    { id: 'r1', agente: 'financas', nome: 'Dia sim, dia não', quando: 'Horário personalizado', personalizado: true, horario: '0 8 */2 * *', ligada: true },
     { id: 'r2', agente: 'financas', nome: 'Conferir faturas', quando: 'Todo dia, às 18:00', horario: '0 18 * * *', ligada: true },
   ] } })) });
   await p.waitForSelector('#rotinas .troca');

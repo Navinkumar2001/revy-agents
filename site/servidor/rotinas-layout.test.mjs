@@ -139,6 +139,8 @@ test('cor só para estado: a hora prevista de hoje e a faixa do dia todo não us
   assert.ok(!ambar.includes(await cor(faixa.locator('.faixa-hora'))), 'a frequência da faixa sem âmbar');
   const css = readFileSync(new URL('../publico/rotinas.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css.match(/\.faixa\{[^}]*\}/)[0], /--warn|--amber/, 'a faixa não puxa a cor de atenção');
+  // Na ficha também: a próxima vez e o ícone não são estado.
+  for (const sel of ['.ficha-ico', '.ficha-proxima b']) assert.doesNotMatch(css.match(new RegExp(sel.replace(/\./g, '\\.') + '\\{[^}]*\\}'))[0], /--warn|--amber/, sel);
 });
 
 test('a ficha diz o horário em palavras; o que não cabe numa frase diz "Horário personalizado" e guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async (t) => {

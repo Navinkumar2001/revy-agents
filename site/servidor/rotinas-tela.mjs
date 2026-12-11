@@ -2,7 +2,7 @@
 // Texto livre não sai daqui: o pedido, o `erro` e o `motivo` do log e os destinos escritos à mão ficam no servidor;
 // a página recebe só rótulos fixos, o nome da rotina e horários.
 import { existsSync, readFileSync } from 'node:fs';
-import { descreverHorario, eDeUmaVez, execucoesDoDia, lerCrons, rotinaLigada, validarHorario } from '../../ops/aprovacao/crons.mjs';
+import { descreverHorario, HORARIO_PERSONALIZADO, eDeUmaVez, execucoesDoDia, lerCrons, rotinaLigada, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { ligarRotina, mudarHorarioDaRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { arquivoCronsLog, relativo } from '../../ops/comum/caminhos.mjs';
@@ -127,6 +127,8 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
       nome: nome && nome.length <= MAX_NOME && !CONTROLE.test(nome) ? nome : cron.id,
       horario,
       quando: descreverHorario(cron.horario),
+      // A tela decide a dica pelo campo, não comparando a frase.
+      ...(descreverHorario(cron.horario) === HORARIO_PERSONALIZADO && { personalizado: true }),
       ligada,
       deUmaVez,
       canal: canalDaRotina(cron, registro),

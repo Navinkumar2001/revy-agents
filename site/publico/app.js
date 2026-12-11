@@ -31,7 +31,8 @@ function hora(v) {
   return v?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'Sem registro';
 }
 function campos(campos) {
-  const lista=elemento('dl');for(const [nome,valor] of campos)lista.append(elemento('dt',nome),elemento('dd',String(valor)));return lista;
+  // O terceiro item, quando vem, é a dica do valor (o cron cru do horário personalizado).
+  const lista=elemento('dl');for(const [nome,valor,dica] of campos){const dd=elemento('dd',String(valor));if(dica)dd.title=dica;lista.append(elemento('dt',nome),dd);}return lista;
 }
 function nomePessoa(id) {return estado.pessoas.find(p=>p.id===id)?.nome || id;}
 // O perfil em foco: a pessoa escolhida, ou a dona do cron escolhido. Filtra rotinas, erros e atividade.
@@ -75,7 +76,7 @@ function desenharDetalhe(item,tipo) {
   else if(tipo==='pessoa') {
     d.append(elemento('p',item.papel==='dono'?'Perfil do dono do escritório.':'Perfil de colaborador do escritório.'),campos([
       ['Última atividade',hora(item.ultimaAtividade)],['Eventos recentes',item.eventosRecentes],
-      ['Falhas em 24h',item.falhasRecentes],['Crons',item.crons],
+      ['Falhas em 24h',item.falhasRecentes],['Rotinas',item.crons],
       ['Telegram',item.telegram?'Configurado; sem medição':'Não configurado'],
     ]),elemento('p','Contagens dos registros disponíveis. Sem medição de presença online.'));
   }
@@ -88,7 +89,7 @@ function desenharDetalhe(item,tipo) {
     if(item.coleta)d.append(coletaDoApp(item));
     if(['composio','oauth'].includes(item.remocao?.tipo))d.append(ferramentasDoApp(item));
   }
-  if(tipo==='cron')d.append(campos([['Pessoa',nomePessoa(item.pessoa)],['Quando',item.quando||item.horario||'Inválido'],['Próxima',item.status==='desligada'?'Desligada, não roda':item.proxima?hora(item.proxima):'Fora dos próximos 7 dias'],['Última',hora(item.ultima)],['Resultado',item.resultado],['Estado',item.status]]));
+  if(tipo==='cron')d.append(campos([['Pessoa',nomePessoa(item.pessoa)],['Quando',item.quando||item.horario||'Inválido',item.personalizado?item.horario:''],['Próxima',item.status==='desligada'?'Desligada, não roda':item.proxima?hora(item.proxima):'Fora dos próximos 7 dias'],['Última',hora(item.ultima)],['Resultado',item.resultado],['Estado',item.status]]));
   if(tipo==='cron')d.append(oQueFaz(item));
   if(tipo==='cron'&&item.liberar?.length)d.append(liberarNaRotina(item));
   if(tipo==='skill')d.append(elemento('p',item.descricao));

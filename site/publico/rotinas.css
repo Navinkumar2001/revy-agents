@@ -199,7 +199,7 @@
 @keyframes fundo-entra{from{opacity:0}}
 .ficha-rolo{flex:1;min-height:0;overflow:auto;padding:24px 24px 12px;overscroll-behavior:contain}
 .ficha-cab{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:14px;align-items:center}
-.ficha-ico{display:grid;place-items:center;width:48px;height:48px;border-radius:13px;background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--amber)}
+.ficha-ico{display:grid;place-items:center;width:48px;height:48px;border-radius:13px;background:var(--raised);border:1px solid var(--line);color:var(--text)}
 .ficha-ico svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ficha-rotina[data-ligada=false] .ficha-ico{background:var(--raised);color:var(--muted)}
 .ficha-titulo{min-width:0}
@@ -233,7 +233,7 @@
 .ficha-bloco h3{margin:0 0 12px;font-size:13px;font-weight:650;color:var(--muted)}
 .ficha-quando{margin:0;font-size:17px;font-weight:650;letter-spacing:-.02em}
 .ficha-proxima{margin:6px 0 0;font-size:13px;color:var(--muted)}
-.ficha-proxima b{color:var(--amber);font-weight:650}
+.ficha-proxima b{color:var(--text);font-weight:650}
 .ficha-horario{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px 14px;margin-top:18px}
 .campo{display:grid;gap:8px;min-width:0}
 .campo-hora{flex:0 0 auto}

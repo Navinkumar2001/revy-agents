@@ -243,7 +243,7 @@ function preencherFicha(id) {
   if (!salvando) { $('ficha-ligada').setAttribute('aria-checked', String(r.ligada)); textoLigada(r); }
   $('ficha-quando').textContent = r.quando;
   // Sem frase curta para o horário (HORARIO_PERSONALIZADO em ops/aprovacao/crons.mjs): o cron cru fica na dica.
-  if (r.quando === 'Horário personalizado' && r.horario) $('ficha-quando').title = r.horario; else $('ficha-quando').removeAttribute('title');
+  if (r.personalizado && r.horario) $('ficha-quando').title = r.horario; else $('ficha-quando').removeAttribute('title');
   proximaTexto(r);
   const editavel = r.editavel && !r.deUmaVez;
   $('ficha-horario').hidden = !editavel;

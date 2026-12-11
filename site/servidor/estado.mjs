@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { casa, descreverHorario, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
+import { casa, descreverHorario, HORARIO_PERSONALIZADO, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { prontasParaLiberar } from '../../ops/aprovacao/rotinas.mjs';
 import { verificar } from '../../ops/operacao/vigia.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
@@ -151,6 +151,7 @@ function projetarCron(cron, agora, atividade) {
     ...(nome && nome.length <= 60 && !CONTROLE.test(nome) ? { nome } : {}),
     horario,
     quando: descreverHorario(cron.horario),
+    ...(descreverHorario(cron.horario) === HORARIO_PERSONALIZADO && { personalizado: true }),
     proxima,
     status,
     ultima: ultima?.quando ?? null,
