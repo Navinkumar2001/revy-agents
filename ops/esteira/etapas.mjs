@@ -206,9 +206,9 @@ function numeradosDaSecao(textoSpec, titulo) {
   for (const l of linhas.slice(ini + 1)) {
     if (/^##\s/.test(l)) break;
     const novo = l.match(/^(\s*)(\d+)[.)]\s+(.*)$/);
-    // Só as linhas no recuo do primeiro item abrem item novo; passos numerados mais fundo são continuação.
-    if (novo && (recuo === null || novo[1].length === recuo)) {
-      recuo ??= novo[1].length;
+    // Linha numerada no recuo do item aberto, ou menos, abre item novo; mais funda é passo dele (continuação).
+    if (novo && (recuo === null || novo[1].length <= recuo)) {
+      recuo = novo[1].length;
       itens.push({ numero: Number(novo[2]), texto: novo[3] });
     }
     else if (itens.length && l.trim()) itens[itens.length - 1].texto += "\n" + l.trim();
@@ -221,9 +221,21 @@ export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
 export const lerCriterios = (textoSpec) => itensDaSecao(textoSpec, "Critérios de aceite");
 export const criteriosDoSpec = (textoSpec) => numeradosDaSecao(textoSpec, "Critérios de aceite");
 
+// O primeiro número de critério que aparece duas vezes ("1. 1. 1." do Markdown), ou null. Com ele o spec não vale: o QA
+// conferiria o mesmo critério várias vezes e pularia os outros.
+function criterioRepetido(criterios) {
+  const vistos = new Set();
+  for (const c of criterios) {
+    if (vistos.has(c.numero)) return c.numero;
+    vistos.add(c.numero);
+  }
+  return null;
+}
+const REPETIDO = (n) => `critério ${n} repetido no spec.md; numere os critérios em sequência (1, 2, 3)`;
+
 const criteriosValidos = (txt) => {
-  const c = itensDaSecao(txt, "Critérios de aceite");
-  return c.length > 0 && c.every((i) => /Como verificar:/i.test(i));
+  const c = criteriosDoSpec(txt);
+  return c.length > 0 && criterioRepetido(c) === null && c.every((i) => /Como verificar:/i.test(i.texto));
 };
 
 // `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem).
@@ -245,14 +257,19 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     if (!existsSync(spec)) return { ok: false, motivo: "falta o spec.md" };
     const criterios = criteriosDoSpec(readFileSync(spec, "utf8"));
     if (!criterios.length) return { ok: false, motivo: "o spec.md não tem critérios de aceite" };
+    const repetido = criterioRepetido(criterios);
+    if (repetido !== null) return { ok: false, motivo: REPETIDO(repetido) };
     const falta = criterios.findIndex((c) => !/Como verificar:/i.test(c.texto));
     if (falta >= 0) return { ok: false, motivo: `critério ${falta + 1} sem "Como verificar"` };
     return { ok: true };
   }
   if (etapa === "qa") {
     const arq = join(pasta, "qa.md");
-    if (!existsSync(arq)) return { ok: false, motivo: "falta o qa.md" };
     const criterios = existsSync(spec) ? criteriosDoSpec(readFileSync(spec, "utf8")) : [];
+    // O QA não conserta o spec: reabrir a etapa não adianta, o card trava (`travar`) até o dono corrigir e retomar.
+    const repetido = criterioRepetido(criterios);
+    if (repetido !== null) return { ok: false, travar: true, motivo: `${REPETIDO(repetido)} e clique em Retomar` };
+    if (!existsSync(arq)) return { ok: false, motivo: "falta o qa.md" };
     if (!criterios.length) return { ok: false, motivo: "o spec.md não tem critérios de aceite" };
     const { criterios: feitos } = lerQa(readFileSync(arq, "utf8"));
     for (const c of criterios) {

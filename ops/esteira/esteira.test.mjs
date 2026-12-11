@@ -1154,6 +1154,19 @@ test("Review com R1 bloqueante e a volta do Dev deixa a checagem vermelha: o Dev
   assert.deepEqual(disc.dados.achados, [{ achado: "R1", motivo: "o vazio nunca chega aqui", local: "src/a.mjs:12", texto: "falta tratar o arquivo vazio" }]);
 });
 
+// Revisão final, FI3: spec com critério repetido chega ao QA (card de antes da regra, spec editado depois do Produto).
+test("spec com critério repetido no QA: o card trava na etapa qa sem reabrir o QA e sem seguir para o Review", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO });
+  const card = await cardEm(m, banco, {}, { spec: "## Critérios de aceite\n\n1. CSV. Como verificar: a\n1. PDF. Como verificar: b\n" });
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa"]);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.etapa, "qa");
+  assert.equal(c.motivo, "A etapa qa não fechou: critério 1 repetido no spec.md; numere os critérios em sequência (1, 2, 3) e clique em Retomar.");
+});
+
 // Revisão final, FI2: pergunta expirada em etapa de segundo plano não deixa o card em fazendo sem rodada.
 test("pergunta do QA que expira: o card trava com o aviso e solta a vaga; a resposta tardia não entrega; o Retomar reabre o QA", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });

@@ -531,6 +531,8 @@ export function criarEsteira({
     const p = pronta(etapa, pasta, { ligadas: ligadasDe(dono.agente), card: dono });
     if (!p.ok) {
       await anotar(numero, "incompleta", { etapa, motivo: p.motivo });
+      // O que a etapa não conserta (spec com critério repetido no QA): trava de uma vez, sem reabrir.
+      if (p.travar) return travar(numero, `A etapa ${etapa} não fechou: ${p.motivo}.`, despacho);
       if (await jaReabriu(numero, etapa)) return travar(numero, `A etapa ${etapa} não fechou duas vezes: ${p.motivo}.`, despacho);
       if (entrada?.encerrada) return null;
       return iniciar(dono, etapa, { retomar: true, substituir: entrada, dono: despacho, texto: `[Painel: a etapa ainda não fechou: ${p.motivo}. Termine o que falta antes de encerrar.]` });

@@ -274,3 +274,23 @@ test("criteriosDoSpec ignora passos numerados dentro do critério", () => {
   assert.deepEqual(criteriosDoSpec(spec).map((c) => c.numero), [1, 2]);
   assert.ok(criteriosDoSpec(spec)[0].texto.includes("2. clicar"));
 });
+test("criteriosDoSpec: o primeiro critério mais recuado que os outros não engole os seguintes; o QA só com C1 não passa", () => {
+  const spec = "## Critérios de aceite\n  1. A. Como verificar: x\n2. B. Como verificar: y\n3. C. Como verificar: z\n";
+  assert.deepEqual(criteriosDoSpec(spec).map((c) => c.numero), [1, 2, 3]);
+  assert.equal(criteriosDoSpec(spec)[0].texto, "A. Como verificar: x");
+  const p = pasta();
+  writeFileSync(join(p, "spec.md"), spec);
+  writeFileSync(join(p, "qa.md"), "## Criteria\n- C1 [pass] a — evidence: ok\n");
+  assert.deepEqual(pronta("qa", p), { ok: false, motivo: "critério 2 sem resultado no qa.md" });
+});
+test("critério com número repetido (1. 1. 1.): o spec não vale; o produto recusa, o grill curto recusa e o QA trava", () => {
+  const spec = "## Critérios de aceite\n1. A. Como verificar: x\n1. B. Como verificar: y\n1. C. Como verificar: z\n";
+  assert.deepEqual(criteriosDoSpec(spec).map((c) => c.numero), [1, 1, 1]);
+  const p = pasta();
+  writeFileSync(join(p, "spec.md"), spec);
+  assert.deepEqual(pronta("produto", p), { ok: false, motivo: "critério 1 repetido no spec.md; numere os critérios em sequência (1, 2, 3)" });
+  writeFileSync(join(p, "decisoes.md"), marcador({ tamanho: "pequeno" }));
+  assert.equal(pronta("grill", p).ok, false);
+  writeFileSync(join(p, "qa.md"), "## Criteria\n- C1 [pass] a — evidence: ok\n");
+  assert.deepEqual(pronta("qa", p), { ok: false, travar: true, motivo: "critério 1 repetido no spec.md; numere os critérios em sequência (1, 2, 3) e clique em Retomar" });
+});
