@@ -2,8 +2,10 @@
 // O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
 import { marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
+import { porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 const $ = id => document.getElementById(id);
+let conexoes = { itens: [], soApps: [] }; // as ligações do escritório (GET /api/estado, só o dono), as mesmas da tela Conexões
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
 
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
@@ -117,15 +119,16 @@ async function gravarTelegram(id, valor, ok) {
 }
 
 // Timesheet da pessoa (entrega 8): login (e-mail) e token. O token nunca volta do servidor: o campo nasce vazio e, com o
-// login salvo, mostra "Token salvo"; campo vazio ao salvar mantém o token guardado. Sem TS_MCP_URL, só o aviso.
+// login salvo, mostra "Token salvo"; campo vazio ao salvar mantém o token guardado. Sem TS_MCP_URL, a seção não aparece.
 let timesheetOcupado = false;
 function timesheet(p) {
   const antigo = $('ficha-timesheet'), digitado = antigo?.dataset.pessoa === p.id ? { usuario: $('ts-usuario')?.value, token: $('ts-token')?.value } : {};
   antigo?.remove();
+  // Timesheet é de uma instalação só: sem TS_MCP_URL no servidor a seção nem aparece.
+  if (!dados.timesheetDisponivel) return;
   const bloco = el('section', 'bloco'); bloco.id = 'ficha-timesheet'; bloco.dataset.pessoa = p.id; bloco.setAttribute('aria-labelledby', 'timesheet-titulo');
   const titulo = el('h3', null, 'Timesheet'); titulo.id = 'timesheet-titulo';
   bloco.append(titulo);
-  if (!dados.timesheetDisponivel) { bloco.append(el('p', 'tudo', 'Timesheet não configurado neste servidor.')); document.querySelector('#ficha .bloco').after(bloco); return; }
   const rUsuario = el('label', null, 'Login (e-mail)'); rUsuario.htmlFor = 'ts-usuario';
   const usuario = el('input'); usuario.id = 'ts-usuario'; usuario.type = 'email'; usuario.autocomplete = 'off'; usuario.value = digitado.usuario || p.timesheet?.usuario || '';
   const rToken = el('label', null, 'Token'); rToken.htmlFor = 'ts-token';
@@ -221,14 +224,25 @@ function nomeAchado(nome, termo) {
   else b.append(nome.slice(0, i), el('mark', null, nome.slice(i, i + termo.length)), nome.slice(i + termo.length));
   return b;
 }
+// Contas ligadas do escritório, uma linha por e-mail como em Conexões. O dono usa todas; o colaborador só usa os
+// apps liberados abaixo (a Composio é um adaptador do dono e não chega até ele).
+function contasLigadas() {
+  const ul = $('contas-pessoa'), grupos = porEmail(conexoes.itens);
+  ul.hidden = rascunho.papel !== 'dono';
+  if (ul.hidden) return;
+  const linhas = grupos.map(g => { const li = el('li'), d = el('div', 'linha linha-conta'); d.dataset.conta = g.chave; d.append(...miolo(g)); li.append(d); return li; });
+  conexoes.soApps.forEach((item, i) => linhas.push(linhaDoApp(item, grupos.length + i)));
+  ul.replaceChildren(...(linhas.length ? linhas : [el('li', 'vazio', 'Nenhuma conta conectada ainda.')]));
+}
 function apps() {
   const dono = rascunho.papel === 'dono';
+  contasLigadas();
   $('apps-dono').hidden = !dono; $('apps').hidden = dono; $('apps-legenda').hidden = dono;
   $('busca-apps').hidden = dono || dados.apps.length < MIN_BUSCA;
   if (dono) return;
   const busca = $('busca-apps').hidden ? '' : $('filtro-apps').value.trim(), termo = semAcento(busca);
   const acha = nome => !termo || semAcento(nome).includes(termo);
-  const visiveis = dados.apps.filter(app => acha(app.nome));
+  const visiveis = dados.apps.filter(app => acha(app.nome)).sort((a, b) => (acessoDe(b).modo !== 'nenhum') - (acessoDe(a).modo !== 'nenhum'));
   $('busca-conta').textContent = termo ? `${visiveis.length} de ${dados.apps.length}` : '';
   const conhecidas = new Set(dados.apps.flatMap(a => a.tools));
   const itens = visiveis.map(app => {
@@ -279,7 +293,11 @@ async function salvar() {
 }
 
 // ---- o que fez por último ----
-const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const FUSO = 'America/Sao_Paulo';
+const DIA = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' });
+const HORA = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' });
+const DATA = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, day: 'numeric', month: 'long' });
+const DATA_ANO = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, day: 'numeric', month: 'long', year: 'numeric' });
 function deOnde(u) {
   if (u.tipo === 'script') return { nome: 'um script de skill', slug: 'skill' };
   if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: 'a pasta da Revy', slug: 'brain' };
@@ -289,21 +307,69 @@ function deOnde(u) {
   return app ? { nome: app.nome, slug: app.slug, marca: app.marca } : { nome: u.alvo.split('__')[0], slug: u.alvo.split('__')[0] };
 }
 const RESULTADO = { ok: ['Deu certo', 'ok'], erro: ['Falhou', 'erro'], barrado: ['Bloqueado', 'barrado'] };
+
+// Rótulo do dia: Hoje, Ontem, ou a data por extenso (com o ano só quando não é o de hoje).
+function rotuloDoDia(dia, hoje) {
+  const d = new Date(`${dia}T12:00:00-03:00`), ontem = DIA.format(new Date(new Date(`${hoje}T12:00:00-03:00`).getTime() - 864e5));
+  if (dia === hoje) return 'Hoje';
+  if (dia === ontem) return 'Ontem';
+  return (dia.slice(0, 4) === hoje.slice(0, 4) ? DATA : DATA_ANO).format(d);
+}
+const quantas = n => (n === 1 ? '1 vez' : `${n} vezes`);
+// Do mais novo ao mais antigo, junta em uma linha as entradas seguidas do mesmo dia, do mesmo app e do mesmo tipo de ação
+// com o mesmo resultado (cinco consultas seguidas ao Gmail viram "Consultou Gmail · 5 vezes").
+function agruparUso(uso) {
+  const linhas = [];
+  for (const u of uso) {
+    const onde = deOnde(u), dia = DIA.format(new Date(u.quando)), chave = `${dia}|${onde.slug}|${u.modo}|${u.resultado}`, ultima = linhas.at(-1);
+    if (ultima?.chave === chave) ultima.itens.push(u);
+    else linhas.push({ chave, dia, onde, modo: u.modo, resultado: u.resultado, itens: [u] });
+  }
+  return linhas;
+}
+const VISIVEIS = 5, POR_VEZ = 10;
+let usoLinhas = [], usoVisiveis = VISIVEIS;
+
+function linhaDeUso(l) {
+  const li = el('li'), det = el('details', 'uso-linha'), sum = el('summary'), [res, classe] = RESULTADO[l.resultado] ?? [l.resultado, ''];
+  const novo = l.itens[0], t = el('time', null, HORA.format(new Date(novo.quando))); t.dateTime = novo.quando;
+  const texto = el('span', 'oque', `${l.modo === 'escrita' ? 'Fez algo em' : 'Consultou'} ${l.onde.nome}`);
+  if (l.itens.length > 1) texto.append(el('span', 'vezes', ` · ${quantas(l.itens.length)}`));
+  sum.append(chip(l.onde.marca, l.onde.slug, l.onde.nome), texto, t, el('span', `res ${classe}`, res));
+  const lista = el('ul', 'uso-detalhe');
+  for (const u of l.itens) {
+    const d = el('li'), h = el('time', null, HORA.format(new Date(u.quando))); h.dateTime = u.quando;
+    d.append(h, el('code', null, u.alvo));
+    lista.append(d);
+  }
+  det.append(sum, lista); li.append(det);
+  return li;
+}
+function desenharUso() {
+  const visiveis = usoLinhas.slice(0, usoVisiveis), restam = usoLinhas.length - visiveis.length;
+  const porDia = [];
+  for (const l of visiveis) { if (porDia.at(-1)?.dia !== l.dia) porDia.push({ dia: l.dia, linhas: [] }); porDia.at(-1).linhas.push(l); }
+  $('uso').replaceChildren(...porDia.map(g => {
+    const sec = el('section', 'uso-dia'), h = el('h4', null, rotuloDoDia(g.dia, dados.hoje)), ul = el('ul');
+    ul.append(...g.linhas.map(linhaDeUso)); sec.append(h, ul);
+    return sec;
+  }));
+  const botao = $('uso-mais');
+  botao.hidden = usoLinhas.length <= VISIVEIS;
+  if (restam > 0) { botao.textContent = `Ver mais (${restam})`; botao.dataset.acao = 'mais'; }
+  else { botao.textContent = 'Ver menos'; botao.dataset.acao = 'menos'; }
+  botao.setAttribute('aria-expanded', String(restam <= 0));
+}
 async function carregarUso() {
   const pedido = sel;
   aviso('uso-aviso', null);
-  $('uso').replaceChildren(el('li', 'vazio', 'Lendo…'));
+  usoLinhas = []; usoVisiveis = VISIVEIS; $('uso-mais').hidden = true;
+  $('uso').replaceChildren(el('p', 'vazio', 'Lendo…'));
   try {
     const { uso } = await buscar('/api/pessoas/uso?pessoa=' + encodeURIComponent(pedido));
     if (pedido !== sel) return;
-    if (!uso.length) { $('uso').replaceChildren(el('li', 'vazio', `${pessoa(pedido).nome} ainda não usou nenhuma conexão.`)); return; }
-    $('uso').replaceChildren(...uso.map(u => {
-      const li = el('li'), onde = deOnde(u), [res, classe] = RESULTADO[u.resultado] ?? [u.resultado, ''];
-      const t = el('time', null, HORA.format(new Date(u.quando)).replace(',', '')); t.dateTime = u.quando;
-      li.title = u.alvo;
-      li.append(chip(onde.marca, onde.slug, onde.nome), el('span', 'oque', `${u.modo === 'escrita' ? 'Fez algo em' : 'Consultou'} ${onde.nome}`), t, el('span', `res ${classe}`, res));
-      return li;
-    }));
+    if (!uso.length) { $('uso').replaceChildren(el('p', 'vazio', `${pessoa(pedido).nome} ainda não usou nenhuma conexão.`)); return; }
+    usoLinhas = agruparUso(uso); desenharUso();
   } catch (e) {
     if (pedido !== sel) return;
     $('uso').replaceChildren();
@@ -332,22 +398,28 @@ $('novo').addEventListener('submit', async e => {
   botao.disabled = false;
 });
 
+async function lerConexoes() {
+  try { conexoes = separarConexoes((await buscar('/api/estado')).conexoes ?? []); } catch { /* sem leitura: a lista fica vazia */ }
+}
+
 // ---- início ----
 for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('click', () => { rascunho.papel = b.dataset.papel; if (rascunho.papel !== 'dono') rascunho.desenvolvedor = false; ficha(); });
 $('filtro-apps').addEventListener('input', apps);
 $('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
 // App ligado aqui entra na lista na hora, sem perder o que se mudou na ficha.
-$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { dados.apps = (await buscar('/api/pessoas')).apps; apps(); } }), { id: 'ligar-app' }));
+$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { dados.apps = (await buscar('/api/pessoas')).apps; await lerConexoes(); apps(); } }), { id: 'ligar-app' }));
 $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
 $('salvar').addEventListener('click', salvar);
 $('descartar').addEventListener('click', () => { rascunho = JSON.parse(original); ficha(); });
 $('uso-atualizar').addEventListener('click', carregarUso);
+$('uso-mais').addEventListener('click', e => { usoVisiveis = e.currentTarget.dataset.acao === 'mais' ? usoVisiveis + POR_VEZ : VISIVEIS; desenharUso(); });
 addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 
 try {
   dados = await buscar('/api/pessoas');
   csrf = dados.csrf;
   dados.agentes = (await buscar('/api/agentes').catch(() => ({ agentes: [] }))).agentes.filter(a => !a.revy);
+  await lerConexoes();
   const pedida = new URLSearchParams(location.search).get('pessoa');
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];
