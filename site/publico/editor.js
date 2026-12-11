@@ -151,19 +151,13 @@ function scripts(lista = []) {
     return li;
   }));
 }
-function tituloDe(conteudo, slug) {
-  const h1 = /^# (.+)$/m.exec(String(conteudo ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---/, ''))?.[1].trim();
-  if (h1) return h1;
-  const t = String(slug).replace(/[-_]+/g, ' ').trim();
-  return t ? t[0].toUpperCase() + t.slice(1) : String(slug);
-}
 async function abrir() {
   try {
     if (!skill) throw new Error('Escolha uma skill no painel para abrir o editor.');
     const dados = await api(`/api/skills?skill=${encodeURIComponent(skill)}`);
     csrf = dados.csrf;
     // O nome para o dono: o "# " do SKILL.md, ou o slug em palavras (tituloDaSkill em site/servidor/skills.mjs).
-    const titulo = tituloDe(dados.arquivos.find(a => a.nome === 'SKILL.md')?.conteudo, dados.skill);
+    const titulo = dados.titulo || dados.skill;
     $('nome-skill').textContent = titulo;
     scripts(dados.scripts);
     document.title = `${titulo} · Editor de skill · Revy`;

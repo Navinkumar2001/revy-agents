@@ -95,6 +95,7 @@ test('HTTP autentica editor, bloqueia CSRF e origem, grava com revisão e chat s
   const auth={cookie:entrada.headers.get('set-cookie').split(';')[0]};
   assert.equal((await fetch(base+'/api/skills?skill=anotar')).status,401);
   const estado=await (await fetch(base+'/api/skills?skill=anotar',{headers:auth})).json();
+  assert.equal(estado.titulo,'Antes'); // o editor mostra o título que o servidor calcula (tituloDaSkill)
   const dados={skill:'anotar',nome:'SKILL.md',conteudo:'# Salvo',revisao:estado.arquivos[0].revisao};
   const post=(rota,headers={},body=dados)=>fetch(base+rota,{method:'POST',headers:{...auth,'content-type':'application/json',...headers},body:JSON.stringify(body)});
   assert.equal((await post('/api/skills/salvar')).status,403);

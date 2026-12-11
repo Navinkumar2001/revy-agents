@@ -53,7 +53,6 @@ export function listarSkill(raiz,skill) {
  visitar(pasta);
  return arquivos.sort((a,b)=>a.nome==='SKILL.md'?-1:b.nome==='SKILL.md'?1:a.nome.localeCompare(b.nome));
 }
-// Nome e primeira linha da descrição de cada skill do índice, para o autocomplete `/` da conversa.
 // O nome da skill para o dono: o primeiro "# " do SKILL.md; sem ele, o slug em palavras ("fechar-mes" vira "Fechar mes").
 export function tituloDaSkill(conteudo, slug) {
  const corpo = String(conteudo ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---/, '');
@@ -62,6 +61,7 @@ export function tituloDaSkill(conteudo, slug) {
  const t = String(slug).replace(/[-_]+/g, ' ').trim();
  return t ? t[0].toUpperCase() + t.slice(1) : String(slug);
 }
+// Nome e primeira linha da descrição de cada skill do índice, para o autocomplete `/` da conversa.
 export function resumirSkills(raiz) {
  const indice = readFileSync(join(raiz,'SKILLS.md'),'utf8'), lista = [];
  for (const [,nome] of indice.matchAll(/^\|\s*`([a-z][a-z0-9-]*)`\s*\|/gm)) {
