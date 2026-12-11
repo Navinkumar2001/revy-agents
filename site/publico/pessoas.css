@@ -40,7 +40,7 @@
 
 /* Ficha. */
 .ficha{min-width:0}
-.ficha:focus{outline:0}
+.ficha:focus,.ficha:focus-visible{outline:0;box-shadow:none} /* alvo de foco programático, não controle: sem o anel global (--ring) nas bordas */
 .ficha-topo{display:flex;align-items:center;gap:18px}
 .ficha-titulo{min-width:0;display:grid;gap:6px}
 .ficha-titulo h2{font-size:28px;letter-spacing:-.025em;line-height:1.2;overflow-wrap:anywhere}
