@@ -15,7 +15,7 @@ import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerModelo, CHAVES_MODELO } from "../agente/modelo.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
-import { versaoDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
+import { runtimeEmDia, versaoDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
 
 export function verificarMcp(raiz, pessoa) {
   if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return { estado: "erro", tools: [] };
@@ -56,7 +56,9 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor 
   if (lerCliente(raiz).local) {
     const instalada = versaoDoRuntime(motor);
     const fixa = versaoFixa(motor);
-    anotar("openclaw-runtime", instalada === fixa ? "ok" : "pendente", instalada === fixa ? `runtime ${fixa}` : `runtime ${instalada ?? "ausente"}, fixo ${fixa}: rode node ops/operacao/instalar.mjs --atualizar`);
+    const emDia = runtimeEmDia(motor);
+    const qual = instalada === fixa ? `${fixa} pela metade` : (instalada ?? "ausente");
+    anotar("openclaw-runtime", emDia ? "ok" : "pendente", emDia ? `runtime ${fixa}` : `runtime ${qual}, fixo ${fixa}: rode node ops/operacao/instalar.mjs --atualizar`);
   }
   // Não impedem o gateway de subir, mas sem elas o agente fica mudo se o provedor cair e ninguém é avisado.
   anotar("DEEPSEEK_API_KEY", ambiente.DEEPSEEK_API_KEY?.trim() ? "ok" : "pendente", "reserva de modelo; sem ela não há fallback");

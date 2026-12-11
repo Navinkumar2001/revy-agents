@@ -41,6 +41,7 @@ function porRuntime(motor, version) {
   const pasta = join(motor, "runtime", "node_modules", "openclaw");
   mkdirSync(pasta, { recursive: true });
   writeFileSync(join(pasta, "package.json"), JSON.stringify({ version }));
+  writeFileSync(join(motor, "runtime", ".completo"), version);
 }
 
 // Uma instalação pronta em pastas temporárias, com o ~/.openclaw padrão ao lado. Git, npm, docker e serviços são falsos.
@@ -72,7 +73,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado, motor: mo
   const gits = [];
   const dep = (troca = {}) => ({
     motor, casa, plataforma: "win32", dormir: async () => {},
-    registros: () => [],
+    registros: () => CONJUNTO_LOCAL.map((nome) => ({ rotulo: `revy-${nome}`, motor, workspace: ws })),
     executar: (comando, args) => {
       assert.equal(comando, "docker");
       if (args.includes("inspect")) return semNada;
@@ -87,7 +88,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado, motor: mo
       return { status: 0, stdout: args[0] === "rev-parse" ? (args[1] === "HEAD" ? "aaa\n" : "bbb\n") : "", stderr: "" };
     },
     npm: (args) => { ordem.push(`npm ${args.join(" ")}`); return { status: 0, stderr: "" }; },
-    runtime: () => { ordem.push("runtime"); return "em-dia"; },
+    runtime: ({ forcar } = {}) => { ordem.push(forcar ? "runtime à força" : "runtime"); return "em-dia"; },
     dentroDe: () => null,
     pausar: () => { ordem.push("pausar"); },
     retomar: () => { ordem.push("retomar"); return []; },
@@ -190,13 +191,40 @@ test("--atualizar cortado no meio com as tarefas desligadas: a rodada seguinte r
   assert.equal(JSON.parse(readFileSync(arquivo, "utf8")).atualizando, true);
 });
 
-test("--atualizar com os serviços parados segura o Ctrl-C até religar", async (t) => {
-  const { dep, migra } = instalada(t);
+test("Ctrl-C no meio do npm ci: o npm cai, os serviços voltam e a marca fica para a rodada seguinte", async (t) => {
+  const { motor, ordem, linhas, dep, migra } = instalada(t);
   const antes = process.listenerCount("SIGINT");
-  let durante;
-  assert.equal(await atualizar(dep({ ...migra, npm: () => { durante = process.listenerCount("SIGINT"); return { status: 0, stderr: "" }; } })), SAIDA.ok);
-  assert.equal(durante, antes + 1);
+  const npm = () => {
+    assert.equal(process.listenerCount("SIGINT"), antes + 1); // sem quem o segure, o sinal acabaria com este processo
+    process.emit("SIGINT", "SIGINT");
+    return { status: null, stderr: "" };
+  };
+  assert.equal(await atualizar(dep({ ...migra, npm })), SAIDA.erro);
+  assert.deepEqual(ordem, ["pausar", "retomar", "reiniciar gateway,painel"]);
+  assert.match(linhas.at(-1), /Os serviços foram religados\. Depois rode/);
+  assert.equal(lerInstalacao({ motor }).atualizando, true);
   assert.equal(process.listenerCount("SIGINT"), antes);
+});
+
+test("a marca entra antes do git e sai quando nada mudou: em dia, sem internet ou sem conseguir trocar", async (t) => {
+  const { motor, registro, dep, migra } = instalada(t);
+  const marcas = [];
+  const que = (quando) => (args) => {
+    marcas.push(lerInstalacao({ motor }).atualizando);
+    return { status: args[0] === quando ? 1 : 0, stdout: args[0] === "rev-parse" ? `${quando ? args[1] : "aaa"}\n` : "", stderr: "" };
+  };
+  for (const quando of [undefined, "fetch", "checkout"]) {
+    assert.equal(await atualizar(dep({ ...migra, git: que(quando) })), quando ? SAIDA.erro : SAIDA.ok);
+    assert.deepEqual(lerInstalacao({ motor }), registro);
+  }
+  assert.ok(marcas.length > 4 && marcas.every((m) => m === true), String(marcas));
+});
+
+test("runtime na versão certa mas instalado pela metade: o --atualizar em dia o refaz com os serviços parados", async (t) => {
+  const { motor, ordem, dep, migra } = instalada(t);
+  rmSync(join(motor, "runtime", ".completo"));
+  assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada })), SAIDA.ok);
+  assert.deepEqual(ordem, ["pausar", "runtime", "retomar", "reiniciar gateway,painel"]);
 });
 
 test("rodando de dentro do gateway ou do painel: atualizar e desinstalar recusam, porque cairiam junto", async (t) => {
@@ -257,10 +285,10 @@ test("--atualizar que para no meio: diz onde, e a rodada seguinte termina mesmo 
   const semBanco = { banco: () => ({ migrar: async () => { throw Object.assign(new Error("Banco fora do ar. Avise o dono."), { status: 503 }); } }) };
   assert.equal(await atualizar(dep({ ...semBanco, git: tagJaPuxada })), SAIDA.erro);
   assert.match(linhas.at(-1), /a atualização parou: o banco não respondeu; confira se o Docker está aberto\. Os serviços foram religados\. Depois rode/);
-  assert.deepEqual(ordem, ["pausar", "npm ci", "runtime", "retomar", "reiniciar gateway,painel"]);
+  assert.deepEqual(ordem, ["pausar", "npm ci", "runtime à força", "retomar", "reiniciar gateway,painel"]);
   ordem.length = 0;
   assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada })), SAIDA.ok);
-  assert.deepEqual(ordem, ["pausar", "npm ci", "runtime", "migrar", "retomar", "reiniciar gateway,painel"]);
+  assert.deepEqual(ordem, ["pausar", "npm ci", "runtime à força", "migrar", "retomar", "reiniciar gateway,painel"]);
   ordem.length = 0;
   assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada })), SAIDA.ok);
   assert.deepEqual(ordem, ["runtime"]);

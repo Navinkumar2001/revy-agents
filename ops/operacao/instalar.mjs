@@ -119,7 +119,7 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
   const { motor = raizDoMotor(), modelo, casa = homedir(), git, terminal = process.stdin.isTTY, executar = spawnSync, livre, log = console.log, erro = console.error } = dep;
   const {
     requisitos = () => conferirRequisitos({ executar }),
-    runtime = () => instalarRuntime({ motor, executar }),
+    runtime = (opcoes) => instalarRuntime({ motor, executar, ...opcoes }),
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar }),
     validarConfig = (alvo) => validarConfigDoGateway(alvo, { motor, executar }),
     servicos = instalarServicos,
@@ -147,12 +147,22 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     for (const aviso of avisos) log(`aviso: ${aviso}`);
     exigirBancoDaqui(nomesDe, { motor, ws, donoDoBanco, instalando: true }); // precisa do Docker, conferido acima
 
-    const feito = runtime();
-    log(`OpenClaw ${versaoFixa(motor)}: ${feito === "instalado" ? `instalado em ${pastaDoRuntime(motor)}` : "em dia"}`);
+    // Com uma atualização cortada no meio, o runtime e o node_modules podem estar pela metade: quem sabe terminar é ela.
+    const inacabada = instalacao?.atualizando === true;
+    if (!inacabada) {
+      const feito = runtime();
+      log(`OpenClaw ${versaoFixa(motor)}: ${feito === "instalado" ? `instalado em ${pastaDoRuntime(motor)}` : "em dia"}`);
+    }
 
     const { dono: slug, portas } = await prepararWorkspace(ws, { motor, modelo, git, terminal, livre, dono, log });
 
     const banco = abrirDoWorkspace(ws);
+    if (inacabada) {
+      log("a atualização de antes parou no meio: termino ela primeiro");
+      const migrar = async () => { await banco.subir(); await banco.migrar(); }; // o banco pode estar parado
+      const codigo = await atualizar({ ...dep, peloInstalar: true, banco: () => ({ migrar }) });
+      if (codigo !== SAIDA.ok) return codigo;
+    }
     log("banco: subindo (na primeira vez baixa a imagem e leva alguns minutos)...");
     await banco.subir();
     await banco.migrar();

@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
-import { versaoFixa, pastaDoRuntime, versaoDoRuntime, acharNpm, rodarNpm, instalarRuntime } from "./instalar-runtime.mjs";
+import { versaoFixa, pastaDoRuntime, runtimeEmDia, versaoDoRuntime, acharNpm, rodarNpm, instalarRuntime } from "./instalar-runtime.mjs";
 
 function motorTemporario(fixa = "2026.9.6", instalada = null) {
   const motor = mkdtempSync(join(tmpdir(), "runtime-"));
@@ -12,6 +12,7 @@ function motorTemporario(fixa = "2026.9.6", instalada = null) {
   if (instalada) {
     mkdirSync(join(motor, "runtime", "node_modules", "openclaw"), { recursive: true });
     writeFileSync(join(motor, "runtime", "node_modules", "openclaw", "package.json"), JSON.stringify({ version: instalada }));
+    writeFileSync(join(motor, "runtime", ".completo"), `${instalada}\n`);
   }
   return motor;
 }
@@ -66,6 +67,23 @@ test("instalarRuntime em dia não chama o npm; diferente instala a versão fixa 
   const motor = motorTemporario("2026.9.6", "2026.1.1");
   assert.equal(instalarRuntime({ motor, node: "/n/node", npm, executar }), "instalado");
   assert.deepEqual(chamadas[0].slice(1)[0], [npm, "install", "--prefix", join(motor, "runtime"), "--no-fund", "--no-audit", "--save-exact", "openclaw@2026.9.6"]);
+});
+
+test("runtime com a versão certa mas sem a marca de completo: refaz do zero, e a marca só entra depois do npm", () => {
+  const motor = motorTemporario("2026.9.6", "2026.9.6");
+  const marca = join(motor, "runtime", ".completo");
+  const pacote = join(motor, "runtime", "node_modules", "openclaw", "package.json");
+  const opcoes = { motor, node: "/n/node", npm: "/n/npm-cli.js" };
+  assert.equal(runtimeEmDia(motor), true);
+  const visto = [];
+  const npmQue = (status) => () => { visto.push([existsSync(marca), existsSync(pacote)]); return { status, stderr: "cortado" }; };
+  // Forçado com tudo no lugar: o npm confere por cima do que há. Cortado no meio, deixa de estar completo.
+  assert.throws(() => instalarRuntime({ ...opcoes, forcar: true, executar: npmQue(1) }), /cortado/);
+  assert.equal(runtimeEmDia(motor), false);
+  // O pacote cortado no meio pode ter arquivo faltando que o npm não vê: sai inteiro antes.
+  assert.equal(instalarRuntime({ ...opcoes, executar: npmQue(0) }), "instalado");
+  assert.deepEqual(visto, [[false, true], [false, false]]);
+  assert.equal(readFileSync(marca, "utf8"), "2026.9.6\n");
 });
 
 test("npm que falha: lança com a última linha, nada de 'em-dia'", () => {

@@ -314,6 +314,11 @@ test("instalacao.json grava o workspace, o dono e os nomes escritos no cliente.j
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ local: true, perfil: "jose", prefixoUnits: "jose-", rotuloMac: "NÃO VALE" }));
   gravarInstalacao(motor, { workspace: ws, dono: "jose-da-silva" });
   assert.deepEqual(JSON.parse(readFileSync(arquivoDaInstalacao(motor), "utf8")), { workspace: ws, dono: "jose-da-silva", perfil: "jose", prefixoUnits: "jose-" });
+  // A marca de uma atualização cortada continua; as de uma desinstalação, não: o instalar põe tudo de volta.
+  const arquivo = arquivoDaInstalacao(motor);
+  writeFileSync(arquivo, JSON.stringify({ ...JSON.parse(readFileSync(arquivo, "utf8")), atualizando: true, apagando: true, desinstalado: true }));
+  gravarInstalacao(motor, { workspace: ws, dono: "jose-da-silva" });
+  assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), { workspace: ws, dono: "jose-da-silva", perfil: "jose", prefixoUnits: "jose-", atualizando: true });
   gravarInstalacao(motor, { workspace: ws, dono: "jose-da-silva" });
   const outro = temporaria(t);
   assert.throws(() => gravarInstalacao(motor, { workspace: outro, dono: "jose-da-silva" }), (e) => {

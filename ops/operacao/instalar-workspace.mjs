@@ -206,7 +206,8 @@ export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.pl
 // Estado da instalação no motor, com os nomes em uso: é por eles que o --desinstalar prova o que é desta instalação.
 export function gravarInstalacao(motor, { workspace, dono }) {
   exigirMesmoWorkspace(motor, workspace);
-  gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono, ...nomesEscritos(workspace) }, null, 2) + "\n");
+  const atualizando = lerInstalacao({ motor })?.atualizando; // quem tira é a atualização, quando termina
+  gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono, ...nomesEscritos(workspace), atualizando }, null, 2) + "\n");
 }
 
 const TETO_COMMIT_MS = 60_000;

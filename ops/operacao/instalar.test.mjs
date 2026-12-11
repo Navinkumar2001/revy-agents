@@ -54,7 +54,7 @@ function bancada(t, { identidade = true } = {}) {
     erro: (l) => linhas.push(l),
     ...troca,
   });
-  return { motor, casa, ws: join(casa, "ws"), ordem, linhas, dep };
+  return { motor, casa, ws: join(casa, "ws"), ordem, linhas, dep, git };
 }
 
 test("falta pré-requisito: lista e para com 10, sem criar o workspace", async (t) => {
@@ -347,6 +347,41 @@ test("volume do banco que ficou de outra vez e workspace sem a senha dele: recus
   mkdirSync(ws);
   writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=a-senha-de-antes\n");
   assert.equal(await instalar({ workspace: ws }, dep({ executar, donoDoBanco: undefined })), SAIDA.faltaSenha, linhas.at(-1));
+});
+
+test("instalar depois de uma atualização cortada: termina ela antes, com npm ci e runtime à força, e tira a marca", async (t) => {
+  const { motor, ws, ordem, linhas, dep, git } = bancada(t);
+  await instalar({ workspace: ws, dono: "ana" }, dep());
+  definirSenha(ws, "ana", SENHA);
+  const arquivo = join(motor, "estado", "instalacao.json");
+  const marcar = () => writeFileSync(arquivo, JSON.stringify({ ...lerInstalacao({ motor }), atualizando: true }));
+  const passo = (nome, volta) => (...a) => { ordem.push(nome); return volta?.(...a); };
+  const servicos = ["gateway", "painel"].map((nome) => ({ rotulo: `revy-${nome}`, motor, workspace: ws }));
+  const troca = {
+    plataforma: "win32", ambiente: {}, dentroDe: () => null,
+    git: (args, o) => (o.cwd === motor ? { status: 0, stdout: "aaa\n", stderr: "" } : git(args, o)),
+    npm: passo("npm ci", () => ({ status: 0, stderr: "" })),
+    runtime: ({ forcar } = {}) => { ordem.push(forcar ? "runtime à força" : "runtime"); return "instalado"; },
+    pausar: passo("pausar"), retomar: passo("retomar", () => []), reiniciar: passo("reiniciar", (nomes) => nomes.map((nome) => ({ nome, subiu: true }))),
+  };
+  marcar();
+  ordem.length = 0;
+  assert.equal(await instalar({}, dep({ ...troca, registros: () => servicos })), SAIDA.ok, linhas.at(-1));
+  assert.deepEqual(ordem, ["requisitos", "pausar", "npm ci", "runtime à força", "banco", "migrar", "retomar", "reiniciar", "banco", "migrar", "validarConfig", "servicos", "esperar"]);
+  assert.ok(linhas.includes("a atualização de antes parou no meio: termino ela primeiro"));
+  assert.equal(lerInstalacao({ motor }).atualizando, undefined);
+  // Sem serviço registrado não há o que parar nem religar.
+  marcar();
+  ordem.length = 0;
+  assert.equal(await instalar({}, dep(troca)), SAIDA.ok, linhas.at(-1));
+  assert.deepEqual(ordem.slice(0, 5), ["requisitos", "npm ci", "runtime à força", "banco", "migrar"]);
+  // Se ela não termina, o instalar para ali e a marca fica.
+  marcar();
+  ordem.length = 0;
+  assert.equal(await instalar({}, dep({ ...troca, registros: () => servicos, npm: () => ({ status: 1, stderr: "sem rede" }) })), SAIDA.erro);
+  assert.deepEqual(ordem, ["requisitos", "pausar", "retomar", "reiniciar"]);
+  assert.match(linhas.at(-1), /npm ci falhou \(sem rede\)/);
+  assert.equal(lerInstalacao({ motor }).atualizando, true);
 });
 
 test("config recusada: para com 12 e mostra o fim da saída sem segredo", async (t) => {

@@ -94,6 +94,8 @@ test("instalação local avisa quando o runtime do OpenClaw não é o fixo", () 
   assert.match(pendente.detalhe, /runtime ausente, fixo 2026\.9\.6: rode node ops\/operacao\/instalar\.mjs --atualizar/);
   mkdirSync(join(motor, "runtime", "node_modules", "openclaw"), { recursive: true });
   writeFileSync(join(motor, "runtime", "node_modules", "openclaw", "package.json"), JSON.stringify({ version: "2026.9.6" }));
+  assert.match(achar(diagnostico.diagnosticar(local, { ambiente: {}, motor })).detalhe, /^runtime 2026\.9\.6 pela metade, fixo 2026\.9\.6: rode/);
+  writeFileSync(join(motor, "runtime", ".completo"), "2026.9.6");
   assert.equal(achar(diagnostico.diagnosticar(local, { ambiente: {}, motor })).estado, "ok");
 });
 
