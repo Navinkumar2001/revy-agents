@@ -237,9 +237,13 @@ async function lerHist(doAgente = agenteId, quieto = false) {
   try {
     const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''));
     const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
-    return { itens };
-  } catch (e) { if (!quieto) avisar(e.message); return { itens: [] }; }
+    limparErroDoHist(); return { itens };
+  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [] }; }
 }
+// O erro de leitura do histórico fica na linha de status até o banco responder de novo: uma leitura ou uma gravação que
+// dá certo o tira. Só ele: a linha também leva outras notas (NOTA_FECHANDO, erro da abertura), que não são dele.
+let erroDoHist = '';
+function limparErroDoHist() { if (erroDoHist && $('mensagem-status').textContent === erroDoHist) avisar(''); erroDoHist = ''; }
 function gravarHist() {
   try {
     const { atual } = chaves();
@@ -249,7 +253,7 @@ function gravarHist() {
 }
 function enfileirar(url, dados) {
   // A falha vai no toast, o mesmo canal da exclusão que não salvou (avisarNaoSalvo).
-  gravando = gravando.then(() => pedir(url, dados)).then(() => {}, e => mostrarAviso(`Histórico não salvo: ${e.message}`, { ms: 6000 }));
+  gravando = gravando.then(() => pedir(url, dados)).then(limparErroDoHist, e => mostrarAviso(`Histórico não salvo: ${e.message}`, { ms: 6000 }));
   return gravando;
 }
 function tituloDe(msgs) {

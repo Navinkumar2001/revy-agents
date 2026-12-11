@@ -265,6 +265,18 @@ test('aba escondida e a gravação falha: ao voltar para a aba, avisa "Históric
   assert.deepEqual(r.erros, []);
 });
 
+test('histórico que não abriu: o aviso na linha de status some quando a conversa seguinte grava', sem, async (t) => {
+  let falhar = true;
+  const preparar = (p) => p.route((u) => new URL(u).pathname === '/api/conversas', (x) => (falhar ? x.fulfill({ status: 503, json: { erro: 'Não consegui ler o histórico agora.' } }) : x.fallback()));
+  const r = await abrir(t, '/conversa', { preparar });
+  await r.p.locator('#mensagem-status:not([hidden])', { hasText: 'Não consegui ler o histórico agora.' }).waitFor();
+  falhar = false;
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  for (let i = 0; i < 60 && !r.posts.some((x) => x.url === '/api/conversas/salvar'); i++) await r.p.waitForTimeout(50);
+  await r.p.waitForFunction(() => document.getElementById('mensagem-status').hidden, null, { timeout: 5000 });
+});
+
 test('gravar o histórico falha: avisa no toast, como a exclusão que não salvou, e não na linha de status', sem, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/salvar', (x) => x.fulfill({ status: 500, json: { erro: 'Disco cheio.' } })) });
   await r.p.locator('#pedido').fill('oi');
