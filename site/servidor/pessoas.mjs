@@ -128,17 +128,38 @@ export function adicionarPessoa(raiz, { nome, celular }, agora = Date.now()) {
 }
 
 // Id do Telegram pelo painel (peça 4): texto de só dígitos ou null para tirar. Vira Number (até 15 dígitos cabem exatos).
+// Roda na fila das telas de agentes e pede a config nova: o id entra no allowFrom e nos bindings do bot de cada agente
+// da pessoa. Se o gateway recusa, o id de antes volta.
 const ID_TELEGRAM = /^[1-9]\d{0,14}$/;
-export function definirTelegramPelaTela(raiz, { pessoa, id }, agora = Date.now()) {
-  pessoaValida(raiz, pessoa);
-  if (id !== null && !(typeof id === 'string' && ID_TELEGRAM.test(id))) throw erro(400, 'Confira o ID: é o número da conta no Telegram, só dígitos (até 15, sem zero na frente), sem @ nem telefone.');
-  try { definirTelegram(raiz, pessoa, id === null ? null : Number(id)); }
-  catch (e) {
-    const status = /já é de/.test(e.message) ? 409 : /não cadastrada/.test(e.message) ? 404 : 400;
-    throw erro(status, e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.');
-  }
-  const todos = lerPessoas(raiz);
-  return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
+export function definirTelegramPelaTela(raiz, { pessoa, id }, { regenerar, agora = Date.now() }) {
+  return naFila(raiz, async () => {
+    pessoaValida(raiz, pessoa);
+    if (id !== null && !(typeof id === 'string' && ID_TELEGRAM.test(id))) throw erro(400, 'Confira o ID: é o número da conta no Telegram, só dígitos (até 15, sem zero na frente), sem @ nem telefone.');
+    const arquivo = arquivoPessoas(raiz), antes = readFileSync(arquivo, 'utf8'), antigo = lerPessoas(raiz)[pessoa].telegram;
+    try { definirTelegram(raiz, pessoa, id === null ? null : Number(id)); }
+    catch (e) {
+      const status = /já é de/.test(e.message) ? 409 : /não cadastrada/.test(e.message) ? 404 : 400;
+      throw erro(status, e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.');
+    }
+    const depois = readFileSync(arquivo, 'utf8');
+    try { await regenerar(); }
+    catch {
+      // Relê o arquivo de agora e devolve só o Telegram desta pessoa: o que outras telas gravaram nesse meio tempo fica.
+      try {
+        if (readFileSync(arquivo, 'utf8') === depois) throw new Error('sem mudança de fora');
+        const atual = JSON.parse(readFileSync(arquivo, 'utf8'));
+        if (atual?.[pessoa]) {
+          if (antigo !== undefined) atual[pessoa].telegram = antigo; else delete atual[pessoa].telegram;
+          gravarAtomico(arquivo, JSON.stringify(atual, null, 2) + '\n');
+        }
+      } catch { gravarAtomico(arquivo, antes); }
+      // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
+      await regenerar().catch(() => {});
+      throw erro(500, 'O gateway recusou a mudança; nada foi salvo.');
+    }
+    const todos = lerPessoas(raiz);
+    return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas] };
+  });
 }
 
 // Login e token do timesheet da pessoa (peça 8). O token vai só para o .env (TS_TOKEN_<PESSOA>, gitignorado); a ficha

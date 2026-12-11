@@ -66,6 +66,7 @@ import QRCode from 'qrcode';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PADRAO_CONVERSA, ehClaude, ehClaudeCode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
+import { botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { idDaEntrada } from '../../ops/agente/agentes.mjs';
 import { gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
@@ -571,6 +572,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Tela Equipe: os agentes do dono e as contas de cada um. Só o dono.
           if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...await opcoesAgente(),csrf}); }
           if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoAgentes(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id')),csrf}); }
+          // Bot do Telegram do agente: o estado (sem o token) e o QR de https://t.me/<usuario>. Só o dono.
+          if (caminho === '/api/agentes/telegram' || caminho === '/api/agentes/telegram/qr') {
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            resposta.setHeader('Cache-Control','no-store');
+            const id = new URL(pedido.url,'http://localhost').searchParams.get('id');
+            if (caminho === '/api/agentes/telegram') return json(200,{...await estadoTelegram({raiz,id,buscar:buscarTelegram,agora:agora()}),csrf});
+            const bot = botDaTela(raiz,id);
+            if (!bot) return json(404,{erro:'Esse agente não tem bot no Telegram.'});
+            resposta.setHeader('Content-Type','image/svg+xml');
+            return terminar(200,await QRCode.toString(bot.link,{type:'svg'}));
+          }
           // Tela Pessoas: papel, marca e exceções (config/pessoas.json) e o registro de uso do banco. Só o dono.
           if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora(),env ?? process.env),csrf}); }
           if (caminho === '/api/pessoas/uso') {
@@ -734,7 +746,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/apagar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -885,7 +897,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/pessoas/adicionar') { dono(); const r = adicionarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         // Id do Telegram de uma pessoa (peça 4): só com telegramMultipessoa, lido a cada pedido; só o dono; o id não volta para a tela.
-        if (caminho === '/api/pessoas/telegram') { dono(); if (!ehDono()) throw erro(403,'Só o dono.'); const r = definirTelegramPelaTela(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
+        if (caminho === '/api/pessoas/telegram') { dono(); if (!ehDono()) throw erro(403,'Só o dono.'); const r = await definirTelegramPelaTela(raiz,dados,{regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),agora:agora()}); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         if (caminho === '/api/pessoas/timesheet') {
           dono();
           const r = await definirTimesheet({raiz,pessoa:dados.pessoa,usuario:dados.usuario,id:dados.id,tokenId:dados.tokenId,token:dados.token,timesheetAcoes:dados.timesheetAcoes,regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),env:env ?? process.env,reiniciar:() => reiniciar(['gateway'],{raiz})});
@@ -900,6 +912,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho.startsWith('/api/esteira/')) {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
           return json(200,await rotasEsteira.escrever(caminho,dados,{dono:dono()}));
+        }
+        // Bot do Telegram do agente: o token vai só para o .env e não volta na resposta; o commit leva só config/agentes.json.
+        if (caminho === '/api/agentes/telegram/conectar' || caminho === '/api/agentes/telegram/desconectar') {
+          if (!ehDono()) throw erro(403,'Só o dono.'); dono();
+          const gateway = { raiz, id: dados.id, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}) };
+          const { mexidos, ...r } = caminho.endsWith('/conectar') ? await conectarTelegram({ ...gateway, token: dados.token, buscar: buscarTelegram, env: env ?? process.env }) : await desconectarTelegram(gateway);
+          return json(200,{ ...r, commit: await gravarNoGit(mexidos) });
         }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');

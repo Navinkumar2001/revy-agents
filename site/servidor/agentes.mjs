@@ -2,7 +2,8 @@
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { join } from 'node:path';
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
-import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, botDoAgente, variavelDoBot, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
@@ -39,6 +40,8 @@ export function estadoAgentes(raiz, pessoa, id = null) {
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
     id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
+    // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
+    telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
     // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
     contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
       : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
@@ -158,6 +161,11 @@ async function aplicar({ raiz, acao, id, dados, regenerar, agora = Date.now() })
     // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
     await regenerar().catch(() => {});
     throw erro(500, RECUSA[acao]);
+  }
+  // O token do bot do agente apagado sai do .env só agora: com o gateway recusando, o agente e o token ficam.
+  if (acao === 'apagar') {
+    try { const variavel = variavelDoBot(id); if (Object.hasOwn(lerVariaveis(raiz), variavel)) definirVariavel(raiz, variavel, null); }
+    catch { /* o agente já saiu; a linha que sobrar não é lida por nenhuma conta */ }
   }
   return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.length } : {}) };
 }
