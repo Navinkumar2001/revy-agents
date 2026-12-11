@@ -17,7 +17,7 @@ test('o foco do teclado fica no mesmo controle depois de escolher', { skip: !CHR
       res.setHeader('content-type', 'text/html; charset=utf-8');
       return res.end(`<!doctype html><body><div id="f"></div><script type="module">
 import { montarFormulario } from '/agente-form.mjs';
-montarFormulario({ raiz: document.getElementById('f'), inicial: null, opcoes: { personagens: ['ideias', 'agenda'], contas: [{ id: 'c1', toolkit: 'gmail' }], modelos: [{ id: 'openclaw', disponivel: true }, { id: 'claude', disponivel: true }] } });
+montarFormulario({ raiz: document.getElementById('f'), inicial: null, opcoes: { personagens: ['ideias', 'agenda'], contas: [{ id: 'c1', toolkit: 'gmail' }] } });
 </script></body>`);
     }
     const relativo = normalize(caminho.slice(1));
@@ -29,10 +29,11 @@ montarFormulario({ raiz: document.getElementById('f'), inicial: null, opcoes: { 
   t.after(async () => { await navegador.close(); await new Promise(ok => servidor.close(ok)); });
   const p = await navegador.newPage();
   await p.goto(`http://127.0.0.1:${servidor.address().port}/`);
-  await p.focus('[data-m="claude"]');
+  await p.focus('[data-p="agenda"]');
   await p.keyboard.press('Space');
-  assert.equal(await p.locator('[data-m="claude"]').getAttribute('aria-checked'), 'true');
-  assert.equal(await p.evaluate(() => document.activeElement.dataset.m), 'claude');
+  assert.equal(await p.locator('[data-p="agenda"]').getAttribute('aria-checked'), 'true');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.p), 'agenda');
+  assert.equal(await p.locator('[data-m]').count(), 0);
   await p.focus('[data-c="c1"]');
   await p.keyboard.press('Enter');
   assert.equal(await p.evaluate(() => document.activeElement.dataset.c), 'c1');

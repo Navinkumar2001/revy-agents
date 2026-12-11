@@ -35,7 +35,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'modelo', 'nome', 'personagem', 'quem', 'revy']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'nome', 'personagem', 'quem', 'revy']);
 });
 
 test('agente não-Revy mantém github e navegador como especiais', async (t) => {
@@ -61,24 +61,15 @@ test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
   assert.equal(d.agentes[0].id, 'revy'); assert.ok(d.csrf);
 });
 
-test('opcoesDoAgente: modelos, contas do dono e personagens', async (t) => {
+test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
   const raiz = await fixture(t);
-  const o = opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' });
-  assert.deepEqual(o.modelos, [{ id: 'openclaw', disponivel: true }, { id: 'claude-code', disponivel: false }, { id: 'claude', disponivel: true }]);
+  const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
+  assert.equal('modelos' in o, false);
   assert.deepEqual(o.contas.map((c) => c.id), ['gmail_a', 'notion_c']);
   assert.deepEqual(Object.keys(o.contas[0]).sort(), ['apelido', 'id', 'marca', 'toolkit']);
   assert.ok(o.personagens.includes('revy'));
-  const com = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k', GITHUB_TOKEN: 't' }, claudeLogado: false, pessoa: 'gustavo' });
-  assert.equal(com.modelos.find((m) => m.id === 'claude-code').disponivel, true);
-  assert.equal(com.modelos.find((m) => m.id === 'claude').disponivel, false);
+  const com = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k', GITHUB_TOKEN: 't' }, pessoa: 'gustavo' });
   assert.ok(com.contas.some((c) => c.id === 'github'));
-});
-
-test('opcoesDoAgente: claude fica indisponível com terminal:false', async (t) => {
-  const raiz = await fixture(t);
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ terminal: false }));
-  const o = opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' });
-  assert.equal(o.modelos.find((m) => m.id === 'claude').disponivel, false);
 });
 
 test('GET /api/agentes/opcoes: só o dono', async (t) => {
@@ -93,7 +84,7 @@ test('GET /api/agentes/opcoes: só o dono', async (t) => {
   const r = await fetch(url + '/api/agentes/opcoes', { headers: dono });
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
-  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.equal(d.modelos.length, 3); assert.ok(d.csrf);
+  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.equal('modelos' in d, false); assert.ok(d.csrf);
 });
 
 // Criar, salvar e apagar (aplicarAgente), com um regenerar falso.
@@ -179,9 +170,9 @@ test('estadoAgentes: quem usa cada agente, com nome e canais; a Revy, todos', as
 
 test('opcoesDoAgente: timesheet só aparece em contas com TS_MCP_URL', async (t) => {
   const raiz = await fixture(t);
-  assert.ok(!opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
-  assert.ok(!opcoesDoAgente({ raiz, env: { TS_MCP_URL: '  ' }, claudeLogado: true, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
-  const c = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts.exemplo/mcp' }, claudeLogado: true, pessoa: 'gustavo' }).contas.find((x) => x.id === 'timesheet');
+  assert.ok(!opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
+  assert.ok(!opcoesDoAgente({ raiz, env: { TS_MCP_URL: '  ' }, pessoa: 'gustavo' }).contas.some((c) => c.id === 'timesheet'));
+  const c = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts.exemplo/mcp' }, pessoa: 'gustavo' }).contas.find((x) => x.id === 'timesheet');
   assert.deepEqual(c, { id: 'timesheet', toolkit: 'timesheet', apelido: 'login de quem fala', marca: null });
 });
 
@@ -236,12 +227,14 @@ test('criar com nome que vira um id já usado diz o endereço', async (t) => {
   await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() }), (e) => e.status === 409 && e.message === 'Já existe um agente com esse endereço (financas).');
 });
 
-test('modelo indisponível é 400, salvo se já era o do agente', async (t) => {
-  const raiz = await oficina(t), so = (ok) => async (m) => ok.includes(m);
-  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera(), modeloDisponivel: so(['openclaw']) }), (e) => e.status === 400);
-  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
-  const r = await aplicarAgente({ raiz, acao: 'salvar', id: 'financas', dados: { ...novo, faz: 'outra' }, regenerar: regenera(), modeloDisponivel: so([]) });
+test('criar e salvar aceitam o payload antigo, com modelo, e o novo, sem ele; o modelo não vai para o registro', async (t) => {
+  const raiz = await oficina(t);
+  const { modelo: _fora, ...semModelo } = novo;
+  await aplicarAgente({ raiz, acao: 'criar', dados: semModelo, regenerar: regenera() });
+  const r = await aplicarAgente({ raiz, acao: 'salvar', id: 'financas', dados: { ...novo, modelo: 'gpt', faz: 'outra' }, regenerar: regenera() });
   assert.equal(r.id, 'financas');
+  const gravado = JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.financas;
+  assert.equal(gravado.faz, 'outra'); assert.equal('modelo' in gravado, false);
 });
 
 test('apagar recusado: só o id removido volta na lista da pessoa; a mudança de outra tela fica', async (t) => {
@@ -282,6 +275,18 @@ test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async 
   assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'desenvolvedor-2').agentes[0].esteira, bloco);
 });
 
+test('estadoAgentes: a esteira aparece para o Desenvolvedor sem modelo e para o de modelo antigo, e a lista não traz modelo', async (t) => {
+  const raiz = await fixture(t);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
+  const bloco = { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    novo: { nome: 'Novo', personagem: 'dev', faz: '', instrucoes: '', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
+    velho: { nome: 'Velho', personagem: 'dev', faz: '', instrucoes: '', modelo: 'openclaw', contas: [], esteira: bloco, criadoEm: '2026-12-02T00:00:00.000Z' },
+  } }));
+  const lista = estadoAgentes(raiz, 'gustavo').agentes;
+  for (const id of ['novo', 'velho']) { const a = lista.find((x) => x.id === id); assert.equal(a.esteira.repos[0].repo, 'gacherubini/x', id); assert.equal('modelo' in a, false, id); }
+});
+
 // Revisão final, I1: desligado, a lista e o Configurar não levam `esteira` (conversa, seções e Quadro saem dele) e o
 // formulário não oferece a ideia "Desenvolver código". O bloco gravado fica.
 test('módulo desenvolvedor desligado: sem esteira na lista nem no agente, opções com desenvolvedor false', async (t) => {
@@ -292,11 +297,11 @@ test('módulo desenvolvedor desligado: sem esteira na lista nem no agente, opç�
   } }));
   assert.equal('esteira' in estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev'), false);
   assert.equal('esteira' in estadoAgentes(raiz, 'gustavo', 'dev').agentes[0], false);
-  assert.equal(opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).desenvolvedor, false);
+  assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).desenvolvedor, false);
   assert.ok(JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.dev.esteira, 'o bloco gravado fica');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
   assert.ok(estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev').esteira);
-  assert.equal(opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' }).desenvolvedor, true);
+  assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).desenvolvedor, true);
 });
 
 test('opcoesDoAgente: traz skills, projetos, comandos dos repos da esteira e o padrão', async (t) => {
@@ -306,7 +311,7 @@ test('opcoesDoAgente: traz skills, projetos, comandos dos repos da esteira e o p
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } },
   } }));
-  const o = opcoesDoAgente({ raiz, env: {}, claudeLogado: true, pessoa: 'gustavo' });
+  const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
   assert.deepEqual(o.comandos, { x: { checagem: 'npm test', preparo: 'npm ci' } });
   assert.deepEqual(o.projetos, ['x', 'y']);
   assert.deepEqual(o.skills.dev, ['implement', 'tdd', 'ponytail', 'diagnosing-bugs', 'receiving-code-review']);

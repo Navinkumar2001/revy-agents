@@ -1,24 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previaHtml, aplicarIdeia, ideiasHtml, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
+import { previaHtml, aplicarIdeia, ideiasHtml, estadoInicial, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
 
 const opcoes = {
   contas: [{ id: 'gmail-1', toolkit: 'gmail', apelido: 'pessoal', marca: '/marcas/composio/gmail.svg' }, { id: 'github', toolkit: 'github', apelido: '', marca: null }],
-  modelos: [{ id: 'openclaw', disponivel: true }, { id: 'claude-code', disponivel: false }, { id: 'claude', disponivel: true }],
   personagens: [],
 };
-const vazio = { nome: '', faz: '', instrucoes: '', personagem: 'ideias', modelo: 'openclaw', contas: [] };
+const vazio = { nome: '', faz: '', instrucoes: '', personagem: 'ideias', contas: [] };
 
-test('previaHtml: agente em branco mostra os textos de espera, o retrato e o modelo', () => {
-  const h = previaHtml({ nome: '', faz: '', personagem: 'vendas', modelo: 'claude', contas: [] }, opcoes);
-  for (const t of ['Novo agente', 'O que ele faz aparece aqui.', '/personagens/vendas.png', 'pela sua assinatura']) assert.ok(h.includes(t), t);
+test('previaHtml: agente em branco mostra os textos de espera, e o retrato', () => {
+  const h = previaHtml({ nome: '', faz: '', personagem: 'vendas', contas: [] }, opcoes);
+  for (const t of ['Novo agente', 'O que ele faz aparece aqui.', '/personagens/vendas.png']) assert.ok(h.includes(t), t);
+  assert.ok(!/modelo|DeepSeek|assinatura/i.test(h));
 });
 
 test('previaHtml: escapa o texto e mostra só as marcas das contas ligadas', () => {
   const h = previaHtml({ ...vazio, nome: '<b>x</b>', contas: ['gmail-1', 'github', 'some'] }, opcoes);
   assert.ok(h.includes('&lt;b&gt;x&lt;/b&gt;') && !h.includes('<b>x</b>'));
   assert.ok(h.includes('/marcas/composio/gmail.svg'));
-  assert.equal(h.match(/brand-chip/g).length, 3); // gmail, github (letra) e o modelo
+  assert.equal(h.match(/brand-chip/g).length, 2); // gmail e github (letra)
 });
 
 test('aplicarIdeia: preenche tudo e marca só as contas que existem', () => {
@@ -37,18 +37,25 @@ test('as ideias e o limite das instruções', () => {
   assert.equal(limiteInstrucoes, 4000);
 });
 
-test('aplicarIdeia: o Desenvolvedor leva modelo claude e esteira vazia', () => {
+test('aplicarIdeia: o Desenvolvedor leva a esteira vazia e nenhum modelo', () => {
   const ideia = IDEIAS.find((i) => i.rotulo === 'Desenvolver código');
   const e = aplicarIdeia(vazio, ideia, opcoes);
-  assert.equal(e.modelo, 'claude'); assert.deepEqual(e.esteira, {});
+  assert.deepEqual(e.esteira, {}); assert.equal('modelo' in e, false);
   assert.equal(ideia.instrucoes.split('\n').length, 4);
 });
 
-test('aplicarIdeia: Desenvolvedor e depois outra ideia tira o claude e a esteira', () => {
+test('aplicarIdeia: Desenvolvedor e depois outra ideia tira a esteira', () => {
   const dev = aplicarIdeia(vazio, IDEIAS.find((i) => i.rotulo === 'Desenvolver código'), opcoes);
   const e = aplicarIdeia(dev, IDEIAS.find((i) => i.rotulo === 'Organizar minha agenda'), opcoes);
   assert.equal('esteira' in e, false);
-  assert.equal(e.modelo, (opcoes.modelos.find((m) => m.disponivel) ?? opcoes.modelos[0]).id);
+  assert.equal('modelo' in e, false);
+});
+
+test('estadoInicial: sem modelo, e o modelo gravado de um agente antigo é ignorado; a esteira segue', () => {
+  assert.equal('modelo' in estadoInicial(null, opcoes), false);
+  const antigo = { nome: 'Dev', faz: '', instrucoes: '', personagem: 'trabalho', modelo: 'openclaw', contas: [], esteira: { repos: [] } };
+  const e = estadoInicial(antigo, opcoes);
+  assert.equal('modelo' in e, false); assert.deepEqual(e.esteira, { repos: [] });
 });
 
 test('ideiasHtml: "Desenvolver código" só com o módulo desenvolvedor ligado; o data-i segue o índice de IDEIAS', () => {
