@@ -591,20 +591,17 @@ test("--atualizar que não puxa: não atualizei com o motivo, código 1, nada ma
   assert.deepEqual(ordem, []);
 });
 
-test("--atualizar roda o git e o npm na pasta do motor, sem pergunta de credencial", async (t) => {
+test("--atualizar roda o git na pasta do motor, sem pergunta de credencial e com prazo", async (t) => {
   const { motor, dep, migra } = instalada(t);
-  const chamadas = [];
+  const gits = [];
   const executar = (comando, args, opcoes) => {
-    chamadas.push({ comando, args, opcoes });
+    assert.equal(comando, "git");
+    gits.push(opcoes);
     return { status: 0, stdout: args[0] === "rev-parse" ? `${args[1]}\n` : "", stderr: "" };
   };
-  assert.equal(await atualizar(dep({ ...migra, executar, git: undefined, npm: undefined })), SAIDA.ok);
-  assert.ok(chamadas.every((c) => c.opcoes.cwd === motor));
-  const gits = chamadas.filter((c) => c.comando === "git");
+  assert.equal(await atualizar(dep({ ...migra, executar, git: undefined })), SAIDA.ok);
   assert.equal(gits.length, 4);
-  assert.ok(gits.every((c) => c.opcoes.env.GIT_TERMINAL_PROMPT === "0" && c.opcoes.timeout > 0));
-  assert.equal(chamadas.at(-1).comando, process.execPath);
-  assert.equal(chamadas.at(-1).args.at(-1), "ci");
+  assert.ok(gits.every(({ cwd, env, timeout }) => cwd === motor && env.GIT_TERMINAL_PROMPT === "0" && timeout > 0));
 });
 
 test("--atualizar com serviço que não volta: diz qual, com o comando, e sai com 1", async (t) => {
