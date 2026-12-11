@@ -17,7 +17,8 @@ import { lerListas, lerNicho } from "./nichos.mjs";
 import { normalizar } from "./regras.mjs";
 
 const GEO = /^(-?\d{1,2}(?:\.\d{1,8})?),(-?\d{1,3}(?:\.\d{1,8})?)$/;
-const NOME = /^brain-busca-\d+$/;
+// `<projetoBanco>-busca-<id>`: o projeto separa as instalações que dividem um Docker (ids de cada banco se repetem).
+const NOME = /^[a-z0-9][a-z0-9_-]*-busca-\d+$/;
 const TETO_POR_CIDADE = 20 * 60_000;
 const TETO_RM = 60_000;
 const SEM_DOCKER = "A Busca precisa do Docker no servidor.";
@@ -25,7 +26,7 @@ const AVISO_REGIAO = "as lojas de lá serão cortadas: mude a região no Configu
 
 /**
  * O docker fixo do gosom, em argumentos separados. `pasta` é absoluta e sem ":" (fora a letra do disco), `geo` é
- * `<lat>,<lon>` em decimal, `profundidade` inteiro de 1 a 20 e `nome` é `brain-busca-<id>`. Fora disso, lança.
+ * `<lat>,<lon>` em decimal, `profundidade` inteiro de 1 a 20 e `nome` é `<projeto>-busca-<id>`. Fora disso, lança.
  */
 export function comandoGosom({ pasta, geo, profundidade, nome }) {
   const semDisco = typeof pasta === "string" ? pasta.replace(/^[A-Za-z]:(?=[\\/])/, "") : "";
@@ -64,10 +65,12 @@ export function geoDe(cidade) {
 }
 
 /**
- * Roda `cmd` sem shell, com stdout e stderr no arquivo `log` (ou descartados). Volta `{ codigo }`; passado o `tempo`,
- * mata o processo e volta `{ codigo: null, esgotado: true }`. Lança só se o processo não sobe (ENOENT = sem o comando).
+ * Roda `cmd` sem shell, com stdout e stderr no arquivo `log` (ou descartados). Volta `{ codigo }`. Passado o `tempo`,
+ * ou com o `sinal` abortado, mata com SIGKILL e volta `{ codigo: null, esgotado: true }` na hora, sem esperar o
+ * `close`: o `docker run` sem TTY repassa o SIGTERM ao container e fica esperando ele sair. Lança só se o processo não
+ * sobe (ENOENT = sem o comando).
  */
-export function executarPadrao(cmd, args, { tempo = TETO_POR_CIDADE, log } = {}) {
+export function executarPadrao(cmd, args, { tempo = TETO_POR_CIDADE, log, sinal } = {}) {
   return new Promise((ok, falha) => {
     let fd = null;
     const fechar = () => { if (fd !== null) { try { closeSync(fd); } catch { /* já fechado */ } fd = null; } };
@@ -76,10 +79,21 @@ export function executarPadrao(cmd, args, { tempo = TETO_POR_CIDADE, log } = {})
       if (log) fd = openSync(log, "a");
       filho = spawn(cmd, args, { stdio: ["ignore", fd ?? "ignore", fd ?? "ignore"], windowsHide: true });
     } catch (e) { fechar(); return falha(e); }
-    let esgotado = false;
-    const relogio = setTimeout(() => { esgotado = true; filho.kill(); }, tempo);
-    filho.on("error", (e) => { clearTimeout(relogio); fechar(); falha(e); });
-    filho.on("close", (codigo) => { clearTimeout(relogio); fechar(); ok(esgotado ? { codigo: null, esgotado: true } : { codigo }); });
+    let pronto = false;
+    const fim = (fazer) => {
+      if (pronto) return;
+      pronto = true;
+      clearTimeout(relogio);
+      sinal?.removeEventListener("abort", parar);
+      fechar();
+      fazer();
+    };
+    const parar = () => fim(() => { try { filho.kill("SIGKILL"); } catch { /* já saiu */ } ok({ codigo: null, esgotado: true }); });
+    const relogio = setTimeout(parar, tempo);
+    if (sinal?.aborted) parar();
+    else sinal?.addEventListener("abort", parar, { once: true });
+    filho.on("error", (e) => fim(() => falha(e)));
+    filho.on("close", (codigo) => fim(() => ok({ codigo })));
   });
 }
 
@@ -119,10 +133,21 @@ function cidadesDaBusca(nicho, listas, cidade) {
  * @param {{ banco: { consultar: Function, transacao?: Function }, raiz: string, home?: string,
  *   executar?: Function, buscarHtml?: Function, agora?: () => number }} deps
  */
-export function criarBuscas({ banco, raiz, home = homedir(), executar = executarPadrao, buscarHtml = buscarHtmlPadrao, agora = () => Date.now() }) {
+export function criarBuscas({
+  banco, raiz, home = homedir(), executar = executarPadrao, buscarHtml = buscarHtmlPadrao, agora = () => Date.now(),
+  tetoPorCidade = TETO_POR_CIDADE,
+}) {
   // Um container por vez na instalação: as buscas entram numa fila em memória.
   let cadeia = Promise.resolve();
   const agoraData = () => new Date(agora());
+
+  // O nome leva o projeto do banco: `recuperar` e o `rm -f` do teto só tocam containers desta instalação.
+  const nomeDoContainer = (id) => `${lerCliente(raiz).projetoBanco}-busca-${id}`;
+  // `docker rm -f` pelo executar injetado, com teto próprio: nem um rm travado segura a busca.
+  const removerContainer = (nome) => new Promise((ok) => {
+    const relogio = setTimeout(ok, TETO_RM);
+    executar("docker", ["rm", "-f", nome], { tempo: TETO_RM }).catch(() => {}).finally(() => { clearTimeout(relogio); ok(); });
+  });
 
   const marcar = (id, campos) => {
     const chaves = Object.keys(campos);
@@ -140,7 +165,7 @@ export function criarBuscas({ banco, raiz, home = homedir(), executar = executar
 
   // Roda o gosom em cada cidade, em sequência. Volta os out.csv lidos e as notas das cidades que deram errado.
   async function rodarGosom({ id, agente, nicho, cidades, profundidade }) {
-    const nome = `brain-busca-${id}`;
+    const nome = nomeDoContainer(id);
     const textos = [];
     const notas = [];
     for (const [n, cidade] of cidades.entries()) {
@@ -149,16 +174,25 @@ export function criarBuscas({ banco, raiz, home = homedir(), executar = executar
       rmSync(join(pasta, "out.csv"), { force: true });
       writeFileSync(join(pasta, "queries.txt"), consultasDaCidade(nicho, cidade).join("\n") + "\n");
       const { cmd, args } = comandoGosom({ pasta, geo: geoDe(cidade), profundidade, nome });
+      // O teto é da busca, não do executar: a cidade fecha como esgotada mesmo que o `close` do cliente nunca venha.
+      const ctrl = new AbortController();
+      let relogio;
+      const estouro = new Promise((ok) => { relogio = setTimeout(() => ok({ codigo: null, esgotado: true }), tetoPorCidade); });
+      const rodando = executar(cmd, args, { tempo: tetoPorCidade, log: join(pasta, "gosom.log"), sinal: ctrl.signal });
+      rodando.catch(() => {});
       let r;
       try {
-        r = await executar(cmd, args, { tempo: TETO_POR_CIDADE, log: join(pasta, "gosom.log") });
+        r = await Promise.race([rodando, estouro]);
       } catch (e) {
         if (e?.code === "ENOENT") throw Object.assign(new Error(SEM_DOCKER), { paraODono: true });
         throw e;
+      } finally {
+        clearTimeout(relogio);
       }
       if (r?.esgotado) {
-        // Matar o `docker run` não para o container: ele sai pelo nome.
-        await executar("docker", ["rm", "-f", nome], { tempo: TETO_RM }).catch(() => {});
+        // SIGKILL no cliente e, na hora, o container sai pelo nome: matar o `docker run` não para o container.
+        ctrl.abort();
+        await removerContainer(nome);
         notas.push(`${cidade.nome}: o gosom passou de 20 min e foi parado.`);
       } else if (r?.codigo !== 0) {
         notas.push(`${cidade.nome}: o gosom saiu com código ${r?.codigo}.`);
@@ -272,7 +306,7 @@ export function criarBuscas({ banco, raiz, home = homedir(), executar = executar
       const { rows } = await banco.consultar(
         "update prospeccao_buscas set estado = 'interrompida', fim = $1 where estado in ('na-fila', 'rodando') returning id",
         [agoraData()]);
-      for (const { id } of rows) await executar("docker", ["rm", "-f", `brain-busca-${Number(id)}`], { tempo: TETO_RM }).catch(() => {});
+      for (const { id } of rows) await removerContainer(nomeDoContainer(Number(id)));
       return rows.length;
     },
 

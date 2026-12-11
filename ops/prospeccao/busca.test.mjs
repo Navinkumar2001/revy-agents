@@ -2,7 +2,7 @@
 // falso que copia um CSV sintético para o out.csv da cidade. Nenhum teste roda o Docker de verdade. Tudo é dado falso.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,12 +60,16 @@ async function esperarEstado(b, id, estado) {
   assert.fail(`a busca ${id} não chegou a ${estado}: ${JSON.stringify(rows[0])}`);
 }
 
-async function preparar(t, { nicho = MARMORARIA, estado = "ativo", listas, exec = falso(), html = buscarHtml } = {}) {
+async function preparar(t, { nicho = MARMORARIA, estado = "ativo", listas, exec = falso(), html = buscarHtml, projeto, tetoPorCidade } = {}) {
   const b = await bancoDeTeste(t, { migrado: true });
   const { raiz, home } = pastas(t);
+  if (projeto) {
+    mkdirSync(join(raiz, "config"), { recursive: true });
+    writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ projetoBanco: projeto }));
+  }
   await salvarNicho(b, { agente: "vendas", nicho, estado });
   if (listas) await salvarListas(b, "vendas", listas);
-  const buscas = criarBuscas({ banco: b, raiz, home, executar: exec.executar, buscarHtml: html });
+  const buscas = criarBuscas({ banco: b, raiz, home, executar: exec.executar, buscarHtml: html, tetoPorCidade });
   return { b, raiz, home, buscas, chamadas: exec.chamadas };
 }
 
@@ -97,7 +101,7 @@ test("o comando é o docker fixo do gosom, em argumentos separados, sem shell", 
       "-geo", "-30.0346,-51.2177", "-depth", "10",
     ],
   });
-  for (const nome of ["brain-busca-", "brain-busca-1 --privileged", "outro", undefined]) {
+  for (const nome of ["brain-busca-", "brain-busca-1 --privileged", "outro", "-busca-1", "A-busca-1", "x/y-busca-1", undefined]) {
     assert.throws(() => comandoGosom({ pasta, geo: "-30,-51", profundidade: 10, nome }), /nome/, String(nome));
   }
   for (const p of ["relativa/buscas/1/0", "/:/host", "/tmp/a:/b", "", undefined]) {
@@ -116,6 +120,17 @@ test("o executar padrão grava a saída no log, devolve o código e para no temp
   assert.match(readFileSync(log, "utf8"), /saida[\s\S]*erro|erro[\s\S]*saida/);
   assert.deepEqual(await executarPadrao(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { tempo: 200 }), { codigo: null, esgotado: true });
   await assert.rejects(executarPadrao("comando-que-nao-existe-brain", [], { tempo: 5000 }), (e) => e.code === "ENOENT");
+});
+
+test("o executar padrão mata com SIGKILL: um filho que ignora SIGTERM não segura o tempo nem o aviso de parar", async () => {
+  // O `docker run` sem TTY repassa o SIGTERM ao container e fica esperando; o SIGKILL ele não pega.
+  const teimoso = ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"];
+  const inicio = Date.now();
+  assert.deepEqual(await executarPadrao(process.execPath, teimoso, { tempo: 300 }), { codigo: null, esgotado: true });
+  const ctrl = new AbortController();
+  setTimeout(() => ctrl.abort(), 300);
+  assert.deepEqual(await executarPadrao(process.execPath, teimoso, { tempo: 60_000, sinal: ctrl.signal }), { codigo: null, esgotado: true });
+  assert.ok(Date.now() - inicio < 10_000, `demorou ${Date.now() - inicio} ms`);
 });
 
 // --- o trabalho do painel ---
@@ -154,7 +169,7 @@ test("busca grava os aceitos em fila com nicho, grupo e contagens", { skip: semB
   assert.equal(chamadas.length, 1);
   const [cmd, args] = chamadas[0];
   assert.equal(cmd, "docker");
-  assert.equal(args[args.indexOf("--name") + 1], `brain-busca-${id}`);
+  assert.equal(args[args.indexOf("--name") + 1], `brain-banco-busca-${id}`);
   assert.equal(args[args.indexOf("-depth") + 1], "10");
   const pasta = pastaDoWork(args);
   assert.ok(pasta.startsWith(home) && pasta.replaceAll("\\", "/").endsWith(`/prospeccao/vendas/buscas/${id}/0`), pasta);
@@ -283,10 +298,52 @@ test("gosom que passa do tempo é parado e removido; o que ele gravou ainda é l
   const { b, buscas, chamadas } = await preparar(t, { exec });
   const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
   await esperarEstado(b, id, "pronta");
-  assert.deepEqual(chamadas.at(-1), ["docker", ["rm", "-f", `brain-busca-${id}`]]);
+  assert.deepEqual(chamadas.at(-1), ["docker", ["rm", "-f", `brain-banco-busca-${id}`]]);
   const [r] = await buscas.ultimas("vendas");
   assert.equal(r.contagens.lidas, 8);
   assert.equal(r.erro, "Porto Alegre: o gosom passou de 20 min e foi parado.");
+});
+
+test("cliente do docker que nunca fecha: no teto o container sai na hora e a busca segue para a próxima cidade", { skip: semBanco }, async (t) => {
+  const chamadas = [];
+  const sinais = [];
+  const executar = (cmd, args, opcoes = {}) => {
+    chamadas.push([cmd, args]);
+    if (args[0] !== "run") return Promise.resolve({ codigo: 0 });
+    sinais.push(opcoes.sinal);
+    copyFileSync(FIXTURE, join(pastaDoWork(args), "out.csv"));
+    // A primeira cidade nunca termina, nem depois do kill: o `close` não vem.
+    return chamadas.filter(([, a]) => a[0] === "run").length === 1 ? new Promise(() => {}) : Promise.resolve({ codigo: 0 });
+  };
+  const { b, buscas } = await preparar(t, { exec: { executar, chamadas }, nicho: { ...MARMORARIA, cidades: [POA, CANOAS] }, projeto: "casa-a", tetoPorCidade: 150 });
+  const inicio = Date.now();
+  const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
+  await esperarEstado(b, id, "pronta");
+  assert.ok(Date.now() - inicio < 3000, `demorou ${Date.now() - inicio} ms`);
+  const nome = `casa-a-busca-${id}`;
+  assert.deepEqual(chamadas.map(([, a]) => (a[0] === "run" ? ["run", a[a.indexOf("-geo") + 1]] : a)), [
+    ["run", "-30.0346,-51.2177"], ["rm", "-f", nome], ["run", "-29.9178,-51.1839"],
+  ]);
+  assert.equal(sinais[0]?.aborted, true);
+  const [r] = await buscas.ultimas("vendas");
+  assert.equal(r.erro, "Porto Alegre: o gosom passou de 20 min e foi parado.");
+  assert.equal(r.contagens.lidas, 16);
+});
+
+test("duas instalações no mesmo Docker: o nome leva o projeto, e recuperar A nunca remove o container de B", { skip: semBanco }, async (t) => {
+  const a = await preparar(t, { projeto: "casa-a" });
+  const b = await preparar(t, { projeto: "casa-b" });
+  const ida = await a.buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
+  await esperarEstado(a.b, ida.id, "pronta");
+  assert.equal(a.chamadas[0][1][a.chamadas[0][1].indexOf("--name") + 1], `casa-a-busca-${ida.id}`);
+  for (const x of [a, b]) await x.b.consultar("insert into prospeccao_buscas (agente, nicho, estado) values ('vendas', 'marmoraria', 'rodando')");
+  const antes = a.chamadas.length;
+  assert.equal(await a.buscas.recuperar(), 1);
+  const removidos = a.chamadas.slice(antes).map(([, args]) => args.at(-1));
+  assert.equal(removidos.length, 1);
+  assert.match(removidos[0], /^casa-a-busca-\d+$/);
+  assert.ok([...a.chamadas, ...b.chamadas].every(([, args]) => !args.some((x) => String(x).startsWith("casa-b-"))));
+  assert.equal(b.chamadas.length, 0);
 });
 
 test("gosom que sai com erro e não grava nada: a busca falha com o código", { skip: semBanco }, async (t) => {
@@ -301,7 +358,7 @@ test("recuperar marca rodando como interrompida e remove o container", { skip: s
   const { rows: [{ id }] } = await b.consultar("insert into prospeccao_buscas (agente, nicho, estado) values ('vendas', 'marmoraria', 'rodando') returning id");
   await b.consultar("insert into prospeccao_buscas (agente, nicho, estado) values ('vendas', 'marmoraria', 'pronta')");
   assert.equal(await buscas.recuperar(), 1);
-  assert.deepEqual(chamadas.at(-1), ["docker", ["rm", "-f", `brain-busca-${id}`]]);
+  assert.deepEqual(chamadas.at(-1), ["docker", ["rm", "-f", `brain-banco-busca-${id}`]]);
   assert.deepEqual((await buscas.ultimas("vendas")).map((x) => x.estado), ["pronta", "interrompida"]);
   assert.ok((await buscas.ultimas("vendas"))[1].fim);
 });
