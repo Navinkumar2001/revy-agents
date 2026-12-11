@@ -174,6 +174,41 @@ test("a chave PIX vira {{pix}} em enviadasPelaIA e mensagens, e vai só para o .
   assert.match((await lerTexto(b, "vendas", "roteiro")).texto, /A chave é \{\{pix\}\}\./);
 });
 
+// O texto passa por todo lugar onde a troca vale: enviadasPelaIA (antes do hash), mensagens dos dois lados, notas e textos.
+function trocadoEmTudo(pix, texto) {
+  const p = planoDe((e, g) => {
+    Object.assign(e.conversas["p-5"], { enviadasPelaIA: [texto], notas: texto });
+    g.conversas["111@lid"].mensagens = [true, false].map((deMim, i) => ({ id: `k-${i}`, deMim, texto, ts: i }));
+  }, { pix, textos: [{ chave: "roteiro", texto }] });
+  const l = p.leads.find((x) => x.placeId === "p-5");
+  const minhas = p.conversas.find((c) => c.lead === "p-5").mensagens.map((m) => m.texto);
+  assert.equal(l.enviadasPelaIA[0].hash, hashDoTexto(l.notas));
+  assert.equal(l.enviadasPelaIA[0].versao, l.notas.toLowerCase());
+  assert.deepEqual([...minhas, p.textos[0].texto], [l.notas, l.notas, l.notas]);
+  return l.notas;
+}
+
+test("a chave PIX é achada com qualquer pontuação, mas não dentro de um número ou palavra maior", () => {
+  const UUID = "00000000-aaaa-4bbb-8ccc-dddddddddddd";
+  const casos = [
+    ...["111.222.333-00", "11122233300"].flatMap((pix) => ["111.222.333-00", "11122233300", "111 222 333 / 00"].map((dita) => [pix, dita])),
+    ...["+5551999990077", "+55 (51) 99999-0077"].flatMap((pix) => ["+5551999990077", "+55 51 99999 0077", "+55 (51) 9 9999-0077", "5551999990077"].map((dita) => [pix, dita])),
+    ...[UUID, UUID.toUpperCase(), UUID.replaceAll("-", "")].map((dita) => [UUID, dita]),
+    ["loja_falsa@exemplo.com", "Loja_Falsa@Exemplo.com"],
+  ];
+  for (const [pix, dita] of casos) assert.equal(trocadoEmTudo(pix, `a chave é ${dita}, ok?`), "a chave é {{pix}}, ok?", `${pix} dita ${dita}`);
+
+  for (const [pix, texto] of [
+    ["111.222.333-00", "pedido 9111222333001"], ["111.222.333-00", "pedido 111222333001"], ["111.222.333-00", "pedido 911122233300"], ["111.222.333-00", "nota x11122233300"],
+    [UUID, `f${UUID}`], ["loja_falsa@exemplo.com", "loja falsa exemplo com"],
+  ]) assert.equal(trocadoEmTudo(pix, texto), texto);
+});
+
+test("chave com menos de 8 letras e números só troca escrita igual", () => {
+  assert.equal(trocadoEmTudo("abc-123", "a chave é ABC-123"), "a chave é {{pix}}");
+  assert.equal(trocadoEmTudo("abc-123", "a chave é abc 123"), "a chave é abc 123");
+});
+
 test("chave já trocada no .env do workspace não volta para a antiga", { skip: semBanco }, async (t) => {
   const b = await bancoDeTeste(t, { migrado: true });
   const { ctx, raiz } = cenario(t);

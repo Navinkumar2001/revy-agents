@@ -41,10 +41,19 @@ export const variavelDoPix = (agente) => `PROSPECCAO_PIX_${agente.toUpperCase().
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const contarPor = (lista, campo) => lista.reduce((n, l) => ({ ...n, [l[campo]]: (n[l[campo]] ?? 0) + 1 }), {});
 
-// Troca a chave PIX por `{{pix}}` em todo texto de `v`. Sem diferenciar maiúscula: `enviadasPelaIA` vem em minúsculas.
+// A chave como alguém a digitaria: os mesmos caracteres, com ou sem separador entre eles, e nunca dentro de um número ou
+// palavra maior. O que não é separador (o @ de um e-mail) tem de estar lá. Chave curta casaria à toa: só escrita igual.
+// Sem diferenciar maiúscula: `enviadasPelaIA` vem em minúsculas.
+function regexDaChave(pix) {
+  if ((pix.match(/[\p{L}\p{N}]/gu) ?? []).length < 8) return new RegExp(escapar(pix), "gi");
+  const caracteres = [...pix.replace(/[\s.\-/()+]/g, "")].map(escapar).join("[\\s.\\-/()+]*");
+  return new RegExp(`(?<![\\p{L}\\p{N}])\\+?${caracteres}(?![\\p{L}\\p{N}])`, "giu");
+}
+
+// Troca a chave PIX por `{{pix}}` em todo texto de `v`.
 function semChave(v, pix) {
   if (!pix) return v;
-  const chave = new RegExp(escapar(pix), "gi");
+  const chave = regexDaChave(pix);
   const trocar = (x) => {
     if (typeof x === "string") return x.replace(chave, "{{pix}}");
     if (Array.isArray(x)) return x.map(trocar);
