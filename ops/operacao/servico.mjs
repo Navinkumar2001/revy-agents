@@ -43,7 +43,7 @@ import { mkdirSync } from "node:fs";
 import { escapar } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
-import { lerCliente } from "../comum/cliente.mjs";
+import { lerCliente, perfilDoOpenClaw } from "../comum/cliente.mjs";
 
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -67,11 +67,14 @@ const SERVICOS = {
   deploy: { args: ["ops/operacao/deploy.mjs"] },
 };
 
+// O que roda numa instalação local (o PC de quem não tem VPS): sem túnel, sem resumo e sem backup.
+export const CONJUNTO_LOCAL = Object.freeze(["gateway", "painel", "timer", "timer-lento", "vigia"]);
+
 // Quando cada um roda. Não depende do sistema: quem traduz para o agendador é xmlDaTarefa.
 // `limiteMin` mata a rodada travada, que com "ignorar a nova" seguraria todas as seguintes.
-export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = false, comResumo = process.env.BRAIN_RESUMO !== "off" } = {}) {
+export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = false, comResumo = process.env.BRAIN_RESUMO !== "off", local = false } = {}) {
   for (const h of [backup, resumo]) if (!HORA.test(h)) throw new Error(`horário inválido: ${h} (use HH:MM)`);
-  return [
+  const tarefas = [
     { nome: "gateway", descricao: "Gateway do OpenClaw no perfil do brain. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 },
     { nome: "painel", descricao: "Painel do brain. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 },
     ...(tunel ? [{ nome: "tunel", descricao: "Túnel da Cloudflare até o painel. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 }] : []),
@@ -81,6 +84,7 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
     ...(comResumo ? [{ nome: "resumo", descricao: "Resumo do dia no Telegram (ou por email).", diarioAs: resumo, limiteMin: 10 }] : []),
     { nome: "backup", descricao: "Backup noturno da pasta de estado do OpenClaw.", diarioAs: backup, limiteMin: 60 },
   ];
+  return local ? tarefas.filter((t) => CONJUNTO_LOCAL.includes(t.nome)) : tarefas;
 }
 
 // Onde está o bash do Git for Windows. Nunca o do PATH: no Windows ele costuma ser o WSL.
@@ -133,15 +137,24 @@ export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPa
       return 1;
     }
     const env = ambienteComRaizes(raiz, { env: ambiente, motor });
-    if (bash !== "bash") {
-      // ops/operacao/timer.mjs chama `bash ops/agente/gateway.sh` pelo PATH: o do Git tem de vir antes do System32.
+    // O filho usa o perfil desta instalação (o gateway.sh, o timer e o painel falam com o mesmo ~/.openclaw-<perfil>).
+    const perfil = perfilDoOpenClaw({ env: ambiente, raiz });
+    if (perfil && !env.BRAIN_PERFIL) env.BRAIN_PERFIL = perfil;
+    // ops/operacao/timer.mjs chama `bash ops/agente/gateway.sh` pelo PATH: o do Git tem de vir antes do System32.
+    // Na instalação local o node do serviço vem antes de tudo: o gateway.sh e o openclaw acham o node pelo PATH,
+    // e o do sistema pode ser outro (mais velho).
+    const naFrente = [
+      ...(lerCliente(raiz).local ? [dirname(node)] : []),
+      ...(bash !== "bash" ? [dirname(bash), resolve(dirname(bash), "..", "usr", "bin")] : []),
+    ];
+    if (naFrente.length) {
       // No Windows alguns hosts entregam PATH e Path ao mesmo tempo. O spawn preserva só
       // uma das duas sem garantir qual; se a antiga vencer, o Git Bash perde /usr/bin.
       const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
       const atual = env.Path ?? env.PATH ?? env[chaves[0]];
       const chave = chaves.includes("Path") ? "Path" : (chaves[0] ?? "PATH");
       for (const duplicada of chaves) delete env[duplicada];
-      env[chave] = [dirname(bash), resolve(dirname(bash), "..", "usr", "bin"), atual].filter(Boolean).join(delimiter);
+      env[chave] = [...naFrente, atual].filter(Boolean).join(delimiter);
     }
     // O Git Bash não escreve num handle que o node abriu só para acrescentar: a saída sumia e
     // o `set -e` do gateway.sh saía com 1 no primeiro echo. O próprio bash abre o log com >>.
@@ -240,8 +253,10 @@ const linhaDe = (args) => ["schtasks", ...args.map((a) => (/\s/.test(a) ? entreA
 export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir() }) {
   exigirWindows(plataforma);
   const avisos = [];
-  // O túnel só entra montado: sem o config.yml ele não sabe para onde apontar.
-  const tunel = Boolean(acharCloudflared({ ambiente, existe, plataforma })) && existe(join(casa, ".cloudflared", "config.yml"));
+  // O túnel só entra montado: sem o config.yml ele não sabe para onde apontar. Na instalação local nunca:
+  // o cloudflared e o config.yml do PC podem ser de outra instalação.
+  const local = lerCliente(raiz).local;
+  const tunel = !local && Boolean(acharCloudflared({ ambiente, existe, plataforma })) && existe(join(casa, ".cloudflared", "config.yml"));
   if (!existe(join(raiz, ".env"))) avisos.push("falta o .env na raiz: as tarefas vão falhar até ele existir");
   if (!acharBash({ ambiente, existe, plataforma })) avisos.push("Git Bash não encontrado: o gateway e os crons não rodam sem o Git for Windows");
   const quem = executar("whoami", []);
@@ -252,7 +267,7 @@ export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, 
   const passos = [];
   const xmls = {};
   try {
-    for (const tarefa of montarTarefas({ ...horarios, tunel })) {
+    for (const tarefa of montarTarefas({ ...horarios, tunel, local })) {
       const arquivo = join(pasta, `${tarefa.nome}.xml`);
       xmls[tarefa.nome] = xmlDaTarefa(tarefa, { raiz, motor, node, conhost, usuario });
       const args = ["/Create", "/TN", UNIT_PREFIXO(raiz) + tarefa.nome, "/XML", arquivo, "/F"];
@@ -556,8 +571,17 @@ function listarProcessos(executar) {
   return (Array.isArray(dados) ? dados : [dados]).filter((p) => p.ProcessId && p.CommandLine).map((p) => ({ pid: p.ProcessId, linha: p.CommandLine }));
 }
 
-// A linha do processo que a tarefa agendada executa para este serviço.
-export const ehDoServico = (nome, linha) => new RegExp(`servico\\.mjs"?\\s+rodar\\s+${escapar(nome)}(\\s|$)`).test(linha);
+// Caminho do Windows comparável: sem diferença de caixa e com "/" no lugar de "\".
+const caminhoComparavel = (v) => String(v).split("\\").join("/").toLowerCase();
+
+// A linha do processo que a tarefa agendada executa para este serviço. Com `raiz`, só a do workspace dela:
+// no mesmo PC pode haver outra instalação (com outro --raiz) rodando o mesmo serviço.
+export const ehDoServico = (nome, linha, raiz) => {
+  if (!new RegExp(`servico\\.mjs"?\\s+rodar\\s+${escapar(nome)}(\\s|$)`).test(linha)) return false;
+  if (raiz === undefined) return true;
+  const alvo = escapar(caminhoComparavel(raiz));
+  return new RegExp(`\\s--raiz\\s+(?:"${alvo}"|${alvo})(\\s|$)`).test(caminhoComparavel(linha));
+};
 // O gateway do OpenClaw órfão do perfil. `--profile gustavo` não casa com `--profile gustavo-teste`.
 // Perfil vazio é o padrão do OpenClaw: vale o gateway que não traz nenhum `--profile`.
 export const ehGatewayOrfao = (perfil, linha) => {
@@ -566,27 +590,50 @@ export const ehGatewayOrfao = (perfil, linha) => {
   return new RegExp(`--profile[\\s=]+"?${escapar(perfil)}"?(\\s|$)`).test(linha);
 };
 
-// Mata a árvore de cada serviço e roda a tarefa de novo: o /End do agendador não mata os filhos, e com
-// "ignorar a nova" o /Run seguinte não faria nada. Devolve uma linha por serviço.
-export function reiniciar(nomes = [], { raiz, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
-  if (plataforma !== "linux") exigirWindows(plataforma);
-  const alvos = nomes.length ? nomes : LONGA_DURACAO;
-  const invalidos = alvos.filter((n) => !SERVICOS[n]);
+const exigirServicos = (nomes) => {
+  const invalidos = nomes.filter((n) => !SERVICOS[n]);
   if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
-  // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
-  if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO(raiz)}${nome}.service`]).status === 0 }));
-  const perfil = ambiente.BRAIN_PERFIL || "";
+};
+
+// Mata a árvore de cada serviço (só Windows): o /End do agendador não mata os filhos. Na instalação local só
+// mata o que é deste workspace (--raiz) e o gateway órfão do perfil dela; nunca o do perfil padrão do OpenClaw.
+// Sem `raiz` vale o workspace do ambiente: o vigia roda dentro da tarefa, com o BRAIN_WORKSPACE dela.
+// Devolve uma linha por serviço.
+export function parar(nomes, { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
+  exigirWindows(plataforma);
+  const raiz = raizDada ?? raizDoWorkspace({ env: ambiente });
+  exigirServicos(nomes);
+  const local = lerCliente(raiz).local;
+  const perfil = perfilDoOpenClaw({ env: ambiente, raiz });
   const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
-  return alvos.map((nome) => {
+  return nomes.map((nome) => {
     const mortos = [];
     for (const p of processos) {
-      if (!ehDoServico(nome, p.linha) && !(nome === "gateway" && ehGatewayOrfao(perfil, p.linha))) continue;
+      const doServico = ehDoServico(nome, p.linha, local ? raiz : undefined);
+      const orfao = nome === "gateway" && (perfil !== "" || !local) && ehGatewayOrfao(perfil, p.linha);
+      if (!doServico && !orfao) continue;
       executar("taskkill", ["/PID", String(p.pid), "/T", "/F"]);
       mortos.push(p.pid);
     }
-    const subiu = executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0;
-    return { nome, mortos, subiu };
+    return { nome, mortos };
   });
+}
+
+// Mata a árvore de cada serviço e roda a tarefa de novo: com "ignorar a nova", o /Run sem matar antes não
+// faria nada. Sem nomes, os de longa duração (na instalação local não há túnel). Devolve uma linha por serviço.
+export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
+  if (plataforma !== "linux") exigirWindows(plataforma);
+  const raiz = raizDada ?? raizDoWorkspace({ env: ambiente });
+  const local = lerCliente(raiz).local;
+  const alvos = nomes.length ? nomes : LONGA_DURACAO.filter((n) => !local || CONJUNTO_LOCAL.includes(n));
+  exigirServicos(alvos);
+  // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
+  if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO(raiz)}${nome}.service`]).status === 0 }));
+  return parar(alvos, { raiz, plataforma, ambiente, executar, pidProprio }).map(({ nome, mortos }) => ({
+    nome,
+    mortos,
+    subiu: executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0,
+  }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
