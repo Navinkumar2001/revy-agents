@@ -43,6 +43,10 @@ test('a frase do que falta, o mapa dos erros e as contas pequenas da tela', () =
   assert.deepEqual(quadroDoErroDeIniciar('A conversa por voz não está disponível agora. Tente de novo em instantes.'), { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Falta reiniciar o agente', texto: NAO_PRONTA, partes: ['O gateway ainda não carregou a voz. Reinicie o gateway.'] });
   assert.equal(quadroDoErroDeIniciar('O agente está iniciando. Tente de novo em um minuto.').texto, 'O agente está iniciando. Tente de novo em um minuto.');
   assert.equal(quadroDoErroDeIniciar('x'.repeat(500)).texto, 'Tente de novo em instantes.');
+  // status e texto aparecem um sobre o outro: o status não repete o começo do texto
+  const desligada = quadroDoErroDeIniciar('A conversa por voz não está ligada neste painel.');
+  assert.equal(desligada.status, 'Falta ligar a voz');
+  for (const q of [desligada, quadroDoErroDeIniciar('A conversa por voz não está disponível agora.'), fraseDaFalta([])]) assert.ok(!q.texto.startsWith(q.status), `"${q.status}" repete o texto`);
   assert.equal(quadroDoErroDeMicrofone({ name: 'NotAllowedError' }).status, 'O microfone está bloqueado');
   assert.equal(quadroDoErroDeMicrofone({ name: 'NotFoundError' }).status, 'Não achei um microfone');
   assert.equal(quadroDoErroDeMicrofone(new Error('qualquer')).status, 'Não consegui abrir o microfone');

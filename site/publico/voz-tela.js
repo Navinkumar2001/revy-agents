@@ -37,7 +37,7 @@ export function fraseDaFalta(falta) {
 export function quadroDoErroDeIniciar(mensagem) {
   const m = String(mensagem ?? '');
   if (/não está disponível agora/i.test(m)) return { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Falta reiniciar o agente', texto: NAO_PRONTA, partes: [FRASE_GATEWAY] };
-  if (/não está ligada/i.test(m)) return { estado: 'nao-pronta', sinal: 'chave', status: 'A voz ainda não está pronta', texto: NAO_PRONTA, partes: [`A voz ainda não está ligada no servidor. ${AVISO_FIM}`] };
+  if (/não está ligada/i.test(m)) return { estado: 'nao-pronta', sinal: 'chave', status: 'Falta ligar a voz', texto: NAO_PRONTA, partes: [`A voz ainda não está ligada no servidor. ${AVISO_FIM}`] };
   return { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Não consegui conectar a voz', texto: m && m.length < 160 ? m : 'Tente de novo em instantes.' };
 }
 
