@@ -98,7 +98,7 @@ const LIMITE_SEM_HORA = 30 * 60_000;
 const ZERADOS = Object.freeze({ volta: 0, semProgresso: 0, falhas: Object.freeze({}) });
 const SEM_DISCORDANCIA = "Não há discordância aberta sobre esse achado.";
 // Nome simples de imagem dentro de prints/ (a rota do painel só serve esses).
-const PRINT = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:png|jpe?g|webp)$/i;
+const PRINT = /^[A-Za-z0-9_][A-Za-z0-9._-]*\.(?:png|jpe?g|webp)$/i;
 const SECAO_DECISOES = "## Decisões do review";
 
 // A mesma regra do `seguinte`: ligada explicitamente, ou ligada no padrão e não desligada.

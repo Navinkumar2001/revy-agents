@@ -149,13 +149,14 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
       const n = consulta.get("numero") ?? "", nome = consulta.get("nome") ?? "";
       if (!/^[1-9]\d{0,9}$/.test(n)) throw erro(400, "Card inválido.");
       if (!NOME_DO_PRINT.test(nome) || nome.includes("..")) throw erro(400, "Nome de imagem inválido.");
-      const pasta = join(pastaEsteira(raiz), n, "prints"), arquivo = join(pasta, nome);
+      const base = pastaEsteira(raiz), pasta = join(base, n, "prints"), arquivo = join(pasta, nome);
       let dados;
       try {
-        // Link simbólico não vale (o QA escreve em prints/): só arquivo comum, que resolve para dentro da própria pasta.
+        // Link simbólico não vale em lugar nenhum do caminho (o QA escreve na pasta do card): nem o card, nem prints/, nem o arquivo.
+        for (const trecho of [join(base, n), pasta]) if (lstatSync(trecho).isSymbolicLink()) throw new Error("link");
         const st = lstatSync(arquivo);
         if (st.isSymbolicLink() || !st.isFile() || st.size > LIMITE_PRINT) throw new Error("fora do limite");
-        if (!realpathSync(arquivo).startsWith(realpathSync(pasta) + sep)) throw new Error("fora da pasta");
+        if (realpathSync(arquivo) !== join(realpathSync(base), n, "prints", nome)) throw new Error("fora do lugar");
         dados = readFileSync(arquivo);
       } catch { throw erro(404, "Imagem não encontrada."); }
       return { tipo: TIPO_DO_PRINT[nome.split(".").pop().toLowerCase()], dados };

@@ -323,3 +323,15 @@ test('print: link simbólico em prints/ dá 404 e não serve o alvo', async (t) 
   assert.equal(r.status, 404);
   assert.doesNotMatch(await r.text(), /SEGREDO/);
 });
+
+test('print: prints/ ou o card como link simbólico dá 404', async (t) => {
+  const raiz = await fixture(t);
+  const base = pastaEsteira(raiz), fora = join(raiz, 'fora');
+  await mkdir(fora, { recursive: true }); await writeFile(join(fora, 'c1.png'), PNG);
+  await mkdir(join(base, '7'), { recursive: true }); await mkdir(join(base, '9'), { recursive: true });
+  try { await symlink(fora, join(base, '7', 'prints'), 'dir'); await symlink(fora, join(base, '8'), 'dir'); }
+  catch (e) { if (process.platform === 'win32' && /EPERM|EACCES/.test(e.code)) return t.skip('criar link simbólico exige privilégio no Windows; roda na VPS'); throw e; }
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  for (const n of [7, 8]) assert.equal((await fetch(url + `/api/esteira/print?numero=${n}&nome=c1.png`, { headers: dono })).status, 404);
+});
