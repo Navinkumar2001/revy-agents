@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, renameSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
@@ -26,7 +26,7 @@ test("versão fixa do OpenClaw e do Node lidas do package.json do motor", () => 
 
 test("runtime/ e estado/ ficam fora do git do motor (R4)", () => {
   const linhas = readFileSync(join(raizDoMotor(), ".gitignore"), "utf8").split(/\r?\n/);
-  assert.ok(linhas.includes("runtime/") && linhas.includes("estado/"));
+  assert.ok(["runtime/", "runtime.novo/", "runtime.velho/", "estado/"].every((l) => linhas.includes(l)));
 });
 
 test("pastaDoRuntime e versaoDoRuntime leem do disco a cada chamada", () => {
@@ -66,24 +66,50 @@ test("instalarRuntime em dia não chama o npm; diferente instala a versão fixa 
   assert.equal(chamadas.length, 0);
   const motor = motorTemporario("2026.9.6", "2026.1.1");
   assert.equal(instalarRuntime({ motor, node: "/n/node", npm, executar }), "instalado");
-  assert.deepEqual(chamadas[0].slice(1)[0], [npm, "install", "--prefix", join(motor, "runtime"), "--no-fund", "--no-audit", "--save-exact", "openclaw@2026.9.6"]);
+  assert.deepEqual(chamadas[0].slice(1)[0], [npm, "install", "--prefix", join(motor, "runtime.novo"), "--no-fund", "--no-audit", "--save-exact", "openclaw@2026.9.6"]);
 });
 
-test("runtime com a versão certa mas sem a marca de completo: refaz do zero, e a marca só entra depois do npm", () => {
-  const motor = motorTemporario("2026.9.6", "2026.9.6");
-  const marca = join(motor, "runtime", ".completo");
-  const pacote = join(motor, "runtime", "node_modules", "openclaw", "package.json");
+// npm falso: com status 0, deixa no --prefix o openclaw da versão pedida, cortado ou não; com outro, só um pedaço.
+const npmQue = (status, visto = []) => (node, args) => {
+  const prefixo = args[args.indexOf("--prefix") + 1];
+  visto.push(prefixo);
+  const pasta = join(prefixo, "node_modules", "openclaw");
+  mkdirSync(pasta, { recursive: true });
+  writeFileSync(join(pasta, "package.json"), JSON.stringify({ version: args.at(-1).split("@")[1] }));
+  return { status, stderr: "cortado" };
+};
+
+test("npm que falha, uma vez ou duas: o runtime que funcionava fica inteiro, e não sobra pasta da tentativa", () => {
+  const motor = motorTemporario("2026.9.6", "2026.1.1");
   const opcoes = { motor, node: "/n/node", npm: "/n/npm-cli.js" };
-  assert.equal(runtimeEmDia(motor), true);
+  for (let vez = 0; vez < 2; vez++) {
+    assert.throws(() => instalarRuntime({ ...opcoes, executar: npmQue(1) }), /npm não instalou o OpenClaw 2026\.9\.6: cortado/);
+    assert.equal(versaoDoRuntime(motor), "2026.1.1");
+    assert.equal(readFileSync(join(motor, "runtime", ".completo"), "utf8"), "2026.1.1\n");
+    assert.equal(existsSync(join(motor, "runtime.novo")), false);
+  }
+  // Forçado em dia, a mesma coisa.
+  const emDia = motorTemporario("2026.9.6", "2026.9.6");
+  assert.throws(() => instalarRuntime({ motor: emDia, node: "/n/node", npm: "/n/npm-cli.js", forcar: true, executar: npmQue(1) }), /cortado/);
+  assert.equal(runtimeEmDia(emDia), true);
+});
+
+test("runtime novo vai numa pasta ao lado e só troca de lugar com o velho depois do npm; a marca vem junto", () => {
+  const motor = motorTemporario("2026.9.6", "2026.9.6");
+  writeFileSync(join(motor, "runtime", ".completo"), ""); // pela metade
   const visto = [];
-  const npmQue = (status) => () => { visto.push([existsSync(marca), existsSync(pacote)]); return { status, stderr: "cortado" }; };
-  // Forçado com tudo no lugar: o npm confere por cima do que há. Cortado no meio, deixa de estar completo.
-  assert.throws(() => instalarRuntime({ ...opcoes, forcar: true, executar: npmQue(1) }), /cortado/);
-  assert.equal(runtimeEmDia(motor), false);
-  // O pacote cortado no meio pode ter arquivo faltando que o npm não vê: sai inteiro antes.
-  assert.equal(instalarRuntime({ ...opcoes, executar: npmQue(0) }), "instalado");
-  assert.deepEqual(visto, [[false, true], [false, false]]);
-  assert.equal(readFileSync(marca, "utf8"), "2026.9.6\n");
+  assert.equal(instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: npmQue(0, visto) }), "instalado");
+  assert.deepEqual(visto, [join(motor, "runtime.novo")]);
+  assert.equal(runtimeEmDia(motor), true);
+  for (const p of ["runtime.novo", "runtime.velho"]) assert.equal(existsSync(join(motor, p)), false);
+});
+
+test("troca cortada entre os dois nomes: o velho volta para o lugar antes de qualquer outra coisa", () => {
+  const motor = motorTemporario("2026.9.6", "2026.9.6");
+  renameSync(join(motor, "runtime"), join(motor, "runtime.velho"));
+  mkdirSync(join(motor, "runtime.novo"));
+  assert.equal(instalarRuntime({ motor, node: "/n/node", npm: "/n/npm-cli.js", executar: () => assert.fail("o velho estava em dia") }), "em-dia");
+  for (const p of ["runtime.novo", "runtime.velho"]) assert.equal(existsSync(join(motor, p)), false);
 });
 
 test("npm que falha: lança com a última linha, nada de 'em-dia'", () => {

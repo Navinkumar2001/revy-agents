@@ -56,3 +56,6 @@ site/publico/marcas/fontes/
 # Fora do git inteiro; o caminho de cada um está em ops/comum/caminhos.mjs.
 estado/
 runtime/
+# a instalação nova do runtime e a velha durante a troca (ops/operacao/instalar-runtime.mjs)
+runtime.novo/
+runtime.velho/

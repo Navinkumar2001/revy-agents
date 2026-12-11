@@ -1,7 +1,7 @@
 // OpenClaw numa versão fixa, instalado dentro do motor (runtime/, fora do git). A versão vem de package.json → brain.openclaw.
 // Todo processo passa por `executar`; o npm roda como `node npm-cli.js`, sem shell.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
@@ -56,19 +56,40 @@ export function rodarNpm(args, { cwd, node = process.execPath, npm = acharNpm({ 
   return { status: r.status, stderr: String(r.stderr ?? "") };
 }
 
-// Com `forcar`, roda o npm mesmo em dia.
+const apagar = (pasta) => rmSync(pasta, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+
+// Uma troca cortada entre os dois renames deixa o runtime em runtime.velho: ele volta antes de tudo. O que sobrou de outra
+// tentativa sai.
+function arrumarTroca(motor) {
+  const atual = pastaDoRuntime(motor);
+  if (!existsSync(atual) && existsSync(`${atual}.velho`)) renameSync(`${atual}.velho`, atual);
+  apagar(`${atual}.velho`);
+  apagar(`${atual}.novo`);
+}
+
+// Com `forcar`, roda o npm mesmo em dia. O npm instala numa pasta ao lado, do zero (ele aceita um pacote cortado no meio
+// se o package.json está lá), e ela só toma o lugar do runtime depois que ele termina: um npm que falha, uma ou várias
+// vezes, não tira o runtime que funcionava.
 export function instalarRuntime({ motor = raizDoMotor(), node, npm, executar, forcar = false } = {}) {
   const fixa = versaoFixa(motor);
+  arrumarTroca(motor);
   if (!forcar && runtimeEmDia(motor)) return "em-dia";
-  // O npm aceita um pacote cortado no meio se o package.json dele está lá: o que não terminou sai antes.
-  const instalada = versaoDoRuntime(motor);
-  if (!terminou(motor, instalada)) rmSync(join(pastaDoRuntime(motor), "node_modules"), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-  rmSync(marcaDeCompleto(motor), { force: true });
-  const r = rodarNpm(["install", "--prefix", pastaDoRuntime(motor), "--no-fund", "--no-audit", "--save-exact", `openclaw@${fixa}`], { cwd: motor, node, npm, executar });
+  const atual = pastaDoRuntime(motor);
+  const novo = `${atual}.novo`;
+  const r = rodarNpm(["install", "--prefix", novo, "--no-fund", "--no-audit", "--save-exact", `openclaw@${fixa}`], { cwd: motor, node, npm, executar });
   if (r.status !== 0) {
+    apagar(novo);
     const ultima = r.stderr.split(/\r?\n/).filter((l) => l.trim()).pop() ?? "sem detalhe";
     throw new Error(`npm não instalou o OpenClaw ${fixa}: ${ultima}`);
   }
-  gravarAtomico(marcaDeCompleto(motor), `${fixa}\n`);
+  gravarAtomico(join(novo, ".completo"), `${fixa}\n`);
+  if (existsSync(atual)) renameSync(atual, `${atual}.velho`);
+  try {
+    renameSync(novo, atual);
+  } catch (e) {
+    renameSync(`${atual}.velho`, atual);
+    throw e;
+  }
+  apagar(`${atual}.velho`);
   return "instalado";
 }
