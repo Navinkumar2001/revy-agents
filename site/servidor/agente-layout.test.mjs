@@ -179,6 +179,8 @@ test('Configurar o Desenvolvedor: três seções antes do Salvar, Design ligado 
   assert.equal(await p.getByRole('switch', { name: 'Código' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Código' }).getAttribute('aria-checked'), 'true');
   assert.equal(await p.locator('.es-tag').count(), 0);
+  assert.equal(await p.locator('[role=switch][data-etapa]').count(), 7);
+  assert.equal(await p.locator('[role=switch][data-etapa]:disabled').count(), 0);
   assert.equal(await p.locator('[data-es=checagem]').inputValue(), 'npm test');
   assert.equal(await p.locator('[data-es=preparo]').inputValue(), 'npm ci');
   assert.equal(await p.locator('#salvar').isDisabled(), true);

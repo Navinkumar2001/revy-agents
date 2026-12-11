@@ -530,3 +530,11 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-discorda-q,.es-discorda-motivo{margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .es-retomar{display:grid;gap:8px}
 @media (max-width:520px){.es-achado{flex-direction:column;gap:4px}.es-achado .es-etiqueta{width:auto}}
+
+/* Esteira: a tela proposta do Design no pacote de aprovação. O fundo branco é o padrão do navegador, que a maquete supõe. */
+.es-design{display:grid;gap:8px;min-width:0}
+.es-design-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.es-subtitulo{margin:0;font-size:13px;font-weight:650;color:var(--ink)}
+.es-design iframe{display:block;width:100%;height:70vh;border:1px solid var(--line-forte);border-radius:10px;background:#fff}
+.editor-page .es-secundario[aria-expanded="true"]{border-color:var(--claro);background:var(--hover)}
+@media (max-width:760px){.es-design iframe{height:60vh}}

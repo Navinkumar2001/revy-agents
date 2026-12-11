@@ -78,7 +78,8 @@ function desenhar() {
     const a = document.createElement('a');
     a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
     const q = document.createElement('div'); q.className = 'q';
-    const p = document.createElement('p'); p.textContent = `${FRASE_CARD[i.tipo]}: ${i.titulo ?? ''}`;
+    const frase = i.tipo === 'aprovar' && i.comTela === true ? 'Aprovar spec e tela' : FRASE_CARD[i.tipo];
+    const p = document.createElement('p'); p.textContent = `${frase}: ${i.titulo ?? ''}`;
     const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = `Abrir conversa${SETA}`;
     q.append(p, ir); a.append(q); return a;
   });

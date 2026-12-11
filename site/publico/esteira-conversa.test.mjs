@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml } from './esteira-conversa.mjs';
+import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, designHtml } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -68,4 +68,17 @@ test('discordanciaHtml: o motivo do Dev e os dois botões com data-decisao', () 
   assert.match(html, /data-decisao="descartar"[^>]*>Descartar achado</);
   assert.doesNotMatch(html, /<i>x/);
   assert.match(html, /Por quê/);
+});
+
+test('designHtml: iframe com sandbox só allow-scripts, a rota do design e o link para abrir em tela cheia', () => {
+  const html = designHtml(7);
+  const tpl = html.match(/<iframe [^>]*>/)?.[0] ?? '';
+  assert.match(tpl, / sandbox="allow-scripts"/);
+  assert.match(tpl, / src="\/api\/esteira\/design\?numero=7"/);
+  assert.match(tpl, / title="Tela proposta"/);
+  assert.match(tpl, / referrerpolicy="no-referrer"/);
+  assert.match(tpl, / loading="lazy"/);
+  assert.doesNotMatch(html, /allow-same-origin/);
+  assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>Abrir em tela cheia<\/a>/);
+  assert.match(texto(html), /Tela proposta/);
 });
