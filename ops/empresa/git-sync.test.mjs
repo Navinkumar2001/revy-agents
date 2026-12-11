@@ -418,3 +418,27 @@ test("painel: o sync da aprovação roda num processo à parte e devolve o statu
   assert.equal(log(remoto, "main")[0], log(pc)[0]);
   assert.equal(git(pc, "status", "--porcelain", "--untracked-files=all"), "?? Skills/outra/SKILL.md");
 });
+
+test("sem remoto (workspace local): commita, não busca nem empurra e não alerta, nem depois de 2 h", () => {
+  const { pc } = montar();
+  git(pc, "remote", "remove", "origin");
+  escrever(pc, "privado/ana/MEMORY.md", "ana\n");
+  const t0 = Date.parse("2026-10-09T12:00:00Z");
+  const primeira = sync({ raiz: pc, agora: t0 });
+  assert.equal(primeira.status, "local");
+  assert.deepEqual(primeira.alertas, []);
+  assert.equal(primeira.commits.length, 1);
+  assert.equal(log(pc).length, 2);
+  escrever(pc, "privado/ana/MEMORY.md", "ana 2\n");
+  const depois = sync({ raiz: pc, agora: t0 + 2 * 60 * 60 * 1000 });
+  assert.equal(depois.status, "local");
+  assert.deepEqual(depois.alertas, []);
+  assert.equal(log(pc).length, 3);
+});
+
+test("com remoto: busca e empurra como antes", () => {
+  const { pc, remoto } = montar();
+  escrever(pc, "privado/ana/MEMORY.md", "ana\n");
+  assert.equal(sync({ raiz: pc }).status, "ok");
+  assert.deepEqual(log(remoto, "main"), log(pc));
+});

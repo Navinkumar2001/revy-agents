@@ -193,6 +193,14 @@ function executar({ raiz, gitDir, mensagem, remoto, agora, apenas }) {
     r.detalhe = detalhe;
   };
 
+  // Workspace local, sem remoto: o commit acima basta, e falta de remoto não é queda de rede.
+  if (!git(raiz, ["remote", "get-url", remoto]).ok) {
+    delete estado.offlineDesde;
+    r.status = "local";
+    writeFileSync(estadoArq, JSON.stringify(estado, null, 2));
+    return r;
+  }
+
   const fetch = git(raiz, ["fetch", "-q", remoto]);
   if (!fetch.ok) {
     offline(fetch.erro);
