@@ -167,6 +167,29 @@ test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada
   assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
 });
 
+test('conta só minha: "Passar para a equipe" é botão, o renomear diz o que renomeia, a busca cabe e as colunas começam juntas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
+  const arquivo = join(p.raiz, 'config', 'composio-contas.json'), d = JSON.parse(await readFile(arquivo, 'utf8'));
+  for (const id of ['gmail_a', 'gmail_c']) d.contas[id].dona = 'ana';
+  await writeFile(arquivo, JSON.stringify(d));
+  await p.reload();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  const topos = await p.evaluate(() => [document.querySelector('.duas>section>.bloco'), document.getElementById('nova')].map(e => e.getBoundingClientRect().top));
+  assert.ok(Math.abs(topos[0] - topos[1]) <= 1, `os cartões das duas colunas começam juntos: ${topos.join(' e ')}`);
+  const busca = p.locator('.ligar-busca input');
+  assert.equal(await busca.getAttribute('placeholder'), 'Buscar app');
+  assert.ok(await busca.evaluate(e => { const c = getComputedStyle(e), m = document.createElement('canvas').getContext('2d'); m.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; return m.measureText(e.placeholder).width <= e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); }), 'o placeholder cabe inteiro');
+  await p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'pessoal' }).click();
+  const passar = p.locator('.conta-painel button', { hasText: 'Passar para a equipe' });
+  assert.match(await passar.getAttribute('class'), /\bacao\b/, 'botão secundário, não link de texto');
+  assert.ok((await passar.boundingBox()).height >= 32, 'alvo de toque de botão');
+  await p.locator('.conta-painel .conta-icone[aria-label^="Renomear"]').click();
+  const campo = p.locator('.conta-painel .conta-form.renomear input');
+  await campo.waitFor();
+  assert.equal(await campo.evaluate(e => e.labels?.[0]?.textContent), 'Apelido da conta');
+  assert.equal(await campo.inputValue(), 'pessoal');
+});
+
 test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de novo, sem o erro cru; ao ler, a lista volta', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   await p.locator('.conexoes-lista .linha-conta').first().waitFor();

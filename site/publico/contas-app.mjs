@@ -87,10 +87,12 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
       const icones = elemento('div', undefined, 'conta-icones');
       icones.append(
         botaoIcone('lapis', `Renomear ${c.apelido}`, '', () => formulario(li, 'renomear', fechar => {
-          const entrada = elemento('input'); entrada.value = c.apelido; entrada.maxLength = 40; entrada.setAttribute('aria-label', 'Novo apelido');
+          // o lápis fica na linha do app, mas o apelido é da conta inteira: o rótulo diz isso
+          const id = `conta-${++serie}`, rotulo = elemento('label', 'Apelido da conta'); rotulo.htmlFor = `${id}-apelido`;
+          const entrada = elemento('input'); entrada.id = `${id}-apelido`; entrada.value = c.apelido; entrada.maxLength = 40;
           const salvar = async () => { try { await executar('/api/composio/renomear', { id: c.id, apelido: entrada.value }, 'Apelido salvo.'); fechar(); } catch {} };
           entrada.addEventListener('keydown', e => { if (e.key === 'Enter') salvar(); if (e.key === 'Escape') fechar(); });
-          return [entrada, linhaDeBotoes(botao('Salvar', 'acao pri', salvar), botao('Cancelar', 'acao fantasma', fechar))];
+          return [rotulo, entrada, linhaDeBotoes(botao('Salvar', 'acao pri', salvar), botao('Cancelar', 'acao fantasma', fechar))];
         })),
         botaoIcone('lixo', `Remover ${c.apelido}`, 'perigo', () => formulario(li, 'remover', fechar => [
           elemento('p', `Desconectar ${c.apelido}? O agente para de usar esta conta e a Composio apaga a ligação.`, 'conta-aviso'),
@@ -109,7 +111,7 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
         decidir.append(elemento('p', 'De quem é esta conta? Até você decidir, o agente não mexe nela.'), linhaDeBotoes(equipe, minha));
         li.append(decidir);
       } else if (c.meu) {
-        const passar = botao('Passar para a equipe', 'conta-link', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da equipe.').catch(() => {}));
+        const passar = botao('Passar para a equipe', 'acao conta-passar', () => executar('/api/composio/dona', { id: c.id, pessoal: false }, 'Agora é da equipe.').catch(() => {}));
         passar.title = DONAS.empresa.dica;
         li.append(passar);
       }

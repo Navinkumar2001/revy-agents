@@ -238,13 +238,12 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 .conta-icone svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .conta-icone:hover{color:var(--ink);background:var(--hover)}
 .conta-icone.perigo:hover{color:var(--red);background:color-mix(in srgb,var(--error) 12%,transparent)}
-.conta-icone:focus-visible,.conta-nova:focus-visible,.conta-link:focus-visible,.conta-opcao input:focus-visible+span{outline:2px solid var(--gelo);outline-offset:2px}
+.conta-icone:focus-visible,.conta-nova:focus-visible,.conta-passar:focus-visible,.conta-opcao input:focus-visible+span{outline:2px solid var(--gelo);outline-offset:2px}
 .conta.editando .conta-icones{visibility:hidden}
 .conta-decidir{margin-top:10px;padding-top:10px;border-top:1px dashed color-mix(in srgb,var(--warn) 30%,transparent)}
 .conta-decidir p,.conta-aviso{margin:0 0 8px;font-size:12px;line-height:1.5;color:var(--ink)}
 .conta-bts{display:flex;flex-wrap:wrap;gap:6px}
-.conta-link{margin-top:6px;padding:0;border:0;background:none;color:var(--claro);font:inherit;font-size:12px;cursor:pointer}
-.conta-link:hover{text-decoration:underline}
+.conta-passar{margin-top:8px;min-height:32px}
 .conta-form{display:grid;gap:8px;margin-top:10px}
 .conta-form input:not([type=radio]){width:100%;min-height:38px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px}
 .conta-form input:not([type=radio]):focus{outline:none;border-color:var(--claro)}
