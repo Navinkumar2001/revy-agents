@@ -35,12 +35,25 @@ test("pedidoDaEtapa grill: comando na primeira linha, nota com research-skills-m
   assert.ok(t.indexOf("research-skills-matt") < t.indexOf("faz o botão azul"));
   assert.ok(t.indexOf("faz o botão azul") < t.indexOf("e no mobile também"));
   assert.ok(t.includes("AskUserQuestion") && t.includes(join("/p/1", "decisoes.md")));
-  assert.ok(t.includes("Primeiro card deste repo"));
-});
-test("pedidoDaEtapa grill: com comandos guardados não repete a proposta de checagem", () => {
-  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", comandos: { checagem: "npm test" }, mensagens: [] });
   assert.ok(!t.includes("Primeiro card deste repo"));
-  assert.ok(t.includes("checagem `npm test`, preparo ``"), "o guardado vai como informação");
+  assert.ok(!t.includes("checagem"), "o grill não propõe nem grava comando");
+});
+test("pedidoDaEtapa grill: com comandos detectados, o texto não fala em checagem nem no Configurar", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", comandos: { checagem: "npm test", preparo: "npm ci" }, mensagens: [] });
+  assert.ok(!t.includes("Primeiro card deste repo"));
+  assert.ok(!t.includes("checagem"));
+  assert.ok(!t.includes("Configurar"));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false} -->'));
+});
+test("pedidoDaEtapa: com as instruções do projeto, toda etapa ganha a linha com o caminho; sem projeto, nada", () => {
+  const linha = "Instruções do projeto no brain: /w/Projects/app/INSTRUCOES.md. Leia antes de começar.";
+  for (const etapa of ["grill", "produto", "design", "dev", "qa", "review"]) {
+    const com = pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", mensagens: [], instrucoes: "/w/Projects/app/INSTRUCOES.md" });
+    assert.ok(com.includes(linha), etapa);
+    assert.ok(com.indexOf(linha) < com.indexOf("Pedido do card"), etapa);
+    const sem = pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", mensagens: [], instrucoes: null });
+    assert.ok(!sem.includes("Instruções do projeto no brain"), etapa);
+  }
 });
 test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta, até 1 MB", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [] });
@@ -80,8 +93,9 @@ test("todo nome de SKILLS_DA_ETAPA existe no kit ou no vendor/superpowers", { sk
   assert.deepEqual(faltam, []);
 });
 
-test("lerMarcador lê o bloco e dá null com JSON quebrado ou campo inválido", () => {
-  assert.deepEqual(lerMarcador(marcador({ tela: false, preparo: "npm i" })), { tipo: "feature", tamanho: "medio", tela: false, checagem: "npm test", preparo: "npm i" });
+test("lerMarcador lê o bloco sem checagem, o antigo com ela, e dá null com JSON quebrado ou campo inválido", () => {
+  assert.deepEqual(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->'), { tipo: "feature", tamanho: "medio", tela: false });
+  assert.deepEqual(lerMarcador(marcador({ tela: false, preparo: "npm i" })), { tipo: "feature", tamanho: "medio", tela: false });
   assert.equal(lerMarcador("<!-- esteira {quebrado -->"), null);
   assert.equal(lerMarcador(marcador({ tamanho: "gigante" })), null);
   assert.equal(lerMarcador("sem bloco"), null);

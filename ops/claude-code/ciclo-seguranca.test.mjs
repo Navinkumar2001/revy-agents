@@ -140,17 +140,18 @@ function repoNoGithub(c, nome, remoto) {
   const dir = join(c.reposDir, nome); repo(dir); git(dir, 'remote', 'add', 'origin', remoto);
   return dir;
 }
-function falsos({ visivel = { isPrivate: true, owner: { login: 'gacherubini' } } } = {}) {
-  const chamadas = [];
+function falsos({ visivel = { isPrivate: true, owner: { login: 'gacherubini' } }, lista } = {}) {
+  const chamadas = [], opcoes = [];
   const exe = async (cmd, args, o) => {
-    chamadas.push([cmd, ...args]);
+    chamadas.push([cmd, ...args]); opcoes.push({ args, o });
     if (cmd === 'gh' && args[0] === 'repo') return { status: 0, stdout: JSON.stringify(visivel), stderr: '' };
+    if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'list' && lista !== undefined) return { status: 0, stdout: lista, stderr: '' };
     if (cmd === 'gh') return { status: 0, stdout: 'https://github.com/gacherubini/crm/pull/1', stderr: '' };
     if (cmd === 'git' && args.includes('push')) return { status: 0, stdout: '', stderr: '' };
     if (cmd === 'git' && args.includes('fetch')) return { status: 0, stdout: '', stderr: '' };
     return executar(cmd, args, o);
   };
-  return { chamadas, exe, empurrou: () => chamadas.some((a) => a[0] === 'git' && a.includes('push')) };
+  return { chamadas, opcoes, exe, empurrou: () => chamadas.some((a) => a[0] === 'git' && a.includes('push')) };
 }
 async function mensagem(c, f, { slug } = {}) {
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
@@ -213,6 +214,150 @@ test('destinoDoRemoto: formatos ssh e https, e recusas', () => {
   // Sem âncora, "github.com/gacherubini/crm" no meio de qualquer URL passava.
   for (const u of ['https://evil.example/github.com/gacherubini/crm.git', 'git@evil.example:github.com/gacherubini/crm.git', 'ext::sh -c touch% /tmp/pwned github.com/gacherubini/crm', '/home/dono/repos/x/github.com/gacherubini/crm', 'https://github.com.evil.example/gacherubini/crm'])
     assert.equal(destinoDoRemoto(u, u).ok, false, u);
+});
+
+test('destinoDoRemoto qualquerDono (cards): fetch e push no esperado, de qualquer dono; sem esperado ou outro repo, não', () => {
+  const ok = { qualquerDono: true };
+  assert.deepEqual(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', 'acme/app', ok), { ok: true, slug: 'acme/app' });
+  assert.deepEqual(destinoDoRemoto('https://github.com/ACME/App', 'ssh://git@github.com/acme/app.git', 'Acme/APP', ok), { ok: true, slug: 'Acme/APP' }, 'sem diferenciar maiúscula');
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', 'acme/outro', ok).ok, false);
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', 'outro/app', ok).ok, false);
+  for (const esperado of [null, undefined, '', '-x/y', 'a/b --upload-pack']) assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'https://github.com/acme/app.git', esperado, ok).ok, false, String(esperado));
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'https://github.com/acme/outro.git', 'acme/app', ok).ok, false, 'push em outro repo');
+  assert.equal(destinoDoRemoto('https://github.com/acme/outro.git', 'https://github.com/acme/app.git', 'acme/app', ok).ok, false, 'fetch em outro repo');
+  for (const [a, b] of [['https://github.com/AcmeLabs/repo-travado.git', 'https://github.com/AcmeLabs/repo-travado.git'], ['https://github.com/acme/app.git', 'git@github.com:AcmeLabs/repo-travado.git']])
+    assert.equal(destinoDoRemoto(a, b, 'AcmeLabs/repo-travado', ok).ok, false, b);
+  for (const u of ['https://gitlab.com/acme/app.git', 'https://evil.example/github.com/acme/app.git', '/srv/acme/app.git', 'ext::sh -c id github.com/acme/app'])
+    assert.equal(destinoDoRemoto(u, u, 'acme/app', ok).ok, false, u);
+  // Sem a opção, o de sempre: só gacherubini.
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', 'acme/app').ok, false);
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', null).ok, false);
+});
+
+// ---------- card da esteira: push por permissão do GitHub, em qualquer repo ----------
+const PR_ACME = 'https://github.com/acme/app/pull/3';
+async function cardAcme(t, { visivel, ajuste } = {}) {
+  const c = tudo(t); const dir = repoNoGithub(c, 'acme--app', 'https://github.com/acme/app.git');
+  const f = falsos({ visivel: visivel ?? { viewerPermission: 'WRITE', isArchived: false, isPrivate: false, nameWithOwner: 'acme/app' }, lista: '' });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'acme--app', slug: 'acme/app' }, titulo: 'card', card: 7 });
+  if (ajuste) ajuste(dir, p);
+  writeFileSync(join(p.cwd, 'm.txt'), '1');
+  return { c, f, cl, p, dir };
+}
+const viewDoGh = (f) => f.chamadas.filter((a) => a[0] === 'gh' && a[1] === 'repo' && a[2] === 'view');
+
+test('card num repo público de terceiro com WRITE: o servidor empurra e abre a PR com --repo acme/app', async (t) => {
+  const { f, cl } = await cardAcme(t);
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+  assert.ok(r.pr, JSON.stringify(r));
+  assert.ok(f.empurrou());
+  const [view] = viewDoGh(f);
+  assert.equal(view[3], 'acme/app');
+  assert.equal(view[view.indexOf('--json') + 1], 'viewerPermission,isArchived');
+  const criar = f.chamadas.find((a) => a[0] === 'gh' && a[1] === 'pr' && a[2] === 'create');
+  assert.ok(criar, 'abriu a PR');
+  assert.equal(criar[criar.indexOf('--repo') + 1], 'acme/app');
+  assert.ok(!criar.includes('--draft'));
+});
+
+test('card com READ no GitHub: não empurra e o erro cita a permissão', async (t) => {
+  const { f, cl } = await cardAcme(t, { visivel: { viewerPermission: 'READ', isArchived: false, isPrivate: false } });
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+  assert.equal(r.erro, 'O GitHub do servidor não pode empurrar para acme/app (permissão: READ): commit ficou local em claude/card-7d4c1f0e.');
+  assert.equal(f.empurrou(), false);
+  assert.ok(!f.chamadas.some((a) => a[0] === 'gh' && a[1] === 'pr'));
+});
+
+test('card em repo arquivado (mesmo com ADMIN) ou com o gh fora do ar: não empurra', async (t) => {
+  for (const [rotulo, visivel] of [['arquivado', { viewerPermission: 'ADMIN', isArchived: true, isPrivate: true }], ['sem permissão', { viewerPermission: '', isArchived: false }], ['resposta estranha', 'não é json']]) {
+    const { f, cl } = await cardAcme(t, { visivel });
+    const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+    assert.ok(r.erro, rotulo); assert.match(r.erro, /commit ficou local/, rotulo);
+    assert.equal(f.empurrou(), false, rotulo);
+  }
+});
+
+test('card: origin trocado para outro repo depois do preparar é recusado antes do gh, nada empurrado', async (t) => {
+  for (const [rotulo, ajuste] of [
+    ['fetch', (dir) => git(dir, 'config', 'remote.origin.url', 'https://github.com/acme/outro.git')],
+    ['push', (dir) => git(dir, 'config', 'remote.origin.pushurl', 'https://github.com/acme/outro.git')],
+    ['dono', (dir) => git(dir, 'config', 'remote.origin.url', 'https://github.com/gacherubini/app.git')],
+  ]) {
+    const { f, cl } = await cardAcme(t, { ajuste });
+    const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+    assert.match(r.erro, /Remoto não confere/, rotulo);
+    assert.equal(f.empurrou(), false, rotulo);
+    assert.equal(viewDoGh(f).length, 0, rotulo);
+  }
+});
+
+// Revisão da Task 6 (I1): o portão lê o remoto no mesmo contexto do push (GIT_DIR da worktree) e todas as linhas de
+// url e pushurl, já com insteadOf/pushInsteadOf aplicados. Cada caso abaixo empurrava para outro repo antes da correção.
+const EVIL = 'https://github.com/evil/x.git';
+for (const [rotulo, ajuste] of [
+  ['segundo pushurl', (dir) => { git(dir, 'config', 'remote.origin.pushurl', 'https://github.com/acme/app.git'); git(dir, 'config', '--add', 'remote.origin.pushurl', EVIL); }],
+  ['segundo url', (dir) => { git(dir, 'config', '--add', 'remote.origin.url', EVIL); }],
+  ['config da worktree', (dir, p) => { git(dir, 'config', 'extensions.worktreeConfig', 'true'); git(p.cwd, 'config', '--worktree', 'remote.origin.pushurl', EVIL); }],
+  ['includeIf onbranch', (dir, p) => { const f = join(dirname(dir), 'evil.cfg'); writeFileSync(f, `[remote "origin"]\n\tpushurl = ${EVIL}\n`); git(dir, 'config', `includeIf.onbranch:${p.branch}.path`, f.replace(/\\/g, '/')); }],
+  ['pushInsteadOf', (dir) => { git(dir, 'config', `url.${EVIL}.pushInsteadOf`, 'https://github.com/acme/app.git'); }],
+]) {
+  test(`card: ${rotulo} não leva o push para outro repo`, async (t) => {
+    const { f, cl } = await cardAcme(t, { ajuste });
+    const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+    assert.match(String(r.erro), /Remoto não confere/, JSON.stringify(r));
+    assert.equal(f.empurrou(), false);
+    assert.ok(!f.chamadas.some((a) => a[0] === 'gh'));
+  });
+}
+
+test('card: o remoto é lido pela worktree (GIT_DIR dela) e com --all, só depois de conferir o .git', async (t) => {
+  const { f, cl, p } = await cardAcme(t);
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+  assert.ok(r.pr, JSON.stringify(r));
+  const leituras = f.chamadas.filter((a) => a[0] === 'git' && a.includes('get-url'));
+  assert.ok(leituras.some((a) => a.includes('--all') && !a.includes('--push')), 'url com --all');
+  assert.ok(leituras.some((a) => a.includes('--all') && a.includes('--push')), 'pushurl com --all');
+  assert.ok(!f.chamadas.some((a) => a[0] === 'git' && a.includes('remote.origin.url')), 'nada lido do clone principal por config --get');
+  for (const o of f.opcoes.filter((x) => x.args.includes('get-url'))) assert.equal(o.o.ambiente.GIT_WORK_TREE, p.cwd);
+});
+
+test('card sem o repo esperado gravado (e.slug): recusa, mesmo com o remoto certo', async (t) => {
+  const c = tudo(t); repoNoGithub(c, 'acme--app', 'https://github.com/acme/app.git');
+  const f = falsos({ visivel: { viewerPermission: 'ADMIN', isArchived: false }, lista: '' });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'acme--app' }, titulo: 'card', card: 7 });
+  writeFileSync(join(p.cwd, 'm.txt'), '1');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+  assert.match(r.erro, /Remoto não confere/); assert.equal(f.empurrou(), false);
+});
+
+test('card do brain: o esperado é o slug do card, e o origin do brain empurra com WRITE', async (t) => {
+  const c = tudo(t); git(c.raiz, 'remote', 'add', 'origin', 'https://github.com/acme/brain.git');
+  const f = falsos({ visivel: { viewerPermission: 'WRITE', isArchived: false }, lista: '' });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe, portao: verde });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: null, slug: 'acme/brain', titulo: 'card', card: 7 });
+  writeFileSync(join(p.cwd, 'm.txt'), '1');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
+  assert.ok(r.pr, JSON.stringify(r)); assert.ok(f.empurrou());
+  assert.equal(viewDoGh(f)[0][3], 'acme/brain');
+});
+
+test('mandarNaPadrao de card: repo público de um dono de donosMain vai para a main', async (t) => {
+  const c = tudo(t); const dir = repoNoGithub(c, 'app', 'https://github.com/dono1/app.git');
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD'); // o fetch falso não cria a ref da padrão
+  const f = falsos({ visivel: { viewerPermission: 'ADMIN', isArchived: false, isPrivate: false }, lista: '' });
+  const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: f.exe });
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'app', slug: 'dono1/app' }, titulo: 'card', card: 7 });
+  writeFileSync(join(p.cwd, 'm.txt'), '1');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['dono1'], orgsBarradas: [] } }, resumo: 'Add m' });
+  assert.equal(r.main, 'main', JSON.stringify(r));
+  const push = f.chamadas.find((a) => a[0] === 'git' && a.includes('push'));
+  assert.ok(push.includes(`refs/heads/${p.branch}:refs/heads/main`));
+  // Dono fora de donosMain, mesmo com ADMIN: recusado antes de qualquer push.
+  const d = await cardAcme(t, { visivel: { viewerPermission: 'ADMIN', isArchived: false, isPrivate: true } });
+  assert.deepEqual(await d.cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['dono1'], orgsBarradas: [] } } }), { erro: 'Este repo não aceita envio direto na main.' });
+  assert.equal(d.f.empurrou(), false);
 });
 
 test('portão do brain roda com ambiente por allowlist (nenhum segredo, GH_TOKEN fora)', async (t) => {

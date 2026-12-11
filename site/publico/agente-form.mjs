@@ -29,8 +29,10 @@ export function aplicarIdeia(estado, ideia, opcoes) {
     ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }) };
 }
 
+// `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
+const semRepos = ({ repos: _, ...resto }) => resto;
 export function estadoInicial(inicial, opcoes) {
-  if (inicial) return { nome: inicial.nome, faz: inicial.faz, instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], ...(inicial.esteira && { esteira: inicial.esteira }) };
+  if (inicial) return { nome: inicial.nome, faz: inicial.faz, instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], ...(inicial.esteira && { esteira: semRepos(inicial.esteira) }) };
   return { nome: '', faz: '', instrucoes: '', personagem: 'ideias', contas: [] };
 }
 

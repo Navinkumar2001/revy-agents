@@ -641,3 +641,22 @@ test('pergunta respondida depois do abort: nada de deny no stdin do processo que
   const reg = lerRegistro(registro);
   assert.equal(reg.linhas.filter((l) => JSON.parse(l).type === 'control_response').length, 0);
 });
+
+test('argumentos: o modelo do card vira --model; sem modelo nada muda', () => {
+  const com = argumentos({ sessao: SESSAO, primeira: true, settings: {}, modelo: 'sonnet' });
+  assert.equal(com[com.indexOf('--model') + 1], 'sonnet');
+});
+
+test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do provedor', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const env = { FALSO_CLAUDE: JSON.stringify({ registro }) };
+  await rodar(base({ cwd: dir, modelo: 'haiku', env }));
+  await rodar(base({ cwd: dir, modelo: 'haiku', provedor: { baseUrl: 'https://x', modelo: 'deepseek-v4.1-flash', chave: 'k' }, env }));
+  await rodar(base({ cwd: dir, env }));
+  await rodar(base({ cwd: dir, modelo: 'haiku', provedor: { baseUrl: 'https://x', chave: 'k' }, env }));
+  const [a, b, c, d] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(a.args[a.args.indexOf('--model') + 1], 'haiku');
+  assert.equal(b.args[b.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+  assert.ok(!c.args.includes('--model'));
+  assert.ok(!d.args.includes('--model'), 'provedor sem modelo não recebe o alias do card');
+});

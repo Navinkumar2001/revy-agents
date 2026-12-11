@@ -25,9 +25,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x'], criadoEm: '2026-12-01T00:00:00.000Z' },
-    desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } } } }));
-  await mkdir(join(raiz, 'Projects', 'x'), { recursive: true });
-  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: `npm ci`\n');
+    desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } } } })); // `repos` de antes de 11 dez: ignorado, sai no Salvar
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
   await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#000"/></svg>');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
@@ -165,15 +163,18 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
   assert.equal(await p.locator('.nao-existe a').getAttribute('href'), '/');
 });
 
-test('Configurar o Desenvolvedor: duas seções antes do Salvar, Design ligado por padrão, comandos preenchidos e salvar em ordem', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar o Desenvolvedor: só "Como ele trabalha" antes do Salvar, sem Repos, e o Salvar faz um POST só, sem repos', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
-  await p.waitForSelector('.esteira-config .es-repo');
+  await p.waitForSelector('.esteira-config [data-etapa]');
   assert.match(await p.locator('.es-nota').textContent(), /Roda com shell livre na VPS, sem sandbox\./);
-  const ordem = await p.evaluate(() => {
-    const sal = document.getElementById('salvar'), pos = (h) => [...document.querySelectorAll('h2')].find(x => x.textContent === h);
-    return ['Como ele trabalha', 'Repos'].map(h => !!pos(h) && !!(pos(h).compareDocumentPosition(sal) & Node.DOCUMENT_POSITION_FOLLOWING));
+  assert.deepEqual(await p.locator('.esteira-config h2').allTextContents(), ['Como ele trabalha']);
+  const antes = await p.evaluate(() => {
+    const sal = document.getElementById('salvar'), h = [...document.querySelectorAll('h2')].find(x => x.textContent === 'Como ele trabalha');
+    return !!(h.compareDocumentPosition(sal) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
-  assert.deepEqual(ordem, [true, true]);
+  assert.equal(antes, true);
+  assert.equal(await p.getByRole('heading', { name: 'Repos' }).count(), 0);
+  assert.equal(await p.locator('.es-repo, [data-es-add], [data-es]').count(), 0);
   assert.equal(await p.getByRole('switch', { name: 'QA' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Review' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Segurança' }).isDisabled(), false);
@@ -184,19 +185,17 @@ test('Configurar o Desenvolvedor: duas seções antes do Salvar, Design ligado p
   assert.equal(await p.locator('.es-tag').count(), 0);
   assert.equal(await p.locator('[role=switch][data-etapa]').count(), 7);
   assert.equal(await p.locator('[role=switch][data-etapa]:disabled').count(), 0);
-  assert.equal(await p.locator('[data-es=checagem]').inputValue(), 'npm test');
-  assert.equal(await p.locator('[data-es=preparo]').inputValue(), 'npm ci');
   assert.equal(await p.locator('#salvar').isDisabled(), true);
-  await p.locator('[data-es=checagem]').fill('npm run check');
+  await p.getByRole('switch', { name: 'QA' }).click();
   assert.equal(await p.locator('#salvar').isDisabled(), false);
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');
-  const s = posts.find(x => x.rota === 'salvar'), c = posts.find(x => x.rota === 'comandos');
-  assert.equal(s.corpo.dados.esteira.repos[0].repo, 'gacherubini/x');
-  assert.equal(s.corpo.dados.esteira.etapas.qa, true);
-  assert.equal(s.corpo.dados.esteira.etapas.design, true);
-  assert.deepEqual(c.corpo, { projeto: 'x', repo: 'gacherubini/x', checagem: 'npm run check', preparo: 'npm ci' });
-  assert.ok(c.csrf); assert.ok(posts.indexOf(s) < posts.indexOf(c));
+  assert.deepEqual(posts.map(x => x.rota), ['salvar']);
+  const { esteira } = posts[0].corpo.dados;
+  assert.equal(Object.hasOwn(esteira, 'repos'), false);
+  assert.equal(esteira.etapas.qa, false);
+  assert.equal(esteira.etapas.design, true);
+  assert.equal(await p.locator('#salvar').isDisabled(), true);
 });
 
 test('Configurar a Finanças e a Revy: sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -208,14 +207,10 @@ test('Configurar a Finanças e a Revy: sem as seções da esteira', { skip: !CHR
   }
 });
 
-test('Configurar o Desenvolvedor: a esteira aparece sem modelo, comando que falha avisa', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: async ctx => { await ctx.unroute('**/api/esteira/comandos'); await ctx.route('**/api/esteira/comandos', r => r.fulfill({ status: 400, json: { erro: 'Sem permissão.' } })); } });
-  await p.waitForSelector('.esteira-config .es-repo');
-  await p.locator('[data-es=checagem]').fill('make');
-  await p.locator('#salvar').click();
-  await p.waitForSelector('#erro:not([hidden])');
-  assert.equal(await p.locator('#erro').textContent(), 'Salvo, mas a checagem de x não foi gravada: Sem permissão.');
-  // O modelo não é do agente: nenhum bloco nem botão dele na tela, e a esteira continua à vista.
+test('Configurar o Desenvolvedor: a esteira aparece sem modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
+  await p.waitForSelector('.esteira-config [data-etapa]');
+  // O modelo não é do agente (é escolhido no "Novo pedido" da conversa): nenhum bloco nem botão dele aqui.
   assert.equal(await p.locator('[data-m]').count(), 0);
   assert.equal(await p.getByRole('heading', { name: 'Modelo' }).count(), 0);
   assert.equal(await p.locator('.esteira-config').isVisible(), true);
@@ -299,27 +294,16 @@ test('Configurar a Revy a 1890px: Quem fala com ele sobe, sem buraco embaixo do 
   assert.ok(quem.y - retrato.b <= 24, `buraco de ${quem.y - retrato.b}px`);
 });
 
-test('Desenvolvedor: cada repo em linhas alinhadas, Tirar no fim da linha e Adicionar repo como botão', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', largura: 1850 });
-  await p.waitForSelector('.es-repo');
-  const x = (sel) => p.locator(`.es-repo ${sel}`).evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right }; });
-  const repo = await x('[data-es=repo]'), projeto = await x('[data-es=projeto]'), conta = await x('[data-es=conta]'), tirar = await x('[data-tirar]'), checagem = await x('[data-es=checagem]'), preparo = await x('[data-es=preparo]');
-  assert.ok(tirar.x >= conta.r, 'Tirar depois da última coluna');
-  assert.ok(tirar.r >= conta.r && tirar.r > projeto.r, 'Tirar no fim');
-  assert.equal(checagem.x, repo.x); assert.equal(preparo.x, projeto.x);
-  assert.ok(checagem.y > repo.y);
-  const borda = await p.locator('[data-es-add]').evaluate(e => getComputedStyle(e).borderTopWidth);
-  assert.equal(borda, '1px');
-});
-
 test('Configurar o Desenvolvedor: com mudança, o Salvar vira uma barra no pé que não cobre nenhum campo', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', largura: 1850, altura: 700 });
-  await p.waitForSelector('.es-repo');
+  await p.waitForSelector('.esteira-config [data-etapa]');
   await p.fill('[data-af=nome]', 'Outro nome');
-  await p.locator('[data-es=checagem]').scrollIntoViewIfNeeded();
-  const r = await p.evaluate(() => { const b = document.getElementById('barra-salvar').getBoundingClientRect(), c = document.querySelector('[data-es=checagem]').getBoundingClientRect(); return { bt: b.top, bb: b.bottom, bw: b.width, cb: c.bottom, ct: c.top, vh: innerHeight, cw: document.getElementById('config').getBoundingClientRect().width }; });
+  // O último campo da esteira (no lugar do Checagem, que saiu com os Repos).
+  const ultimo = p.getByRole('switch', { name: 'Segurança' });
+  await ultimo.scrollIntoViewIfNeeded();
+  const r = await p.evaluate(() => { const b = document.getElementById('barra-salvar').getBoundingClientRect(), c = document.querySelector('[data-etapa=seguranca]').getBoundingClientRect(); return { bt: b.top, bb: b.bottom, bw: b.width, cb: c.bottom, ct: c.top, vh: innerHeight, cw: document.getElementById('config').getBoundingClientRect().width }; });
   assert.ok(r.bb <= r.vh && r.bw > r.cw * 0.9, 'barra de largura toda, dentro da janela');
-  assert.ok(r.cb <= r.bt || r.ct >= r.bb, 'a barra não cobre o campo Checagem');
+  assert.ok(r.cb <= r.bt || r.ct >= r.bb, 'a barra não cobre o interruptor da Segurança');
 });
 
 // Um espaço só entre todos os cartões (o mesmo da coluna ao lado), nas duas colunas, nas seções de largura toda e até o Salvar.
@@ -349,7 +333,7 @@ test('Configurar a 1850px: cartões e Salvar com pelo menos 16px entre si, Desen
 
 test('Desenvolvedor: sem a seção Freios, e o salvar não manda freios (ficam no padrão ou no gravado)', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
-  await p.waitForSelector('.esteira-config .es-repo');
+  await p.waitForSelector('.esteira-config [data-etapa]');
   assert.equal(await p.getByRole('heading', { name: 'Freios' }).count(), 0);
   assert.equal(await p.locator('[data-freio]').count(), 0);
   await p.fill('[data-af=nome]', 'Outro nome');
