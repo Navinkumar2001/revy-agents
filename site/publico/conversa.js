@@ -1218,8 +1218,9 @@ async function abrir() {
     // Sem botão, a tela diz por quê: senão parece que o áudio não foi feito.
     audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: falta a chave de transcrição (GROQ_API_KEY) no .env do painel.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
     $('nome-agente').textContent = agente.disponivel ? `Agente · perfil ${agente.dono}` : 'Agente · indisponível';
-    $('agente-motivo').hidden = agente.disponivel;
-    $('agente-motivo').textContent = agente.motivo || 'O agente não está disponível.';
+    const msg = agente.disponivel ? agente.aviso : (agente.motivo || 'O agente não está disponível.');
+    $('agente-motivo').hidden = !msg;
+    $('agente-motivo').textContent = msg ?? '';
     if (agenteApagado) { $('agente-motivo').textContent = MOTIVO_APAGADO; $('agente-motivo').hidden = false; }
     // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
     skills = await skillsP; // sem skills: o `/` não abre a lista

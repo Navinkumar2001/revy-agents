@@ -106,13 +106,13 @@ test('aside: pedido pendente com Aceitar/Recusar/Ver na conversa, .cracha no car
   // O CSP bloqueia style="...": tamanho do avatar e cor do estado têm de vir por CSSOM e classes.
   assert.equal(await fin.locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 160);
   assert.notEqual(await fin.locator('.tag').evaluate(e => getComputedStyle(e).color), await p.locator('a.ag', { hasText: 'Revy' }).locator('.tag').evaluate(e => getComputedStyle(e).color));
-  const linha = p.locator('.aviso');
+  const linha = p.locator('#espera .aviso');
   assert.equal(await linha.count(), 1);
   assert.equal(await linha.locator('p').textContent(), 'Pagar a conta <b>de luz</b>?'); // texto escapado
   assert.equal(await linha.locator('a.acao').getAttribute('href'), '/conversa');
   assert.deepEqual(await linha.locator('.acao').allTextContents(), ['Aceitar', 'Recusar', 'Ver na conversa']);
   await linha.locator('button[data-d=aceitar]').click();
-  await p.waitForFunction(() => !document.querySelector('.aviso'));
+  await p.waitForFunction(() => !document.querySelector('#espera .aviso'));
   assert.equal(decididos.length, 1);
   assert.deepEqual(decididos[0].corpo, { id: 'ap1', decisao: 'aceitar' });
   assert.ok(decididos[0].csrf);
@@ -132,11 +132,11 @@ test('decisão que falha: a linha fica, os botões voltam e o erro aparece', { s
     await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } }));
     await ctx.route('**/api/aprovacoes/decidir', r => r.fulfill({ status: 409, json: { erro: 'Esse pedido já foi decidido.' } }));
   } });
-  await p.locator('.aviso button[data-d=aceitar]').click();
-  await p.locator('.aviso .erro').waitFor();
-  assert.equal(await p.locator('.aviso .erro').textContent(), 'Esse pedido já foi decidido.');
-  assert.equal(await p.locator('.aviso').count(), 1);
-  assert.equal(await p.locator('.aviso button[data-d=aceitar]').isDisabled(), false);
+  await p.locator('#espera .aviso button[data-d=aceitar]').click();
+  await p.locator('#espera .aviso .erro').waitFor();
+  assert.equal(await p.locator('#espera .aviso .erro').textContent(), 'Esse pedido já foi decidido.');
+  assert.equal(await p.locator('#espera .aviso').count(), 1);
+  assert.equal(await p.locator('#espera .aviso button[data-d=aceitar]').isDisabled(), false);
 });
 
 test('aside: pedido feito na conversa do painel leva à conversa em vez de decidir por POST', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -147,32 +147,32 @@ test('aside: pedido feito na conversa do painel leva à conversa em vez de decid
     await ctx.route('**/api/aprovacoes/decidir', r => { posts++; r.fulfill({ json: { ok: true } }); });
     await ctx.route('**/conversa**', r => r.fulfill({ contentType: 'text/html', body: '<title>conversa</title>' }));
   } });
-  assert.equal(await p.locator('.aviso a.acao').getAttribute('href'), '/conversa?abrir=sess-9');
-  await p.locator('.aviso button[data-d=aceitar]').click();
+  assert.equal(await p.locator('#espera .aviso a.acao').getAttribute('href'), '/conversa?abrir=sess-9');
+  await p.locator('#espera .aviso button[data-d=aceitar]').click();
   await p.waitForURL(u => u.pathname === '/conversa' && u.search === '?abrir=sess-9&aprov=ap3&decisao=aceitar');
   assert.equal(posts, 0);
 });
 
 test('aside: pedido real de uma entrada do dono (ana--financas) aparece no cartão e na linha, com o rosto de Finanças', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { semear: reg => conferir(reg, { agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao: 'sess-1', toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } }, Date.now()) });
-  await p.locator('.aviso').waitFor();
-  assert.equal(await p.locator('.aviso').count(), 1);
-  assert.match(await p.locator('.aviso p').textContent(), /joao@x.com/);
-  assert.equal(await p.locator('.aviso strong').textContent(), 'Finanças');
-  assert.equal(await p.locator('.aviso').getAttribute('aria-label'), 'Pedido de Finanças');
+  await p.locator('#espera .aviso').waitFor();
+  assert.equal(await p.locator('#espera .aviso').count(), 1);
+  assert.match(await p.locator('#espera .aviso p').textContent(), /joao@x.com/);
+  assert.equal(await p.locator('#espera .aviso strong').textContent(), 'Finanças');
+  assert.equal(await p.locator('#espera .aviso').getAttribute('aria-label'), 'Pedido de Finanças');
   const fin = p.locator('a.ag', { hasText: 'Finanças' });
   assert.equal((await fin.locator('.cracha').textContent()).trim(), '1');
   assert.equal(await p.locator('a.ag', { hasText: 'Revy' }).locator('.cracha').count(), 0);
-  const rosto = await p.locator('.aviso .ag-av').innerHTML(), rostoCartao = await fin.locator('.ag-av').innerHTML();
+  const rosto = await p.locator('#espera .aviso .ag-av').innerHTML(), rostoCartao = await fin.locator('.ag-av').innerHTML();
   assert.ok(rosto.length > 0 && rostoCartao.length > 0);
 });
 
 test('aside: pedido de agente apagado mostra "Agente apagado" com o rosto da Revy', { skip: !CHROME, timeout: 60000 }, async t => {
   const pedido = { id: 'ap4', agente: 'sumiu', caminho: 'telegram', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
   const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
-  await p.locator('.aviso').waitFor();
-  assert.equal(await p.locator('.aviso strong').textContent(), 'Agente apagado');
-  assert.equal(await p.locator('.aviso .ag-av').getAttribute('data-p') ?? 'revy', await p.locator('a.ag', { hasText: 'Revy' }).locator('.ag-av').getAttribute('data-p') ?? 'revy');
+  await p.locator('#espera .aviso').waitFor();
+  assert.equal(await p.locator('#espera .aviso strong').textContent(), 'Agente apagado');
+  assert.equal(await p.locator('#espera .aviso .ag-av').getAttribute('data-p') ?? 'revy', await p.locator('a.ag', { hasText: 'Revy' }).locator('.ag-av').getAttribute('data-p') ?? 'revy');
 });
 
 test('aside: pedido de colaborador mostra "Ana pediu pelo Finanças: título" e Aceitar decide por POST mesmo com caminho painel', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -183,11 +183,11 @@ test('aside: pedido de colaborador mostra "Ana pediu pelo Finanças: título" e 
     await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pendentes } }));
     await ctx.route('**/api/aprovacoes/decidir', r => { decididos.push(r.request().postDataJSON()); pendentes = []; r.fulfill({ json: { ok: true } }); });
   } });
-  const linha = p.locator('.aviso');
+  const linha = p.locator('#espera .aviso');
   assert.equal(await linha.locator('p').textContent(), 'Ana pediu pelo Finanças: Enviar <i>e-mail</i>?');
   assert.equal(await linha.locator('.ag-av').count(), 1);
   await linha.locator('button[data-d=aceitar]').click();
-  await p.waitForFunction(() => !document.querySelector('.aviso'));
+  await p.waitForFunction(() => !document.querySelector('#espera .aviso'));
   assert.deepEqual(decididos, [{ id: 'ap9', decisao: 'aceitar' }]);
   assert.match(p.url(), /\/$/); // não navegou
 });
@@ -195,13 +195,13 @@ test('aside: pedido de colaborador mostra "Ana pediu pelo Finanças: título" e 
 test('aside: pedido de colaborador para agente apagado diz "Agente apagado"', { skip: !CHROME, timeout: 60000 }, async t => {
   const pedido = { id: 'ap8', agente: 'sumiu', pessoa: 'ana', aprovador: 'gustavo', caminho: 'telegram', titulo: 'X?', criado: Date.now(), expira: Date.now() + 3600000 };
   const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
-  assert.equal(await p.locator('.aviso p').textContent(), 'Ana pediu pelo Agente apagado: X?');
+  assert.equal(await p.locator('#espera .aviso p').textContent(), 'Ana pediu pelo Agente apagado: X?');
 });
 
 test('colaborador: o próprio pedido mostra "Esperando o gustavo" e nenhum botão', { skip: !CHROME, timeout: 60000 }, async t => {
   const pedido = { id: 'ap7', agente: 'revy', pessoa: 'ana', aprovador: 'gustavo', caminho: 'telegram', titulo: 'Enviar?', criado: Date.now(), expira: Date.now() + 3600000 };
   const p = await subir(t, { dono: false, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
-  const linha = p.locator('.aviso');
+  const linha = p.locator('#espera .aviso');
   assert.match(await linha.textContent(), /Esperando o gustavo/);
   assert.equal(await linha.locator('button').count(), 0);
 });

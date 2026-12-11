@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { lerPessoas, textoDaResposta } from '../../ops/pessoas/pessoa.mjs';
-import { MODELOS } from '../../ops/agente/modelo.mjs';
+import { CONECTE_UM_MODELO, MODELOS, provedoresConectados } from '../../ops/agente/modelo.mjs';
 import { registrarErro } from '../../ops/comum/erros.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { acharBash } from '../../ops/operacao/servico.mjs';
@@ -172,14 +172,20 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     else if (donos.includes(env.PAINEL_DONO)) dono = env.PAINEL_DONO;
     else motivo = 'Há mais de um dono em config/pessoas.json e falta PAINEL_DONO.';
     if (dono && conferirEnv && !existsSync(join(raiz, '.env'))) { dono = null; motivo = 'Falta o arquivo .env na raiz.'; }
-    return { disponivel: dono !== null, dono, motivo };
+    const aviso = conferirEnv && !provedoresConectados(env).length ? CONECTE_UM_MODELO : null;
+    return { disponivel: dono !== null, dono, motivo, aviso };
+  }
+  // Sem dono ou sem modelo conectado o pedido para aqui; só `andamento` segue devolvendo lista vazia.
+  function exigir(atual) {
+    if (!atual.disponivel) throw erro(503, atual.motivo);
+    if (atual.aviso) throw erro(503, atual.aviso);
   }
 
   // `sinal` vem do servidor: aborta quando o navegador desiste do pedido.
   // `escolha` ({ modelo, esforco }) já vem conferida pelo servidor (teto do Claude, chave do provedor).
   async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null } = {}) {
     const atual = estado(pessoa);
-    if (!atual.disponivel) throw erro(503, atual.motivo);
+    exigir(atual);
     let nomes = [];
     if (anexos !== undefined && anexos !== null) {
       if (!Array.isArray(anexos) || anexos.length > MAX_ANEXOS || anexos.some(n => typeof n !== 'string' || !NOME_GERADO.test(n) || !localizarArquivo(raiz, atual.dono, n))) throw erro(400, 'Anexos inválidos.');
@@ -254,7 +260,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   // envio da mesma conversa: é a mesma sessão. O texto volta para o painel abrir a conversa nova; nada é gravado aqui.
   async function resumir({ conversa, escolha, sinal, pessoa, entrada } = {}) {
     const atual = estado(pessoa);
-    if (!atual.disponivel) throw erro(503, atual.motivo);
+    exigir(atual);
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     const trava = chave(atual.dono, conversa);
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
@@ -281,7 +287,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   const melhorando = new Set();
   async function melhorar({ texto, escolha, sinal, pessoa } = {}) {
     const atual = estado(pessoa);
-    if (!atual.disponivel) throw erro(503, atual.motivo);
+    exigir(atual);
     if (typeof texto !== 'string' || !texto.trim()) throw erro(400, 'Escreva as instruções antes de pedir a melhoria.');
     if (texto.length > MAX_TEXTO_MELHORAR) throw erro(400, `Instruções acima de ${MAX_TEXTO_MELHORAR} caracteres.`);
     try { validarTexto(texto, 4 * MAX_TEXTO_MELHORAR); } catch (e) { throw erro(e.status ?? 400, e.message); }
@@ -312,7 +318,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   // O botão de parar. Sem turno em andamento não há o que fazer: devolve false.
   function cancelar({ conversa, pessoa } = {}) {
     const atual = estado(pessoa);
-    if (!atual.disponivel) throw erro(503, atual.motivo);
+    exigir(atual);
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     const turno = ocupados.get(chave(atual.dono, conversa));
     if (!turno?.parar) return false;

@@ -53,7 +53,7 @@ test('rotas novas recusam sem sessão, sem CSRF e com origem de fora', async t =
 test('mensagem chega ao agente com perfil do dono, conversa e prefixo de skill', async t => {
  const raiz = await fixture(t); const { post, get, chamadas } = await subir(t, raiz);
  const estado = await (await get('/api/agente')).json();
- assert.deepEqual(estado.agente, { disponivel: true, dono: 'ana', motivo: null });
+ assert.deepEqual(estado.agente, { disponivel: true, dono: 'ana', motivo: null, aviso: null });
  const r = await post('/api/agente/mensagem', { texto: 'Olá', conversa: CONVERSA });
  assert.equal(r.status, 200); const corpo = await r.json(); assert.equal(corpo.mensagem, 'Oi, dono.'); assert.deepEqual(corpo.escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
  assert.deepEqual(chamadas[0].slice(0, 3), ['ana', `${NOTA}\nOlá`, CONVERSA]); assert.ok(chamadas[0][3] instanceof AbortSignal);
@@ -177,6 +177,9 @@ test('PAINEL_DONO escolhe entre vários; sem .env fica indisponível', async t =
  const unico = await fixture(t);
  assert.match(criarAgente({ raiz: unico, env: {} }).estado().motivo, /\.env/);
  await writeFile(join(unico, '.env'), 'X=1'); assert.equal(criarAgente({ raiz: unico, env: {} }).estado().disponivel, true);
+ assert.equal(criarAgente({ raiz: unico, env: {} }).estado().aviso, CONECTE_UM_MODELO);
+ assert.equal(criarAgente({ raiz: unico, env: { OPENCODE_API_KEY: 'x' } }).estado().aviso, null);
+ await assert.rejects(criarAgente({ raiz: unico, env: {} }).enviar({ texto: 'oi', conversa: randomUUID() }), (e) => e.status === 503 && e.message === CONECTE_UM_MODELO);
 });
 
 test('fila mostra atual/mudou, aprova edição, recusa, e detecta arquivo mudado', async t => {

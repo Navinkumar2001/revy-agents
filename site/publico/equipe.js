@@ -61,6 +61,16 @@ function quando(ms) {
 let csrf = null;
 async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf); }
 
+// Sem modelo conectado a equipe abre igual, mas o painel diz o que falta em vez de falhar na primeira conversa.
+(async () => {
+  try {
+    const dados = await (await fetch('/api/agente', { cache: 'no-store' })).json();
+    if (!csrf) csrf = dados.csrf;
+    const aviso = document.getElementById('sem-modelo'), texto = dados.agente?.aviso;
+    if (aviso && texto) { aviso.textContent = texto; aviso.hidden = false; }
+  } catch {}
+})();
+
 const equipe = document.getElementById('equipe'), espera = document.getElementById('espera');
 const [lista, todas, doQuadro] = await Promise.all([agentes(), pendentes(), esperandoCards()]);
 let abertas = todas;

@@ -42,6 +42,18 @@ async function subir(t,raiz,senha,relogio=()=>agora,extra={}) {
  const sessao=async()=>({cookie:(await entrar('dono',senha)).headers.get('set-cookie').split(';')[0]});
  return {url,entrar,sessao};
 }
+test('/saude é pública, diz se há modelo e não leva mais nada', async t => {
+  const { raiz } = await fixture(t);
+  const sem = await subir(t, raiz, 'segredo', undefined, { env: {} });
+  const r = await fetch(sem.url + '/saude');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await r.json(), { painel: 'ok', modelo: 'conecte um modelo' });
+  const com = await subir(t, raiz, 'segredo', undefined, { env: { OPENCODE_API_KEY: 'chave-de-teste' } });
+  const texto = await (await fetch(com.url + '/saude')).text();
+  assert.deepEqual(JSON.parse(texto), { painel: 'ok', modelo: 'conectado' });
+  assert.ok(!texto.includes('chave-de-teste'));
+});
 test('todas as rotas exigem sessão, somente leitura e caminhos explícitos', async t=>{
  const {criarServidor}=await import('./server.mjs'); const {raiz}=await fixture(t); const {url,entrar,sessao}=await subir(t,raiz,'uma-senha');
  for(const path of ['/','/app.js','/vista.mjs','/galaxia.mjs','/mapa.mjs','/painel.css','/casca.css','/skill','/conversa','/conversa.js','/conversa.css','/fila.js','/fila-modelo.mjs','/fila.css','/notificacoes.js','/notificacoes.css','/.env']){const r=await fetch(url+path,{redirect:'manual'});assert.equal(r.status,302,path);assert.equal(r.headers.get('location'),'/entrar');}
