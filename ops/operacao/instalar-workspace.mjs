@@ -181,12 +181,17 @@ function dadosDaUrl(url) {
   }
 }
 
-// Estado da instalação no motor (R1): um motor instala um workspace só.
-export function gravarInstalacao(motor, { workspace, dono }) {
+// Um motor instala um workspace só (R1): lança se este já instala outro.
+export function exigirMesmoWorkspace(motor, workspace) {
   const atual = lerInstalacao({ motor });
   if (atual && resolve(atual.workspace) !== resolve(workspace)) {
     throw new Error(`este motor já instala ${atual.workspace}; rode node ops/operacao/instalar.mjs --desinstalar antes ou use outro clone`);
   }
+}
+
+// Estado da instalação no motor.
+export function gravarInstalacao(motor, { workspace, dono }) {
+  exigirMesmoWorkspace(motor, workspace);
   gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ workspace: resolve(workspace), dono }, null, 2) + "\n");
 }
 

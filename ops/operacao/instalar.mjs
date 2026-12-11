@@ -30,7 +30,7 @@ import { lerSenhas, pedirSenhaNova } from "../pessoas/senha.mjs";
 import { conferirRequisitos } from "./instalar-requisitos.mjs";
 import { instalarRuntime, pastaDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
 import {
-  FaltaIdentidade, copiarModelo, donoDaInstalacao, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
+  FaltaIdentidade, copiarModelo, donoDaInstalacao, exigirMesmoWorkspace, garantirGit, gravarInstalacao, identidadeDoGit, prepararEnv, primeiroCommit, registrarDono,
 } from "./instalar-workspace.mjs";
 import { CONJUNTO_LOCAL, acharBash, instalar as instalarServicos } from "./servico.mjs";
 
@@ -128,10 +128,8 @@ async function prepararWorkspace(ws, { motor, modelo, git, terminal, livre, dono
   garantirGit(ws, { git });
   log(`workspace: ${ws}`);
   const identidade = await identidadeDoGit(ws, { git, terminal });
-  // Rodar de novo sem --dono fica no dono gravado, mas só se ele é deste workspace.
-  const gravada = lerInstalacao({ motor });
-  const donoGravado = gravada && resolve(gravada.workspace) === ws ? gravada.dono : undefined;
-  const slug = registrarDono(ws, donoDaInstalacao({ dono: dono ?? donoGravado, nomeGit: identidade.nome }));
+  // Rodar de novo sem --dono fica no dono gravado. Ele é deste workspace: o exigirMesmoWorkspace já passou.
+  const slug = registrarDono(ws, donoDaInstalacao({ dono: dono ?? lerInstalacao({ motor })?.dono, nomeGit: identidade.nome }));
   gravarInstalacao(motor, { workspace: ws, dono: slug });
   log(`dono: ${slug}`);
   const { gerados, portas, avisos } = await prepararEnv(ws, { livre });
@@ -170,6 +168,8 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
   const ws = resolve(workspace ?? lerInstalacao({ motor })?.workspace ?? join(casa, "brain"));
   const limpar = (texto) => mascarar(texto, [...segredosDoEnv(join(ws, ".env")), ...segredosDoProcesso()]);
   try {
+    exigirMesmoWorkspace(motor, ws); // antes de tudo, para não deixar uma pasta pela metade
+
     const { faltas, avisos } = requisitos();
     if (faltas.length) {
       for (const { item, como } of faltas) erro(`falta ${item}: ${como}`);
@@ -184,6 +184,7 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
     const { dono: slug, portas } = await prepararWorkspace(ws, { motor, modelo, git, terminal, livre, dono, log });
 
     const banco = abrirDoWorkspace(ws);
+    log("banco: subindo (na primeira vez baixa a imagem e leva alguns minutos)...");
     await banco.subir();
     await banco.migrar();
     log("banco: de pé e migrado");
@@ -192,6 +193,7 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
 
     const config = validarConfig(ws);
     if (config.status !== 0) {
+      erro("config do gateway: recusada; as últimas linhas:");
       erro(fimDaSaida(config, limpar));
       return SAIDA.configInvalida;
     }

@@ -73,6 +73,7 @@ test("sem senha: prepara tudo na ordem da spec e para com 11 e a frase própria;
     "dono: ana",
     ".env: gerei OPENCLAW_GATEWAY_TOKEN, BRAIN_DB_SENHA, BRAIN_DB_URL, BRAIN_DB_PORTA, BRAIN_GATEWAY_PORTA, PAINEL_PORT",
     "portas: gateway 18800, painel 8787, banco 5434",
+    "banco: subindo (na primeira vez baixa a imagem e leva alguns minutos)...",
     "banco: de pé e migrado",
     "modelo: nenhum conectado ainda",
     "config do gateway: válida",
@@ -153,16 +154,17 @@ test("sem --dono na primeira vez: o dono vem do nome do git", async (t) => {
   assert.ok(linhas.includes("dono: ana-maria"));
 });
 
-test("motor que já instala outro workspace: para com 1 e não passa o dono gravado para o outro", async (t) => {
+test("motor que já instala outro workspace: para com 1 antes de qualquer passo e não cria nada na outra pasta", async (t) => {
   const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
   await instalar({ workspace: ws, dono: "e2e" }, dep());
   ordem.length = 0;
+  linhas.length = 0;
   const outro = join(casa, "outro");
   assert.equal(await instalar({ workspace: outro }, dep()), SAIDA.erro);
-  assert.match(linhas.at(-1), /^este motor já instala /);
-  assert.equal(donoDe(lerPessoas(outro)), "ana-maria");
-  assert.equal(lerInstalacao({ motor }).workspace, ws);
-  assert.deepEqual(ordem, ["requisitos", "runtime"]);
+  assert.deepEqual(linhas, [`este motor já instala ${ws}; rode node ops/operacao/instalar.mjs --desinstalar antes ou use outro clone`]);
+  assert.equal(existsSync(outro), false);
+  assert.deepEqual(ordem, []);
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: ws, dono: "e2e" });
 });
 
 test("config recusada: para com 12 e mostra o fim da saída sem segredo", async (t) => {
@@ -173,6 +175,7 @@ test("config recusada: para com 12 e mostra o fim da saída sem segredo", async 
     stderr: `token ${lerVariaveis(ws).OPENCLAW_GATEWAY_TOKEN} recusado\n`,
   });
   assert.equal(await instalar({ workspace: ws }, dep({ validarConfig })), SAIDA.configInvalida);
+  assert.equal(linhas.at(-2), "config do gateway: recusada; as últimas linhas:");
   const fim = linhas.at(-1).split("\n");
   assert.equal(fim.length, 20);
   assert.equal(fim[0], "linha 12");
@@ -224,7 +227,7 @@ test("passo que falha: para com 1 e a mensagem sai sem segredo", async (t) => {
   // O banco é o de verdade; o docker é falso e devolve a senha no stderr.
   const executar = () => ({ status: 1, stdout: "", stderr: `puxando\nrecusou ${lerVariaveis(ws).BRAIN_DB_SENHA}\n\n` });
   assert.equal(await instalar({ workspace: ws }, dep({ banco: undefined, executar })), SAIDA.erro);
-  assert.equal(linhas.at(-1), "o docker não subiu o banco: recusou •••");
+  assert.deepEqual(linhas.slice(-2), ["banco: subindo (na primeira vez baixa a imagem e leva alguns minutos)...", "o docker não subiu o banco: recusou •••"]);
   assert.deepEqual(ordem, ["requisitos", "runtime"]);
 });
 
