@@ -44,6 +44,7 @@ const REVIEW = (...achados) => `## Findings\n${achados.length ? achados.join("\n
 const PADRAO = {
   grill: (o) => writeFileSync(join(o.extraDirs[0], "decisoes.md"), `# Decisões\n\n${MARCADOR()}\n`),
   produto: (o) => writeFileSync(join(o.extraDirs[0], "spec.md"), SPEC),
+  design: (o) => writeFileSync(join(o.extraDirs[0], "design.html"), "<!doctype html><html><body>Relatórios</body></html>\n"),
   dev: () => ({ texto: "feito\nCommit: Add CSV export", textos: ["feito\nCommit: Add CSV export"], erro: null }),
   qa: (o) => writeFileSync(join(o.extraDirs[0], "qa.md"), QA()),
   review: (o) => writeFileSync(join(o.extraDirs[0], "review.md"), REVIEW()),
@@ -460,6 +461,122 @@ test("aprovar leva a na-fila na etapa dev; pedir mudança roda produto de novo c
   assert.equal(aprovado.estado, "na-fila");
   assert.equal(aprovado.etapa, "dev");
   await assert.rejects(m.esteira.aprovar(card.numero), (e) => e.status === 409);
+});
+
+// Grill que marca o card com tela (true) ou sem (false); o resto segue o PADRAO.
+const comTela = (tela) => ({ grill: (o) => writeFileSync(join(o.extraDirs[0], "decisoes.md"), `# Decisões\n\n${MARCADOR({ tela })}\n`) });
+
+test("card medio com tela: depois do Produto o Design abre na hora e o design.html vai para o brain", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["grill", "produto", "design"], "sem tique no meio");
+  assert.ok(existsSync(join(pastaDeTrabalho(m.raiz, card.numero), "design.html")));
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "spec-para-aprovar");
+  assert.equal(c.etapa, "aprovacao");
+  assert.ok(m.syncs.some((x) => x.apenas.some((p) => p.endsWith("/design.html"))), "publicar levou o design.html");
+});
+
+test("card medio sem tela: do Produto direto para a aprovação, sem Design", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: comTela(false) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["grill", "produto"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
+});
+
+test("pedir mudança na tela roda o Design de novo com o texto, sem o Produto; sem design.html dá 400", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const antes = m.chamadas.length;
+  await assert.rejects(m.esteira.pedirMudanca(card.numero, "botão maior", { etapa: "voo" }), (e) => e.status === 400);
+  await m.esteira.pedirMudanca(card.numero, "botão maior", { etapa: "design" });
+  await m.esteira.ocioso();
+  const depois = m.chamadas.slice(antes);
+  assert.deepEqual(depois.map((c) => c.etapa), ["design"]);
+  assert.match(depois[0].texto, /botão maior/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
+
+  const m2 = montar(t, banco, { rodar: comTela(false) });
+  const sem = await m2.esteira.criarCard(PEDIDO);
+  await m2.esteira.ocioso();
+  const n = m2.chamadas.length;
+  await assert.rejects(m2.esteira.pedirMudanca(sem.numero, "botão maior", { etapa: "design" }),
+    (e) => e.status === 400 && e.message === "Este card não tem tela para mudar.");
+  assert.equal(m2.chamadas.length, n);
+  assert.equal((await lerCard(banco, sem.numero)).estado, "spec-para-aprovar");
+});
+
+test("mudar o spec de um card com tela passa de novo pelo Design", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const antes = m.chamadas.length;
+  await m.esteira.pedirMudanca(card.numero, "Inclua PDF também");
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.slice(antes).map((c) => c.etapa), ["produto", "design"]);
+  const pasta = pastaDeTrabalho(m.raiz, card.numero);
+  assert.ok(existsSync(join(pasta, "design-volta-0.html")), "o design.html de antes ficou guardado");
+  assert.ok(existsSync(join(pasta, "design.html")), "o Design gravou o novo");
+});
+
+test("Design sem a skill frontend-design trava na etapa design; o Retomar reabre o Design, não o Produto", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { skills: SKILLS.filter((s) => s !== "frontend-design"), rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["grill", "produto"]);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.etapa, "design");
+  assert.match(c.motivo, /^Falta a skill frontend-design na VPS\./);
+  skill(join(m.home, ".claude", "skills"), "frontend-design");
+  await m.esteira.retomar({ numero: card.numero });
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.slice(2).map((x) => x.etapa), ["design"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
+});
+
+test("publicar no brain: design.html fora do formato fica fora do commit e vira aviso no card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: (o) => {
+    PADRAO.grill(o);
+    writeFileSync(join(o.extraDirs[0], "design.html"), "# Tela\n");
+  } } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.ok(m.syncs.length > 0);
+  assert.ok(m.syncs.every((x) => !x.apenas.some((p) => p.endsWith("/design.html"))));
+  const avisos = (await tipos(banco, card.numero, "aviso")).map((e) => e.dados.texto);
+  assert.ok(avisos.includes("Não publiquei o design.html no brain: design.html não é um documento HTML."), avisos.join(" | "));
+});
+
+test("design.html velho não passa: Mudar a tela guarda o anterior; sem arquivo novo reabre (sem guardar de novo) e trava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let design = 0;
+  const m = montar(t, banco, { rodar: { ...comTela(true), design: (o) => { if (++design === 1) PADRAO.design(o); } } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const pasta = pastaDeTrabalho(m.raiz, card.numero);
+  const antes = m.chamadas.length;
+  await m.esteira.pedirMudanca(card.numero, "botão maior", { etapa: "design" });
+  await m.esteira.ocioso();
+  const depois = m.chamadas.slice(antes);
+  assert.deepEqual(depois.map((c) => c.etapa), ["design", "design"]);
+  assert.ok(depois[0].texto.includes(`A versão anterior da tela está em \`${join(pasta, "design-volta-0.html")}\``));
+  assert.equal(depois[1].primeira, false, "o reabrir retoma a sessão");
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.motivo, "A etapa design não fechou duas vezes: design.html não existe.");
+  assert.equal(existsSync(join(pasta, "design.html")), false);
+  assert.match(readFileSync(join(pasta, "design-volta-0.html"), "utf8"), /Relatórios/);
+  assert.equal(existsSync(join(pasta, "design-volta-0-2.html")), false, "o reabrir não guarda de novo");
 });
 
 test("etapa que não fecha reabre uma vez com o motivo e, na segunda, trava", { skip: semBanco }, async (t) => {

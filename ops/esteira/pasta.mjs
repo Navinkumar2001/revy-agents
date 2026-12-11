@@ -8,6 +8,7 @@ import { slugDoNome } from "../agente/agentes.mjs";
 import { pastaEsteira } from "../comum/caminhos.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { evento, mudar, vencidosParaLimpar } from "./cards.mjs";
+import { conferirDesign } from "./etapas.mjs";
 
 const ARQUIVOS = ["decisoes.md", "spec.md", "design.html"];
 const PROJETO_VALIDO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -48,24 +49,29 @@ export const pastaNoBrain = (card) => `Projects/${exigirProjeto(card.projeto)}/e
 
 const commit = (r) => (r?.status === "ocupado" ? "pendente" : r?.status === "limpo" ? "sem-mudanca" : "feito");
 
+// `pulados`: o design.html que o Design não aceitaria (reescrito depois por outra etapa) fica fora do brain, com o motivo.
 export async function publicar(raiz, card, { sincronizar, tentativas = 3, pausaMs = 2000 }) {
   const origem = join(pastaEsteira(raiz), String(exigirNumero(card.numero)));
   const rel = pastaNoBrain(card);
-  const caminhos = [];
+  const caminhos = [], pulados = [];
   for (const nome of ARQUIVOS) {
     const de = join(origem, nome);
     if (!existsSync(de)) continue;
+    if (nome === "design.html") {
+      const d = conferirDesign(de);
+      if (!d.ok) { pulados.push({ arquivo: nome, motivo: d.motivo }); continue; }
+    }
     gravarAtomico(join(raiz, rel, nome), readFileSync(de));
     caminhos.push(`${rel}/${nome}`);
   }
-  if (!caminhos.length) return { commit: "sem-mudanca" };
+  if (!caminhos.length) return { commit: "sem-mudanca", pulados };
   let r;
   for (let i = 0; i < tentativas; i++) {
     if (i > 0) await dormir(pausaMs);
     r = await sincronizar({ raiz, mensagem: `Update card ${card.numero} decisions and spec`, apenas: caminhos });
     if (r?.status !== "ocupado") break;
   }
-  return { commit: commit(r) };
+  return { commit: commit(r), pulados };
 }
 
 const LINHA = (campo) => new RegExp(`^${campo}:[ \\t]*\`(.*)\`[ \\t]*$`, "m");

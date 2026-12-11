@@ -183,13 +183,15 @@ function faseDeConferencia(lidos) {
   return lidos.slice(desde + 1).some((e) => e.tipo === "etapa" && (e.dados?.etapa === "qa" || e.dados?.etapa === "review"));
 }
 
-// O qa.md ou review.md de antes de um começo novo da etapa vira <etapa>-volta-<volta>.md (com -2, -3 se já existe).
-function arquivarRelatorio(pasta, etapa, volta) {
-  const atual = join(pasta, `${etapa}.md`);
-  if (!existsSync(atual)) return;
-  let destino = join(pasta, `${etapa}-volta-${volta}.md`);
-  for (let i = 2; existsSync(destino); i++) destino = join(pasta, `${etapa}-volta-${volta}-${i}.md`);
+// O qa.md, review.md ou design.html de antes de um começo novo da etapa vira <etapa>-volta-<volta>.<ext> (com -2, -3 se
+// já existe): o arquivo velho não passa no pronta por uma rodada que não gravou nada. Devolve o destino, ou null.
+function arquivarRelatorio(pasta, etapa, volta, ext = "md") {
+  const atual = join(pasta, `${etapa}.${ext}`);
+  if (!existsSync(atual)) return null;
+  let destino = join(pasta, `${etapa}-volta-${volta}.${ext}`);
+  for (let i = 2; existsSync(destino); i++) destino = join(pasta, `${etapa}-volta-${volta}-${i}.${ext}`);
   renameSync(atual, destino);
+  return destino;
 }
 
 // Acrescenta a linha na seção de decisões do review do decisoes.md (cria a seção no fim se ela não existe).
@@ -326,6 +328,15 @@ export function criarEsteira({
     return fecharPerguntas(entrada);
   }
 
+  // Os arquivos do card no brain; o que não foi (brain ocupado, design.html fora do formato, erro) vira aviso no card.
+  async function publicarNoBrain(card) {
+    try {
+      const r = await publicar(raiz, card, { sincronizar });
+      if (r.commit === "pendente") await anotar(card.numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit." });
+      for (const p of r.pulados ?? []) await anotar(card.numero, "aviso", { texto: `Não publiquei o ${p.arquivo} no brain: ${p.motivo}.` });
+    } catch (e) { await anotar(card.numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}` }); }
+  }
+
   async function travar(numero, motivo, despacho, extra = {}) {
     const c = await mudar(banco, numero, { ...extra, estado: "travou", motivo }, { despacho });
     if (c) await anotar(numero, "travou", { motivo });
@@ -433,7 +444,8 @@ export function criarEsteira({
     const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
-      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do kit de skills.`, dono);
+      // Com a etapa que ia começar: o Retomar reabre ela, não a anterior.
+      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do kit de skills.`, dono, { etapa });
       return null;
     }
     // Repo em esteira.qaBarrado (decisão 1 de 10 dez): todo caminho para o QA passa aqui, e o card trava antes da vaga e do
@@ -475,6 +487,16 @@ export function criarEsteira({
           return null;
         }
       }
+      // Começo novo do Design (Mudar a tela, ou o spec mudou): o design.html anterior sai do caminho e vira a base do novo.
+      let designAnterior = null;
+      if (etapa === "design" && !retomar) {
+        try { designAnterior = arquivarRelatorio(pastaDeTrabalho(raiz, numero), "design", card.volta ?? 0, "html"); }
+        catch (e) {
+          soltar(entrada);
+          await travar(numero, `Não consegui guardar o design.html da rodada anterior: ${e.message}`, dono, { etapa });
+          return null;
+        }
+      }
       const despacho = randomUUID();
       const sessao = retomar && card.sessao ? card.sessao : randomUUID();
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
@@ -491,7 +513,7 @@ export function criarEsteira({
       const cmds = lerComandos(raiz, gravado.projeto);
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, retorno, descartados,
-        ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao,
+        ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos) }),
       });
       let pedido = texto ?? inicial;
@@ -551,10 +573,7 @@ export function criarEsteira({
         catch (e) { await anotar(numero, "aviso", { texto: `Não gravei os comandos de checagem: ${e.message}` }); }
       }
     }
-    try {
-      const r = await publicar(raiz, atual, { sincronizar });
-      if (r.commit === "pendente") await anotar(numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit." });
-    } catch (e) { await anotar(numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}` }); }
+    await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
     const prox = seguinte({ ...atual, etapa }, ligadasDe(atual.agente));
     if (prox === "aprovacao") return mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao" }, { despacho });
@@ -1051,16 +1070,19 @@ export function criarEsteira({
     return c;
   }
 
-  async function pedirMudanca(numero, texto) {
+  // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda só a tela.
+  async function pedirMudanca(numero, texto, { etapa = "produto" } = {}) {
     if (typeof texto !== "string" || !texto.trim() || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
+    if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
+    if (etapa === "design" && !existsSync(join(pastaDeTrabalho(raiz, card.numero), "design.html"))) throw erro(400, "Este card não tem tela para mudar.");
     conferirVaga(card.numero, true, freiosDe(card.agente));
     const despacho = randomUUID();
     const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho });
     if (!dono) throw erro(409, MUDOU);
     await anotar(card.numero, "mensagem", { texto });
     await naConversa(card, "user", texto);
-    return (await iniciar(dono, "produto", { dono: despacho })) ?? (await lerCard(banco, card.numero));
+    return (await iniciar(dono, etapa, { dono: despacho })) ?? (await lerCard(banco, card.numero));
   }
 
   async function cancelar(numero) {
@@ -1102,10 +1124,7 @@ export function criarEsteira({
       // O evento vem logo depois do mudar guardado: quem ler os eventos a partir daqui já vê o achado decidido.
       await evento(banco, numero, "decisao", { achado: id, decisao, texto: nota, local: alvo.local, descricao: alvo.texto, volta });
       anotarDecisao(pastaDeTrabalho(raiz, numero), `- ${id} (volta ${volta}): ${decisao === "manter" ? "mantido" : "descartado"}.${nota ? ` ${nota}` : ""}`);
-      try {
-        const r = await publicar(raiz, dono, { sincronizar });
-        if (r.commit === "pendente") await anotar(numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit." });
-      } catch (e) { await anotar(numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}` }); }
+      await publicarNoBrain(dono);
       // Relido depois do evento: com dois achados decididos ao mesmo tempo, quem gravou por último vê zero aberto, e só o
       // dono do despacho atual devolve o card.
       const lidos = await eventos(banco, numero);
