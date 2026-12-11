@@ -35,16 +35,16 @@ async function subir(t) {
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900, tema = 'light' } = {}) {
+async function abrir(t, caminho, { largura = 1440, altura = 900, tema = 'light', toque = false } = {}) {
   const srv = await subir(t);
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce' });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', hasTouch: toque });
   t.after(() => ctx.close());
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   const p = await ctx.newPage();
-  if (tema === 'dark') await p.addInitScript(() => localStorage.setItem('tema', 'dark'));
+  if (tema === 'dark') await p.addInitScript(() => localStorage.setItem('revy-tema', 'dark'));
   const erros = []; p.on('pageerror', (x) => erros.push(x.message));
   await p.goto(srv.url + caminho);
   return { ...srv, p, erros };
@@ -131,6 +131,35 @@ test('Desfazer pendente: avisos novos esperam na fila; o Desfazer só sai no pra
   assert.equal(await texto(p), 'Salvo.');
 });
 
+test('a região viva existe antes do primeiro aviso (o leitor de tela lê a primeira mudança)', sem, async (t) => {
+  const { p } = await abrir(t, '/conversa');
+  await p.locator('#trilho').waitFor();
+  await p.waitForFunction(() => document.getElementById('nova-conversa'));
+  await p.waitForFunction(() => document.querySelectorAll('#avisos[role="status"][aria-live="polite"]').length === 1);
+  assert.equal(await p.locator('.toast').count(), 0);
+});
+
+test('toque no texto do aviso não segura o prazo (só o mouse em cima segura)', sem, async (t) => {
+  const { p } = await abrir(t, '/', { largura: 390, altura: 844, toque: true });
+  await p.locator('#trilho').waitFor();
+  await avisar(p, 'Histórico apagado', { ms: 800, acao: 'Desfazer' });
+  const b = await caixa(p, '.toast-texto');
+  await p.touchscreen.tap((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+  await p.waitForFunction(() => window.__aviso.length === 1, null, { timeout: 3000 });
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu']);
+});
+
+test('aviso sem pendência com o foco dentro (o "Ver" do sino) não é trocado: o novo espera', sem, async (t) => {
+  const { p } = await abrir(t, '/');
+  await p.locator('#trilho').waitFor();
+  await p.evaluate(async () => { const { mostrarAviso } = await import('/toast.mjs'); mostrarAviso('Nova proposta', { ms: 600, acao: { texto: 'Ver', fazer() {} } }); });
+  await p.locator('.toast-acao').focus();
+  await p.evaluate(async () => { const { mostrarAviso } = await import('/toast.mjs'); mostrarAviso('Salvo.'); });
+  assert.equal(await texto(p), 'Nova proposta', 'o foco não cai no body');
+  await p.evaluate(() => document.activeElement.blur());
+  await p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Salvo.', null, { timeout: 3000 });
+});
+
 test('celular 390x844: o aviso fica acima da barra do trilho, com o recuo da área segura; no PC, no pé da tela', sem, async (t) => {
   const cel = await abrir(t, '/', { largura: 390, altura: 844 });
   await cel.p.locator('#trilho').waitFor();
@@ -140,6 +169,7 @@ test('celular 390x844: o aviso fica acima da barra do trilho, com o recuo da ár
   assert.ok(aviso.bottom <= barra.top - 8, `o aviso (fundo ${aviso.bottom}) acima da barra (topo ${barra.top})`);
   assert.ok(aviso.left >= 8 && aviso.right <= 390 - 8, `o aviso cabe na largura (${aviso.left}..${aviso.right})`);
   const css = await readFile(new URL('../publico/casca.css', import.meta.url), 'utf8');
+  // Guarda de texto: o headless não tem área segura (env() dá 0), então só o CSS mostra que ela entra na conta.
   assert.match(css, /\.toast\{[^}]*bottom:calc\([^}]*env\(safe-area-inset-bottom\)/, 'o pé do aviso soma o recuo da área segura');
   await foto(cel.p, 'toast-390-claro.png');
   // A altura da barra mora numa variável só; mudou a barra, o aviso acompanha.

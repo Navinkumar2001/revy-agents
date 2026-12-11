@@ -182,5 +182,13 @@ test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de n
   await falha.getByRole('button', { name: 'Tentar de novo' }).click();
   await p.locator('.conexoes-lista .linha-conta').first().waitFor();
   assert.equal(await p.locator('.conexoes-vazio').count(), 0);
+  // O botão sumiu com a lista nova: o foco fica na lista, não no body.
+  assert.equal(await p.evaluate(() => document.activeElement?.closest('.conexoes-lista') !== null), true, 'o foco fica na lista');
   await foto(p, 'conexoes-erro-lido');
+  // Releitura em segundo plano (voltar à aba) que falha mantém a lista boa na tela.
+  falhar = true;
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForTimeout(600);
+  assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista boa não vira erro');
+  assert.ok(await p.locator('.conexoes-lista .linha-conta').count() > 0);
 });

@@ -65,7 +65,7 @@ function semLeitura() {
   const li = elemento('li', undefined, 'conexoes-vazio');
   if (leitura === 'so-dono') { li.textContent = 'Só o dono vê as contas conectadas do escritório.'; return li; }
   const b = elemento('button', 'Tentar de novo', 'acao'); b.type = 'button';
-  b.addEventListener('click', () => { b.disabled = true; atualizar(); });
+  b.addEventListener('click', async () => { b.disabled = true; await atualizar(); ul.querySelector('button:not([disabled]), a[href]')?.focus(); });
   li.classList.add('falhou'); li.append(elemento('span', 'Não consegui ler as contas agora.'), b);
   return li;
 }
@@ -78,8 +78,10 @@ function desenhar() {
   ul.replaceChildren(...(grupos.length || apps.length ? [...grupos.map((g, i) => linha(g, i)), ...apps] : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
 }
 
-async function atualizar() {
+async function atualizar({ soSeMudou } = {}) {
   const { todas, leitura: l } = await conexoes();
+  // Releitura em segundo plano (voltar à aba) que falha não troca a lista boa pelo erro.
+  if (soSeMudou && l && !leitura) return;
   leitura = l;
   ({ itens, soApps } = separarConexoes(todas));
   desenhar();

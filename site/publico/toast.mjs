@@ -6,13 +6,14 @@
 // `focar`: se o foco se perdeu (o botão que apagou sumiu da tela), vai para o botão da ação; esse foco não para o prazo.
 // `voltarFoco()`: devolve o elemento que recebe o foco quando o aviso sai com o foco dentro dele.
 // Aviso com `aoSumir` guarda algo pendente (o Desfazer de apagar): não é trocado. O que chega enquanto ele está na tela
-// espera na fila e aparece depois, na ordem; sem pendência, o aviso novo troca o anterior na hora.
+// espera na fila e aparece depois, na ordem; sem pendência, o aviso novo troca o anterior na hora, a não ser que o foco
+// esteja dentro dele (o "Ver" do sino): aí o novo também espera, para o foco não cair no body.
 let atual = null;
 let pendente = false;
 const fila = [];
 
 export function mostrarAviso(texto, opcoes = {}) {
-  if (pendente || fila.length) { fila.push([texto, opcoes]); return; }
+  if (pendente || fila.length || document.getElementById('avisos')?.contains(document.activeElement)) { fila.push([texto, opcoes]); return; }
   mostrar(texto, opcoes);
 }
 
@@ -33,13 +34,21 @@ function andar() {
   if (proximo) mostrar(...proximo);
 }
 
-function mostrar(texto, { ms = 2600, acao, aoSumir, focar, voltarFoco } = {}) {
+// O contêiner nasce com o módulo, antes do primeiro aviso: leitor de tela costuma calar a primeira mudança de uma
+// região viva criada junto com ela.
+function caixaDeAvisos() {
   let caixa = document.getElementById('avisos');
   if (!caixa) {
     caixa = document.createElement('div'); caixa.id = 'avisos';
     caixa.setAttribute('role', 'status'); caixa.setAttribute('aria-live', 'polite');
     document.body.append(caixa);
   }
+  return caixa;
+}
+if (typeof document !== 'undefined' && document.body) caixaDeAvisos();
+
+function mostrar(texto, { ms = 2600, acao, aoSumir, focar, voltarFoco } = {}) {
+  const caixa = caixaDeAvisos();
   // Com um diálogo modal aberto (a ficha da rotina), só a camada de cima aparece: o contêiner vira popover e sobe acima dele.
   if ('popover' in caixa) {
     caixa.popover ||= 'manual';
@@ -67,8 +76,9 @@ function mostrar(texto, { ms = 2600, acao, aoSumir, focar, voltarFoco } = {}) {
     b.addEventListener('click', () => { sumir('acao'); acao.fazer(); });
     t.append(b);
   }
-  t.addEventListener('mouseenter', () => clearTimeout(prazo));
-  t.addEventListener('mouseleave', () => { if (!t.contains(document.activeElement)) esperar(); });
+  // Só o mouse em cima segura: no toque, o mouseenter emulado só sairia no próximo toque fora.
+  t.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') clearTimeout(prazo); });
+  t.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !t.contains(document.activeElement)) esperar(); });
   t.addEventListener('focusin', () => { if (!nosso) clearTimeout(prazo); });
   t.addEventListener('focusout', (e) => { if (!t.contains(e.relatedTarget)) esperar(); });
   caixa.append(t); atual = sumir; pendente = !!aoSumir; esperar();

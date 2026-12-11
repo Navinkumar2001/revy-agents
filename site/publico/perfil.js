@@ -72,10 +72,13 @@ function total(id, usd, texto) {
 }
 // Leitura que falhou não é "nada usado": diz que não deu para ler e oferece tentar de novo.
 function semLeitura(id, lista) {
+  // O foco que estava no total (veio de um Tentar de novo) vai para o botão novo, não para o body.
+  const comFoco = document.activeElement === $(id);
   total(id, 0, 'Não consegui ler agora.'); $(lista).replaceChildren();
   const b = el('button', 'tentar', 'Tentar de novo'); b.type = 'button';
-  b.addEventListener('click', () => { total(id, 0, 'Lendo…'); carregarUso(); });
+  b.addEventListener('click', () => { total(id, 0, 'Lendo…'); $(id).tabIndex = -1; $(id).focus(); carregarUso(); });
   $(id).after(b);
+  if (comFoco) b.focus();
 }
 async function carregarUso() {
   try {

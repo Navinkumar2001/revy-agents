@@ -171,6 +171,10 @@ test('Meu uso: leitura que falha diz "Não consegui ler agora" com Tentar de nov
   assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 2);
   assert.equal(await p.getByText('ECONNREFUSED').count(), 0, 'o erro do servidor não vira texto da tela');
   assert.equal(await p.getByText(/Sem leitura/).count(), 0);
+  // Tentar de novo pelo teclado e falhar de novo: o foco vai para o botão novo, não para o body.
+  await p.locator('#hoje-total + .tentar').focus();
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.activeElement?.matches('#hoje-total + .tentar'), null, { timeout: 5000 });
   falhar = false;
   await p.getByRole('button', { name: 'Tentar de novo' }).first().click();
   await p.locator('#hoje-total', { hasText: 'Nada usado hoje.' }).waitFor();
