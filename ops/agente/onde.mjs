@@ -12,8 +12,10 @@ export const RECUSA_PERFIL_PADRAO = 'instalação local sem perfil: recuso o per
 
 export function ondeRodar({ env = process.env, motor = raizDoMotor() } = {}) {
   const workspace = raizDoWorkspace({ env, motor });
-  const perfil = perfilDoOpenClaw({ env, raiz: workspace });
-  const local = lerCliente(workspace).local === true;
+  const cliente = lerCliente(workspace);
+  const local = cliente.local === true;
+  // Local ignora o BRAIN_PERFIL do shell: pode ser de outro brain do mesmo PC, e o gateway.sh gravaria na config dele.
+  const perfil = local ? (cliente.perfil ?? "") : perfilDoOpenClaw({ env, raiz: workspace });
   if (!perfil && (local || lerInstalacao({ motor }))) throw new Error(RECUSA_PERFIL_PADRAO);
   return { workspace, perfil, local };
 }

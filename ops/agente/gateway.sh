@@ -11,7 +11,7 @@
 #
 # Código vem do motor (a pasta deste script, ../..); dados e segredos (.env) vêm do workspace
 # (BRAIN_WORKSPACE, senão o estado/instalacao.json do motor, senão a mesma pasta). O perfil vem de
-# BRAIN_PERFIL, senão do "perfil" do config/cliente.json; o estado fica em ~/.openclaw-<perfil>, fora do repo.
+# BRAIN_PERFIL (no modo local ele não vale), senão do "perfil" do config/cliente.json; o estado fica em ~/.openclaw-<perfil>, fora do repo.
 # Sem perfil vale o padrão (~/.openclaw), que é recusado no modo local (cliente.json "local": true) e
 # quando o motor tem estado/instalacao.json: ops/agente/onde.mjs decide. No modo local o openclaw é só
 # o do runtime do motor ($MOTOR/runtime), nunca o do PATH.

@@ -23,11 +23,16 @@ const motor = (t, instalacao) => {
   return m;
 };
 
-test("BRAIN_PERFIL vence; sem ele, o perfil do cliente.json", (t) => {
+test("fora do modo local: BRAIN_PERFIL vence; sem ele, o perfil do cliente.json", (t) => {
   const ws = workspace(t, { perfil: "revy" });
   const m = motor(t);
   assert.equal(ondeRodar({ env: { BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "x" }, motor: m }).perfil, "x");
   assert.deepEqual(ondeRodar({ env: { BRAIN_WORKSPACE: ws }, motor: m }), { workspace: ws, perfil: "revy", local: false });
+});
+
+test("local: vale só o perfil do cliente.json, para o gateway.sh à mão não gravar na config do brain que o shell aponta", (t) => {
+  const ws = workspace(t, { local: true, perfil: "revy" });
+  assert.deepEqual(ondeRodar({ env: { BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "outro" }, motor: motor(t) }), { workspace: ws, perfil: "revy", local: true });
 });
 
 test("workspace vem de instalacao.json quando BRAIN_WORKSPACE falta (R1)", (t) => {
@@ -40,8 +45,8 @@ test("local sem perfil: recusa o perfil padrão", (t) => {
   const wsLocalSemPerfil = workspace(t, { local: true });
   const motorVazio = motor(t);
   assert.throws(() => ondeRodar({ env: { BRAIN_WORKSPACE: wsLocalSemPerfil }, motor: motorVazio }), { message: RECUSA_PERFIL_PADRAO });
-  // Com BRAIN_PERFIL o perfil existe e não há recusa.
-  assert.equal(ondeRodar({ env: { BRAIN_WORKSPACE: wsLocalSemPerfil, BRAIN_PERFIL: "x" }, motor: motorVazio }).perfil, "x");
+  // O do shell não serve no lugar dele.
+  assert.throws(() => ondeRodar({ env: { BRAIN_WORKSPACE: wsLocalSemPerfil, BRAIN_PERFIL: "x" }, motor: motorVazio }), { message: RECUSA_PERFIL_PADRAO });
 });
 
 test("com instalacao.json e sem perfil: recusa mesmo sem local (R1)", (t) => {
