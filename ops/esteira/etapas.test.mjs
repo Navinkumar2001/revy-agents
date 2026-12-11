@@ -47,6 +47,10 @@ test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta
   assert.equal(t.split("\n")[0], "/frontend-design");
   assert.ok(t.includes(join("/p/2", "design.html")));
   for (const trecho of ["/frontend-design", "design.html", "1 MB", "codebase-design"]) assert.ok(t.includes(trecho), trecho);
+  assert.ok(t.includes("Não mexa no repo do card: o design.html fica só na pasta do card."));
+  assert.ok(!t.includes("versão anterior"));
+  const volta = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [], designAnterior: join("/p/2", "design-volta-0.html") });
+  assert.ok(volta.includes(`A versão anterior da tela está em \`${join("/p/2", "design-volta-0.html")}\``));
 });
 test("pedidoDaEtapa dev: a tela segue o design.html, se existir", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p/2", mensagens: [] });
@@ -141,6 +145,12 @@ test("pronta design: existe, até 1 MB e é um documento HTML", () => {
   assert.deepEqual(pronta("design", p), { ok: false, motivo: "design.html maior que 1 MB" });
   writeFileSync(arq, "# Tela\n\n<html></html>\n");
   assert.deepEqual(pronta("design", p), { ok: false, motivo: "design.html não é um documento HTML" });
+  for (const fora of ["<htmlfoo></htmlfoo>", "<!doctype htmlx><html></html>"]) {
+    writeFileSync(arq, fora);
+    assert.deepEqual(pronta("design", p), { ok: false, motivo: "design.html não é um documento HTML" }, fora);
+  }
+  writeFileSync(arq, "<html>\n</html>");
+  assert.deepEqual(pronta("design", p), { ok: true });
   writeFileSync(arq, "\uFEFF  <!DOCTYPE html><html></html>");
   assert.deepEqual(pronta("design", p), { ok: true });
   writeFileSync(arq, "\n<HTML lang=\"pt\"></HTML>");

@@ -42,7 +42,8 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
 
 const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(pasta, "spec.md") });
 
-// `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só).
+// `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
+// designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
@@ -70,6 +71,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
       "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
       "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
+      "Não mexa no repo do card: o design.html fica só na pasta do card.",
+      ...(extras.designAnterior ? [`A versão anterior da tela está em \`${extras.designAnterior}\`: parta dela e grave a nova em design.html.`] : []),
     ].join("\n");
   }
   if (etapa === "dev") {
@@ -149,12 +152,12 @@ const DA_CONFERENCIA = ["qa", "review", "decisao"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior }) {
   const partes = [];
   const skill = ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro, designAnterior });
   let notaFinal = nota;
   if (etapa === "grill" && vazio(comandos) === false) {
     notaFinal = nota.split("\n").filter((l) => !l.startsWith("Primeiro card deste repo")).join("\n")
@@ -272,7 +275,7 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     if (!existsSync(arq)) return { ok: false, motivo: "design.html não existe" };
     if (statSync(arq).size > MAX_DESIGN) return { ok: false, motivo: "design.html maior que 1 MB" };
     // \s do JS já cobre o BOM (U+FEFF).
-    if (!/^\s*<(?:!doctype\s+html|html)/i.test(readFileSync(arq, "utf8"))) return { ok: false, motivo: "design.html não é um documento HTML" };
+    if (!/^\s*<(?:!doctype\s+html|html)[\s>]/i.test(readFileSync(arq, "utf8"))) return { ok: false, motivo: "design.html não é um documento HTML" };
     return { ok: true };
   }
   if (etapa === "qa") {

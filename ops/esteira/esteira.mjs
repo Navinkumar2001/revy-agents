@@ -183,13 +183,15 @@ function faseDeConferencia(lidos) {
   return lidos.slice(desde + 1).some((e) => e.tipo === "etapa" && (e.dados?.etapa === "qa" || e.dados?.etapa === "review"));
 }
 
-// O qa.md ou review.md de antes de um começo novo da etapa vira <etapa>-volta-<volta>.md (com -2, -3 se já existe).
-function arquivarRelatorio(pasta, etapa, volta) {
-  const atual = join(pasta, `${etapa}.md`);
-  if (!existsSync(atual)) return;
-  let destino = join(pasta, `${etapa}-volta-${volta}.md`);
-  for (let i = 2; existsSync(destino); i++) destino = join(pasta, `${etapa}-volta-${volta}-${i}.md`);
+// O qa.md, review.md ou design.html de antes de um começo novo da etapa vira <etapa>-volta-<volta>.<ext> (com -2, -3 se
+// já existe): o arquivo velho não passa no pronta por uma rodada que não gravou nada. Devolve o destino, ou null.
+function arquivarRelatorio(pasta, etapa, volta, ext = "md") {
+  const atual = join(pasta, `${etapa}.${ext}`);
+  if (!existsSync(atual)) return null;
+  let destino = join(pasta, `${etapa}-volta-${volta}.${ext}`);
+  for (let i = 2; existsSync(destino); i++) destino = join(pasta, `${etapa}-volta-${volta}-${i}.${ext}`);
   renameSync(atual, destino);
+  return destino;
 }
 
 // Acrescenta a linha na seção de decisões do review do decisoes.md (cria a seção no fim se ela não existe).
@@ -475,6 +477,16 @@ export function criarEsteira({
           return null;
         }
       }
+      // Começo novo do Design (Mudar a tela, ou o spec mudou): o design.html anterior sai do caminho e vira a base do novo.
+      let designAnterior = null;
+      if (etapa === "design" && !retomar) {
+        try { designAnterior = arquivarRelatorio(pastaDeTrabalho(raiz, numero), "design", card.volta ?? 0, "html"); }
+        catch (e) {
+          soltar(entrada);
+          await travar(numero, `Não consegui guardar o design.html da rodada anterior: ${e.message}`, dono, { etapa });
+          return null;
+        }
+      }
       const despacho = randomUUID();
       const sessao = retomar && card.sessao ? card.sessao : randomUUID();
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
@@ -491,7 +503,7 @@ export function criarEsteira({
       const cmds = lerComandos(raiz, gravado.projeto);
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, retorno, descartados,
-        ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao,
+        ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos) }),
       });
       let pedido = texto ?? inicial;

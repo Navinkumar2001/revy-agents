@@ -521,6 +521,31 @@ test("mudar o spec de um card com tela passa de novo pelo Design", { skip: semBa
   await m.esteira.pedirMudanca(card.numero, "Inclua PDF também");
   await m.esteira.ocioso();
   assert.deepEqual(m.chamadas.slice(antes).map((c) => c.etapa), ["produto", "design"]);
+  const pasta = pastaDeTrabalho(m.raiz, card.numero);
+  assert.ok(existsSync(join(pasta, "design-volta-0.html")), "o design.html de antes ficou guardado");
+  assert.ok(existsSync(join(pasta, "design.html")), "o Design gravou o novo");
+});
+
+test("design.html velho não passa: Mudar a tela guarda o anterior; sem arquivo novo reabre (sem guardar de novo) e trava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let design = 0;
+  const m = montar(t, banco, { rodar: { ...comTela(true), design: (o) => { if (++design === 1) PADRAO.design(o); } } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const pasta = pastaDeTrabalho(m.raiz, card.numero);
+  const antes = m.chamadas.length;
+  await m.esteira.pedirMudanca(card.numero, "botão maior", { etapa: "design" });
+  await m.esteira.ocioso();
+  const depois = m.chamadas.slice(antes);
+  assert.deepEqual(depois.map((c) => c.etapa), ["design", "design"]);
+  assert.ok(depois[0].texto.includes(`A versão anterior da tela está em \`${join(pasta, "design-volta-0.html")}\``));
+  assert.equal(depois[1].primeira, false, "o reabrir retoma a sessão");
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.motivo, "A etapa design não fechou duas vezes: design.html não existe.");
+  assert.equal(existsSync(join(pasta, "design.html")), false);
+  assert.match(readFileSync(join(pasta, "design-volta-0.html"), "utf8"), /Relatórios/);
+  assert.equal(existsSync(join(pasta, "design-volta-0-2.html")), false, "o reabrir não guarda de novo");
 });
 
 test("etapa que não fecha reabre uma vez com o motivo e, na segunda, trava", { skip: semBanco }, async (t) => {
