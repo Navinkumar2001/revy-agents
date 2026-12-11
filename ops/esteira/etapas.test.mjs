@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, semDescartados, ultimoRetorno, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, semDescartados, ultimoRetorno, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -155,7 +155,8 @@ test("lerReview: bloqueante, não bloqueante e None.", () => {
   assert.equal(r.achados.length, 2);
   assert.deepEqual(r.achados.filter((a) => a.bloqueante).map((a) => a.id), ["R1"]);
   assert.equal(r.achados[0].local, "src/a.mjs:12");
-  assert.deepEqual(lerReview("## Findings\nNone.\n"), { achados: [] });
+  assert.deepEqual(lerReview("## Findings\nNone.\n"), { achados: [], ilegiveis: [] });
+  assert.equal(lerReview("sem seção").ilegiveis, null);
 });
 test("semDescartados casa por local e texto, não pelo número", () => {
   const achados = [{ id: "R1", bloqueante: true, local: "a.mjs:3", texto: "Quebra  o X" }, { id: "R2", bloqueante: true, local: "b.mjs:1", texto: "outro" }];
@@ -226,4 +227,21 @@ test("pedidoDaEtapa dev com retorno de review, qa e decisão", () => {
   assert.ok(q.includes("C2 [fail] Empty") && q.endsWith("crashed"));
   const d = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "decisao", itens: ["R1: corrigir"] } });
   assert.ok(d.includes("o dono decidiu") || d.includes("O dono decidiu"));
+});
+test("lerReview falha fechado: linha bloqueante ilegível não some", () => {
+  const txt = "## Findings\n- R1 [non-blocking] a.mjs:1 — gosto\n- R2 [blocking] quebrou tudo sem local\n";
+  const r = lerReview(txt);
+  assert.equal(r.achados.length, 1);
+  assert.equal(r.ilegiveis.length, 1);
+  assert.equal(reviewLegivel(txt), false);
+  assert.equal(reviewLegivel("## Findings\nNone.\n"), true);
+});
+test("lerReview: local sem letra, número, barra ou ponto não vale", () => {
+  assert.equal(lerReview("## Findings\n- R1 [blocking] — — x\n").ilegiveis.length, 1);
+  assert.equal(lerReview("## Findings\n- R1 [blocking] - — x\n").achados.length, 0);
+});
+test("criteriosDoSpec ignora passos numerados dentro do critério", () => {
+  const spec = "## Critérios de aceite\n1. A. Como verificar:\n   1. abrir\n   2. clicar\n2. B. Como verificar: y\n   5. nada\n";
+  assert.deepEqual(criteriosDoSpec(spec).map((c) => c.numero), [1, 2]);
+  assert.ok(criteriosDoSpec(spec)[0].texto.includes("2. clicar"));
 });

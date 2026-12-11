@@ -192,10 +192,15 @@ function numeradosDaSecao(textoSpec, titulo) {
   const ini = linhas.findIndex((l) => new RegExp(`^##\\s+${titulo}\\s*$`, "i").test(l));
   if (ini < 0) return [];
   const itens = [];
+  let recuo = null;
   for (const l of linhas.slice(ini + 1)) {
     if (/^##\s/.test(l)) break;
-    const novo = l.match(/^\s*(\d+)[.)]\s+(.*)$/);
-    if (novo) itens.push({ numero: Number(novo[1]), texto: novo[2] });
+    const novo = l.match(/^(\s*)(\d+)[.)]\s+(.*)$/);
+    // Só as linhas no recuo do primeiro item abrem item novo; passos numerados mais fundo são continuação.
+    if (novo && (recuo === null || novo[1].length === recuo)) {
+      recuo ??= novo[1].length;
+      itens.push({ numero: Number(novo[2]), texto: novo[3] });
+    }
     else if (itens.length && l.trim()) itens[itens.length - 1].texto += "\n" + l.trim();
   }
   return itens.map((i) => ({ numero: i.numero, texto: i.texto.trim() }));
@@ -291,20 +296,24 @@ export function lerQa(txt) {
   return { resumo: (linhasDaSecao(txt, "Summary") ?? []).join("\n"), criterios };
 }
 
-const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S+)\s+[—–-]+\s+(.*)$/i;
+const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
+// `ilegiveis`: linhas da seção que não são achado nem `None.` (null se a seção não existe). Quem decide precisa olhar as duas listas.
 export function lerReview(txt) {
+  const linhas = linhasDaSecao(txt, "Findings");
   const achados = [];
-  for (const l of linhasDaSecao(txt, "Findings") ?? []) {
+  const ilegiveis = linhas ? [] : null;
+  for (const l of linhas ?? []) {
     const m = l.match(ACHADO);
     if (m) achados.push({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() });
+    else if (!/^none\.?$/i.test(l)) ilegiveis.push(l);
   }
-  return { achados };
+  return { achados, ilegiveis };
 }
-// A seção existe e cada linha dela é um achado ou o `None.`.
+// A seção existe, tem conteúdo e nenhuma linha dela é ilegível.
 export function reviewLegivel(txt) {
-  const linhas = linhasDaSecao(txt, "Findings");
-  if (!linhas || !linhas.length) return false;
-  return linhas.every((l) => /^none\.?$/i.test(l) || ACHADO.test(l));
+  const { achados, ilegiveis } = lerReview(txt);
+  if (!ilegiveis || ilegiveis.length) return false;
+  return achados.length > 0 || (linhasDaSecao(txt, "Findings") ?? []).length > 0;
 }
 
 // Descartado pelo dono casa por local + texto normalizado, nunca pelo número R<n> (o número muda de uma rodada para outra).
