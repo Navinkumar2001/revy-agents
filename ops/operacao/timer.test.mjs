@@ -623,6 +623,32 @@ test("aviso da sessão: forma de hoje ao dono; pessoa no próprio chat; chat for
   await assert.rejects(enviar({ canal: "telegram", pessoa: "lu", chat: "990000000003", texto: "d" }), /fora do cadastro/);
   assert.deepEqual(chats(buscar), [990000000001, 990000000001, 990000000002]);
 });
+// Agentes nos canais: a conversa com o bot de um agente tem o aviso pelo mesmo bot. telegramMultipessoa desligado de propósito.
+const TOKEN_FINANCAS = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+function raizComBotDoAgente({ ligado = true } = {}) {
+  const r = raizTg();
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: ligado ? { telegramAgentes: true } : {} }));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, telegram: { id: 990000000001 } }, lu: { telegram: { id: 990000000002 }, agentes: ["financas"] } }));
+  writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } } } }));
+  writeFileSync(join(r, ".env"), `TELEGRAM_BOT_TOKEN_FINANCAS=${TOKEN_FINANCAS}\n`);
+  return r;
+}
+test("aviso da sessão na conversa da colaboradora com o bot do agente: sai pela conta do agente ao chat dela, nunca ao privado do dono", async () => {
+  const buscar = buscarFalso();
+  const enviar = enviarAvisoDaSessao(raizComBotDoAgente(), { ambiente: { TELEGRAM_BOT_TOKEN: "999:REVY" }, buscar });
+  await enviar({ canal: "telegram", pessoa: "lu", entrada: "lu--financas", chat: "990000000002", texto: "a" });
+  assert.deepEqual(chats(buscar), [990000000002]);
+  assert.ok(buscar.chamadas[0].url.includes(`/bot${TOKEN_FINANCAS}/`));
+  assert.ok(!buscar.chamadas[0].url.includes("REVY"));
+});
+test("aviso da sessão do bot do agente falha fechado: bot fora do gateway, chat de outro ou entrada de outra pessoa não enviam por nenhum bot", async () => {
+  const buscar = buscarFalso(), ambiente = { TELEGRAM_BOT_TOKEN: "999:REVY" };
+  await assert.rejects(enviarAvisoDaSessao(raizComBotDoAgente({ ligado: false }), { ambiente, buscar })({ canal: "telegram", pessoa: "lu", entrada: "lu--financas", chat: "990000000002", texto: "a" }), /bot do agente desligado/);
+  const enviar = enviarAvisoDaSessao(raizComBotDoAgente(), { ambiente, buscar });
+  await assert.rejects(enviar({ canal: "telegram", pessoa: "lu", entrada: "lu--financas", chat: "990000000001", texto: "b" }), /fora do cadastro/);
+  await assert.rejects(enviar({ canal: "telegram", pessoa: "lu", entrada: "ana--financas", chat: "990000000002", texto: "c" }), /fora do cadastro/);
+  assert.equal(buscar.chamadas.length, 0);
+});
 test("aviso da sessão do WhatsApp segue pelo número, como na peça 3 (fixa)", async () => {
   const zaps = [];
   const enviar = enviarAvisoDaSessao(raizTg({ whatsapp: true }), { ambiente: {}, enviarZap: async (d, t) => zaps.push([d.chat, t]), estado: mkdtempSync(join(tmpdir(), "est-")) });

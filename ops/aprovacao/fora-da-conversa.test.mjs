@@ -73,9 +73,11 @@ test("enviarForaDaConversa no WhatsApp: pelo destino da conversa (fixa)", async 
 
 // ---- Agentes nos canais: conversa com o bot de um agente ----
 
+// A conta do bot segue a config: lu usa o agente e o token está no .env.
 function raizComBot({ modulos = { telegramAgentes: true } } = {}) {
-  const r = raiz({ modulos, pessoas: P });
+  const r = raiz({ modulos, pessoas: { ...P, lu: { ...P.lu, agentes: ["financas"] } } });
   writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } } } }));
+  writeFileSync(join(r, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
   return r;
 }
 const comBot = () => { const e = envios(); return { ...e, enviarPeloBot: async (a, t) => e.l.push(["bot", a.entrada, a.chat, t]) }; };

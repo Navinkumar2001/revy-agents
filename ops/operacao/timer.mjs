@@ -36,8 +36,8 @@ import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../comum/banco.mjs";
 import { estadoDoOpenClaw } from "./consumo.mjs";
 import { configDoTelegram, enviarTelegram } from "../canal/telegram.mjs";
 import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
-import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
-import { REVY, idDaEntrada } from "../agente/agentes.mjs";
+import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, enviarPeloBotDoAgente, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
+import { REVY, idDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
@@ -122,9 +122,14 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
 }
 
 // O aviso é da própria conversa, então não depende de BRAIN_ENTREGA. Com telegramMultipessoa vai ao privado de quem conversava, conferido contra o registro.
+// Conversa com o bot de um agente (`entrada`): sai pelo mesmo bot, ao chat cadastrado da pessoa da entrada; sem a conta no gateway, lança.
 export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
-  return async ({ canal, numero, pessoa, chat, para, texto }) => {
+  return async ({ canal, numero, pessoa, entrada, chat, para, texto }) => {
     if (canal === "whatsapp") return enviarZap({ chat: numeroParaEnvio(estado, numero) }, texto, { raiz });
+    if (canal === "telegram" && entrada !== undefined) {
+      if (pessoaDaEntrada(String(entrada)) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");
+      return enviarPeloBotDoAgente(raiz, { entrada, chat }, texto, { ambiente, buscar });
+    }
     if (canal === "telegram") {
       const alvo = alvoDaConversa(raiz, pessoa, chat);
       if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });

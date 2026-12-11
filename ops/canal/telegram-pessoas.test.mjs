@@ -89,8 +89,8 @@ test("enviarAPessoaNoTelegram de verdade: sem token lança; com token manda ao c
 // ---- Agentes nos canais: o bot do agente ----
 
 const TOKEN_BOT = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-function raizComBot({ modulos = { telegramAgentes: true }, env = `TELEGRAM_BOT_TOKEN_FINANCAS=${TOKEN_BOT}\n` } = {}) {
-  const r = raiz({ modulos, pessoas: P });
+function raizComBot({ modulos = { telegramAgentes: true }, env = `TELEGRAM_BOT_TOKEN_FINANCAS=${TOKEN_BOT}\n`, pessoas = { ...P, lu: { ...P.lu, agentes: ["financas"] } } } = {}) {
+  const r = raiz({ modulos, pessoas });
   writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: {
     financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } },
     vendas: { nome: "Vendas", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" },
@@ -109,6 +109,24 @@ test("contaDaEntrada: a conta do bot só para entrada de agente com bot e o mód
   assert.equal(contaDaEntrada(r, undefined), null);
   assert.equal(contaDaEntrada(raizComBot({ modulos: {} }), "lu--financas"), null);
   assert.equal(contaDaEntrada(join(r, "nao-existe"), "lu--financas"), null);
+});
+
+test("contaDaEntrada segue a config (agentesComBot): sem token, bot repetido, sem acesso ou sem dono com Telegram, null", () => {
+  // token fora do .env: a config não tem a conta
+  assert.equal(contaDaEntrada(raizComBot({ env: null }), "dona--financas"), null);
+  assert.equal(contaDaEntrada(raizComBot({ env: `TELEGRAM_BOT_TOKEN_FINANCAS=\n` }), "dona--financas"), null);
+  // lu sem acesso ao agente: sem binding para ela
+  assert.equal(contaDaEntrada(raizComBot({ pessoas: P }), "lu--financas"), null);
+  // dono sem Telegram: a config não monta conta de agente
+  assert.equal(contaDaEntrada(raizComBot({ pessoas: { dona: { dono: true }, lu: { telegram: { id: 990000000002 }, agentes: ["financas"] } } }), "lu--financas"), null);
+  // dois agentes com o mesmo bot: só o primeiro em ordem de id entra
+  const r = raizComBot({ env: `TELEGRAM_BOT_TOKEN_FINANCAS=${TOKEN_BOT}\nTELEGRAM_BOT_TOKEN_VENDAS=${TOKEN_BOT}\n` });
+  writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: {
+    financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } },
+    vendas: { nome: "Vendas", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } },
+  } }));
+  assert.equal(contaDaEntrada(r, "dona--financas"), "agente-financas");
+  assert.equal(contaDaEntrada(r, "dona--vendas"), null);
 });
 
 test("enviarPeloBotDoAgente com saída falsa: grava a linha com a entrada e não chama a API", async () => {
@@ -136,11 +154,11 @@ test("enviarPeloBotDoAgente recusa sem chamar a API: chat de outro, Revy, agente
   const r = raizComBot();
   await assert.rejects(enviarPeloBotDoAgente(r, { entrada: "lu--financas", chat: 990000000001 }, "x", { ambiente: {}, buscar }), /fora do cadastro/);
   await assert.rejects(enviarPeloBotDoAgente(r, { entrada: "lu--financas", chat: "telegram:990000000002" }, "x", { ambiente: {}, buscar }), /fora do cadastro/);
-  await assert.rejects(enviarPeloBotDoAgente(r, { entrada: "rita--financas", chat: 990000000004 }, "x", { ambiente: {}, buscar }), /fora do cadastro/);
+  await assert.rejects(enviarPeloBotDoAgente(r, { entrada: "rita--financas", chat: 990000000004 }, "x", { ambiente: {}, buscar }), /bot do agente desligado/);
   await assert.rejects(enviarPeloBotDoAgente(r, { entrada: "lu", chat: 990000000002 }, "x", { ambiente: {}, buscar }), /bot do agente/);
   await assert.rejects(enviarPeloBotDoAgente(r, { entrada: "lu--vendas", chat: 990000000002 }, "x", { ambiente: {}, buscar }), /bot do agente/);
   await assert.rejects(enviarPeloBotDoAgente(raizComBot({ modulos: {} }), { entrada: "lu--financas", chat: 990000000002 }, "x", { ambiente: {}, buscar }), /bot do agente/);
-  await assert.rejects(enviarPeloBotDoAgente(raizComBot({ env: null }), { entrada: "lu--financas", chat: 990000000002 }, "x", { ambiente: { TELEGRAM_BOT_TOKEN: "999:REVY" }, buscar }), /sem token/);
+  await assert.rejects(enviarPeloBotDoAgente(raizComBot({ env: null }), { entrada: "lu--financas", chat: 990000000002 }, "x", { ambiente: { TELEGRAM_BOT_TOKEN: "999:REVY" }, buscar }), /bot do agente desligado/);
   await assert.rejects(enviarPeloBotDoAgente(r, { entrada: "lu--financas", chat: 990000000002 }, "x", { ambiente: { BRAIN_TELEGRAM_SAIDA: join(r, "tg.jsonl") }, buscar }), /fora de estado/);
   assert.equal(chamadas.length, 0);
 });

@@ -1,11 +1,12 @@
 // Telegram das pessoas do registro (peça 4 da fase 2). Só vale com `telegramMultipessoaLigado(raiz)`, menos o bot de um agente (`enviarPeloBotDoAgente`), que depende só do módulo telegramAgentes. O dono do bot segue pelo caminho de sempre (`para: "dono"`). Mensagem fora da conversa para outra pessoa passa por `enviarAPessoaNoTelegram`, que relê o registro. `BRAIN_TELEGRAM_SAIDA` é o transporte falso dos testes: só dentro de estado/ e nunca num .env.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { agenteDaEntrada, botDoAgente, contaDoBot, lerAgentes, pessoaDaEntrada, REVY, variavelDoBot } from "../agente/agentes.mjs";
+import { agenteDaEntrada, contaDoBot, lerAgentes, pessoaDaEntrada, REVY, variavelDoBot } from "../agente/agentes.mjs";
+import { agentesComBot } from "../agente/config.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { dentroDeEstado } from "../comum/util.mjs";
-import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { agentesDaPessoa, lerPessoas } from "../pessoas/pessoa.mjs";
 import { configDoTelegram, donoDoTelegram, enviarTelegram } from "./telegram.mjs";
 
 const idValido = (id) => (Number.isSafeInteger(id) && id > 0 ? id : null);
@@ -83,15 +84,21 @@ export async function enviarAPessoaNoTelegram(raiz, { pessoa, chat }, texto, { a
 }
 
 // A conta do gateway (agente-<id>) do bot do agente da entrada, para a resposta fora do turno sair pelo mesmo bot da conversa.
-// null para a Revy, agente sem bot ou módulo telegramAgentes desligado: aí a resposta segue pela conta padrão, como sempre.
+// Segue montarConfig (ops/agente/config.mjs): a conta e o binding da entrada só existem com o módulo telegramAgentes, um dono
+// com Telegram, o agente em agentesComBot (bot no registro, token no .env, sem bot repetido) e a pessoa da entrada com Telegram e
+// acesso ao agente. Fora disso, null: nunca nomeia uma conta que o gateway não tem. A Revy também é null (conta padrão).
 export function contaDaEntrada(raiz, entrada) {
   if (typeof entrada !== "string" || !entrada.includes("--")) return null;
-  const agente = agenteDaEntrada(entrada);
+  const agente = agenteDaEntrada(entrada), pessoa = pessoaDaEntrada(entrada);
   if (agente === REVY) return null;
   try {
     if (!moduloLigado("telegramAgentes", raiz)) return null;
+    const pessoas = lerPessoas(raiz);
+    const dono = Object.keys(pessoas).sort().find((p) => pessoas[p]?.dono === true);
+    if (!dono || !pessoas[dono].telegram || !Object.hasOwn(pessoas, pessoa) || !pessoas[pessoa]?.telegram) return null;
     const agentes = lerAgentes(raiz);
-    return Object.hasOwn(agentes, agente) && botDoAgente(agentes[agente]) ? contaDoBot(agente) : null;
+    if (!agentesDaPessoa(pessoas[pessoa], agentes).includes(agente)) return null;
+    return agentesComBot(agentes, lerVariaveis(raiz), () => {}).includes(agente) ? contaDoBot(agente) : null;
   } catch {
     return null;
   }

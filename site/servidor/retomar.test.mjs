@@ -57,10 +57,13 @@ test("retomarNoCanal escolhe pelo caminho do pedido: WhatsApp aqui, Telegram pel
 
 // ---- Agentes nos canais: a retomada sai pelo bot da conversa ----
 
-function raizComBot({ ligado = true } = {}) {
+// A conta do bot segue a config (contaDaEntrada como agentesComBot): dono com Telegram e o token do bot no .env.
+function raizComBot({ ligado = true, token = true } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), "retomar-"));
   mkdirSync(join(raiz, "config"), { recursive: true });
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramAgentes: ligado } }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono: { dono: true, telegram: { id: 555 } } }));
+  if (token) writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: {
     financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } },
     vendas: { nome: "Vendas", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" },
@@ -82,14 +85,21 @@ test("retomarNoTelegram: conversa com o bot do agente sai pela conta dele, junto
   assert.ok(args.includes("--deliver"));
 });
 
-test("retomarNoTelegram: Revy, agente sem bot e módulo desligado seguem sem --reply-account, como hoje", async () => {
+test("retomarNoTelegram: a Revy segue sem --reply-account, como hoje", async () => {
   const { chamadas, iniciar } = falso();
   await retomarNoCanal(raizComBot(), doTelegram("dono"), "aceitar", { iniciar });
-  await retomarNoCanal(raizComBot(), doTelegram("dono--vendas"), "aceitar", { iniciar });
-  await retomarNoCanal(raizComBot({ ligado: false }), doTelegram("dono--financas"), "aceitar", { iniciar });
-  assert.equal(chamadas.length, 3);
-  for (const { args } of chamadas) {
-    assert.ok(!args.includes("--reply-account"));
-    assert.equal(valor(args, "--reply-to"), "555");
+  assert.equal(chamadas.length, 1);
+  assert.ok(!chamadas[0].args.includes("--reply-account"));
+  assert.equal(valor(chamadas[0].args, "--reply-to"), "555");
+});
+
+test("retomarNoTelegram: conversa de bot de agente sem a conta no gateway não sai, nem pelo bot da Revy", async () => {
+  const { chamadas, iniciar } = falso();
+  // agente sem bot (desconectado), módulo desligado, token fora do .env (a config não tem a conta)
+  for (const [raiz, agente] of [[raizComBot(), "dono--vendas"], [raizComBot({ ligado: false }), "dono--financas"], [raizComBot({ token: false }), "dono--financas"]]) {
+    await assert.rejects(retomarNoCanal(raiz, doTelegram(agente), "aceitar", { iniciar }), /não sai pelo bot da Revy/);
   }
+  // chave do bot de outra entrada que não a do pedido
+  await assert.rejects(retomarNoCanal(raizComBot(), { ...doTelegram("dono--financas"), agente: "dono" }, "aceitar", { iniciar }), /não sai pelo bot da Revy/);
+  assert.equal(chamadas.length, 0);
 });

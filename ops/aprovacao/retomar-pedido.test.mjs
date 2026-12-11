@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { retomarPedido, avisarVencidos } from "./retomar-pedido.mjs";
@@ -161,6 +161,7 @@ function montarComBot({ ligado = true } = {}) {
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramAgentes: ligado } }));
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono: { dono: true, telegram: { id: 555 } }, ana: { agentes: ["financas"], telegram: { id: 123 } }, bia: { agentes: ["financas"], telegram: { id: 777 } } }));
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas", telegram: { usuario: "financas_bot", id: 7000000001 } } } }));
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
   return raiz;
 }
 const doBot = (extra) => ({ id: "b1", agente: "ana--financas", chave: CHAVE_BOT, sessao: "s-bot", canal: "telegram", titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito", aprovador: "dono", ...extra });
@@ -190,11 +191,24 @@ test("bot do agente: chave de outra pessoa, de outro agente ou com chat que não
   assert.deepEqual([rodou, enviados], [[], []]);
 });
 
-test("bot do agente desligado: a conversa dele não é retomada pelo bot da Revy", async () => {
-  const raiz = montarComBot({ ligado: false }), rodou = [], enviados = [];
+test("bot do agente desligado: a conversa dele falha fechada, com erro, e nada sai pelo bot da Revy", async () => {
+  const rodou = [], enviados = [];
   const enviar = { enviarAoDono: async (t) => enviados.push(t), enviarPeloZap: async (d, t) => enviados.push(t), enviarAPessoa: async (a, t) => enviados.push(t), enviarPeloBot: async (a, t) => enviados.push(t) };
-  for (const decisao of ["aceitar", "recusar"]) await retomarPedido({ raiz, aprovacao: doBot(), decisao, rodar: async (a) => { rodou.push(a); }, enviar });
+  const semEnv = montarComBot(); rmSync(join(semEnv, ".env"));
+  for (const raiz of [montarComBot({ ligado: false }), semEnv]) for (const decisao of ["aceitar", "recusar"]) {
+    await assert.rejects(retomarPedido({ raiz, aprovacao: doBot(), decisao, rodar: async (a) => { rodou.push(a); }, enviar }), /não está no gateway: nada foi enviado/);
+  }
   assert.deepEqual([rodou.length, enviados.length], [0, 0]);
+});
+
+test("bot do agente desligado, pedido vencido: avisarVencidos registra a falha, não envia e segue para os outros", async () => {
+  const raiz = montarComBot({ ligado: false }), registro = registroEmMemoria(), agora = 80_000_000, enviados = [], erros = [];
+  const r = (await conferir(registro, { agente: "ana--financas", chave: CHAVE_BOT, sessao: "s-bot", ...envio, aprovador: "dono" }, agora)).aprovacao;
+  const enviar = { enviarAoDono: async (t) => enviados.push(["dono", t]), enviarPeloZap: async () => {}, enviarAPessoa: async (a, t) => enviados.push(["pessoa", t]), enviarPeloBot: async (a, t) => enviados.push(["bot", t]) };
+  assert.deepEqual(await avisarVencidos({ registro, raiz, enviar, agora: agora + VALIDADE_MS + 1000, registrar: (m) => erros.push(m) }), [r.id]);
+  assert.deepEqual(enviados, []);
+  assert.equal(erros.length, 1);
+  assert.match(erros[0], new RegExp(`^Aviso do pedido vencido ${r.id} não enviado: .*não está no gateway`));
 });
 
 test("bot do agente, recusado: o aviso sai pelo bot do agente (saída falsa com a entrada), sem o token da Revy", async () => {
