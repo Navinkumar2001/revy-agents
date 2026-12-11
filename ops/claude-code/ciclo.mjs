@@ -480,8 +480,11 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     try {
       if (typeof rotulo !== "string" || !rotulo.trim()) throw new Error("rótulo do stash vazio");
       conferirPonteiro(e);
-      const { rastreados, novos } = await statusDaWorktree(e);
+      const { rastreados, novos: antes } = await statusDaWorktree(e);
       if (rastreados) await exigirWt(e, ["stash", "push", "-m", rotulo.trim()], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      // Relido depois do stash: um arquivo rastreado que o QA tirou do índice (git rm --cached) aparece como novo antes do
+      // stash e volta a ser rastreado depois dele; só o que segue não rastreado pode sair.
+      const novos = rastreados ? (await statusDaWorktree(e)).novos : antes;
       const apagados = [];
       if (Array.isArray(manter)) {
         const ficam = new Set(manter);
@@ -491,8 +494,11 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
           if (ficam.has(nome)) continue;
           const alvo = resolve(base, nome);
           if (!alvo.startsWith(base + sep)) { falharam.push(nome); continue; }
-          try { const s = lstatSync(alvo); if (s.isFile() || s.isSymbolicLink()) unlinkSync(alvo); apagados.push(nome); }
-          catch (x) { if (x?.code === "ENOENT") apagados.push(nome); else falharam.push(nome); }
+          // Pasta (um repo git aninhado aparece inteiro como "dir/") não é apagada: falha e o card trava.
+          try {
+            const s = lstatSync(alvo);
+            if (s.isFile() || s.isSymbolicLink()) { unlinkSync(alvo); apagados.push(nome); } else falharam.push(nome);
+          } catch (x) { if (x?.code === "ENOENT") apagados.push(nome); else falharam.push(nome); }
         }
         if (falharam.length) throw new Error(`não consegui apagar do worktree: ${falharam.slice(0, 5).join(", ")}`);
       }

@@ -143,11 +143,12 @@ function fimDoRetorno(retorno) {
 }
 
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao", itens }. `falha` (texto da checagem) segue valendo como atalho.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados }) {
+// `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro }) {
   const partes = [];
   const skill = ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
-  const cardInteiro = etapa === "dev" && ["qa", "review", "decisao"].includes(volta?.origem);
+  const cardInteiro = etapa === "dev" && (inteiro ?? ["qa", "review", "decisao"].includes(volta?.origem));
   const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro });
   let notaFinal = nota;
   if (etapa === "grill" && vazio(comandos) === false) {

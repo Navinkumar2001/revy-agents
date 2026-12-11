@@ -703,6 +703,32 @@ test('descartarMudancas com manter: todo não rastreado novo desde a foto sai, e
   assert.equal(sem.apagados, undefined, 'sem foto, nada é apagado');
 });
 
+test('descartarMudancas com manter: arquivo tirado do índice (git rm --cached) volta rastreado pelo stash e não é apagado', async (t) => {
+  const { cl } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  const foto = await cl.naoRastreados({ conversa: CONVERSA });
+  git(p.cwd, 'rm', '--cached', '-q', 'a.txt');
+  const r = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: qa', manter: foto });
+  assert.equal(r.erro, undefined);
+  assert.equal(r.descartou, true);
+  assert.equal(r.apagados, undefined);
+  assert.equal(readFileSync(join(p.cwd, 'a.txt'), 'utf8'), 'um\n');
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+});
+
+test('descartarMudancas com manter: pasta nova que o git mostra inteira (repo aninhado) não é apagada e vira erro', async (t) => {
+  const { cl } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  const foto = await cl.naoRastreados({ conversa: CONVERSA });
+  mkdirSync(join(p.cwd, 'sub'));
+  git(join(p.cwd, 'sub'), 'init', '-q');
+  writeFileSync(join(p.cwd, 'sub', 'x.txt'), 'x');
+  const r = await cl.descartarMudancas({ conversa: CONVERSA, rotulo: 'card 7: qa', manter: foto });
+  assert.match(r.erro, /não consegui apagar do worktree: sub/);
+  assert.equal(r.apagados, undefined);
+  assert.equal(existsSync(join(p.cwd, 'sub', 'x.txt')), true);
+});
+
 test('cabecaDoCard: o HEAD do worktree do card; sem worktree, null', async (t) => {
   const { cl } = entrega(t);
   assert.equal(await cl.cabecaDoCard({ conversa: CONVERSA }), null);

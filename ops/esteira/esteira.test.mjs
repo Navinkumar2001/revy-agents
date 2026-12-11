@@ -1168,7 +1168,8 @@ test("spec com 2 tickets e 2 critérios, tudo ligado: o ticket 1 fecha na checag
   const banco = await bancoDeTeste(t, { migrado: true });
   let qa = 0;
   const voltasNoQa = [];
-  const m = montar(t, banco, { etapas: TUDO, rodar: { qa: async (o) => {
+  const verde = { ok: true, saida: "ok", assinatura: "" };
+  const m = montar(t, banco, { etapas: TUDO, checar: [verde, verde, vermelha("quebrou")], rodar: { qa: async (o) => {
     voltasNoQa.push((await lerCard(banco, o.card.numero)).volta);
     escrever(o, "qa.md", QA(++qa === 1 ? { 1: "fail", 2: "pass" } : { 1: "pass", 2: "pass" }));
   } } });
@@ -1188,10 +1189,15 @@ test("spec com 2 tickets e 2 critérios, tudo ligado: o ticket 1 fecha na checag
   assert.equal(voltou.volta, 1);
   assert.equal(voltou.motivo, "QA: critério C1 falhou");
   await rodada(m);
-  assert.deepEqual(etapasDe(m), ["dev", "dev", "qa", "dev", "qa", "review"]);
-  assert.doesNotMatch(m.chamadas[3].texto, /trabalhe só no ticket/);
-  assert.match(m.chamadas[3].texto, /corrija o que voltou, em qualquer ticket do spec/);
-  assert.deepEqual(voltasNoQa, [0, 1], "depois que o QA começa, a checagem verde não zera");
+  assert.equal((await lerCard(banco, card.numero)).volta, 2, "checagem vermelha na fase do QA");
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "dev", "qa", "dev", "dev", "qa", "review"]);
+  for (const i of [3, 4]) {
+    assert.doesNotMatch(m.chamadas[i].texto, /trabalhe só no ticket/, `Dev ${i}`);
+    assert.match(m.chamadas[i].texto, /corrija o que voltou, em qualquer ticket do spec/, `Dev ${i}`);
+  }
+  assert.match(m.chamadas[4].texto, /A checagem anterior falhou\. Saída:\nquebrou$/);
+  assert.deepEqual(voltasNoQa, [0, 2], "depois que o QA começa, a checagem verde não zera");
   const fim = await lerCard(banco, card.numero);
   assert.equal(fim.estado, "pr-pronta");
   assert.equal(fim.volta, 0);
@@ -1225,7 +1231,7 @@ test("trava em vez de seguir: commit do Dev com erro, QA que commita, limpeza qu
   const banco = await bancoDeTeste(t, { migrado: true });
   const casos = [
     { nome: "commit", ciclo: { commitarCard: async () => ({ mudou: false, erro: "index.lock existe" }) }, motivo: /^O commit da volta falhou: index\.lock existe$/, etapas: ["dev"] },
-    { nome: "QA commita", qa: (m) => { m.git.cabeca = "outro-head"; }, motivo: /^O QA fez commit no worktree do card/, etapas: ["dev", "qa"] },
+    { nome: "QA commita", qa: (m) => { m.git.cabeca = "outro-head"; }, motivo: /^O QA fez commit no worktree do card;.*git reset --hard c0ffee e clique em Retomar\.$/, etapas: ["dev", "qa"] },
     { nome: "limpeza", antes: (m) => { m.git.descartar = () => ({ descartou: false, novos: [], erro: "git stash falhou" }); }, motivo: /^Não consegui limpar o que o QA deixou no worktree: git stash falhou$/, etapas: ["dev", "qa"] },
     { nome: "HEAD", antes: (m) => { m.git.cabeca = null; }, motivo: /^Não consegui ler o HEAD do worktree do card/, etapas: ["dev", "qa"] },
     { nome: "foto", antes: (m) => { m.git.foto = null; }, motivo: /^Não consegui listar os arquivos do worktree antes do QA\.$/, etapas: ["dev"] },
@@ -1243,6 +1249,33 @@ test("trava em vez de seguir: commit do Dev com erro, QA que commita, limpeza qu
     if (caso.nome === "commit") assert.equal(m.checagens.length, 0, "commit com erro não roda a checagem");
     if (caso.nome === "foto") assert.equal(c.etapa, "qa");
   }
+});
+
+test("QA que cria arquivo e termina com erro: depois do Retomar, o QA novo usa a foto da sessão que falhou e o arquivo não chega à PR", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let m, qa = 0;
+  const entregues = [];
+  m = montar(t, banco, { etapas: TUDO,
+    ciclo: { entregarCard: async (o) => { entregues.push([...m.git.novos]); return { pr: PR }; } },
+    rodar: { qa: (o) => {
+      if (++qa === 1) { m.git.novos.push("servidor.log"); return { texto: "", textos: [], erro: "o processo caiu" }; }
+      PADRAO.qa(o);
+    } } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.etapa, "qa");
+  assert.deepEqual(m.git.novos, ["servidor.log"], "o erro travou sem limpar");
+  await m.esteira.retomar({ numero: card.numero });
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "qa", "review"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  const fotos = (await tipos(banco, card.numero, "etapa")).filter((e) => e.dados.etapa === "qa" && e.dados.nova).map((e) => e.dados.foto);
+  assert.deepEqual(fotos, [[], []], "o começo novo depois do erro reusa a foto da sessão que falhou");
+  assert.deepEqual(m.git.novos, []);
+  assert.deepEqual(entregues, [[]], "nada do QA que falhou chega ao entregarCard");
+  assert.deepEqual((await tipos(banco, card.numero, "apagados"))[0].dados.arquivos, ["servidor.log"]);
 });
 
 test("qa.md velho não passa: o começo novo do QA guarda o anterior como qa-volta-<n>.md; o reabrir do pronta não guarda de novo", { skip: semBanco }, async (t) => {

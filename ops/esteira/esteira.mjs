@@ -163,6 +163,24 @@ const decisoesDe = (lidos) => lidos.filter((e) => e.tipo === "decisao").map((e) 
 const descartadosDe = (lidos) => decisoesDe(lidos).filter((x) => x.decisao === "descartar")
   .map((x) => ({ id: x.achado, bloqueante: true, local: x.local ?? "", texto: x.descricao ?? "" }));
 
+// A foto do último começo novo da `etapa`, se desde ele só houve começos desta mesma etapa (nenhum Dev nem outra etapa).
+function fotoAnterior(lidos, etapa) {
+  for (let i = lidos.length - 1; i >= 0; i--) {
+    const e = lidos[i];
+    if (e.tipo !== "etapa") continue;
+    if (e.dados?.etapa !== etapa) return null;
+    if (e.dados?.nova && Array.isArray(e.dados.foto)) return e.dados.foto;
+  }
+  return null;
+}
+
+// O card já está na fase de QA e Review: houve começo de QA ou Review depois da última troca de ticket. O Dev então olha o
+// card inteiro, mesmo depois de uma checagem vermelha.
+function faseDeConferencia(lidos) {
+  const desde = lidos.findLastIndex((e) => e.tipo === "subcard");
+  return lidos.slice(desde + 1).some((e) => e.tipo === "etapa" && (e.dados?.etapa === "qa" || e.dados?.etapa === "review"));
+}
+
 // O qa.md ou review.md de antes de um começo novo da etapa vira <etapa>-volta-<volta>.md (com -2, -3 se já existe).
 function arquivarRelatorio(pasta, etapa, volta) {
   const atual = join(pasta, `${etapa}.md`);
@@ -422,7 +440,9 @@ export function criarEsteira({
       const conferencia = etapa === "qa" || etapa === "review";
       let foto = null;
       if (conferencia && !retomar) {
-        foto = await ciclo.naoRastreados?.({ conversa: card.conversa });
+        // Começo novo logo depois de uma sessão desta mesma etapa que parou sem limpar (erro, travou, Retomar): vale a foto
+        // dela, senão o que ela criou entraria na foto nova e chegaria à PR.
+        foto = fotoAnterior(lidos, etapa) ?? (await ciclo.naoRastreados?.({ conversa: card.conversa }));
         let falhou = Array.isArray(foto) ? null : `Não consegui listar os arquivos do worktree antes do ${etapa === "qa" ? "QA" : "Review"}.`;
         // O qa.md ou review.md da rodada anterior não vale para esta: fica guardado com o número da volta (o pronta não o acha).
         if (!falhou) {
@@ -452,6 +472,7 @@ export function criarEsteira({
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, retorno, descartados,
         ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao,
+        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos) }),
       });
       let pedido = texto ?? inicial;
       if (texto && mensagens.length) pedido += `\n\nMensagens do dono:\n${mensagens.map((m) => `- ${m}`).join("\n")}`;
@@ -657,7 +678,7 @@ export function criarEsteira({
     const agoraEm = await ciclo.cabecaDoCard?.({ conversa: card.conversa });
     if (!verde || !agoraEm) return travar(numero, `Não consegui ler o HEAD do worktree do card para conferir se o ${nome} commitou.`, despacho);
     if (agoraEm !== verde) {
-      return travar(numero, `O ${nome} fez commit no worktree do card; o código já não é o que passou na checagem. Desfaça o commit e clique em Retomar.`, despacho);
+      return travar(numero, `O ${nome} fez commit no worktree do card; o código já não é o que passou na checagem. Volte o worktree com git reset --hard ${verde} e clique em Retomar.`, despacho);
     }
     return undefined;
   }
