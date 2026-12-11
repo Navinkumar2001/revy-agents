@@ -1,0 +1,117 @@
+// "Ferramentas à mão": o nome completo das ferramentas mais usadas que o perfil pode chamar, no prompt de cada turno.
+// Sem ele o modelo procurava com tool_search/tool_describe antes de cada chamada, ou chamava o nome curto e errava.
+// O plugin brain-tetos acrescenta o texto depois do TOOLS.md. Nada aqui pode derrubar um turno: sem config, sem guia.
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+export const MAX_FERRAMENTAS = 15;
+export const MAX_CARACTERES = 6000;
+const MAX_COMPOSIO = 7;
+const MAX_ACEITOS = 6;
+
+// Ordem de prioridade. O brain é o da própria pessoa; a Composio e o Linear levam o prefixo do servidor do perfil.
+export const PREFERIDAS = {
+  brain: ["buscar", "ler", "ler_documento", "listar"],
+  composio: ["GMAIL_FETCH_EMAILS", "GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS", "GOOGLECALENDAR_EVENTS_LIST", "OUTLOOK_SEARCH_MESSAGES", "GOOGLEDRIVE_FIND_FILE", "GOOGLEDOCS_GET_DOCUMENT_BY_ID", "GOOGLESHEETS_BATCH_GET", "GITHUB_FIND_PULL_REQUESTS"],
+  openclaw: ["web_search", "web_fetch"],
+  linear: ["list_issues", "get_issue"],
+};
+
+const DESCRICAO = {
+  buscar: ["busca na pasta e nas conversas", "texto"],
+  ler: ["abre um arquivo da pasta", "caminho"],
+  ler_documento: ["lê PDF, planilha ou documento", "caminho"],
+  listar: ["lista o índice da pasta", null],
+  web_search: ["pesquisa na web", "query"],
+  web_fetch: ["abre uma página", "url"],
+  GMAIL_FETCH_EMAILS: ["busca e-mails"],
+  GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS: ["lista eventos de todas as agendas"],
+  GOOGLECALENDAR_EVENTS_LIST: ["lista eventos de uma agenda"],
+  OUTLOOK_SEARCH_MESSAGES: ["busca e-mails no Outlook"],
+  GOOGLEDRIVE_FIND_FILE: ["acha arquivos no Drive"],
+  GOOGLEDOCS_GET_DOCUMENT_BY_ID: ["lê um Google Doc pelo id"],
+  GOOGLESHEETS_BATCH_GET: ["lê intervalos de uma planilha"],
+  GITHUB_FIND_PULL_REQUESTS: ["acha pull requests"],
+  list_issues: ["lista tarefas do Linear"],
+  get_issue: ["abre uma tarefa do Linear"],
+};
+
+const casa = (padrao, nome) => padrao === nome || (padrao.endsWith("*") && nome.startsWith(padrao.slice(0, -1)));
+const pessoaDe = (entrada) => { const i = String(entrada).indexOf("--"); return i < 0 ? String(entrada) : String(entrada).slice(0, i); };
+
+// Candidatos que o allow libera: o id completo é o do próprio allow (explícito) ou o prefixo do servidor + nome (curinga).
+function idsPermitidos(allow, deny, { prefixo, nome }) {
+  const ids = new Set();
+  for (const a of allow) {
+    const m = a.match(prefixo);
+    if (!m) continue;
+    if (a.endsWith("__*")) ids.add(`${a.slice(0, -1)}${nome}`);
+    else if (a.endsWith(`__${nome}`)) ids.add(a);
+  }
+  return [...ids].filter((id) => !deny.some((d) => casa(d, id)));
+}
+
+const aceitosDe = (def) => {
+  const props = Object.keys(def?.input_schema?.properties ?? {});
+  const obrig = Array.isArray(def?.input_schema?.required) ? def.input_schema.required : [];
+  const resto = props.filter((p) => !obrig.includes(p));
+  const aceitos = resto.slice(0, MAX_ACEITOS);
+  if (resto.includes("conta") && !aceitos.includes("conta")) aceitos[MAX_ACEITOS - 1] = "conta";
+  return { obrig, aceitos };
+};
+
+function linhaDe(id, nome, def) {
+  const [texto, campo] = DESCRICAO[nome] ?? [nome];
+  if (campo !== undefined) return `- \`${id}\`: ${texto}.${campo ? ` Obrigatório: ${campo}.` : ""}`;
+  if (!objeto(def?.input_schema)) return `- \`${id}\`: ${texto}. Antes do primeiro uso, confiro com tool_describe.`;
+  const { obrig, aceitos } = aceitosDe(def);
+  return `- \`${id}\`: ${texto}. Obrigatório: ${obrig.length ? obrig.join(", ") : "nada"}.${aceitos.length ? ` Aceita: ${aceitos.join(", ")}.` : ""}`;
+}
+const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+export function montarGuia({ entrada, tools, definicoes = {} }) {
+  const allow = Array.isArray(tools?.allow) ? tools.allow : [];
+  const deny = Array.isArray(tools?.deny) ? tools.deny : [];
+  const p = pessoaDe(entrada);
+  const linhas = [];
+  const pegar = (lista, tipo) => {
+    let n = 0;
+    for (const nome of lista) {
+      if (tipo.max !== undefined && n >= tipo.max) break;
+      for (const id of tipo.ids(nome)) { linhas.push(linhaDe(id, nome, definicoes?.[nome])); n++; break; }
+    }
+  };
+  pegar(PREFERIDAS.brain, { ids: (n) => (allow.some((a) => casa(a, `brain_${p}__${n}`)) && !deny.some((d) => casa(d, `brain_${p}__${n}`)) ? [`brain_${p}__${n}`] : []) });
+  pegar(PREFERIDAS.composio, { max: MAX_COMPOSIO, ids: (n) => idsPermitidos(allow, deny, { prefixo: /^composio[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
+  pegar(PREFERIDAS.openclaw, { ids: (n) => (allow.includes(n) && !deny.some((d) => casa(d, n)) ? [n] : []) });
+  pegar(PREFERIDAS.linear, { ids: (n) => idsPermitidos(allow, deny, { prefixo: /^linear[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
+  if (!linhas.length) return "";
+  const cab = "## Ferramentas à mão\nChamo direto com `tool_call`, usando o `id` abaixo, sem `tool_search` nem `tool_describe` antes. O que não está aqui, procuro com `tool_search`, em inglês.";
+  let saida = linhas.slice(0, MAX_FERRAMENTAS);
+  while (saida.length > 1 && (cab + "\n" + saida.join("\n")).length > MAX_CARACTERES) saida = saida.slice(0, -1);
+  return `${cab}\n${saida.join("\n")}`;
+}
+
+// ---- leitura do que o plugin precisa (cada chamada, com cache por data de modificação; qualquer falha = sem guia) ----
+const cache = new Map();
+function lerCached(arquivo) {
+  try {
+    const m = statSync(arquivo).mtimeMs;
+    const c = cache.get(arquivo);
+    if (c?.m === m) return c.v;
+    const v = JSON.parse(readFileSync(arquivo, "utf8"));
+    cache.set(arquivo, { m, v });
+    return v;
+  } catch { return null; }
+}
+
+// `estado`: pasta do estado do OpenClaw (<estado>/openclaw.json); `raiz`: workspace (estado/cache/composio-definicoes.json).
+export function guiaDoPerfil({ estado, raiz, entrada }) {
+  try {
+    if (!estado || !entrada) return "";
+    const tools = lerCached(join(estado, "openclaw.json"))?.agents?.entries?.[entrada]?.tools;
+    if (!tools) return "";
+    const definicoes = (raiz && lerCached(join(raiz, "estado", "cache", "composio-definicoes.json"))?.definicoes) || {};
+    return montarGuia({ entrada, tools, definicoes });
+  } catch { return ""; }
+}
