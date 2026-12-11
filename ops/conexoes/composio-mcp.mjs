@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { REVY, lerAgentes } from '../agente/agentes.mjs';
-import { contasDoRegistro, ehDono, listarAtivas, podeUsar, sincronizarContas } from './composio-donas.mjs';
+import { contasDoColaborador, contasDoRegistro, ehDono, listarAtivas, podeUsar, sincronizarContas } from './composio-donas.mjs';
+import { agentesDaPessoa, lerPessoas } from '../pessoas/pessoa.mjs';
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function resultado(r) {
@@ -161,7 +162,10 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
 // Composio. Registro ilegível: não escreve nada e não libera conta nenhuma (as tools do app somem).
 // Agente que não é a Revy: além de `podeUsar`, a conta tem de estar na lista `contas` dele no config/agentes.json (lido a
 // cada chamada). Agente fora do registro, ou registro de agentes ilegível, não vê conta nenhuma.
-export function contasDoDono({ raiz, pessoa, agente = REVY, apps, chamar, agora = Date.now }) {
+// `falante` (BRAIN_FALANTE) é quem conversa. Se não é `pessoa` (colaborador num agente do dono), vale o segundo portão,
+// conferido de novo aqui além da config: o agente tem de estar liberado a ele, e a conta, na ficha dele e ser da equipe
+// (contasDoColaborador). A Revy de um colaborador, pessoa fora do registro ou registro ilegível: nenhuma conta.
+export function contasDoDono({ raiz, pessoa, agente = REVY, falante = pessoa, apps, chamar, agora = Date.now }) {
   const dono = ehDono(raiz, pessoa);
   let conferida = 0, emCurso = null;
   const conferir = () => emCurso ??= listarAtivas(chamar, apps).then(ativas => sincronizarContas({ raiz, ativas })).finally(() => { emCurso = null; });
@@ -175,14 +179,23 @@ export function contasDoDono({ raiz, pessoa, agente = REVY, apps, chamar, agora 
         try { const registro = lerAgentes(raiz); liberadas = Object.hasOwn(registro, agente) ? registro[agente]?.contas : null; } catch { return []; }
         if (!Array.isArray(liberadas)) return [];
       }
-      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono) && (!liberadas || liberadas.includes(c.id))).map(c => ({ id: c.id, apelido: c.apelido }));
+      let doFalante = null;
+      if (falante && falante !== pessoa) {
+        if (agente === REVY) return [];
+        try {
+          const perfil = lerPessoas(raiz)[falante], agentes = lerAgentes(raiz);
+          if (!perfil || !agentesDaPessoa(perfil, agentes).includes(agente)) return [];
+          doFalante = new Set(contasDoColaborador(perfil, agentes, Object.fromEntries(lista.map(c => [c.id, c.dona]))));
+        } catch { return []; }
+      }
+      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono) && (!liberadas || liberadas.includes(c.id)) && (!doFalante || doFalante.has(c.id))).map(c => ({ id: c.id, apelido: c.apelido }));
     } catch (e) { if (e?.status === 500) return []; throw e; }
   };
 }
 
 // Sem BRAIN_PESSOA valem as contas do config/integracoes.json, mas só para a Revy: agente com outro id e sem dono não vê conta nenhuma.
-export function escolherContas({ raiz, pessoa, agente = REVY, i, appDe, chamar }) {
-  if (pessoa) return contasDoDono({ raiz, pessoa, agente, apps: [...new Set(Object.values(appDe))], chamar });
+export function escolherContas({ raiz, pessoa, agente = REVY, falante = pessoa, i, appDe, chamar }) {
+  if (pessoa) return contasDoDono({ raiz, pessoa, agente, falante, apps: [...new Set(Object.values(appDe))], chamar });
   if (agente !== REVY) return async () => [];
   return contasDaConfig(i.contas);
 }
@@ -198,7 +211,7 @@ async function iniciar() {
   // (conta nova, apelido trocado) roda em segundo plano, uma vez por minuto, numa chamada só. Antes da migração não há
   // registro: aí espera a Composio. Sem BRAIN_PESSOA, valem as contas do config/integracoes.json, como sempre.
   const pessoa = process.env.BRAIN_PESSOA ?? '';
-  const contas = escolherContas({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, i, appDe, chamar });
+  const contas = escolherContas({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, falante: process.env.BRAIN_FALANTE || pessoa, i, appDe, chamar });
   // Colaborador (BRAIN_SO_LEITURA): só as tools de leitura, mesmo que a lista do dono tenha escrita.
   const soLeitura = process.env.BRAIN_SO_LEITURA === '1';
   const leituras = criarLeituras({ tools: ferramentasDoAdaptador(i.tools, soLeitura), cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });

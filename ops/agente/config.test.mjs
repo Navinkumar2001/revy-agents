@@ -640,7 +640,7 @@ test("agentes: o agente financas do gustavo tem entrada própria, sem shell", ()
   assert.equal("skills" in e, false);
   assert.equal("exec" in e.tools, false);
   const s = c.mcp.servers["composio_gustavo--financas"];
-  assert.deepEqual(s.env, { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: "gustavo", BRAIN_AGENTE: "financas", COMPOSIO_MCP_URL: "${COMPOSIO_MCP_URL}", COMPOSIO_MCP_TOKEN: "${COMPOSIO_MCP_TOKEN}" });
+  assert.deepEqual(s.env, { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: "gustavo", BRAIN_AGENTE: "financas", BRAIN_FALANTE: "gustavo", COMPOSIO_MCP_URL: "${COMPOSIO_MCP_URL}", COMPOSIO_MCP_TOKEN: "${COMPOSIO_MCP_TOKEN}" });
   assert.equal(s.args[0], "${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs");
   assert.equal(c.mcp.servers["composio_joao--financas"].env.BRAIN_PESSOA, "joao");
 });
@@ -704,7 +704,8 @@ const integracoesLeitura = {
 };
 const comColab = (agentes, pessoas) => montarConfig(pessoas, integracoesLeitura, undefined, {}, Date.now(), true, false, {}, [], modulosPessoas, false, true, agentes);
 const trabalho = { ...financas, nome: "Trabalho" };
-const registroColab = { revy: REVY_DO_ARQUIVO, financas, trabalho, __toolkits: toolkitsAg };
+const donasAg = { ca_gmail: "empresa", ca_notion: "empresa" };
+const registroColab = { revy: REVY_DO_ARQUIVO, financas, trabalho, __toolkits: toolkitsAg, __donas: donasAg };
 
 test("agentes: colaborador com Finanças lê e escreve (a escrita pede o cartão do dono)", () => {
   const c = comColab(registroColab, { gustavo: { dono: true }, ana: { agentes: ["financas"] } });
@@ -716,6 +717,7 @@ test("agentes: colaborador com Finanças lê e escreve (a escrita pede o cartão
   assert.ok(e.tools.allow.includes("brain_ana__*"));
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_PESSOA, "gustavo");
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_AGENTE, "financas");
+  assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_FALANTE, "ana");
   assert.equal(c.agents.entries["ana--trabalho"], undefined);
   // a escrita do colaborador não passa pelo adaptador de leitura: o cartão do dono é a guarda
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_SO_LEITURA, undefined);
@@ -752,6 +754,69 @@ test("agentes: colaborador sem dono no registro fica sem Composio", () => {
   const c = montarConfig({ ana: { agentes: ["financas"] } }, {}, undefined, {}, 1, false, false, {}, [], modulosPessoas, false, true, registroColab);
   assert.ok(c.agents.entries["ana--financas"]);
   assert.equal(c.mcp.servers["composio_ana--financas"], undefined);
+});
+
+// ---- Dois portões e "agir sem aprovação" (11 dez 2026) ----
+
+const integracoesDuas = {
+  composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { gmail: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"], notion: ["NOTION_SEARCH"] } },
+};
+const vendas = { ...financas, nome: "Vendas", contas: ["ca_gmail", "ca_notion", "timesheet"] };
+const registroDois = (donas = donasAg) => ({ revy: REVY_DO_ARQUIVO, vendas, __toolkits: toolkitsAg, __donas: donas });
+const comDois = (pessoas, agentes = registroDois(), github = true) => montarConfig(pessoas, integracoesDuas, undefined, { chefe: "env" }, Date.now(), github, false, {}, [], modulosPessoas, false, true, agentes);
+const toolsDe = (c, entrada) => c.agents.entries[entrada].tools;
+
+test("dois portões: o colaborador ganha só as tools das contas do agente que estão na ficha dele", () => {
+  const c = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], contas: ["ca_notion"] } });
+  const allow = toolsDe(c, "ana--vendas").allow;
+  assert.ok(allow.includes("composio_ana--vendas__NOTION_SEARCH"));
+  assert.ok(!allow.some((t) => t.includes("GMAIL")));
+  assert.equal(c.mcp.servers["composio_ana--vendas"].env.BRAIN_FALANTE, "ana");
+  assert.equal(c.mcp.servers["composio_ana--vendas"].env.BRAIN_PESSOA, "chefe");
+  // o dono fica com todas as contas do agente
+  const dono = toolsDe(c, "chefe--vendas").allow;
+  assert.ok(["composio_chefe--vendas__GMAIL_FETCH_EMAILS", "composio_chefe--vendas__GMAIL_SEND_EMAIL", "composio_chefe--vendas__NOTION_SEARCH"].every((t) => dono.includes(t)));
+});
+
+test("dois portões: conta \"Só minha\" nunca chega ao colaborador, nem na ficha nem pela união de antes", () => {
+  const donas = { ca_gmail: "chefe", ca_notion: "empresa" };
+  for (const ana of [{ agentes: ["vendas"], contas: ["ca_gmail", "ca_notion"] }, { agentes: ["vendas"] }]) {
+    const c = comDois({ chefe: { dono: true }, ana }, registroDois(donas));
+    assert.ok(!toolsDe(c, "ana--vendas").allow.some((t) => t.includes("GMAIL")), JSON.stringify(ana));
+    assert.ok(toolsDe(c, "ana--vendas").allow.includes("composio_ana--vendas__NOTION_SEARCH"));
+    assert.ok(toolsDe(c, "chefe--vendas").allow.includes("composio_chefe--vendas__GMAIL_SEND_EMAIL"), "o dono continua com a dele");
+  }
+});
+
+test("dois portões: sem `contas` na ficha vale a união dos agentes; [] explícito é nenhuma conta", () => {
+  const sem = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } });
+  assert.ok(["composio_ana--vendas__GMAIL_FETCH_EMAILS", "composio_ana--vendas__NOTION_SEARCH"].every((t) => toolsDe(sem, "ana--vendas").allow.includes(t)));
+  const vazia = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], contas: [] } });
+  assert.ok(!toolsDe(vazia, "ana--vendas").allow.some((t) => t.startsWith("composio_")));
+  assert.equal(vazia.mcp.servers["composio_ana--vendas"], undefined);
+  // registro de donas ausente: fecha para o colaborador, não para o dono
+  const semDonas = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } }, { revy: REVY_DO_ARQUIVO, vendas, __toolkits: toolkitsAg });
+  assert.equal(semDonas.mcp.servers["composio_ana--vendas"], undefined);
+  assert.ok(semDonas.mcp.servers["composio_chefe--vendas"]);
+});
+
+test("dois portões: a Revy do colaborador segue sem conta nenhuma, mesmo com `contas` na ficha", () => {
+  const c = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], contas: ["ca_gmail", "ca_notion"] } });
+  assert.ok(!toolsDe(c, "ana").allow.some((t) => t.startsWith("composio")));
+  assert.ok(["composio__*", "composio_chefe__*", "composio_ana--vendas__*"].every((t) => toolsDe(c, "ana").deny.includes(t)));
+  assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("composio_ana") && n !== "composio_ana--vendas"), []);
+});
+
+test("agirSemAprovacao: shell, navegador e github_escrita continuam negados ao colaborador", () => {
+  const com = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], agirSemAprovacao: true } }, { ...registroDois(), vendas: { ...vendas, contas: [...vendas.contas, "github", "navegador"] } });
+  const sem = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } }, { ...registroDois(), vendas: { ...vendas, contas: [...vendas.contas, "github", "navegador"] } });
+  for (const entrada of ["ana", "ana--vendas"]) {
+    const t = toolsDe(com, entrada);
+    assert.ok(["exec", "process", "code_execution", "browser", "playwright__*", "github_escrita__*"].every((x) => t.deny.includes(x)), entrada);
+    assert.ok(!["exec", "process", "playwright__*", "github_escrita__*"].some((x) => t.allow.includes(x)), entrada);
+    assert.deepEqual(t, toolsDe(sem, entrada), "a config é a mesma com ou sem a marca");
+  }
+  assert.ok(toolsDe(com, "chefe--vendas").allow.includes("github_escrita__*"), "o dono segue com github no agente");
 });
 
 // --- voz no painel: bloco talk do gateway ---

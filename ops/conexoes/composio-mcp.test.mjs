@@ -158,3 +158,54 @@ test('BRAIN_SO_LEITURA: o adaptador do colaborador descarta a tool de escrita', 
   assert.deepEqual(ferramentasDoAdaptador(tools, true), ['GMAIL_FETCH_EMAILS']);
   assert.deepEqual(ferramentasDoAdaptador(tools, false), tools);
 });
+
+// ---- Dois portões no adaptador: BRAIN_FALANTE (11 dez 2026) ----
+function raizDoisPortoes(pessoas) {
+  const r = mkdtempSync(join(tmpdir(), 'dois-portoes-'));
+  mkdirSync(join(r, 'config'), { recursive: true });
+  writeFileSync(join(r, 'config', 'pessoas.json'), JSON.stringify(pessoas));
+  writeFileSync(join(r, 'config', 'composio-contas.json'), JSON.stringify({ migrado: true, pendentes: [], contas: {
+    gmail_equipe: { toolkit: 'gmail', dona: 'empresa', apelido: 'Equipe' },
+    gmail_equipe2: { toolkit: 'gmail', dona: 'empresa', apelido: 'Equipe 2' },
+    gmail_minha: { toolkit: 'gmail', dona: 'chefe', apelido: 'Minha' },
+  } }));
+  const financas = { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', modelo: 'openclaw', contas: ['gmail_equipe', 'gmail_equipe2', 'gmail_minha'] };
+  writeFileSync(join(r, 'config', 'agentes.json'), JSON.stringify({ agentes: { financas } }));
+  return r;
+}
+const ids = async (contas) => (await contas('gmail')).map(c => c.id);
+const doFalante = (r, falante, agente = 'financas') => contasDoDono({ raiz: r, pessoa: 'chefe', agente, falante, apps: ['gmail'], chamar: semRede });
+
+test('BRAIN_FALANTE: o dono fica com todas as contas do agente, "Só minha" inclusive', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe'] } });
+  assert.deepEqual(await ids(doFalante(r, 'chefe')), ['gmail_equipe', 'gmail_equipe2', 'gmail_minha']);
+  assert.deepEqual(await ids(doFalante(r, undefined)), ['gmail_equipe', 'gmail_equipe2', 'gmail_minha'], 'sem falante, como antes');
+});
+
+test('BRAIN_FALANTE: o colaborador só vê a conta do agente que está na ficha dele e é da equipe', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe', 'gmail_minha'] } });
+  assert.deepEqual(await ids(doFalante(r, 'ana')), ['gmail_equipe']);
+});
+
+test('BRAIN_FALANTE: "Só minha" não chega ao colaborador nem pela união de antes; [] na ficha é nenhuma', async () => {
+  const semLista = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'] } });
+  assert.deepEqual(await ids(doFalante(semLista, 'ana')), ['gmail_equipe', 'gmail_equipe2']);
+  const vazia = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: [] } });
+  assert.deepEqual(await ids(doFalante(vazia, 'ana')), []);
+});
+
+test('BRAIN_FALANTE: agente não liberado, Revy, pessoa de fora ou registro ilegível não veem conta', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true }, ana: { contas: ['gmail_equipe'] } });
+  assert.deepEqual(await ids(doFalante(r, 'ana')), [], 'financas não é dela');
+  assert.deepEqual(await ids(doFalante(r, 'ana', undefined)), [], 'Revy de colaborador');
+  assert.deepEqual(await ids(doFalante(r, 'ze')), []);
+  const liberada = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'] } }), contas = doFalante(liberada, 'ana');
+  writeFileSync(join(liberada, 'config', 'pessoas.json'), '{ quebrado'); // ficha lida a cada chamada: quebrada, fecha
+  assert.deepEqual(await ids(contas), []);
+});
+
+test('escolherContas passa o falante ao filtro', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe2'] } });
+  const contas = escolherContas({ raiz: r, pessoa: 'chefe', agente: 'financas', falante: 'ana', i: {}, appDe: { GMAIL_FETCH_EMAILS: 'gmail' }, chamar: semRede });
+  assert.deepEqual(await ids(contas), ['gmail_equipe2']);
+});
