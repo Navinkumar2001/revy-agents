@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+import { brotliCompressSync, constants as zlibConst, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 import {
@@ -12,6 +13,7 @@ import {
   textoDoHtml,
 } from "./fila.mjs";
 
+const zlib = createRequire(import.meta.url)("node:zlib");
 const fixture = fileURLToPath(new URL("./teste/gosom-amostra.csv", import.meta.url));
 
 // Os três nichos de WhatsApp do antigo, como dado (cada regex vira uma lista de um item).
@@ -339,4 +341,47 @@ test("status de erro do site volta sem segunda tentativa", async (t) => {
   const s = await servidorQueConta(t, (_req, res) => { res.writeHead(404); res.end("nada"); });
   assert.deepEqual(await buscarHtml(`http://publico.teste:${s.porta}/`, { lookup: falsoPublico }), { status: 404, html: "nada" });
   assert.equal(s.acessos(), 1);
+});
+
+// Troca a fábrica de descompressor do node:zlib (também no import de fila.mjs) por uma que guarda cada stream criado.
+function espiarDescompressor(t, nome) {
+  const descritor = Object.getOwnPropertyDescriptor(zlib, nome);
+  const criados = [];
+  Object.defineProperty(zlib, nome, { ...descritor, value: (...a) => { const d = descritor.value(...a); criados.push(d); return d; } });
+  syncBuiltinESMExports();
+  t.after(() => { Object.defineProperty(zlib, nome, descritor); syncBuiltinESMExports(); });
+  return criados;
+}
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+test("bomba brotli: para no teto e o descompressor morre junto, sem mais dados depois", async (t) => {
+  const bomba = brotliCompressSync(Buffer.alloc(64 * 1024 * 1024), { params: { [zlibConst.BROTLI_PARAM_QUALITY]: 1 } });
+  assert.ok(bomba.length < 200_000);
+  const criados = espiarDescompressor(t, "createBrotliDecompress");
+  const s = await servidorQueConta(t, (_req, res) => { res.writeHead(200, { "content-encoding": "br" }); res.end(bomba); });
+  const r = await buscarHtml(`http://publico.teste:${s.porta}/`, { lookup: falsoPublico, maxBytes: 1000 });
+  assert.equal(r.status, 200);
+  assert.equal(r.html.length, 1000);
+  assert.equal(criados.length, 1);
+  let depois = 0;
+  criados[0].on("data", () => { depois++; });
+  await esperar(200);
+  assert.equal(criados[0].destroyed, true);
+  assert.equal(depois, 0);
+});
+
+test("gzip torto numa conexão que fica aberta: o socket fecha logo depois da volta", async (t) => {
+  const sockets = [];
+  const s = await servidorQueConta(t, (req, res) => {
+    sockets.push(req.socket);
+    res.writeHead(200, { "content-encoding": "gzip" });
+    res.write("isto não é gzip, e a resposta nunca termina");
+  });
+  const criados = espiarDescompressor(t, "createGunzip");
+  const r = await buscarHtml(`http://publico.teste:${s.porta}/`, { lookup: falsoPublico });
+  assert.equal(r.status, 0);
+  assert.equal(s.acessos(), 2);
+  await esperar(200);
+  assert.ok(sockets.every((k) => k.destroyed), "o servidor ainda vê socket aberto");
+  assert.ok(criados.every((d) => d.destroyed));
 });

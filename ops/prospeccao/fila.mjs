@@ -256,38 +256,51 @@ function descomprimir(res) {
 }
 
 // Um pedido, sem seguir redirect: devolve `{ status, location }` num redirect, senão `{ status, html }` cortado em
-// `maxBytes` (contados depois de descomprimir). Rejeita em erro de rede ou quando `sinal` aborta.
+// `maxBytes` (contados depois de descomprimir). Rejeita em erro de rede, de descompressão ou quando `sinal` aborta.
+// Toda saída passa por `fim`, que desmonta descompressor, resposta e pedido e solta o sinal: nada segue
+// descomprimindo nem fica com socket aberto depois que o pedido volta.
 function pedir(alvo, { lookup, sinal, maxBytes }) {
   return new Promise((resolver, rejeitar) => {
     let pronto = false;
-    const fim = (fazer, valor) => { if (!pronto) { pronto = true; fazer(valor); } };
+    let res = null;
+    let corpo = null;
+    const fim = (fazer, valor) => {
+      if (pronto) return;
+      pronto = true;
+      sinal.removeEventListener("abort", abortar);
+      corpo?.destroy();
+      res?.destroy();
+      req.destroy();
+      fazer(valor);
+    };
+    const abortar = () => fim(rejeitar, new Error("tempo esgotado"));
     const pedirCom = alvo.protocol === "https:" ? pedirHttps : pedirHttp;
     const req = pedirCom(alvo, {
       method: "GET", agent: false, lookup,
       headers: { "user-agent": UA, accept: "text/html,*/*;q=0.8", "accept-encoding": "gzip, deflate, br" },
-    }, (res) => {
+    }, (resposta) => {
+      res = resposta;
+      res.on("error", (e) => fim(rejeitar, e));
       const status = res.statusCode;
       if (REDIRECTS.has(status) && res.headers.location) {
-        res.destroy();
         fim(resolver, { status, location: res.headers.location });
         return;
       }
-      const corpo = descomprimir(res);
+      corpo = descomprimir(res);
       const partes = [];
       let total = 0;
-      const entregar = () => fim(resolver, { status, html: Buffer.concat(partes).toString("utf8") });
+      const entregar = () => { if (!pronto) fim(resolver, { status, html: Buffer.concat(partes).toString("utf8") }); };
       corpo.on("data", (pedaco) => {
+        if (pronto) return;
         const resta = maxBytes - total;
         partes.push(pedaco.length > resta ? pedaco.subarray(0, resta) : pedaco);
         total += Math.min(pedaco.length, resta);
-        if (total >= maxBytes) { entregar(); req.destroy(); }
+        if (total >= maxBytes) entregar();
       });
       corpo.on("end", entregar);
       corpo.on("error", (e) => fim(rejeitar, e));
-      res.on("error", (e) => fim(rejeitar, e));
     });
     req.on("error", (e) => fim(rejeitar, e));
-    const abortar = () => { fim(rejeitar, new Error("tempo esgotado")); req.destroy(); };
     if (sinal.aborted) abortar();
     else sinal.addEventListener("abort", abortar, { once: true });
     req.end();
