@@ -33,7 +33,7 @@ const esteiraFalsa = (chamadas, falhas = {}) => new Proxy({}, {
 });
 
 async function subir(t, { raiz, banco, esteira, ...mais }) {
-  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, banco, esteira, ...mais });
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: { OPENCODE_API_KEY: 'chave-de-teste' }, banco, esteira, ...mais });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });

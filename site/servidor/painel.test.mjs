@@ -36,7 +36,7 @@ test('snapshot projeta metadados, cron São Paulo, mudanças e readonly', async 
  await gravar(relativo.crons,'{'); const vazio=await snapshot({raiz,agora,buscar}); assert.equal(vazio.crons.length,0); assert.ok(vazio.avisos.includes('crons: arquivo inválido'));
 });
 async function subir(t,raiz,senha,relogio=()=>agora,extra={}) {
- const {criarServidor}=await import('./server.mjs');const s=criarServidor({raiz,senha,agora:relogio,buscar,...extra});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
+ const {criarServidor}=await import('./server.mjs');const s=criarServidor({raiz,senha,agora:relogio,buscar,env:{OPENCODE_API_KEY:'chave-de-teste'},...extra});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
  const url=`http://127.0.0.1:${s.address().port}`;
  const entrar=(usuario,tentativa,extra={})=>fetch(url+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded',...extra},body:new URLSearchParams({usuario,senha:tentativa})});
  const sessao=async()=>({cookie:(await entrar('dono',senha)).headers.get('set-cookie').split(';')[0]});
@@ -341,7 +341,7 @@ test('contas da Composio sobrevivem ao reinício do painel', async t => {
  salvarContas(raiz,[{toolkit:'figma',conta:'p@x.com'},{toolkit:'linkedin',conta:''},{toolkit:'inventado',conta:''}]);
  assert.deepEqual(lerContasSalvas(raiz),[{toolkit:'figma',conta:'p@x.com'},{toolkit:'linkedin',conta:''}]);
  const {criarServidor}=await import('./server.mjs');
- const s=criarServidor({raiz,senha:'segredo',agora:()=>agora,buscar,buscarContas:async()=>{throw new Error('não deve consultar');}}); await new Promise(r=>s.listen(0,'127.0.0.1',r)); t.after(()=>new Promise(r=>s.close(r)));
+ const s=criarServidor({raiz,senha:'segredo',agora:()=>agora,buscar,env:{OPENCODE_API_KEY:'chave-de-teste'},buscarContas:async()=>{throw new Error('não deve consultar');}}); await new Promise(r=>s.listen(0,'127.0.0.1',r)); t.after(()=>new Promise(r=>s.close(r)));
  const url=`http://127.0.0.1:${s.address().port}`;
  const login=await fetch(url+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({usuario:'dono',senha:'segredo'})});
  const conexoes=(await (await fetch(url+'/api/estado',{headers:{cookie:login.headers.get('set-cookie').split(';')[0]}})).json()).conexoes;

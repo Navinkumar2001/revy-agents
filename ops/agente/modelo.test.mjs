@@ -127,3 +127,29 @@ test("Claude Code (DeepSeek): só com claudeCode e a chave do OpenCode, depois d
   assert.ok(!MODELOS.some(m => m.ref === CLAUDE_CODE_DEEPSEEK.ref));
   assert.throws(() => escolhaDaConversa({ modelo: "claude-code-deepseek" }, { OPENCODE_API_KEY: "x" }), /indispon/i);
 });
+
+test("modelo pelo conectado: um por provedor, na ordem da preferência", async () => {
+  const { modeloDoConectado } = await import('./modelo.mjs');
+  assert.equal(modeloDoConectado({}), null);
+  assert.deepEqual(modeloDoConectado({ OPENCODE_API_KEY: 'x' }), { primary: 'opencode-go/deepseek-v4.1-flash', fallbacks: [] });
+  assert.deepEqual(modeloDoConectado({ CLAUDE_API_KEY: 'x' }), { primary: 'anthropic/claude-sonnet-5-5', fallbacks: [] });
+  assert.deepEqual(modeloDoConectado({ OPENCODE_API_KEY: 'x', ANTHROPIC_API_KEY: 'y', DEEPSEEK_API_KEY: 'z' }),
+    { primary: 'opencode-go/deepseek-v4.1-flash', fallbacks: ['deepseek/deepseek-flash', 'anthropic/claude-sonnet-5-5'] });
+  assert.doesNotThrow(() => validarModelo(modeloDoConectado({ OPENCODE_API_KEY: 'x', ANTHROPIC_API_KEY: 'y', DEEPSEEK_API_KEY: 'z' })));
+});
+test("padrão da conversa: o primeiro conectado; nenhum conectado pede para conectar", async () => {
+  const { padraoDaConversa, escolhaDaConversa, CONECTE_UM_MODELO, PADRAO_CONVERSA } = await import('./modelo.mjs');
+  assert.deepEqual(padraoDaConversa({ OPENCODE_API_KEY: 'x' }), PADRAO_CONVERSA);
+  assert.deepEqual(padraoDaConversa({ ANTHROPIC_API_KEY: 'y' }), { modelo: 'anthropic/claude-sonnet-5-5', esforco: 'high' });
+  assert.equal(padraoDaConversa({ ANTHROPIC_API_KEY: 'y' }, { semClaude: true }), null);
+  assert.throws(() => escolhaDaConversa({}, {}), (e) => e.status === 503 && e.message === CONECTE_UM_MODELO);
+});
+test("credencial do primário: ok, nenhuma (o gateway sobe) ou falta a variável do escolhido", async (t) => {
+  const { credencialDoPrimario } = await import('./modelo.mjs');
+  const raiz = mkdtempSync(join(tmpdir(), 'cred-')); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  assert.deepEqual(credencialDoPrimario(raiz, {}), { estado: 'nenhuma' });
+  assert.deepEqual(credencialDoPrimario(raiz, { OPENCODE_API_KEY: 'x' }), { estado: 'ok' });
+  salvarModelo(raiz, { primary: 'anthropic/claude-sonnet-5-5', fallbacks: [] });
+  assert.deepEqual(credencialDoPrimario(raiz, { OPENCODE_API_KEY: 'x' }), { estado: 'falta', variavel: 'ANTHROPIC_API_KEY' });
+  assert.deepEqual(credencialDoPrimario(raiz, { CLAUDE_API_KEY: 'x' }), { estado: 'ok' });
+});

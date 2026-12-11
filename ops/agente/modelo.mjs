@@ -27,7 +27,14 @@ export const MODELOS = [
 // só a lista que o painel oferece esconde. Para voltar a oferecer, tire o ref daqui.
 export const FORA_DO_SELETOR = Object.freeze(['opencode-go/muse-spark-1.3-contributor', 'opencode-go/mimo-v2.6-flash']);
 export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: [MODELOS[1].ref] };
-export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY' };
+// Credencial de cada provedor, uma entrada por provedor: as variáveis que contam como conectado; a primeira é a que
+// o gateway lê. O Claude aceita também CLAUDE_API_KEY, o nome do .env do piloto (gateway.sh copia para ANTHROPIC_API_KEY).
+// Só DeepSeek e Claude nesta entrega: a GEMINI_API_KEY (hoje a da voz) não conta como modelo conectado.
+const CREDENCIAIS = { anthropic: ['ANTHROPIC_API_KEY', 'CLAUDE_API_KEY'], 'opencode-go': ['OPENCODE_API_KEY'], deepseek: ['DEEPSEEK_API_KEY'] };
+export const CHAVES_MODELO = Object.fromEntries(Object.entries(CREDENCIAIS).map(([provedor, [variavel]]) => [provedor, variavel]));
+// Modelo padrão pelo que está conectado: um por provedor, nessa ordem.
+export const PREFERENCIA = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepseek-flash', 'anthropic/claude-sonnet-5-5'];
+export const CONECTE_UM_MODELO = 'Conecte um modelo: no seu terminal, rode node ops/agente/modelos.mjs chave opencode-go (DeepSeek) ou node ops/agente/modelos.mjs chave anthropic (Claude).';
 
 // Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
 // usa o painel (os donos); o Telegram não passa por aqui e fica sempre no modelo do gateway.
@@ -44,8 +51,27 @@ export const SEM_CHAVE_DO_DEEPSEEK = `O Claude Code (DeepSeek) precisa da ${PROV
 export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref || ref === CLAUDE_CODE_DEEPSEEK.ref;
 export const temClaudeCodeDeepseek = (env = process.env) => Boolean(env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim());
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
+export const provedorDe = (ref) => String(ref).split('/')[0];
+export const conectado = (provedor, env = process.env) => (CREDENCIAIS[provedor] ?? []).some((variavel) => Boolean(env[variavel]?.trim()));
+export const provedoresConectados = (env = process.env) => Object.keys(CHAVES_MODELO).filter((provedor) => conectado(provedor, env));
 // O modelo só é oferecido com a chave do provedor no ambiente do painel (veio da página Modelos, que saiu).
-export const temChave = (ref, env = process.env) => Boolean(env[CHAVES_MODELO[String(ref).split('/')[0]]]?.trim() || ehClaude(ref) && env.CLAUDE_API_KEY?.trim());
+export const temChave = (ref, env = process.env) => conectado(provedorDe(ref), env);
+// Os refs de PREFERENCIA conectados: o primeiro é o primário, os outros (até 2) a reserva. Nenhum conectado: null.
+export function modeloDoConectado(env = process.env) {
+  const [primary, ...fallbacks] = PREFERENCIA.filter((ref) => temChave(ref, env));
+  return primary ? { primary, fallbacks: fallbacks.slice(0, 2) } : null;
+}
+// Padrão da conversa: o primeiro conectado, no esforço padrão dele. `semClaude` é a volta do teto do Claude.
+export function padraoDaConversa(env = process.env, { semClaude = false } = {}) {
+  const ref = PREFERENCIA.find((r) => temChave(r, env) && !(semClaude && ehClaude(r)));
+  return ref ? { modelo: ref, esforco: MODELOS.find((m) => m.ref === ref).padrao } : null;
+}
+// O gateway sobe sem modelo conectado (`nenhuma`); com algum conectado, o primário escolhido precisa da chave dele.
+export function credencialDoPrimario(raiz, env = process.env) {
+  if (!provedoresConectados(env).length) return { estado: 'nenhuma' };
+  const provedor = provedorDe(lerModelo(raiz).primary);
+  return conectado(provedor, env) ? { estado: 'ok' } : { estado: 'falta', variavel: CHAVES_MODELO[provedor] };
+}
 // `entrada` (US$ por milhão de tokens) serve ao aviso antes de trocar de modelo; null quando não há preço.
 // A tabela vem de quem chama (PRECOS de consumo.mjs): importar daqui fecha um ciclo com crons.mjs.
 export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = false } = {}) => [
@@ -55,7 +81,11 @@ export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = 
 ];
 // Escolha que veio do navegador: modelo da lista, com chave, e esforço que ele aceita. Sem escolha, o padrão.
 export function escolhaDaConversa({ modelo, esforco } = {}, env = process.env) {
-  if (modelo === undefined || modelo === null) return { ...PADRAO_CONVERSA };
+  if (modelo === undefined || modelo === null) {
+    const padrao = padraoDaConversa(env);
+    if (!padrao) throw Object.assign(new Error(CONECTE_UM_MODELO), { status: 503 });
+    return padrao;
+  }
   const m = MODELOS.find((x) => x.ref === modelo);
   if (!m || !temChave(m.ref, env)) throw Object.assign(new Error('Modelo indisponível.'), { status: 400 });
   const e = esforco ?? m.padrao;
