@@ -306,7 +306,24 @@ test("pasta do perfil que já tem a config de outro OpenClaw: recusa antes de cr
   }
 });
 
-test("pasta do perfil sem config, de um motor que não existe mais ou deste motor: instala; a config que estragou depois de instalar também passa", async (t) => {
+test("pasta do perfil sem config mas com outros arquivos: recusa dizendo a pasta, e nada nela muda", async (t) => {
+  for (const arquivo of [["credentials", "oauth.json"], ["agents", "main", "sessions.json"], ["solto.txt"]]) {
+    const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
+    porPerfil(casa);
+    const caminho = join(casa, ".openclaw-revy", ...arquivo);
+    mkdirSync(dirname(caminho), { recursive: true });
+    writeFileSync(caminho, "de outro");
+    assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.erro);
+    assert.equal(linhas.at(-1), `${join(casa, ".openclaw-revy")} já existe, sem openclaw.json mas com outros arquivos: pode ser de outro OpenClaw seu. Não mexi em nada. Use outro "perfil" no config/cliente.json deste workspace ou, se essa pasta não serve mais, mude o nome dela`);
+    assert.equal(readFileSync(caminho, "utf8"), "de outro");
+    assert.equal(existsSync(join(casa, ".openclaw-revy", "openclaw.json")), false);
+    assert.equal(existsSync(ws), false);
+    assert.equal(lerInstalacao({ motor }), null);
+    assert.deepEqual(ordem, []);
+  }
+});
+
+test("pasta do perfil vazia, ou com a config de um motor que não existe mais ou deste motor: instala; a config que estragou depois de instalar também passa", async (t) => {
   for (const config of [() => undefined, ({ casa }) => configDoPerfil(join(casa, "motor-que-sumiu")), ({ motor }) => configDoPerfil(motor)]) {
     const b = bancada(t);
     porPerfil(b.casa, config(b));

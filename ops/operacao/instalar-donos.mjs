@@ -3,7 +3,7 @@
 // mesmo volume: uma derrubaria a outra, e desinstalar uma apagaria os dados da outra. Aqui só se lê, e só é daqui o que se
 // prova: dono que não dá para saber não é daqui nem de outra, e quem apaga deixa no lugar.
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
@@ -118,11 +118,17 @@ export function donoDoPerfil(pasta, { motor }) {
 }
 
 // Instalar grava a config na pasta do perfil: a que já tem uma só serve se for daqui, ou de um motor que não existe mais.
-// Config estragada de perfil que esta instalação já anotou também: o gateway a refaz.
+// Config estragada de perfil que esta instalação já anotou também: o gateway a refaz. Sem config, só a pasta vazia: com
+// outros arquivos ela pode ser de um OpenClaw que guarda a config em outro lugar.
 function exigirPerfilLivre(pasta, achado, anotado) {
-  if (achado.config === "falta" || ["daqui", "sumiu"].includes(achado.dono) || (anotado && achado.config === "ilegível")) return;
+  const OUTRO = `pode ser de outro OpenClaw seu. Não mexi em nada. Use outro "perfil" no config/cliente.json deste workspace ou, se essa pasta não serve mais, mude o nome dela`;
+  if (achado.config === "falta") {
+    if (readdirSync(pasta).length === 0) return;
+    throw new Error(`${pasta} já existe, sem openclaw.json mas com outros arquivos: ${OUTRO}`);
+  }
+  if (["daqui", "sumiu"].includes(achado.dono) || (anotado && achado.config === "ilegível")) return;
   if (achado.dono === "fora") recusarFora(pasta, achado.motor);
-  throw new Error(`${pasta} já existe e não é desta instalação: pode ser de outro OpenClaw seu. Não mexi em nada. Use outro "perfil" no config/cliente.json deste workspace ou, se essa pasta não serve mais, mude o nome dela`);
+  throw new Error(`${pasta} já existe e não é desta instalação: ${OUTRO}`);
 }
 
 // Lança se a pasta do perfil ou um serviço com os nomes de `nomesDe` (a pasta que tem o config/cliente.json) é de outra
