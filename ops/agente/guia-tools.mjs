@@ -3,6 +3,7 @@
 // O plugin brain-tetos acrescenta o texto depois do TOOLS.md. Nada aqui pode derrubar um turno: sem config, sem guia.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { permissoesDoPerfil } from "./contexto.mjs";
 
 export const MAX_FERRAMENTAS = 15;
 export const MAX_CARACTERES = 6000;
@@ -105,12 +106,11 @@ function lerCached(arquivo) {
   } catch { return null; }
 }
 
-// `estado`: pasta do estado do OpenClaw (<estado>/openclaw.json); `raiz`: workspace (estado/cache/composio-definicoes.json).
+// `estado`: pasta do estado do OpenClaw ; `raiz`: workspace (estado/cache/composio-definicoes.json).
 export function guiaDoPerfil({ estado, raiz, entrada }) {
   try {
     if (!estado || !entrada) return "";
-    const tools = lerCached(join(estado, "openclaw.json"))?.agents?.entries?.[entrada]?.tools;
-    if (!tools) return "";
+    const tools = permissoesDoPerfil(estado, entrada);
     const definicoes = (raiz && lerCached(join(raiz, "estado", "cache", "composio-definicoes.json"))?.definicoes) || {};
     return montarGuia({ entrada, tools, definicoes });
   } catch { return ""; }

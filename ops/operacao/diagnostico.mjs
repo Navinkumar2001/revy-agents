@@ -16,6 +16,7 @@ import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerModelo, CHAVES_MODELO, CONECTE_UM_MODELO, credencialDoPrimario } from "../agente/modelo.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { integracoesFora } from "../conexoes/quedas.mjs";
 import { descreverRuntime, runtimeEmDia, versaoFixa } from "./instalar-runtime.mjs";
 
 export function verificarMcp(raiz, pessoa) {
@@ -98,8 +99,9 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor 
     }
     for (const nome of necessarias) if (!verificacoes.some((v) => v.id === nome)) exigir(nome);
   }
+  for (const q of integracoesFora(raiz)) anotar(`integracao:${q.nome}`, "pendente", `não respondeu desde ${new Date(q.desde).toISOString()}; confira a conexão (${q.apps.join(", ")})`);
   return {
-    pronto: verificacoes.every((v) => v.estado === "ok" || v.estado === "aviso" || ["dono", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "telegram-dono", "alerta", "BACKUP_DESTINO", "backup-nuvem"].includes(v.id)),
+    pronto: verificacoes.every((v) => v.estado === "ok" || v.estado === "aviso" || [...verificacoes.filter((v) => v.id.startsWith("integracao:")).map((v) => v.id), "dono", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "telegram-dono", "alerta", "BACKUP_DESTINO", "backup-nuvem"].includes(v.id)),
     verificacoes,
     limites: ["não mede conexão externa", "não valida credenciais", "Telegram, modelo e contas exigem teste real"],
   };

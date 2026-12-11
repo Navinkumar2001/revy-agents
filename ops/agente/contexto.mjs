@@ -7,7 +7,7 @@
 // tool_search antes de chamar (systemPromptReport de 25 out 2026).
 // O plugin brain-tetos acrescenta este texto ao prompt de sistema a cada turno,
 // lendo as cópias da pasta do agente (privado/<pessoa>).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const ARQUIVOS_DO_CONTEXTO = ["RULES.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md"];
@@ -40,4 +40,26 @@ export function contextoExtra(pasta, { maxPorArquivo = MAX_POR_ARQUIVO, agora = 
     "",
     ...partes,
   ].join("\n\n");
+}
+
+// allow/deny do perfil, lidos de <estado>/openclaw.json (agents.entries[entrada].tools), com cache por data de
+// modificação: o plugin pergunta a cada turno. Sem arquivo ou entrada: listas vazias, o turno segue.
+const lidos = new Map();
+export function permissoesDoPerfil(estado, entrada) {
+  try {
+    const arquivo = join(estado, "openclaw.json");
+    const m = statSync(arquivo).mtimeMs;
+    let c = lidos.get(arquivo);
+    if (c?.m !== m) { c = { m, v: JSON.parse(readFileSync(arquivo, "utf8")) }; lidos.set(arquivo, c); }
+    const t = c.v?.agents?.entries?.[entrada]?.tools;
+    return { allow: Array.isArray(t?.allow) ? t.allow : [], deny: Array.isArray(t?.deny) ? t.deny : [] };
+  } catch { return { allow: [], deny: [] }; }
+}
+
+// Integração que caiu (ops/conexoes/quedas.mjs) e que este perfil usa: uma frase no fim do prompt.
+// "Usa" = alguma tool do allow começa pelo nome do servidor (composio, composio_ana, linear...).
+export function avisoDeQueda(fora, allow) {
+  const usa = (q) => allow.some((a) => new RegExp(`^${q.nome}(_[a-z0-9-]+)?__`, "i").test(a));
+  const apps = [...new Set(fora.filter(usa).flatMap((q) => q.apps))];
+  return apps.length ? `Fora do ar agora: ${apps.join(", ")}. Se o pedido depender disso, digo em uma frase que não consegui acessar e paro. Não tento por outro caminho.` : "";
 }
