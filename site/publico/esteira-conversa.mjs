@@ -55,6 +55,15 @@ export function qaHtml({ criterios, prints, numero, emAndamento = false } = {}) 
   return `<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3>${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${soltos.length ? `<span class="es-prints" aria-label="Prints">${soltos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</section>`;
 }
 
+// Tela proposta do Design: o design.html do card num iframe de origem opaca. O sandbox é só allow-scripts, nunca
+// allow-same-origin: o HTML roda sem ler o painel, os cookies ou a API (a rota ainda manda a CSP sandbox dela).
+// `versao` (arquivos.designVersao): entra como `&v=`, que a rota ignora; muda o src quando o Design reescreve a tela.
+const urlDoDesign = (numero, versao) => `/api/esteira/design?numero=${encodeURIComponent(numero)}${versao != null ? `&v=${encodeURIComponent(versao)}` : ''}`;
+export function designHtml(numero, versao) {
+  const url = escapar(urlDoDesign(numero, versao));
+  return `<section class="es-design" aria-label="Tela proposta"><div class="es-design-topo"><h4 class="es-subtitulo">Tela proposta</h4><a class="es-link" href="${url}" target="_blank" rel="noopener noreferrer">Abrir em tela cheia</a></div><iframe sandbox="allow-scripts" src="${url}" title="Tela proposta" referrerpolicy="no-referrer" loading="lazy"></iframe></section>`;
+}
+
 // `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.
 export function achadosHtml(achados, { existe = false } = {}) {
   const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);

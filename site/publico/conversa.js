@@ -10,7 +10,7 @@ import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fi
 import { bolinha, CLAUDE_CODE, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
-import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml } from './esteira-conversa.mjs';
+import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -1261,6 +1261,7 @@ async function abrir() {
 let confirmandoParar = null;
 const timersDeConfirmacao = new Set();
 let numeroPintado = null; // card da última pintura da faixa
+// `pedindoMudanca`: false, ou a etapa a que o pedido de mudança volta ('produto' ou 'design').
 let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, arquivoAberto = null, pedindoMudanca = false;
 const cartoes = new Set(); // conversas que são de card: o servidor grava as mensagens delas, a página não salva
 // Conversa de um agente com esteira: 'carregando' até o GET do card voltar, 'erro' se ele falhou (não 404), 'nao' no 404.
@@ -1326,10 +1327,16 @@ function pintarEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
   pintarRepos();
   const antes = estadoDosCampos();
+  // O pacote com a tela, do mesmo card e da mesma versão do design.html, fica na página: tirar o iframe dela o recarregaria, e a
+  // tela perderia onde a pessoa estava. Versão nova (o Design reescreveu, mesmo sem nenhuma pintura ver o card sair) troca o pacote.
+  const versaoDaTela = String(c?.arquivos?.designVersao ?? '');
+  const pintado = c && numeroPintado === c.card.numero ? ponta.querySelector(':scope > .es-pacote') : null;
+  const pacote = pintado?.dataset.versao === versaoDaTela ? pintado : null;
+  let pacoteFica = false;
   // Botões de confirmação armados num card não passam para outro; os campos só passam dentro do mesmo card.
   if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; antes.valores = []; }
   numeroPintado = c?.card.numero ?? null;
-  faixa.hidden = !c; ponta.replaceChildren(); ponta.hidden = true;
+  faixa.hidden = !c; for (const x of [...ponta.children]) if (x !== pacote) x.remove(); ponta.hidden = true;
   if (!c) { controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
   faixa.innerHTML = faixaHtml(c.etapas); // escapado em esteira-conversa.mjs
@@ -1388,30 +1395,61 @@ function pintarEsteira() {
       agirNoCard('/api/esteira/responder', { id: perguntaAberta.id, respostas });
     });
   }
+  // Cancelar card: no pacote de aprovação vai na fileira dos botões dele; nos outros estados, numa fileira própria no fim.
+  const cancelar = ativo ? botaoConfirmado('Cancelar card', 'Confirmar: cancelar o card?', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')) : null;
   if (card.estado === 'spec-para-aprovar') {
-    const caixa = elemento('section', undefined, 'es-caixa'); caixa.setAttribute('aria-label', 'Spec para aprovar');
-    caixa.append(elemento('h3', 'Spec para aprovar', 'es-titulo'));
-    const spec = elemento('div', undefined, 'es-spec'); renderTexto(spec, arquivos?.spec || 'O spec ainda não está na pasta do card.'); caixa.append(spec);
-    const acoes = elemento('div', undefined, 'es-acoes');
-    acoes.append(botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')), botaoDeAcao('Pedir mudança', 'es-secundario', () => { pedindoMudanca = !pedindoMudanca; pintarEsteira(); }));
-    caixa.append(acoes);
-    if (pedindoMudanca) {
-      const f = elemento('form', undefined, 'es-mudanca'), t = elemento('textarea'); t.rows = 3; t.maxLength = 4000; t.setAttribute('aria-label', 'O que mudar no spec'); t.placeholder = 'O que mudar no spec?';
-      const ok = elemento('button', 'Enviar mudança', 'primary-button'); ok.type = 'submit';
-      f.append(t, ok);
-      f.addEventListener('submit', e => { e.preventDefault(); if (t.value.trim()) { pedindoMudanca = false; agirNoCard('/api/esteira/mudar', { texto: t.value.trim() }); } });
-      restaurarCampos(antes, f);
-      caixa.append(f);
+    // Com tela (o design.html do Design), o pacote traz o spec e a tela abaixo dele, e cada um tem o seu pedido de mudança.
+    const comTela = arquivos?.design === true, rotulo = comTela ? 'Spec e tela para aprovar' : 'Spec para aprovar';
+    pacoteFica = comTela && Boolean(pacote);
+    const caixa = pacoteFica ? pacote : elemento('section', undefined, comTela ? 'es-caixa es-pacote' : 'es-caixa');
+    if (pacoteFica) {
+      // O que já foi pintado nesta volta vai para antes do pacote (mover os vizinhos não recarrega o iframe); dentro dele, só a tela fica.
+      for (const x of [...ponta.children]) if (x !== caixa) ponta.insertBefore(x, caixa);
+      for (const x of [...caixa.children]) if (!x.classList.contains('es-design')) x.remove();
     }
-    ponta.append(caixa);
+    caixa.setAttribute('aria-label', rotulo);
+    const spec = elemento('div', undefined, 'es-spec'); renderTexto(spec, arquivos?.spec || 'O spec ainda não está na pasta do card.');
+    caixa.prepend(elemento('h3', rotulo, 'es-titulo'), spec);
+    if (comTela && !pacoteFica) { caixa.dataset.versao = versaoDaTela; caixa.append(html(designHtml(card.numero, arquivos.designVersao))); } // escapado em esteira-conversa.mjs
+    const acoes = elemento('div', undefined, 'es-acoes');
+    // Abrir ou trocar o campo não repinta a ponta: repintar recarregaria o iframe, e a tela perderia onde a pessoa estava.
+    const mudar = (etapa) => { pedindoMudanca = pedindoMudanca === etapa ? false : etapa; campoDeMudanca(caixa, comTela); };
+    const pedidos = comTela ? [['Mudar o spec', 'produto'], ['Mudar a tela', 'design']] : [['Pedir mudança', 'produto']];
+    acoes.append(botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')), ...pedidos.map(([texto, etapa]) => {
+      const b = botaoDeAcao(texto, 'es-secundario', () => mudar(etapa)); b.dataset.mudar = etapa; return b;
+    }), ...(cancelar ? [cancelar] : []));
+    caixa.append(acoes);
+    campoDeMudanca(caixa, comTela, antes);
+    if (!pacoteFica) ponta.append(caixa);
   }
+  if (pacote && !pacoteFica) pacote.remove();
   const botoes = elemento('div', undefined, 'es-acoes');
   if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
-  if (ativo) botoes.append(botaoConfirmado('Cancelar', 'Confirmar: cancelar o card?', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')));
+  if (cancelar && card.estado !== 'spec-para-aprovar') botoes.append(cancelar);
   if (botoes.childElementCount) ponta.append(botoes);
   ponta.hidden = ponta.childElementCount === 0;
   controles();
   if (!ponta.hidden && pertoDoFim()) rolar();
+}
+// O campo do pedido de mudança no pacote de aprovação: um só, aberto por [Pedir mudança] ou, com tela, por [Mudar o spec] e
+// [Mudar a tela]. Trocar de botão mantém o texto. A etapa só vai junto com tela; sem ela a rota volta ao Produto, como antes.
+// `antes`: os campos da pintura anterior (repintar a ponta); sem ele, foi um clique, e o campo ganha o foco.
+function campoDeMudanca(caixa, comTela, antes) {
+  const velho = caixa.querySelector('.es-mudanca'), texto = velho?.querySelector('textarea').value ?? '';
+  velho?.remove();
+  for (const b of caixa.querySelectorAll('button[data-mudar]')) b.setAttribute('aria-expanded', String(pedindoMudanca === b.dataset.mudar));
+  if (!pedindoMudanca) return;
+  const etapa = pedindoMudanca, oQue = etapa === 'design' ? 'O que mudar na tela' : 'O que mudar no spec';
+  const f = elemento('form', undefined, 'es-mudanca'), t = elemento('textarea'); t.rows = 3; t.maxLength = 4000; t.setAttribute('aria-label', oQue); t.placeholder = `${oQue}?`; t.value = texto;
+  const ok = elemento('button', 'Enviar mudança', 'primary-button'); ok.type = 'submit';
+  // Fechar só fecha o campo e devolve o foco ao botão que o abriu; não mexe no card.
+  const fechar = botaoDeAcao('Fechar', 'es-secundario', () => { pedindoMudanca = false; campoDeMudanca(caixa, comTela); caixa.querySelector(`button[data-mudar="${etapa}"]`)?.focus(); });
+  const linha = elemento('div', undefined, 'es-acoes'); linha.append(ok, fechar);
+  f.append(t, linha);
+  f.addEventListener('submit', e => { e.preventDefault(); if (t.value.trim()) { pedindoMudanca = false; agirNoCard('/api/esteira/mudar', { texto: t.value.trim(), ...(comTela && { etapa }) }); } });
+  if (antes) restaurarCampos(antes, f);
+  caixa.append(f);
+  if (!antes) t.focus();
 }
 // Ação sobre o card: o servidor decide; o resultado volta pela leitura seguinte (que também repinta os botões).
 async function agirNoCard(rota, extra = {}) {

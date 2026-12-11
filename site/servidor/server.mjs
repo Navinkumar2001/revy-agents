@@ -542,6 +542,20 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Cache-Control','no-store');
             return terminar(200,dados);
           }
+          // Tela do card (design.html): origem opaca. O sandbox sem allow-same-origin isola do painel com ou sem iframe, e o
+          // default-src 'none' cobre o connect-src: o HTML não faz pedido nenhum. Troca a CSP do painel só nesta resposta.
+          if (caminho === '/api/esteira/design') {
+            if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            const dados = await rotasEsteira.design(new URL(pedido.url,'http://localhost').searchParams);
+            resposta.setHeader('Content-Type','text/html; charset=utf-8');
+            resposta.setHeader('Content-Security-Policy',"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+            resposta.setHeader('X-Content-Type-Options','nosniff');
+            resposta.setHeader('Referrer-Policy','no-referrer');
+            resposta.setHeader('Cross-Origin-Resource-Policy','same-origin');
+            resposta.setHeader('Cache-Control','no-store');
+            return terminar(200,dados);
+          }
           // Esteira do Desenvolvedor: só o dono; com o módulo desligado a rota não existe.
           if (caminho.startsWith('/api/esteira/')) {
             if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});

@@ -42,11 +42,19 @@ test("pedidoDaEtapa grill: com comandos guardados não repete a proposta de chec
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(t.includes("checagem `npm test`, preparo ``"), "o guardado vai como informação");
 });
-test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta", () => {
+test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta, até 1 MB", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [] });
   assert.equal(t.split("\n")[0], "/frontend-design");
   assert.ok(t.includes(join("/p/2", "design.html")));
-  assert.ok(t.includes("design.html"));
+  for (const trecho of ["/frontend-design", "design.html", "1 MB", "codebase-design"]) assert.ok(t.includes(trecho), trecho);
+  assert.ok(t.includes("Não mexa no repo do card: o design.html fica só na pasta do card."));
+  assert.ok(!t.includes("versão anterior"));
+  const volta = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [], designAnterior: join("/p/2", "design-volta-0.html") });
+  assert.ok(volta.includes(`A versão anterior da tela está em \`${join("/p/2", "design-volta-0.html")}\``));
+});
+test("pedidoDaEtapa dev: a tela segue o design.html, se existir", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p/2", mensagens: [] });
+  assert.ok(t.includes(`Se existir \`${join("/p/2", "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`));
 });
 test("pedidoDaEtapa produto e dev abrem com o comando certo", () => {
   assert.equal(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "produto", pasta: "/p", mensagens: [] }).split("\n")[0], "/to-spec");
@@ -100,8 +108,8 @@ test("seguinte: dev vai para qa, depois review, depois pr; pula o desligado", ()
   assert.equal(seguinte({ etapa: "qa" }, { ...todas, review: false }), "pr");
   assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false }), "pr");
 });
-test("ETAPAS_NO_AR não tem design e tem qa e review", () => {
-  assert.ok(!ETAPAS_NO_AR.includes("design"));
+test("ETAPAS_NO_AR tem design, qa e review", () => {
+  assert.ok(ETAPAS_NO_AR.includes("design"));
   assert.ok(ETAPAS_NO_AR.includes("qa") && ETAPAS_NO_AR.includes("review"));
 });
 test("pronta grill: card sem Produto (pequeno, refactor, produto desligado) exige spec.md curto", () => {
@@ -129,6 +137,24 @@ test("pronta grill: precisa do marcador; pequeno exige spec.md; medio não", () 
   const q = pasta();
   writeFileSync(join(q, "decisoes.md"), marcador({ tamanho: "medio" }));
   assert.deepEqual(pronta("grill", q), { ok: true });
+});
+test("pronta design: existe, até 1 MB e é um documento HTML", () => {
+  const p = pasta(), arq = join(p, "design.html");
+  assert.deepEqual(pronta("design", p), { ok: false, motivo: "design.html não existe" });
+  writeFileSync(arq, "<!doctype html>" + "x".repeat(1_048_577 - 15));
+  assert.deepEqual(pronta("design", p), { ok: false, motivo: "design.html maior que 1 MB" });
+  writeFileSync(arq, "# Tela\n\n<html></html>\n");
+  assert.deepEqual(pronta("design", p), { ok: false, motivo: "design.html não é um documento HTML" });
+  for (const fora of ["<htmlfoo></htmlfoo>", "<!doctype htmlx><html></html>"]) {
+    writeFileSync(arq, fora);
+    assert.deepEqual(pronta("design", p), { ok: false, motivo: "design.html não é um documento HTML" }, fora);
+  }
+  writeFileSync(arq, "<html>\n</html>");
+  assert.deepEqual(pronta("design", p), { ok: true });
+  writeFileSync(arq, "\uFEFF  <!DOCTYPE html><html></html>");
+  assert.deepEqual(pronta("design", p), { ok: true });
+  writeFileSync(arq, "\n<HTML lang=\"pt\"></HTML>");
+  assert.deepEqual(pronta("design", p), { ok: true });
 });
 test("pronta dev é sempre ok", () => assert.deepEqual(pronta("dev", "/nao/existe"), { ok: true }));
 

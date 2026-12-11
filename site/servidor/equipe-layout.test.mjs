@@ -218,6 +218,16 @@ test('Esperando você: card do Desenvolvedor vira "Aprovar spec: <título>" com 
   assert.equal(await p.locator('#espera .nada').count(), 0);
 });
 
+test('Esperando você: card com tela vira "Aprovar spec e tela: <título>"; sem tela fica "Aprovar spec"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const conversa = '00000000-0000-4000-8000-000000000007';
+  const p = await subir(t, { rotas: async ctx => {
+    await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela de contas', tipo: 'aprovar', comTela: true, conversa }, { numero: 8, titulo: 'Só a API', tipo: 'aprovar', comTela: false, conversa: conversa.replace(/7$/, '8') }] } }));
+  } });
+  const itens = p.locator('#espera a.card-esperando p');
+  await itens.first().waitFor();
+  assert.deepEqual(await itens.allTextContents(), ['Aprovar spec e tela: Tela de contas', 'Aprovar spec: Só a API']);
+});
+
 test('módulo desligado: /api/esteira/esperando dá 404 e a Equipe desenha sem erro no console', { skip: !CHROME, timeout: 60000 }, async t => {
   const erros = [];
   const p = await subir(t, { rotas: async ctx => { ctx.on('page', pg => pg.on('pageerror', e => erros.push(e.message))); } });

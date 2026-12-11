@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { criarServidor } from './server.mjs';
-import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { arquivoPessoas, pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { registroEmMemoria, conferir } from '../../ops/aprovacao/aprovacao.mjs';
 
@@ -31,7 +31,7 @@ const BANCO = [
   { id: ID(8), titulo: 'Outro card', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Outro card' }] },
 ];
 
-async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true } = {}) {
+async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, banco, design } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }) } }));
@@ -44,6 +44,7 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true }
   } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  if (design) { await mkdir(join(pastaEsteira(raiz), '7'), { recursive: true }); await writeFile(join(pastaEsteira(raiz), '7', 'design.html'), design); }
   const envios = [], claude = []; let segurar = null;
   const claudeCode = {
     estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [],
@@ -58,15 +59,15 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true }
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
   await conferir(aprovacoes, pedido(ID(3)), T); await conferir(aprovacoes, pedido(ID(1)), T);
   const iniciosDaVoz = [], voz = comVoz ? { iniciar: async (a) => { iniciosDaVoz.push(a.conversa); return { chamada: 'c1' }; }, fim: null, aoEntregar: () => {}, estado: () => ({ pronta: false }), limites: () => ({}), encerrarTodas: async () => {} } : undefined;
-  const s = criarServidor({ raiz, ...(voz && { voz }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  const s = criarServidor({ raiz, ...(voz && { voz }), ...(banco && { banco }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, iniciosDaVoz, travar: (f) => { segurar = f; } };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor } = {}) {
-  const srv = await subir(t, { comVoz, andamento, desenvolvedor });
+async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design } = {}) {
+  const srv = await subir(t, { comVoz, andamento, desenvolvedor, banco, design });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -80,7 +81,7 @@ async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false,
   await preparar?.(p);
   await p.goto(srv.url + caminho);
   await p.locator('#workspace:not(.carregando)').waitFor();
-  return { ...srv, p, erros, posts, gets };
+  return { ...srv, p, ctx, erros, posts, gets };
 }
 const titulos = (p) => p.locator('.hist-titulo').allTextContents();
 const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome) }); };
@@ -266,6 +267,7 @@ const CARD = (extra = {}, card = {}) => ({
 const stubEsteira = (estado) => async (p) => {
   await p.route('**/api/esteira/**', (rota) => {
     const r = rota.request();
+    if (new URL(r.url()).pathname === '/api/esteira/design') return rota.fallback(); // a tela vem do servidor de verdade, com a CSP dele
     return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(r.method() === 'GET' ? estado.card : { ok: true, entregue: true, card: estado.card.card }) });
   });
   if (estado.passos) await p.route('**/api/agente/passos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).searchParams.get('desde') === '-1' ? { pos: 0, eventos: [] } : { pos: 1, eventos: estado.passos }) }));
@@ -322,7 +324,9 @@ test('esteira: spec para aprovar vem renderizado, sem HTML do modelo, e Aprovar 
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
   assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).isVisible(), true);
-  assert.equal(await r.p.getByRole('button', { name: 'Cancelar' }).isVisible(), true);
+  // Cancelar card fica na fileira do pacote, junto do Aprovar, e não solto embaixo.
+  assert.equal(await r.p.locator('#esteira-ponta .es-caixa .es-acoes').first().getByRole('button', { name: 'Cancelar card', exact: true }).isVisible(), true);
+  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
   await r.p.getByRole('button', { name: 'Aprovar' }).click();
   await r.p.waitForFunction(() => true);
   for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/aprovar'); i++) await r.p.waitForTimeout(50);
@@ -410,7 +414,9 @@ test('esteira: o link da PR só vale para github.com', sem, async (t) => {
 
 test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz POST', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
-  await r.p.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  // Fora do pacote de aprovação, Cancelar card fica numa fileira própria no fim da ponta.
+  const cancelar = r.p.locator('#esteira-ponta > .es-acoes').getByRole('button', { name: 'Cancelar card', exact: true });
+  await cancelar.click();
   await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
   await r.p.waitForTimeout(200);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
@@ -553,4 +559,167 @@ test('esteira: card travado sem discordância mostra Retomar e faz POST em /api/
   await r.p.getByRole('button', { name: 'Retomar' }).click();
   const post = await esperarPost(r, '/api/esteira/retomar');
   assert.deepEqual(post.corpo, { numero: 7 });
+});
+
+// ---- Design: a tela proposta no pacote de aprovação, num iframe de origem opaca servido pela rota de verdade ----
+const DESIGN_TESTE = '<!doctype html><html><head><style>body{margin:0;font:16px system-ui;background:#f6f3ee}h1{margin:24px}</style></head><body><h1>Tela de teste</h1><script>document.body.dataset.rodou = "1"</script></body></html>';
+const LINHA_DO_CARD = { numero: 7, agente: 'desenvolvedor-2', pessoa: 'ana', repo: 'gacherubini/app-a', projeto: 'app-a', conta: null, titulo: 'Fazer a tela X', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, sem_progresso: 0, conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', limpo_em: null };
+// Só a leitura do card 7 tem linha; o resto do painel lê vazio.
+const bancoDoCard = async () => ({ consultar: async (sql, v) => ({ rows: /from esteira_cards where numero = \$1/.test(sql) && Number(v?.[0]) === 7 ? [LINHA_DO_CARD] : [] }) });
+const PARA_APROVAR = { estado: 'spec-para-aprovar', etapa: 'aprovacao' };
+const ETAPAS_APROVACAO = [['grill', 'feita'], ['produto', 'feita'], ['design', 'feita'], ['aprovacao', 'agora'], ['dev', 'falta'], ['qa', 'falta'], ['review', 'falta'], ['pr', 'falta']].map(([etapa, estado]) => ({ etapa, estado }));
+const comTela = (largura = 1440, altura = 900) => ({ largura, altura, banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) }) });
+async function quadroDoDesign(r) {
+  const iframe = r.p.locator('#esteira-ponta .es-design iframe');
+  await iframe.scrollIntoViewIfNeeded();
+  const quadro = r.p.frameLocator('#esteira-ponta .es-design iframe');
+  await quadro.locator('h1').waitFor();
+  return { iframe, frame: await (await iframe.elementHandle()).contentFrame() };
+}
+
+test('design: com tela, o iframe isolado aparece abaixo do spec e o painel consegue emoldurar a rota (frame-ancestors com sandbox)', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  await r.p.locator('.es-spec').waitFor();
+  const { iframe, frame } = await quadroDoDesign(r);
+  assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=1');
+  const spec = await r.p.locator('.es-spec').boundingBox(), caixa = await iframe.boundingBox();
+  assert.ok(caixa.y >= spec.y + spec.height, 'o iframe fica abaixo do spec');
+  assert.ok(caixa.height > 300, `o iframe tem altura de tela (${caixa.height})`);
+  // O HTML carregou e o script dele rodou: frame-ancestors 'self' com sandbox não barrou o painel.
+  assert.equal(await frame.evaluate(() => document.querySelector('h1').textContent), 'Tela de teste');
+  assert.equal(await frame.evaluate(() => document.body.dataset.rodou), '1');
+  assert.equal(await frame.evaluate(() => self.origin), 'null');
+  assert.equal(await frame.evaluate(() => fetch('/api/estado').then(() => 'resolveu', () => 'rejeitou')), 'rejeitou');
+  assert.equal(await frame.evaluate(() => { try { return typeof document.cookie; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
+  assert.equal(await frame.evaluate(() => { try { return typeof parent.document; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
+  const tela = r.p.getByRole('link', { name: 'Abrir em tela cheia' });
+  assert.equal(await tela.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
+  assert.equal(await tela.getAttribute('target'), '_blank');
+  assert.equal(await tela.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).isVisible(), true);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).isVisible(), true);
+  assert.deepEqual(r.erros, []);
+});
+
+test('design: a rota aberta direto numa aba também roda em origem opaca', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  const aba = await r.ctx.newPage();
+  const resp = await aba.goto(r.url + '/api/esteira/design?numero=7');
+  assert.equal(resp.status(), 200);
+  assert.equal(await aba.locator('h1').textContent(), 'Tela de teste');
+  assert.equal(await aba.evaluate(() => self.origin), 'null');
+  assert.equal(await aba.evaluate(() => fetch('/api/estado').then(() => 'resolveu', () => 'rejeitou')), 'rejeitou');
+});
+
+test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; a tela não recarrega ao abrir o campo', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  const { frame } = await quadroDoDesign(r);
+  await frame.evaluate(() => { window.__marca = 1; });
+  // Repintar a ponta (abrir o spec.md) põe o arquivo antes do pacote e não recarrega a tela.
+  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+  await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
+  assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote');
+  assert.equal(await frame.evaluate(() => window.__marca), 1);
+  await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
+  const campo = r.p.locator('.es-mudanca textarea');
+  assert.equal(await campo.getAttribute('placeholder'), 'O que mudar na tela?');
+  // O campo segue os campos do painel (Manrope, borda fina na cor da linha), não o textarea do navegador em monoespaçada.
+  // Focado: borda fina, um anel suave de 3px, nada do anel global de 5px; o placeholder na mesma fonte do texto.
+  const estilo = await campo.evaluate((x) => { const c = getComputedStyle(x); return { foco: document.activeElement === x, fonte: c.fontFamily, dica: getComputedStyle(x, '::placeholder').fontFamily, borda: c.borderTopWidth, contorno: c.outlineStyle, anel: c.boxShadow, raio: c.borderTopLeftRadius }; });
+  assert.match(estilo.fonte, /^Manrope/);
+  assert.equal(estilo.dica, estilo.fonte);
+  assert.deepEqual([estilo.foco, estilo.borda, estilo.contorno, estilo.raio], [true, '1px', 'none', '10px']);
+  assert.match(estilo.anel, /^\S.*0px 0px 0px 3px$/);
+  assert.doesNotMatch(estilo.anel, /5px/);
+  // O compositor focado: o textarea sem anel próprio, a moldura dele com borda clara e o mesmo anel suave.
+  await r.p.locator('#pedido').focus();
+  const comp = await r.p.evaluate(() => { const t = getComputedStyle(document.getElementById('pedido')), f = getComputedStyle(document.getElementById('chat-form')); return { t: [t.outlineStyle, t.boxShadow], moldura: f.boxShadow }; });
+  assert.deepEqual(comp.t, ['none', 'none']);
+  assert.match(comp.moldura, /0px 0px 0px 3px$/);
+  assert.doesNotMatch(comp.moldura, /5px$/);
+  await campo.focus();
+  assert.equal(await frame.evaluate(() => window.__marca), 1);
+  await campo.fill('Botão maior');
+  await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
+  assert.equal(await r.p.locator('.es-mudanca textarea').count(), 1);
+  assert.equal(await campo.getAttribute('placeholder'), 'O que mudar no spec?');
+  assert.equal(await campo.inputValue(), 'Botão maior');
+  await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
+  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
+  const post = await esperarPost(r, '/api/esteira/mudar');
+  assert.deepEqual(post.corpo, { numero: 7, texto: 'Botão maior', etapa: 'design' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('design: o card volta a spec-para-aprovar com tela nova sem nenhuma pintura no meio; o iframe troca de versão e mostra a tela nova', sem, async (t) => {
+  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) };
+  const r = await abrir(t, DO_CARD, { banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira(estado) });
+  const { iframe, frame } = await quadroDoDesign(r);
+  await frame.evaluate(() => { window.__marca = 1; });
+  // O Design refez a tela (outro aparelho, aba oculta ou volta mais rápida que o poll): o estado é o mesmo, a versão não.
+  await writeFile(join(pastaEsteira(r.raiz), '7', 'design.html'), DESIGN_TESTE.replace('Tela de teste', 'Tela nova'));
+  estado.card = CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela, versão 2.', design: true, designVersao: 2 } }, PARA_APROVAR);
+  await r.p.waitForFunction(() => /versão 2/.test(document.querySelector('#esteira-ponta .es-spec')?.textContent ?? ''), null, { timeout: 10_000 });
+  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=2');
+  assert.equal(await r.p.getByRole('link', { name: 'Abrir em tela cheia' }).getAttribute('href'), '/api/esteira/design?numero=7&v=2');
+  await r.p.frameLocator('#esteira-ponta .es-design iframe').locator('h1', { hasText: 'Tela nova' }).waitFor();
+  assert.equal(await r.p.locator('#esteira-ponta .es-design iframe').count(), 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('design: Fechar fecha o campo da mudança e devolve o foco ao botão; Cancelar card fica na fileira do pacote', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  await quadroDoDesign(r);
+  const pacote = r.p.locator('#esteira-ponta .es-pacote');
+  const fileira = pacote.locator(':scope > .es-acoes');
+  assert.deepEqual(await fileira.getByRole('button').allInnerTexts(), ['Aprovar', 'Mudar o spec', 'Mudar a tela', 'Cancelar card']);
+  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
+  await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
+  assert.deepEqual(await pacote.locator('.es-mudanca .es-acoes').getByRole('button').allInnerTexts(), ['Enviar mudança', 'Fechar']);
+  await r.p.getByRole('button', { name: 'Fechar', exact: true }).click();
+  assert.equal(await r.p.locator('.es-mudanca').count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.evaluate(() => document.activeElement?.textContent), 'Mudar a tela');
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/mudar' || x.url === '/api/esteira/cancelar'), false);
+});
+
+test('design: Mudar o spec manda etapa produto', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('Tirar o filtro');
+  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
+  const post = await esperarPost(r, '/api/esteira/mudar');
+  assert.deepEqual(post.corpo, { numero: 7, texto: 'Tirar o filtro', etapa: 'produto' });
+});
+
+test('design: sem tela, nenhum iframe e um botão só, Pedir mudança', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Spec', design: false } }, PARA_APROVAR) }) });
+  await r.p.locator('.es-spec').waitFor();
+  assert.equal(await r.p.locator('iframe').count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 1);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).count(), 0);
+  assert.equal(r.gets.some((g) => g.startsWith('/api/esteira/design')), false);
+});
+
+test('design: o iframe ocupa a largura do bloco, 70vh no computador e 60vh no celular', sem, async (t) => {
+  for (const [largura, altura, vh] of [[1440, 900, 0.7], [390, 844, 0.6]]) {
+    const r = await abrir(t, DO_CARD, comTela(largura, altura));
+    const { iframe } = await quadroDoDesign(r);
+    const bloco = await r.p.locator('#esteira-ponta .es-design').boundingBox(), caixa = await iframe.boundingBox();
+    assert.ok(Math.abs(caixa.width - bloco.width) <= 1, `${largura}: iframe ${caixa.width} no bloco ${bloco.width}`);
+    assert.ok(Math.abs(caixa.height - altura * vh) <= 2, `${largura}: altura ${caixa.height}, esperado ${altura * vh}`);
+    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura, `${largura}: o iframe cabe na tela`);
+    assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (FOTOS) {
+      mkdirSync(FOTOS, { recursive: true });
+      await r.p.locator('#esteira-ponta .es-pacote').evaluate((x) => x.scrollIntoView({ block: 'start' }));
+      await r.p.screenshot({ path: join(FOTOS, `pacote-com-tela-${largura}.png`) });
+      await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
+      await r.p.locator('.es-mudanca').evaluate((x) => x.scrollIntoView({ block: 'center' }));
+      await r.p.screenshot({ path: join(FOTOS, `pacote-com-tela-${largura}-mudar.png`) });
+    }
+  }
 });
