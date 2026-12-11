@@ -282,7 +282,7 @@ test("lerPessoas com exceção inválida lança, para a config não sair com ela
 test("definirPermissoes troca papel, marca e exceções sem mexer no número", () => {
   const r = mkdtempSync(join(tmpdir(), "pessoa-"));
   const perfil = { numero: "+5551900000001" };
-  gravarPessoas(r, { ana: perfil, gustavo: { dono: true } });
+  gravarPessoas(r, { ana: perfil, gustavo: {} });
   definirPermissoes(r, "ana", { papel: "colaborador", desenvolvedor: true, liberado: [lib("composio__GMAIL_SEND_EMAIL", "escrita", "2026-12-31")] });
   assert.deepEqual(lerPessoas(r).ana, { ...perfil, desenvolvedor: true, liberado: [lib("composio__GMAIL_SEND_EMAIL", "escrita", "2026-12-31")] });
   // Sem marca e sem exceção, as chaves somem: o arquivo fica como estava antes da fase 6.
@@ -298,7 +298,7 @@ test("campos que o motor não conhece sobrevivem a toda escrita do registro", ()
   });
   const antes = lerPessoas(r).ana;
   definirPermissoes(r, "ana", { papel: "colaborador", liberado: [{ tool: "linear__list_issues", modo: "leitura" }] });
-  definirPapel(r, "ana", "dono"); definirPapel(r, "ana", "colaborador");
+  definirPapel(r, "gustavo", "colaborador"); definirPapel(r, "ana", "dono"); definirPapel(r, "ana", "colaborador"); definirPapel(r, "gustavo", "dono");
   registrar(r, { pessoa: "bia", numero: "+5551900000002" }); remover(r, { pessoa: "bia" });
   const depois = lerPessoas(r).ana;
   assert.deepEqual([depois.timesheet, depois.timesheetAcoes, depois.extra, depois.numero], [antes.timesheet, true, { a: 1 }, "+5551900000001"]);
@@ -312,6 +312,44 @@ test("definirPermissoes recusa pessoa de fora, papel inválido, exceção invál
   assert.throws(() => definirPermissoes(r, "ana", { papel: "colaborador", liberado: [lib("composio__X", "tudo")] }), /modo/);
   assert.throws(() => definirPermissoes(r, "gustavo", { papel: "colaborador" }), /último dono/);
   assert.deepEqual(lerPessoas(r), { ana: {}, gustavo: { dono: true } });
+});
+
+// ---- Um dono por instalação, contas e "agir sem aprovação" (11 dez 2026) ----
+
+test("um dono só: definirPermissoes e definirPapel recusam um segundo dono, sem gravar", () => {
+  const r = raiz();
+  gravarPessoas(r, { chefe: { dono: true }, ana: {} });
+  const antes = readFileSync(arquivoPessoas(r), "utf8");
+  assert.throws(() => definirPermissoes(r, "ana", { papel: "dono" }), /já tem um dono \(chefe\)\. Só pode haver um/);
+  assert.throws(() => definirPapel(r, "ana", "dono"), /já tem um dono/);
+  assert.equal(readFileSync(arquivoPessoas(r), "utf8"), antes);
+  // o próprio dono continua salvando como dono
+  definirPermissoes(r, "chefe", { papel: "dono", desenvolvedor: true });
+  assert.deepEqual(lerPessoas(r).chefe, { dono: true, desenvolvedor: true });
+});
+
+test("validarPermissoes: contas é lista de ids sem repetição; agirSemAprovacao é booleano", () => {
+  assert.throws(() => validarPermissoes({ ana: { contas: "todas" } }), /ana: contas/);
+  assert.throws(() => validarPermissoes({ ana: { contas: [1] } }), /contas/);
+  assert.throws(() => validarPermissoes({ ana: { contas: ["ca a"] } }), /contas/);
+  assert.throws(() => validarPermissoes({ ana: { contas: ["ca_1", "ca_1"] } }), /repetição/);
+  assert.throws(() => validarPermissoes({ ana: { agirSemAprovacao: "sim" } }), /agirSemAprovacao/);
+  assert.doesNotThrow(() => validarPermissoes({ ana: { contas: [], agirSemAprovacao: false }, bia: { contas: ["ca_1", "ca_2"], agirSemAprovacao: true } }));
+});
+
+test("definirPermissoes grava contas e agirSemAprovacao do colaborador; ausentes ficam; o dono não os guarda", () => {
+  const r = raiz();
+  gravarPessoas(r, { chefe: { dono: true }, ana: { numero: "+5551900000001" } });
+  definirPermissoes(r, "ana", { papel: "colaborador", contas: ["ca_1"], agirSemAprovacao: true });
+  assert.deepEqual(lerPessoas(r).ana, { numero: "+5551900000001", contas: ["ca_1"], agirSemAprovacao: true });
+  definirPermissoes(r, "ana", { papel: "colaborador", liberado: [lib("linear__list_issues", "leitura")] });
+  assert.deepEqual(lerPessoas(r).ana, { numero: "+5551900000001", liberado: [lib("linear__list_issues", "leitura")], contas: ["ca_1"], agirSemAprovacao: true });
+  definirPermissoes(r, "ana", { papel: "colaborador", contas: [], agirSemAprovacao: false });
+  assert.deepEqual(lerPessoas(r).ana, { numero: "+5551900000001", contas: [] });
+  assert.throws(() => definirPermissoes(r, "ana", { papel: "colaborador", agirSemAprovacao: 1 }), /agirSemAprovacao/);
+  assert.throws(() => definirPermissoes(r, "ana", { papel: "colaborador", contas: ["x y"] }), /contas/);
+  definirPermissoes(r, "chefe", { papel: "dono", contas: ["ca_1"], agirSemAprovacao: true });
+  assert.deepEqual(lerPessoas(r).chefe, { dono: true });
 });
 
 // ---- Telegram por pessoa (peça 4) ----
