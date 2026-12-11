@@ -5,7 +5,7 @@ import { textoDoLimite } from './claude-code.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 const botao = (texto, classe) => { const b = el('button', classe, texto); b.type = 'button'; return b; };
-const ESTADOS = { logado: 'logada', expirou: 'login expirou', ausente: 'binário ausente' };
+const ESTADOS = { logado: 'logada', expirou: 'login expirou', ausente: 'não instalado' };
 
 // O que a linha da conta mostra, sem DOM (o teste confere o texto).
 export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
@@ -13,13 +13,15 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
   const l = conta?.limites ?? {};
   return {
     estado: ESTADOS[chave], logada: chave === 'logado', padrao: conta?.nome === padrao,
-    uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: '5h', agora }),
-      textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: '7d', agora })],
+    // Na ficha da conta o limite vem por extenso ("Limite de 5 horas: 34%"); o seletor da conversa usa o curto, "5 horas: 34%" (claude-code.mjs).
+    uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: 'Limite de 5 horas:', agora }),
+      textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: 'Limite da semana:', agora })],
   };
 }
 
-// `dados`: { padrao, contas: [{ nome, estado, limites }] }; `pedir(rota, corpo)`; `antes`: nó antes do qual a seção entra.
-export function montarContas({ dados, pedir, antes }) {
+// `dados`: { padrao, contas: [{ nome, estado, limites }] }; `pedir(rota, corpo)`; `antes`: nó antes do qual a seção entra;
+// `avisar(texto)`: o aviso (toast) de quando deu certo. A linha `cc-msg` fica para o erro.
+export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   let { padrao, contas } = dados;
   const secao = el('section', 'bloco'); secao.id = 'contas-claude'; secao.setAttribute('aria-labelledby', 'contas-claude-titulo');
   const h = el('h2', null, 'Contas do Claude'); h.id = 'contas-claude-titulo';
@@ -27,7 +29,7 @@ export function montarContas({ dados, pedir, antes }) {
   const adicionar = botao('+ Adicionar conta'); adicionar.id = 'cc-adicionar';
   const nova = el('form', 'cc-nova'); nova.hidden = true;
   const msg = el('p', 'msg'); msg.id = 'cc-msg'; msg.setAttribute('role', 'status');
-  secao.append(h, el('p', 'estado', 'Cada conta é um login do Claude Code na VPS. A conversa, a skill e o projeto escolhem qual usar.'), lista, adicionar, nova, msg);
+  secao.append(h, el('p', 'estado', 'Cada conta é um login do Claude. A conversa, a skill e o projeto escolhem qual usar.'), lista, adicionar, nova, msg);
   const dizer = (texto, erro) => { msg.textContent = texto; msg.classList.toggle('erro', !!erro); };
   const acao = async (fn) => { dizer(''); try { await fn(); } catch (e) { dizer(e.message, true); } };
 
@@ -44,7 +46,7 @@ export function montarContas({ dados, pedir, antes }) {
     caixa.addEventListener('submit', (e) => { e.preventDefault(); ok.disabled = true; acao(async () => {
       const r = await pedir('/api/claude-contas/codigo', { nome, codigo: campo.value });
       contas = contas.map((c) => (c.nome === nome ? { ...c, estado: r.estado?.estado } : c));
-      pintar(); dizer(`Conta ${nome} logada.`);
+      pintar(); avisar(`Conta ${nome} logada.`);
     }).finally(() => { ok.disabled = false; }); });
     li.append(caixa);
     link.focus();
@@ -73,7 +75,7 @@ export function montarContas({ dados, pedir, antes }) {
       const para = campo.value.trim();
       const r = await pedir('/api/claude-contas/renomear', { de: nome, para });
       if (padrao === nome) padrao = para;
-      contas = r.contas; pintar(); dizer(`Conta ${nome} agora é ${para}.`);
+      contas = r.contas; pintar(); avisar(`Conta ${nome} agora é ${para}.`);
     }); });
     li.append(caixa); campo.select();
   }
@@ -88,7 +90,7 @@ export function montarContas({ dados, pedir, antes }) {
     acao(async () => {
       const r = await pedir('/api/claude-contas/remover', { nome });
       if (padrao === nome) padrao = 'pessoal';
-      contas = r.contas; pintar(); dizer(`Conta ${nome} removida. O histórico das conversas fica.`);
+      contas = r.contas; pintar(); avisar(`Conta ${nome} removida. O histórico das conversas fica.`);
     });
   }
 

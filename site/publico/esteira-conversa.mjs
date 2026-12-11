@@ -2,10 +2,18 @@
 // Tudo que vem do modelo passa por `escapar`; nada aqui monta HTML com texto cru.
 import { escapar } from './personagens.mjs';
 
+// Nome de cada etapa para o dono, em português comum; o id (grill, produto, dev, pr...) fica só no código.
 export const ROTULO_ETAPA = Object.freeze({
-  grill: 'Grill', produto: 'Spec', design: 'Design', aprovacao: 'Aprovação', dev: 'Dev', qa: 'QA', review: 'Review', seguranca: 'Segurança', pr: 'PR',
+  grill: 'Entender', produto: 'Plano', design: 'Tela', aprovacao: 'Aprovação', dev: 'Fazer', qa: 'Testar', review: 'Conferir', seguranca: 'Segurança', pr: 'Revisar',
 });
 const MARCA = { feita: '✓', agora: '▸', falta: '○' };
+// Onde o card trabalha, para o dono: o projeto ou o nome do repo em palavras ("dono/loja-nova" vira "Loja nova").
+// O slug inteiro (dono/repo) só vai na dica: não é texto da tela.
+const emPalavras = (slug) => { const t = String(slug).replace(/[-_]+/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : String(slug); };
+export function ondeDoCard({ repo, projeto } = {}) {
+  if (!repo) return { texto: null, dica: '' };
+  return { texto: emPalavras(projeto || repo.split('/').pop()), dica: `${repo}${projeto ? ` · projeto ${projeto}` : ''}` };
+}
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
 // Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }].

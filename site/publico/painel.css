@@ -139,9 +139,7 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
 .remover-txt{margin:0;font-size:12px;line-height:1.5}.ficha .remover-txt{margin:0}
 .remover-erro{margin:6px 0 0;font-size:12px;color:var(--red)}.remover-erro:empty{display:none}
 .remover-bts{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
-.remover-ok{margin:0 0 8px;font-size:12px;color:var(--green);animation:some-aviso .4s 4.6s forwards}
-@keyframes some-aviso{to{opacity:0}}
-@media (prefers-reduced-motion:reduce){.remover{transition:none}.remover-icone{transition:none}.remover-ok{animation:none}}
+@media (prefers-reduced-motion:reduce){.remover{transition:none}.remover-icone{transition:none}}
 
 /* Apagar skill ou rotina: pop-up que diz o que some e que não tem volta. */
 .apagar{width:min(420px,calc(100vw - 32px));border-radius:16px;padding:26px 24px 20px;color:var(--ink);background:color-mix(in srgb,var(--surface) 97%,transparent)}
@@ -240,13 +238,13 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 .conta-icone svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .conta-icone:hover{color:var(--ink);background:var(--hover)}
 .conta-icone.perigo:hover{color:var(--red);background:color-mix(in srgb,var(--error) 12%,transparent)}
-.conta-icone:focus-visible,.conta-nova:focus-visible,.conta-link:focus-visible,.conta-opcao input:focus-visible+span{outline:2px solid var(--gelo);outline-offset:2px}
+.conta-icone:focus-visible,.conta-nova:focus-visible,.conta-passar:focus-visible,.conta-opcao input:focus-visible+span{outline:2px solid var(--gelo);outline-offset:2px}
 .conta.editando .conta-icones{visibility:hidden}
+.conta.editando .conta-passar{display:none}
 .conta-decidir{margin-top:10px;padding-top:10px;border-top:1px dashed color-mix(in srgb,var(--warn) 30%,transparent)}
 .conta-decidir p,.conta-aviso{margin:0 0 8px;font-size:12px;line-height:1.5;color:var(--ink)}
 .conta-bts{display:flex;flex-wrap:wrap;gap:6px}
-.conta-link{margin-top:6px;padding:0;border:0;background:none;color:var(--claro);font:inherit;font-size:12px;cursor:pointer}
-.conta-link:hover{text-decoration:underline}
+.conta-passar{margin-top:8px;min-height:32px}
 .conta-form{display:grid;gap:8px;margin-top:10px}
 .conta-form input:not([type=radio]){width:100%;min-height:38px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px}
 .conta-form input:not([type=radio]):focus{outline:none;border-color:var(--claro)}
@@ -276,15 +274,18 @@ html:has(body.casa),body.casa{height:auto;overflow:auto}
 .casa [hidden]{display:none!important}
 .casa a{color:inherit;text-decoration:none}
 .casa h1,.casa h2,.casa p{margin:0}
-.casa h1{font-size:clamp(30px,2.6vw,42px);font-weight:650;letter-spacing:-.035em;line-height:1.2;text-wrap:balance}
+.casa{--tam-h1:clamp(30px,2.6vw,42px)}
+.casa h1{font-size:var(--tam-h1);font-weight:650;letter-spacing:-.035em;line-height:1.2;text-wrap:balance}
 .casa h2{font-size:20px;font-weight:650;letter-spacing:-.025em}
 .casa .acao{font-size:14px;padding:9px 14px}
 [data-theme=light] .brand-chip.light{background:var(--surface);border-color:var(--line)}
 .duas{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,24vw,460px);gap:40px;align-items:start}
-.duas>aside{position:sticky;top:16px}
+/* Sem sticky: body.casa é o contêiner de rolagem e nunca rola (quem rola é o html), então o aside nunca grudava.
+   Só ganhava 16 px a mais no topo quando a página passava da tela, e a coluna da direita descia em relação à da esquerda. */
 .duas>section>h1:first-child{margin:0 0 22px}
-.duas>aside>h2:first-child{margin:25px 0 22px;line-height:25px}
-@media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside{position:static}}
+/* O título da coluna da direita ocupa a altura do h1 (texto embaixo): os cartões das duas colunas começam na mesma linha. */
+.duas>aside>h2:first-child{margin:0 0 22px;min-height:calc(var(--tam-h1) * 1.2);display:flex;align-items:flex-end;line-height:25px}
+@media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside>h2:first-child{min-height:0;margin-top:25px}}
 /* avatar do agente */
 .ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);color:var(--ink);overflow:hidden}
 .ag-av img{width:100%;height:100%;object-fit:cover;display:block}

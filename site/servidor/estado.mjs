@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { casa, descreverHorario, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
+import { casa, descreverHorario, HORARIO_PERSONALIZADO, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { prontasParaLiberar } from '../../ops/aprovacao/rotinas.mjs';
 import { verificar } from '../../ops/operacao/vigia.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
@@ -151,6 +151,7 @@ function projetarCron(cron, agora, atividade) {
     ...(nome && nome.length <= 60 && !CONTROLE.test(nome) ? { nome } : {}),
     horario,
     quando: descreverHorario(cron.horario),
+    ...(descreverHorario(cron.horario) === HORARIO_PERSONALIZADO && { personalizado: true }),
     proxima,
     status,
     ultima: ultima?.quando ?? null,
@@ -292,7 +293,7 @@ function projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }) {
     estado: origem ? 'configurado' : 'sem token',
     ...(origem && { ativo: navegadorNoGateway(estadoOpenClaw, salvo) }),
     ...(salvo && { salvoEm: new Date(salvo).toISOString() }),
-    nota: origem === 'env' ? 'Chrome do dono · token no .env' : 'Chrome do dono · Playwright',
+    nota: origem === 'env' ? 'Seu Chrome · posto na instalação' : 'Seu Chrome',
     ...(origem === 'painel' && { removivel: true, remocao: { tipo: 'navegador', id: 'navegador' } }),
   }];
 }
@@ -510,7 +511,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   const itens = [
     ['agente', 'Agente', agente],
     ['telegram', 'Telegram', telegram],
-    ...(comZap ? [['canal-whatsapp', 'Canal WhatsApp', zap]] : []),
+    ...(comZap ? [['canal-whatsapp', 'WhatsApp da Revy', zap]] : []),
     ['rotinas', 'Rotinas automáticas', rotinas],
     ['avisos', 'Avisos', avisos],
   ].filter(([id]) => !lerCliente(raiz).ocultar.includes(id)).map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));

@@ -4,11 +4,12 @@ import { ajustarAvatares } from '/personagens.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
 
 const form = document.getElementById('form'), cartao = document.getElementById('cartao'), criar = document.getElementById('criar'), erro = document.getElementById('erro');
+const falta = document.getElementById('criar-dica');
 
 let opcoes;
 try { opcoes = await pegar('/api/agentes/opcoes'); } catch (e) {
   form.innerHTML = `<p class="erro" role="alert">${e.status === 403 ? 'Só o dono cria agentes.' : e.message}</p>`;
-  criar.hidden = true; throw e;
+  criar.hidden = true; falta.hidden = true; throw e;
 }
 
 function pintar(estado) {
@@ -16,7 +17,7 @@ function pintar(estado) {
   ajustarAvatares(cartao);
   const nome = estado.nome.trim();
   criar.textContent = nome ? `Criar ${nome}` : 'Criar agente';
-  criar.disabled = !nome;
+  criar.disabled = !nome; falta.hidden = !!nome;
 }
 
 const f = montarFormulario({ raiz: form, opcoes, inicial: null, aoMudar: pintar });

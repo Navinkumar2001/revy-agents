@@ -24,15 +24,17 @@ async function agentes() {
   return SO_REVY; // colaborador (403) ou rede fora: só a Revy
 }
 
+// `leitura`: null quando leu; 'so-dono' no 403 (colaborador não lê as contas do escritório); 'falhou' em erro ou rede fora.
+// Nenhum dos dois é "nenhuma conta conectada".
 async function conexoes() {
   try {
     const r = await fetch('/api/estado', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).conexoes ?? [];
-  } catch {}
-  return []; // colaborador (403): sem leitura das conexões
+    if (r.ok) return { todas: (await r.json()).conexoes ?? [], leitura: null };
+    return { todas: [], leitura: r.status === 403 ? 'so-dono' : 'falhou' };
+  } catch { return { todas: [], leitura: 'falhou' }; }
 }
 
-let lista = SO_REVY, itens = [], soApps = [], aberta = null; // aberta: toolkit do app cujo painel de contas está aberto
+let lista = SO_REVY, itens = [], soApps = [], aberta = null, leitura = null; // aberta: toolkit do app cujo painel de contas está aberto
 const ul = document.getElementById('conectadas');
 const contasDoApp = criarContasDoApp({ elemento, api, aoMudar: () => atualizar() });
 
@@ -59,15 +61,28 @@ function linha(g, i) {
   return li;
 }
 
+function semLeitura() {
+  const li = elemento('li', undefined, 'conexoes-vazio');
+  if (leitura === 'so-dono') { li.textContent = 'Só o dono vê as contas conectadas do escritório.'; return li; }
+  const b = elemento('button', 'Tentar de novo', 'acao'); b.type = 'button';
+  b.addEventListener('click', async () => { b.disabled = true; await atualizar(); ul.querySelector('button:not([disabled]), a[href]')?.focus(); });
+  li.classList.add('falhou'); li.append(elemento('span', 'Não consegui ler as contas agora.'), b);
+  return li;
+}
+
 function desenhar() {
+  if (leitura) { aberta = null; ul.replaceChildren(semLeitura()); return; }
   const grupos = porEmail(itens);
   if (aberta && !grupos.some((g) => g.chave === aberta)) aberta = null;
   const apps = soApps.map((item, i) => linhaDoApp(item, grupos.length + i));
   ul.replaceChildren(...(grupos.length || apps.length ? [...grupos.map((g, i) => linha(g, i)), ...apps] : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
 }
 
-async function atualizar() {
-  const todas = await conexoes();
+async function atualizar({ soSeMudou } = {}) {
+  const { todas, leitura: l } = await conexoes();
+  // Releitura em segundo plano (voltar à aba) que falha não troca a lista boa pelo erro.
+  if (soSeMudou && l && !leitura) return;
+  leitura = l;
   ({ itens, soApps } = separarConexoes(todas));
   desenhar();
 }

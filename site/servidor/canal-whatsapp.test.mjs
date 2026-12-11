@@ -123,7 +123,9 @@ test('QR que ninguém leu: continua esperando enquanto vale, depois expira e ped
 test('agente fora do ar: a tela diz para avisar quem instalou a Revy e o registro guarda só a frase fixa', async t => {
   const { raiz, corpos, entrar } = await subir(t, { 'channels.status': () => { throw fora(); }, 'web.login.start': () => { throw fora(); }, 'channels.logout': () => { throw fora(); } }); const { ler, post } = await entrar();
   const estado = (await ler('/api/canal-whatsapp')).json();
-  assert.equal(estado.estado, 'fora-do-ar'); assert.equal(estado.texto, 'O agente está fora do ar. Avise quem instalou a Revy.');
+  assert.equal(estado.estado, 'fora-do-ar'); assert.match(estado.texto, /Avise quem instalou a Revy\.$/);
+  // O título já diz "fora do ar": o corpo diz o que isso muda, sem repetir.
+  assert.doesNotMatch(estado.texto, /fora do ar/);
   assert.deepEqual(lerErros(raiz), [], 'só olhar o estado não registra erro');
   assert.deepEqual((await post('/api/canal-whatsapp/conectar')).dados, { estado: 'fora-do-ar', ...TEXTOS['fora-do-ar'] });
   assert.equal((await post('/api/canal-whatsapp/desconectar')).dados.estado, 'fora-do-ar');
@@ -265,7 +267,9 @@ test('os textos da tela não trazem termo técnico', () => {
 
 // ---- Predicado: o canal só existe com whatsappAtivo (módulo ligado e alguém com número), lido a cada pedido ----
 
-const itensDoTrilho = (html) => [...(html.match(/<nav class="trilho[\s\S]*?<\/nav>/)?.[0] ?? '').matchAll(/<a [^>]*data-s="([a-z-]+)"/g)].map((m) => m[1]);
+// Os dois itens de WhatsApp moram no menu do perfil (#eu-menu), não na barra do trilho.
+const itensDoTrilho = (html) => [...(html.match(/<div class="eu-menu[\s\S]*?<hr>/)?.[0] ?? '').matchAll(/<a [^>]*data-s="([a-z-]+)"/g)].map((m) => m[1]);
+const itemDoMenu = (html, s) => { const m = html.match(new RegExp(`<a [^>]*data-s="${s}"[^>]*>(<svg[\\s\\S]*?</svg>)([^<]*)</a>`)); return m && { icone: m[1], nome: m[2] }; };
 
 // Painel com a configuração pedida: `modulos` no cliente.json e, com `numero`, a dona com número cadastrado.
 async function subirPainel(t, { modulos, numero }) {
@@ -293,16 +297,20 @@ test('predicado falso (desligado, ou ligado sem número): página e rotas dão 4
   }
 });
 
-test('predicado verdadeiro: item Canal WhatsApp no menu do dono, depois do da prospecção', async (t) => {
+test('predicado verdadeiro: item WhatsApp da Revy no menu do dono, depois do da prospecção', async (t) => {
   const { g } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
   const html = await (await g.get('/')).text();
   const nav = itensDoTrilho(html);
   assert.equal(nav[nav.indexOf('whatsapp') + 1], 'canal-whatsapp');
+  // Dois nomes e dois ícones: a prospecção não se confunde com o WhatsApp do agente.
+  const [prospeccao, canal] = [itemDoMenu(html, 'whatsapp'), itemDoMenu(html, 'canal-whatsapp')];
+  assert.equal(prospeccao.nome, 'Prospecção'); assert.equal(canal.nome, 'WhatsApp da Revy');
+  assert.notEqual(prospeccao.icone, canal.icone, 'ícones diferentes');
   assert.ok(/<a href="\/canal-whatsapp" data-s="canal-whatsapp" data-canal-whatsapp>/.test(html), 'visível, sem hidden');
   const pagina = await g.get('/canal-whatsapp');
   assert.equal(pagina.status, 200);
   const corpo = await pagina.text();
-  assert.match(corpo, /<title>Canal WhatsApp · Revy<\/title>/); assert.match(corpo, /<h1>Canal WhatsApp<\/h1>/);
+  assert.match(corpo, /<title>WhatsApp da Revy · Revy<\/title>/); assert.match(corpo, /<h1>WhatsApp da Revy<\/h1>/);
   assert.match(corpo, /data-s="canal-whatsapp" aria-current="page"/);
 });
 

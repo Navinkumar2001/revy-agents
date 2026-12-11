@@ -75,12 +75,14 @@ const naColuna = (p, id) => p.locator(`[data-coluna="${id}"] .card .titulo`).all
 
 test('seis colunas na ordem, cada card na sua, com o motivo do que travou', sem, async (t) => {
   const { p } = await abrir(t);
-  assert.deepEqual(await p.locator('#colunas .coluna h2 span:first-child').allTextContents(), ['Grill', 'Spec para aprovar', 'Na fila', 'Fazendo', 'Travou', 'PR pronta']);
+  assert.deepEqual(await p.locator('#colunas .coluna h2 span:first-child').allTextContents(), ['Entendendo o pedido', 'Plano para aprovar', 'Na fila', 'Fazendo', 'Travou', 'Pronto para revisar']);
+  // Etapa do card em palavras do dono, não o nome interno (Grill, Spec, Dev, PR).
+  assert.equal(await p.locator('[data-coluna="grill"] .card .tag').first().textContent(), 'Entender');
   assert.deepEqual(await naColuna(p, 'grill'), ['Pedido em conversa']);
   assert.deepEqual(await naColuna(p, 'travou'), ['Vai travar']);
   assert.deepEqual(await naColuna(p, 'pr'), ['Pronto para revisar']);
   assert.equal(await p.locator('[data-coluna="travou"] .motivo').textContent(), 'npm test falhou: 3 testes');
-  assert.equal(await p.locator('[data-coluna="spec"] .vazio').textContent(), 'Nenhuma spec esperando.');
+  assert.equal(await p.locator('[data-coluna="spec"] .vazio').textContent(), 'Nenhum plano esperando.');
   const travado = p.locator('[data-coluna="travou"] .card');
   assert.match(await travado.locator('.meta').innerText(), /volta 2 de 4/);
   assert.match(await travado.locator('.meta').innerText(), /trabalho/);
@@ -90,14 +92,18 @@ test('seis colunas na ordem, cada card na sua, com o motivo do que travou', sem,
   assert.equal(await p.locator('.trilho a[data-s="equipe"]').getAttribute('aria-current'), 'page');
 });
 
-test('card sem repo (a pergunta do repo ainda aberta) aparece com "Repo: a escolher" na fonte da interface, não na do slug', sem, async (t) => {
+test('card sem repo (a pergunta do repo ainda aberta) aparece com "Onde: a escolher"; com repo, o nome em palavras e o slug só na dica', sem, async (t) => {
   const { p } = await abrir(t, { cards: [card(6, 'grill', { etapa: 'grill', titulo: 'Sem repo ainda', repo: null, projeto: null }), card(7, 'grill', { etapa: 'grill', titulo: 'Com repo' })] });
   const semRepo = p.locator('[data-coluna="grill"] .card[data-numero="6"] .repo');
-  assert.equal(await semRepo.textContent(), 'Repo: a escolher');
+  assert.equal(await semRepo.textContent(), 'Onde: a escolher');
   const fonte = (l) => l.evaluate((n) => getComputedStyle(n).fontFamily);
   const doCorpo = await p.evaluate(() => getComputedStyle(document.body).fontFamily);
   assert.equal(await fonte(semRepo), doCorpo);
-  assert.notEqual(await fonte(p.locator('[data-coluna="grill"] .card[data-numero="7"] .repo')), doCorpo, "o slug segue em monoespaçada");
+  const comRepo = p.locator('[data-coluna="grill"] .card[data-numero="7"] .repo');
+  assert.equal(await comRepo.textContent(), 'App a');
+  assert.equal(await comRepo.getAttribute('title'), 'gacherubini/app-a');
+  assert.equal(await fonte(comRepo), doCorpo, 'texto comum, não mono');
+  assert.doesNotMatch(await p.locator('#colunas, main').first().innerText(), /gacherubini/);
   assert.deepEqual(await naColuna(p, 'grill'), ['Sem repo ainda', 'Com repo']);
 });
 
@@ -109,8 +115,9 @@ test('Mostrar terminados faz aparecer o card feito', sem, async (t) => {
   assert.equal(await p.locator('[data-coluna="feito"]').count(), 0);
 });
 
-test('a faixa Rodando na VPS mostra a conversa; texto de fora não vira HTML', sem, async (t) => {
+test('a faixa Rodando mostra a conversa; texto de fora não vira HTML', sem, async (t) => {
   const { p } = await abrir(t, { cards: [card(5, 'grill', { titulo: '<img src=x onerror="window.pwn=1">' })] });
+  assert.equal(await p.locator('#vps-t').textContent(), 'Rodando', 'sem "na VPS"');
   assert.match(await p.locator('#vps-lista li').first().innerText(), /Revisar o deploy\s+há 3 min/);
   assert.equal(await p.locator('.card .titulo img').count(), 0);
   assert.equal(await p.evaluate(() => window.pwn), undefined);
@@ -122,12 +129,24 @@ test('sem cards: o estado de vazio vem escrito', sem, async (t) => {
   assert.equal(await p.locator('#vps-vazio').isVisible(), true);
 });
 
+test('o que está rodando não veio: o aviso não fala de VPS', sem, async (t) => {
+  const { p } = await abrir(t, { vps: null });
+  await p.locator('#vps-vazio:not([hidden])').waitFor();
+  assert.equal(await p.locator('#vps-vazio').textContent(), 'Não deu para ler o que está rodando.');
+});
+
 test('releitura que falha mostra o erro sem apagar o último quadro; Tentar de novo volta', sem, async (t) => {
   const { p, estado } = await abrir(t);
   estado.falhar = true;
   await p.locator('#quadro-tentar').evaluate((b) => b.click()); // o botão está escondido: a releitura vem do clique
   await p.locator('#quadro-erro').waitFor({ state: 'visible' });
   assert.match(await p.locator('#quadro-erro-texto').textContent(), /500/);
+  // Erro de leitura não é estado destrutivo: o detalhe do servidor fica no cinza secundário, como nas outras telas.
+  const cores = await p.locator('#quadro-erro-texto').evaluate((n) => {
+    const cor = (v) => { const s = document.createElement('span'); s.style.color = v; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+    return { detalhe: getComputedStyle(n).color, cinza: cor('var(--muted)') };
+  });
+  assert.equal(cores.detalhe, cores.cinza, 'detalhe em cinza, não em vermelho');
   assert.deepEqual(await naColuna(p, 'travou'), ['Vai travar']);
   estado.falhar = false;
   await p.locator('#quadro-tentar').click();

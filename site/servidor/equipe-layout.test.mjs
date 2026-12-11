@@ -63,6 +63,11 @@ test('dono: cada cartão tem o botão Configurar, visível, focável e que leva 
     await b.focus();
     assert.equal(await b.evaluate(e => e === document.activeElement), true);
   }
+  // Engrenagem, não um sol: um contorno fechado com dentes em volta do furo, sem raios soltos.
+  const icone = await p.getByRole('link', { name: 'Configurar Revy' }).locator('svg').evaluate((s) => ({ paths: [...s.querySelectorAll('path')].map((x) => x.getAttribute('d')), circulos: s.querySelectorAll('circle').length }));
+  assert.equal(icone.paths.length, 1, 'um contorno só');
+  assert.match(icone.paths[0], /[zZ]\s*$/, 'contorno fechado');
+  assert.equal(icone.circulos, 1, 'o furo do meio');
   await p.getByRole('link', { name: 'Configurar Revy' }).click();
   await p.waitForURL('**/agente?id=revy');
   assert.equal(await p.locator('h1#t-config').textContent(), 'Configurar Revy');
@@ -89,7 +94,7 @@ test('colaborador: só o cartão da Revy', { skip: !CHROME, timeout: 60000 }, as
   assert.equal(await p.locator('.ag.novo').isHidden(), true);
 });
 
-test('aside: pedido pendente com Aceitar/Recusar/Ver na conversa, .cracha no cartão; decidir tira a linha', { skip: !CHROME, timeout: 60000 }, async t => {
+test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .cracha no cartão; decidir tira a linha', { skip: !CHROME, timeout: 60000 }, async t => {
   const decididos = [];
   const pedido = { id: 'ap1', agente: 'financas', caminho: 'telegram', titulo: 'Pagar a conta <b>de luz</b>?', criado: Date.now() - 120000, expira: Date.now() + 3600000 };
   const p = await subir(t, { rotas: async ctx => {
@@ -110,7 +115,7 @@ test('aside: pedido pendente com Aceitar/Recusar/Ver na conversa, .cracha no car
   assert.equal(await linha.count(), 1);
   assert.equal(await linha.locator('p').textContent(), 'Pagar a conta <b>de luz</b>?'); // texto escapado
   assert.equal(await linha.locator('a.acao').getAttribute('href'), '/conversa');
-  assert.deepEqual(await linha.locator('.acao').allTextContents(), ['Aceitar', 'Recusar', 'Ver na conversa']);
+  assert.deepEqual(await linha.locator('.acao').allTextContents(), ['Aceitar', 'Recusar', 'Abrir conversa'], 'o mesmo texto do sino e do cartão do quadro');
   await linha.locator('button[data-d=aceitar]').click();
   await p.waitForFunction(() => !document.querySelector('.aviso'));
   assert.equal(decididos.length, 1);
@@ -198,11 +203,12 @@ test('aside: pedido de colaborador para agente apagado diz "Agente apagado"', { 
   assert.equal(await p.locator('.aviso p').textContent(), 'Ana pediu pelo Agente apagado: X?');
 });
 
-test('colaborador: o próprio pedido mostra "Esperando o gustavo" e nenhum botão', { skip: !CHROME, timeout: 60000 }, async t => {
-  const pedido = { id: 'ap7', agente: 'revy', pessoa: 'ana', aprovador: 'gustavo', caminho: 'telegram', titulo: 'Enviar?', criado: Date.now(), expira: Date.now() + 3600000 };
+test('colaborador: o próprio pedido mostra "Esperando Marta decidir" (o nome, não o id) e nenhum botão', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedido = { id: 'ap7', agente: 'revy', pessoa: 'ana', aprovador: 'dono-1', aprovadorNome: 'Marta', caminho: 'telegram', titulo: 'Enviar?', criado: Date.now(), expira: Date.now() + 3600000 };
   const p = await subir(t, { dono: false, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
   const linha = p.locator('.aviso');
-  assert.match(await linha.textContent(), /Esperando o gustavo/);
+  assert.match(await linha.textContent(), /Esperando Marta decidir/);
+  assert.doesNotMatch(await linha.textContent(), /dono-1/);
   assert.equal(await linha.locator('button').count(), 0);
 });
 

@@ -1,15 +1,16 @@
 // Quadro do Desenvolvedor: os cards de /api/esteira/cards em colunas, a faixa só leitura do que roda na VPS e a releitura a cada 10 s.
+// Colunas e etapas com nome de dono (Entendendo o pedido, Plano para aprovar...); os ids da esteira ficam só no código.
+import { ondeDoCard, rotuloDaEtapa } from './esteira-conversa.mjs';
 // Título, repo, conta e motivo (que pode ter saída de comando) são texto de fora: entram sempre por textContent, nunca por innerHTML.
 const COLUNAS = [
-  { id: 'grill', nome: 'Grill', estados: ['grill', 'produto'], vazio: 'Nada em conversa.' },
-  { id: 'spec', nome: 'Spec para aprovar', estados: ['spec-para-aprovar'], vazio: 'Nenhuma spec esperando.' },
+  { id: 'grill', nome: 'Entendendo o pedido', estados: ['grill', 'produto'], vazio: 'Nada em conversa.' },
+  { id: 'spec', nome: 'Plano para aprovar', estados: ['spec-para-aprovar'], vazio: 'Nenhum plano esperando.' },
   { id: 'fila', nome: 'Na fila', estados: ['na-fila'], vazio: 'Fila vazia.' },
   { id: 'fazendo', nome: 'Fazendo', estados: ['fazendo'], vazio: 'Nada rodando.' },
   { id: 'travou', nome: 'Travou', estados: ['travou'], vazio: 'Nada travado.' },
-  { id: 'pr', nome: 'PR pronta', estados: ['pr-pronta'], vazio: 'Nenhuma PR esperando.' },
+  { id: 'pr', nome: 'Pronto para revisar', estados: ['pr-pronta'], vazio: 'Nada esperando revisão.' },
 ];
 const TERMINADOS = { id: 'feito', nome: 'Terminados', estados: ['feito', 'cancelado'], vazio: 'Nenhum card terminado.', fim: true };
-const ETAPA = { grill: 'Grill', produto: 'Spec', design: 'Design', aprovacao: 'Aprovação', dev: 'Dev', qa: 'QA', review: 'Review', seguranca: 'Segurança', pr: 'PR' };
 const ESTADO_FIM = { feito: 'Feito', cancelado: 'Cancelado' };
 const PERIODO = 10_000;
 
@@ -29,11 +30,13 @@ function cartao(c) {
   const a = el('a', 'card');
   a.dataset.estado = c.estado; a.dataset.numero = String(c.numero);
   a.href = c.conversa ? `/conversa?${agente ? `agente=${encodeURIComponent(agente)}&` : ''}abrir=${encodeURIComponent(c.conversa)}` : '/conversa';
-  // Card sem repo espera a resposta da pergunta do repo, na conversa dele.
-  a.append(c.repo ? el('span', 'repo', c.repo) : el('span', 'repo sem-repo', 'Repo: a escolher'), el('span', 'titulo', c.titulo ?? ''));
+  // Card sem repo espera a resposta da pergunta do repo, na conversa dele. O slug dono/repo só na dica.
+  const onde = ondeDoCard(c), repo = el('span', onde.texto ? 'repo' : 'repo sem-repo', onde.texto ?? 'Onde: a escolher');
+  if (onde.dica) repo.title = onde.dica;
+  a.append(repo, el('span', 'titulo', c.titulo ?? ''));
   const meta = el('div', 'meta');
   if (c.estado === 'feito' || c.estado === 'cancelado') meta.append(el('span', 'tag', ESTADO_FIM[c.estado]));
-  else if (c.etapa) meta.append(el('span', 'tag', ETAPA[c.etapa] ?? String(c.etapa)));
+  else if (c.etapa) meta.append(el('span', 'tag', rotuloDaEtapa(c.etapa)));
   if (Number.isFinite(c.volta) && c.volta > 0) meta.append(el('span', 'volta', `volta ${c.volta} de ${maxVoltas}`));
   // O DeepSeek não usa conta: o card diz o modelo, nunca a conta pessoal.
   meta.append(el('span', 'conta', c.modelo === 'claude-code-deepseek' ? c.modeloNome || 'Claude Code (DeepSeek)' : c.conta || 'pessoal'));
@@ -86,7 +89,7 @@ async function ler() {
     ]);
     cards = Array.isArray(c.cards) ? c.cards : [];
     $('quadro-erro').hidden = true;
-    if (v) desenharVps(v); else { $('vps-lista').replaceChildren(); $('vps-vazio').hidden = false; $('vps-vazio').textContent = 'Não deu para ler o que roda na VPS.'; }
+    if (v) desenharVps(v); else { $('vps-lista').replaceChildren(); $('vps-vazio').hidden = false; $('vps-vazio').textContent = 'Não deu para ler o que está rodando.'; }
     desenhar();
     $('quadro-status').textContent = '';
   } catch (e) {

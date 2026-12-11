@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { listarSkill, caminhoDaSkill, removerSkill, resumirSkills, salvarSkill, trocarContaDaSkill, erro } from './skills.mjs';
+import { listarSkill, caminhoDaSkill, removerSkill, resumirSkills, salvarSkill, trocarContaDaSkill, erro, tituloDaSkill } from './skills.mjs';
 import { estadoDosScripts, revogarScript } from '../../ops/skills/scripts.mjs';
 import { criarAgente } from './agente.mjs';
 import { exemplosDaPessoa } from './exemplos.mjs';
@@ -14,7 +14,7 @@ import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
 import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
-import { descreverHorario, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
+import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
 import { acaoRotina, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
@@ -38,7 +38,7 @@ import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidi
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
-import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, removerFoto, salvarNome } from './perfil.mjs';
+import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, removerFoto, salvarNome } from './perfil.mjs';
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
 import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
@@ -291,6 +291,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // A lista fica em disco para sobreviver ao reinício do painel.
   // O módulo de pessoas é lido a cada pedido: o deploy não reinicia o painel (moduloLigado em ops/comum/cliente.mjs).
   const pessoasLigado = () => moduloLigado('pessoas', raiz);
+  // A tela mostra cada pessoa pelo nome; sem cadastro legível, o id.
+  const nomeOuId = (id) => { try { return nomeDe(raiz, id); } catch { return id; } };
   // Voz: lido a cada pedido, como o de pessoas. Desligado, as rotas e os arquivos voz* não existem (404 de sempre).
   const vozLigada = () => moduloLigado('voz', raiz);
   // terminal: false no config/cliente.json: sem Claude Code no Chat (shell no host do painel).
@@ -507,7 +509,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/skills/lista') { resposta.setHeader('Cache-Control','no-store'); return json(200,{skills:resumirSkills(raiz)}); }
           if (caminho === '/api/skills') {
             const skill = new URL(pedido.url,'http://localhost').searchParams.get('skill');
-            return json(200,{skill,arquivos:listarSkill(raiz,skill),scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
+            const arquivos = listarSkill(raiz,skill);
+            return json(200,{skill,titulo:tituloDaSkill(arquivos.find(a=>a.nome==='SKILL.md')?.conteudo,skill),arquivos,scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
           }
           if (caminho === '/api/fontes/retorno') {
             dono();
@@ -621,7 +624,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
             return terminar(200,await readFile(f.caminho));
           }
-          if (caminho === '/api/projetos') return json(200,{...await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())}),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
+          // `nomes`: a tela mostra cada pessoa pelo nome, não pelo id (estadoProjetos guarda o formato de antes).
+          if (caminho === '/api/projetos') {
+            const e = await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())});
+            return json(200,{...e,nomes:Object.fromEntries((e.pessoas ?? []).map(id=>[id,nomeOuId(id)])),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
+          }
           if (caminho === '/api/projetos/colheita') return json(200,{...colheitaDe(raiz),csrf});
           if (caminho.startsWith('/api/projetos/')) {
             const [slug, sub, ...nomeParte] = caminho.slice(14).split('/');
@@ -673,7 +680,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === entrada).map(publica)});
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
-          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica)});
+          // pessoaNome/aprovadorNome: o pedido de colaborador mostra as pessoas pelo nome, não pelo id.
+          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica).map(a=>a.aprovador?{...a,pessoaNome:nomeOuId(a.pessoa),aprovadorNome:nomeOuId(a.aprovador)}:a)});
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') {
             // ?agente=<id>: só as conversas desse agente (a Revy inclui as antigas, sem agente). Só o dono fala com agentes.
@@ -707,7 +715,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/avisos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); resposta.setHeader('Cache-Control','no-store'); return json(200,lerAvisos(raiz)); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
+          // `donoNome`: a tela diz "Agente de Ana", não o id do perfil.
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>({...e,...(e.dono && {donoNome:nomeOuId(e.dono)})}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
@@ -742,8 +751,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               try { const atual = lerDaEmpresa(raiz,donoAtual,p.caminho); return {...p,atual,mudou:sha(atual) !== p.base}; }
               catch { return {...p,atual:null,mudou:true}; }
             });
-            if (!filaMultipessoa(raiz)) return json(200,{pendentes:lista});
-            return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
+            // O horário em palavras vai nos dois modos; `personalizado` diz à tela que o cron cru vai na dica.
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
+            return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
         const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : [])];

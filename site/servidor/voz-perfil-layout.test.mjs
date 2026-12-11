@@ -33,7 +33,7 @@ async function subir(t, { modulos = { voz: true }, voz } = {}) {
 }
 let navegadorUnico;
 test.after(async () => { await navegadorUnico?.close(); });
-async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, ...opcoes } = {}) {
+async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, rotas = {}, ...opcoes } = {}) {
   const srv = await subir(t, opcoes);
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: pessoa, senha: `senha-da-${pessoa}-123` }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
@@ -44,6 +44,7 @@ async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, ...opcoe
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   const p = await ctx.newPage();
   const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
+  for (const [padrao, f] of Object.entries(rotas)) await p.route(padrao, f);
   await p.goto(srv.url + '/perfil');
   await p.locator('#p-nome').waitFor();
   return { ...srv, p, pedidos, cookie: `${nome}=${valor}` };
@@ -104,7 +105,8 @@ test('dono: resumo, Editar abre o formulário, Salvar grava e atualiza o resumo;
   await p.getByLabel('E-mail').uncheck();
   await p.locator('#voz-form button[type="submit"]').click();
   await p.waitForFunction(() => document.querySelector('#voz-resumo').textContent === 'Fênix · Formal · voz Kore');
-  assert.match(await p.locator('#voz-msg').textContent(), /próxima chamada/);
+  await p.locator('.toast', { hasText: 'Salvo. Vale a partir da próxima chamada.' }).waitFor();
+  assert.equal(await p.locator('#voz-msg').textContent(), '');
   const arquivo = JSON.parse(await readFile(join(r.raiz, 'config', 'cliente.json'), 'utf8'));
   assert.deepEqual(arquivo.voz, { nome: 'Fênix', modo: 'formal', voz: 'Kore', paciencia: 'paciente', sensibilidade: 'alta', respostas: 'normais', camadas: { agenda: true, email: false, projetos: true } });
 });
@@ -155,4 +157,64 @@ test('perfil: sucesso vira aviso (toast) com role=status; erro e "Enviando" fica
   assert.equal(await p.locator('#cracha-msg').innerText(), 'Use uma foto png, jpg ou webp.');
   assert.equal(await p.locator('#cracha-msg').evaluate((e) => e.classList.contains('erro')), true);
   assert.equal(await semRolagem(p), true);
+});
+
+// Leitura que falha não é "nada usado": "Não consegui ler agora." com Tentar de novo; o erro cru não aparece.
+test('trocar senha com campo vazio: o erro aparece no formulário, não no balão do navegador', sem, async (t) => {
+  const { p } = await abrir(t);
+  await p.click('#senha-abrir');
+  assert.equal(await p.locator('#senha-form').evaluate((f) => f.noValidate), true, 'sem validação nativa');
+  await p.locator('#senha-form [type=submit]').click();
+  assert.equal(await p.locator('#senha-msg').textContent(), 'Preencha a senha atual.');
+  assert.equal(await p.locator('#senha-msg').evaluate((n) => n.classList.contains('erro')), true);
+  assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), 'true');
+  assert.equal(await p.locator('#s-atual').evaluate((n) => n === document.activeElement), true);
+  await p.fill('#s-atual', 'senha-da-ana-123');
+  // Digitar no campo já tira a marca de erro e a mensagem, sem esperar o próximo envio.
+  assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), null);
+  assert.equal(await p.locator('#senha-msg').textContent(), '');
+  await p.locator('#senha-form [type=submit]').click();
+  assert.equal(await p.locator('#senha-msg').textContent(), 'Preencha a senha nova.');
+  assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), null);
+});
+
+test('Meu uso: leitura que falha diz "Não consegui ler agora" com Tentar de novo; depois de ler, "Nada usado" é outra frase', sem, async (t) => {
+  let falhar = true;
+  const responder = (corpo) => (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.fulfill({ json: corpo }));
+  const { p } = await abrir(t, { modulos: {}, rotas: {
+    '**/api/estado': responder({ consumo: { pessoas: [{ id: 'ana', hoje: { usd: 0, porModelo: [] } }] } }),
+    '**/api/perfil/uso': responder({ mes: [] }),
+  } });
+  for (const id of ['#hoje-total', '#mes-total']) await p.locator(id, { hasText: 'Não consegui ler agora.' }).waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 2);
+  assert.equal(await p.getByText('ECONNREFUSED').count(), 0, 'o erro do servidor não vira texto da tela');
+  assert.equal(await p.getByText(/Sem leitura/).count(), 0);
+  // Tentar de novo pelo teclado e falhar de novo: o foco vai para o botão novo, não para o body.
+  await p.locator('#hoje-total + .tentar').focus();
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.activeElement?.matches('#hoje-total + .tentar'), null, { timeout: 5000 });
+  falhar = false;
+  await p.getByRole('button', { name: 'Tentar de novo' }).first().click();
+  await p.locator('#hoje-total', { hasText: 'Nada usado hoje.' }).waitFor();
+  await p.locator('#mes-total', { hasText: 'Nada usado este mês.' }).waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
+  await foto(p, 'perfil-uso-lido-1440.png');
+});
+
+test('Meu uso: /api/estado com 200 mas hoje: null (o servidor não leu o uso) também é "Não consegui ler agora"', sem, async (t) => {
+  const { p } = await abrir(t, { modulos: {}, rotas: {
+    '**/api/estado': (r) => r.fulfill({ json: { avisos: ['consumo: uso indisponível'], consumo: { pessoas: [{ id: 'ana', hoje: null }] } } }),
+    '**/api/perfil/uso': (r) => r.fulfill({ json: { mes: [] } }),
+  } });
+  await p.locator('#hoje-total', { hasText: 'Não consegui ler agora.' }).waitFor();
+  assert.equal(await p.locator('#hoje-total + .tentar').textContent(), 'Tentar de novo');
+  assert.equal(await p.getByText(/Sem leitura|Nada usado hoje/).count(), 0, 'falha de leitura não parece vazio');
+});
+
+test('Meu uso do colaborador: sem a coluna Hoje (o consumo do dia é só do dono), nada de "sem leitura"', sem, async (t) => {
+  const { p } = await abrir(t, { pessoa: 'bia', modulos: {}, rotas: { '**/api/perfil/uso': (r) => r.fulfill({ json: { mes: [] } }) } });
+  await p.locator('#mes-total', { hasText: 'Nada usado este mês.' }).waitFor();
+  await p.waitForFunction(() => document.getElementById('hoje-total').closest('.uso-col').hidden);
+  assert.equal(await p.locator('#hoje-total').isVisible(), false);
+  assert.equal(await p.getByText(/Sem leitura|Não consegui/).count(), 0);
 });

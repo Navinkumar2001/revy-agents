@@ -194,7 +194,7 @@ test('aviso novo traz negrito, bullets e Ver mais; o link ?fila=<id> abre o pop-
   await p.waitForLoadState('networkidle');
   pendentes.push(novo);
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  const aviso = p.locator('.notif-toast');
+  const aviso = p.locator('.notif-cartao');
   await aviso.waitFor();
   assert.equal(await aviso.locator('strong').innerText(), 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.');
   assert.match(await aviso.locator('ul').innerText(), /Tipo: Pendência[\s\S]*Prazo: 20\/11\/2026/);
@@ -218,14 +218,26 @@ test('fila de uma pessoa (sem multipessoa): cartão como hoje e nada de pop-up',
   assert.equal(await p.locator('dialog.fila-det').count(), 0);
 });
 
+test('fila de uma pessoa: a rotina proposta mostra o horário em palavras; o personalizado guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async t => {
+  const cron = (id, horario, quandoTexto, personalizado) => ({ id, tipo: 'cron', pessoa: 'ana', horario, quandoTexto, ...(personalizado && { personalizado }), pedido: 'resumir a caixa', enviaPara: [], acoes: [], criado: Date.now() });
+  const p = await pagina(t, { contexto: 'painel', pendentes: [cron('c1', '25 9 * * *', 'Todo dia, às 09:25'), cron('c2', '0 8 */2 * *', 'Horário personalizado', true)] });
+  await p.click('#notif-botao'); await p.waitForSelector('.fila-card');
+  const horarios = await p.locator('.fila-fatos dt', { hasText: 'Horário' }).evaluateAll(dts => dts.map(dt => [dt.nextElementSibling.textContent, dt.nextElementSibling.title]));
+  assert.deepEqual(horarios, [['Todo dia, às 09:25', ''], ['Horário personalizado', '0 8 */2 * *']]);
+});
+
 test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje', { skip: !CHROME, timeout: 60000 }, async t => {
   const pendentes = [];
   const p = await pagina(t, { contexto: 'painel', pendentes });
   await p.waitForLoadState('networkidle');
   pendentes.push({ ...proposta, pessoa: 'ana' });
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await p.locator('.notif-toast').waitFor();
-  assert.equal(await p.locator('.notif-toast').innerText(), 'Nova proposta de @ana');
+  // O aviso simples é o mesmo toast do painel, com "Ver" para abrir a gaveta.
+  await p.locator('.toast').waitFor();
+  assert.equal(await p.locator('.toast .toast-texto').innerText(), 'Nova proposta de @ana');
+  assert.equal(await p.locator('.notif-toast').count(), 0);
+  await p.locator('.toast').getByRole('button', { name: 'Ver' }).click();
+  await p.locator('.notif.aberta').waitFor();
   await p.goto(new URL(p.url()).origin + '/?fila=p1');
   await p.locator('.notif.aberta').waitFor();
   await p.waitForSelector('.fila-card');

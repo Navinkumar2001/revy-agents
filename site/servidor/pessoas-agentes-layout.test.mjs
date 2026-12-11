@@ -61,6 +61,21 @@ test('Pessoas: ligar Finanças na ficha da Ana manda a lista; "Todos" manda "tod
   assert.match(await p.locator('#agentes-pessoa').textContent(), /Todos os agentes/);
 });
 
+// O botão da casca (.editor-page) tem 44 px de altura mínima e fundo próprio no hover: a chave não pode herdar nenhum dos dois.
+test('Pessoas: as chaves de agente são interruptores de 44x26, a 1920 e a 390, e o hover não troca a cor', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const largura of [1920, 390]) {
+    const { p } = await subir(t, { caminho: '/pessoas?pessoa=ana', ana: {}, largura, altura: 900 });
+    await p.waitForSelector('#agentes-pessoa .troca');
+    const caixas = await p.locator('#agentes-pessoa .troca').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
+    assert.equal(caixas.length, 3);
+    for (const c of caixas) assert.deepEqual(c, [44, 26], `chave a ${largura}: ${c}`);
+    const fundo = () => p.locator('#agentes-todos').evaluate(e => getComputedStyle(e).backgroundColor);
+    const antes = await fundo();
+    await p.locator('#agentes-todos').hover();
+    assert.equal(await fundo(), antes, 'hover mantém a cor da chave desligada');
+  }
+});
+
 test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link leva a /pessoas', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', ana: { agentes: ['financas'] } });
   await p.waitForSelector('#quem-fala li');

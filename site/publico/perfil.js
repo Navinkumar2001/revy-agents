@@ -66,21 +66,40 @@ function listaModelos(ul, itens) {
     return li;
   }));
 }
-function total(id, usd, texto) { $(id).textContent = texto ?? dolar(usd); $(id).classList.toggle('sem', !!texto); }
+function total(id, usd, texto) {
+  $(id).textContent = texto ?? dolar(usd); $(id).classList.toggle('sem', !!texto);
+  $(id).parentElement.querySelector('.tentar')?.remove();
+}
+// Leitura que falhou não é "nada usado": diz que não deu para ler e oferece tentar de novo.
+function semLeitura(id, lista) {
+  // O foco que estava no total (veio de um Tentar de novo) vai para o botão novo, não para o body.
+  const comFoco = document.activeElement === $(id);
+  total(id, 0, 'Não consegui ler agora.'); $(lista).replaceChildren();
+  const b = el('button', 'tentar', 'Tentar de novo'); b.type = 'button';
+  b.addEventListener('click', () => { total(id, 0, 'Lendo…'); $(id).tabIndex = -1; $(id).focus(); carregarUso(); });
+  $(id).after(b);
+  if (comFoco) b.focus();
+}
 async function carregarUso() {
   try {
-    const e = await (await fetch('/api/estado', { cache: 'no-store' })).json();
-    const eu = e.consumo?.pessoas?.find(p => p.id === perfil.id);
-    if (!eu?.hoje) { total('hoje-total', 0, 'Sem leitura de hoje.'); }
-    else { total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []); }
-  } catch { total('hoje-total', 0, 'Sem leitura de hoje.'); }
+    const r = await fetch('/api/estado', { cache: 'no-store' });
+    // O consumo de hoje vem do /api/estado, que é só do dono: para o colaborador, a coluna Hoje não aparece.
+    if (r.status === 403) { $('hoje-total').closest('.uso-col').hidden = true; }
+    else {
+      if (!r.ok) throw new Error();
+      const eu = (await r.json()).consumo?.pessoas?.find(p => p.id === perfil.id);
+      // `hoje: null` é o servidor sem ler o uso (falha ou sem OpenClaw): erro de leitura, não dia vazio.
+      if (!eu?.hoje) throw new Error();
+      total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []);
+    }
+  } catch { semLeitura('hoje-total', 'hoje-modelos'); }
   try {
     const r = await fetch('/api/perfil/uso', { cache: 'no-store' });
     if (!r.ok) throw new Error();
     const { mes } = await r.json();
     total('mes-total', mes.reduce((s, m) => s + m.usd, 0), mes.length ? null : 'Nada usado este mês.');
     listaModelos($('mes-modelos'), mes);
-  } catch { total('mes-total', 0, 'Sem leitura do mês agora.'); }
+  } catch { semLeitura('mes-total', 'mes-modelos'); }
 }
 
 // ---- avisos no celular ----
@@ -105,8 +124,15 @@ function abrirSenha(aberto) {
 }
 $('senha-abrir').addEventListener('click', () => abrirSenha(true));
 $('senha-cancelar').addEventListener('click', () => abrirSenha(false));
+// Digitar no campo marcado tira a marca e a mensagem (mesma regra do formulário de nova pessoa em pessoas.js).
+$('senha-form').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); msg('senha-msg', ''); } });
 $('senha-form').addEventListener('submit', async e => {
   e.preventDefault();
+  // Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
+  const campos = [['s-atual', 'Preencha a senha atual.'], ['s-nova', 'Preencha a senha nova.'], ['s-conf', 'Repita a senha nova.']];
+  for (const [id] of campos) $(id).removeAttribute('aria-invalid');
+  const vazio = campos.find(([id]) => !$(id).value);
+  if (vazio) { $(vazio[0]).setAttribute('aria-invalid', 'true'); $(vazio[0]).focus(); return msg('senha-msg', vazio[1], true); }
   const nova = $('s-nova').value;
   if ([...nova].length < perfil.minSenha) return msg('senha-msg', `A senha nova precisa de pelo menos ${perfil.minSenha} letras ou números.`, true);
   if (nova !== $('s-conf').value) return msg('senha-msg', 'As duas senhas novas não são iguais.', true);
@@ -125,6 +151,6 @@ try {
   csrf = perfil.csrf; pintar(); estadoPush(); carregarUso();
   // A seção Voz só existe para o dono com o módulo ligado (o servidor manda `voz`); sem ela a página é a de sempre.
   // As contas do Claude, idem: só o dono com o módulo contasClaude ligado (o servidor manda `contasClaude`).
-  if (perfil.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: perfil.contasClaude, pedir, antes: $('senha-titulo').closest('section') })).catch(() => {});
-  if (perfil.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: perfil.voz, pedir, antes: $('senha-titulo').closest('section') })).catch(() => {});
+  if (perfil.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: perfil.contasClaude, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
+  if (perfil.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: perfil.voz, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
 } catch (e) { $('erro').textContent = e.message || 'Não foi possível abrir o perfil.'; $('erro').hidden = false; }

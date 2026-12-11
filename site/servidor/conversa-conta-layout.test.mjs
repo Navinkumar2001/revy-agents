@@ -79,7 +79,7 @@ for (const largura of [1440, 390]) {
     const sel = r.p.locator('#escolher-conta');
     await r.p.locator('#cc-conta').waitFor();
     assert.equal(await sel.inputValue(), 'pessoal');
-    assert.deepEqual(await sel.locator('option').allTextContents(), ['pessoal · 5h 34% · 7d 65%', 'trabalho']);
+    assert.deepEqual(await sel.locator('option').allTextContents(), ['pessoal · 5 horas: 34% · semana: 65%', 'trabalho']);
     assert.ok(await semRolagem(r.p));
     await foto(r.p, `conversa-conta-${largura}.png`);
     // A skill com conta-claude leva o seletor para a conta dela.

@@ -57,6 +57,7 @@ async function abrir(t, { largura, ligado = true } = {}) {
   await page.fill('#usuario', 'gustavo');
   await page.fill('#senha', 'senha-do-gustavo-123');
   await Promise.all([page.waitForURL(url + '/'), page.click('button[type=submit]')]);
+  await page.goto(url + '/mapa');   // / abre a Equipe; o Mapa mora em /mapa
   await page.waitForSelector('#nos-do-mapa [data-k="fonte:email"]', { state: 'attached' });
   await page.evaluate(() => document.querySelector('#nos-do-mapa [data-k="fonte:email"]').click());
   await page.waitForSelector('.ficha.on');

@@ -31,8 +31,10 @@ const vivo = f => !f.substituido;
 const comLinha = (f, caminho, hoje) => ({ ...f, caminho, linha: f.cru, situacao: situacao(f, hoje) });
 const fatosDe = (raiz, caminho, hoje) => caminho ? fatosDoArquivo(raiz, caminho).map(f => comLinha(f, caminho, hoje)) : [];
 
+// O título do MEMORY.md do cliente; sem ele, o slug em palavras ("cliente-alfa" vira "Cliente alfa"), nunca o slug cru.
+const emPalavras = (slug) => { const t = String(slug).replace(/[-_]+/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : String(slug); };
 function nomeDoCliente(raiz, cliente) {
-  try { return /^# (.+)$/m.exec(readFileSync(join(raiz, 'Spaces', cliente, 'MEMORY.md'), 'utf8'))?.[1].trim() || cliente; } catch { return cliente; }
+  try { return /^# (.+)$/m.exec(readFileSync(join(raiz, 'Spaces', cliente, 'MEMORY.md'), 'utf8'))?.[1].trim() || emPalavras(cliente); } catch { return emPalavras(cliente); }
 }
 
 async function filaDe(raiz) {

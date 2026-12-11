@@ -51,6 +51,16 @@ test('juntar: skill lida vira "Usando a skill <nome>"', () => {
   assert.equal(rotuloAtual(e), 'Usando a skill fonte…');
 });
 
+test('juntar: com o título da skill, o passo diz o título e guarda o slug à parte; sem título conhecido fica o slug', () => {
+  const titulos = { 'relatorio-semanal': 'Relatório da semana' }, e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', skill: 'relatorio-semanal' }], titulos);
+  assert.equal(e.passos[0].rotulo, 'Usando a skill Relatório da semana');
+  assert.equal(e.passos[0].skill, 'relatorio-semanal');
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'a', skill: 'relatorio-semanal', ms: 1200, ok: true }, { tipo: 'passo', fase: 'fim', id: 'b', skill: 'sem-titulo', ok: true }], titulos);
+  assert.equal(e.passos[0].rotulo, 'Usando a skill Relatório da semana');
+  assert.deepEqual([e.passos[1].rotulo, e.passos[1].skill], ['Usando a skill sem-titulo', 'sem-titulo']);
+});
+
 test('juntar: um novo turno zera o anterior; fim sem início vira passo pronto', () => {
   const e = novoPassos();
   juntar(e, [{ tipo: 'pensamento', texto: 'velho' }, { tipo: 'inicio' }, { tipo: 'passo', fase: 'fim', id: 'z', rotulo: 'R', ms: 5, ok: true }]);
@@ -157,7 +167,7 @@ test("juntar: o caminho do pedido sobrevive só se for telegram ou whatsapp", ()
 
 test('juntar: etapa da esteira vira divisor; pergunta fica guardada e o início zera', () => {
   const e = juntar(novoPassos(), [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'pergunta', id: 'q1', perguntas: [{ question: 'x' }] }]);
-  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok, p.divisor]), [['Dev começou', true, true]]);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok, p.divisor]), [['Começou a etapa Fazer', true, true]]);
   assert.deepEqual(e.perguntas, [{ id: 'q1', perguntas: [{ question: 'x' }] }]);
   juntar(e, [{ tipo: 'inicio' }]);
   assert.deepEqual(e.perguntas, []);

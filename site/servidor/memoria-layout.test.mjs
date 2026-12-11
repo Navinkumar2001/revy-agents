@@ -94,6 +94,24 @@ for (const largura of [1440, 390]) {
   });
 }
 
+test('projeto em palavras do dono: cliente e pessoas pelo nome, contagem sem jargão, salvar sem "(git: …)"', { skip: !CHROME }, async t => {
+  const { p, raiz } = await pagina(t, { modulos: { memoriaProjetos: true } });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, 'bia-souza': {} }));
+  await p.reload(); await p.waitForSelector('#cartoes .cartao');
+  const contas = await cartao(p, 'Projeto Alfa').locator('.contas').textContent();
+  assert.doesNotMatch(contas, /\d seu sim/, 'não "1 seu sim"');
+  assert.match(contas, /1 pede seu sim/);
+  await cartao(p, 'Projeto Alfa').click();
+  await p.waitForSelector('#abas button');
+  assert.equal(await p.locator('#cracha-meta').textContent(), 'Cliente alfa', 'sem o slug cliente-alfa');
+  await p.locator('#abas button', { hasText: 'Instruções' }).click();
+  assert.deepEqual(await p.locator('#colabs label').allTextContents(), ['Bia Souza']);
+  await p.fill('#p-instr', 'Instrução nova.');
+  await p.click('#salvar');
+  await p.locator('.toast').waitFor();
+  assert.equal(await p.locator('.toast-texto').textContent(), 'Projeto salvo.');
+});
+
 test('390px: fonte longa do Proposto quebra dentro do cartão e o atrasado não é cortado', { skip: !CHROME }, async t => {
   const longa = 'Gmail "Troca de responsável" de Carla (carla@exemplo.test), 5 dez';
   const { p } = await pagina(t, { modulos: { memoriaProjetos: true }, largura: 390, fonte: longa });
