@@ -129,13 +129,16 @@ export function auditarHtml(status, html) {
   return { fraco: sinais.length > 0, sinais };
 }
 
+/** O limite da Fila: o do nicho, senão o do bloco `prospeccao` do agente (`limites`), senão `PROSPECCAO_PADRAO.fila`. */
+const limiteDe = (campo, nicho, limites) => nicho?.[campo] ?? limites?.[campo] ?? PROSPECCAO_PADRAO.fila[campo];
+
 /**
  * Critérios na ordem antiga. Antes de tudo, um nome que contém um trecho de `listas.ignorar` sai como "já abordada"
  * (as iscas de fila.mjs:57-59 do antigo, agora dado). Depois: categoria, franquia, região, avaliações, nota, celular,
  * já abordada (id ou nome normalizado em `jaVistos`) e, por último, "telefone repetido" (`tel:<chave>` em `jaVistos`).
- * Nota mínima, avaliações mínimas e exige celular: o nicho vale sobre `limites`.
+ * Região vazia não filtra. Nota mínima, avaliações mínimas e exige celular: ver `limiteDe`.
  */
-export function avaliarLoja(loja, { nicho, listas = LISTAS_PADRAO, limites = PROSPECCAO_PADRAO.fila, jaVistos = new Set() }) {
+export function avaliarLoja(loja, { nicho, listas = LISTAS_PADRAO, limites, jaVistos = new Set() }) {
   const nomeN = normalizar(loja.nome);
   const ignorados = memo(trechosIgnorados, listas.ignorar ?? [], (l) => l.map(normalizar).filter(Boolean));
   if (ignorados.some((p) => nomeN.includes(p))) return { entra: false, motivo: "já abordada" };
@@ -146,12 +149,13 @@ export function avaliarLoja(loja, { nicho, listas = LISTAS_PADRAO, limites = PRO
   }
   const franquias = memo(regexesDasFranquias, listas.franquias ?? [], (l) => l.filter((f) => f.trim()).map(regexFranquia));
   if (franquias.some((r) => r.test(loja.nome))) return { entra: false, motivo: "franquia" };
-  if (!(listas.regiao ?? []).some((c) => mesmaCidade(c, loja.cidade))) {
+  const regiao = listas.regiao ?? [];
+  if (regiao.length && !regiao.some((c) => mesmaCidade(c, loja.cidade))) {
     return { entra: false, motivo: "fora da região liberada" };
   }
-  const notaMin = nicho.notaMin ?? limites.notaMin;
-  const avaliacoesMin = nicho.avaliacoesMin ?? limites.avaliacoesMin;
-  const exigeCelular = nicho.exigeCelular ?? limites.exigeCelular;
+  const notaMin = limiteDe("notaMin", nicho, limites);
+  const avaliacoesMin = limiteDe("avaliacoesMin", nicho, limites);
+  const exigeCelular = limiteDe("exigeCelular", nicho, limites);
   if (loja.avaliacoes < avaliacoesMin) return { entra: false, motivo: "poucas avaliações" };
   if (!(loja.nota >= notaMin)) return { entra: false, motivo: "nota baixa" };
   if (exigeCelular && (!loja.telefone || !ehCelular(loja.telefone))) {
@@ -171,13 +175,15 @@ export function ordenarFila(itens) {
 }
 
 /**
- * Grava nota, avaliações e foto nos leads em `fila` cuja loja voltou na busca (por `placeId`); nota abaixo de 4 sai com
- * 'nota baixa'. Muda os próprios leads recebidos; quem não está em `fila` não muda. Quem grava é quem chama.
+ * Grava nota, avaliações e foto nos leads em `fila` cuja loja voltou na busca (por `placeId`); nota abaixo da mínima
+ * (`limiteDe`: nicho, agente, padrão 4) sai com 'nota baixa'. Muda os próprios leads recebidos; quem não está em `fila` não muda. Quem grava é quem chama.
  * @param {Object[]} leadsNaFila
  * @param {Loja[]} lojas
+ * @param {{ nicho?: Object, limites?: Object }} [opcoes] o nicho dos leads e o bloco `fila` do agente
  * @returns {{ mudados: Object[], cortados: number[] }}
  */
-export function completarFila(leadsNaFila, lojas) {
+export function completarFila(leadsNaFila, lojas, { nicho, limites } = {}) {
+  const notaMin = limiteDe("notaMin", nicho, limites);
   const porLugar = new Map(leadsNaFila.filter((l) => l.placeId).map((l) => [l.placeId, l]));
   const mudados = new Set();
   const cortados = [];
@@ -188,7 +194,7 @@ export function completarFila(leadsNaFila, lojas) {
     l.avaliacoes = loja.avaliacoes;
     l.foto = loja.foto ?? null;
     mudados.add(l);
-    if (!(loja.nota >= 4)) { marcarPerdido(l, "nota baixa"); cortados.push(l.id); }
+    if (!(loja.nota >= notaMin)) { marcarPerdido(l, "nota baixa"); cortados.push(l.id); }
   }
   return { mudados: [...mudados], cortados };
 }

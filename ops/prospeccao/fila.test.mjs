@@ -215,6 +215,31 @@ test("limites: o nicho vale sobre os do agente", () => {
   assert.equal(avaliarLoja({ ...base, avaliacoes: 20 }, { ...ctx, limites: { ...limites, avaliacoesMin: 30 } }).motivo, "poucas avaliações");
 });
 
+test("região vazia não filtra; preenchida filtra como o antigo", () => {
+  const semRegiao = { ...ctx, listas: { ...LISTAS, regiao: [] } };
+  for (const cidade of ["Caxias do Sul", "", "Porto Alegre"]) assert.equal(avaliarLoja({ ...base, cidade }, semRegiao).entra, true, cidade);
+  assert.equal(avaliarLoja({ ...base, cidade: "Caxias do Sul" }, { ...ctx, listas: { ...LISTAS, regiao: undefined } }).entra, true);
+  assert.equal(avaliarLoja({ ...base, cidade: "Caxias do Sul" }, ctx).motivo, "fora da região liberada");
+  assert.equal(avaliarLoja({ ...base, cidade: "" }, ctx).motivo, "fora da região liberada");
+  assert.equal(avaliarLoja({ ...base, cidade: "Sao Leopoldo" }, ctx).entra, true);
+});
+
+test("limites: nicho, depois o bloco do agente, depois o padrão (4 / 15)", () => {
+  assert.equal(avaliarLoja({ ...base, nota: 3.9 }, { ...ctx, limites: undefined }).motivo, "nota baixa");
+  assert.equal(avaliarLoja({ ...base, avaliacoes: 14 }, { ...ctx, limites: undefined }).motivo, "poucas avaliações");
+  assert.equal(avaliarLoja({ ...base, avaliacoes: 14 }, { ...ctx, limites: {} }).motivo, "poucas avaliações");
+  assert.equal(avaliarLoja({ ...base, nota: 4.2 }, { ...ctx, limites: { notaMin: 4.5 } }).motivo, "nota baixa");
+  assert.equal(avaliarLoja({ ...base, nota: 4.2 }, { ...ctx, nicho: { ...NICHOS.moveis, notaMin: 4 }, limites: { notaMin: 4.5 } }).entra, true);
+});
+
+test("completarFila corta pela nota mínima do nicho, do agente ou do padrão", () => {
+  const leads = () => [{ id: 1, placeId: "a", etapa: "fila" }, { id: 2, placeId: "b", etapa: "fila" }];
+  const lojas = [{ ...base, id: "a", nota: 4.3 }, { ...base, id: "b", nota: 3.9 }];
+  assert.deepEqual(completarFila(leads(), lojas).cortados, [2]);
+  assert.deepEqual(completarFila(leads(), lojas, { limites: { notaMin: 4.5 } }).cortados, [1, 2]);
+  assert.deepEqual(completarFila(leads(), lojas, { nicho: { ...NICHOS.moveis, notaMin: 3.5 }, limites: { notaMin: 4.5 } }).cortados, []);
+});
+
 test("textoDoHtml tira marcação, script e estilo e devolve só texto", () => {
   const html = '<html><head><style>p{color:red}</style><script>alert("x")</script></head>'
     + '<body><h1>Loja&nbsp;Exemplo &amp; Cia</h1><!-- nota --><p onclick="x()">Rua   Exemplo,\n 1</p><noscript>sem js</noscript></body></html>';
