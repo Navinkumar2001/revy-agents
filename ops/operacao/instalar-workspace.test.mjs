@@ -23,7 +23,7 @@ const CLIENTE_DA_SPEC = {
   projetoBanco: "revy-banco",
   pastaDados: ".local/share/revy",
   canalMotor: "estavel",
-  terminal: true,
+  terminal: false,
   ocultar: ["tela", "whatsapp", "telegram"],
   esteira: { donosMain: [], orgsBarradas: [], qaBarrado: [] },
   modulos: { pessoas: true, memoriaProjetos: true, entrevista: true, promocaoMemoria: true, contasClaude: true },
@@ -336,7 +336,7 @@ test("instalacao.json grava o workspace, o dono e os nomes escritos no cliente.j
 });
 
 test("o conselho de nomes próprios traz o cliente.json inteiro do modelo, com local: true, para a instalação seguir local", () => {
-  assert.equal(COMO_TER_NOMES_PROPRIOS, 'grave no config/cliente.json dele {"nome":"Ana","local":true,"perfil":"ana","prefixoUnits":"ana-","rotuloMac":"dev.ana.","projetoBanco":"ana-banco","pastaDados":".local/share/ana","canalMotor":"estavel","terminal":true,"ocultar":["tela","whatsapp","telegram"],"esteira":{"donosMain":[],"orgsBarradas":[],"qaBarrado":[]},"modulos":{"pessoas":true,"memoriaProjetos":true,"entrevista":true,"promocaoMemoria":true,"contasClaude":true}}, trocando "ana" por um nome só seu');
+  assert.equal(COMO_TER_NOMES_PROPRIOS, 'grave no config/cliente.json dele {"nome":"Ana","local":true,"perfil":"ana","prefixoUnits":"ana-","rotuloMac":"dev.ana.","projetoBanco":"ana-banco","pastaDados":".local/share/ana","canalMotor":"estavel","terminal":false,"ocultar":["tela","whatsapp","telegram"],"esteira":{"donosMain":[],"orgsBarradas":[],"qaBarrado":[]},"modulos":{"pessoas":true,"memoriaProjetos":true,"entrevista":true,"promocaoMemoria":true,"contasClaude":true}}, trocando "ana" por um nome só seu');
 });
 
 test("mesmo workspace com outra caixa: no Windows é o mesmo, no Linux é outro", (t) => {
@@ -378,4 +378,11 @@ test("o workspace criado passa no lint sem erro", (t) => {
   const erros = r.categorias.filter((c) => c.nivel === "erro").flatMap((c) => c.achados.map((a) => `${a.arquivo}: ${a.mensagem}`));
   assert.deepEqual(erros, []);
   assert.equal(r.contagem.erros, 0);
+});
+
+test("workspace novo nasce sem terminal; o padrão de quem não tem o campo não muda", async () => {
+  const { PADRAO_CLIENTE } = await import("../comum/cliente.mjs");
+  const { MODELO_WORKSPACE } = await import("./instalar-workspace.mjs");
+  assert.equal(JSON.parse(readFileSync(join(MODELO_WORKSPACE, "config", "cliente.json"), "utf8")).terminal, false);
+  assert.equal(PADRAO_CLIENTE.terminal, true);
 });
