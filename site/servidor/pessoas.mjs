@@ -2,7 +2,7 @@
 // exceções por tool, contas da equipe e "agir sem aprovação". Só o dono chega aqui (o servidor confere antes). Número não sai:
 // a tela só diz se a pessoa tem Telegram ligado.
 import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, registrar, sincronizar } from '../../ops/pessoas/pessoa.mjs';
-import { variavelDoToken } from '../../ops/pessoas/pessoa-base.mjs';
+import { slugDaPessoa, variavelDoToken } from '../../ops/pessoas/pessoa-base.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
@@ -109,7 +109,7 @@ export function salvarPessoa(raiz, dados, agora = Date.now()) {
 }
 
 // Cadastro pelo painel: nome como a pessoa é chamada e o celular. O perfil (slug) sai do nome sem acento;
-export const slugDoNome = nome => String(nome ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^[0-9-]+/, '').slice(0, 30).replace(/-+$/, '');
+export const slugDoNome = slugDaPessoa;
 export function celularBr(texto) {
   const d = String(texto ?? '').replace(/\D/g, '');
   const com = d.length === 10 || d.length === 11 ? '55' + d : d;

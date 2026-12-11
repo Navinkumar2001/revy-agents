@@ -1,0 +1,33 @@
+.env
+.env.*
+*.key
+*.pem
+secrets/
+credentials.json
+composio-*.json
+openclaw-config.local.json
+.DS_Store
+node_modules
+# segredos
+!.env.example
+*.p12
+credentials*.json
+*token*.json
+!ops/arquivos/teste/design/tokens.json
+# o design system da empresa é versionado: é a fonte dos arquivos gerados
+!Resources/design/tokens.json
+# estado local do brain: tokens OAuth, logs, leituras
+estado/
+# área privada: os arquivos de entrada são cópias geradas (ops/pessoas/pessoa.mjs)
+privado/*/AGENTS.md
+privado/*/RULES.md
+privado/*/SOUL.md
+privado/*/IDENTITY.md
+privado/*/USER.md
+privado/*/WORKSPACE.md
+privado/*/TOOLS.md
+privado/*/SKILLS.md
+privado/*/HEARTBEAT.md
+privado/*/BOOTSTRAP.md
+privado/*/EQUIPE.md
+privado/*/.openclaw/
