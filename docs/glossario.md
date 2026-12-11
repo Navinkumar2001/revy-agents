@@ -1,0 +1,27 @@
+# Glossário
+
+Palavras em português que o código e os commits usam. Uma linha cada; o detalhe está no arquivo indicado.
+
+| Termo | Significa | Onde |
+|---|---|---|
+| **motor** | Este repo: o código igual para todo cliente. | `AGENTS.md` |
+| **workspace** | O repo de dados de um cliente (config, pessoas, skills, projetos, `.env`). | `ops/comum/raizes.mjs` |
+| **Revy** | O produto e o agente padrão de cada pessoa; sempre existe. | `ops/agente/agentes.mjs` |
+| **dono** | A pessoa com `dono: true` no registro (nos comentários, às vezes "dona"). Aprova ações. | `ops/pessoas/pessoa.mjs` |
+| **colaborador** | Pessoa do registro que não é o dono. | `ops/pessoas/pessoa.mjs` |
+| **agente** | Persona de uma pessoa, com trabalho e contas próprios (`financas`, `vendas`...). | `config/agentes.json` |
+| **entrada** | O id que o gateway usa para um agente: `pessoa` (Revy) ou `pessoa--agente`. | `ops/agente/agentes.mjs` |
+| **brain** | A pasta de conhecimento do cliente que o agente lê e propõe mudanças. Nome antigo do motor também. | `ops/empresa/brain.mjs` |
+| **proposta** | Mudança no brain sugerida pelo agente; só entra depois do "sim". | `ops/empresa/fila.mjs` |
+| **"sim"** | A aprovação do dono antes de ação com efeito fora da conversa. | `ops/aprovacao/aprovacao.mjs` |
+| **rotina** | Tarefa agendada que o agente roda no horário. | `ops/aprovacao/rotinas.mjs` |
+| **módulo** | Peça ligável em `modulos` de `config/cliente.json`; desligado por padrão. | `ops/comum/cliente.mjs` |
+| **esteira** | A linha pedido -> PR do agente Desenvolvedor. | `ops/esteira/` |
+| **card** | Um pedido dentro da esteira, com número, estado e diário de eventos. | `ops/esteira/cards.mjs` |
+| **etapa** | Passo do card: `grill`, `produto`, `design`, `dev`, `qa`, `review`, `seguranca`. | `ops/esteira/config.mjs` |
+| **rodada** | Uma execução de etapa (um `claude`); só a rodada dona do `despacho` do card grava. | `ops/esteira/esteira.mjs` |
+| **volta** | Um ciclo Dev + checagem (ou QA, review) dentro do card. | `ops/esteira/freios.mjs` |
+| **freios** | Limites que travam o card: voltas, sem progresso, mesma falha. | `ops/esteira/freios.mjs` |
+| **tique** | O despachante periódico da esteira. | `ops/esteira/esteira.mjs` |
+| **delegação** | A Revy passa um pedido a outro agente da mesma pessoa. | `ops/agente/delegacao.mjs` |
+| **canal** | Telegram, WhatsApp ou painel; por onde a pessoa fala. | `ops/canal/` |

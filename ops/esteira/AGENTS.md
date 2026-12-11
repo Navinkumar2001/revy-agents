@@ -1,0 +1,30 @@
+# ops/esteira
+
+A esteira do agente **Desenvolvedor**: do pedido do dono até uma PR aberta. Um `claude` por etapa; o dono responde
+as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cliente.json`. Vocabulário: `docs/glossario.md`.
+
+## Entradas
+
+- `esteira.mjs`: `criarEsteira(...)`, o orquestrador. `tique` despacha a fila em segundo plano (Dev, checagem, PR) e vigia PRs
+  fechadas; `recuperar` roda quando o painel sobe. O painel o chama a cada 60 s (`tiqueSeLigado`, `site/servidor/server.mjs`).
+- `config.mjs`: `ETAPAS`, `ESTEIRA_PADRAO` (etapas ligadas, repos, freios), `validarEsteira`, `ehOBrain`.
+- `etapas.mjs`: ordem das etapas, skills de cada uma (`SKILLS_DA_ETAPA`) e quando uma etapa está pronta. Funções puras.
+- `cards.mjs`: cards e diário de eventos no Postgres (`esteira_cards`, `esteira_eventos`). Toda função recebe o `banco` primeiro.
+- `freios.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
+- `checagem.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo.
+- `pasta.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace.
+- `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`.
+- Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
+
+## Invariantes
+
+- O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos e as perguntas esperando resposta.
+- Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `esteira.mjs`).
+- O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge; PR é o fim do trabalho.
+- Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`); o dono reabre a etapa com Retomar.
+- Etapas e freios são config, não código: mudar o padrão em `config.mjs` e em `config.test.mjs` juntos.
+
+## Testar
+
+Um arquivo por vez: `node --test ops/esteira/freios.test.mjs`. `cards`, `pasta` e `esteira` usam Postgres e pulam sem
+`BRAIN_DB_URL_TESTE` (`ops/testes/banco-teste.mjs`). Regras gerais: `AGENTS.md` da raiz.
