@@ -347,8 +347,8 @@ test('Desenvolvedor: sem a seção Freios, e o salvar não manda freios (ficam n
 const TOKEN = '123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><path fill="#fff" d="M0 0h29v29H0z"/><path d="M4 4h7v7H4zM18 4h7v7h-7zM4 18h7v7H4zM14 14h3v3h-3z"/></svg>';
 const BOT = { usuario: 'financas_k3f9_bot', link: 'https://t.me/financas_k3f9_bot' };
-function botFalso({ bot = null, conectado = bot !== null, conectar = null } = {}) {
-  const estado = { bot, conectado, quem: [{ pessoa: 'ana', nome: 'Ana', temTelegram: true }, { pessoa: 'bia', nome: 'Bia', temTelegram: false }] };
+function botFalso({ bot = null, conectado = bot !== null, conectar = null, extra = {} } = {}) {
+  const estado = { bot, conectado, ...extra };
   const pedidos = [];
   const anotar = (rota, r) => pedidos.push({ rota, url: r.request().url(), csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON?.() ?? null });
   const rotas = async (ctx) => {
@@ -366,7 +366,8 @@ function botFalso({ bot = null, conectado = bot !== null, conectar = null } = {}
 }
 
 test('Telegram: sem bot, "Conectar no Telegram" abre o passo guiado; Conectar manda o token e mostra "Conectado: @…" com o QR', { skip: !CHROME, timeout: 60000 }, async t => {
-  const falso = botFalso();
+  // O servidor de antes mandava `quem` no estado; a tela não mostra essa lista nem se ela vier.
+  const falso = botFalso({ extra: { quem: [{ pessoa: 'ana', nome: 'Ana', temTelegram: true }, { pessoa: 'bia', nome: 'Bia', temTelegram: false }] } });
   const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: falso.rotas });
   const bloco = p.locator('#telegram');
   await bloco.waitFor();
@@ -399,8 +400,9 @@ test('Telegram: sem bot, "Conectar no Telegram" abre o passo guiado; Conectar ma
   assert.equal(await p.locator('.toast').textContent(), 'Conectado');
   // O token não fica na página: nem no campo (que sumiu), nem no HTML.
   assert.equal(await p.evaluate((tk) => document.documentElement.outerHTML.includes(tk) || [...document.querySelectorAll('input')].some((i) => i.value.includes(tk)), TOKEN), false);
-  assert.match(await bloco.locator('li', { hasText: 'Bia' }).textContent(), /sem Telegram/);
-  assert.doesNotMatch(await bloco.locator('li', { hasText: 'Ana' }).textContent(), /sem Telegram/);
+  // Quem fala com ele já está no bloco de cima: o Telegram não repete a lista.
+  assert.doesNotMatch(await bloco.textContent(), /Quem fala por ali|sem Telegram/);
+  assert.equal(await bloco.locator('ul').count(), 0);
 });
 
 test('Telegram: token recusado (400) aparece no alerta do bloco e o token continua no campo', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -451,6 +453,18 @@ test('Telegram: bot que o Telegram recusa mostra o aviso e "Trocar token" abre o
   await campo.fill(TOKEN);
   await bloco.getByRole('button', { name: 'Conectar', exact: true }).click();
   await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
+});
+
+test('Telegram: sem conseguir conferir o bot (conectado null), "não consegui conferir agora", sem "Trocar token"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const falso = botFalso({ bot: BOT, conectado: null });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: falso.rotas });
+  const bloco = p.locator('#telegram');
+  await bloco.getByText('Conectado: @financas_k3f9_bot · não consegui conferir agora').waitFor();
+  assert.equal(await bloco.getByRole('button', { name: 'Trocar token' }).count(), 0);
+  assert.doesNotMatch(await bloco.textContent(), /recusou/);
+  assert.equal(await bloco.locator('img.tg-qr').count(), 1);
+  assert.equal(await bloco.getByRole('link', { name: 't.me/financas_k3f9_bot' }).count(), 1);
+  assert.equal(await bloco.getByRole('button', { name: 'Desconectar' }).count(), 1);
 });
 
 test('Telegram: o bloco não existe na Revy nem com o módulo desligado (409 do servidor de verdade)', { skip: !CHROME, timeout: 60000 }, async t => {

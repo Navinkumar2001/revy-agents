@@ -40,11 +40,12 @@ async function fixture(t, { ligado = true } = {}) {
 }
 
 // Telegram falso: cada token conhecido responde o getMe do bot dele; o resto é 401. `rede` faz o fetch lançar.
-function telegramFalso({ rede = false } = {}) {
+function telegramFalso({ rede = false, status = null } = {}) {
   const bots = { [TOKEN]: { id: 123456789, username: 'financas_k3f9_bot' }, [OUTRO]: { id: 555555555, username: 'agenda_x7p2_bot' }, [REVY]: { id: 987654321, username: 'revy_principal_bot' } };
   const f = async (url) => {
     f.n++;
     if (rede) throw new TypeError(`fetch failed ${url}`);
+    if (status) return { ok: false, status, json: async () => ({ ok: false, error_code: status, description: 'x' }) };
     const token = /\/bot([^/]+)\/getMe$/.exec(url)?.[1], bot = bots[token];
     const corpo = bot ? { ok: true, result: { ...bot, is_bot: true } } : { ok: false, error_code: 401, description: 'Unauthorized' };
     return { ok: Boolean(bot), status: bot ? 200 : 401, json: async () => corpo };
@@ -107,8 +108,11 @@ test('token recusado ou fora do formato: 400 com a frase, .env intacto; rede for
       (e) => e.status === 400 && e.message === 'Esse token não funcionou. Copie de novo a mensagem do BotFather.' && !e.message.includes(ruim), String(token));
     assert.deepEqual(g.ordem, []);
   }
-  await assert.rejects(conectarTelegram({ raiz, id: 'financas', token: TOKEN, ...gateway(), buscar: telegramFalso({ rede: true }), env: {} }),
-    (e) => e.status === 502 && !e.message.includes(TOKEN));
+  // Rede fora, 429 ou 5xx: não dá para conferir; nunca vira token recusado.
+  for (const buscar of [telegramFalso({ rede: true }), telegramFalso({ status: 429 }), telegramFalso({ status: 503 })]) {
+    await assert.rejects(conectarTelegram({ raiz, id: 'financas', token: TOKEN, ...gateway(), buscar, env: {} }),
+      (e) => e.status === 502 && e.message === 'Não consegui falar com o Telegram agora. Tente de novo em instantes.');
+  }
   assert.equal(env(raiz), antes); assert.equal(registro(raiz), regAntes);
 });
 
@@ -212,7 +216,8 @@ test('estadoTelegram: bot, link, quem usa e o getMe guardado por 5 min; sem bot,
   const sem = await estadoTelegram({ raiz, id: 'financas', buscar: telegramFalso(), agora: 0 });
   assert.equal(sem.bot, null); assert.equal(sem.conectado, false);
   assert.match(sem.sugestao.usuario, /^financas_[a-z0-9]{4}_bot$/); assert.equal(sem.sugestao.nome, 'Finanças');
-  assert.deepEqual(sem.quem.map((q) => [q.pessoa, q.temTelegram]), [['ana', true], ['bia', false], ['dono', true]]);
+  // Quem fala com o agente já aparece no bloco "Quem fala com ele": o estado do Telegram não repete a lista.
+  assert.equal(Object.hasOwn(sem, 'quem'), false);
   await conectar(raiz).r;
   const buscar = telegramFalso();
   const e = await estadoTelegram({ raiz, id: 'financas', buscar, agora: 1000 });
@@ -229,6 +234,23 @@ test('estadoTelegram: bot, link, quem usa e o getMe guardado por 5 min; sem bot,
   assert.equal(caiu.conectado, false);
   await assert.rejects(estadoTelegram({ raiz, id: 'revy', buscar, agora: 0 }), (e) => e.status === 400);
   await assert.rejects(estadoTelegram({ raiz, id: 'nao-existe', buscar, agora: 0 }), (e) => e.status === 404);
+});
+
+test('estadoTelegram: sem conseguir conferir (rede, 429, 5xx), conectado é null e nada fica guardado', async (t) => {
+  const raiz = await fixture(t); await conectar(raiz).r;
+  let agora = 0;
+  for (const buscar of [telegramFalso({ rede: true }), telegramFalso({ status: 429 }), telegramFalso({ status: 502 })]) {
+    agora += 1000;
+    const e = await estadoTelegram({ raiz, id: 'financas', buscar, agora });
+    assert.equal(e.conectado, null); assert.equal(e.bot.usuario, 'financas_k3f9_bot');
+  }
+  // O próximo pedido pergunta de novo (nada guardado) e, com o Telegram de volta, vê o bot.
+  const volta = telegramFalso();
+  assert.equal((await estadoTelegram({ raiz, id: 'financas', buscar: volta, agora: agora + 1 })).conectado, true);
+  assert.equal(volta.n, 1);
+  // 401: recusado de verdade.
+  await writeFile(join(raiz, '.env'), 'TELEGRAM_BOT_TOKEN_FINANCAS=111111111:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\n');
+  assert.equal((await estadoTelegram({ raiz, id: 'financas', buscar: telegramFalso(), agora: agora + 10 * 60_000 })).conectado, false);
 });
 
 // Servidor de verdade (criarServidor) com gateway e Telegram falsos.

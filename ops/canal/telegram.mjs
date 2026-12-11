@@ -118,10 +118,12 @@ export async function consultarBot(token, { buscar = fetch, tempoMs = 5_000 } = 
 export const TOKEN_BOT = /^\d{5,15}:[A-Za-z0-9_-]{30,80}$/;
 
 // Lê o bot por trás do token (getMe). Nunca lança e nunca devolve o token nem a URL (ela o contém).
+// `motivo: "rede"` quer dizer que não deu para conferir (fetch que falha, 429 ou 5xx) e não diz nada do token; o resto é "recusado".
 export async function lerBot(token, { buscar = fetch, tempoMs = 5_000 } = {}) {
   if (typeof token !== "string" || !TOKEN_BOT.test(token)) return { ok: false, motivo: "formato" };
   try {
     const resposta = await buscar(`${API}/bot${token}/getMe`, { signal: AbortSignal.timeout(tempoMs) });
+    if (resposta.status === 429 || resposta.status >= 500) return { ok: false, motivo: "rede" };
     const corpo = await resposta.json().catch(() => ({}));
     const bot = corpo?.result;
     if (!resposta.ok || corpo?.ok !== true || bot?.is_bot !== true || String(bot.id) !== token.split(":")[0]) {

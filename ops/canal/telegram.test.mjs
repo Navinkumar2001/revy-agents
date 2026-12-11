@@ -228,6 +228,14 @@ test("lerBot: 401, id diferente, não-bot e rede falham sem vazar o token", asyn
   }
 });
 
+test("lerBot: 404 é recusado; 429 e 5xx não dizem nada do token e voltam como rede", async () => {
+  const casos = [[404, "recusado"], [429, "rede"], [500, "rede"], [502, "rede"], [503, "rede"]];
+  for (const [status, motivo] of casos) {
+    const r = await lerBot(TOKEN_FALSO, { buscar: resp(status, { ok: false, error_code: status }) });
+    assert.deepEqual(r, { ok: false, motivo }, String(status));
+  }
+});
+
 test("sugestaoDeBot: @ válido, nome mantido e corte em 32", () => {
   const fixo = () => Buffer.from([1, 2, 3, 4]);
   const s = sugestaoDeBot({ id: "financas-pessoais", nome: "Finanças" }, fixo);

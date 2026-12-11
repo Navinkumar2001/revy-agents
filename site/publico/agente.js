@@ -172,8 +172,8 @@ async function montarQuemFala() {
 await montarQuemFala();
 
 // ---- Telegram (bot próprio do agente) ----
-// Sem bot: um botão; o clique abre o passo guiado do BotFather e o campo do token. Com bot: o @, o link, o QR e quem fala
-// por ali. O token só sai do campo no POST: não volta na resposta, não vai em URL e o campo some ao conectar.
+// Sem bot: um botão; o clique abre o passo guiado do BotFather e o campo do token. Com bot: o @, o link e o QR.
+// O token só sai do campo no POST: não volta na resposta, não vai em URL e o campo some ao conectar.
 // A Revy usa o bot principal; com o módulo desligado a API dá 409 e o bloco não aparece.
 const linkExterno = (href, texto, classe = '') => `<a${classe ? ` class="${classe}"` : ''} href="${escapar(href)}" target="_blank" rel="noopener noreferrer">${texto}</a>`;
 const copiar = (rotulo, valor) => `<div class="tg-copia"><span>${rotulo}</span><code>${escapar(valor)}</code><button type="button" class="acao" data-copiar="${escapar(valor)}" aria-label="Copiar ${rotulo === 'Nome:' ? 'o nome' : 'o @'}">Copiar</button></div>`;
@@ -202,19 +202,19 @@ function telegramHtml(estado, modo) {
 <div class="tg-acoes"><button type="button" class="acao pri" data-tg="passos">Conectar no Telegram</button></div>`;
   }
   const sair = '<button type="button" class="acao perigo" data-tg="sair">Desconectar</button>';
-  if (!estado.conectado) {
+  // false: o Telegram recusou o token. null: não deu para conferir agora (rede, 429, 5xx); nada a trocar.
+  if (estado.conectado === false) {
     return `<p class="tg-estado ruim"><span class="tg-ponto" aria-hidden="true"></span>O Telegram recusou o token deste bot</p>
 <p class="tg-nota">O bot @${escapar(bot.usuario)} não responde com o token guardado. Pegue um novo no BotFather.</p>
 <div class="tg-acoes"><button type="button" class="acao pri" data-tg="trocar">Trocar token</button>${sair}</div>`;
   }
-  const quem = (estado.quem ?? []).map((q) => `<li><strong>${escapar(q.nome)}</strong>${q.temTelegram ? canalHtml('telegram') : '<span class="tg-sem">sem Telegram</span>'}</li>`).join('');
+  const conferido = estado.conectado === true;
   return `<div class="tg-bot">
 <img class="tg-qr" src="/api/agentes/telegram/qr?id=${encodeURIComponent(id)}&bot=${encodeURIComponent(bot.usuario)}" width="132" height="132" alt="QR para abrir @${escapar(bot.usuario)} no celular">
-<div class="tg-bot-txt"><p class="tg-estado ok"><span class="tg-ponto" aria-hidden="true"></span>Conectado: @${escapar(bot.usuario)}</p>
+<div class="tg-bot-txt"><p class="tg-estado ${conferido ? 'ok' : 'sem-conferir'}"><span class="tg-ponto" aria-hidden="true"></span><span>Conectado: @${escapar(bot.usuario)}${conferido ? '' : '<small> · não consegui conferir agora</small>'}</span></p>
 ${linkExterno(bot.link, escapar(bot.link.replace(/^https:\/\//, '')), 'tg-link')}
 <p class="tg-nota">Aponte a câmera do celular para o QR e a conversa abre no Telegram.</p></div>
 </div>
-${quem ? `<h3>Quem fala por ali</h3><ul class="tg-quem">${quem}</ul>` : ''}
 <div class="tg-acoes">${sair}</div>`;
 }
 async function montarTelegram() {

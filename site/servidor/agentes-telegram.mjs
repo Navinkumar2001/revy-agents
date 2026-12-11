@@ -10,14 +10,13 @@ import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
-import { agentesDaPessoa, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { naFila } from './agentes.mjs';
-import { nomeDe } from './perfil.mjs';
 
 const CACHE_MS = 5 * 60_000;
 const TOKEN_RUIM = 'Esse token não funcionou. Copie de novo a mensagem do BotFather.';
+const SEM_TELEGRAM = 'Não consegui falar com o Telegram agora. Tente de novo em instantes.';
 const MODULO_DESLIGADO = 'Os bots de agente no Telegram não estão ligados neste servidor.';
-const NAO_SUBIU =(feito) => `${feito}, mas o gateway não subiu de novo. Confira o painel de serviços.`;
+const NAO_SUBIU = (feito) => `${feito}, mas o gateway não subiu de novo. Confira o painel de serviços.`;
 
 const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
@@ -64,7 +63,7 @@ export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar
     const { registro } = agenteDoBot(raiz, id);
     const limpo = typeof token === 'string' ? token.trim() : token;
     const lido = await lerBot(limpo, { buscar });
-    if (!lido.ok) throw lido.motivo === 'rede' ? erro(502, 'O Telegram não respondeu. Tente de novo em instantes.') : erro(400, TOKEN_RUIM);
+    if (!lido.ok) throw lido.motivo === 'rede' ? erro(502, SEM_TELEGRAM) : erro(400, TOKEN_RUIM);
     if (!lido.usuario) throw erro(400, TOKEN_RUIM);
     // O mesmo bot em dois agentes (ou no da Revy) faria duas contas do gateway lerem as mesmas mensagens.
     const outro = Object.entries(registro).find(([outroId, a]) => outroId !== id && botDoAgente(a)?.id === lido.id);
@@ -128,11 +127,12 @@ export function botDaTela(raiz, id) {
   return bot ? { usuario: bot.usuario, link: `https://t.me/${bot.usuario}` } : null;
 }
 
-// O que o bloco Telegram do Configurar mostra: o bot, se ele responde ao getMe com o token do .env, quem usa o agente
-// (e se já tem Telegram ligado) e, sem bot, a sugestão de nome e @ para o BotFather. Com o módulo desligado dá 409 e a
-// tela some, a não ser que um bot tenha ficado: aí o estado volta, para o dono poder desconectar.
+// O que o bloco Telegram do Configurar mostra: o bot, se ele responde ao getMe com o token do .env e, sem bot, a
+// sugestão de nome e @ para o BotFather. `conectado` é null quando não deu para conferir (rede, 429, 5xx): não vira
+// "recusado" e não fica guardado, para o próximo pedido perguntar de novo. Com o módulo desligado dá 409 e a tela some,
+// a não ser que um bot tenha ficado: aí o estado volta, para o dono poder desconectar.
 export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
-  const { registro, agente } = agenteDoBot(raiz, id);
+  const { agente } = agenteDoBot(raiz, id);
   const salvo = botDoAgente(agente);
   if (!salvo && !moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
   const bot = salvo ? { usuario: salvo.usuario, link: `https://t.me/${salvo.usuario}` } : null;
@@ -143,12 +143,12 @@ export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
     else {
       const token = lerVariaveis(raiz)[variavelDoBot(id)]?.trim();
       const lido = token ? await lerBot(token, { buscar }) : { ok: false };
-      conectado = lido.ok === true && lido.id === salvo.id;
-      guardados.set(k, { ate: agora + CACHE_MS, bot: salvo.id, conectado });
+      if (lido.motivo === 'rede') conectado = null;
+      else {
+        conectado = lido.ok === true && lido.id === salvo.id;
+        guardados.set(k, { ate: agora + CACHE_MS, bot: salvo.id, conectado });
+      }
     }
   }
-  const pessoas = lerPessoas(raiz);
-  const quem = Object.keys(pessoas).sort().filter((p) => agentesDaPessoa(pessoas[p], registro).includes(id))
-    .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), temTelegram: Number.isSafeInteger(pessoas[p].telegram?.id) && pessoas[p].telegram.id > 0 }));
-  return { bot, conectado, quem, sugestao: bot ? null : sugestaoDeBot({ id, nome: agente.nome }) };
+  return { bot, conectado, sugestao: bot ? null : sugestaoDeBot({ id, nome: agente.nome }) };
 }
