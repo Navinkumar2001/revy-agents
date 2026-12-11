@@ -1,0 +1,297 @@
+// Rotas /api/prospeccao/<agente>/* do painel: módulo, dono, CSRF, o Quadro de leads e a Busca (docker falso), no banco de teste.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { arquivoAgentes, arquivoPessoas } from "../../ops/comum/caminhos.mjs";
+import { bancoPreguicoso } from "../../ops/comum/banco.mjs";
+import { definirSenha } from "../../ops/pessoas/senha.mjs";
+import { criarBuscas } from "../../ops/prospeccao/busca.mjs";
+import { COLUNAS, conferir, hashDoTexto } from "../../ops/prospeccao/etapas.mjs";
+import { inserirLead, lerLead, mensagensDoLead, paraLeitura } from "../../ops/prospeccao/leads.mjs";
+import { salvarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { URL_TESTE, bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
+import { bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from "./prospeccao.mjs";
+import { criarServidor } from "./server.mjs";
+
+const AGORA = Date.parse("2026-12-03T15:00:00Z");
+const comBanco = { skip: semBanco };
+const NICHO = { slug: "marmoraria", nome: "Marmoraria", canal: "whatsapp", buscas: ["marmoraria"], cidades: [{ nome: "Canoas", lat: -29.9178, lon: -51.1839 }], entra: ["m[áa]rmor|granito"], corta: [] };
+const agente = (extra) => ({ nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], ...extra });
+
+function workspace(t, { ligado = true } = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), "prospeccao-rotas-"));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  for (const p of ["config", "estado"]) mkdirSync(join(raiz, p), { recursive: true });
+  writeFileSync(join(raiz, ".env"), "");
+  modulo(raiz, ligado);
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
+  definirSenha(raiz, "ana", "senha-da-ana-123");
+  definirSenha(raiz, "bia", "senha-da-bia-123");
+  mkdirSync(dirname(arquivoAgentes(raiz)), { recursive: true });
+  writeFileSync(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    vendas: agente({ prospeccao: { ritmo: { whatsapp: { primeiroDia: 7 } } } }),
+    outras: agente({ nome: "Outras vendas", prospeccao: {} }),
+    comum: agente({ nome: "Comum" }),
+  } }));
+  return raiz;
+}
+const modulo = (raiz, ligado) => writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: ligado } }));
+
+const buscasFalsas = (falha) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    async iniciar(pedido) { chamadas.push(["iniciar", pedido]); if (falha) throw falha; return { id: 9, avisos: ["um aviso"] }; },
+    async ultimas(id, n) { chamadas.push(["ultimas", id, n]); return [{ id: 9, estado: "pronta" }]; },
+    async recuperar() { chamadas.push(["recuperar"]); return 0; },
+  };
+};
+
+async function servidor(t, { raiz, banco, buscas = buscasFalsas() }) {
+  const s = criarServidor({ raiz, senha: "x", agora: () => AGORA, sincronizar: () => ({ status: "ok" }), pausaSync: 0, banco, buscasDaProspeccao: buscas });
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario) => {
+    const r = await fetch(url + "/entrar", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ usuario, senha: `senha-da-${usuario}-123` }) });
+    return { cookie: r.headers.get("set-cookie").split(";")[0] };
+  };
+  const ana = await entrar("ana");
+  // Só dono define senha e entra; a bia deixa de ser dona com a sessão aberta.
+  const bia = await entrar("bia");
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
+  const csrf = (await (await fetch(url + "/api/agentes", { headers: ana })).json()).csrf;
+  const ler = async (caminho, cab = ana) => { const r = await fetch(url + caminho, { headers: cab }); return { status: r.status, corpo: await r.json().catch(() => null) }; };
+  const mandar = async (caminho, dados, cab = {}) => {
+    const r = await fetch(url + caminho, { method: "POST", headers: { ...ana, "content-type": "application/json", "x-painel-csrf": csrf, ...cab }, body: JSON.stringify(dados) });
+    return { status: r.status, corpo: await r.json().catch(() => null) };
+  };
+  return { s, url, ana, bia, csrf, ler, mandar };
+}
+
+const rotas = (t, banco, extra = {}) => {
+  const r = criarRotasProspeccao({ raiz: workspace(t), banco, buscas: buscasFalsas(), agora: () => AGORA, ...extra });
+  return {
+    ler: (acao, consulta = {}, id = "vendas") => r.ler(`/api/prospeccao/${id}/${acao}`, new URLSearchParams(consulta)),
+    escrever: (acao, dados, id = "vendas") => r.escrever(`/api/prospeccao/${id}/${acao}`, dados),
+  };
+};
+const lead = (banco, extra = {}) => inserirLead(banco, { agente: "vendas", canal: "whatsapp", nicho: "marmoraria", nome: "Loja Exemplo", cidade: "Canoas", ...extra });
+let proxima = 0;
+async function conversa(banco, leadId, mensagens, id = "vendas") {
+  const { rows } = await banco.consultar("insert into prospeccao_conversas (agente, jid, lead) values ($1, $2, $3) returning id", [id, `${++proxima}@lid`, leadId]);
+  for (const [i, m] of mensagens.entries()) {
+    await banco.consultar("insert into prospeccao_mensagens (conversa, msg_id, de_mim, texto, ts, servidor) values ($1, $2, $3, $4, $5, $6)",
+      [rows[0].id, `m-${i}`, m.deMim ?? false, m.texto, m.ts ?? AGORA - 60_000 * (mensagens.length - i), m.servidor ? JSON.stringify(m.servidor) : null]);
+  }
+}
+
+test("leads: cada um na sua coluna, com o rótulo da etapa, as marcas e o último contato", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "rascunhado", nome: "Rascunhado" } });
+  const fila = await lead(banco);
+  const automatica = await lead(banco, { etapa: "viu-print", respostaDe: "automatica", printEm: "2026-12-01T10:00:00.000Z", abordadaEm: "2026-11-30T10:00:00.000Z" });
+  const gente = await lead(banco, {
+    etapa: "viu-print", respostaDe: "gente", printEm: "2026-12-01T10:00:00.000Z", nomeExibicao: "Exemplo", telefone: "+5551999990001", assumida: true, telefoneRepetido: true,
+    aguardandoDono: { tipo: "duvida", desde: "2026-12-02T15:00:00.000Z" }, previa: { aceitaEm: "2026-12-02T10:00:00.000Z" },
+  });
+  const perdido = await lead(banco, { etapa: "perdido", previa: { aceitaEm: "2026-10-02T10:00:00.000Z", apagadaEm: "2026-11-02T10:00:00.000Z" } });
+  await lead(banco, { agente: "outras" });
+  await conversa(banco, gente, [{ texto: "oi", ts: Date.parse("2026-12-02T12:00:00Z") }, { texto: "quero", ts: Date.parse("2026-12-02T15:00:00Z") }]);
+
+  const r = await rotas(t, banco).ler("leads");
+  assert.deepEqual(Object.keys(r), ["colunas", "nichos", "leads"]);
+  assert.deepEqual(r.colunas, COLUNAS);
+  assert.deepEqual(r.nichos, [{ slug: "marmoraria", nome: "Marmoraria" }], "rascunho ainda não é nicho que se busca nem se filtra");
+  assert.deepEqual(r.leads.map((l) => [l.id, l.coluna, l.rotulo]), [
+    [fila, "fila", "na fila"], [automatica, "abordado", "viu o print"], [gente, "interessado", "viu o print"], [perdido, "perdido", "perdido"]]);
+  const semMarca = { previa: false, aguardandoVoce: false, assumida: false, telefoneRepetido: false };
+  assert.deepEqual(r.leads[0], { id: fila, nome: "Loja Exemplo", nomeExibicao: null, cidade: "Canoas", canal: "whatsapp", nicho: "marmoraria", etapa: "fila", rotulo: "na fila", coluna: "fila", ultimoContato: null, marcas: semMarca });
+  assert.deepEqual(r.leads[2].marcas, { previa: true, aguardandoVoce: true, assumida: true, telefoneRepetido: true });
+  assert.deepEqual(r.leads[3].marcas, semMarca, "prévia apagada não é mais marca");
+  assert.equal(r.leads[1].ultimoContato, "2026-12-01T10:00:00.000Z", "sem mensagem guardada, vale a última data do lead");
+  assert.equal(r.leads[2].ultimoContato, "2026-12-02T15:00:00.000Z", "a mensagem é mais nova que as datas do lead");
+});
+
+test("leads: filtro por nicho e canal; canal desconhecido é 400", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = await lead(banco);
+  const b = await lead(banco, { canal: "instagram" });
+  const c = await lead(banco, { nicho: "moveis" });
+  const r = rotas(t, banco);
+  const ids = async (f) => (await r.ler("leads", f)).leads.map((l) => l.id);
+  assert.deepEqual(await ids({ nicho: "", canal: "" }), [a, b, c]);
+  assert.deepEqual(await ids({ nicho: "moveis" }), [c]);
+  assert.deepEqual(await ids({ nicho: "marmoraria", canal: "instagram" }), [b]);
+  await assert.rejects(r.ler("leads", { canal: "fax" }), { status: 400 });
+});
+
+test("hoje: o resumo do agente sem porEtapa, com o teto da ficha dele", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "abordada", abordadaEm: "2026-11-20T10:00:00.000Z" });
+  await banco.consultar("insert into prospeccao_envios (agente, lead, tipo, estado, data) values ('vendas', $1, 'abertura', 'enviado', '2026-12-03')", [id]);
+  assert.deepEqual(await rotas(t, banco).ler("hoje"), {
+    porColuna: { fila: 0, abordado: 1, interessado: 0, cliente: 0, perdido: 0 },
+    enviadasHoje: 1, teto: 7, filaDeEnvio: 0, devidos: { lembrete: 1, followUp: 0 }, respostasEsperando: 0, aguardandoVoce: 0,
+  });
+});
+
+test("lead: a conversa com as 100 últimas; lead de outro agente, que não existe ou com id torto não abre", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { telefone: "+5551999990001" });
+  const deOutro = await lead(banco, { agente: "outras" });
+  await conversa(banco, id, Array.from({ length: 103 }, (_, i) => ({ texto: `mensagem ${i}`, deMim: i % 2 === 0 })));
+  const r = rotas(t, banco);
+  const aberto = await r.ler("lead", { id: String(id) });
+  assert.deepEqual(Object.keys(aberto), ["lead", "mensagens"]);
+  assert.equal(aberto.lead.id, id);
+  assert.equal(aberto.lead.ultimoContato, new Date(AGORA - 60_000).toISOString());
+  assert.equal(JSON.stringify(aberto).includes("99999"), false, "o telefone não vai para o navegador");
+  assert.deepEqual([aberto.mensagens.length, aberto.mensagens[0].texto, aberto.mensagens.at(-1).texto], [100, "mensagem 3", "mensagem 102"]);
+  await assert.rejects(r.ler("lead", { id: String(deOutro) }), { status: 404 });
+  await assert.rejects(r.ler("lead", { id: "999999" }), { status: 404 });
+  for (const ruim of ["", "0", "1x", "-1", "9".repeat(30)]) await assert.rejects(r.ler("lead", { id: ruim }), { status: 400 }, ruim);
+});
+
+test("assumir e devolver: etapa e as outras marcas não mudam, e o devolver aprende as mensagens da conversa", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "negociando", telefoneRepetido: true, aguardandoDono: { tipo: "duvida" }, previa: { aceitaEm: "2026-12-02T10:00:00.000Z" } });
+  // 120 mensagens: a primeira, escrita pelo dono, fica fora das 100 que a tela mostra.
+  await conversa(banco, id, [{ texto: "Deixa que eu respondo", deMim: true }, ...Array.from({ length: 119 }, (_, i) => ({ texto: `dela ${i}` }))]);
+  const r = rotas(t, banco);
+  const antes = await lerLead(banco, id);
+
+  const assumido = await r.escrever("lead/assumir", { id, assumir: true });
+  assert.deepEqual(Object.keys(assumido), ["lead"]);
+  assert.deepEqual(assumido.lead.marcas, { previa: true, aguardandoVoce: true, assumida: true, telefoneRepetido: true });
+  const semMudar = ({ assumida, enviadasPelaIA, atualizado, ...resto }) => resto;
+  assert.deepEqual(semMudar(await lerLead(banco, id)), semMudar(antes));
+
+  const devolvido = await r.escrever("lead/assumir", { id, assumir: false });
+  assert.deepEqual(devolvido.lead.marcas, { previa: true, aguardandoVoce: true, assumida: false, telefoneRepetido: true });
+  assert.equal(devolvido.lead.etapa, "negociando");
+  const depois = await lerLead(banco, id);
+  assert.deepEqual(semMudar(depois), semMudar(antes));
+  assert.deepEqual(depois.enviadasPelaIA.map((e) => e.hash), [hashDoTexto("Deixa que eu respondo")]);
+  const todas = (await mensagensDoLead(banco, id, { ultimas: 1000 })).map(paraLeitura);
+  assert.equal(conferir(depois, todas, new Date(AGORA)).assumida, false, "a leitura seguinte não reassume pela mensagem já conhecida");
+});
+
+test("assumir: lead de outro agente dá 404 e não muda; pedido torto dá 400", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { agente: "outras" });
+  const r = rotas(t, banco);
+  await assert.rejects(r.escrever("lead/assumir", { id, assumir: true }), { status: 404 });
+  assert.equal((await lerLead(banco, id)).assumida, false);
+  await assert.rejects(r.escrever("lead/assumir", { id: 999999, assumir: true }), { status: 404 });
+  for (const ruim of [{ id }, { id, assumir: "sim" }, { assumir: true }, { id: "1; drop", assumir: true }]) await assert.rejects(r.escrever("lead/assumir", ruim), { status: 400 });
+});
+
+test("agente que não existe ou de outro tipo dá 404 em toda rota", async (t) => {
+  const r = rotas(t, { consultar: async () => { throw new Error("abriu o banco"); } });
+  for (const id of ["sumido", "comum", "revy", "A B"]) {
+    for (const acao of ["leads", "hoje", "lead", "buscas"]) await assert.rejects(r.ler(acao, { id: "1" }, id), { status: 404 }, `${id}/${acao}`);
+    await assert.rejects(r.escrever("buscar", { nicho: "marmoraria" }, id), { status: 404 });
+  }
+  assert.equal(await r.ler("sumida"), undefined);
+});
+
+test("buscar: chama buscas.iniciar do agente; cidade sem cadastro vira uma frase para o dono", async (t) => {
+  const nenhum = { consultar: async () => ({ rows: [] }) };
+  const buscas = buscasFalsas();
+  const r = rotas(t, nenhum, { buscas });
+  assert.deepEqual(await r.escrever("buscar", { nicho: "marmoraria", cidade: " Canoas " }), { busca: 9, avisos: ["um aviso"] });
+  await r.escrever("buscar", { nicho: "marmoraria", cidade: "" });
+  assert.deepEqual(buscas.chamadas, [["iniciar", { agente: "vendas", nicho: "marmoraria", cidade: "Canoas" }], ["iniciar", { agente: "vendas", nicho: "marmoraria", cidade: undefined }]]);
+  assert.deepEqual(await r.ler("buscas"), { buscas: [{ id: 9, estado: "pronta" }] });
+  assert.deepEqual(buscas.chamadas.at(-1), ["ultimas", "vendas", 10]);
+  for (const nicho of [undefined, "", 3]) await assert.rejects(r.escrever("buscar", { nicho }), { status: 400 });
+
+  const recusa = (status, frase) => rotas(t, nenhum, { buscas: buscasFalsas(Object.assign(new Error(frase), { status })) });
+  await assert.rejects(recusa(400, "Mande lat e lon").escrever("buscar", { nicho: "marmoraria", cidade: "Lugar Nenhum" }), (e) => e.status === 400 && /Lugar Nenhum/.test(e.message) && /em branco/.test(e.message) && !/lat/.test(e.message));
+  await assert.rejects(recusa(409, "Esse nicho está pausado.").escrever("buscar", { nicho: "marmoraria", cidade: "Canoas" }), { status: 409, message: "Esse nicho está pausado." });
+});
+
+test("ehRotaPostProspeccao: só as escritas que existem", () => {
+  for (const c of ["/api/prospeccao/vendas/buscar", "/api/prospeccao/vendas-2/lead/assumir"]) assert.equal(ehRotaPostProspeccao(c), true, c);
+  for (const c of ["/api/prospeccao/vendas/leads", "/api/prospeccao/buscar", "/api/prospeccao/vendas/buscar/x", "/api/prospeccao/vendas/constructor", "/api/esteira/buscar", "/api/prospeccao/a/b/buscar"]) assert.equal(ehRotaPostProspeccao(c), false, c);
+});
+
+test("servidor: só o dono lê e escreve, com CSRF e origem do painel", async (t) => {
+  const buscas = buscasFalsas();
+  const { url, bia, ler, mandar, csrf, s } = await servidor(t, { raiz: workspace(t), banco: { consultar: async () => ({ rows: [] }) }, buscas });
+  assert.equal(s.buscasDaProspeccao, buscas);
+  assert.deepEqual(buscas.chamadas, [], "criar o servidor não recupera as buscas: isso é da subida do painel");
+  assert.deepEqual(await ler("/api/prospeccao/vendas/buscas"), { status: 200, corpo: { buscas: [{ id: 9, estado: "pronta" }], csrf } });
+  assert.equal((await ler("/api/prospeccao/vendas/buscas", bia)).status, 403);
+  assert.equal((await ler("/api/prospeccao/vendas/buscas", {})).status, 401);
+  assert.equal((await ler("/api/prospeccao/vendas/buscar")).status, 404);
+  buscas.chamadas.length = 0;
+  const pedido = { nicho: "marmoraria" };
+  assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, bia)).status, 403);
+  assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, { "x-painel-csrf": "outro" })).status, 403);
+  assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, { origin: "https://fora.example" })).status, 403);
+  assert.equal((await mandar("/api/prospeccao/vendas/leads", {})).status, 404);
+  assert.deepEqual(buscas.chamadas, []);
+  assert.deepEqual(await mandar("/api/prospeccao/vendas/buscar", pedido), { status: 200, corpo: { busca: 9, avisos: ["um aviso"] } });
+  assert.deepEqual(buscas.chamadas, [["iniciar", { agente: "vendas", nicho: "marmoraria", cidade: undefined }]]);
+
+  const pagina = await fetch(url + "/prospeccao?agente=vendas", { headers: bia });
+  assert.equal(pagina.status, 403);
+});
+
+test("módulo desligado: rotas e página dão 404, na subida e depois dela", async (t) => {
+  const banco = { consultar: async () => ({ rows: [] }) };
+  const status = async ({ url, ana, ler, mandar }) => [
+    (await ler("/api/prospeccao/vendas/buscas")).status, (await mandar("/api/prospeccao/vendas/buscar", { nicho: "marmoraria" })).status, (await fetch(url + "/prospeccao?agente=vendas", { headers: ana })).status];
+  const desligado = await servidor(t, { raiz: workspace(t, { ligado: false }), banco });
+  assert.equal(desligado.s.buscasDaProspeccao, null);
+  assert.deepEqual(await status(desligado), [404, 404, 404]);
+  const raiz = workspace(t);
+  const ligado = await servidor(t, { raiz, banco });
+  assert.deepEqual(await status(ligado), [200, 200, 200]);
+  modulo(raiz, false);
+  assert.deepEqual(await status(ligado), [404, 404, 404]);
+});
+
+test("com o banco preguiçoso da produção, assumir, devolver e a Busca gravam", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const preguicoso = bancoPreguicoso({ env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } });
+  const raiz = workspace(t);
+  const home = mkdtempSync(join(tmpdir(), "prospeccao-casa-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  // O docker falso entrega o CSV de exemplo.
+  const csv = readFileSync(new URL("../../ops/prospeccao/teste/gosom-marmoraria.csv", import.meta.url));
+  const executar = async (cmd, args) => { const v = args[args.lastIndexOf("-v") + 1]; writeFileSync(join(v.slice(0, -":/work".length), "out.csv"), csv); return { codigo: 0 }; };
+  const buscas = criarBuscas({ banco: bancoDaProspeccao(preguicoso), raiz, home, executar, buscarHtml: async () => ({ status: 0, html: "" }), agora: () => AGORA });
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
+  const id = await lead(banco, { etapa: "respondeu" });
+  await conversa(banco, id, [{ texto: "eu mesmo", deMim: true }]);
+  const { ler, mandar } = await servidor(t, { raiz, banco: preguicoso, buscas });
+  t.after(async () => { await (await preguicoso()).fechar(); });
+
+  assert.equal((await mandar("/api/prospeccao/vendas/lead/assumir", { id, assumir: true })).corpo.lead.marcas.assumida, true);
+  assert.equal((await mandar("/api/prospeccao/vendas/lead/assumir", { id, assumir: false })).corpo.lead.marcas.assumida, false);
+  assert.equal((await lerLead(banco, id)).enviadasPelaIA.length, 1);
+
+  const buscar = async () => {
+    assert.equal((await mandar("/api/prospeccao/vendas/buscar", { nicho: "marmoraria", cidade: "Canoas" })).status, 200);
+    for (let i = 0; i < 200; i++) {
+      const [ultima] = (await ler("/api/prospeccao/vendas/buscas")).corpo.buscas;
+      if (!["na-fila", "rodando"].includes(ultima.estado)) return ultima;
+      await new Promise((ok) => setTimeout(ok, 25));
+    }
+    throw new Error("a busca não terminou");
+  };
+  const primeira = await buscar();
+  assert.equal(primeira.estado, "pronta", primeira.erro);
+  assert.ok(primeira.contagens.entraram > 0);
+  // A segunda passa pelo mudarLead (a transação) ao completar quem já está na fila.
+  await banco.consultar("update prospeccao_leads set nota = null, avaliacoes = null where etapa = 'fila'");
+  const segunda = await buscar();
+  assert.equal(segunda.estado, "pronta", segunda.erro);
+  assert.equal((await banco.consultar("select count(*)::int as n from prospeccao_leads where etapa = 'fila' and nota is null")).rows[0].n, 0);
+});

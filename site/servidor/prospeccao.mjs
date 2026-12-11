@@ -1,0 +1,128 @@
+// Rotas do painel para o agente de Prospecção (/api/prospeccao/<agente>/*): o Quadro de leads e a Busca. Só montam as
+// respostas: as regras ficam em ops/prospeccao/. Cada função devolve o corpo JSON ou lança erro(status, mensagem); o
+// server.mjs cuida de dono, CSRF e origem, e do 404 com o módulo desligado. O telefone do lead não sai daqui.
+import { lerAgentes, tipoDoAgente } from "../../ops/agente/agentes.mjs";
+import { erro } from "../../ops/comum/util.mjs";
+import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
+import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
+import { listarNichos } from "../../ops/prospeccao/nichos.mjs";
+
+// /api/prospeccao/<agente>/<ação>; a ação pode ter barra ("lead/assumir").
+const CAMINHO = /^\/api\/prospeccao\/([^/]+)\/(.+)$/;
+const partes = (caminho) => { const [, agente, acao] = CAMINHO.exec(caminho) ?? []; return { agente, acao }; };
+
+// As ações que escrevem, na lista de POST do server.mjs. Toda chave de `escritas` (abaixo) entra aqui.
+const ACOES_POST = Object.freeze(["lead/assumir", "buscar"]);
+export const ehRotaPostProspeccao = (caminho) => ACOES_POST.includes(partes(caminho).acao);
+
+/** Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); leads e buscas precisam de `consultar` e `transacao`. */
+export const bancoDaProspeccao = (banco) => (typeof banco !== "function" ? banco : {
+  consultar: async (...a) => (await banco()).consultar(...a),
+  transacao: async (fazer) => (await banco()).transacao(fazer),
+});
+
+const CANAIS = ["whatsapp", "instagram"];
+const DATAS_DE_CONTATO = ["abordadaEm", "lembreteEm", "followUpEm", "exemploEm", "printEm", "audioEm", "ultimaDelaEm"];
+
+// O que for mais novo: a última mensagem guardada ou as datas do lead (o importado pode não ter conversa).
+function ultimoContato(lead, tsDaMensagem) {
+  const datas = [...DATAS_DE_CONTATO.map((c) => lead[c]), lead.previa?.enviadaEm].map((d) => Date.parse(d ?? ""));
+  const quando = Math.max(...[...datas, tsDaMensagem ?? NaN].filter(Number.isFinite));
+  return Number.isFinite(quando) ? new Date(quando).toISOString() : null;
+}
+
+// O card do Quadro: só o que a tela mostra.
+const paraCard = (lead, tsDaMensagem) => ({
+  id: lead.id, nome: lead.nome, nomeExibicao: lead.nomeExibicao, cidade: lead.cidade, canal: lead.canal, nicho: lead.nicho,
+  etapa: lead.etapa, rotulo: ROTULO_DA_ETAPA[lead.etapa], coluna: colunaDoLead(lead), ultimoContato: ultimoContato(lead, tsDaMensagem),
+  marcas: {
+    previa: Boolean(lead.previa && !lead.previa.apagadaEm), aguardandoVoce: Boolean(lead.aguardandoDono),
+    assumida: lead.assumida, telefoneRepetido: lead.telefoneRepetido,
+  },
+});
+
+function idDoLead(v) {
+  const id = Number(v);
+  if (!/^\d+$/.test(String(v ?? "")) || !Number.isSafeInteger(id) || id < 1) throw erro(400, "Lead inválido.");
+  return id;
+}
+
+/**
+ * `buscas` é o criarBuscas do processo (ops/prospeccao/busca.mjs). Rota nova: uma função em `leituras` ou em `escritas`
+ * (e, se escreve, o nome dela em ACOES_POST). Todas recebem o id de um agente de prospecção já conferido.
+ */
+export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.now() }) {
+  // O ts da última mensagem de cada lead do agente (ou só do `lead`).
+  async function ultimasMensagens(agente, lead = null) {
+    const { rows } = await banco.consultar(
+      `select c.lead, max(m.ts) as ts from prospeccao_conversas c join prospeccao_mensagens m on m.conversa = c.id
+       where c.agente = $1 and c.lead is not null and ($2::bigint is null or c.lead = $2) group by c.lead`, [agente, lead]);
+    return new Map(rows.map((r) => [Number(r.lead), Number(r.ts)]));
+  }
+  const cardDe = async (lead) => paraCard(lead, (await ultimasMensagens(lead.agente, lead.id)).get(lead.id));
+  const doAgente = (lead, agente) => { if (lead?.agente !== agente) throw erro(404, "Lead não encontrado."); return lead; };
+
+  const leituras = {
+    async leads(agente, consulta) {
+      const nicho = consulta.get("nicho") || undefined, canal = consulta.get("canal") || undefined;
+      if (canal && !CANAIS.includes(canal)) throw erro(400, "Canal desconhecido.");
+      const [nichos, leads, ultimas] = await Promise.all([
+        listarNichos(banco, agente, { estados: ["ativo", "pausado"] }), listarLeads(banco, { agente, nicho, canal }), ultimasMensagens(agente)]);
+      return { colunas: COLUNAS, nichos: nichos.map((n) => ({ slug: n.slug, nome: n.nome })), leads: leads.map((l) => paraCard(l, ultimas.get(l.id))) };
+    },
+    async hoje(agente) {
+      const { ritmo, dias } = lerAgentes(raiz)[agente].prospeccao;
+      const { porEtapa, ...hoje } = await resumoDoAgente(banco, agente, { agora: new Date(agora()), ritmo, dias });
+      return hoje;
+    },
+    async lead(agente, consulta) {
+      const lead = doAgente(await lerLead(banco, idDoLead(consulta.get("id"))), agente);
+      return { lead: await cardDe(lead), mensagens: await mensagensDoLead(banco, lead.id, { ultimas: 100 }) };
+    },
+    async buscas(agente) { return { buscas: await buscas.ultimas(agente, 10) }; },
+  };
+
+  const escritas = {
+    async "lead/assumir"(agente, dados) {
+      const id = idDoLead(dados.id);
+      if (typeof dados.assumir !== "boolean") throw erro(400, "Diga se é para assumir ou devolver.");
+      // Uma transação só: o lead fica travado enquanto a conversa é lida. O devolver aprende a conversa inteira (limite
+      // nulo), não só as 100 da tela: mensagem do dono que ficasse de fora faria a próxima leitura reassumir.
+      const lead = await banco.transacao((q) => {
+        const tx = { consultar: q };
+        return mudarLead(tx, id, async (l) => {
+          doAgente(l, agente);
+          if (dados.assumir) assumir(l);
+          else devolver(l, (await mensagensDoLead(tx, id, { ultimas: null })).map(paraLeitura));
+        });
+      });
+      return { lead: await cardDe(lead) };
+    },
+    async buscar(agente, dados) {
+      if (typeof dados.nicho !== "string" || !dados.nicho) throw erro(400, "Escolha o nicho da busca.");
+      const nome = typeof dados.cidade === "string" ? dados.cidade.trim() : null;
+      const cidade = nome === null ? dados.cidade : nome || undefined;
+      try {
+        const { id, avisos } = await buscas.iniciar({ agente, nicho: dados.nicho, cidade });
+        return { busca: id, avisos };
+      } catch (e) {
+        // A frase da Busca pede lat e lon (é para quem manda a cidade pronta); aqui quem lê é o dono, na tela.
+        if (nome && e.status === 400) throw erro(400, `A cidade "${nome.slice(0, 60)}" ainda não está cadastrada. Deixe em branco para buscar nas cidades do nicho.`);
+        throw e;
+      }
+    },
+  };
+
+  // `undefined` = rota que não existe; agente que não é de prospecção não tem rota nenhuma.
+  const chamar = async (tabela, caminho, dados) => {
+    const { agente, acao } = partes(caminho);
+    if (!Object.hasOwn(tabela, acao ?? "")) return undefined;
+    const agentes = lerAgentes(raiz);
+    if (!Object.hasOwn(agentes, agente) || tipoDoAgente(agentes[agente]) !== "prospeccao") throw erro(404, "Esse agente não existe mais ou não é de prospecção.");
+    return tabela[acao](agente, dados);
+  };
+  return {
+    ler: (caminho, consulta) => chamar(leituras, caminho, consulta),
+    escrever: (caminho, dados) => chamar(escritas, caminho, dados),
+  };
+}
