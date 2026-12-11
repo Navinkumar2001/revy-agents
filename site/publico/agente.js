@@ -5,6 +5,7 @@ import { marcaFonte } from '/galaxia.mjs';
 import { nomeDaConta } from '/nomes-contas.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
 import { montarEsteira } from '/esteira-config.mjs';
+import { mostrarAviso } from '/toast.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -77,11 +78,7 @@ const grade = raiz.querySelector('#form .af-bloco'), trocar = document.getElemen
 grade.hidden = true;
 trocar.addEventListener('click', () => { grade.hidden = !grade.hidden; trocar.setAttribute('aria-expanded', String(!grade.hidden)); });
 
-function aviso(texto) {
-  document.querySelector('.toast')?.remove();
-  const t = document.createElement('div'); t.className = 'toast'; t.textContent = texto;
-  document.getElementById('avisos').append(t); setTimeout(() => t.remove(), 2600);
-}
+const aviso = mostrarAviso;
 
 salvar.addEventListener('click', async () => {
   f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true;

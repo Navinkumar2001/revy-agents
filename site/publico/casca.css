@@ -136,3 +136,8 @@ html{background:var(--bg)}
 .eu-menu .eu-grade a{min-height:40px;padding:8px 10px;font-size:13.5px}
 .eu-menu hr{border:0;border-top:1px solid var(--line);margin:8px 2px}
 @media(max-width:760px){.eu-menu.grande{left:8px;top:58px;bottom:auto;width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - 150px)}}
+
+/* Aviso que some sozinho (toast.mjs): agente e perfil. */
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toast-sobe .3s var(--mola) both}
+@keyframes toast-sobe{from{opacity:0;transform:translateY(8px)}}
+@media(prefers-reduced-motion:reduce){.toast{animation:none}}

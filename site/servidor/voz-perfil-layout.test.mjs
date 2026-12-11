@@ -134,3 +134,25 @@ test('sem a chave voz no arquivo: o formulário abre com os padrões (sem nome, 
   await r.p.locator('#voz-resumo').waitFor();
   assert.equal(await r.p.locator('#voz-resumo').textContent(), 'Sem nome · Direto · voz Charon');
 });
+
+test('perfil: sucesso vira aviso (toast) com role=status; erro e "Enviando" ficam na linha do crachá', sem, async (t) => {
+  const { p } = await abrir(t);
+  const caixa = p.locator('#avisos');
+  assert.equal(await caixa.getAttribute('role'), 'status');
+  assert.equal(await caixa.getAttribute('aria-live'), 'polite');
+  await p.locator('#p-nome').fill('Ana Maria'); await p.locator('#p-nome').blur();
+  await p.locator('.toast').waitFor();
+  assert.equal(await p.locator('.toast').textContent(), 'Nome salvo.');
+  assert.equal(await p.locator('#cracha-msg').innerText(), '');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+  await p.locator('#p-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await p.waitForFunction(() => document.querySelector('.toast')?.textContent === 'Foto trocada.');
+  assert.equal(await p.locator('#cracha-msg').innerText(), '');
+  await p.locator('#tirar-foto').click();
+  await p.waitForFunction(() => document.querySelector('.toast')?.textContent === 'Foto tirada.');
+  assert.equal(await p.locator('.toast').count(), 1);
+  await p.locator('#p-foto').setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+  assert.equal(await p.locator('#cracha-msg').innerText(), 'Use uma foto png, jpg ou webp.');
+  assert.equal(await p.locator('#cracha-msg').evaluate((e) => e.classList.contains('erro')), true);
+  assert.equal(await semRolagem(p), true);
+});
