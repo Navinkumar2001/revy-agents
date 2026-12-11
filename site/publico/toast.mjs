@@ -3,6 +3,8 @@
 // `acao` ({ texto, fazer }) põe um botão no aviso (Desfazer); com o mouse em cima ou o foco nele, o prazo para.
 // `aoSumir(motivo)` roda quando o aviso vai embora sem a ação: 'prazo', ou 'saida' quando a página sai ou a aba some
 // (encerrarPendentes: quem grava nessa hora usa fetch com keepalive, porque a página pode não voltar).
+// `focar`: se o foco se perdeu (o botão que apagou sumiu da tela), vai para o botão da ação; esse foco não para o prazo.
+// `voltarFoco()`: devolve o elemento que recebe o foco quando o aviso sai com o foco dentro dele.
 // Aviso com `aoSumir` guarda algo pendente (o Desfazer de apagar): não é trocado. O que chega enquanto ele está na tela
 // espera na fila e aparece depois, na ordem; sem pendência, o aviso novo troca o anterior na hora.
 let atual = null;
@@ -31,7 +33,7 @@ function andar() {
   if (proximo) mostrar(...proximo);
 }
 
-function mostrar(texto, { ms = 2600, acao, aoSumir } = {}) {
+function mostrar(texto, { ms = 2600, acao, aoSumir, focar, voltarFoco } = {}) {
   let caixa = document.getElementById('avisos');
   if (!caixa) {
     caixa = document.createElement('div'); caixa.id = 'avisos';
@@ -49,23 +51,26 @@ function mostrar(texto, { ms = 2600, acao, aoSumir } = {}) {
   const t = document.createElement('div'); t.className = 'toast';
   const frase = document.createElement('span'); frase.className = 'toast-texto'; frase.textContent = texto;
   t.append(frase);
-  let prazo;
+  let prazo, b, nosso = false;
   const sumir = (motivo) => {
     if (!t.isConnected) return;
+    const tinhaFoco = t.contains(document.activeElement);
     clearTimeout(prazo); t.remove();
     if (atual === sumir) { atual = null; pendente = false; }
     if (motivo !== 'acao') aoSumir?.(motivo);
+    if (tinhaFoco && motivo !== 'acao') voltarFoco?.()?.focus();
     if (motivo !== 'trocado') andar();
   };
   const esperar = () => { clearTimeout(prazo); prazo = setTimeout(() => sumir('prazo'), ms); };
   if (acao) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-acao'; b.textContent = acao.texto;
+    b = document.createElement('button'); b.type = 'button'; b.className = 'toast-acao'; b.textContent = acao.texto;
     b.addEventListener('click', () => { sumir('acao'); acao.fazer(); });
     t.append(b);
   }
   t.addEventListener('mouseenter', () => clearTimeout(prazo));
   t.addEventListener('mouseleave', () => { if (!t.contains(document.activeElement)) esperar(); });
-  t.addEventListener('focusin', () => clearTimeout(prazo));
+  t.addEventListener('focusin', () => { if (!nosso) clearTimeout(prazo); });
   t.addEventListener('focusout', (e) => { if (!t.contains(e.relatedTarget)) esperar(); });
   caixa.append(t); atual = sumir; pendente = !!aoSumir; esperar();
+  if (b && focar && (!document.activeElement || document.activeElement === document.body)) { nosso = true; b.focus(); nosso = false; }
 }

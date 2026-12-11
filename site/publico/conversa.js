@@ -2021,13 +2021,16 @@ function retomar(id) {
 // Apagar some da lista na hora e só vai ao banco (que só esconde: a linha fica) quando o aviso com Desfazer vai embora,
 // em 6 s; outro aviso que chegue espera na fila (toast.mjs). Sair da página ou esconder a aba antes disso grava na hora,
 // com keepalive e fora da corrente `gravando`. Enquanto espera, a releitura não traz de volta (`ocultando`, lá em cima).
-function apagarComDesfazer(texto, ids, antes) {
+// Foco: o botão apertado sumiu, então o foco vai para o Desfazer; quando o aviso sai, volta para a lista, na posição
+// `pos` (ou em "Nova conversa", se a lista ficou vazia).
+function apagarComDesfazer(texto, ids, antes, pos = 0) {
   for (const id of ids) ocultando.add(id);
   const soltar = () => { for (const id of ids) ocultando.delete(id); };
   const ocultarJa = () => fetch('/api/conversas/ocultar', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ ids }) }).catch(() => {}).finally(soltar);
-  mostrarAviso(texto, { ms: 6000,
+  mostrarAviso(texto, { ms: 6000, focar: true,
     acao: { texto: 'Desfazer', fazer: () => { soltar(); devolver(antes, ids); } },
-    aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); } });
+    aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); },
+    voltarFoco: () => { const itens = $('historico').querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('nova-conversa'); } });
 }
 // Desfazer: as conversas voltam ao lugar de antes; as que chegaram nesse meio-tempo ficam no topo.
 function devolver(antes, ids) {
@@ -2039,12 +2042,12 @@ function devolver(antes, ids) {
 // Lixeira de cada item. Se for a aberta, a tela vai para uma conversa nova antes.
 function apagarConversa(id) {
   if (emCurso.has(id)) return;
-  const antes = hist.itens.slice();
+  const antes = hist.itens.slice(), pos = Math.max(0, [...$('historico').querySelectorAll('.hist-item')].findIndex(li => li.dataset.id === id));
   falhas.delete(id); prontas.delete(id);
   if (id === conversa) nova();
   hist.itens = hist.itens.filter(e => e.id !== id);
   gravarHist(); renderHist();
-  apagarComDesfazer('Conversa apagada', [id], antes);
+  apagarComDesfazer('Conversa apagada', [id], antes, pos);
 }
 // Apagar histórico: todas menos a aberta e as que estão respondendo.
 function limparHistorico() {

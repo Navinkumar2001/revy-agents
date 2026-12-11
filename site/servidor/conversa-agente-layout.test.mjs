@@ -186,24 +186,41 @@ test('Apagar histórico: some na hora, "Histórico apagado · Desfazer" por 6 s 
   assert.deepEqual(r.erros, []);
 });
 
-test('lixeira de um item: "Conversa apagada · Desfazer"; o teclado alcança o Desfazer e a conversa volta', { ...sem, timeout: 90_000 }, async (t) => {
+// Só teclado: Tab até a lixeira, Enter; o foco vai para o Desfazer (não cai no body) e volta para a lista quando o aviso sai.
+const focado = (p) => p.evaluate(() => { const a = document.activeElement; return a === document.body ? 'body' : a.id ? '#' + a.id : a.className + (a.closest('.hist-item') ? ' ' + a.closest('.hist-item').querySelector('.hist-titulo').textContent : ''); });
+async function tabAte(p, alvo) {
+  for (let i = 0; i < 40; i++) { if (await p.evaluate(alvo)) return; await p.keyboard.press('Tab'); }
+  throw new Error('Tab não chegou: ' + await focado(p));
+}
+const lixeiraDa = (titulo) => new Function(`const a = document.activeElement; return a?.classList.contains('hist-apagar') && a.closest('.hist-item').textContent.includes(${JSON.stringify(titulo)});`);
+test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter desfaz e o foco volta na conversa; no prazo, o foco vai para a vizinha', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
   await r.p.locator('.hist-titulo').first().waitFor();
-  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  await tabAte(r.p, lixeiraDa('Conversa antiga'));
+  await r.p.keyboard.press('Enter');
   assert.deepEqual(await titulos(r.p), ['Conversa da Revy']);
-  await r.p.locator('.toast').waitFor();
   assert.equal(await r.p.locator('.toast-texto').textContent(), 'Conversa apagada');
-  await r.p.locator('.toast-acao').focus();
+  assert.equal(await focado(r.p), 'toast-acao', 'o foco foi para o Desfazer');
   await r.p.keyboard.press('Enter');
   assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
-  assert.equal(await r.p.evaluate(() => document.activeElement?.closest('.hist-item')?.textContent.includes('Conversa antiga')), true, 'o foco volta para a conversa que voltou');
-  await r.p.waitForTimeout(6500);
-  assert.deepEqual(ocultar(r), []);
-  // Sem desfazer, o POST sai depois do prazo, com só aquela conversa.
-  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  assert.equal(await focado(r.p), 'hist-abrir Conversa antiga', 'o foco volta para a conversa que voltou');
+  // Sem desfazer: o prazo corre com o foco no Desfazer, o POST sai e o foco vai para a conversa que ficou.
+  await r.p.keyboard.press('Tab');
+  assert.equal(await r.p.evaluate(lixeiraDa('Conversa antiga')), true);
+  await r.p.keyboard.press('Enter');
+  assert.equal(await focado(r.p), 'toast-acao');
   await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
   await r.p.waitForTimeout(300);
   assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
+  assert.equal(await focado(r.p), 'hist-abrir Conversa da Revy', 'o foco fica na lista, na vizinha');
+  // Apagar histórico pelo teclado: lista vazia, o foco termina em "Nova conversa".
+  await tabAte(r.p, () => document.activeElement?.id === 'hist-limpar');
+  await r.p.keyboard.press('Enter');
+  assert.equal(await focado(r.p), 'toast-acao');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
+  assert.deepEqual(await titulos(r.p), []);
+  assert.equal(await focado(r.p), '#nova-conversa');
+  assert.deepEqual(r.erros, []);
 });
 
 // Sair da página fecha a janela do Desfazer: o que estava pendente (o da tela e o da fila) é gravado na saída.
