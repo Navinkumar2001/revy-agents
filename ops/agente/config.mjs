@@ -10,6 +10,7 @@
 // se tem Telegram, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
 // Com modulos.pessoas ligado, a Composio vira um adaptador por dono (composio_<dono>); desligado, um só.
 // Com modulos.telegramMultipessoa ligado, o bot responde a todo id de Telegram do registro, com o dono primeiro.
+// Com modulos.telegramAgentes ligado, o bot de cada agente vira uma conta do Telegram com bindings para a entrada do agente.
 //
 //   node ops/agente/config.mjs [--raiz <dir>]     imprime a config em JSON
 import { resolve } from "node:path";
@@ -25,7 +26,7 @@ import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
-import { REVY, idDaEntrada, lerAgentes } from "./agentes.mjs";
+import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot } from "./agentes.mjs";
 import { contasDoColaborador, lerDonas } from "../conexoes/composio-donas.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
@@ -154,7 +155,29 @@ export function pessoasComTokenDoTimesheet(pessoas, env = process.env, url = env
   return Object.keys(pessoas).filter((p) => pessoas[p]?.timesheet && env[variavelDoToken(p)]?.trim());
 }
 
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = []) {
+// Agentes cujo bot do Telegram vira conta no gateway: bot válido no registro e token não vazio em `env`. Sem a
+// variável o bot fica de fora, porque ${VAR} faltando invalida a config inteira. A Revy nunca: ela é a conta padrão.
+// Dois agentes com o mesmo bot: só o primeiro (em ordem de id) entra, para o gateway não ter duas contas puxando
+// o mesmo bot; `avisar` recebe uma frase por repetido, sem token.
+export function agentesComBot(agentes, env = process.env, avisar = console.warn) {
+  const doBot = new Map();
+  const lista = [];
+  for (const id of Object.keys(agentes ?? {}).sort()) {
+    if (id === REVY || id.startsWith("__")) continue;
+    const bot = botDoAgente(agentes[id]);
+    if (!bot || !env[variavelDoBot(id)]?.trim()) continue;
+    const primeiro = doBot.get(bot.id);
+    if (primeiro) { avisar(`bot do Telegram repetido: ${id} usa o mesmo bot de ${primeiro}; só ${primeiro} entra na config.`); continue; }
+    doBot.set(bot.id, id);
+    lista.push(id);
+  }
+  return lista;
+}
+
+// comBot: saída de agentesComBot. Com modulos.telegramAgentes e um dono com Telegram, cada agente da lista vira uma conta
+// do Telegram (agente-<id>) para o dono e quem usa o agente, com bindings para a entrada pessoa--agente. Sem nenhuma
+// conta de agente, a config é a de antes.
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = []) {
   validar(pessoas);
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
@@ -350,6 +373,24 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // que sobra, e o allowFrom abaixo já barra quem não está no registro.
   if (ids.length && dono) bindings.push({ agentId: dono, match: { channel: "telegram", accountId: "default" } });
 
+  // Bot do agente (agentes nos canais): uma conta por bot, com o dono e quem usa o agente no allowFrom, o dono primeiro.
+  // Os bindings levam accountId: o peer da Revy, sem accountId, só casa com a conta padrão (medido no OpenClaw 2026.9.6).
+  // O de conta inteira manda o que sobra à entrada do dono. groups vazio: sem ele a conta herdaria o grupo do dono.
+  // A Revy nunca entra aqui: ela é a conta padrão.
+  const contasDeAgente = {};
+  if (donoId && modulos?.telegramAgentes === true) for (const a of [...new Set(comBot ?? [])]) {
+    if (a === REVY) continue;
+    // O dono usa todo agente do registro; sem ele aqui, o agente não existe e o binding da conta não teria entrada.
+    const usam = agentesDasPessoas.filter((x) => x.a === a && pessoas[x.p].telegram).map((x) => x.p);
+    if (!usam.includes(dono)) continue;
+    const comAgente = [dono, ...usam.filter((p) => p !== dono)];
+    const conta = contaDoBot(a);
+    contasDeAgente[conta] = { botToken: `\${${variavelDoBot(a)}}`, dmPolicy: "allowlist", allowFrom: comAgente.map((p) => String(pessoas[p].telegram.id)), groupPolicy: "allowlist", groups: {} };
+    for (const p of comAgente) bindings.push({ agentId: idDaEntrada(p, a), match: { channel: "telegram", accountId: conta, peer: { kind: "direct", id: String(pessoas[p].telegram.id) } } });
+    bindings.push({ agentId: idDaEntrada(dono, a), match: { channel: "telegram", accountId: conta } });
+  }
+  const comContas = Object.keys(contasDeAgente).length > 0;
+
   // WhatsApp (peça 3 da fase 2): o dono fala pelo Telegram; o WhatsApp é das pessoas com número. Só entra com
   // o módulo ligado e alguém com número: sem isso nenhuma destas chaves existe e a config é a de sempre.
   // Quem fala é o número -> perfil, com as duas formas do celular brasileiro (com e sem o nono dígito).
@@ -458,13 +499,15 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     ...(donoId || zap ? { channels: {
       ...(donoId ? { telegram: {
       enabled: true,
-      botToken: "${TELEGRAM_BOT_TOKEN}",
+      // Com bot de agente, o token da Revy sai da raiz e vai para accounts.default: a forma que o OpenClaw 2026.9.6 validou.
+      ...(comContas ? {} : { botToken: "${TELEGRAM_BOT_TOKEN}" }),
       dmPolicy: "allowlist",
       allowFrom: [donoId, ...outros],
       ...(outros.length > 0 ? { groupAllowFrom: [donoId] } : {}),
       groupPolicy: "allowlist",
       ...(grupo !== undefined ? { groups: { [String(grupo)]: { enabled: false } } } : {}),
       streaming: { mode: "progress" },
+      ...(comContas ? { defaultAccount: "default", accounts: { default: { botToken: "${TELEGRAM_BOT_TOKEN}" }, ...contasDeAgente } } : {}),
       } } : {}),
       // WhatsApp: só os números do registro, e nenhum grupo (groupPolicy allowlist sem lista bloqueia todos).
       // Sem ninguém com número o bloco não entra: allowlist vazia não libera ninguém, e declarar o canal
@@ -564,7 +607,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const raiz = i >= 0 && args[i + 1] ? resolve(args[i + 1]) : raizDoWorkspace();
   try {
     const pessoas = lerPessoas(raiz);
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`)), pessoasComTokenDoTimesheet(pessoas)), null, 2));
+    const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m))), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

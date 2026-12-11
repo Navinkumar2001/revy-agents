@@ -11,7 +11,7 @@ import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerAvisos } from "./avisos.mjs";
 import { lerErros } from "../comum/erros.mjs";
 import { alertasDasTarefas, avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, perguntarAoGateway, rodada } from "./timer.mjs";
-import { montarConfig } from "../agente/config.mjs";
+import { agentesParaConfig, montarConfig } from "../agente/config.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { relativo } from "../comum/caminhos.mjs";
@@ -902,4 +902,29 @@ test("rodada lenta: esteira-limpeza só com o módulo desenvolvedor ligado, só 
   assert.deepEqual(ordem, ["limpeza"]);
   assert.equal(git(pc, "ls-files", "marca-da-limpeza.md"), "marca-da-limpeza.md");
   assert.notEqual(lenta.sync.status, "erro");
+});
+
+test("permissões: o bot do agente vem do arquivo .env; config em uso que já tem a conta não é gerada de novo", async () => {
+  const raiz = mkdtempSync(join(tmpdir(), "timer-bot-"));
+  const estado = join(raiz, "estado");
+  mkdirSync(estado);
+  escrever(raiz, relativo.pessoas, JSON.stringify({ dono: { dono: true, telegram: { id: 1 } }, ana: { telegram: { id: 2 }, agentes: ["financas"] } }));
+  escrever(raiz, "config/cliente.json", JSON.stringify({ modulos: { telegramAgentes: true } }));
+  const agente = { nome: "Financas", personagem: "financas", faz: "", instrucoes: "", modelo: "openclaw", contas: [] };
+  escrever(raiz, relativo.agentes, JSON.stringify({ agentes: { financas: { ...agente, telegram: { usuario: "financas_k3f9_bot", id: 777 } } } }));
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
+  const AGORA = Date.parse("2026-12-11T15:00:00Z");
+  const emUso = montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA, false, false, {}, [], { telegramAgentes: true }, undefined, true, agentesParaConfig(raiz), [], ["financas"]);
+  assert.ok(emUso.channels.telegram.accounts["agente-financas"]);
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(emUso));
+  const rodar = () => conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
+  assert.equal((await rodar()).regenerada, false);
+  // Dois agentes com o mesmo bot: a config leva um só, e o aviso vai para o registro de erros, sem o token.
+  escrever(raiz, relativo.agentes, JSON.stringify({ agentes: { financas: { ...agente, telegram: { usuario: "financas_k3f9_bot", id: 777 } }, vendas: { ...agente, nome: "Vendas", telegram: { usuario: "vendas_k3f9_bot", id: 777 } } } }));
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nTELEGRAM_BOT_TOKEN_VENDAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
+  await conferirPermissoes(raiz, { estado, regenerar: async () => {} })(AGORA);
+  const erros = lerErros(raiz, { mes: "2026-12" }).filter((e) => e.origem === "timer" && e.tipo === "config-bot-repetido");
+  assert.equal(erros.length, 1);
+  assert.match(erros[0].frase, /vendas/);
+  assert.ok(!JSON.stringify(erros).includes("AAAAAAAAAA"));
 });

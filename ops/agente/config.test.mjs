@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
+import { agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
@@ -1067,4 +1067,90 @@ test("telegram e whatsapp: o modelo gravado no agente não muda a config; os bin
   // Um só modelo para o canal: o padrão do gateway (DeepSeek pelo OpenCode Go), sem `model` por entrada.
   assert.equal(base.agents.defaults.model.primary, "opencode-go/deepseek-v4.1-flash");
   for (const [id, e] of Object.entries(base.agents.entries ?? base.agents.list ?? {})) assert.equal("model" in e, false, id);
+});
+
+// ---- Bot de Telegram por agente (agentes nos canais): uma conta por bot, com binding para a entrada do agente ----
+
+const TOKEN_FALSO = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const botFinancas = { usuario: "financas_k3f9_bot", id: 777 };
+const registroBot = { revy: REVY_DO_ARQUIVO, financas: { ...financas, telegram: botFinancas }, __toolkits: toolkitsAg };
+const pessoasBot = { dono: { dono: true, telegram: { id: 1, grupo: -1009900000001 } }, ana: { telegram: { id: 2 }, agentes: ["financas"] }, beto: { telegram: { id: 3 } } };
+const comBot = (pessoas, modulos, bots, registro = registroBot) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos, false, true, registro, [], bots);
+const ligado = { telegramAgentes: true };
+const daConta = (c, conta) => c.bindings.filter((b) => b.match.accountId === conta);
+
+test("bot de agente: sem bot, com o módulo desligado ou sem dono com Telegram, a config é byte a byte a de hoje", () => {
+  const hoje = (pessoas, modulos) => JSON.stringify(montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos, false, true, registroBot, []));
+  assert.equal(JSON.stringify(comBot(pessoasBot, {}, ["financas"])), hoje(pessoasBot, {}));
+  assert.equal(JSON.stringify(comBot(pessoasBot, { telegramAgentes: false }, ["financas"])), hoje(pessoasBot, { telegramAgentes: false }));
+  assert.equal(JSON.stringify(comBot(pessoasBot, ligado, [])), hoje(pessoasBot, ligado));
+  assert.equal(JSON.stringify(comBot(pessoasBot, ligado, undefined)), hoje(pessoasBot, ligado));
+  const semTelegram = { ...pessoasBot, dono: { dono: true } };
+  assert.equal(JSON.stringify(comBot(semTelegram, ligado, ["financas"])), hoje(semTelegram, ligado));
+});
+
+test("bot de agente: conta própria com o dono e quem tem o agente; bindings por id e um da conta para o dono", () => {
+  const hoje = comBot(pessoasBot, ligado, []);
+  const c = comBot(pessoasBot, ligado, ["financas"]);
+  const tg = c.channels.telegram;
+  assert.deepEqual(tg.accounts["agente-financas"], { botToken: "${TELEGRAM_BOT_TOKEN_FINANCAS}", dmPolicy: "allowlist", allowFrom: ["1", "2"], groupPolicy: "allowlist", groups: {} });
+  assert.deepEqual(tg.accounts.default, { botToken: "${TELEGRAM_BOT_TOKEN}" });
+  assert.equal(tg.defaultAccount, "default");
+  assert.equal("botToken" in tg, false);
+  // o resto da raiz fica onde está
+  const { accounts: _a, defaultAccount: _d, ...raiz } = tg;
+  const { botToken: _b, ...raizHoje } = hoje.channels.telegram;
+  assert.deepEqual(raiz, raizHoje);
+  assert.deepEqual(daConta(c, "agente-financas"), [
+    { agentId: "dono--financas", match: { channel: "telegram", accountId: "agente-financas", peer: { kind: "direct", id: "1" } } },
+    { agentId: "ana--financas", match: { channel: "telegram", accountId: "agente-financas", peer: { kind: "direct", id: "2" } } },
+    { agentId: "dono--financas", match: { channel: "telegram", accountId: "agente-financas" } },
+  ]);
+  assert.ok(!c.bindings.some((b) => b.agentId.startsWith("beto--")));
+  // os bindings da Revy não mudam e seguem sem accountId no peer
+  assert.deepEqual(c.bindings.filter((b) => b.match.accountId !== "agente-financas"), hoje.bindings);
+  assert.ok(c.bindings.some((b) => b.agentId === "ana" && b.match.peer?.id === "2" && !("accountId" in b.match)));
+  for (const k of ["agents", "mcp", "commands", "session", "plugins"]) assert.deepEqual(c[k], hoje[k], k);
+});
+
+test("bot de agente: colaboradora sem o agente sai do allowFrom e do binding; sem ninguém com id, a conta não entra", () => {
+  const semAna = { ...pessoasBot, ana: { telegram: { id: 2 } } };
+  const c = comBot(semAna, ligado, ["financas"]);
+  assert.deepEqual(c.channels.telegram.accounts["agente-financas"].allowFrom, ["1"]);
+  assert.ok(!daConta(c, "agente-financas").some((b) => b.agentId.startsWith("ana--") || b.match.peer?.id === "2"));
+  // `telegram: null`: o dono existe mas não tem bot ainda; o registro cai sem canal, como hoje
+  const anaSemId = { dono: { dono: true, telegram: { id: 1 } }, ana: { telegram: null, agentes: ["financas"] } };
+  assert.deepEqual(comBot(anaSemId, ligado, ["financas"]).channels.telegram.accounts["agente-financas"].allowFrom, ["1"]);
+  // agente fora do registro: ninguém o usa, a conta não aparece e a raiz fica como hoje
+  assert.equal(JSON.stringify(comBot(pessoasBot, ligado, ["sumido"])), JSON.stringify(comBot(pessoasBot, ligado, [])));
+});
+
+test("bot de agente: a Revy nunca ganha conta de agente, nem com bloco telegram escrito à mão", () => {
+  const registro = { ...registroBot, revy: { ...REVY_DO_ARQUIVO, telegram: { usuario: "revy_k3f9_bot", id: 555 } } };
+  assert.deepEqual(agentesComBot(registro, { TELEGRAM_BOT_TOKEN_REVY: TOKEN_FALSO, TELEGRAM_BOT_TOKEN_FINANCAS: TOKEN_FALSO }), ["financas"]);
+  const c = comBot(pessoasBot, ligado, ["revy"], registro);
+  assert.equal(JSON.stringify(c), JSON.stringify(comBot(pessoasBot, ligado, [], registro)));
+  assert.equal(comBot(pessoasBot, ligado, ["revy", "financas"], registro).channels.telegram.accounts["agente-revy"], undefined);
+});
+
+test("bot de agente: a config só leva a referência à variável, nunca o token", () => {
+  const env = { TELEGRAM_BOT_TOKEN: TOKEN_FALSO, TELEGRAM_BOT_TOKEN_FINANCAS: TOKEN_FALSO };
+  const texto = JSON.stringify(comBot(pessoasBot, ligado, agentesComBot(registroBot, env)));
+  assert.ok(!texto.includes(TOKEN_FALSO));
+  assert.deepEqual(texto.match(/\$\{TELEGRAM_BOT_TOKEN_[A-Z0-9_]+\}/g), ["${TELEGRAM_BOT_TOKEN_FINANCAS}"]);
+});
+
+test("agentesComBot: só agente com bot válido e variável não vazia; bot repetido entra uma vez e avisa", () => {
+  assert.deepEqual(agentesComBot(registroBot, { TELEGRAM_BOT_TOKEN_FINANCAS: "" }), []);
+  assert.deepEqual(agentesComBot(registroBot, { TELEGRAM_BOT_TOKEN_FINANCAS: "  " }), []);
+  assert.deepEqual(agentesComBot(registroBot, {}), []);
+  assert.deepEqual(agentesComBot({ ...registroBot, financas: { ...financas, telegram: { usuario: "x", id: 1 } } }, { TELEGRAM_BOT_TOKEN_FINANCAS: TOKEN_FALSO }), []);
+  assert.deepEqual(agentesComBot({}, { TELEGRAM_BOT_TOKEN_FINANCAS: TOKEN_FALSO }), []);
+  const avisos = [];
+  const dois = { ...registroBot, vendas: { ...financas, nome: "Vendas", telegram: { usuario: "vendas_k3f9_bot", id: 777 } } };
+  const env = { TELEGRAM_BOT_TOKEN_FINANCAS: TOKEN_FALSO, TELEGRAM_BOT_TOKEN_VENDAS: TOKEN_FALSO };
+  assert.deepEqual(agentesComBot(dois, env, (m) => avisos.push(m)), ["financas"]);
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], /vendas/);
+  assert.ok(!avisos[0].includes(TOKEN_FALSO));
 });
