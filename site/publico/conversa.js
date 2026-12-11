@@ -2026,12 +2026,26 @@ function retomar(id) {
 function apagarComDesfazer(texto, ids, antes, pos = 0) {
   for (const id of ids) ocultando.add(id);
   const soltar = () => { for (const id of ids) ocultando.delete(id); };
-  const ocultarJa = () => fetch('/api/conversas/ocultar', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ ids }) }).catch(() => {}).finally(soltar);
+  const ocultarJa = () => fetch('/api/conversas/ocultar', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ ids }) })
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); }).catch(() => naoSalvo({ antes, ids })).finally(soltar);
   mostrarAviso(texto, { ms: 6000, focar: true,
     acao: { texto: 'Desfazer', fazer: () => { soltar(); devolver(antes, ids); } },
     aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); },
     voltarFoco: () => { const itens = $('historico').querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('nova-conversa'); } });
 }
+// A gravação da saída falhou: as conversas seguem no banco. Com a aba escondida, ninguém veria o aviso; ele espera a
+// aba voltar. Na volta, as conversas voltam à lista e o aviso diz que não deu.
+const semGravar = [];
+function naoSalvo(apagado) {
+  semGravar.push(apagado);
+  if (document.visibilityState === 'visible') avisarNaoSalvo();
+}
+function avisarNaoSalvo() {
+  if (!semGravar.length) return;
+  for (const { antes, ids } of semGravar.splice(0)) devolver(antes, ids);
+  mostrarAviso('Histórico não salvo. Tente apagar de novo.', { ms: 6000 });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') avisarNaoSalvo(); });
 // Desfazer: as conversas voltam ao lugar de antes; as que chegaram nesse meio-tempo ficam no topo.
 function devolver(antes, ids) {
   const voltam = new Set(ids), agora = new Map(hist.itens.map(e => [e.id, e]));

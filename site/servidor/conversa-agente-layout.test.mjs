@@ -249,6 +249,22 @@ test('aba escondida antes dos 6 s: a exclusão é gravada e o aviso sai', { ...s
   assert.deepEqual(r.erros, []);
 });
 
+test('aba escondida e a gravação falha: ao voltar para a aba, avisa "Histórico não salvo" e a lista volta', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ status: 500, json: { erro: 'falhou' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const antes = await r.p.locator('.hist-titulo').count();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  const aba = (estado) => r.p.evaluate((e) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => e }); document.dispatchEvent(new Event('visibilitychange')); }, estado);
+  await aba('hidden');
+  await r.p.waitForTimeout(500);
+  assert.equal(await r.p.locator('.toast').count(), 0, 'escondida, nada aparece');
+  await aba('visible');
+  await r.p.locator('.toast', { hasText: 'Histórico não salvo' }).waitFor({ timeout: 3000 });
+  assert.equal(await r.p.locator('.hist-titulo').count(), antes, 'as conversas que não saíram do banco voltam à lista');
+  assert.deepEqual(r.erros, []);
+});
+
 test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece depois dele', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
   await r.p.locator('.hist-titulo').first().waitFor();
