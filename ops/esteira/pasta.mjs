@@ -45,7 +45,8 @@ export function apagarPerfilQueSobrou(raiz, numero) {
   return true;
 }
 
-export const pastaNoBrain = (card) => `Projects/${exigirProjeto(card.projeto)}/esteira/${exigirNumero(card.numero)}-${slugDoNome(card.titulo)}`;
+// Card sem projeto no brain (repo que nenhum Projects/<slug> cita): não há onde publicar.
+export const pastaNoBrain = (card) => (card.projeto == null ? null : `Projects/${exigirProjeto(card.projeto)}/esteira/${exigirNumero(card.numero)}-${slugDoNome(card.titulo)}`);
 
 const commit = (r) => (r?.status === "ocupado" ? "pendente" : r?.status === "limpo" ? "sem-mudanca" : "feito");
 
@@ -53,6 +54,7 @@ const commit = (r) => (r?.status === "ocupado" ? "pendente" : r?.status === "lim
 export async function publicar(raiz, card, { sincronizar, tentativas = 3, pausaMs = 2000 }) {
   const origem = join(pastaEsteira(raiz), String(exigirNumero(card.numero)));
   const rel = pastaNoBrain(card);
+  if (rel === null) return { commit: "sem-projeto", pulados: [] };
   const caminhos = [], pulados = [];
   for (const nome of ARQUIVOS) {
     const de = join(origem, nome);
@@ -78,27 +80,42 @@ const LINHA = (campo) => new RegExp(`^${campo}:[ \\t]*\`(.*)\`[ \\t]*$`, "m");
 const arquivoInstrucoes = (raiz, projeto) => join(raiz, "Projects", exigirProjeto(projeto), "INSTRUCOES.md");
 
 export function lerComandos(raiz, projeto) {
+  if (projeto == null) return { checagem: "", preparo: "" };
   let texto = "";
   try { texto = readFileSync(arquivoInstrucoes(raiz, projeto), "utf8"); } catch { /* sem arquivo: tudo vazio */ }
   return { checagem: texto.match(LINHA("Checagem"))?.[1] ?? "", preparo: texto.match(LINHA("Preparo"))?.[1] ?? "" };
 }
 
-export async function gravarComandos(raiz, projeto, repo, { checagem, preparo }, { sincronizar }) {
-  for (const c of [checagem, preparo, repo]) if (/[\r\n]/.test(String(c ?? ""))) throw new Error("comando e repo precisam caber numa linha");
+export function instrucoesDoProjeto(raiz, projeto) {
+  if (projeto == null || typeof projeto !== "string" || !PROJETO_VALIDO.test(projeto) || projeto.includes("..")) return null;
   const arquivo = arquivoInstrucoes(raiz, projeto);
-  const linhas = { Checagem: `Checagem: \`${checagem ?? ""}\``, Preparo: `Preparo: \`${preparo ?? ""}\`` };
-  let texto;
-  if (!existsSync(arquivo)) {
-    texto = `# ${projeto}\n\nRepo: ${repo}\n${linhas.Checagem}\n${linhas.Preparo}\n`;
-  } else {
-    texto = readFileSync(arquivo, "utf8");
-    for (const [campo, linha] of Object.entries(linhas)) {
-      const re = new RegExp(`^${campo}:.*$`, "m");
-      texto = re.test(texto) ? texto.replace(re, () => linha) : `${texto.replace(/\s*$/, "")}\n${linha}\n`;
-    }
-  }
-  gravarAtomico(arquivo, texto);
-  return sincronizar({ raiz, mensagem: `Set check commands for ${projeto}`, apenas: [`Projects/${projeto}/INSTRUCOES.md`] });
+  return existsSync(arquivo) ? arquivo : null;
+}
+
+const escapar = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const LINHA_REPO = /^\s*[-*]?\s*Repos?:/i;
+
+function lerTexto(arquivo) { try { return readFileSync(arquivo, "utf8"); } catch { return ""; } }
+
+function citaORepo(raiz, projeto, slug) {
+  const pasta = join(raiz, "Projects", projeto);
+  try {
+    const j = JSON.parse(lerTexto(join(pasta, "projeto.json")));
+    const lista = [j?.repo, ...(Array.isArray(j?.repos) ? j.repos : [])];
+    if (lista.some((r) => typeof r === "string" && r.trim().toLowerCase() === slug)) return true;
+  } catch { /* sem projeto.json ou ilegível: cai no INSTRUCOES.md */ }
+  const palavra = new RegExp(`(^|[\\s\`(,/])${escapar(slug)}(?=$|[\\s\`),;:]|\\.(?:\\s|$))`, "i");
+  return lerTexto(join(pasta, "INSTRUCOES.md")).split(/\r?\n/).some((l) => LINHA_REPO.test(l) && palavra.test(l));
+}
+
+// Projects/<slug> cujo projeto.json ou linha Repo:/Repos: do INSTRUCOES.md nomeia o repo. O índice Projects/repos nunca casa.
+export function projetoDoRepo(raiz, slug) {
+  const alvo = String(slug ?? "").trim().toLowerCase();
+  if (!alvo) return { projeto: null, outros: [] };
+  let nomes = [];
+  try { nomes = readdirSync(join(raiz, "Projects"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { /* sem Projects */ }
+  const achados = nomes.filter((n) => n.toLowerCase() !== "repos" && PROJETO_VALIDO.test(n) && !n.includes("..") && citaORepo(raiz, n, alvo)).sort();
+  return { projeto: achados[0] ?? null, outros: achados.slice(1) };
 }
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -109,14 +126,15 @@ export async function limpar(raiz, banco, agora, { sincronizar }) {
   const removidos = [];
   for (const card of await vencidosParaLimpar(banco, agora)) {
     try {
-      exigirProjeto(card.projeto);
+      const semProjeto = card.projeto == null;
+      if (!semProjeto) exigirProjeto(card.projeto);
       const numero = exigirNumero(card.numero);
-      const baseBrain = real(join(raiz, "Projects", card.projeto, "esteira"));
+      const baseBrain = semProjeto ? null : real(join(raiz, "Projects", card.projeto, "esteira"));
       const trabalho = join(base, String(numero));
       // Só apaga dentro de Projects/<projeto>/esteira/ e de estado/esteira/ (caminhos reais).
       const alvos = [];
       let nomes = [];
-      try { nomes = readdirSync(baseBrain); } catch { /* sem pasta */ }
+      try { if (baseBrain) nomes = readdirSync(baseBrain); } catch { /* sem pasta */ }
       for (const n of nomes) if (n.startsWith(`${numero}-`) && dentro(baseBrain, join(baseBrain, n))) alvos.push(n);
       if (!dentro(base, trabalho)) throw new Error("pasta de trabalho fora de estado/esteira");
       for (const n of alvos) {

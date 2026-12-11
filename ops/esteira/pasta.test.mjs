@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard, eventos, mudar } from "./cards.mjs";
-import { apagarPerfilQueSobrou, gravarComandos, lerComandos, limpar, pastaDeTrabalho, pastaNoBrain, pastasDoNavegador, publicar } from "./pasta.mjs";
+import { apagarPerfilQueSobrou, instrucoesDoProjeto, lerComandos, limpar, pastaDeTrabalho, pastaNoBrain, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 
 const DIA = 24 * 3600 * 1000;
 const raizTemp = () => { const r = mkdtempSync(join(tmpdir(), "pasta-")); mkdirSync(join(r, "Projects"), { recursive: true }); return r; };
@@ -87,21 +87,75 @@ test("lerComandos lê as duas linhas; sem arquivo ou sem linha, vazio", () => {
   assert.deepEqual(lerComandos(raiz, "loja"), { checagem: "npm test -- --run", preparo: "" });
 });
 
-test("gravarComandos cria o arquivo mínimo; num existente troca só a linha e acrescenta a que falta", async () => {
+function brainFalso() {
   const raiz = raizTemp();
+  const put = (pasta, arq, texto) => { mkdirSync(join(raiz, "Projects", pasta), { recursive: true }); writeFileSync(join(raiz, "Projects", pasta, arq), texto); };
+  put("app", "INSTRUCOES.md", "# app\n- Repo: `acme/app`, privado.\n");
+  put("crm", "INSTRUCOES.md", "# crm\n- Repos: `acme/CRM` (é o Revy).\n");
+  put("vagas", "INSTRUCOES.md", "# vagas\n- Repo: privado, `acme/vagas` (github.com/acme/vagas)\n");
+  put("api", "projeto.json", JSON.stringify({ repo: "acme/api" }));
+  put("multi", "projeto.json", JSON.stringify({ repos: ["acme/um", "acme/dois"] }));
+  put("repos", "INSTRUCOES.md", "# repos\n- `acme/app`\n- `acme/crm`\n");
+  put("sem-slug", "INSTRUCOES.md", "# x\n- Repo: privado, Python + local\n");
+  return { raiz, put };
+}
+
+test("projetoDoRepo casa por projeto.json e pela linha Repo:/Repos:, sem maiúscula, e nunca pelo índice", () => {
+  const { raiz } = brainFalso();
+  assert.deepEqual(projetoDoRepo(raiz, "ACME/app"), { projeto: "app", outros: [] });
+  assert.deepEqual(projetoDoRepo(raiz, "acme/crm"), { projeto: "crm", outros: [] });
+  assert.deepEqual(projetoDoRepo(raiz, "acme/vagas"), { projeto: "vagas", outros: [] });
+  assert.deepEqual(projetoDoRepo(raiz, "acme/api"), { projeto: "api", outros: [] });
+  assert.deepEqual(projetoDoRepo(raiz, "acme/dois"), { projeto: "multi", outros: [] });
+  assert.deepEqual(projetoDoRepo(raiz, "acme/ap"), { projeto: null, outros: [] });
+  assert.deepEqual(projetoDoRepo(raiz, "acme/app-novo"), { projeto: null, outros: [] });
+  assert.deepEqual(projetoDoRepo(raiz, "outro/nada"), { projeto: null, outros: [] });
+  assert.notEqual(projetoDoRepo(raiz, "acme/app").projeto, "repos");
+});
+
+test("projetoDoRepo: dois projetos no mesmo repo, o primeiro em ordem alfabética e o outro em outros; Archives não conta", () => {
+  const { raiz, put } = brainFalso();
+  put("zeta", "INSTRUCOES.md", "- Repo: `acme/app`\n");
+  mkdirSync(join(raiz, "Archives", "antigo"), { recursive: true });
+  writeFileSync(join(raiz, "Archives", "antigo", "INSTRUCOES.md"), "- Repo: `acme/app`\n");
+  put("pasta invalida", "INSTRUCOES.md", "- Repo: `acme/app`\n");
+  assert.deepEqual(projetoDoRepo(raiz, "acme/app"), { projeto: "app", outros: ["zeta"] });
+  assert.deepEqual(projetoDoRepo(join(raiz, "nao-existe"), "acme/app"), { projeto: null, outros: [] });
+});
+
+test("instrucoesDoProjeto devolve o caminho só se o arquivo existe", () => {
+  const { raiz } = brainFalso();
+  assert.equal(instrucoesDoProjeto(raiz, "app"), join(raiz, "Projects", "app", "INSTRUCOES.md"));
+  assert.equal(instrucoesDoProjeto(raiz, "api"), null);
+  assert.equal(instrucoesDoProjeto(raiz, null), null);
+});
+
+test("sem projeto: pastaNoBrain dá null, lerComandos vazio, publicar não grava nem sincroniza", async () => {
+  const raiz = raizTemp();
+  const semProjeto = { numero: 9, projeto: null, titulo: "Solto" };
+  assert.equal(pastaNoBrain(semProjeto), null);
+  assert.deepEqual(lerComandos(raiz, null), { checagem: "", preparo: "" });
+  writeFileSync(join(pastaDeTrabalho(raiz, 9), "spec.md"), "S");
   const sincronizar = falso();
-  await gravarComandos(raiz, "loja", "gacherubini/loja", { checagem: "npm test", preparo: "npm ci" }, { sincronizar });
-  const arq = join(raiz, "Projects/loja/INSTRUCOES.md");
-  assert.equal(readFileSync(arq, "utf8"), "# loja\n\nRepo: gacherubini/loja\nChecagem: `npm test`\nPreparo: `npm ci`\n");
-  assert.equal(sincronizar.chamadas[0].mensagem, "Set check commands for loja");
-  writeFileSync(arq, "# loja\n\nRepo: gacherubini/loja\n\nNotas livres.\nChecagem: `velho`\n");
-  await gravarComandos(raiz, "loja", "gacherubini/loja", { checagem: "npm run check", preparo: "" }, { sincronizar });
-  const texto = readFileSync(arq, "utf8");
-  assert.match(texto, /Notas livres\.\nChecagem: `npm run check`\n/);
-  assert.match(texto, /Preparo: ``\n$/);
-  assert.equal(texto.match(/Checagem:/g).length, 1);
-  await assert.rejects(gravarComandos(raiz, "loja", "a/b", { checagem: "a\nb", preparo: "" }, { sincronizar }));
-  await assert.rejects(gravarComandos(raiz, "loja", "a/b\nX: y", { checagem: "a", preparo: "" }, { sincronizar }));
+  assert.deepEqual(await publicar(raiz, semProjeto, { sincronizar }), { commit: "sem-projeto", pulados: [] });
+  assert.equal(sincronizar.chamadas.length, 0);
+  assert.deepEqual(readdirSync(join(raiz, "Projects")), []);
+});
+
+test("limpar de um card feito sem projeto: apaga a pasta de trabalho, grava limpoEm e nenhum erro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizTemp();
+  const agora = new Date();
+  const c = await criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "acme/solto", projeto: null, titulo: "Solto", pedido: "P", conversa: randomUUID() });
+  await mudar(banco, c.numero, { estado: "feito", fim: new Date(agora.getTime() - 8 * DIA) });
+  writeFileSync(join(pastaDeTrabalho(raiz, c.numero), "spec.md"), "S");
+  const sincronizar = falso();
+  assert.deepEqual(await limpar(raiz, banco, agora, { sincronizar }), { apagados: 1 });
+  assert.equal(existsSync(join(raiz, "estado/esteira", String(c.numero))), false);
+  const ev = await eventos(banco, c.numero);
+  assert.deepEqual(ev.filter((e) => e.tipo === "limpo").map((e) => e.dados?.brain ?? e.dado?.brain), [[]]);
+  assert.equal(ev.filter((e) => e.tipo === "erro").length, 0);
+  assert.equal(sincronizar.chamadas.length, 0);
 });
 
 test("limpar apaga só o card feito há 8 dias, mantém o INSTRUCOES.md e não repete na segunda rodada", { skip: semBanco }, async (t) => {
