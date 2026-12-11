@@ -32,6 +32,8 @@ const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
 // Quantos arquivos novos não rastreados o descartarMudancas lista para o evento do card.
 const MAX_NOVOS = 20;
+// Saída do MCP do navegador que cai na raiz do worktree quando o QA passa `filename`: estado, snapshot, console, vídeo, imagem.
+const SAIDA_DO_NAVEGADOR = /^(?:storage-state-.*\.json|page-.+\..+|console-.*|video-.*|.*\.(?:png|jpe?g|webp))$/i;
 // Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
 // Branch local de uma conversa: a antiga claude/<8 hex> ou <prefixoBranch do cliente>/<assunto>-<8 hex>.
@@ -471,7 +473,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // QA e Review não mudam código (Review Focus 1 da entrega 2): o que deixarem em arquivo rastreado vai para um stash com o
   // `rotulo`, e o card segue com o código que passou na checagem. Arquivo novo não rastreado fica onde está: volta só a
   // lista (até 20 nomes) para o evento do card. `descartou` = algum arquivo rastreado tinha mudado.
-  async function descartarMudancas({ conversa, rotulo }) {
+  // `apagarSaidas`: o arquivo novo na raiz do worktree com cara de saída do MCP do navegador (SAIDA_DO_NAVEGADOR) é apagado
+  // e volta em `apagados`, senão o `git add -A` da próxima volta do Dev o levaria para o commit.
+  async function descartarMudancas({ conversa, rotulo, apagarSaidas = false }) {
     const e = ler(conversa);
     if (!e?.worktree) return { descartou: false, novos: [] };
     try {
@@ -491,8 +495,25 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         if (xy[0] === "R" || xy[0] === "C") i++; // o -z põe a origem do rename na entrada seguinte
       }
       if (rastreados) await exigirWt(e, ["stash", "push", "-m", rotulo.trim()], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
-      return { descartou: rastreados > 0, novos: novos.slice(0, MAX_NOVOS), ...(novos.length > MAX_NOVOS && { maisNovos: novos.length - MAX_NOVOS }) };
+      const apagados = [];
+      if (apagarSaidas) {
+        for (const nome of novos) {
+          if (nome.includes("/") || !SAIDA_DO_NAVEGADOR.test(nome)) continue;
+          const alvo = join(e.worktree, nome);
+          try { const s = lstatSync(alvo); if (s.isFile() || s.isSymbolicLink()) { unlinkSync(alvo); apagados.push(nome); } } catch { /* sumiu */ }
+        }
+      }
+      const restam = novos.filter((n) => !apagados.includes(n));
+      return { descartou: rastreados > 0, novos: restam.slice(0, MAX_NOVOS), ...(restam.length > MAX_NOVOS && { maisNovos: restam.length - MAX_NOVOS }), ...(apagados.length && { apagados }) };
     } catch (erro) { return { descartou: false, novos: [], erro: String(erro?.message ?? erro) }; }
+  }
+
+  // O HEAD do worktree do card (null sem worktree ou se o git falhar): a esteira compara o de antes e o de depois do QA e do
+  // Review para saber se eles commitaram.
+  async function cabecaDoCard({ conversa }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return null;
+    try { conferirPonteiro(e); return (await exigirWt(e, ["rev-parse", "HEAD"])).trim() || null; } catch { return null; }
   }
 
   // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca o repo-travado. Sem cair em PR rascunho:
@@ -628,5 +649,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, descartarMudancas, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, descartarMudancas, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

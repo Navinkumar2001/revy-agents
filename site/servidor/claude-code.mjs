@@ -1,9 +1,10 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
@@ -34,7 +35,10 @@ import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { ehOBrain } from '../../ops/esteira/config.mjs';
+import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 
+// `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
+const dentroDe = (base, alvo) => { const r = relative(resolve(base), resolve(alvo)); return r !== '' && r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r); };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
@@ -342,6 +346,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const agente = card.agente;
     let mcpConfig = null;
     const doQa = etapa === 'qa' && navegador?.saida && navegador?.perfil ? navegador : null;
+    // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
+    if (doQa && ![doQa.saida, doQa.perfil].every((p) => dentroDe(pastaEsteira(raiz), p))) throw new Error('Pastas do navegador do QA fora de estado/esteira.');
     if (doQa) {
       for (const pasta of [doQa.saida, doQa.perfil]) mkdirSync(pasta, { recursive: true });
       mcpConfig = configMcpDoQa({ saida: doQa.saida, perfil: doQa.perfil, env });
@@ -374,7 +380,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } finally {
       passo({ tipo: 'fim' }); if (etapas.get(id) === registro) etapas.delete(id);
       // O `rodar` só volta com o scope da etapa parado: o Chromium já saiu e o perfil pode sumir.
-      if (doQa) { try { rmSync(doQa.perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* o recuperar apaga o que sobrar */ } }
+      if (doQa) await rm(doQa.perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* o recuperar apaga o que sobrar */ });
     }
   }
 

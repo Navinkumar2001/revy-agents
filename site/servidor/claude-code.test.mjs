@@ -962,8 +962,9 @@ function raizDoDev(t, { comNavegador }) {
   return raiz;
 }
 // Roda a etapa com o claude-falso e devolve o --mcp-config e o --settings que ele recebeu, mais quantas vezes a sonda rodou.
-async function etapaComFalso(t, { comNavegador, etapa = 'qa', navegador }) {
+async function etapaComFalso(t, { comNavegador, etapa = 'qa', navegador: comPastas = false }) {
   const raiz = raizDoDev(t, { comNavegador }), registro = join(raiz, 'registro.jsonl');
+  const navegador = comPastas ? pastasDoQa(raiz) : null;
   const ciclo = { ...cicloFalso({ cwd: raiz, navegador: 'vps-playwright' }), liberar: () => ({ escrita: true }) };
   let sondas = 0;
   const disponiveis = async (o) => { sondas++; return sondaDe(true, true)(o); };
@@ -972,14 +973,14 @@ async function etapaComFalso(t, { comNavegador, etapa = 'qa', navegador }) {
   const r = await cc.rodarEtapa({ card: CARD, etapa, texto: '/verification-before-completion', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, ...(navegador && { navegador }) });
   const { args } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
   const i = args.indexOf('--mcp-config');
-  return { r, sondas, raiz, mcp: i < 0 ? null : JSON.parse(args[i + 1]), settings: JSON.parse(args[args.indexOf('--settings') + 1]) };
+  return { r, sondas, raiz, nav: navegador, mcp: i < 0 ? null : JSON.parse(args[i + 1]), settings: JSON.parse(args[args.indexOf('--settings') + 1]) };
 }
-const pastasDoQa = (t) => { const base = join(pasta(t), 'estado', 'esteira', '7'); return { saida: join(base, 'prints'), perfil: join(base, 'navegador-perfil') }; };
+// As pastas que a esteira passa (pastasDoNavegador): dentro de estado/esteira/<n> da raiz.
+const pastasDoQa = (raiz) => { const base = join(raiz, 'estado', 'esteira', '7'); return { saida: join(base, 'prints'), perfil: join(base, 'navegador-perfil') }; };
 
 for (const comNavegador of [false, true]) {
   test(`rodarEtapa qa com navegador: Chromium próprio, sem --cdp-endpoint nem sonda, perfil apagado no fim (agente ${comNavegador ? 'com' : 'sem'} a conta navegador)`, async (t) => {
-    const nav = pastasDoQa(t);
-    const { r, sondas, mcp, settings } = await etapaComFalso(t, { comNavegador, navegador: nav });
+    const { r, sondas, mcp, settings, nav } = await etapaComFalso(t, { comNavegador, navegador: true });
     assert.equal(r.texto, 'grill fechado');
     const { args } = mcp.mcpServers.navegador;
     assert.ok(args.includes('--headless'));
@@ -1009,18 +1010,31 @@ test('rodarEtapa qa sem navegador (card sem tela): nenhum navegador, nem o compa
 
 test('rodarEtapa: dev e review nunca recebem o navegador do QA, mesmo com navegador passado', async (t) => {
   for (const etapa of ['dev', 'review']) {
-    const nav = pastasDoQa(t);
-    const { mcp } = await etapaComFalso(t, { comNavegador: false, etapa, navegador: nav });
+    const { mcp, nav } = await etapaComFalso(t, { comNavegador: false, etapa, navegador: true });
     assert.equal(mcp, null, `${etapa} sem MCP do QA`);
     assert.equal(existsSync(nav.perfil), false, `${etapa} não cria o perfil`);
   }
 });
 
 test('rodarEtapa qa: o perfil some mesmo quando a etapa falha', async (t) => {
-  const raiz = raizDoDev(t, { comNavegador: false }), nav = pastasDoQa(t);
+  const raiz = raizDoDev(t, { comNavegador: false }), nav = pastasDoQa(raiz);
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { assert.ok(existsSync(nav.perfil)); writeFileSync(join(nav.perfil, 'Cookies'), 'x'); throw new Error('caiu'); } });
   await assert.rejects(cc.rodarEtapa({ card: CARD, etapa: 'qa', texto: 'x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, navegador: nav }), /caiu/);
   assert.equal(existsSync(nav.perfil), false);
   assert.equal(existsSync(nav.saida), true);
+});
+
+test('rodarEtapa qa: perfil ou saída fora de estado/esteira da raiz é recusado antes de criar ou apagar qualquer coisa', async (t) => {
+  const raiz = raizDoDev(t, { comNavegador: false }), fora = pasta(t);
+  writeFileSync(join(fora, 'importante.txt'), 'x');
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  let rodou = 0;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async () => { rodou++; return {}; } });
+  for (const navegador of [{ saida: join(raiz, 'estado', 'esteira', '7', 'prints'), perfil: fora }, { saida: join(fora, 'prints'), perfil: join(raiz, 'estado', 'esteira', '7', 'navegador-perfil') }]) {
+    await assert.rejects(cc.rodarEtapa({ card: CARD, etapa: 'qa', texto: 'x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, navegador }), /fora de estado\/esteira/);
+  }
+  assert.equal(rodou, 0);
+  assert.equal(existsSync(join(fora, 'importante.txt')), true);
+  assert.equal(existsSync(join(fora, 'prints')), false);
 });
