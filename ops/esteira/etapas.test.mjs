@@ -54,7 +54,7 @@ test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta
 });
 test("pedidoDaEtapa dev: a tela segue o design.html, se existir", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p/2", mensagens: [] });
-  assert.ok(t.includes(`Se existir \`${join("/p/2", "design.html")}\`, a tela segue ele.`));
+  assert.ok(t.includes(`Se existir \`${join("/p/2", "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`));
 });
 test("pedidoDaEtapa produto e dev abrem com o comando certo", () => {
   assert.equal(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "produto", pasta: "/p", mensagens: [] }).split("\n")[0], "/to-spec");
