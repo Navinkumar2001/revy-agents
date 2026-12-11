@@ -63,20 +63,24 @@ test("bancoPreguicoso acha as migrações pelo motor quando o banco.mjs roda de 
   assert.ok((await aberto.consultar("select nome from migracoes")).rows.some((r) => r.nome === "001-conversas.sql"));
 });
 
+// Sem `fixarProjeto` é o comando de sempre, o do servidor: nenhum -p.
 test("subir: projeto do cliente.json no ambiente, .env do workspace, compose do motor", () => {
   const { args, env } = comandoDeSubir({ workspace: join("/w"), projeto: "gustavo-banco" });
   assert.deepEqual(env, { BRAIN_DB_PROJETO: "gustavo-banco" });
   assert.deepEqual(args.slice(0, 3), ["compose", "--env-file", join("/w", ".env")]);
   assert.equal(args[4], join(import.meta.dirname, "banco", "compose.yml"));
-  assert.deepEqual(args.slice(-2), ["up", "-d"]);
+  assert.deepEqual(args.slice(5), ["up", "-d"]);
 });
 
 test("parar: stop por padrão, down -v só ao apagar o volume, com o projeto do cliente.json", () => {
   const subir = comandoDeSubir({ workspace: "/w", projeto: "p" });
   const { args, env } = comandoDeParar({ workspace: "/w", projeto: "p" });
-  assert.deepEqual(args, [...subir.args.slice(0, -2), "stop"]);
+  // O -p vence um COMPOSE_PROJECT_NAME do .env, que venceria o BRAIN_DB_PROJETO.
+  const comProjeto = ["compose", "-p", "p", ...subir.args.slice(1, -2)];
+  assert.deepEqual(args, [...comProjeto, "stop"]);
   assert.deepEqual(env, { BRAIN_DB_PROJETO: "p" });
   const apagar = comandoDeParar({ workspace: "/w", projeto: "p", apagarVolume: true });
-  assert.deepEqual(apagar.args, [...subir.args.slice(0, -2), "down", "-v"]);
+  assert.deepEqual(apagar.args, [...comProjeto, "down", "-v"]);
+  assert.deepEqual(comandoDeSubir({ workspace: "/w", projeto: "p", fixarProjeto: true }).args, [...comProjeto, "up", "-d"]);
   assert.deepEqual(apagar.env, { BRAIN_DB_PROJETO: "p" });
 });

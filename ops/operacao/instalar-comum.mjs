@@ -59,7 +59,7 @@ export function bancoDoWorkspace(workspace, { motor = raizDoMotor(), executar = 
     migrar: () => comBanco((banco, { migrar }) => migrar(banco)),
     async subir() {
       const cliente = lerCliente(workspace);
-      compose(comandoDeSubir({ workspace, projeto: cliente.projetoBanco }), "o docker não subiu o banco");
+      compose(comandoDeSubir({ workspace, projeto: cliente.projetoBanco, fixarProjeto: true }), "o docker não subiu o banco");
       if (!(await ateDarCerto(responde, { limiteMs, passoMs: 2_000, dormir }))) {
         throw new Error(`o banco não respondeu em ${TETO_BANCO_MS / 1000} s: veja docker logs ${containerDoBanco(cliente)}`);
       }

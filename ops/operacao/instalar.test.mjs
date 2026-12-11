@@ -573,7 +573,7 @@ test("banco: sobe pelo compose com o projeto do cliente.json; senha, porta e URL
   await banco.subir();
   const [[comando, args, opcoes]] = chamadas;
   assert.equal(comando, "docker");
-  assert.deepEqual(args.slice(0, 3), ["compose", "--env-file", join(ws, ".env")]);
+  assert.deepEqual(args.slice(0, 5), ["compose", "-p", "teste-banco", "--env-file", join(ws, ".env")]);
   assert.deepEqual(args.slice(-2), ["up", "-d"]);
   // O ambiente vence o --env-file e o nome do compose.yml: com a senha ou o projeto de outro brain o volume sairia errado.
   assert.deepEqual(opcoes.env, { ...DO_ENV, PATH: "x", BRAIN_DB_PROJETO: "teste-banco", BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws });
