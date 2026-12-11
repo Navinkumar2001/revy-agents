@@ -117,3 +117,23 @@ test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum
   assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
   assert.deepEqual(p.erros, []);
 });
+
+test('"Conectar nova": o campo de busca é uma pílula só, sem borda nem contorno no input de dentro', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
+  const campo = p.locator('.ligar-busca input');
+  await campo.waitFor();
+  const estilo = async () => campo.evaluate(e => { const c = getComputedStyle(e); return { borda: ['Top', 'Right', 'Bottom', 'Left'].map(l => c['border' + l + 'Width']).join(' '), contorno: c.outlineStyle + ' ' + c.outlineWidth, sombra: c.boxShadow, fundo: c.backgroundColor, aparencia: c.appearance }; });
+  const repouso = await estilo();
+  assert.equal(repouso.borda, '0px 0px 0px 0px'); assert.match(repouso.contorno, /^(none|solid) 0px$/); assert.equal(repouso.sombra, 'none'); assert.equal(repouso.fundo, 'rgba(0, 0, 0, 0)');
+  await foto(p, 'conexoes-busca-repouso');
+  await campo.focus();
+  const foco = await estilo();
+  assert.equal(foco.borda, '0px 0px 0px 0px'); assert.match(foco.contorno, /^(none|solid) 0px$/); assert.equal(foco.sombra, 'none');
+  // O foco aparece na pílula: borda contínua na cor de destaque, no lugar do tracejado.
+  const pilula = await p.locator('.ligar-busca').evaluate(e => { const c = getComputedStyle(e); return { estilo: c.borderTopStyle, cor: c.borderTopColor, fundo: c.backgroundColor }; });
+  assert.equal(pilula.estilo, 'solid');
+  await foto(p, 'conexoes-busca-foco');
+  // Entre a lupa e o botão não passa nenhuma linha vertical: nenhuma borda lateral em nenhum filho.
+  const laterais = await p.locator('.ligar-busca > *').evaluateAll(l => l.map(e => { const c = getComputedStyle(e); return c.borderLeftWidth + '/' + c.borderRightWidth + '/' + c.outlineWidth; }));
+  assert.equal(laterais[1], '0px/0px/0px');
+});
