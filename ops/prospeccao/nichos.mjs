@@ -5,7 +5,6 @@ import { erro } from "../comum/util.mjs";
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 const ESTADOS = ["rascunho", "ativo", "pausado"];
 const ALVOS = ["sem-site", "site-fraco"];
-const ANINHADO = /\([^)]*[*+][^)]*\)[*+{]/;
 const TRECHOS = ["publico", "busca", "concorrente", "pedidoQueSePerde"];
 const CAMPOS = ["slug", "nome", "canal", "buscas", "cidades", "profundidade", "entra", "corta", "alvo", "notaMin", "avaliacoesMin", "exigeCelular", "preco", "trechos", "link"];
 
@@ -14,12 +13,37 @@ export const LISTAS_PADRAO = Object.freeze({ franquias: [], regiao: [], cidades:
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const texto = (v, max) => typeof v === "string" && v.length <= max;
 
+// Um grupo repetido (`*`, `+`, `{`) com repetição ou escolha dentro, em qualquer profundidade, pode levar horas num nome
+// comprido. Varre a expressão (que já compila) pulando o que está escapado ou entre colchetes.
+const REPETE = /[*+?]|\{\d+(?:,\d*)?\}/y;
+const ABRE = /\((?:\?(?:<[=!]|<[^>]*>|[=!]|[a-z-]*:))?/y;
+function repeteDemais(r) {
+  const aqui = (re, i) => { re.lastIndex = i; return re.exec(r)?.[0]; };
+  const grupos = [false]; // por nível aberto: já tem repetição ou escolha dentro?
+  let fechou = null; // o grupo que acabou de fechar, para ver se o que vem depois o repete
+  for (let i = 0; i < r.length; i++) {
+    const grupo = fechou;
+    fechou = null;
+    const repete = aqui(REPETE, i);
+    if (repete) {
+      if (grupo && repete !== "?") return true;
+      grupos[grupos.length - 1] = true;
+      i += repete.length - 1;
+    } else if (r[i] === "\\") i++;
+    else if (r[i] === "[") { while (r[++i] !== "]") if (r[i] === "\\") i++; }
+    else if (r[i] === "(") { i += aqui(ABRE, i).length - 1; grupos.push(false); }
+    else if (r[i] === ")") { fechou = grupos.pop(); if (fechou) grupos[grupos.length - 1] = true; }
+    else if (r[i] === "|") grupos[grupos.length - 1] = true;
+  }
+  return false;
+}
+
 function regexes(campo, lista) {
   if (!Array.isArray(lista) || lista.length > 20) throw erro(400, `O campo ${campo} deve ser uma lista de até 20 expressões.`);
   for (const r of lista) {
     if (!texto(r, 200) || r === "") throw erro(400, `O campo ${campo} tem uma expressão vazia ou com mais de 200 caracteres.`);
-    if (ANINHADO.test(r)) throw erro(400, `O campo ${campo} tem uma expressão com repetição dentro de repetição: ${r.slice(0, 40)}`);
     try { new RegExp(r, "i"); } catch { throw erro(400, `O campo ${campo} tem uma expressão escrita errado: ${r.slice(0, 40)}`); }
+    if (repeteDemais(r)) throw erro(400, `O campo ${campo} tem um trecho entre parênteses que se repete e já tem repetição ou escolha (|) dentro: ${r.slice(0, 40)} Tire o sinal (* + ou {}) de depois do parêntese, ou escreva cada palavra numa linha.`);
   }
   return [...lista];
 }

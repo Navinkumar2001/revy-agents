@@ -12,6 +12,19 @@ test("regex torta, catastrófica ou enorme é recusada com o campo na frase", ()
   assert.throws(() => validarNicho({ ...base, corta: ["(a*)*b"] }), /corta/);
 });
 
+test("grupo repetido com repetição ou escolha dentro é recusado em qualquer profundidade, e a frase diz o que fazer", () => {
+  const pesadas = ["((\\w+ ?))+!", "((\\w+))+!", "(\\w|\\w\\w)+!", "(a+)+$", "(a*)*b", "(a?){30}", "(?:a|b)*c", "(((a{2,})))+", "(?<nome>a+)+", "(?=a+)*", "([)]|a)+", "(\\(a+)+", "(a[^)]+)+", "x(y(z|w)q){2}", "(a+)+?", "((a)+b)+"];
+  for (const r of pesadas) {
+    assert.throws(() => validarNicho({ ...base, entra: [r] }), (e) => e.status === 400 && /^O campo entra tem um trecho entre parênteses que se repete/.test(e.message) && /Tire o sinal/.test(e.message), r);
+  }
+});
+
+test("expressão comum passa: escolha sem repetição em volta, sinal escapado ou entre colchetes, chave que é só texto", () => {
+  // As formas das expressões em uso: lista de palavras, colchetes com acento, letra opcional, grupo no fim e borda de palavra.
+  const emUso = ["pedra|sob medida|vidr|lou[çc]a|t[áa]bua", "pe[çc]a(s|is)|lou[çc]as|p[õo]e?s?|rest", "pedr[áa]|vidros?\\b|caixa para loja", "aut[óo]|\\baut\\b|fot[óo]x|pe[çc]a(l|is)", "\\bl[óo]ia", "ra[çc][ãa]o|loja de"];
+  for (const r of [...emUso, "(l|is)?", "(abc)+", "\\(a+\\)+", "[(a+)]+", "[\\](a+)]+", "a+b+", "a{x}", "(a{x})+", "(a\\+)+", "(?:ab)+", "(?<!x)a+", "(a)(b|c)"]) assert.ok(validarNicho({ ...base, entra: [r], corta: [r] }), r);
+});
+
 test("limites do nicho: slug, nome, entra vazio, buscas, cidades, profundidade, link, trechos", () => {
   assert.ok(validarNicho(base));
   const ruim = [
