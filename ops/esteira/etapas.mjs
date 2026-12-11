@@ -1,5 +1,5 @@
 // Etapas da esteira: a ordem, o que cada uma pede ao claude e quando acabou. Funções puras (só `pronta` lê arquivo).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ESTEIRA_PADRAO } from "./config.mjs";
 
@@ -15,8 +15,8 @@ export const SKILLS_DA_ETAPA = Object.freeze({
 export const EMBUTIDAS = Object.freeze(["run", "security-review"]);
 export const COM_O_DONO = Object.freeze(["grill", "produto", "design"]);
 export const EM_SEGUNDO_PLANO = Object.freeze(["dev", "qa", "review"]);
-// Etapas que o Configurar deixa ligar hoje; a entrega 3 acrescenta "design".
-export const ETAPAS_NO_AR = Object.freeze(["grill", "produto", "dev", "qa", "review", "seguranca"]);
+// Etapas que o Configurar deixa ligar hoje.
+export const ETAPAS_NO_AR = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
 
 // Respostas 4 e 5 da sonda (docs/superpowers/ledgers/2026-12-10-desenvolvedor-1-sonda.md): `/skill` como mensagem abre a
 // skill (sem "Unknown command"), e só o comando da primeira linha é expandido. Se a VPS discordar, muda aqui.
@@ -65,10 +65,11 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   }
   if (etapa === "design") {
     return [
-      "Você está na etapa Design do painel. Use também as skills prototype e codebase-design conforme couber.",
-      `Leia ${decisoes} e ${spec} antes.`,
-      `Salve o mockup em ${join(pasta, "design.html")}: um HTML autocontido (CSS e JS inline, sem arquivo externo), que o painel abre num iframe isolado. Não mexa no repo do card.`,
-      `Se decidir algo que mude o pedido, registre também em ${decisoes}.`,
+      `Você está na etapa Design do painel. Leia ${decisoes} e ${spec} antes.`,
+      `Grave \`${join(pasta, "design.html")}\`: um arquivo só, com CSS e JS dentro dele, sem nada de fora (sem \`src\` nem \`href\` para a rede, sem \`fetch\`; imagem só em \`data:\`), até 1 MB.`,
+      "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
+      "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
+      "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
     ].join("\n");
   }
   if (etapa === "dev") {
@@ -78,6 +79,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       extras.cardInteiro
         ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
         : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
+      `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele.`,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       "Não faça commit nem push: o servidor commita.",
       "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
@@ -238,6 +240,8 @@ const criteriosValidos = (txt) => {
   return c.length > 0 && criterioRepetido(c) === null && c.every((i) => /Como verificar:/i.test(i.texto));
 };
 
+const MAX_DESIGN = 1_048_576;
+
 // `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem).
 export function pronta(etapa, pasta, { ligadas, card } = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
@@ -261,6 +265,14 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     if (repetido !== null) return { ok: false, motivo: REPETIDO(repetido) };
     const falta = criterios.findIndex((c) => !/Como verificar:/i.test(c.texto));
     if (falta >= 0) return { ok: false, motivo: `critério ${falta + 1} sem "Como verificar"` };
+    return { ok: true };
+  }
+  if (etapa === "design") {
+    const arq = join(pasta, "design.html");
+    if (!existsSync(arq)) return { ok: false, motivo: "design.html não existe" };
+    if (statSync(arq).size > MAX_DESIGN) return { ok: false, motivo: "design.html maior que 1 MB" };
+    // \s do JS já cobre o BOM (U+FEFF).
+    if (!/^\s*<(?:!doctype\s+html|html)/i.test(readFileSync(arq, "utf8"))) return { ok: false, motivo: "design.html não é um documento HTML" };
     return { ok: true };
   }
   if (etapa === "qa") {

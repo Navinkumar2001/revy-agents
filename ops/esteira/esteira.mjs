@@ -1051,16 +1051,19 @@ export function criarEsteira({
     return c;
   }
 
-  async function pedirMudanca(numero, texto) {
+  // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda só a tela.
+  async function pedirMudanca(numero, texto, { etapa = "produto" } = {}) {
     if (typeof texto !== "string" || !texto.trim() || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
+    if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
+    if (etapa === "design" && !existsSync(join(pastaDeTrabalho(raiz, card.numero), "design.html"))) throw erro(400, "Este card não tem tela para mudar.");
     conferirVaga(card.numero, true, freiosDe(card.agente));
     const despacho = randomUUID();
     const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho });
     if (!dono) throw erro(409, MUDOU);
     await anotar(card.numero, "mensagem", { texto });
     await naConversa(card, "user", texto);
-    return (await iniciar(dono, "produto", { dono: despacho })) ?? (await lerCard(banco, card.numero));
+    return (await iniciar(dono, etapa, { dono: despacho })) ?? (await lerCard(banco, card.numero));
   }
 
   async function cancelar(numero) {
