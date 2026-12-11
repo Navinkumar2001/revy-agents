@@ -21,7 +21,7 @@
 <h1>Prospecção</h1>
 <p id="zap-estado" class="zap-pilula" data-s="carregando" role="status">Conectando…</p>
 </header>
-<p class="zap-sub">O número que a prospecção da Lacerda usa para falar com as lojas. Roda no servidor da VPS, não no seu PC.</p>
+<p class="zap-sub">O número de WhatsApp que a prospecção usa para falar com os contatos.</p>
 
 <section id="zap-conexao" class="zap-bloco" aria-labelledby="zap-t-conexao">
 <h2 id="zap-t-conexao">Conexão</h2>
@@ -35,7 +35,10 @@
 <p class="zap-nota">O código troca sozinho a cada poucos segundos. Quando conectar, ele some desta página.</p>
 </div>
 <p id="zap-msg" class="zap-msg">Buscando o estado do servidor…</p>
-<p id="zap-dica" class="zap-dica" hidden></p>
+<details id="zap-detalhes" class="zap-detalhes" hidden>
+<summary>Detalhes</summary>
+<p id="zap-dica" class="zap-dica"></p>
+</details>
 </section>
 
 <section class="zap-bloco" aria-labelledby="zap-t-pedido">
@@ -43,7 +46,6 @@
 <div id="zap-pedidos" class="zap-pedidos"></div>
 </section>
 
-<p class="zap-rodape">Os pedidos rodam com o Claude, no servidor da VPS. O DeepSeek entra com o projeto 2.</p>
 </main>
 </body>
 </html>
