@@ -1,7 +1,6 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
-import { join } from 'node:path';
-import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
@@ -16,8 +15,6 @@ import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
-import { lerComandos } from '../../ops/esteira/pasta.mjs';
-import { lerContas } from '../../ops/claude-code/contas.mjs';
 
 // As contas Composio que `pessoa` (o dono) pode usar.
 const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
@@ -65,20 +62,13 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
     contas, personagens: [...PERSONAGENS],
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
     desenvolvedor: moduloLigado('desenvolvedor', raiz),
-    ...opcoesDaEsteira(raiz),
+    ...opcoesDaEsteira(),
   };
 }
 
-// O que a tela Configurar do Desenvolvedor precisa: skills por etapa, projetos do brain, contas do Claude e a checagem/preparo de cada projeto já na esteira.
-function opcoesDaEsteira(raiz) {
-  let projetos = [];
-  try { projetos = readdirSync(join(raiz, 'Projects'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch { /* sem Projects/ */ }
-  const comandos = {};
-  for (const a of Object.values(lerAgentes(raiz))) for (const r of a?.esteira?.repos ?? []) {
-    if (comandos[r.projeto]) continue;
-    try { comandos[r.projeto] = lerComandos(raiz, r.projeto); } catch { /* slug que o brain recusa */ }
-  }
-  return { skills: SKILLS_DA_ETAPA, projetos, comandos, contasClaude: lerContas(raiz).contas.map((c) => c.nome), esteiraPadrao: ESTEIRA_PADRAO, etapasNoAr: ETAPAS_NO_AR };
+// O que a tela Configurar do Desenvolvedor precisa: skills por etapa, a esteira padrão e as etapas que já rodam.
+function opcoesDaEsteira() {
+  return { skills: SKILLS_DA_ETAPA, esteiraPadrao: ESTEIRA_PADRAO, etapasNoAr: ETAPAS_NO_AR };
 }
 
 const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };

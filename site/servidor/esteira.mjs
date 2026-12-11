@@ -9,21 +9,21 @@ import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { cardDaConversa, eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
-import { podeMandarNaMain } from "../../ops/esteira/config.mjs";
-import { gravarComandos } from "../../ops/esteira/pasta.mjs";
+import { podeMandarNaMain, MODELOS_DA_ESTEIRA } from "../../ops/esteira/config.mjs";
+import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
-  "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/comandos", "/api/esteira/decidir", "/api/esteira/retomar",
+  "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "pr"];
 const SEMPRE = new Set(["aprovacao", "pr"]);
-const LIMITE_COMANDO = 1000;
+const MAX_AVISOS = 5;
 // Só imagem, nome simples, sem barra nem "..": o que a rota de prints serve de dentro de prints/ do card.
 const NOME_DO_PRINT = /^[A-Za-z0-9_][\w.-]{0,79}\.(png|jpe?g|webp)$/i;
 const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
@@ -99,7 +99,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     const pergunta = c.estado === "grill" ? await perguntaDo(banco, c) : null;
     const comentarios = c.estado === "pr-pronta" ? await pendentesDe(c.numero) : [];
     return {
-      numero: c.numero, titulo: c.titulo, repo: c.repo, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
+      numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       motivo: c.motivo, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null || comentarios.length > 0,
     };
@@ -121,7 +121,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     const caminho = join(pastaEsteira(raiz), String(c.numero));
     const pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
     const qa = pasta ? lerArquivo(pasta, "qa.md") : "", review = pasta ? lerArquivo(pasta, "review.md") : "";
-    const abertas = c.estado === "travou" ? discordanciasAbertas(await eventos(banco, c.numero)) : [];
+    const todos = await eventos(banco, c.numero);
+    const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
@@ -133,6 +134,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
       achados: review ? lerReview(review).achados : [],
       prints: pasta ? listarPrints(pasta) : [],
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
+      // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
+      avisos: todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse().map((e) => ({ texto: e.dados.texto, em: e.quando })),
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),
@@ -158,18 +161,6 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     let rotinas = [];
     try { rotinas = (await banco.consultar("select sessao, cron, pessoa, criada from rotinas_em_execucao order by criada")).rows; } catch { /* banco fora: só as conversas */ }
     return { conversas: claudeCode.andamento(dono), rotinas };
-  }
-
-  async function comandos(d) {
-    const { projeto, repo, checagem, preparo } = d;
-    for (const v of [projeto, repo, checagem, preparo]) if (typeof v !== "string" || v.length > LIMITE_COMANDO) throw erro(400, "Dados inválidos.");
-    if (/[\r\n]/.test(checagem + preparo + repo + projeto)) throw erro(400, "O comando precisa caber numa linha.");
-    const conhecido = Object.values(lerAgentes(raiz)).some((a) => a.esteira?.repos?.some((r) => r.projeto === projeto && r.repo === repo));
-    if (!conhecido) throw erro(400, "Esse projeto e repo não estão na esteira.");
-    try {
-      const r = await gravarComandos(raiz, projeto, repo, { checagem, preparo }, { sincronizar });
-      return { ok: true, commit: r?.status ?? null };
-    } catch (e) { throw e?.status ? e : erro(400, e?.message ?? "Não consegui gravar."); }
   }
 
   // Erro sem status (ciclo, gh) vira 409 com a frase dele; os com status (403 de repo sem envio direto) passam como estão.
@@ -215,11 +206,15 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
       if (caminho === "/api/esteira/card") return card(consulta);
       if (caminho === "/api/esteira/esperando") return esperando();
       if (caminho === "/api/esteira/vps") return vps(dono);
+      if (caminho === "/api/esteira/opcoes") {
+        const registro = lerContas(raiz);
+        return { modelos: MODELOS_DA_ESTEIRA, contas: registro.contas.map((c) => c.nome), padrao: { conta: registro.padrao, modelo: null } };
+      }
       return undefined;
     },
     async escrever(caminho, d, { dono }) {
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo, pedido: d.pedido, conta: d.conta ?? null }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null }) };
         case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas });
         case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true });
         case "/api/esteira/aprovar": return { card: await esteira.aprovar(d.numero) };
@@ -232,7 +227,6 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
         case "/api/esteira/main": {
           try { return { card: await esteira.mandarNaMain(d.numero) }; } catch (e) { return como409(e); }
         }
-        case "/api/esteira/comandos": return comandos(d);
         case "/api/esteira/decidir": {
           if (d.decisao !== "manter" && d.decisao !== "descartar") throw erro(400, "Decisão inválida.");
           return { card: await esteira.decidirAchado({ numero: d.numero, achado: d.achado, decisao: d.decisao, texto: d.texto }) };

@@ -75,7 +75,35 @@ test('criar: sem CSRF dá 403; com CSRF chama criarCard com o dono como pessoa',
   const r = await post(url, '/api/esteira/criar', dono, csrf, corpo);
   assert.equal(r.status, 200);
   assert.deepEqual((await r.json()).card, { numero: 1 });
-  assert.deepEqual(chamadas, [['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: null }]]);
+  assert.deepEqual(chamadas, [['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: null, modelo: null }]]);
+});
+
+test('criar: sem repo vai repo null; conta e modelo do corpo são repassados', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  assert.equal((await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido: 'faça' })).status, 200);
+  assert.equal((await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido: 'faça', repo: 'a/b', conta: 'pessoal', modelo: 'opus' })).status, 200);
+  assert.deepEqual(chamadas, [
+    ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: null, pedido: 'faça', conta: null, modelo: null }],
+    ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: 'pessoal', modelo: 'opus' }],
+  ]);
+});
+
+test('opcoes: o dono recebe os modelos e as contas; colaborador 403; módulo desligado 404', async (t) => {
+  const raiz = await fixture(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  const r = await (await fetch(url + '/api/esteira/opcoes', { headers: dono })).json();
+  assert.deepEqual(r.modelos.map((m) => m.ref), ['fable', 'opus', 'sonnet', 'haiku']);
+  assert.ok(r.contas.includes('pessoal'));
+  assert.deepEqual(r.padrao, { conta: 'pessoal', modelo: null });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await fetch(url + '/api/esteira/opcoes', { headers: colab })).status, 403);
+  const off = await fixture(t, { ligado: false });
+  const o = await subir(t, { raiz: off, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  assert.equal((await fetch(o.url + '/api/esteira/opcoes', { headers: await o.entrar('gustavo', 'senha-do-gustavo-1') })).status, 404);
 });
 
 test('card de uma conversa que não é de card: 404', async (t) => {
@@ -134,30 +162,26 @@ test('com o módulo ligado e sem esteira injetada, o servidor monta a real e a e
 });
 
 async function comAgenteDev(raiz) {
-  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, repos: [{ repo: 'gacherubini/app', projeto: 'app' }], freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' } } }));
 }
 
-test('comandos: par fora da esteira e quebra de linha dão 400; o caminho feliz grava e devolve 200', async (t) => {
+test('comandos: a rota saiu e dá 404 como qualquer rota desconhecida', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
-  const sincronizadas = [];
-  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]), sincronizar: async (a) => { sincronizadas.push(a); return { status: 'ok' }; } });
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
-  const bom = { projeto: 'app', repo: 'gacherubini/app', checagem: 'npm test', preparo: 'npm ci' };
-  assert.equal((await post(url, '/api/esteira/comandos', dono, csrf, { ...bom, repo: 'outro/repo' })).status, 400);
-  assert.equal((await post(url, '/api/esteira/comandos', dono, csrf, { ...bom, checagem: 'a\nb' })).status, 400);
-  assert.equal(sincronizadas.length, 0);
-  const r = await post(url, '/api/esteira/comandos', dono, csrf, bom);
-  assert.equal(r.status, 200);
-  assert.equal(sincronizadas.length, 1);
-  assert.match(readFileSync(join(raiz, 'Projects', 'app', 'INSTRUCOES.md'), 'utf8'), /Checagem: `npm test`/);
+  const r = await post(url, '/api/esteira/comandos', dono, csrf, { projeto: 'app', repo: 'gacherubini/app', checagem: 'npm test', preparo: 'npm ci' });
+  assert.equal(r.status, 404);
+  assert.equal(existsSync(join(raiz, 'Projects', 'app', 'INSTRUCOES.md')), false);
 });
 
 test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pasta nada é criado', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [linha] }) };
+  const avisos = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'aviso', dados: { texto: `a${i + 1}` } }));
+  const eventosDoCard = [...avisos, { id: 8, card: 7, quando: 'q8', tipo: 'checagem', dados: { ok: true, semTestes: true, comando: null } }];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [{ ...linha, projeto: 'app', modelo: 'opus' }] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const sem = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -169,6 +193,8 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', design: false });
   assert.equal(r.card.numero, 7);
+  assert.deepEqual([r.card.projeto, r.card.modelo], ['app', 'opus']);
+  assert.deepEqual(r.avisos, [{ texto: 'a7', em: 'q7' }, { texto: 'a6', em: 'q6' }, { texto: 'a5', em: 'q5' }, { texto: 'a4', em: 'q4' }, { texto: 'a3', em: 'q3' }]);
   assert.equal(r.perguntaAberta, null);
   assert.equal(r.podeMandarNaMain, true);
   const est = Object.fromEntries(r.etapas.map((e) => [e.etapa, e.estado]));
