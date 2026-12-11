@@ -116,9 +116,37 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   // O painel não edita os freios e manda a esteira sem eles: o que já está gravado fica, em vez de voltar ao padrão.
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
+  // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
+  if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
   const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };
+}
+
+// Bot do Telegram do agente: a conta no gateway e a variável do token no .env saem do id do agente.
+export const contaDoBot = (id) => `agente-${id}`;
+export const variavelDoBot = (id) => `TELEGRAM_BOT_TOKEN_${id.toUpperCase().replaceAll("-", "_")}`;
+
+const USUARIO_BOT = /^[A-Za-z][A-Za-z0-9_]{3,31}$/;
+export function botDoAgente(agente) {
+  const t = agente?.telegram;
+  if (!objeto(t) || typeof t.usuario !== "string" || !USUARIO_BOT.test(t.usuario) || !Number.isSafeInteger(t.id) || t.id <= 0) return null;
+  return { usuario: t.usuario, id: t.id };
+}
+
+// Grava (ou, com null, tira) o bloco `telegram` do agente. Só guarda usuário e id, nunca o token.
+export function definirBot(raiz, id, bot) {
+  if (id === REVY) throw erro(400, "A Revy usa o bot principal; não tem bot de agente.");
+  const gravado = lerArquivo(raiz);
+  if (!Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
+  const { telegram: _antigo, ...resto } = gravado[id];
+  let agente = resto;
+  if (bot !== null) {
+    const valido = botDoAgente({ telegram: bot });
+    if (!valido) throw erro(400, "Bot do Telegram inválido.");
+    agente = { ...resto, telegram: valido };
+  }
+  return { arquivo: gravar(raiz, { ...gravado, [id]: agente }) };
 }
 
 export function apagarAgente(raiz, id) {
