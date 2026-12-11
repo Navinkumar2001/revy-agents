@@ -53,11 +53,15 @@ test('aplicarIdeia: Desenvolvedor e depois outra ideia tira a esteira', () => {
   assert.equal('modelo' in e, false);
 });
 
-test('estadoInicial: sem modelo, e o modelo gravado de um agente antigo é ignorado; a esteira segue', () => {
+test('estadoInicial: sem modelo, e o modelo gravado de um agente antigo é ignorado; a esteira segue, sem os repos de antes', () => {
   assert.equal('modelo' in estadoInicial(null, opcoes), false);
   const antigo = { nome: 'Dev', faz: '', instrucoes: '', personagem: 'trabalho', modelo: 'openclaw', contas: [], esteira: { repos: [] } };
   const e = estadoInicial(antigo, opcoes);
-  assert.equal('modelo' in e, false); assert.deepEqual(e.esteira, { repos: [] });
+  // `esteira.repos` (até 11 dez) sai do formulário; a esteira continua lá (vazia vale) e o gravado não é mexido.
+  assert.equal('modelo' in e, false); assert.deepEqual(e.esteira, {});
+  assert.deepEqual(antigo.esteira, { repos: [] });
+  const comEtapas = estadoInicial({ ...antigo, esteira: { etapas: { qa: false }, repos: 'qualquer coisa' } }, opcoes);
+  assert.deepEqual(comEtapas.esteira, { etapas: { qa: false } });
 });
 
 test('ideiasHtml: "Desenvolver código" só com o módulo desenvolvedor ligado; o data-i segue o índice de IDEIAS', () => {

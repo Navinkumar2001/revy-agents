@@ -8,12 +8,12 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
-import { moduloLigado } from '../../ops/comum/cliente.mjs';
+import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { estadoDoClaude, executarSimples, BINARIO } from '../../ops/claude-code/login.mjs';
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/contas.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
-import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
@@ -34,7 +34,7 @@ import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehCla
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
-import { ehOBrain } from '../../ops/esteira/config.mjs';
+import { ehOBrain, modeloValido, repoValido } from '../../ops/esteira/config.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
@@ -328,21 +328,24 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // `navegador` nem o Chromium compartilhado; o perfil some no fim, os prints ficam. A etapa qa nunca usa o compartilhado.
   async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], aoPergunta, aoControle, sinal, navegador = null }) {
     const id = String(card.conversa).toLowerCase();
+    // Card sem repo espera a resposta do dono (a etapa nem começa); slug torto nunca chega ao gh nem ao git.
+    if (!repoValido(card.repo)) throw new Error('O card não tem um repo válido: escolha o repo antes de rodar a etapa.');
     const conta = card.conta ?? 'pessoal';
     prepararConta(conta);
     const envConta = ambienteDaConta(conta);
     const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };
-    // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir.
+    // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir; o slug vai à parte, para
+    // o push do card conferir o remoto do brain contra ele. Os outros: pasta por dono (pastaDoRepo) e clone conferido.
     let repo = null;
     if (!ehOBrain(card.repo)) {
-      const nome = String(card.repo).split('/')[1];
+      const nome = pastaDoRepo(card.repo, { donos: lerCliente(raiz).esteira.donosMain });
       const repoTravado = String(card.repo).toLowerCase() === REPO_TRAVADO.toLowerCase();
-      await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado });
+      await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado, card: true });
       repo = { nome, repoTravado, slug: card.repo };
     }
     // Liberada antes do preparar: o `escrita` que ele devolve já sai verdadeiro na primeira etapa.
     if (ciclo.estadoDe(id)?.escrita !== true) ciclo.liberar({ conversa: id, ligar: true });
-    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero });
+    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(repo === null && { slug: card.repo }) });
     const agente = card.agente;
     let mcpConfig = null;
     const doQa = etapa === 'qa' && navegador?.saida && navegador?.perfil ? navegador : null;
@@ -366,10 +369,12 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
-    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    // O alias vem do banco e vai ao argv: só o que a esteira oferece passa; o resto roda no padrão da conta.
+    const modeloDoCard = modeloValido(card.modelo) ? (card.modelo ?? null) : null;
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: CLAUDE_CODE.ref, modeloClaude: modeloDoCard, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
-      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloDoCard, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);
@@ -394,7 +399,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
   // As etapas da esteira entram com o card e a etapa: a conversa do card adota o turno como qualquer outro.
-  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
+  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, modeloClaude, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(card !== undefined && { modeloClaude: modeloClaude ?? null }), ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
 
   // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
   async function liberar({ conversa, ligar }) {

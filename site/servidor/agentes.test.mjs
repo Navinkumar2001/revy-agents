@@ -1,4 +1,5 @@
 // Tela Equipe: a Revy primeiro, as contas que sumiram do registro somem do agente, e só o dono lê a rota.
+import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -264,7 +265,7 @@ test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
 test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async (t) => {
   const raiz = await fixture(t);
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
-  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, repos: [], freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     'desenvolvedor-2': { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
     agenda: { nome: 'Agenda', personagem: 'agenda', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-02T00:00:00.000Z' },
@@ -285,7 +286,7 @@ test('estadoAgentes: a esteira aparece para o Desenvolvedor sem modelo e para o 
     velho: { nome: 'Velho', personagem: 'dev', faz: '', instrucoes: '', modelo: 'openclaw', contas: [], esteira: bloco, criadoEm: '2026-12-02T00:00:00.000Z' },
   } }));
   const lista = estadoAgentes(raiz, 'gustavo').agentes;
-  for (const id of ['novo', 'velho']) { const a = lista.find((x) => x.id === id); assert.equal(a.esteira.repos[0].repo, 'gacherubini/x', id); assert.equal('modelo' in a, false, id); }
+  for (const id of ['novo', 'velho']) { const a = lista.find((x) => x.id === id); assert.equal('repos' in a.esteira, false, id); assert.deepEqual(a.esteira.etapas, ESTEIRA_PADRAO.etapas, id); assert.equal('modelo' in a, false, id); }
 });
 
 // Revisão final, I1: desligado, a lista e o Configurar não levam `esteira` (conversa, seções e Quadro saem dele) e o
@@ -305,19 +306,16 @@ test('módulo desenvolvedor desligado: sem esteira na lista nem no agente, opç�
   assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).desenvolvedor, true);
 });
 
-test('opcoesDoAgente: traz skills, projetos, comandos dos repos da esteira e o padrão', async (t) => {
+test('opcoesDoAgente: traz skills e o padrão, sem projetos, comandos nem contas do Claude', async (t) => {
   const raiz = await fixture(t);
-  await mkdir(join(raiz, 'Projects', 'x'), { recursive: true }); await mkdir(join(raiz, 'Projects', 'y'), { recursive: true });
-  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: `npm ci`\n');
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
-    dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } },
-  } }));
+  await mkdir(join(raiz, 'Projects', 'x'), { recursive: true });
+  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\n');
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
-  assert.deepEqual(o.comandos, { x: { checagem: 'npm test', preparo: 'npm ci' } });
-  assert.deepEqual(o.projetos, ['x', 'y']);
+  for (const k of ['projetos', 'comandos', 'contasClaude']) assert.equal(k in o, false, k);
   assert.deepEqual(o.skills.dev, ['implement', 'tdd', 'ponytail', 'diagnosing-bugs', 'receiving-code-review']);
   assert.equal(o.esteiraPadrao.freios.voltas, 5);
   assert.equal(o.esteiraPadrao.etapas.dev, true);
+  assert.ok(o.etapasNoAr);
 });
 
 test('opcoesDoAgente: o github do brain leva a marca do GitHub quando ela já foi baixada', async (t) => {

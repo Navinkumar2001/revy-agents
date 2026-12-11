@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { cardDaConversa, criarCard, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, vencidosParaLimpar } from "./cards.mjs";
+import { cardDaConversa, criarCard, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, reposUsados, vencidosParaLimpar } from "./cards.mjs";
 
 const novo = (banco, extra = {}) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/x", projeto: "x", titulo: "T", pedido: "P", conversa: randomUUID(), ...extra });
 const DIA = 24 * 3600 * 1000;
@@ -119,4 +119,35 @@ test("eventos respeita desde e a ordem", { skip: semBanco }, async (t) => {
   const todos = await eventos(banco, a.numero);
   assert.deepEqual(todos.map((e) => e.dados.n), [1, 2]);
   assert.deepEqual((await eventos(banco, a.numero, { desde: todos[0].id })).map((e) => e.dados.n), [2]);
+});
+
+test("card nasce sem repo nem projeto e guarda o modelo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await criarCard(banco, { agente: "dev", pessoa: "gustavo", titulo: "T", pedido: "P", conversa: randomUUID() });
+  assert.equal(c.repo, null);
+  assert.equal(c.projeto, null);
+  assert.equal(c.modelo, null);
+  const m = await criarCard(banco, { agente: "dev", pessoa: "gustavo", titulo: "T", pedido: "P", conversa: randomUUID(), modelo: "sonnet" });
+  assert.equal(m.modelo, "sonnet");
+  assert.equal((await lerCard(banco, m.numero)).modelo, "sonnet");
+});
+
+test("mudar grava repo, projeto e modelo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  const depois = await mudar(banco, c.numero, { repo: "acme/app", projeto: null, modelo: "opus" });
+  assert.equal(depois.repo, "acme/app");
+  assert.equal(depois.projeto, null);
+  assert.equal(depois.modelo, "opus");
+});
+
+test("reposUsados: distintos do agente, do card mais novo ao mais velho", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await novo(banco, { repo: "acme/app" });
+  await novo(banco, { repo: "gacherubini/x" });
+  await novo(banco, { repo: "acme/app" });
+  await novo(banco, { repo: null, projeto: null });
+  await novo(banco, { agente: "outro", repo: "zzz/z" });
+  assert.deepEqual(await reposUsados(banco, { agente: "dev" }), ["acme/app", "gacherubini/x"]);
+  assert.deepEqual(await reposUsados(banco, { agente: "dev", limite: 1 }), ["acme/app"]);
 });

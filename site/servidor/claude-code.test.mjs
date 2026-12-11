@@ -915,16 +915,56 @@ test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json
   assert.equal(passos.at(-1).tipo, 'fim');
 });
 
+test('rodarEtapa: o modelo do card vai ao rodar e ao andamento; card sem modelo ou com valor fora da lista roda sem --model', async (t) => {
+  const raiz = pasta(t), recebidos = [], registros = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  let cc;
+  cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.modelo); registros.push(cc.andamento('gustavo')[0].modeloClaude); return ok(o); } });
+  for (const modelo of ['opus', null, undefined, '--dangerously-skip-permissions', 'gpt-5']) await cc.rodarEtapa({ card: { ...CARD, modelo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(recebidos, ['opus', null, null, null, null]);
+  assert.deepEqual(registros, ['opus', null, null, null, null]);
+});
+
 test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nada', async (t) => {
   const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [], vistos = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async (o) => { clones.push(o); }, rodar: async (o) => { vistos.push(o); return ok(o); } });
+  const slugs = []; const preparar = ciclo.preparar; ciclo.preparar = (o) => { slugs.push(o.slug); return preparar(o); };
   await cc.rodarEtapa({ card: { ...CARD, repo: 'gacherubini/gustavo-brain' }, etapa: 'produto', texto: '/to-spec', sessao: CONVERSA, primeira: false, extraDirs: ['/w/estado/esteira/7'], sinal: new AbortController().signal });
   assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', null]]);
+  assert.deepEqual(slugs, ['gacherubini/gustavo-brain'], 'o push do card do brain confere o remoto contra o slug do card');
   assert.deepEqual(clones, []);
   assert.equal(vistos[0].esteira, true);
   assert.equal(vistos[0].livre, true);
   assert.equal(vistos[0].primeira, false);
   assert.deepEqual(vistos[0].extraDirs, ['/w/estado/esteira/7']);
+});
+
+test('rodarEtapa: card de terceiro clona em <dono>--<nome> como card; dono de donosMain clona na pasta de sempre', async (t) => {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ esteira: { donosMain: ['dono1'], orgsBarradas: [] } }));
+  for (const [repo, nome] of [['acme/app', 'acme--app'], ['Dono1/x', 'x']]) {
+    const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [];
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, reposDir: '/r', clonar: async (o) => { clones.push(o); }, rodar: async (o) => ok(o) });
+    await cc.rodarEtapa({ card: { ...CARD, repo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+    assert.equal(clones.length, 1, repo);
+    const { nome: n, repo: r, card, repoTravado, reposDir } = clones[0];
+    assert.deepEqual({ n, r, card, repoTravado, reposDir }, { n: nome, r: repo, card: true, repoTravado: false, reposDir: '/r' }, repo);
+    assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', { nome, repoTravado: false, slug: repo }]], repo);
+  }
+});
+
+test('rodarEtapa: card sem repo ou com repo hostil não clona nem prepara', async (t) => {
+  const raiz = pasta(t);
+  for (const repo of [null, undefined, '', '-x/y', 'a/../b', 'a/b --upload-pack']) {
+    const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [];
+    let rodou = 0;
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, reposDir: '/r', clonar: async (o) => { clones.push(o); }, rodar: async (o) => { rodou++; return ok(o); } });
+    await assert.rejects(cc.rodarEtapa({ card: { ...CARD, repo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal }), /repo/i, String(repo));
+    assert.deepEqual(clones, [], String(repo));
+    assert.equal(ciclo.chamadas.length, 0, String(repo));
+    assert.equal(rodou, 0, String(repo));
+  }
 });
 
 test('enviar numa conversa com etapa da esteira rodando dá 409 e não roda', async (t) => {

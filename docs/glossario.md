@@ -19,6 +19,7 @@ Palavras em português que o código e os commits usam. Uma linha cada; o detalh
 | **módulo** | Peça ligável em `modulos` de `config/cliente.json`; desligado por padrão. | `ops/comum/cliente.mjs` |
 | **esteira** | A linha pedido -> PR do agente Desenvolvedor. | `ops/esteira/` |
 | **card** | Um pedido dentro da esteira, com número, estado e diário de eventos. | `ops/esteira/cards.mjs` |
+| **repo do card** | O `dono/nome` do GitHub em que o card trabalha: vem do pedido ou da pergunta do repo, nunca de uma lista; fixo depois de escolhido. | `ops/esteira/esteira.mjs` |
 | **etapa** | Passo do card: `grill`, `produto`, `design`, `dev`, `qa`, `review`, `seguranca`. | `ops/esteira/config.mjs` |
 | **rodada** | Uma execução de etapa (um `claude`); só a rodada dona do `despacho` do card grava. | `ops/esteira/esteira.mjs` |
 | **volta** | Um ciclo Dev + checagem (ou QA, review) dentro do card. | `ops/esteira/freios.mjs` |

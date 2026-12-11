@@ -17,7 +17,7 @@ const AGENTES = {
   // Agentes gravados antes de o modelo sair do agente: o campo fica no arquivo e não decide nada.
   codigo: { nome: 'Código', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude-code', contas: [] },
   clone: { nome: 'Clone', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] },
-  dev: { nome: 'Desenvolvedor', personagem: 'ideias', faz: '', instrucoes: '', contas: [], esteira: { repos: [] } },
+  dev: { nome: 'Desenvolvedor', personagem: 'ideias', faz: '', instrucoes: '', contas: [], esteira: { etapas: { grill: true } } },
 };
 
 async function preparar(t) {

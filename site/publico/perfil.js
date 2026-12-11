@@ -1,6 +1,7 @@
 // Meu perfil: nome e foto (config/perfis/), o uso de hoje e do mês por modelo, os avisos deste aparelho e a senha.
 import { pintarAvatar } from '/trilho.js';
 import { chipDoModelo, dolar, nomeDoModelo } from '/modelos-ui.js';
+import { mostrarAviso } from '/toast.mjs';
 import { inscreverPush, pushPossivel } from '/push.js';
 const $ = id => document.getElementById(id);
 let perfil = null, csrf = '';
@@ -26,7 +27,7 @@ function pintar(versao) {
 async function salvarNome() {
   const nome = $('p-nome').value.trim();
   if (!nome || nome === perfil.nome) { $('p-nome').value = perfil.nome; return; }
-  try { perfil = { ...perfil, ...await pedir('/api/perfil/salvar', { nome }) }; pintar(); msg('cracha-msg', 'Nome salvo.'); }
+  try { perfil = { ...perfil, ...await pedir('/api/perfil/salvar', { nome }) }; pintar(); msg('cracha-msg', ''); mostrarAviso('Nome salvo.'); }
   catch (e) { msg('cracha-msg', e.message, true); }
 }
 $('p-nome').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('p-nome').blur(); } if (e.key === 'Escape') { $('p-nome').value = perfil.nome; $('p-nome').blur(); } });
@@ -39,7 +40,7 @@ async function enviarFoto(arquivo) {
   if (!/^image\/(png|jpeg|webp)$/.test(arquivo.type)) return msg('cracha-msg', 'Use uma foto png, jpg ou webp.', true);
   if (arquivo.size > 2 * 1024 * 1024) return msg('cracha-msg', 'A foto passa de 2 MB. Escolha uma menor.', true);
   msg('cracha-msg', 'Enviando a foto…');
-  try { perfil = { ...perfil, ...await pedir('/api/perfil/foto', { base64: await base64(arquivo) }) }; pintar(Date.now()); msg('cracha-msg', 'Foto trocada.'); }
+  try { perfil = { ...perfil, ...await pedir('/api/perfil/foto', { base64: await base64(arquivo) }) }; pintar(Date.now()); msg('cracha-msg', ''); mostrarAviso('Foto trocada.'); }
   catch (e) { msg('cracha-msg', e.message, true); }
 }
 $('p-foto').addEventListener('change', e => { enviarFoto(e.target.files[0]); e.target.value = ''; });
@@ -50,7 +51,7 @@ for (const t of ['dragenter', 'dragover']) foto.addEventListener(t, e => { e.pre
 for (const t of ['dragleave', 'drop']) foto.addEventListener(t, () => foto.classList.remove('sobre'));
 foto.addEventListener('drop', e => { e.preventDefault(); enviarFoto(e.dataTransfer.files[0]); });
 $('tirar-foto').addEventListener('click', async () => {
-  try { perfil = { ...perfil, ...await pedir('/api/perfil/remover-foto', {}) }; pintar(); msg('cracha-msg', 'Foto tirada.'); }
+  try { perfil = { ...perfil, ...await pedir('/api/perfil/remover-foto', {}) }; pintar(); msg('cracha-msg', ''); mostrarAviso('Foto tirada.'); }
   catch (e) { msg('cracha-msg', e.message, true); }
 });
 
@@ -112,7 +113,7 @@ $('senha-form').addEventListener('submit', async e => {
   try {
     const r = await pedir('/api/perfil/senha', { atual: $('s-atual').value, nova });
     $('senha-form').reset(); $('senha-form').hidden = true; $('senha-abrir').hidden = false; $('senha-abrir').setAttribute('aria-expanded', 'false');
-    perfil.temSenha = true; msg('cracha-msg', `Senha trocada. Para entrar, use o usuário ${r.usuario}.`);
+    perfil.temSenha = true; mostrarAviso(`Senha trocada. Para entrar, use o usuário ${r.usuario}.`, { ms: 6000 });
   } catch (err) { msg('senha-msg', err.message, true); }
 });
 

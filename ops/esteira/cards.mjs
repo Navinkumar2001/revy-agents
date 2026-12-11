@@ -2,7 +2,7 @@
 // Toda função recebe o `banco` (ops/comum/banco.mjs) primeiro.
 
 const CAMPOS = {
-  agente: "agente", pessoa: "pessoa", repo: "repo", projeto: "projeto", conta: "conta", titulo: "titulo", pedido: "pedido",
+  agente: "agente", pessoa: "pessoa", repo: "repo", projeto: "projeto", conta: "conta", modelo: "modelo", titulo: "titulo", pedido: "pedido",
   tipo: "tipo", tamanho: "tamanho", tela: "tela", estado: "estado", motivo: "motivo", etapa: "etapa",
   volta: "volta", semProgresso: "sem_progresso", subcard: "subcard", falhas: "falhas",
   sessao: "sessao", despacho: "despacho", pid: "pid", retomarEm: "retomar_em", retomar: "retomar",
@@ -11,7 +11,7 @@ const CAMPOS = {
 const JSON_COLS = new Set(["falhas"]);
 
 const card = (r) => r && ({
-  numero: Number(r.numero), agente: r.agente, pessoa: r.pessoa, repo: r.repo, projeto: r.projeto, conta: r.conta,
+  numero: Number(r.numero), agente: r.agente, pessoa: r.pessoa, repo: r.repo, projeto: r.projeto, conta: r.conta, modelo: r.modelo,
   titulo: r.titulo, pedido: r.pedido, tipo: r.tipo, tamanho: r.tamanho, tela: r.tela, estado: r.estado,
   motivo: r.motivo, etapa: r.etapa, volta: r.volta, semProgresso: r.sem_progresso, subcard: r.subcard,
   falhas: r.falhas, conversa: r.conversa, sessao: r.sessao, despacho: r.despacho, pid: r.pid,
@@ -21,10 +21,18 @@ const card = (r) => r && ({
 
 const um = async (banco, sql, valores) => card((await banco.consultar(sql, valores)).rows[0] ?? null);
 
-export const criarCard = (banco, { agente, pessoa, repo, projeto, conta = null, titulo, pedido, conversa }) =>
-  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, titulo, pedido, conversa)
-             values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
-    [agente, pessoa, repo, projeto, conta, titulo, pedido, conversa]);
+export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, titulo, pedido, conversa }) =>
+  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, titulo, pedido, conversa)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
+    [agente, pessoa, repo, projeto, conta, modelo, titulo, pedido, conversa]);
+
+// Repos dos cards do agente, sem repetir, do card mais novo para o mais velho.
+export async function reposUsados(banco, { agente, limite = 8 }) {
+  const { rows } = await banco.consultar(
+    `select repo from esteira_cards where agente = $1 and repo is not null
+     group by repo order by max(numero) desc limit $2`, [agente, limite]);
+  return rows.map((r) => r.repo);
+}
 
 export const lerCard = (banco, numero) => um(banco, "select * from esteira_cards where numero = $1", [numero]);
 

@@ -1,4 +1,4 @@
-// Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas ligadas, repos, freios e as regras de main/brain.
+// Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas, freios, modelos e as regras de repo, push, main e brain.
 import { spawnSync } from "node:child_process";
 import { erro } from "../comum/util.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
@@ -6,16 +6,17 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
 export const ESTEIRA_PADRAO = Object.freeze({
   etapas: Object.freeze({ grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false }),
-  repos: Object.freeze([]),
   freios: Object.freeze({ voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 }),
 });
 
-const MAX_REPOS = 30;
-const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
-const SLUG = /^[a-z0-9][a-z0-9_-]*$/;
+// dono/nome do GitHub. O nome não começa com "-" (viraria opção do git na pasta do clone); `repoValido` ainda barra
+// "." e "..", que virariam caminho.
+const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._][A-Za-z0-9._-]*$/;
+const MAX_DONO = 39, MAX_NOME = 100;
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const FREIOS_MAX = { voltas: 20, semProgresso: 20, mesmaFalha: 20, processos: 4 };
 
+// `v.repos` (a lista de repos que existiu até 11 dez) é ignorado em qualquer formato e some no próximo Salvar.
 export function validarEsteira(v) {
   if (v === undefined) return structuredClone(ESTEIRA_PADRAO);
   if (!objeto(v)) throw erro(400, "A esteira deve ser um objeto.");
@@ -28,25 +29,6 @@ export function validarEsteira(v) {
       etapas[k] = on;
     }
   }
-  let repos = [];
-  if (v.repos !== undefined) {
-    if (!Array.isArray(v.repos)) throw erro(400, "Os repos da esteira devem ser uma lista.");
-    if (v.repos.length > MAX_REPOS) throw erro(400, `A esteira aceita no máximo ${MAX_REPOS} repos.`);
-    const vistos = new Set();
-    repos = v.repos.map((r) => {
-      if (!objeto(r) || typeof r.repo !== "string" || !REPO.test(r.repo.trim())) throw erro(400, `Repo inválido: ${objeto(r) ? String(r.repo) : String(r)}.`);
-      if (typeof r.projeto !== "string" || !SLUG.test(r.projeto)) throw erro(400, `Projeto inválido: ${String(r.projeto)}.`);
-      const chave = r.repo.trim().toLowerCase();
-      if (vistos.has(chave)) throw erro(400, `Repo repetido: ${r.repo.trim()}.`);
-      vistos.add(chave);
-      const item = { repo: r.repo.trim(), projeto: r.projeto };
-      if (r.conta !== undefined) {
-        if (typeof r.conta !== "string" || !r.conta.trim()) throw erro(400, `Conta inválida: ${String(r.conta)}.`);
-        item.conta = r.conta.trim();
-      }
-      return item;
-    });
-  }
   const freios = { ...ESTEIRA_PADRAO.freios };
   if (v.freios !== undefined) {
     if (!objeto(v.freios)) throw erro(400, "Os freios da esteira devem ser um objeto.");
@@ -56,26 +38,70 @@ export function validarEsteira(v) {
       freios[k] = n;
     }
   }
-  return { etapas, repos, freios };
+  return { etapas, freios };
 }
 
 const donoDe = (repo) => String(repo).split("/")[0].toLowerCase();
 
-// Mesmo critério do destinoPermitido do ciclo para o push da branch: repo privado de um dono permitido (`donosMain`,
-// fora de `orgsBarradas`). `alcance`: o que o ciclo.alcancaRepo devolveu.
-export const MSG_REPO_RECUSADO = (repo) => `Repo público ou de terceiros: a esteira não empurra para ${repo}.`;
-export function repoRecebePush(alcance, regras) {
-  const dono = String(alcance?.dono ?? "").toLowerCase();
-  if (alcance?.privado !== true || !dono) return false;
-  if ((regras?.orgsBarradas ?? []).some((o) => String(o).toLowerCase() === dono)) return false;
-  return (regras?.donosMain ?? []).some((d) => String(d).toLowerCase() === dono);
+// Todo slug que vem do dono (pedido, resposta, rota) passa aqui antes de qualquer gh ou git: dono/nome do GitHub, sem
+// espaço, opção, caminho ou outro host. Devolve o slug aparado, ou null.
+export function repoValido(slug) {
+  if (typeof slug !== "string") return null;
+  const s = slug.trim();
+  if (!REPO.test(s) || s.includes("..")) return null;
+  const [dono, nome] = s.split("/");
+  return dono.length <= MAX_DONO && nome.length <= MAX_NOME && nome !== "." ? s : null;
 }
 
+// Push da branch do card: o gh do servidor escreve no repo e ele não está arquivado. Público ou privado, de qualquer dono.
+// `alcance`: o que o ciclo.alcancaRepo devolveu ({ ok, permissao, arquivado, ... } ou { erro }).
+export const ESCRITA = Object.freeze(["ADMIN", "MAINTAIN", "WRITE"]);
+export function repoRecebePush(alcance) {
+  return alcance?.ok === true && ESCRITA.includes(alcance.permissao) && alcance.arquivado !== true;
+}
+export const MSG_REPO_RECUSADO = (repo, alcance) => alcance?.arquivado === true
+  ? `O repo ${repo} está arquivado no GitHub: não sai PR.`
+  : `O GitHub do servidor não pode empurrar para ${repo} (permissão: ${alcance?.permissao || "desconhecida"}).`;
+
+// "Mandar na main" é a única regra que ainda usa `donosMain` e `orgsBarradas` (config/cliente.json): o push da branch
+// do card olha só a permissão do GitHub (`repoRecebePush`).
 export function podeMandarNaMain(repo, regras) {
   const dono = donoDe(repo);
   if (!dono || !String(repo).includes("/")) return false;
   if ((regras?.orgsBarradas ?? []).some((o) => String(o).toLowerCase() === dono)) return false;
   return (regras?.donosMain ?? []).some((d) => String(d).toLowerCase() === dono);
+}
+
+// Modelo do card, gravado na criação: null usa o padrão da conta do Claude. Os refs são aliases do `claude --model`.
+export const MODELOS_DA_ESTEIRA = Object.freeze([
+  Object.freeze({ ref: "fable", nome: "Fable" }),
+  Object.freeze({ ref: "opus", nome: "Opus" }),
+  Object.freeze({ ref: "sonnet", nome: "Sonnet" }),
+  Object.freeze({ ref: "haiku", nome: "Haiku" }),
+]);
+export const modeloValido = (m) => m === null || m === undefined || MODELOS_DA_ESTEIRA.some((x) => x.ref === m);
+
+// Repos que o pedido nomeia sem dúvida, na ordem do texto e sem repetir (sem diferenciar maiúscula):
+// - URL do GitHub (https://github.com/dono/nome, com ou sem .git, /pull/<n>, /tree/...) sempre conta;
+// - dono/nome solto só conta com `dono` em `conhecidos` e cercado de espaço, pontuação ou crase. Caminho de arquivo
+//   (site/publico/conversa.js) e dono/nome de dono desconhecido não contam.
+// Todo resultado passa por `repoValido`.
+const URL_GITHUB = /(?<![A-Za-z0-9.-])(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)/gi;
+const BORDA = String.raw`\s()\[\]{}"'\x60<>,;:!?*`;
+const SOLTO = new RegExp(String.raw`(?<=^|[${BORDA}])([A-Za-z0-9-]+)\/([A-Za-z0-9._-]*[A-Za-z0-9_-])(?=$|[${BORDA}]|\.+(?:$|[${BORDA}]))`, "g");
+export function reposDoPedido(texto, { conhecidos = [] } = {}) {
+  const t = String(texto ?? "");
+  const donos = new Set((conhecidos ?? []).map((d) => String(d).toLowerCase()));
+  const achados = [];
+  for (const m of t.matchAll(URL_GITHUB)) achados.push({ i: m.index, slug: `${m[1]}/${m[2].replace(/\.+$/, "").replace(/\.git$/i, "")}` });
+  for (const m of t.matchAll(SOLTO)) if (donos.has(m[1].toLowerCase())) achados.push({ i: m.index, slug: `${m[1]}/${m[2]}` });
+  const vistos = new Set(), slugs = [];
+  for (const { slug } of achados.sort((a, b) => a.i - b.i)) {
+    const s = repoValido(slug);
+    if (!s || vistos.has(s.toLowerCase())) continue;
+    vistos.add(s.toLowerCase()); slugs.push(s);
+  }
+  return slugs;
 }
 
 // Repo em `esteira.qaBarrado` (cliente.json): o card trava ao chegar no QA e a etapa nunca começa (decisão 1 de 10 dez).

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESTEIRA_PADRAO, ETAPAS, definirBrain, ehOBrain, podeMandarNaMain, qaBarrado, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ESCRITA, ESTEIRA_PADRAO, ETAPAS, MODELOS_DA_ESTEIRA, MSG_REPO_RECUSADO, definirBrain, ehOBrain, modeloValido, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,10 +11,14 @@ const status400 = (msg) => (e) => e.status === 400 && (!msg || e.message === msg
 
 test("ETAPAS na ordem da esteira", () => assert.deepEqual(ETAPAS, ["grill", "produto", "design", "dev", "qa", "review", "seguranca"]));
 test("validarEsteira({}) dá o padrão", () => assert.deepEqual(validarEsteira({}), ESTEIRA_PADRAO));
-test("repo sem dono dá 400", () => assert.throws(() => validarEsteira({ repos: [{ repo: "semdono", projeto: "x" }] }), status400("Repo inválido: semdono.")));
-test("repo válido com conta é mantido; mais de 30 dá 400", () => {
-  assert.deepEqual(validarEsteira({ repos: [{ repo: "a/b", projeto: "p", conta: "gh1" }] }).repos, [{ repo: "a/b", projeto: "p", conta: "gh1" }]);
-  assert.throws(() => validarEsteira({ repos: Array.from({ length: 31 }, (_, i) => ({ repo: `a/b${i}`, projeto: "p" })) }), status400());
+test("o padrão não tem lista de repos", () => assert.deepEqual(Object.keys(ESTEIRA_PADRAO).sort(), ["etapas", "freios"]));
+test("esteira.repos antigo, de qualquer forma, é lido e ignorado sem erro", () => {
+  for (const repos of ["lixo", [{ repo: "semdono" }], [{ repo: "a/b", projeto: "p", conta: "gh1" }], Array.from({ length: 31 }, (_, i) => ({ repo: `a/b${i}`, projeto: "p" })), null, 7]) {
+    const e = validarEsteira({ repos });
+    assert.deepEqual(e, { etapas: ESTEIRA_PADRAO.etapas, freios: ESTEIRA_PADRAO.freios }, JSON.stringify(repos));
+    assert.equal("repos" in e, false);
+  }
+  assert.deepEqual(validarEsteira({ repos: "lixo", freios: { voltas: 7 } }).freios.voltas, 7);
 });
 test("freios fora de faixa dão 400; processos vai até 4", () => {
   assert.throws(() => validarEsteira({ freios: { voltas: 0 } }), status400());
@@ -58,8 +62,95 @@ test("slugDoRemote: https e ssh do github", () => {
   assert.equal(slugDoRemote("ssh://git@github.com/dono/brain"), "dono/brain");
   assert.equal(slugDoRemote("https://exemplo.com/x/y.git"), null);
 });
-test("repo repetido (sem diferenciar maiúscula) dá 400", () => {
-  assert.throws(() => validarEsteira({ repos: [{ repo: "a/b", projeto: "p" }, { repo: "A/B", projeto: "q" }] }), status400("Repo repetido: A/B."));
+test("repo repetido na lista antiga não dá erro: a lista é ignorada", () => {
+  assert.deepEqual(validarEsteira({ repos: [{ repo: "a/b", projeto: "p" }, { repo: "A/B", projeto: "q" }] }), validarEsteira({}));
+});
+
+// O alcance no formato do ciclo.alcancaRepo: { ok, privado, dono, permissao, arquivado, slug }.
+const alcance = (permissao, extra = {}) => ({ ok: true, privado: true, dono: "acme", permissao, arquivado: false, slug: "acme/app", ...extra });
+
+test("ESCRITA: as permissões do GitHub que deixam empurrar", () => assert.deepEqual(ESCRITA, ["ADMIN", "MAINTAIN", "WRITE"]));
+test("repoRecebePush: WRITE, MAINTAIN e ADMIN passam, público ou privado, de qualquer dono", () => {
+  for (const p of ["WRITE", "MAINTAIN", "ADMIN"]) {
+    assert.equal(repoRecebePush(alcance(p)), true, p);
+    assert.equal(repoRecebePush(alcance(p, { privado: false })), true, `${p} público`);
+    assert.equal(repoRecebePush(alcance(p, { dono: "AcmeLabs", slug: "AcmeLabs/repo-travado" })), true, `${p} de org`);
+  }
+});
+test("repoRecebePush: os dois repos reais da VPS (ADMIN e MAINTAIN, privados) recebem push", () => {
+  const doGh = (j) => ({ ok: true, privado: j.isPrivate, dono: j.nameWithOwner.split("/")[0], permissao: j.viewerPermission, arquivado: j.isArchived, slug: j.nameWithOwner });
+  assert.equal(repoRecebePush(doGh({ isArchived: false, isPrivate: true, nameWithOwner: "gacherubini/esteira-teste", viewerPermission: "ADMIN" })), true);
+  assert.equal(repoRecebePush(doGh({ isArchived: false, isPrivate: true, nameWithOwner: "AcmeLabs/repo-travado", viewerPermission: "MAINTAIN" })), true);
+});
+test("repoRecebePush: READ, TRIAGE, sem permissão, arquivado e alcance com erro não passam", () => {
+  for (const p of ["READ", "TRIAGE", null, undefined, "", "write"]) assert.equal(repoRecebePush(alcance(p)), false, String(p));
+  assert.equal(repoRecebePush(alcance("ADMIN", { arquivado: true })), false);
+  assert.equal(repoRecebePush({ erro: "gh: Could not resolve to a Repository" }), false);
+  assert.equal(repoRecebePush({ ok: false, permissao: "ADMIN" }), false);
+  assert.equal(repoRecebePush(null), false);
+  assert.equal(repoRecebePush(undefined), false);
+});
+test("MSG_REPO_RECUSADO: cita a permissão, ou diz que está arquivado", () => {
+  assert.equal(MSG_REPO_RECUSADO("a/b", { permissao: "READ" }), "O GitHub do servidor não pode empurrar para a/b (permissão: READ).");
+  assert.equal(MSG_REPO_RECUSADO("a/b", { permissao: null }), "O GitHub do servidor não pode empurrar para a/b (permissão: desconhecida).");
+  assert.equal(MSG_REPO_RECUSADO("a/b", undefined), "O GitHub do servidor não pode empurrar para a/b (permissão: desconhecida).");
+  assert.equal(MSG_REPO_RECUSADO("a/b", { permissao: "ADMIN", arquivado: true }), "O repo a/b está arquivado no GitHub: não sai PR.");
+});
+
+test("repoValido: só dono/nome do GitHub; nada que vire opção, caminho ou outro host chega ao gh/git", () => {
+  for (const ruim of ["-x/y", "a/../b", "a/..", "a/.", "../a", "a/b c", "a/b --upload-pack=x", "a/b\n--upload-pack=x", "git@x:a/b", "git@evil:x/y",
+    "https://github.com/a/b", "site/publico/conversa.js", "a/b/c", "a", "/a/b", "a/", "a/-b", "a-/b", "a\\b", "a/b;rm", "a/b$(x)", "", "   ", "a/b\u0000",
+    `${"a".repeat(40)}/b`, `a/${"b".repeat(101)}`]) {
+    assert.equal(repoValido(ruim), null, JSON.stringify(ruim));
+  }
+  for (const ruim of [null, undefined, 7, {}, ["a/b"]]) assert.equal(repoValido(ruim), null, String(ruim));
+  assert.equal(repoValido(" acme/app "), "acme/app");
+  assert.equal(repoValido("AcmeLabs/repo-travado"), "AcmeLabs/repo-travado");
+  assert.equal(repoValido("acme/.github"), "acme/.github");
+  assert.equal(repoValido("a-b/c_d.e"), "a-b/c_d.e");
+  assert.equal(repoValido(`${"a".repeat(39)}/${"b".repeat(100)}`), `${"a".repeat(39)}/${"b".repeat(100)}`);
+});
+
+test("reposDoPedido: a URL do GitHub sempre conta, com ou sem .git, /pull ou /tree", () => {
+  assert.deepEqual(reposDoPedido("conserta o login em https://github.com/acme/app/pull/3"), ["acme/app"]);
+  assert.deepEqual(reposDoPedido("clona https://github.com/acme/app.git e roda"), ["acme/app"]);
+  assert.deepEqual(reposDoPedido("veja https://www.github.com/acme/app/tree/main/src."), ["acme/app"]);
+  assert.deepEqual(reposDoPedido("(https://github.com/acme/app)"), ["acme/app"]);
+  assert.deepEqual(reposDoPedido("em https://github.com/acme/app."), ["acme/app"]);
+});
+test("reposDoPedido: dono/nome solto só com dono conhecido, cercado de espaço, pontuação ou crase", () => {
+  const conhecidos = ["dono1"];
+  assert.deepEqual(reposDoPedido("no dono1/x e em src/app.mjs", { conhecidos }), ["dono1/x"]);
+  assert.deepEqual(reposDoPedido("no `Dono1/x`, por favor", { conhecidos }), ["Dono1/x"]);
+  assert.deepEqual(reposDoPedido("arruma dono1/x.", { conhecidos }), ["dono1/x"]);
+  assert.deepEqual(reposDoPedido("muda site/publico/conversa.js", { conhecidos }), []);
+  assert.deepEqual(reposDoPedido("muda ops/esteira", { conhecidos }), []);
+  assert.deepEqual(reposDoPedido("no a/b", { conhecidos }), []);
+  assert.deepEqual(reposDoPedido("no dono1/x/src/app.mjs", { conhecidos }), []);
+  assert.deepEqual(reposDoPedido("em pasta/dono1/x", { conhecidos }), []);
+  assert.deepEqual(reposDoPedido("em https://gitlab.com/dono1/x", { conhecidos }), []);
+  assert.deepEqual(reposDoPedido("no dono1/x", {}), []);
+});
+test("reposDoPedido: dois repos diferentes dão os dois, na ordem do texto, sem repetir", () => {
+  const conhecidos = ["dono1"];
+  assert.deepEqual(reposDoPedido("leva de https://github.com/acme/app para dono1/site", { conhecidos }), ["acme/app", "dono1/site"]);
+  assert.deepEqual(reposDoPedido("dono1/site e https://github.com/acme/app", { conhecidos }), ["dono1/site", "acme/app"]);
+  assert.deepEqual(reposDoPedido("https://github.com/Acme/App/pull/1 e https://github.com/acme/app/pull/2 e acme/app", { conhecidos: ["acme"] }), ["Acme/App"]);
+});
+test("reposDoPedido: slug hostil não sai", () => {
+  const conhecidos = ["dono1"];
+  assert.deepEqual(reposDoPedido("https://github.com/-x/y e https://github.com/a/..", { conhecidos }), []);
+  assert.deepEqual(reposDoPedido("git@evil:dono1/x --upload-pack=y", { conhecidos: [] }), []);
+  assert.deepEqual(reposDoPedido(undefined), []);
+});
+
+test("MODELOS_DA_ESTEIRA e modeloValido: o padrão da conta (null) ou um ref da lista", () => {
+  assert.deepEqual(MODELOS_DA_ESTEIRA.map((m) => m.ref), ["fable", "opus", "sonnet", "haiku"]);
+  for (const m of MODELOS_DA_ESTEIRA) assert.equal(typeof m.nome, "string");
+  assert.equal(modeloValido(null), true);
+  assert.equal(modeloValido(undefined), true);
+  for (const m of ["fable", "opus", "sonnet", "haiku"]) assert.equal(modeloValido(m), true, m);
+  for (const m of ["gpt", "", "Sonnet", " sonnet", "--model", 7, {}]) assert.equal(modeloValido(m), false, String(m));
 });
 
 test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {
