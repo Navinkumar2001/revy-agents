@@ -16,16 +16,16 @@ import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro } from "../comum/util.mjs";
-import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes } from "./cards.mjs";
+import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, podeMandarNaMain, qaBarrado, repoRecebePush } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, modeloValido, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, pedidoDaEtapa,
   pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
-import { apagarPerfilQueSobrou, gravarComandos, lerComandos, pastaDeTrabalho, pastasDoNavegador, publicar } from "./pasta.mjs";
+import { apagarPerfilQueSobrou, instrucoesDoProjeto, lerComandos, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 
@@ -33,6 +33,12 @@ export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aq
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
 export const PRAZO_DA_PERGUNTA = 30 * 60_000;
 export const PERGUNTA_EXPIROU = "A pergunta expirou sem resposta. Clique em Retomar para reabrir a etapa.";
+// Card sem repo: o painel pergunta (evento pergunta com id repo-<uuid>) e a resposta escolhe o repo antes do grill.
+export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
+const PREFIXO_DO_REPO = "repo-";
+const REPO_INVALIDO = "Escreva o repo como dono/nome.";
+const JA_TEM_REPO = "Este card já tem repo.";
+const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
@@ -56,6 +62,28 @@ function numeroDoCard(numero) {
   const n = Number(numero);
   if (!Number.isInteger(n) || n <= 0) throw erro(400, "Card inválido.");
   return n;
+}
+
+// A pergunta do repo, no formato das perguntas do Claude. `slugs`: os repos já usados e os que o pedido nomeia, sem
+// repetir; lista vazia vale (o formulário traz o campo Outro).
+function perguntaDoRepo(slugs) {
+  const vistos = new Set(), options = [];
+  for (const s of slugs) {
+    if (vistos.has(s.toLowerCase())) continue;
+    vistos.add(s.toLowerCase());
+    options.push({ label: s });
+  }
+  return { header: "Repo", question: PERGUNTA_DO_REPO, options, multiSelect: false };
+}
+
+// A resposta da pergunta do repo: dono/nome ou a URL do repo no GitHub. Outra coisa: null.
+function repoDaResposta(texto) {
+  if (typeof texto !== "string") return null;
+  const t = texto.trim();
+  const solto = repoValido(t);
+  if (solto) return solto;
+  const daUrl = /^(?:https?:\/\/)?(?:www\.)?github\.com\//i.test(t) ? reposDoPedido(t) : [];
+  return daUrl.length === 1 ? daUrl[0] : null;
 }
 
 // Pastas de plugin do Claude Code (`<pasta da conta>/plugins/installed_plugins.json`), a mesma leitura do gustavo-kit:
@@ -451,6 +479,8 @@ export function criarEsteira({
   // toda escrita só vale se ela ainda é a dona do card (cancelado no meio do concluir não revive nem roda de novo).
   async function iniciar(card, etapa, { retomar = false, texto = null, substituir = null, dono } = {}) {
     const numero = card.numero;
+    // Card sem repo espera a resposta da pergunta do repo (escolherRepo); nada roda antes dela.
+    if (card.repo == null) throw erro(409, SEM_REPO);
     const atual = vivas.get(numero);
     if (atual && atual !== substituir) throw erro(409, "Este card já tem uma etapa rodando.");
     // O processo anterior do card (encerrado, mas ainda fechando) e um novo na mesma sessão nunca rodam juntos.
@@ -531,6 +561,7 @@ export function criarEsteira({
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, retorno, descartados,
         ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
+        instrucoes: instrucoesDoProjeto(raiz, gravado.projeto),
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos) }),
       });
       let pedido = texto ?? inicial;
@@ -582,13 +613,6 @@ export function criarEsteira({
       const m = lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8"));
       atual = await mudar(banco, numero, { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela }, { despacho });
       if (!atual) return null;
-      // Spec, decisão 8: o grill propõe os comandos só no primeiro card do repo; depois eles são do Configurar e o
-      // marcador não reescreve o que o dono editou.
-      const guardados = lerComandos(raiz, atual.projeto);
-      if (!guardados.checagem && (m.checagem !== guardados.checagem || m.preparo !== guardados.preparo)) {
-        try { await gravarComandos(raiz, atual.projeto, atual.repo, { checagem: m.checagem, preparo: m.preparo }, { sincronizar }); }
-        catch (e) { await anotar(numero, "aviso", { texto: `Não gravei os comandos de checagem: ${e.message}` }); }
-      }
     }
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
@@ -908,7 +932,8 @@ export function criarEsteira({
     const prontas = await listarCards(banco, { estados: ["pr-pronta"] });
     for (const n of lidasPR.keys()) if (!prontas.some((c) => c.numero === n)) lidasPR.delete(n);
     for (const card of prontas) {
-      if (!card.pr) continue;
+      // Sem repo não há a quem perguntar: o alcance do gh nunca vê um slug nulo.
+      if (!card.pr || card.repo == null) continue;
       const ultima = lidasPR.get(card.numero);
       if (ultima !== undefined && ms - ultima < VIGIA_MS) continue;
       lidasPR.set(card.numero, ms);
@@ -1066,41 +1091,107 @@ export function criarEsteira({
     } finally { mandando.delete(card.numero); }
   }
 
-  async function criarCard({ pessoa, agente, repo, pedido, conta = null }) {
+  // O repo que o dono nomeou (já passado pelo repoValido) contra o gh do servidor: alcança e pode empurrar. O brain não
+  // consulta. Devolve o nome que o gh dá ao repo (nameWithOwner): é ele que fica no card.
+  async function conferirRepo(slug) {
+    if (ehOBrain(slug)) return slug;
+    const a = await ciclo.alcancaRepo(slug);
+    if (!a?.ok) throw erro(400, `O gh da VPS não alcança ${slug}. Sem isso não sai PR.`);
+    if (!repoRecebePush(a)) throw erro(400, MSG_REPO_RECUSADO(slug, a));
+    return a.slug ?? slug;
+  }
+
+  // Avisos do repo escolhido: mais de um projeto do brain casa com ele, ou o QA dele é barrado (o card nasce, mas vai
+  // travar ao chegar no QA).
+  async function avisosDoRepo(card, outros) {
+    if (outros.length) await anotar(card.numero, "aviso", { texto: `O repo ${card.repo} casa com mais de um projeto (${[card.projeto, ...outros].join(", ")}); usei ${card.projeto}.` });
+    const barrado = ligada(ligadasDe(card.agente), "qa") ? qaBarrado(card.repo, lerCliente(raiz).esteira) : null;
+    if (barrado) await anotar(card.numero, "aviso", { texto: barrado });
+  }
+
+  // O repo do card: o do corpo; senão, o único que o pedido nomeia; senão, nenhum, e o card nasce com a pergunta do repo
+  // no diário, sem vaga e sem grill. `conta` e `modelo` ficam no card até o fim.
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
     if (typeof pedido !== "string" || !pedido.trim() || pedido.length > LIMITE_PEDIDO) throw erro(400, "Pedido inválido.");
     if (conta !== null && conta !== undefined && (typeof conta !== "string" || !conta.trim())) throw erro(400, "Conta inválida.");
-    const item = typeof repo === "string" ? esteira.repos.find((r) => r.repo.toLowerCase() === repo.trim().toLowerCase()) : null;
-    if (!item) throw erro(400, `O repo ${String(repo)} não está na esteira deste agente.`);
-    if (!ehOBrain(item.repo)) {
-      const a = await ciclo.alcancaRepo(item.repo);
-      if (!a?.ok) throw erro(400, `O gh da VPS não alcança ${item.repo}. Sem isso não sai PR.`);
-      // Público ou de terceiros: o push da branch seria recusado só na PR, depois do pipeline inteiro.
-      if (!repoRecebePush(a, lerCliente(raiz).esteira)) throw erro(400, MSG_REPO_RECUSADO(item.repo));
+    if (!modeloValido(modelo)) throw erro(400, "Modelo inválido.");
+    let slug = null, opcoes = [];
+    if (repo !== null && repo !== undefined && !(typeof repo === "string" && !repo.trim())) {
+      slug = repoValido(repo);
+      if (!slug) throw erro(400, REPO_INVALIDO);
+    } else {
+      // dono/nome solto só conta com dono conhecido: o dos repos já usados ou um de donosMain.
+      const usados = await reposUsados(banco, { agente });
+      const conhecidos = [...usados.map((r) => r.split("/")[0]), ...(lerCliente(raiz).esteira?.donosMain ?? [])];
+      const candidatos = reposDoPedido(pedido, { conhecidos });
+      if (candidatos.length === 1) slug = candidatos[0];
+      else opcoes = [...usados, ...candidatos];
     }
-    // A vaga é conferida antes de criar e fica reservada até o grill ocupá-la: sem card nem conversa soltos no 409.
-    const chave = Symbol("reserva");
-    conferirVaga(chave, true, esteira.freios);
-    vivas.set(chave, { numero: chave, comDono: true, reserva: true });
+    if (slug) slug = await conferirRepo(slug);
+    const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };
+    // Com repo, a vaga é conferida antes de criar e fica reservada até o grill ocupá-la: sem card nem conversa soltos no 409.
+    const chave = slug ? Symbol("reserva") : null;
+    if (chave) {
+      conferirVaga(chave, true, esteira.freios);
+      vivas.set(chave, { numero: chave, comDono: true, reserva: true });
+    }
     let card;
     try {
-      const escolhida = contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined, projeto: item.conta });
+      const escolhida = contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined });
       const titulo = pedido.trim().split(/\r?\n/)[0].trim().slice(0, 70);
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido }] });
-      card = await novoCard(banco, { agente, pessoa, repo: item.repo, projeto: item.projeto, conta: escolhida.conta, titulo, pedido, conversa });
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, modelo: modelo ?? null, titulo, pedido, conversa });
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
-      // Repo sem ambiente de QA: o card nasce, mas vai travar ao chegar no QA; o aviso já diz isso na criação.
-      const barrado = ligada(esteira.etapas, "qa") ? qaBarrado(item.repo, lerCliente(raiz).esteira) : null;
-      if (barrado) await anotar(card.numero, "aviso", { texto: barrado });
+      if (slug) await avisosDoRepo(card, outros);
+      else await evento(banco, card.numero, "pergunta", { id: `${PREFIXO_DO_REPO}${randomUUID()}`, painel: true, perguntas: [perguntaDoRepo(opcoes)] });
     } catch (e) {
-      vivas.delete(chave);
+      if (chave) vivas.delete(chave);
       throw e;
     }
+    if (!chave) return card;
     vivas.delete(chave);
     return (await iniciar(card, "grill")) ?? (await lerCard(banco, card.numero));
+  }
+
+  // A resposta da pergunta do repo. Nada é gravado antes de o repo passar pelo gh e de a vaga com o dono ficar reservada:
+  // o erro deixa a pergunta aberta. Depois, a resposta, o repo e o projeto entram no card e o grill abre.
+  async function escolherRepo({ numero, id, respostas }) {
+    const card = await lerCard(banco, numero);
+    if (!card) throw erro(404, "Card não encontrado.");
+    if (!(await eventos(banco, numero)).some((e) => e.tipo === "pergunta" && e.dados?.id === id)) throw erro(400, "Essa pergunta não existe neste card.");
+    if (card.estado !== "grill" || card.repo != null) throw erro(409, JA_TEM_REPO);
+    const valores = Object.values(respostas);
+    const pedido = repoDaResposta(Object.hasOwn(respostas, PERGUNTA_DO_REPO) ? respostas[PERGUNTA_DO_REPO] : valores.length === 1 ? valores[0] : null);
+    if (!pedido) throw erro(400, REPO_INVALIDO);
+    const slug = await conferirRepo(pedido);
+    const { projeto, outros } = projetoDoRepo(raiz, slug);
+    // A reserva fica na chave do card (como a do tique): o iniciar a recebe em `substituir`. Duas respostas juntas: a
+    // segunda acha a reserva da primeira.
+    if (vivas.has(numero)) throw erro(409, JA_RESPONDIDA);
+    conferirVaga(numero, true, freiosDe(card.agente));
+    const reserva = { numero, etapa: "grill", comDono: true, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
+    vivas.set(numero, reserva);
+    try {
+      if (!(await evento(banco, numero, "resposta", { id, respostas }))) throw erro(409, JA_RESPONDIDA);
+      // O despacho novo é o dono do grill: cancelado no meio, o iniciar não revive o card.
+      const despacho = randomUUID();
+      const comRepo = await mudar(banco, numero, { repo: slug, projeto, despacho }, { de: ["grill"] });
+      if (!comRepo) {
+        await desfazerResposta(banco, numero, id);
+        throw erro(409, MUDOU);
+      }
+      await avisosDoRepo(comRepo, outros);
+      let aberto = null;
+      try { aberto = await iniciar(comRepo, "grill", { substituir: reserva, dono: despacho }); }
+      catch (e) { await travar(numero, `Não consegui abrir a etapa grill: ${e?.message ?? e}`, despacho); }
+      if (aberto) return { entregue: true, reaberta: true };
+      const depois = await lerCard(banco, numero);
+      return { entregue: true, reaberta: false, ...(depois?.estado === "travou" && { motivo: depois.motivo }) };
+    } finally { soltar(reserva); }
   }
 
   // Duas respostas à mesma pergunta: a primeira grava o evento; a segunda bate no índice único e leva 409.
@@ -1108,6 +1199,7 @@ export function criarEsteira({
     numero = numeroDoCard(numero);
     if (typeof id !== "string" || !id || id.length > 200) throw erro(400, "Pergunta inválida.");
     if (!objeto(respostas)) throw erro(400, "Respostas inválidas.");
+    if (id.startsWith(PREFIXO_DO_REPO)) return escolherRepo({ numero, id, respostas });
     let gravou;
     try { gravou = await evento(banco, numero, "resposta", { id, respostas }); }
     catch (e) { if (e?.code === "23503") throw erro(404, "Card não encontrado."); throw e; }

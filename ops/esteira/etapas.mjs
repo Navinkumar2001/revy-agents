@@ -154,7 +154,8 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior }) {
+// `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes }) {
   const partes = [];
   const skill = ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
@@ -174,6 +175,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
     else partes.push(`Abra a skill ${skill} e siga o corpo dela.`);
   }
   if (notaFinal) partes.push(notaFinal);
+  if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
   if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));

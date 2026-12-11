@@ -42,6 +42,16 @@ test("pedidoDaEtapa grill: com comandos guardados não repete a proposta de chec
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(t.includes("checagem `npm test`, preparo ``"), "o guardado vai como informação");
 });
+test("pedidoDaEtapa: com as instruções do projeto, toda etapa ganha a linha com o caminho; sem projeto, nada", () => {
+  const linha = "Instruções do projeto no brain: /w/Projects/app/INSTRUCOES.md. Leia antes de começar.";
+  for (const etapa of ["grill", "produto", "design", "dev", "qa", "review"]) {
+    const com = pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", mensagens: [], instrucoes: "/w/Projects/app/INSTRUCOES.md" });
+    assert.ok(com.includes(linha), etapa);
+    assert.ok(com.indexOf(linha) < com.indexOf("Pedido do card"), etapa);
+    const sem = pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", mensagens: [], instrucoes: null });
+    assert.ok(!sem.includes("Instruções do projeto no brain"), etapa);
+  }
+});
 test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta, até 1 MB", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [] });
   assert.equal(t.split("\n")[0], "/frontend-design");

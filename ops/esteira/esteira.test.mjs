@@ -8,8 +8,8 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
-import { lerComandos, pastaDeTrabalho } from "./pasta.mjs";
+import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
 
 // O brain é o repo do workspace (remote origin); nos testes é fixo.
@@ -19,7 +19,9 @@ const SKILLS = ["grilling", "research-skills-matt", "domain-modeling", "to-spec"
   "implement", "tdd", "ponytail", "diagnosing-bugs", "receiving-code-review", "verification-before-completion", "code-review", "ponytail-review"];
 const MARCADOR = (m = {}) => `<!-- esteira ${JSON.stringify({ tipo: "feature", tamanho: "medio", tela: false, checagem: "npm test", preparo: "", ...m })} -->`;
 const SPEC = "# Spec\n\nExporta o relatório.\n\n## Critérios de aceite\n\n1. Exporta em CSV.\n   Como verificar: clicar em Exportar.\n";
-const PEDIDO = { pessoa: "gustavo", agente: "dev", repo: "gacherubini/x", pedido: "Botão de exportar\nNa tela de relatórios." };
+const PEDIDO = { pessoa: "gustavo", agente: "dev", repo: "acme/app", pedido: "Botão de exportar\nNa tela de relatórios." };
+// O que o gh do servidor diz de acme/app: pode empurrar, não arquivado.
+const ALCANCA = { ok: true, permissao: "WRITE", arquivado: false, privado: false, dono: "acme", slug: "acme/app" };
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 const nunca = () => new Promise(() => {});
 
@@ -55,11 +57,10 @@ const PR = "https://github.com/gacherubini/x/pull/1";
 // papel do claude (grava arquivos na pasta do card, pergunta) e o sinal de abort derruba a rodada como o execucao faz.
 // `etapas`: as da esteira do agente. Os testes da entrega 1, que não tratam QA nem Review, montam sem eles (S8).
 // `cliente`: o config/cliente.json de teste. `git`: o HEAD falso (`cabeca`) e o que o descartarMudancas devolve.
-function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false, review: false }, maisRepos = [], cliente = null, contas = null, rodar = {}, alcanca = { ok: true, privado: true, dono: "gacherubini" }, ciclo = {}, checar = [], uso = {}, ...extra } = {}) {
+function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false, review: false }, cliente = null, contas = null, rodar = {}, alcanca = ALCANCA, ciclo = {}, checar = [], uso = {}, ...extra } = {}) {
   const raiz = pasta(t, "est-raiz-"), home = pasta(t, "est-home-");
   mkdirSync(join(raiz, "config"), { recursive: true });
-  const repos = [{ repo: "gacherubini/x", projeto: "x" }, { repo: "gacherubini/gustavo-brain", projeto: "brain" }, ...maisRepos];
-  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { repos, etapas, ...esteira } } } }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas, ...esteira } } } }));
   if (contas || cliente) writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ ...(contas && { modulos: { contasClaude: true } }), ...cliente }));
   if (contas) writeFileSync(join(raiz, "config", "contas-claude.json"), JSON.stringify(contas));
   for (const s of skills) skill(join(home, ".claude", "skills"), s);
@@ -124,61 +125,224 @@ const vermelha = (saida, assinatura = "f1") => ({ ok: false, saida, assinatura }
 const rodada = async (m) => { await m.esteira.tique(); await m.esteira.ocioso(); };
 const tipos = async (banco, numero, tipo) => (await eventos(banco, numero)).filter((e) => e.tipo === tipo);
 
-test("criarCard: repo fora da esteira dá 400; da lista, nasce em grill e o grill abre a skill grilling", { skip: semBanco }, async (t) => {
+// Projects/<nome>/INSTRUCOES.md com a linha do repo: é por ela que o card acha o projeto no brain.
+function projetoNoBrain(m, nome, repo) {
+  mkdirSync(join(m.raiz, "Projects", nome), { recursive: true });
+  writeFileSync(join(m.raiz, "Projects", nome, "INSTRUCOES.md"), `# ${nome}\n\n- Repo: \`${repo}\`\n`);
+}
+const perguntaDoRepo = async (banco, numero) => (await tipos(banco, numero, "pergunta")).find((e) => e.dados.id.startsWith("repo-"));
+
+test("criarCard com repo: nasce em grill sem projeto, o gh confere o repo e o grill abre a skill grilling sem a linha das instruções", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { rodar: { grill: nunca } });
-  await assert.rejects(m.esteira.criarCard({ ...PEDIDO, repo: "gacherubini/fora" }), (e) => e.status === 400);
-  const card = await m.esteira.criarCard(PEDIDO);
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: "acme/app" });
   assert.equal(card.estado, "grill");
   assert.equal(card.etapa, "grill");
+  assert.equal(card.repo, "acme/app");
+  assert.equal(card.projeto, null);
+  assert.equal(card.modelo, null);
   assert.equal(card.titulo, "Botão de exportar");
   assert.equal(card.conta, "pessoal");
   await ate(() => m.chamadas.length === 1);
   const [c] = m.chamadas;
   assert.equal(c.etapa, "grill");
   assert.match(c.texto, /^\/grilling\n|Abra a skill grilling/);
+  assert.doesNotMatch(c.texto, /Instruções do projeto no brain/);
   assert.equal(c.primeira, true);
   assert.equal(c.sessao, card.sessao);
   assert.equal(c.card.numero, card.numero);
   assert.match(c.extraDirs[0].replace(/\\/g, "/"), new RegExp(`estado/esteira/${card.numero}$`));
-  assert.deepEqual(m.alcances, ["gacherubini/x"]);
+  assert.deepEqual(m.alcances, ["acme/app"]);
   assert.deepEqual(m.regs[0], ["gustavo", { id: card.conversa, agente: "dev", titulo: "Botão de exportar", mensagens: [{ role: "user", texto: PEDIDO.pedido }] }]);
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
   assert.equal((await lerCard(banco, card.numero)).estado, "cancelado");
 });
 
-test("criarCard: o gh não alcança o repo dá 400 sem card nem conversa; o gustavo-brain não passa pela conferência", { skip: semBanco }, async (t) => {
+test("criarCard: o card guarda o nome que o gh dá ao repo e o projeto que o cita no brain; o grill recebe o caminho do INSTRUCOES.md", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { alcanca: { erro: "HTTP 404" } });
-  await assert.rejects(m.esteira.criarCard(PEDIDO), (e) => e.status === 400 && e.message === "O gh da VPS não alcança gacherubini/x. Sem isso não sai PR.");
-  assert.deepEqual(await listarCards(banco), []);
-  assert.deepEqual(m.regs, []);
-  const brain = await m.esteira.criarCard({ ...PEDIDO, repo: "gacherubini/gustavo-brain" });
-  assert.equal(brain.projeto, "brain");
-  assert.deepEqual(m.alcances, ["gacherubini/x"]);
+  const m = montar(t, banco, { rodar: { grill: nunca } });
+  projetoNoBrain(m, "app", "acme/app");
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: " ACME/App " });
+  assert.equal(card.repo, "acme/app");
+  assert.equal(card.projeto, "app");
+  assert.deepEqual(m.alcances, ["ACME/App"]);
+  await ate(() => m.chamadas.length === 1);
+  assert.ok(m.chamadas[0].texto.includes(`Instruções do projeto no brain: ${join(m.raiz, "Projects", "app", "INSTRUCOES.md")}. Leia antes de começar.`));
+  await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
 });
 
-// Revisão final, I4: o critério do push (privado, de um dono de donosMain, fora de orgsBarradas) vale já na criação.
-test("criarCard: repo público ou de outro dono dá 400 antes de criar card; o do brain nem consulta", { skip: semBanco }, async (t) => {
+test("criarCard: dois projetos citam o repo: usa o primeiro e deixa o aviso", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  for (const alcanca of [{ ok: true, privado: false, dono: "gacherubini" }, { ok: true, privado: true, dono: "outra" }, { ok: true, privado: true, dono: "AcmeLabs" }, { ok: true, privado: true, dono: null }]) {
+  const m = montar(t, banco, { rodar: { grill: nunca } });
+  projetoNoBrain(m, "app", "acme/app");
+  projetoNoBrain(m, "zeta", "acme/app");
+  const card = await m.esteira.criarCard(PEDIDO);
+  assert.equal(card.projeto, "app");
+  assert.deepEqual((await tipos(banco, card.numero, "aviso")).map((e) => e.dados.texto), ["O repo acme/app casa com mais de um projeto (app, zeta); usei app."]);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("criarCard: o gh recusa o repo (sem push, arquivado, fora de alcance): 400 sem card nem conversa; o brain nem consulta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [alcanca, frase] of [
+    [{ ...ALCANCA, permissao: "READ" }, "O GitHub do servidor não pode empurrar para acme/app (permissão: READ)."],
+    [{ ...ALCANCA, arquivado: true }, "O repo acme/app está arquivado no GitHub: não sai PR."],
+    [{ erro: "HTTP 404" }, "O gh da VPS não alcança acme/app. Sem isso não sai PR."],
+  ]) {
     const m = montar(t, banco, { alcanca });
-    await assert.rejects(m.esteira.criarCard(PEDIDO), (e) => e.status === 400 && e.message === "Repo público ou de terceiros: a esteira não empurra para gacherubini/x.");
+    await assert.rejects(m.esteira.criarCard(PEDIDO), (e) => e.status === 400 && e.message === frase);
     assert.deepEqual(await listarCards(banco), []);
     assert.deepEqual(m.regs, []);
   }
-  const m = montar(t, banco, { alcanca: { ok: true, privado: false, dono: "outra" } });
+  const m = montar(t, banco, { alcanca: { erro: "HTTP 404" }, rodar: { grill: nunca } });
   const brain = await m.esteira.criarCard({ ...PEDIDO, repo: "gacherubini/gustavo-brain" });
-  assert.equal(brain.projeto, "brain");
+  assert.equal(brain.repo, "gacherubini/gustavo-brain");
+  assert.deepEqual(m.alcances, []);
+  await m.esteira.cancelar(brain.numero);
+  await m.esteira.ocioso();
+});
+
+test("criarCard: slug hostil no corpo dá 400 sem chamar o gh; caminho de arquivo e slug hostil no pedido não viram repo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  for (const repo of ["-x/y", "a/../b", "a/b --upload-pack=y", "git@evil:x/y", "site/publico/conversa.js", "acme", 7, {}]) {
+    await assert.rejects(m.esteira.criarCard({ ...PEDIDO, repo }), (e) => e.status === 400 && e.message === "Escreva o repo como dono/nome.", String(repo));
+  }
+  assert.deepEqual(await listarCards(banco), []);
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null, pedido: "Muda site/publico/conversa.js e ops/esteira; veja git@evil:x/y --upload-pack=z, https://github.com/-x/y e https://github.com/a/.." });
+  assert.equal(card.repo, null);
   assert.deepEqual(m.alcances, []);
   await m.esteira.ocioso();
+  assert.equal(m.chamadas.length, 0);
+});
+
+test("criarCard sem repo no corpo: a URL do GitHub no pedido escolhe o repo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: nunca } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: undefined, pedido: "Corrija o bug em https://github.com/acme/app/issues/3" });
+  assert.equal(card.repo, "acme/app");
+  assert.deepEqual(m.alcances, ["acme/app"]);
+  await ate(() => m.chamadas.length === 1);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("criarCard sem repo: o card nasce sem repo, sem grill e sem despacho, com a pergunta do repo e os repos usados de opção", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: nunca } });
+  for (const repo of ["acme/app", "acme/site"]) await novoCard(banco, { agente: "dev", pessoa: "gustavo", repo, titulo: repo, pedido: repo, conversa: randomUUID() });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  assert.equal(card.repo, null);
+  assert.equal(card.projeto, null);
+  assert.equal(card.despacho, null);
+  assert.equal(card.estado, "grill");
+  await m.esteira.ocioso();
+  assert.equal(m.chamadas.length, 0);
+  assert.equal(m.esteira.vivo(card.numero), false);
+  const p = await perguntaDoRepo(banco, card.numero);
+  assert.match(p.dados.id, /^repo-[0-9a-f-]{36}$/);
+  assert.deepEqual(p.dados, { id: p.dados.id, painel: true, perguntas: [{ header: "Repo", question: PERGUNTA_DO_REPO, options: [{ label: "acme/site" }, { label: "acme/app" }], multiSelect: false }] });
+  await m.esteira.cancelar(card.numero);
+  // Dois repos no pedido: os dois entram nas opções, sem repetir o que já estava.
+  const dois = await m.esteira.criarCard({ ...PEDIDO, repo: "", pedido: "Leva de https://github.com/acme/app para acme/novo" });
+  assert.equal(dois.repo, null);
+  assert.deepEqual((await perguntaDoRepo(banco, dois.numero)).dados.perguntas[0].options, [{ label: "acme/site" }, { label: "acme/app" }, { label: "acme/novo" }]);
+  assert.deepEqual(m.alcances, []);
+});
+
+test("responder a pergunta do repo: inválido e sem push dão 400 sem gravar nada; a URL válida escolhe o repo e abre o grill uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const alcanca = { ...ALCANCA, permissao: "READ" };
+  const m = montar(t, banco, { alcanca, rodar: { grill: nunca } });
+  projetoNoBrain(m, "app", "acme/app");
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  const { dados: { id } } = await perguntaDoRepo(banco, card.numero);
+  const responder = (respostas) => m.esteira.responder({ numero: card.numero, id, respostas });
+  for (const texto of ["a/../b", "-x/y", "git@evil:x/y", "https://gitlab.com/acme/app", ""]) {
+    await assert.rejects(responder({ Outro: texto }), (e) => e.status === 400 && e.message === "Escreva o repo como dono/nome.", texto);
+  }
+  assert.deepEqual(m.alcances, []);
+  await assert.rejects(responder({ [PERGUNTA_DO_REPO]: "acme/app" }), (e) => e.status === 400 && e.message === "O GitHub do servidor não pode empurrar para acme/app (permissão: READ).");
+  assert.equal((await tipos(banco, card.numero, "resposta")).length, 0);
+  assert.equal((await lerCard(banco, card.numero)).repo, null);
+  assert.equal(m.esteira.vivo(card.numero), false);
+  alcanca.permissao = "WRITE";
+  assert.deepEqual(await responder({ [PERGUNTA_DO_REPO]: "https://github.com/acme/app" }), { entregue: true, reaberta: true });
+  await ate(() => m.chamadas.length === 1);
+  const depois = await lerCard(banco, card.numero);
+  assert.equal(depois.repo, "acme/app");
+  assert.equal(depois.projeto, "app");
+  assert.equal(depois.estado, "grill");
+  assert.equal(m.chamadas[0].etapa, "grill");
+  assert.equal(m.chamadas[0].card.numero, card.numero);
+  assert.equal(m.chamadas[0].primeira, true);
+  assert.ok(m.chamadas[0].texto.includes(join(m.raiz, "Projects", "app", "INSTRUCOES.md")));
+  assert.deepEqual((await tipos(banco, card.numero, "resposta")).map((e) => e.dados), [{ id, respostas: { [PERGUNTA_DO_REPO]: "https://github.com/acme/app" } }]);
+  await assert.rejects(responder({ [PERGUNTA_DO_REPO]: "acme/app" }), (e) => e.status === 409);
+  await assert.rejects(m.esteira.responder({ numero: card.numero, id: "repo-nao-existe", respostas: { [PERGUNTA_DO_REPO]: "acme/app" } }), (e) => e.status === 400 && e.message === "Essa pergunta não existe neste card.");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+  assert.equal(m.chamadas.length, 1, "o grill rodou uma vez");
+});
+
+test("responder a pergunta do repo com outro card trabalhando com o dono: 409 sem gravar nada; quando o outro pergunta, entra", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let perguntar;
+  const vez = new Promise((r) => { perguntar = r; });
+  const m = montar(t, banco, { rodar: { grill: async (o) => {
+    if (o.card.titulo === "Primeiro") { await vez; await o.aoPergunta({ id: "q1", perguntas: [] }); }
+    await nunca();
+  } } });
+  const a = await m.esteira.criarCard({ ...PEDIDO, pedido: "Primeiro" });
+  await ate(() => m.chamadas.length === 1);
+  const b = await m.esteira.criarCard({ ...PEDIDO, repo: null, pedido: "Segundo" });
+  const { dados: { id } } = await perguntaDoRepo(banco, b.numero);
+  const responder = () => m.esteira.responder({ numero: b.numero, id, respostas: { [PERGUNTA_DO_REPO]: "acme/app" } });
+  await assert.rejects(responder(), (e) => e.status === 409 && e.message === OUTRO_CARD);
+  assert.equal((await tipos(banco, b.numero, "resposta")).length, 0);
+  assert.equal((await lerCard(banco, b.numero)).repo, null);
+  assert.equal(m.esteira.vivo(b.numero), false);
+  perguntar();
+  await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
+  assert.deepEqual(await responder(), { entregue: true, reaberta: true });
+  await ate(() => m.chamadas.length === 2);
+  assert.equal(m.chamadas[1].card.numero, b.numero);
+  assert.ok(m.chamadas[0].sinal.aborted, "a primeira cedeu a vaga");
+  await m.esteira.cancelar(b.numero);
+  await m.esteira.ocioso();
+});
+
+test("card sem repo: recuperar, tique e vigiarPRs o pulam, o iniciar recusa; cancelado, o limpar de 8 dias depois não lança", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const gh = falsoGitHub();
+  const m = montar(t, banco, { github: gh });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  const feito = await m.esteira.recuperar();
+  assert.deepEqual(feito, { fila: [], esperando: [], reabertos: [], parados: [] });
+  await rodada(m);
+  assert.equal(m.chamadas.length, 0);
+  await assert.rejects(m.esteira.iniciar(await lerCard(banco, card.numero), "grill"), (e) => e.status === 409 && e.message === "Escolha o repo do card antes.");
+  assert.equal(m.esteira.vivo(card.numero), false);
+  const naPR = await novoCard(banco, { agente: "dev", pessoa: "gustavo", titulo: "sem repo", pedido: "x", conversa: randomUUID() });
+  await mudar(banco, naPR.numero, { estado: "pr-pronta", pr: PR });
+  await m.esteira.vigiarPRs(Date.now());
+  assert.deepEqual(gh.chamadas, []);
+  assert.deepEqual(m.alcances, []);
+  assert.deepEqual(await tipos(banco, naPR.numero, "aviso"), []);
+  assert.equal((await m.esteira.cancelar(card.numero)).estado, "cancelado");
+  const r = await limpar(m.raiz, banco, new Date(Date.now() + 8 * 86_400_000), { sincronizar: async () => ({ status: "feito" }) });
+  assert.equal(r.apagados, 1);
+  assert.equal((await tipos(banco, card.numero, "limpo")).length, 1);
+  assert.deepEqual(await tipos(banco, card.numero, "erro"), []);
 });
 
 test("grill grava o marcador: o card passa por produto e para em spec-para-aprovar, com decisoes.md e spec.md publicados", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco);
+  projetoNoBrain(m, "x", "acme/app");
   const card = await m.esteira.criarCard(PEDIDO);
   await m.esteira.ocioso();
   const fim = await lerCard(banco, card.numero);
@@ -194,7 +358,7 @@ test("grill grava o marcador: o card passa por produto e para em spec-para-aprov
   const base = `Projects/x/esteira/${card.numero}-`;
   assert.ok(publicados.some((p) => p.startsWith(base) && p.endsWith("/decisoes.md")));
   assert.ok(publicados.some((p) => p.startsWith(base) && p.endsWith("/spec.md")));
-  assert.ok(publicados.includes("Projects/x/INSTRUCOES.md"), "a checagem nova vai para o INSTRUCOES.md");
+  assert.ok(!publicados.includes("Projects/x/INSTRUCOES.md"), "o marcador não grava comandos no brain");
   assert.ok(m.regs.some(([, c]) => c.mensagens[0].role === "assistant" && c.mensagens[0].texto === "fim grill"));
   assert.equal((await tipos(banco, card.numero, "concluida")).length, 2);
 });
@@ -204,7 +368,7 @@ test("grill de um card seguinte: o marcador com outro comando não reescreve o q
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco);
   mkdirSync(join(m.raiz, "Projects", "x"), { recursive: true });
-  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: gacherubini/x\nChecagem: `make check`\nPreparo: `make deps`\n");
+  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/app\nChecagem: `make check`\nPreparo: `make deps`\n");
   const card = await m.esteira.criarCard(PEDIDO);
   await m.esteira.ocioso();
   assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
@@ -380,8 +544,10 @@ test("skills: a de abertura faltando trava o card; outra faltando vira aviso; pl
   const conta = montar(t, banco, { contas: { padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca } });
   prepararPasta("trabalho", conta.home);
   assert.equal(skillExiste("grilling", { conta: "trabalho", home: conta.home }), true);
-  const naConta = await conta.esteira.criarCard({ ...PEDIDO, conta: "trabalho" });
+  const naConta = await conta.esteira.criarCard({ ...PEDIDO, conta: "trabalho", modelo: "sonnet" });
   assert.equal(naConta.conta, "trabalho");
+  assert.equal(naConta.modelo, "sonnet");
+  assert.equal((await lerCard(banco, naConta.numero)).modelo, "sonnet");
   await ate(() => conta.chamadas.length === 1);
   await conta.esteira.cancelar(naConta.numero);
   await conta.esteira.ocioso();
@@ -396,12 +562,18 @@ test("skills embutidas (run, security-review) nunca são procuradas", () => {
   assert.ok(!procuradas.includes("security-review"));
 });
 
-test("conta: sem conta no pedido nem no repo, o card nasce no padrão do registro", { skip: semBanco }, async (t) => {
+test("conta e modelo: sem conta no pedido, o card nasce no padrão do registro e no modelo padrão; modelo fora da lista dá 400", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { contas: { padrao: "trabalho", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca } });
   prepararPasta("trabalho", m.home);
+  for (const modelo of ["gpt", "Sonnet", 7]) {
+    await assert.rejects(m.esteira.criarCard({ ...PEDIDO, modelo }), (e) => e.status === 400 && e.message === "Modelo inválido.", String(modelo));
+  }
+  assert.deepEqual(await listarCards(banco), []);
+  assert.deepEqual(m.alcances, []);
   const card = await m.esteira.criarCard(PEDIDO);
   assert.equal(card.conta, "trabalho");
+  assert.equal(card.modelo, null);
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
 });
@@ -469,6 +641,7 @@ const comTela = (tela) => ({ grill: (o) => writeFileSync(join(o.extraDirs[0], "d
 test("card medio com tela: depois do Produto o Design abre na hora e o design.html vai para o brain", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { rodar: comTela(true) });
+  projetoNoBrain(m, "x", "acme/app");
   const card = await m.esteira.criarCard(PEDIDO);
   await m.esteira.ocioso();
   assert.deepEqual(m.chamadas.map((c) => c.etapa), ["grill", "produto", "design"], "sem tique no meio");
@@ -549,6 +722,7 @@ test("publicar no brain: design.html fora do formato fica fora do commit e vira 
     PADRAO.grill(o);
     writeFileSync(join(o.extraDirs[0], "design.html"), "# Tela\n");
   } } });
+  projetoNoBrain(m, "x", "acme/app");
   const card = await m.esteira.criarCard(PEDIDO);
   await m.esteira.ocioso();
   assert.ok(m.syncs.length > 0);
@@ -623,6 +797,7 @@ test("cancelar enquanto o concluir publica: o card fica cancelado e nada roda de
   const preso = new Promise((r) => { soltar = r; });
   const syncs = [];
   const m = montar(t, banco, { sincronizar: async (o) => { syncs.push(o); await preso; return { status: "feito" }; } });
+  projetoNoBrain(m, "x", "acme/app");
   const card = await m.esteira.criarCard(PEDIDO);
   await ate(() => syncs.length === 1);
   await m.esteira.cancelar(card.numero);
@@ -1600,11 +1775,13 @@ test("repo barrado no QA: pela cadeia o card trava na etapa qa sem rodar o QA ne
 
 test("criarCard num repo barrado no QA: o card nasce com o aviso do mesmo texto; com o QA desligado ou outro repo, sem aviso", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const opcoes = (etapas) => ({ etapas, maisRepos: [{ repo: UB, projeto: "ub" }], alcanca: { ok: true, privado: true, dono: "AcmeLabs" }, rodar: { grill: nunca },
+  // Sem slug no alcance, o card fica com o nome pedido (UB ou acme/app).
+  const opcoes = (etapas) => ({ etapas, alcanca: { ok: true, permissao: "ADMIN", arquivado: false }, rodar: { grill: nunca },
     cliente: { esteira: { donosMain: ["gacherubini", "AcmeLabs"], orgsBarradas: [], qaBarrado: [UB] } } });
   const avisos = async (numero) => (await tipos(banco, numero, "aviso")).map((e) => e.dados.texto);
   const m = montar(t, banco, opcoes(TUDO));
   const card = await m.esteira.criarCard({ ...PEDIDO, repo: UB });
+  assert.equal(card.repo, UB);
   assert.deepEqual(await avisos(card.numero), [MOTIVO_UB]);
   await m.esteira.cancelar(card.numero);
   const x = await m.esteira.criarCard(PEDIDO);
