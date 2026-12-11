@@ -1,13 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { raizDoMotor, raizDoWorkspace, mesmaPasta, ambienteComRaizes, scriptDoMotor } from "./raizes.mjs";
+import { arquivoDaInstalacao, lerInstalacao, raizDoMotor, raizDoWorkspace, mesmaPasta, ambienteComRaizes, scriptDoMotor } from "./raizes.mjs";
 
-test("sem variáveis, workspace é o próprio motor", () => {
-  assert.equal(raizDoWorkspace({ env: {} }), raizDoMotor());
-  assert.equal(mesmaPasta({ env: {} }), true);
+const motorTemp = (t, instalacao) => {
+  const motor = mkdtempSync(join(tmpdir(), "motor-"));
+  t.after(() => rmSync(motor, { recursive: true, force: true }));
+  if (instalacao !== undefined) { mkdirSync(join(motor, "estado")); writeFileSync(join(motor, "estado", "instalacao.json"), instalacao); }
+  return motor;
+};
+test("sem variáveis e sem instalacao.json, workspace é o próprio motor", (t) => {
+  const motor = motorTemp(t);
+  assert.equal(raizDoWorkspace({ env: {}, motor }), motor);
+});
+test("sem variável, o workspace vem de estado/instalacao.json do motor; a variável ainda vence", (t) => {
+  const motor = motorTemp(t, JSON.stringify({ workspace: "/w", dono: "ana" }));
+  assert.equal(raizDoWorkspace({ env: {}, motor }), resolve("/w"));
+  assert.equal(raizDoWorkspace({ env: { BRAIN_WORKSPACE: "/x" }, motor }), resolve("/x"));
+  assert.deepEqual(lerInstalacao({ motor }), { workspace: "/w", dono: "ana" });
+  assert.equal(arquivoDaInstalacao(motor), join(motor, "estado", "instalacao.json"));
+});
+test("instalacao.json estragado ou sem workspace: cai no motor, sem lançar", (t) => {
+  for (const conteudo of ["{", "[]", JSON.stringify({ dono: "ana" })]) {
+    const motor = motorTemp(t, conteudo);
+    assert.equal(lerInstalacao({ motor }), null);
+    assert.equal(raizDoWorkspace({ env: {}, motor }), motor);
+  }
 });
 
 test("BRAIN_RAIZ vence BRAIN_WORKSPACE (filho com raiz explícita)", () => {

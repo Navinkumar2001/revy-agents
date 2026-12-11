@@ -5,6 +5,8 @@
 // sai do mapa e da Saúde (cliente que não fala pelo Telegram).
 // `terminal: false` tira o shell do dono: sem exec/process/Code Mode no agente, arquivos só na área privada e sem
 // Claude Code no Chat. Para rodar fora de uma VPS dedicada (o PC do cliente), onde o shell lê o disco todo.
+// `local: true` marca a instalação no PC do cliente (sem VPS); `perfil` é o nome do perfil do OpenClaw (`~/.openclaw-<perfil>`),
+// que BRAIN_PERFIL, quando existe, sobrepõe.
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -29,6 +31,8 @@ export const PADRAO_CLIENTE = Object.freeze({
   usuarioSsh: null,
   ocultar: Object.freeze([]),
   terminal: true,
+  local: false,
+  perfil: null,
   modulos: Object.freeze({}),
   // `qaBarrado`: repos cujo card trava ao chegar no QA (decisão 1 de 10 dez: o repo-travado espera o ambiente de teste).
   esteira: Object.freeze({ donosMain: Object.freeze(["gacherubini"]), orgsBarradas: Object.freeze(["AcmeLabs"]), qaBarrado: Object.freeze(["AcmeLabs/repo-travado"]) }),
@@ -45,6 +49,8 @@ const REGRAS = {
   prefixoBranch: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]*$/.test(v),
   canalMotor: (v) => v === "estavel" || v === "main",
   terminal: (v) => typeof v === "boolean",
+  local: (v) => typeof v === "boolean",
+  perfil: (v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v),
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
   esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)),
   usuarioSsh: (v) => v === null || (typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v)),
@@ -97,3 +103,8 @@ export const moduloLigado = (nome, raiz = raizDoWorkspace()) => lerCliente(raiz)
 export const containerDoBanco = (c) => `${c.projetoBanco}-banco-1`;
 export const pastaNavegador = (c, casa) => posix.join(casa, c.pastaDados, "navegador");
 export const pastaNavegadorClaudeCode = (c, casa) => posix.join(casa, c.pastaDados, "navegador-claude-code");
+
+// Perfil do OpenClaw desta instalação: BRAIN_PERFIL, senão o do cliente.json, senão vazio (perfil padrão).
+export function perfilDoOpenClaw({ env = process.env, raiz } = {}) {
+  return env.BRAIN_PERFIL || lerCliente(raiz ?? raizDoWorkspace({ env })).perfil || "";
+}
