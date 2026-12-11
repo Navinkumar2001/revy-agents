@@ -124,7 +124,7 @@ const ORDEM_DO_ENV = ["OPENCLAW_GATEWAY_TOKEN", "BRAIN_DB_SENHA", "BRAIN_DB_URL"
 
 // .env mínimo do item 4 da spec. Só cria o que falta: a senha do Postgres só vale na criação do volume, então segredo
 // que existe nunca muda. Valores em hex e dígitos, seguros para o `. .env` do gateway.sh. PAINEL_SENHA e PAINEL_DONO
-// ficam de fora. Devolve os nomes gerados (nunca os valores) e as portas em uso.
+// ficam de fora. Devolve os nomes gerados (nunca os valores), as portas em uso e os avisos.
 export async function prepararEnv(workspace, { livre = portaLivre, aleatorio = randomBytes } = {}) {
   const atual = lerVariaveis(workspace);
   const novos = {};
@@ -140,12 +140,31 @@ export async function prepararEnv(workspace, { livre = portaLivre, aleatorio = r
   portas.painel = await porta("PAINEL_PORT", 8787);
   portas.banco = await porta("BRAIN_DB_PORTA", 5434);
   if (!atual.OPENCLAW_GATEWAY_TOKEN) novos.OPENCLAW_GATEWAY_TOKEN = aleatorio(32).toString("hex");
-  if (!atual.BRAIN_DB_SENHA) novos.BRAIN_DB_SENHA = aleatorio(24).toString("hex");
-  const senha = atual.BRAIN_DB_SENHA || novos.BRAIN_DB_SENHA;
-  if (!atual.BRAIN_DB_URL) novos.BRAIN_DB_URL = `postgres://brain:${senha}@127.0.0.1:${portas.banco}/brain`;
+  const avisos = [];
+  // Senha e URL do banco nunca podem discordar: a que existe dá a outra; as duas existindo e diferentes, nada muda.
+  if (atual.BRAIN_DB_URL) {
+    const daUrl = senhaDaUrl(atual.BRAIN_DB_URL);
+    if (!atual.BRAIN_DB_SENHA && daUrl) novos.BRAIN_DB_SENHA = daUrl;
+    else if (daUrl === null || atual.BRAIN_DB_SENHA !== daUrl) avisos.push(AVISO_BANCO);
+  } else {
+    const senha = atual.BRAIN_DB_SENHA || (novos.BRAIN_DB_SENHA = aleatorio(24).toString("hex"));
+    novos.BRAIN_DB_URL = `postgres://brain:${senha}@127.0.0.1:${portas.banco}/brain`;
+  }
   const gerados = ORDEM_DO_ENV.filter((nome) => Object.hasOwn(novos, nome));
   for (const nome of gerados) definirVariavel(workspace, nome, novos[nome]);
-  return { gerados, portas };
+  return { gerados, portas, avisos };
+}
+
+const AVISO_BANCO = "BRAIN_DB_SENHA e BRAIN_DB_URL não batem; confira o .env";
+
+// Senha decodificada da URL do Postgres; URL inválida ou sem senha dá null.
+function senhaDaUrl(url) {
+  try {
+    const senha = decodeURIComponent(new URL(url).password);
+    return senha || null;
+  } catch {
+    return null;
+  }
 }
 
 // Estado da instalação no motor (R1): um motor instala um workspace só.
