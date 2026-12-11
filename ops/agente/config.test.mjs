@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { PLUGIN_GROQ, PLUGIN_PARALLEL, agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, pluginsInstalados, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
+import { agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
@@ -1160,28 +1160,26 @@ test("agentesComBot: só agente com bot válido e variável não vazia; bot repe
   assert.ok(!avisos[0].includes(TOKEN_FALSO));
 });
 
-const local = (extra) => montarConfig({ ana: { dono: true } }, {}, undefined, {}, Date.now(), false, false, {}, [], {}, false, true, {}, [], [], { local: true, ...extra });
-test("local sem plugins de fora: sem busca na web, sem groq e sem áudio; web_fetch fica", () => {
-  const c = local({});
+const local = () => montarConfig({ ana: { dono: true } }, {}, undefined, {}, Date.now(), false, false, {}, [], {}, false, true, {}, [], [], { local: true });
+function comEnv(env, fn) {
+  const antes = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try { return fn(); } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+}
+test("local: sem busca na web, sem groq e sem áudio, mesmo com as chaves no ambiente; web_fetch fica", () => {
+  const c = comEnv({ BRAVE_API_KEY: "", PARALLEL_API_KEY: "x", GROQ_API_KEY: "x" }, local);
   assert.deepEqual(c.tools.web.search, { enabled: false });
   assert.equal(c.tools.web.fetch.enabled, true);
   assert.equal(c.tools.media, undefined);
   assert.equal(c.plugins.entries.groq, undefined);
 });
-test("local com a chave da Groq mas sem o plugin registrado: a Groq fica de fora (R2)", () => {
-  const c = local({ groq: true, plugins: [] });
-  assert.equal(c.plugins.entries.groq, undefined);
-  assert.equal(c.tools.media, undefined);
+test("local com BRAVE_API_KEY: a busca da Brave continua; nunca parallel", () => {
+  const c = comEnv({ BRAVE_API_KEY: "x", PARALLEL_API_KEY: "x" }, local);
+  assert.deepEqual(c.tools.web.search, { enabled: true, provider: "brave" });
 });
-test("local com o plugin da Groq registrado e a chave: Groq e áudio entram; parallel registrado liga a busca", () => {
-  const c = local({ groq: true, plugins: [PLUGIN_GROQ, PLUGIN_PARALLEL] });
+test("fora do modo local nada muda: groq, áudio e busca parallel-free", () => {
+  const c = comEnv({ BRAVE_API_KEY: "", PARALLEL_API_KEY: "" }, () => montarConfig({ ana: { dono: true } }));
   assert.deepEqual(c.plugins.entries.groq, { enabled: true });
   assert.equal(c.tools.media.models[0].provider, "groq");
-  assert.equal(c.tools.web.search.enabled, true);
-});
-test("pluginsInstalados lê as chaves de plugins.installs do perfil", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "anterior-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "openclaw.json"), JSON.stringify({ plugins: { installs: { groq: {}, parallel: {} } } }));
-  assert.deepEqual(pluginsInstalados(join(dir, "openclaw.json")), ["groq", "parallel"]);
-  assert.deepEqual(pluginsInstalados(join(dir, "nao-existe.json")), []);
+  assert.deepEqual(c.tools.web.search, { enabled: true, provider: "parallel-free" });
 });
