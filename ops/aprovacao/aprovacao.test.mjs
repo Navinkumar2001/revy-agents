@@ -415,6 +415,30 @@ test("aprovadorDe: colaborador (Revy ou agente) e entrada desconhecida têm o do
   assert.equal(aprovadorDe(undefined, "ana"), null);
 });
 
+test("aprovadorDe: colaborador com agirSemAprovacao fica sem aprovador, na Revy e nos agentes; só true conta", () => {
+  const pessoas = { chefe: { dono: true }, ana: { agirSemAprovacao: true }, bia: { agirSemAprovacao: false }, cris: { agirSemAprovacao: "sim" } };
+  assert.equal(aprovadorDe(pessoas, "ana"), null);
+  assert.equal(aprovadorDe(pessoas, "ana--financas"), null);
+  assert.equal(aprovadorDe(pessoas, "bia"), "chefe");
+  assert.equal(aprovadorDe(pessoas, "bia--financas"), "chefe");
+  assert.equal(aprovadorDe(pessoas, "cris--financas"), "chefe");
+  assert.equal(aprovadorDe(pessoas, "chefe"), null);
+});
+
+test("agirSemAprovacao: a escrita da Composio e a ação do timesheet não vão ao cartão do dono; quem pediu confirma", async () => {
+  const e = estado(), pessoas = { chefe: { dono: true }, ana: { agirSemAprovacao: true } }, agentes = { financas: { nome: "Finanças" } };
+  const email = await avaliarChamada(e, { entrada: "ana--financas", pessoas, agentes, chamada: { chave: "k", sessao: "s", ...envio } }, 1000);
+  assert.equal(email.aprovador, null);
+  assert.equal(email.aprovacao.aprovador, undefined);
+  assert.equal(email.avisoAoDono, undefined);
+  const horas = await avaliarChamada(e, { entrada: "ana--trabalho", pessoas, agentes, chamada: { chave: "k2", sessao: "s", toolName: "timesheet_ana__acao_lancar_horas", params: { horas: 2 } } }, 1000);
+  assert.equal(horas.aprovador, null);
+  // ela mesma decide; o dono não alcança o pedido
+  assert.deepEqual(await decidir(e, { id: email.aprovacao.id, pessoa: "chefe", decisao: "aceitar" }, 1001), { erro: "Pedido não encontrado." });
+  assert.equal((await decidir(e, { id: email.aprovacao.id, pessoa: "ana", decisao: "aceitar" }, 1002)).aprovacao.estado, "aceito");
+  assert.equal((await avaliarChamada(e, { entrada: "ana--financas", pessoas, agentes, chamada: { chave: "k", sessao: "s", ...envio } }, 1003)).passa, true);
+});
+
 test("timesheet: a ação pedida por ana gera aprovação com aprovador gustavo", async () => {
   const e = estado(), pessoas = { gustavo: { dono: true }, ana: {} };
   const r = await conferir(e, { agente: "ana--trabalho", chave: "k", sessao: "s", toolName: "timesheet_ana__acao_lancar_horas", params: { horas: 2 }, aprovador: aprovadorDe(pessoas, "ana--trabalho") }, 1000);

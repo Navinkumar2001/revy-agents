@@ -288,11 +288,14 @@ export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? "
 
 // Quem aprova o que `entrada` pede: o dono, para todo mundo que não é dono (colaborador cadastrado ou pessoa que nem
 // está no registro: falha fechada). Sem nenhum dono no registro (instalação de uma pessoa só), ninguém: o fluxo de sempre.
-// `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
+// Colaborador com `agirSemAprovacao` na ficha também fica sem aprovador, na Revy e nos agentes (`pessoa--agente`): o pedido
+// não vai ao dono e segue o fluxo do próprio dono (o "sim" de quem pediu). A config continua negando a ele shell,
+// navegador e github_escrita (ops/agente/config.mjs). `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
 export function aprovadorDe(pessoas, entrada) {
   const dono = donoDe(pessoas ?? {});
   if (!dono) return null;
-  return pessoas[pessoaDaEntrada(entrada ?? "")]?.dono === true ? null : dono;
+  const perfil = pessoas[pessoaDaEntrada(entrada ?? "")];
+  return perfil?.dono === true || perfil?.agirSemAprovacao === true ? null : dono;
 }
 
 // A chamada com efeito de uma entrada (Revy `ana` ou agente `ana--financas`), pronta para o plugin: o pedido fica gravado
