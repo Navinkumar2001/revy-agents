@@ -32,7 +32,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
 <label class="campo-m">Repo<input data-es="repo" maxlength="${LIMITE}" autocomplete="off" placeholder="dono/nome" value="${escapar(r.repo)}"></label>
 <label class="campo-m">Projeto<select data-es="projeto">${opcaoHtml('', 'Escolha', r.projeto)}${comOQueTem(opcoes.projetos ?? [], r.projeto).map((p) => opcaoHtml(p, p, r.projeto)).join('')}</select></label>
 <label class="campo-m">Conta do Claude<select data-es="conta">${opcaoHtml('', 'Padrão', r.conta ?? '')}${comOQueTem(contas, r.conta).map((n) => opcaoHtml(n, n, r.conta)).join('')}</select></label>
-<button type="button" class="acao fantasma" data-tirar="${i}">Tirar</button></div>
+<button type="button" class="acao" data-tirar="${i}">Tirar</button></div>
 <label class="campo-m">Checagem<input data-es="checagem" maxlength="${LIMITE}" autocomplete="off" placeholder="npm test" value="${escapar(c.checagem)}"></label>
 <label class="campo-m">Preparo<input data-es="preparo" maxlength="${LIMITE}" autocomplete="off" placeholder="npm ci" value="${escapar(c.preparo)}"></label></li>`;
   };

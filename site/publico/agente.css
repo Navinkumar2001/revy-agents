@@ -63,3 +63,5 @@
 /* O body da casca é um contêiner de rolagem sem altura limite; aqui ele não rola, para o Salvar fixar na janela. */
 body.casa:has(.config){overflow:visible}
 @media(max-width:700px){.config>#salvar{bottom:92px}}
+/* Salvar sem mudança fica no fluxo, opaco e apagado; só com mudança ele acompanha a rolagem, em cor cheia. */
+.config>#salvar:disabled{position:static;opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line);box-shadow:none}

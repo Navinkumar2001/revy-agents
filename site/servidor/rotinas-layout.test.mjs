@@ -59,7 +59,11 @@ test('ligado: Rotinas é o 4º item do trilho principal, depois de Mapa, e não 
     assert.equal(await p.locator('#eu-menu a[data-s="rotinas"]').count(), 0);
     const caixa = await item.boundingBox(), trilho = await p.locator('#trilho').boundingBox();
     assert.ok(caixa.x >= trilho.x - 1 && caixa.x + caixa.width <= trilho.x + trilho.width + 1 && caixa.y + caixa.height <= trilho.y + trilho.height + 1, `cabe no trilho a ${largura}px`);
-    if (process.env.SHOT_PREFIX) await p.screenshot({ path: `${process.env.SHOT_PREFIX}-trilho-${largura}.png` });
+    if (process.env.SHOT_PREFIX) {
+      await p.screenshot({ path: `${process.env.SHOT_PREFIX}-trilho-${largura}.png` });
+      await p.evaluate(() => localStorage.setItem('revy-tema', 'dark')); await p.reload(); await p.waitForTimeout(500);
+      await p.screenshot({ path: `${process.env.SHOT_PREFIX}-trilho-escuro-${largura}.png` });
+    }
   }
 });
 

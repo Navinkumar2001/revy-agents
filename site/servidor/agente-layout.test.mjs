@@ -17,7 +17,7 @@ const ROTINAS = { rotinas: [
   { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
 ] };
 
-async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env } = {}) {
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env, escuro = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...(desenvolvedor ? { desenvolvedor: true } : {}) } }));
@@ -29,7 +29,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   await mkdir(join(raiz, 'Projects', 'x'), { recursive: true });
   await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: `npm ci`\n');
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
-  await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z" fill="#000"/></svg>');
+  await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#000"/></svg>');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, ...(env && { env }), agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
@@ -41,6 +41,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
+  if (escuro) await ctx.addInitScript(() => { localStorage.setItem('revy-tema', 'dark'); });
   const posts = [];
   for (const rota of ['criar', 'salvar', 'apagar']) await ctx.route(`**/api/agentes/${rota}`, r => { posts.push({ rota, csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); r.fulfill({ json: { id: r.request().postDataJSON().id ?? 'vendas', ...(rota === 'apagar' ? { rotinasMovidas: 2 } : {}) } }); });
   await ctx.route('**/api/esteira/comandos', r => { posts.push({ rota: 'comandos', ordem: posts.length, csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); r.fulfill({ json: { ok: true } }); });
@@ -285,8 +286,10 @@ test('Configurar a 1850px: Contas e Rotinas começam na mesma altura, sem buraco
   assert.ok(Math.abs(retrato.y - contas.y) <= 1, 'topo das duas colunas alinhado');
   assert.ok(quem.y - retrato.b <= 24, 'Quem ele é logo abaixo do Personagem');
   assert.ok(rotinas.y - contas.b <= 24, 'Rotinas logo abaixo das Contas');
+  await p.fill('[data-af=nome]', 'Outro nome');
   const salvar = await caixa('#salvar');
-  assert.ok(salvar.b <= 700, 'Salvar visível sem rolar');
+  assert.ok(salvar.b <= 700, 'Salvar com mudança fica visível sem rolar');
+  assert.equal(await p.locator('#salvar').isEnabled(), true);
   assert.match(await p.locator('.af-bloco:has(.es-nota) h2').first().textContent(), /Como ele trabalha/);
   assert.equal(await p.locator('.es-nota').evaluate(e => e.parentElement.classList.contains('af-bloco')), true);
 });
