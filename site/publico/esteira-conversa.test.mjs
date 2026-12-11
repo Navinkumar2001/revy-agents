@@ -82,3 +82,9 @@ test('designHtml: iframe com sandbox só allow-scripts, a rota do design e o lin
   assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>Abrir em tela cheia<\/a>/);
   assert.match(texto(html), /Tela proposta/);
 });
+
+test('designHtml: a versão da tela entra no src e no link, para o iframe trocar quando o Design reescreve', () => {
+  const html = designHtml(7, 1765400000123);
+  assert.match(html, /<iframe [^>]*src="\/api\/esteira\/design\?numero=7&amp;v=1765400000123"/);
+  assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7&amp;v=1765400000123"/);
+});

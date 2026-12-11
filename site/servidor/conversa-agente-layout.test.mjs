@@ -564,7 +564,7 @@ const LINHA_DO_CARD = { numero: 7, agente: 'desenvolvedor-2', pessoa: 'ana', rep
 const bancoDoCard = async () => ({ consultar: async (sql, v) => ({ rows: /from esteira_cards where numero = \$1/.test(sql) && Number(v?.[0]) === 7 ? [LINHA_DO_CARD] : [] }) });
 const PARA_APROVAR = { estado: 'spec-para-aprovar', etapa: 'aprovacao' };
 const ETAPAS_APROVACAO = [['grill', 'feita'], ['produto', 'feita'], ['design', 'feita'], ['aprovacao', 'agora'], ['dev', 'falta'], ['qa', 'falta'], ['review', 'falta'], ['pr', 'falta']].map(([etapa, estado]) => ({ etapa, estado }));
-const comTela = (largura = 1440, altura = 900) => ({ largura, altura, banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true } }, PARA_APROVAR) }) });
+const comTela = (largura = 1440, altura = 900) => ({ largura, altura, banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) }) });
 async function quadroDoDesign(r) {
   const iframe = r.p.locator('#esteira-ponta .es-design iframe');
   await iframe.scrollIntoViewIfNeeded();
@@ -578,7 +578,7 @@ test('design: com tela, o iframe isolado aparece abaixo do spec e o painel conse
   await r.p.locator('.es-spec').waitFor();
   const { iframe, frame } = await quadroDoDesign(r);
   assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
-  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7');
+  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=1');
   const spec = await r.p.locator('.es-spec').boundingBox(), caixa = await iframe.boundingBox();
   assert.ok(caixa.y >= spec.y + spec.height, 'o iframe fica abaixo do spec');
   assert.ok(caixa.height > 300, `o iframe tem altura de tela (${caixa.height})`);
@@ -590,7 +590,7 @@ test('design: com tela, o iframe isolado aparece abaixo do spec e o painel conse
   assert.equal(await frame.evaluate(() => { try { return typeof document.cookie; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
   assert.equal(await frame.evaluate(() => { try { return typeof parent.document; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
   const tela = r.p.getByRole('link', { name: 'Abrir em tela cheia' });
-  assert.equal(await tela.getAttribute('href'), '/api/esteira/design?numero=7');
+  assert.equal(await tela.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
   assert.equal(await tela.getAttribute('target'), '_blank');
   assert.equal(await tela.getAttribute('rel'), 'noopener noreferrer');
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 0);
@@ -631,6 +631,22 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
   const post = await esperarPost(r, '/api/esteira/mudar');
   assert.deepEqual(post.corpo, { numero: 7, texto: 'Botão maior', etapa: 'design' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('design: o card volta a spec-para-aprovar com tela nova sem nenhuma pintura no meio; o iframe troca de versão e mostra a tela nova', sem, async (t) => {
+  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) };
+  const r = await abrir(t, DO_CARD, { banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira(estado) });
+  const { iframe, frame } = await quadroDoDesign(r);
+  await frame.evaluate(() => { window.__marca = 1; });
+  // O Design refez a tela (outro aparelho, aba oculta ou volta mais rápida que o poll): o estado é o mesmo, a versão não.
+  await writeFile(join(pastaEsteira(r.raiz), '7', 'design.html'), DESIGN_TESTE.replace('Tela de teste', 'Tela nova'));
+  estado.card = CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela, versão 2.', design: true, designVersao: 2 } }, PARA_APROVAR);
+  await r.p.waitForFunction(() => /versão 2/.test(document.querySelector('#esteira-ponta .es-spec')?.textContent ?? ''), null, { timeout: 10_000 });
+  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=2');
+  assert.equal(await r.p.getByRole('link', { name: 'Abrir em tela cheia' }).getAttribute('href'), '/api/esteira/design?numero=7&v=2');
+  await r.p.frameLocator('#esteira-ponta .es-design iframe').locator('h1', { hasText: 'Tela nova' }).waitFor();
+  assert.equal(await r.p.locator('#esteira-ponta .es-design iframe').count(), 1);
   assert.deepEqual(r.erros, []);
 });
 

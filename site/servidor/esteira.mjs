@@ -2,7 +2,7 @@
 // (ops/esteira/esteira.mjs). Cada função devolve o corpo JSON ou lança erro(status, mensagem); o server.mjs cuida de
 // dono, CSRF e origem, e do 404 com o módulo desligado.
 import { join, sep } from "node:path";
-import { existsSync, readFileSync, readdirSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { lerAgentes } from "../../ops/agente/agentes.mjs";
 import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
 import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
@@ -81,6 +81,12 @@ function designDoCard(raiz, numero) {
   } catch { return null; }
 }
 
+// `arquivo`: o design.html que a rota serviria, ou null. Se ele sumir entre a conferência e o stat, fica sem tela.
+function comTela(arquivo) {
+  if (!arquivo) return { design: false };
+  try { return { design: true, designVersao: Math.trunc(statSync(arquivo).mtimeMs) }; } catch { return { design: false }; }
+}
+
 // O relógio do painel chama isto a cada minuto: com o módulo desligado em runtime, nada é despachado.
 export function tiqueSeLigado(esteira, raiz) {
   if (!esteira || !moduloLigado("desenvolvedor", raiz)) return null;
@@ -117,8 +123,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
-      // design: só se há tela; o HTML vai pela rota de design, nunca no JSON.
-      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review, design: pasta ? designDoCard(raiz, c.numero) !== null : false },
+      // design: só se há tela; o HTML vai pela rota de design, nunca no JSON. designVersao (só com tela): o mtime do
+      // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
+      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
       // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
       criterios: qa ? lerQa(qa).criterios : [],
       achados: review ? lerReview(review).achados : [],

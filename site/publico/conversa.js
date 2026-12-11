@@ -1327,8 +1327,11 @@ function pintarEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
   pintarRepos();
   const antes = estadoDosCampos();
-  // O pacote com a tela, do mesmo card, fica na página: tirar o iframe dela o recarregaria, e a tela perderia onde a pessoa estava.
-  const pacote = c && numeroPintado === c.card.numero ? ponta.querySelector(':scope > .es-pacote') : null;
+  // O pacote com a tela, do mesmo card e da mesma versão do design.html, fica na página: tirar o iframe dela o recarregaria, e a
+  // tela perderia onde a pessoa estava. Versão nova (o Design reescreveu, mesmo sem nenhuma pintura ver o card sair) troca o pacote.
+  const versaoDaTela = String(c?.arquivos?.designVersao ?? '');
+  const pintado = c && numeroPintado === c.card.numero ? ponta.querySelector(':scope > .es-pacote') : null;
+  const pacote = pintado?.dataset.versao === versaoDaTela ? pintado : null;
   let pacoteFica = false;
   // Botões de confirmação armados num card não passam para outro; os campos só passam dentro do mesmo card.
   if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; antes.valores = []; }
@@ -1405,7 +1408,7 @@ function pintarEsteira() {
     caixa.setAttribute('aria-label', rotulo);
     const spec = elemento('div', undefined, 'es-spec'); renderTexto(spec, arquivos?.spec || 'O spec ainda não está na pasta do card.');
     caixa.prepend(elemento('h3', rotulo, 'es-titulo'), spec);
-    if (comTela && !pacoteFica) caixa.append(html(designHtml(card.numero))); // escapado em esteira-conversa.mjs
+    if (comTela && !pacoteFica) { caixa.dataset.versao = versaoDaTela; caixa.append(html(designHtml(card.numero, arquivos.designVersao))); } // escapado em esteira-conversa.mjs
     const acoes = elemento('div', undefined, 'es-acoes');
     // Abrir ou trocar o campo não repinta a ponta: repintar recarregaria o iframe, e a tela perderia onde a pessoa estava.
     const mudar = (etapa) => { pedindoMudanca = pedindoMudanca === etapa ? false : etapa; campoDeMudanca(caixa, comTela); };
