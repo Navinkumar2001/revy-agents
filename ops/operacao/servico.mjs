@@ -578,13 +578,13 @@ const EM_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; ";
 // Na instalação local a linha é comparada com a pasta do workspace, e fora do ASCII (C:\Users\João) o PowerShell só a
 // devolve inteira em UTF-8.
 export function listarProcessos({ executar = executarDeVerdade, local = false } = {}) {
-  const script = (local ? EM_UTF8 : "") + "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+  const script = `${local ? EM_UTF8 : ""}Get-CimInstance Win32_Process | Select-Object ${local ? "ProcessId,ParentProcessId" : "ProcessId"},CommandLine | ConvertTo-Json -Compress`;
   const r = executar("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
   if (r.status !== 0) throw new Error(`não consegui listar os processos: ${(r.stderr ?? "").trim()}`);
   const texto = (r.stdout ?? "").trim();
   if (!texto) return [];
   const dados = JSON.parse(texto);
-  return (Array.isArray(dados) ? dados : [dados]).filter((p) => p.ProcessId && p.CommandLine).map((p) => ({ pid: p.ProcessId, linha: p.CommandLine }));
+  return (Array.isArray(dados) ? dados : [dados]).filter((p) => p.ProcessId && p.CommandLine).map((p) => ({ pid: p.ProcessId, pai: p.ParentProcessId, linha: p.CommandLine }));
 }
 
 // Caminho do Windows comparável: sem diferença de caixa e com "/" no lugar de "\".
@@ -651,6 +651,41 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
     mortos,
     subiu: executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0,
   }));
+}
+
+// ---- Instalação local no Windows: parar tudo para trocar arquivos ----
+// true se a tarefa mudou ou se ela nem existe.
+const mudarTarefa = (tn, modo, executar) => executar("schtasks", ["/Change", "/TN", tn, modo]).status === 0 || executar("schtasks", ["/Query", "/TN", tn]).status !== 0;
+
+// Desliga as tarefas e mata as árvores do conjunto local. Desligar vem antes: todas têm gatilho próprio (o gateway e o
+// painel a cada minuto) e voltariam no meio da troca. Se lança, quem chamou ainda tem de chamar `retomar`.
+export function pausar({ raiz, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid }) {
+  exigirWindows(plataforma);
+  for (const nome of CONJUNTO_LOCAL) {
+    if (!mudarTarefa(UNIT_PREFIXO(raiz) + nome, "/DISABLE", executar)) throw new Error(`não desliguei a tarefa ${UNIT_PREFIXO(raiz)}${nome}`);
+  }
+  parar(CONJUNTO_LOCAL, { raiz, plataforma, ambiente, executar, pidProprio });
+}
+
+// Liga de novo as tarefas que o `pausar` desligou. Devolve os nomes das que não ligaram.
+export function retomar({ raiz, plataforma = process.platform, executar = executarDeVerdade }) {
+  exigirWindows(plataforma);
+  return CONJUNTO_LOCAL.filter((nome) => !mudarTarefa(UNIT_PREFIXO(raiz) + nome, "/ENABLE", executar));
+}
+
+// O serviço deste workspace de dentro do qual este processo roda (o chat do painel, um comando do agente), ou null. Quem
+// vai parar os serviços cairia junto com ele. Só no Windows, onde parar é matar a árvore.
+export function dentroDeServico({ raiz, plataforma = process.platform, executar = executarDeVerdade, pidProprio = process.pid }) {
+  if (plataforma !== "win32") return null;
+  const { perfil } = lerCliente(raiz);
+  const porPid = new Map(listarProcessos({ executar, local: true }).map((p) => [p.pid, p]));
+  const vistos = new Set();
+  for (let p = porPid.get(pidProprio); p && !vistos.has(p.pid); p = porPid.get(p.pai)) {
+    vistos.add(p.pid);
+    const nome = CONJUNTO_LOCAL.find((n) => ehDoServico(n, p.linha, raiz)) ?? (perfil && ehGatewayOrfao(perfil, p.linha) ? "gateway" : undefined);
+    if (nome) return nome;
+  }
+  return null;
 }
 
 // ---- De quem é cada serviço registrado ----

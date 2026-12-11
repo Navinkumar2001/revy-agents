@@ -6,7 +6,9 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { CONJUNTO_LOCAL, ehDoServico, estado, instalar, listarProcessos, montarTarefas, parar, registros, reiniciar, remover, rodar, unitDoServico } from "./servico.mjs";
+import {
+  CONJUNTO_LOCAL, dentroDeServico, ehDoServico, estado, instalar, listarProcessos, montarTarefas, parar, pausar, registros, reiniciar, remover, retomar, rodar, unitDoServico,
+} from "./servico.mjs";
 
 const NODE = "C:\\Runtimes\\node24\\node.exe";
 const AMBIENTE = { SystemRoot: "C:\\Windows", ProgramFiles: "C:\\Program Files" };
@@ -228,6 +230,57 @@ test("pasta com acento: o PowerShell de verdade devolve a linha do processo cert
   const achado = listarProcessos({ local: true }).find((p) => p.pid === filho.pid);
   assert.ok(achado?.linha.endsWith(`--raiz "${raiz}"`), achado?.linha);
   assert.equal(ehDoServico("gateway", achado.linha, raiz), true);
+  assert.equal(achado.pai, process.pid);
+});
+
+test("pausar desliga as cinco tarefas antes de matar, porque todas disparam sozinhas; retomar liga de novo", () => {
+  const ws = workspaceLocal();
+  const s = sistema([...processosDeDoisWorkspaces(ws), { ProcessId: 50, CommandLine: linhaDoServico("vigia", ws) }, { ProcessId: 51, CommandLine: linhaDoServico("vigia", "C:\\outro") }]);
+  const opcoes = { raiz: ws, plataforma: "win32", ambiente: { BRAIN_PERFIL: "outro" }, executar: s.executar, pidProprio: 1 };
+  pausar(opcoes);
+  const resumo = s.chamadas.map((c) => (c[0] === "schtasks" ? `${c[3]} ${c[4]}` : c[0] === "taskkill" ? `mata ${c[2]}` : c[0]));
+  assert.deepEqual(resumo, [...CONJUNTO_LOCAL.map((n) => `revy-${n} /DISABLE`), "powershell", "mata 20", "mata 22", "mata 30", "mata 50"]);
+  s.chamadas.length = 0;
+  assert.deepEqual(retomar(opcoes), []);
+  assert.deepEqual(s.chamadas, CONJUNTO_LOCAL.map((n) => ["schtasks", "/Change", "/TN", `revy-${n}`, "/ENABLE"]));
+});
+
+test("pausar e retomar: tarefa que não existe passa; a que existe e recusa é dita, e o pausar não mata nada", () => {
+  const ws = workspaceLocal();
+  const que = (existe) => {
+    const s = sistema([]);
+    const executar = (comando, args) => {
+      const r = s.executar(comando, args);
+      if (comando !== "schtasks" || args[2] !== "revy-vigia") return r;
+      return { ...r, status: args[0] === "/Query" && existe ? 0 : 1 };
+    };
+    return { s, opcoes: { raiz: ws, plataforma: "win32", ambiente: {}, executar, pidProprio: 1 } };
+  };
+  const semTarefa = que(false);
+  pausar(semTarefa.opcoes);
+  assert.deepEqual(retomar(semTarefa.opcoes), []);
+  const recusa = que(true);
+  assert.throws(() => pausar(recusa.opcoes), /não desliguei a tarefa revy-vigia/);
+  assert.ok(!recusa.s.chamadas.some((c) => c[0] === "powershell"));
+  assert.deepEqual(retomar(recusa.opcoes), ["vigia"]);
+});
+
+test("dentroDeServico: acha o serviço acima deste processo, só se é deste workspace", () => {
+  const ws = workspaceLocal();
+  const processos = (raiz) => [
+    { ProcessId: 10, ParentProcessId: 2, CommandLine: linhaDoServico("painel", raiz) },
+    { ProcessId: 11, ParentProcessId: 10, CommandLine: "node server.mjs" },
+    { ProcessId: 12, ParentProcessId: 11, CommandLine: "claude" },
+    { ProcessId: 13, ParentProcessId: 12, CommandLine: "node ops/operacao/instalar.mjs --atualizar" },
+    { ProcessId: 20, ParentProcessId: 21, CommandLine: "um laço: o pai morreu e o número dele foi reusado" },
+    { ProcessId: 21, ParentProcessId: 20, CommandLine: "outro" },
+  ];
+  const em = (raiz, pidProprio, plataforma = "win32") => dentroDeServico({ raiz: ws, plataforma, executar: sistema(processos(raiz)).executar, pidProprio });
+  assert.equal(em(ws, 13), "painel");
+  assert.equal(em("C:\\outro", 13), null);
+  assert.equal(em(ws, 20), null);
+  assert.equal(em(ws, 99), null);
+  assert.equal(em(ws, 13, "linux"), null);
 });
 
 test("reiniciar local sem nome: só gateway e painel (não há tarefa do túnel)", () => {

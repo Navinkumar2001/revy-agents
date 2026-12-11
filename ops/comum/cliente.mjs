@@ -6,7 +6,7 @@
 // `terminal: false` tira o shell do dono: sem exec/process/Code Mode no agente, arquivos só na área privada e sem
 // Claude Code no Chat. Para rodar fora de uma VPS dedicada (o PC do cliente), onde o shell lê o disco todo.
 // `local: true` marca a instalação no PC do cliente (sem VPS); `perfil` é o nome do perfil do OpenClaw (`~/.openclaw-<perfil>`),
-// que BRAIN_PERFIL, quando existe, sobrepõe.
+// que BRAIN_PERFIL, quando existe, sobrepõe; menos nos serviços da instalação local (ops/operacao/servico.mjs).
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";

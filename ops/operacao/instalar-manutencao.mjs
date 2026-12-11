@@ -12,8 +12,11 @@ import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
 import { caminhoReal, dobrarCaixa, donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, pastaDoPerfil } from "./instalar-donos.mjs";
-import { instalarRuntime, pastaDoRuntime, rodarNpm, versaoFixa } from "./instalar-runtime.mjs";
-import { CONJUNTO_LOCAL, estado as estadoDosServicos, parar as pararServicos, registros as registrosDosServicos, reiniciar as reiniciarServicos, remover as removerServicos } from "./servico.mjs";
+import { instalarRuntime, pastaDoRuntime, rodarNpm, versaoDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
+import {
+  CONJUNTO_LOCAL, dentroDeServico, estado as estadoDosServicos, parar as pararServicos, pausar as pausarServicos, registros as registrosDosServicos,
+  reiniciar as reiniciarServicos, remover as removerServicos, retomar as retomarServicos,
+} from "./servico.mjs";
 
 const TETO_GIT_MS = 120_000;
 
@@ -45,48 +48,61 @@ const gitDoMotor = (executar) => (args, { cwd }) => {
   return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 };
 
-// O código já puxado vira o que roda: dependências, runtime, migrações e reinício. `completa` é false na rodada que não
-// puxou nada; aí só um runtime trocado pede reinício.
-async function aplicarVersao(ws, { motor, completa, npm, runtime, abrirDoWorkspace, reiniciar, ambiente, log }) {
+// Parar os serviços de dentro de um deles (o chat do painel, um comando do agente) derrubaria este processo no meio.
+function exigirDeFora(ws, dentroDe) {
+  const servico = dentroDe({ raiz: ws });
+  if (servico) throw new Error(`este comando para os serviços e está rodando de dentro de um deles (${servico}): cairia junto, no meio. Não mexi em nada. Rode num terminal seu`);
+}
+
+// O código já puxado vira o que roda: dependências, runtime e migrações. `completa` é false quando só o runtime pode estar
+// velho.
+async function trocarVersao(ws, { motor, completa, npm, runtime, abrirDoWorkspace, log }) {
   if (completa) {
     const r = npm(["ci"]);
     // Sem o node_modules este script nem abre: o conserto tem de ser o npm ci à mão.
-    if (r.status !== 0) throw new Error(`npm ci falhou (${ultimaLinha(r)}); rode npm ci na pasta ${motor}`);
+    if (r.status !== 0) throw new Error(`npm ci falhou (${ultimaLinha(r)}); rode npm ci na pasta ${motor}, porque sem isso o gateway e o painel podem não abrir`);
     log("npm ci: ok");
   }
   const feito = runtime();
   log(`OpenClaw ${versaoFixa(motor)}: ${feito === "instalado" ? `instalado em ${pastaDoRuntime(motor)}` : "em dia"}`);
-  if (completa) {
-    try { await abrirDoWorkspace(ws).migrar(); } catch (e) { throw e.status === 503 ? new Error(`o banco não respondeu; ${ABRA_O_DOCKER}`) : e; }
-    log("banco: migrado");
-  }
-  if (!completa && feito !== "instalado") return;
-
-  const servicos = ["gateway", "painel"];
-  let falharam;
-  let causa = "";
-  try {
-    const feitos = await reiniciar(servicos, { raiz: ws, ambiente: ambienteDaInstalacao(ws, { motor, ambiente }) });
-    falharam = feitos.filter((f) => !f.subiu).map((f) => f.nome);
-  } catch (e) {
-    falharam = servicos;
-    causa = `. ${e.message}`;
-  }
-  if (falharam.length) {
-    throw Object.assign(new Error(`o motor está atualizado, mas não reiniciou: ${falharam.join(", ")}. Rode: node ops/operacao/servico.mjs reiniciar ${falharam.join(" ")}${causa}`), { soReiniciar: true });
-  }
-  log("serviços: gateway e painel reiniciados");
+  if (!completa) return;
+  try { await abrirDoWorkspace(ws).migrar(); } catch (e) { throw e.status === 503 ? new Error(`o banco não respondeu; ${ABRA_O_DOCKER}`) : e; }
+  log("banco: migrado");
 }
 
-// Leva o motor à tag `estavel` e aplica a versão nova. Devolve um código de SAIDA e nunca lança.
+// Reinicia o gateway e o painel e, com `parados`, antes liga as tarefas que o pausar desligou. Devolve null se tudo voltou,
+// senão { nomes, comando, causa } do que não voltou. Nunca lança.
+async function voltarServicos(ws, { parados, retomar, reiniciar, ambiente }) {
+  const servicos = ["gateway", "painel"];
+  let desligadas = [];
+  let caidos = servicos;
+  let causa = "";
+  try {
+    if (parados) desligadas = retomar({ raiz: ws });
+    caidos = (await reiniciar(servicos, { raiz: ws, ambiente })).filter((f) => !f.subiu).map((f) => f.nome);
+  } catch (e) {
+    causa = `. ${e.message}`;
+  }
+  const nomes = [...new Set([...desligadas, ...caidos])];
+  if (!nomes.length) return null;
+  // Tarefa desligada o reiniciar não liga; registrar de novo, sim.
+  return desligadas.length ? { nomes, comando: "instalar", verbo: "religou", causa } : { nomes, comando: `reiniciar ${nomes.join(" ")}`, verbo: "reiniciou", causa };
+}
+
+const naoVoltou = ({ nomes, comando, verbo, causa }) => `não ${verbo}: ${nomes.join(", ")}. Rode: node ops/operacao/servico.mjs ${comando}${causa}`;
+
+// Leva o motor à tag `estavel` e aplica a versão nova. No Windows os serviços param antes da troca, porque arquivo em uso
+// não é substituído, e voltam no fim, dê certo ou não. Devolve um código de SAIDA e nunca lança.
 export async function atualizar(dep = {}) {
-  const { motor = raizDoMotor(), casa = homedir(), executar = spawnSync, ambiente = process.env, agora = Date.now(), log = console.log, erro = console.error } = dep;
+  const {
+    motor = raizDoMotor(), casa = homedir(), plataforma = process.platform, executar = spawnSync, ambiente = process.env, agora = Date.now(), log = console.log, erro = console.error,
+  } = dep;
   const {
     git = gitDoMotor(executar),
     npm = (args) => rodarNpm(args, { cwd: motor, executar }),
     runtime = () => instalarRuntime({ motor, executar }),
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar, ambiente }),
-    reiniciar = reiniciarServicos, registros = registrosDosServicos,
+    reiniciar = reiniciarServicos, pausar = pausarServicos, retomar = retomarServicos, registros = registrosDosServicos, dentroDe = dentroDeServico,
   } = dep;
   const instalacao = lerInstalacao({ motor });
   if (!instalacao) {
@@ -95,26 +111,66 @@ export async function atualizar(dep = {}) {
   }
   const ws = resolve(instalacao.workspace);
   const limpar = mascaraDe(ws);
-  let completa = false;
+  const falhar = (frase) => {
+    erro(limpar(frase));
+    return SAIDA.erro;
+  };
   try {
     clienteDaInstalacao(ws);
     exigirNomesDaqui(ws, { motor, ws, casa, registros });
+    exigirDeFora(ws, dentroDe);
+    const limpo = ambienteDaInstalacao(ws, { motor, ambiente });
+    const noWindows = plataforma === "win32";
+    const voltar = () => voltarServicos(ws, { parados: noWindows, retomar, reiniciar, ambiente: limpo });
+    // Uma rodada anterior parou no meio: a tag pode já estar puxada com o resto por fazer, e as tarefas, desligadas.
+    const inacabada = instalacao.atualizando === true;
+
     const resultado = puxarMotor({ git: (args) => git(args, { cwd: motor }), gitDir: join(motor, ".git"), canal: "estavel", agora });
     if (resultado !== "puxou" && resultado !== "em-dia") {
-      erro(`não atualizei: ${resultado}`);
-      return SAIDA.erro;
+      if (!inacabada || !noWindows) return falhar(`não atualizei: ${resultado}`);
+      const falta = await voltar();
+      return falhar(`não atualizei: ${resultado}. ${falta ? `E ${naoVoltou(falta)}` : "Os serviços foram religados"}`);
     }
     log(resultado === "puxou" ? "motor: atualizado para a versão estável" : "motor: já está na versão estável");
-    // Com a tag já puxada por uma rodada que parou no meio, o git diz em-dia, mas o resto ainda falta.
-    completa = resultado === "puxou" || instalacao.atualizando === true;
-    if (completa) anotarInstalacao(motor, { atualizando: true });
-    await aplicarVersao(ws, { motor, completa, npm, runtime, abrirDoWorkspace, reiniciar, ambiente, log });
-    if (completa) anotarInstalacao(motor, { atualizando: undefined });
+    const completa = resultado === "puxou" || inacabada;
+    const haTroca = completa || versaoDoRuntime(motor) !== versaoFixa(motor);
+    const trocar = () => trocarVersao(ws, { motor, completa, npm, runtime, abrirDoWorkspace, log });
+    if (!haTroca) {
+      await trocar();
+      return SAIDA.ok;
+    }
+
+    anotarInstalacao(motor, { atualizando: true });
+    // Ctrl-C derruba o npm, mas não este processo, que ainda precisa religar os serviços.
+    const segurar = () => {};
+    process.on("SIGINT", segurar);
+    let falha = null;
+    let falta = null;
+    try {
+      try {
+        if (noWindows) {
+          pausar({ raiz: ws, ambiente: limpo });
+          log("serviços: parados durante a troca");
+        }
+        await trocar();
+      } catch (e) {
+        falha = e;
+      }
+      if (!falha || noWindows) falta = await voltar();
+    } finally {
+      process.off("SIGINT", segurar);
+    }
+    if (falha) {
+      const onde = completa ? "o código novo já está no motor, mas a atualização parou" : "a atualização parou";
+      const servicos = !noWindows ? "" : falta ? ` E ${naoVoltou(falta)}.` : " Os serviços foram religados.";
+      return falhar(`${onde}: ${falha.message}.${servicos} Depois rode node ops/operacao/instalar.mjs --atualizar de novo`);
+    }
+    if (falta) return falhar(`o motor está atualizado, mas ${naoVoltou(falta)}`);
+    log("serviços: gateway e painel reiniciados");
+    anotarInstalacao(motor, { atualizando: undefined });
     return SAIDA.ok;
   } catch (e) {
-    const parou = completa && !e.soReiniciar;
-    erro(limpar(parou ? `o código novo já está no motor, mas a atualização parou: ${e.message}. Depois rode node ops/operacao/instalar.mjs --atualizar de novo` : e.message));
-    return SAIDA.erro;
+    return falhar(e.message);
   }
 }
 
@@ -176,7 +232,7 @@ async function semConfirmacao(ler, comando) {
 export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
   const { motor = raizDoMotor(), casa = homedir(), plataforma = process.platform, ambiente = process.env, executar = spawnSync, ler = lerEscondido, dormir = dormirDeVerdade, log = console.log, erro = console.error } = dep;
   const {
-    parar = pararServicos, remover = removerServicos, estado = estadoDosServicos, registros = registrosDosServicos, apagar = apagarPasta,
+    parar = pararServicos, remover = removerServicos, estado = estadoDosServicos, registros = registrosDosServicos, dentroDe = dentroDeServico, apagar = apagarPasta,
     donoDoBanco = (projeto) => donoDoBancoNoDocker(projeto, { executar }),
     banco: abrirDoWorkspace = (alvo) => bancoDoWorkspace(alvo, { motor, executar, ambiente }),
   } = dep;
@@ -211,6 +267,7 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
     if (cliente) {
       exigirNomesDaqui(ws, { motor, ws, casa, registros });
       exigirBancoDaqui(ws, { motor, ws, donoDoBanco });
+      exigirDeFora(ws, dentroDe);
     }
     if (apagarDados) {
       exigirApagavel(ws, { motor, casa });
