@@ -675,7 +675,7 @@ export function criarEsteira({
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
     await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }) });
-    if (r.semTestes) await avisarUmaVez(numero, SEM_TESTES);
+    if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES);
     if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida] });
     // Verde sem diff só conta como volta sem progresso quando o Dev respondia ao QA ou ao Review: a vermelha já conta pela
     // checagem, e a decisão do dono pode não pedir mudança nenhuma (contarProgresso false).
@@ -840,7 +840,7 @@ export function criarEsteira({
         const r = await checar(card, reserva.parar.signal);
         if (r.travar) { await travar(card.numero, r.travar, dono); return; }
         if (!(await aindaDono(card.numero, dono))) return;
-        if (r.semTestes) await anotar(card.numero, "aviso", { texto: REFACTOR_SEM_TESTES });
+        if (r.semTestes) await avisarSoNoCard(card.numero, REFACTOR_SEM_TESTES);
         else {
           await anotar(card.numero, "checagem-base", { ok: r.ok, saida: r.saida, comando: r.comando });
           if (!r.ok) { await travar(card.numero, `A checagem já falha antes do refactor: ${r.saida}`, dono); return; }
@@ -956,6 +956,10 @@ export function criarEsteira({
   async function avisarUmaVez(numero, texto) {
     const ultimo = (await eventos(banco, numero)).findLast((e) => e.tipo === "aviso")?.dados?.texto;
     if (ultimo !== texto) await anotar(numero, "aviso", { texto });
+  }
+  // O aviso que vale uma vez na vida do card (repo sem testes): não entra se o card já tem um aviso com o mesmo texto.
+  async function avisarSoNoCard(numero, texto) {
+    if (!(await eventos(banco, numero)).some((e) => e.tipo === "aviso" && e.dados?.texto === texto)) await anotar(numero, "aviso", { texto });
   }
 
   async function vigiarPR(card, ms) {

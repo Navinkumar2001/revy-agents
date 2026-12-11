@@ -6,11 +6,18 @@ import { lerComandos } from "./pasta.mjs";
 
 const TESTE_PADRAO = /no test specified/i;
 
-export function binarioExiste(nome) {
+// A resposta fica guardada por binário enquanto o processo vive: o spawnSync trava o event loop (até 10 s) e a checagem
+// pergunta a cada volta do Dev. Um binário instalado depois só aparece depois de reiniciar o serviço.
+const binarios = new Map();
+export function binarioExiste(nome, { rodar = spawnSync } = {}) {
+  if (binarios.has(nome)) return binarios.get(nome);
+  let tem = false;
   try {
-    const r = spawnSync(nome, ["--version"], { stdio: "ignore", timeout: 10000, shell: process.platform === "win32" });
-    return !r.error && r.status === 0;
-  } catch { return false; }
+    const r = rodar(nome, ["--version"], { stdio: "ignore", timeout: 10000, shell: process.platform === "win32" });
+    tem = !r.error && r.status === 0;
+  } catch { /* sem o binário */ }
+  binarios.set(nome, tem);
+  return tem;
 }
 
 function lerPackage(pasta) {

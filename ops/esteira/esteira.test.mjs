@@ -1038,6 +1038,8 @@ test("repo sem testes: o card passa do Dev à PR sem rodar nada, com um aviso s�
   semLinhaDeChecagem(m);
   await rodada(m);
   assert.equal((await lerCard(banco, card.numero)).subcard, 1);
+  // Outro aviso entre as voltas (QA que mexeu no código, skill faltando, vigia): o SEM_TESTES não volta.
+  await evento(banco, card.numero, "aviso", { texto: "outro aviso" });
   await rodada(m);
   const c = await lerCard(banco, card.numero);
   assert.equal(c.estado, "pr-pronta");
@@ -1223,6 +1225,22 @@ test("refactor em repo sem testes: avisa que não há como conferir a base e o D
   assert.equal(c.estado, "travou");
   assert.equal(c.motivo, "O repo usa make, que a VPS não tem.");
   assert.equal(sem.chamadas.length, 0);
+});
+
+test("refactor em repo sem testes: a checagem da base que se repete (o Dev não abriu) não repete o aviso", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { skills: SKILLS.filter((s) => s !== "implement"), detectar: () => ({ semTestes: true }) });
+  const card = await cardEm(m, banco, { tipo: "refactor" });
+  semLinhaDeChecagem(m);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  assert.equal(m.chamadas.length, 0);
+  skill(join(m.home, ".claude", "skills"), "implement");
+  await mudar(banco, card.numero, { estado: "na-fila", motivo: null });
+  await rodada(m);
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["dev"]);
+  const avisos = (await tipos(banco, card.numero, "aviso")).filter((e) => e.dados.texto === "Refactor sem testes: não há como conferir a base antes.");
+  assert.equal(avisos.length, 1);
 });
 
 test("vigiarFechadas: mergeada vira feito (limpa 8 dias depois), fechada vira cancelado, null não muda; 2 tiques em 5 min perguntam uma vez", { skip: semBanco }, async (t) => {

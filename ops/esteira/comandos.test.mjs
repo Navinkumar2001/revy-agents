@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { comandosDoCard, detectarComandos } from "./comandos.mjs";
+import { binarioExiste, comandosDoCard, detectarComandos } from "./comandos.mjs";
 
 const pasta = (arquivos) => {
   const p = mkdtempSync(join(tmpdir(), "cmd-"));
@@ -58,4 +58,14 @@ test("comandosDoCard: projeto vence; brain dá null; sem worktree dá null", () 
   assert.equal(comandosDoCard({ ...base, card: { repo: "o/brain", projeto: "loja" } }), null);
   assert.equal(comandosDoCard({ ...base, card: { repo: "o/x", projeto: null }, worktree: undefined }), null);
   assert.equal(comandosDoCard({ ...base, card: { repo: "o/x", projeto: null } }).checagem, "npm test");
+});
+
+test("binarioExiste pergunta uma vez por binário e guarda a resposta enquanto o processo vive", () => {
+  const chamadas = [];
+  const rodar = (nome) => { chamadas.push(nome); return { status: nome === "cmd-cache-tem" ? 0 : 1 }; };
+  assert.equal(binarioExiste("cmd-cache-tem", { rodar }), true);
+  assert.equal(binarioExiste("cmd-cache-tem", { rodar }), true);
+  assert.equal(binarioExiste("cmd-cache-falta", { rodar }), false);
+  assert.equal(binarioExiste("cmd-cache-falta", { rodar }), false);
+  assert.deepEqual(chamadas, ["cmd-cache-tem", "cmd-cache-falta"]);
 });
