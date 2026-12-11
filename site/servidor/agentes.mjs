@@ -14,6 +14,8 @@ import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../o
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
+import { lerContas } from '../../ops/claude-code/contas.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
@@ -70,8 +72,18 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
     desenvolvedor: moduloLigado('desenvolvedor', raiz),
     prospeccao: moduloLigado('prospeccao', raiz),
-    opcoesDaProspeccao: { padrao: PROSPECCAO_PADRAO },
+    ...(moduloLigado('prospeccao', raiz) && { opcoesDaProspeccao: opcoesDaProspeccao(raiz, env) }),
     ...opcoesDaEsteira(),
+  };
+}
+
+// O que o Configurar da Prospecção precisa: o padrão, os dois Claude Code (sem a chave no servidor, o DeepSeek aparece avisado) e as contas.
+function opcoesDaProspeccao(raiz, env) {
+  const registro = lerContas(raiz);
+  return {
+    padrao: PROSPECCAO_PADRAO, contas: registro.contas.map((c) => c.nome), contaPadrao: registro.padrao,
+    modelos: [{ ...CLAUDE_CODE_DEEPSEEK, temChave: temClaudeCodeDeepseek(env) }, { ...CLAUDE_CODE, temChave: true }]
+      .map(({ ref, nome, esforcos, padrao, temChave }) => ({ ref, nome, esforcos: [...esforcos], padrao, temChave })),
   };
 }
 

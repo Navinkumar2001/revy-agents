@@ -166,6 +166,15 @@ test("tipoDoAgente sai dos blocos; os dois juntos são recusados", () => {
   assert.equal(tipoDoAgente({}), "comum");
   assert.throws(() => validarAgente({ ...ok, esteira: {}, prospeccao: {} }), (e) => e.status === 400 && /dois tipos/.test(e.message));
 });
+test("salvar com o bloco de um tipo num agente que já é do outro é recusado e nada muda", () => {
+  const r = tmp();
+  for (const [tem, manda] of [["prospeccao", "esteira"], ["esteira", "prospeccao"]]) {
+    const { id } = criarAgente(r, { ...ok, nome: tem, [tem]: {} }), antes = lerAgentes(r)[id];
+    assert.throws(() => salvarAgente(r, id, { ...ok, nome: "Outro", [manda]: {} }), (e) => e.status === 400 && /dois tipos/.test(e.message), tem);
+    assert.deepEqual(lerAgentes(r)[id], antes);
+    salvarAgente(r, id, { ...ok, nome: tem, [tem]: {} });
+  }
+});
 test("prospeccao: o bloco é validado e guardado; {} guarda o padrão; bloco ruim recusa", () => {
   const r = tmp();
   const { id } = criarAgente(r, { ...ok, prospeccao: { fila: { notaMin: 4.5 } } });

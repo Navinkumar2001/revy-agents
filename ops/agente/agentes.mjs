@@ -57,12 +57,13 @@ export function validarAgente(dados) {
   if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
   for (const c of dados.contas)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
-  if (dados.esteira !== undefined && dados.prospeccao !== undefined) throw erro(400, "Um agente não pode ser de dois tipos: Desenvolvedor e Prospecção.");
+  if (dados.esteira !== undefined && dados.prospeccao !== undefined) throw erro(400, DOIS_TIPOS);
   const esteira = dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
   const prospeccao = dados.prospeccao !== undefined ? { prospeccao: validarProspeccao(dados.prospeccao) } : {};
   return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...esteira, ...prospeccao };
 }
 
+const DOIS_TIPOS = "Um agente não pode ser de dois tipos: Desenvolvedor e Prospecção.";
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 // Raiz do arquivo: { agentes: { id: agente } }. Ausente = vazio; quebrado ou de forma errada lança.
@@ -131,6 +132,10 @@ export function salvarAgente(raiz, id, dados) {
   const gravado = lerArquivo(raiz);
   if (id !== REVY && !Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
   const novo = validarAgente(dados);
+  // O bloco que não veio continua gravado (abaixo): mandar o do outro tipo deixaria o agente com os dois.
+  for (const [um, outro] of [["esteira", "prospeccao"], ["prospeccao", "esteira"]]) {
+    if (dados[um] !== undefined && gravado[id]?.[outro] !== undefined) throw erro(400, DOIS_TIPOS);
+  }
   // Quem não manda `esteira` (a tela Configurar antiga) não apaga o bloco gravado.
   if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   // O painel não edita os freios e manda a esteira sem eles: o que já está gravado fica, em vez de voltar ao padrão.

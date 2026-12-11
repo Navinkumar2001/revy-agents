@@ -37,6 +37,8 @@ test('motorDoAgente: só a entrada pessoa--agente; o modelo gravado no agente n�
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'codigo'), { agente: 'codigo', entrada: 'ana--codigo' });
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'clone'), { agente: 'clone', entrada: 'ana--clone' });
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'dev'), { agente: 'dev', entrada: 'ana--dev', soClaudeCode: true });
+  assert.deepEqual(motorDoAgente(raiz, 'ana', 'pros'), { agente: 'pros', entrada: 'ana--pros' }, 'módulo desligado: agente comum, como na tela');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { prospeccao: true } }));
   assert.deepEqual(motorDoAgente(raiz, 'ana', 'pros'), { agente: 'pros', entrada: 'ana--pros', soClaudeCode: true, tipo: 'prospeccao' });
   assert.throws(() => motorDoAgente(raiz, 'ana', 'sumiu'), (e) => e.status === 404 && e.message === 'Esse agente não existe mais.');
 });
