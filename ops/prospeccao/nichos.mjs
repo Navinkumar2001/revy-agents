@@ -134,8 +134,9 @@ export async function listarNichos(banco, agente, { estados } = {}) {
   return rows.map(gravado);
 }
 
-export async function lerNicho(banco, agente, slug) {
-  const { rows } = await banco.consultar("select * from prospeccao_nichos where agente = $1 and slug = $2", [agente, slug]);
+// `travar`: dentro de uma transação, quem mais quiser gravar este nicho espera.
+export async function lerNicho(banco, agente, slug, { travar = false } = {}) {
+  const { rows } = await banco.consultar(`select * from prospeccao_nichos where agente = $1 and slug = $2${travar ? " for update" : ""}`, [agente, slug]);
   return gravado(rows[0]);
 }
 
@@ -165,6 +166,12 @@ export function validarListas(v) {
 export async function lerListas(banco, agente) {
   const { rows } = await banco.consultar("select listas from prospeccao_agentes where agente = $1", [agente]);
   return validarListas(rows[0]?.listas ?? {});
+}
+
+// Uma gravação por vez no Configurar do agente: trava a linha dele, que nasce aqui se ainda não existe. Só numa transação.
+export async function travarAgente(tx, agente) {
+  await tx.consultar("insert into prospeccao_agentes (agente) values ($1) on conflict do nothing", [agente]);
+  await tx.consultar("select 1 from prospeccao_agentes where agente = $1 for update", [agente]);
 }
 
 export async function salvarListas(banco, agente, listas) {

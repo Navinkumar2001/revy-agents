@@ -83,6 +83,8 @@ function campo({ chave, rotulo = ROTULOS[chave], controle, dica, mostrar = (v) =
     por(v) { salvo = v; mostrar(v); antes = cru(); falha(); },
     desfazer: () => c.por(salvo),
     sujo: () => cru() !== antes,
+    // O banco mudou por outra seção ou outra aba: acompanha, se ninguém mexeu aqui.
+    atualizar(v) { if (!c.sujo() && JSON.stringify(v) !== JSON.stringify(salvo)) c.por(v); },
     valor: () => (c.sujo() ? ler(cru()) : salvo),
     ajudar(texto) { ajuda.textContent = texto; ajuda.hidden = !texto; },
     focar() { (controle.querySelector('input') ?? controle).focus({ preventScroll: true }); caixa.scrollIntoView({ block: 'center' }); },
@@ -128,7 +130,7 @@ function campoDeAlvo() {
     ler() { const v = marcadas(); if (!v.length) throw new Error('Marque pelo menos uma.'); return v; } });
 }
 
-// Campos que se salvam juntos, com botão próprio. `salvar(valores)` devolve o que ficou no servidor (e um aviso, se houver).
+// Campos que se salvam juntos, com botão próprio. `salvar(valores, mudados)` (`mudados`: só os campos em que a pessoa mexeu) devolve o que ficou no servidor (e um aviso, se houver).
 // Enquanto salva, só esta forma trava: o que a pessoa digitou nas outras continua lá.
 function forma({ campos, rotulo, salvar, aoMudar }) {
   const caixa = el('form', 'pc-forma'), tudo = el('fieldset'), pe = el('div', 'pc-pe'), b = botao(rotulo, 'pri'), desfazer = botao('Desfazer', 'fantasma'), erro = el('p', 'erro');
@@ -139,6 +141,7 @@ function forma({ campos, rotulo, salvar, aoMudar }) {
     sujo: () => campos.some((c) => c.sujo()),
     pintar() { const sujo = f.sujo(); b.disabled = !sujo; desfazer.hidden = !sujo; },
     por(valores) { for (const c of campos) c.por(valores[c.chave]); f.pintar(); },
+    atualizar(valores) { for (const c of campos) c.atualizar(valores[c.chave]); },
   };
   const mudou = () => { erro.hidden = true; f.pintar(); aoMudar(); };
   const apontar = (texto) => {
@@ -152,10 +155,11 @@ function forma({ campos, rotulo, salvar, aoMudar }) {
     if (tudo.disabled || !f.sujo()) return;
     const valores = {};
     for (const c of campos) { try { valores[c.chave] = c.valor(); } catch (e) { c.falha(e.message); c.focar(); return; } }
+    const mudados = Object.fromEntries(campos.filter((c) => c.sujo()).map((c) => [c.chave, valores[c.chave]]));
     const comFoco = caixa.contains(document.activeElement);
     erro.hidden = true; tudo.disabled = true;
     let feito, falha;
-    try { feito = await salvar(valores); } catch (e) { falha = e.message; }
+    try { feito = await salvar(valores, mudados); } catch (e) { falha = e.message; }
     tudo.disabled = false;
     if (falha !== undefined) { apontar(falha); return; }
     f.por(feito.valores); aoMudar(); mostrarAviso(feito.aviso ?? 'Salvo', feito.aviso ? { ms: 8000 } : {});
@@ -217,17 +221,16 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
   noBloco('fila', campoDeTroca({ chave: 'exigeCelular', rotulo: 'Só lojas com celular', dica: 'Estes três valem ao clicar no Salvar do fim da página.' }), bloco.fila.exigeCelular);
 
   // ---------- o que mora no banco ----------
-  // Uma gravação por vez: cada uma parte do que a anterior deixou salvo, nunca do que está digitado em outra seção.
+  // Uma gravação por vez, e cada uma manda só o que mudou: o servidor junta com o que está no banco.
   let fila = Promise.resolve();
   const naFila = (fazer) => { const r = fila.then(fazer); fila = r.catch(() => {}); return r; };
-  const salvarListas = (listas) => naFila(async () => {
+  const salvarListas = (_todas, listas) => naFila(async () => {
     ({ listas: salvo.listas } = await enviar(rota('listas'), csrf, { listas })); repintar();
     return { valores: salvo.listas };
   });
   const doNicho = (slug) => salvo.nichos.find((n) => n.slug === slug);
   const salvarNicho = (slug, mudancas, estado) => naFila(async () => {
-    const { estado: _estado, versao: _versao, ...atual } = doNicho(slug) ?? {};
-    const { nicho } = await enviar(rota('nicho'), csrf, { nicho: { ...atual, ...mudancas }, ...(estado && { estado }) });
+    const { nicho } = await enviar(rota('nicho'), csrf, { nicho: { ...(slug && { slug }), ...mudancas }, ...(estado && { estado }) });
     salvo.nichos = doNicho(nicho.slug) ? salvo.nichos.map((n) => (n.slug === nicho.slug ? nicho : n)) : [...salvo.nichos, nicho];
     repintar();
     return { valores: nicho };
@@ -243,7 +246,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     const mostrar = () => {
       const slug = qual.controle.value;
       if (slug && !formas.has(slug)) { const f = criar(slug); formas.set(slug, f); lugar.append(f.caixa); porForma(secao, f, doNicho(slug)); }
-      for (const [k, f] of formas) { f.caixa.hidden = k !== slug; f.aoPintar(doNicho(k)); }
+      for (const [k, f] of formas) { f.caixa.hidden = k !== slug; f.atualizar(doNicho(k)); f.aoPintar(doNicho(k)); }
     };
     const pintar = () => {
       const { nichos } = salvo, antes = qual.controle.value;
@@ -260,9 +263,10 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     const cidades = campoDeCidades({ rotulo: 'Cidades do agente', dica: 'Uma por linha: nome, latitude e longitude. No Google Maps, o botão direito na cidade copia os dois números.' });
     const f = porForma('busca', forma({ campos: [cidades], rotulo: 'Salvar cidades', salvar: salvarListas, aoMudar: repintar }), salvo.listas);
     secoes.busca.noBanco.append(f.caixa);
+    secoes.busca.aoPintar.push(() => f.atualizar(salvo.listas));
     porNicho('busca', (slug) => {
       const daqui = campoDeCidades({ rotulo: 'Cidades deste nicho' }), propria = el('p', 'pc-dica');
-      const nova = forma({ campos: [campoDeLista({ chave: 'buscas', dica: 'Uma busca por linha, como você digitaria no Google Maps.' }), daqui], rotulo: 'Salvar este nicho', salvar: (v) => salvarNicho(slug, v), aoMudar: repintar });
+      const nova = forma({ campos: [campoDeLista({ chave: 'buscas', dica: 'Uma busca por linha, como você digitaria no Google Maps.' }), daqui], rotulo: 'Salvar este nicho', salvar: (_todos, mudados) => salvarNicho(slug, mudados), aoMudar: repintar });
       nova.caixa.prepend(propria);
       nova.aoPintar = (n) => {
         const total = salvo.listas.cidades.length, propriaDoNicho = n.profundidade !== undefined;
@@ -281,12 +285,13 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
       campoDeLista({ chave: 'ignorar', dica: 'Um trecho por linha. A loja que tiver o trecho no nome é pulada.' }),
     ], rotulo: 'Salvar listas', salvar: salvarListas, aoMudar: repintar }), salvo.listas);
     secoes.fila.noBanco.append(f.caixa);
+    secoes.fila.aoPintar.push(() => f.atualizar(salvo.listas));
     porNicho('fila', (slug) => {
       const propria = el('p', 'pc-dica');
       const nova = forma({ campos: [
         campoDeLista({ chave: 'entra', dica: 'Uma expressão por linha, comparada com a categoria e o nome da loja. A barra quer dizer "ou": mármore|granito aceita as duas palavras.' }),
         campoDeLista({ chave: 'corta', dica: 'Mesma regra, para recusar. Ex.: lápide|túmulo.' }), campoDeAlvo(),
-      ], rotulo: 'Salvar este nicho', salvar: (v) => salvarNicho(slug, v), aoMudar: repintar });
+      ], rotulo: 'Salvar este nicho', salvar: (_todos, mudados) => salvarNicho(slug, mudados), aoMudar: repintar });
       nova.caixa.prepend(propria);
       nova.aoPintar = (n) => {
         const limites = [n.notaMin !== undefined && `nota ${String(n.notaMin).replace('.', ',')}`, n.avaliacoesMin !== undefined && conta(n.avaliacoesMin, 'avaliação', 'avaliações'),
@@ -308,7 +313,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
       const li = el('li'), topo = el('div', 'linha fixa'), textos = el('span', 'txt'), nome = el('strong'), detalhe = el('small'), editar = botao('Editar', 'fantasma'), trocar = botao(''), erro = el('p', 'erro');
       erro.hidden = true; erro.setAttribute('role', 'alert'); editar.setAttribute('aria-expanded', 'false');
       const f = porForma('nichos', forma({ campos: [campoDoNome(), campoDoCanal(), campo({ chave: 'link', controle: Object.assign(texto(), { type: 'url', placeholder: 'https://' }), dica: 'Um site que ele mostra como exemplo. Pode ficar vazio.', ler: (v) => v.trim() || null })],
-        rotulo: 'Salvar nicho', salvar: (v) => salvarNicho(slug, v), aoMudar: repintar }), doNicho(slug));
+        rotulo: 'Salvar nicho', salvar: (_todos, mudados) => salvarNicho(slug, mudados), aoMudar: repintar }), doNicho(slug));
       f.caixa.hidden = true;
       editar.addEventListener('click', () => { f.caixa.hidden = !f.caixa.hidden; editar.setAttribute('aria-expanded', String(!f.caixa.hidden)); });
       trocar.addEventListener('click', async () => {
@@ -320,6 +325,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
       });
       textos.append(nome, detalhe); topo.append(textos, editar, trocar); li.append(topo, erro, f.caixa); lista.append(li);
       return (n) => {
+        f.atualizar(n);
         nome.textContent = n.nome; detalhe.textContent = `${ESTADOS[n.estado]}, ${CANAIS.find(([c]) => c === n.canal)?.[1] ?? n.canal}`;
         trocar.textContent = n.estado === 'ativo' ? 'Pausar' : 'Ativar';
         for (const b of [editar, trocar]) b.setAttribute('aria-label', `${b.textContent} ${n.nome}`);

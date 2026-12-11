@@ -382,6 +382,37 @@ test("Textos: resposta atrasada de uma versão não aparece no lugar da escolhid
   assert.equal(await r.locator(".pc-antigo").textContent(), "dois");
 });
 
+test("duas abas no mesmo nicho e nas listas: a velha manda só o que mudou, e passa a mostrar o que a outra salvou", sem, async (t) => {
+  const { p, nova, banco, estado } = await abrir(t), q = await nova();
+  const fila = async (pagina) => { const s = await abrirSecao(pagina, "Fila"); return { s, nicho: s.locator(".pc-por-nicho .pc-forma:visible") }; };
+  const a = await fila(p), b = await fila(q);
+  await b.nicho.getByLabel("Quem entra na fila").fill("quartzo");
+  await b.nicho.getByRole("button", { name: "Salvar este nicho" }).click();
+  await b.s.locator(".pc-falta").waitFor({ state: "hidden" });
+  await b.s.getByLabel("Franquias que ele pula").fill("Franquia Nova");
+  await b.s.getByRole("button", { name: "Salvar listas" }).click();
+  await b.s.locator(".pc-falta").waitFor({ state: "hidden" });
+
+  await a.nicho.getByLabel("Quem fica de fora").fill("lápide");
+  const nichos = await abrirSecao(p, "Nichos");
+  await nichos.getByRole("button", { name: "Pausar Marmoraria" }).click();
+  await nichos.getByRole("button", { name: "Ativar Marmoraria" }).waitFor();
+  const n = await lerNicho(banco, "vendas", "marmoraria");
+  assert.deepEqual([n.estado, n.entra, n.corta], ["pausado", ["quartzo"], []]);
+  assert.equal(await a.nicho.getByLabel("Quem entra na fila").inputValue(), "quartzo", "o campo em que ninguém mexeu acompanha o banco");
+  assert.equal(await a.nicho.getByLabel("Quem fica de fora").inputValue(), "lápide", "o digitado fica");
+  await a.nicho.getByRole("button", { name: "Salvar este nicho" }).click();
+  await a.nicho.getByRole("button", { name: "Desfazer" }).waitFor({ state: "hidden" });
+
+  await a.s.getByLabel("Outros nomes que ele pula").fill("loja isca");
+  await a.s.getByRole("button", { name: "Salvar listas" }).click();
+  await a.s.locator(".pc-falta").waitFor({ state: "hidden" });
+  assert.equal(await a.s.getByLabel("Franquias que ele pula").inputValue(), "Franquia Nova");
+  const l = await lerListas(banco, "vendas");
+  assert.deepEqual([l.franquias, l.ignorar], [["Franquia Nova"], ["loja isca"]]);
+  assert.deepEqual(estado.pedidos.slice(2), [["nicho", { nicho: { slug: "marmoraria" }, estado: "pausado" }], ["nicho", { nicho: { slug: "marmoraria", corta: ["lápide"] } }], ["listas", { listas: { ignorar: ["loja isca"] } }]]);
+});
+
 test("banco fora do ar: as seções dizem, o bloco do agente segue editável, e tentar de novo traz o resto", sem, async (t) => {
   const { p, estado, bloco } = await abrir(t, { falhar: ["config"] });
   await p.locator(".pc-resumo", { hasText: "não deu para ler" }).first().waitFor();

@@ -6,7 +6,7 @@ import { erro } from "../../ops/comum/util.mjs";
 import { cidadesDoNicho } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
-import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { normalizar } from "../../ops/prospeccao/regras.mjs";
 import { CHAVES_DE_TEXTO, lerTexto, listarTextos, novaVersao } from "../../ops/prospeccao/textos.mjs";
 
@@ -118,6 +118,20 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     },
   };
 
+  // Ler, juntar e gravar numa transação só, com o agente travado: duas abas nunca apagam a mudança uma da outra.
+  const noAgente = (agente, fazer) => banco.transacao(async (q) => { const tx = { consultar: q }; await travarAgente(tx, agente); return fazer(tx); });
+  async function gravarNicho(tx, agente, nicho, estado) {
+    const novo = nicho.slug === undefined, atual = novo ? null : await lerNicho(tx, agente, nicho.slug, { travar: true });
+    if (!novo && !atual) throw erro(404, "Esse nicho não existe mais.");
+    const salvos = await listarNichos(tx, agente), { estado: estadoAtual, versao: _versao, ...campos } = atual ? paraConfig(atual) : {};
+    const n = validarNicho({ ...campos, ...nicho, ...(novo && { slug: slugDoNicho(nicho.nome, salvos.map((s) => s.slug)) }) });
+    const chave = ({ nome, canal }) => `${canal} ${normalizar(nome)}`;
+    const igual = atual && chave(atual) === chave(n) ? null : salvos.find((s) => s.slug !== n.slug && chave(s) === chave(n));
+    if (igual) throw erro(409, `Já existe um nicho com o nome "${igual.nome}".`);
+    await salvarNicho(tx, { agente, nicho: n, estado: estado ?? estadoAtual });
+    return { nicho: paraConfig(await lerNicho(tx, agente, n.slug)) };
+  }
+
   const escritas = {
     async "lead/assumir"(agente, dados) {
       const id = idDoLead(dados.id);
@@ -147,20 +161,15 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
         throw e;
       }
     },
-    // Sem `slug`, é um nicho novo. Sem `estado`, vale o que ele já tem: quem edita as buscas não reativa um nicho pausado.
+    // Sem `slug`, é um nicho novo e vem inteiro. Com `slug`, só o que mudou: o resto, e o estado, ficam como estão no banco.
     async nicho(agente, { nicho, estado }) {
-      const salvos = await listarNichos(banco, agente), novo = nicho?.slug === undefined;
-      const n = validarNicho(novo ? { ...nicho, slug: slugDoNicho(nicho?.nome, salvos.map((s) => s.slug)) } : nicho);
-      const atual = salvos.find((s) => s.slug === n.slug), chave = ({ nome, canal }) => `${canal} ${normalizar(nome)}`;
-      const igual = atual && chave(atual) === chave(n) ? null : salvos.find((s) => s !== atual && chave(s) === chave(n));
-      if (igual) throw erro(409, `Já existe um nicho com o nome "${igual.nome}".`);
-      await salvarNicho(banco, { agente, nicho: n, estado: estado ?? atual?.estado });
-      return { nicho: paraConfig(await lerNicho(banco, agente, n.slug)) };
+      if (nicho === null || typeof nicho !== "object" || Array.isArray(nicho)) throw erro(400, "O nicho deve ser um objeto.");
+      return noAgente(agente, (tx) => gravarNicho(tx, agente, nicho, estado));
     },
     // Cada seção manda só as listas dela; as outras ficam como estão.
     async listas(agente, { listas }) {
       validarListas(listas);
-      return { listas: await salvarListas(banco, agente, { ...await lerListas(banco, agente), ...listas }) };
+      return noAgente(agente, async (tx) => ({ listas: await salvarListas(tx, agente, { ...await lerListas(tx, agente), ...listas }) }));
     },
     // Sempre uma versão nova: `voltarPara` grava de novo o texto da versão antiga.
     async texto(agente, dados) {

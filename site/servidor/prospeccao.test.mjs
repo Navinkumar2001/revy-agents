@@ -267,11 +267,12 @@ test("config: nichos com estado (rascunho também), listas e a última versão d
 test("nicho: cria sem slug, edita sem mexer no estado, pausa, e a expressão torta diz o campo", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const r = rotas(t, banco);
-  await assert.rejects(r.escrever("nicho", { nicho: { ...NICHO, entra: ["mar(mor"] }, estado: "ativo" }), (e) => e.status === 400 && /entra/.test(e.message));
   for (const nicho of [undefined, null, "x", []]) await assert.rejects(r.escrever("nicho", { nicho }), { status: 400 });
   assert.deepEqual(await listarNichos(banco, "vendas"), []);
 
   const { slug: _, ...semSlug } = NICHO;
+  await assert.rejects(r.escrever("nicho", { nicho: { ...semSlug, entra: ["mar(mor"] }, estado: "ativo" }), (e) => e.status === 400 && /entra/.test(e.message));
+  assert.deepEqual(await listarNichos(banco, "vendas"), []);
   const { nicho } = await r.escrever("nicho", { nicho: { ...semSlug, nome: "Pet shop" }, estado: "ativo" });
   assert.deepEqual(nicho, { ...NICHO, slug: "pet-shop", nome: "Pet shop", link: null, estado: "ativo", versao: 1 });
   await assert.rejects(r.escrever("nicho", { nicho: { ...semSlug, nome: "pet SHOP" }, estado: "ativo" }), (e) => e.status === 409 && /Já existe.*Pet shop/.test(e.message));
@@ -293,6 +294,35 @@ test("nicho: nome repetido que já estava salvo não impede de editar os dois", 
   for (const [slug, canal] of [["moveis", "whatsapp"], ["moveis-b", "whatsapp"], ["moveis-ig", "instagram"]]) await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug, canal, nome: "Móveis" }, estado: "ativo" });
   const r = rotas(t, banco);
   assert.deepEqual((await r.escrever("nicho", { nicho: { ...NICHO, slug: "moveis", nome: "Móveis", buscas: ["sofá"] } })).nicho.buscas, ["sofá"]);
+});
+
+test("nicho em duas abas: a que ficou velha manda só o que mudou, e o que a outra salvou fica", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, notaMin: 4.5, preco: [997] }, estado: "ativo" });
+  const r = rotas(t, banco);
+  await r.escrever("nicho", { nicho: { slug: "marmoraria", entra: ["quartzo"] } }); // aba B
+  const { nicho } = await r.escrever("nicho", { nicho: { slug: "marmoraria" }, estado: "pausado" }); // aba A, aberta antes, só pausa
+  assert.deepEqual(nicho, { ...NICHO, entra: ["quartzo"], notaMin: 4.5, preco: [997], link: null, estado: "pausado", versao: 3 });
+  assert.equal((await r.escrever("nicho", { nicho: { slug: "marmoraria", buscas: ["pedra"] } })).nicho.estado, "pausado");
+  await assert.rejects(r.escrever("nicho", { nicho: { slug: "marmoraria", entra: ["mar(mor"] } }), { status: 400 });
+  await assert.rejects(r.escrever("nicho", { nicho: { slug: "nao-existe", entra: ["x"] } }), { status: 404, message: "Esse nicho não existe mais." });
+  assert.deepEqual((await lerNicho(banco, "vendas", "marmoraria")).entra, ["quartzo"]);
+});
+
+test("gravações ao mesmo tempo: campos e listas diferentes ficam todos, e o nome repetido só entra uma vez", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const r = rotas(t, banco), { slug: _, ...semSlug } = NICHO;
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
+  for (let i = 0; i < 8; i++) {
+    await Promise.all([
+      r.escrever("nicho", { nicho: { slug: "marmoraria", entra: [`e${i}`] } }), r.escrever("nicho", { nicho: { slug: "marmoraria", corta: [`c${i}`] } }), r.escrever("nicho", { nicho: { slug: "marmoraria", buscas: [`b${i}`] } }),
+      r.escrever("listas", { listas: { regiao: [`r${i}`] } }), r.escrever("listas", { listas: { franquias: [`f${i}`] } }), r.escrever("listas", { listas: { ignorar: [`g${i}`] } }),
+    ]);
+    const n = await lerNicho(banco, "vendas", "marmoraria"), l = await lerListas(banco, "vendas");
+    assert.deepEqual([n.entra[0], n.corta[0], n.buscas[0], l.regiao[0], l.franquias[0], l.ignorar[0]], [`e${i}`, `c${i}`, `b${i}`, `r${i}`, `f${i}`, `g${i}`]);
+    const criados = await Promise.allSettled([1, 2].map(() => r.escrever("nicho", { nicho: { ...semSlug, nome: `Pet shop ${i}` }, estado: "ativo" })));
+    assert.deepEqual(criados.map((c) => c.reason?.status ?? "criou").sort(), [409, "criou"]);
+  }
 });
 
 test("listas: o que não veio continua como está; lista torta é 400 e não grava", comBanco, async (t) => {
