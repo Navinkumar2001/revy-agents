@@ -14,7 +14,7 @@ import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
 import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
-import { descreverHorario, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
+import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
 import { acaoRotina, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
@@ -745,8 +745,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               try { const atual = lerDaEmpresa(raiz,donoAtual,p.caminho); return {...p,atual,mudou:sha(atual) !== p.base}; }
               catch { return {...p,atual:null,mudou:true}; }
             });
-            if (!filaMultipessoa(raiz)) return json(200,{pendentes:lista});
-            return json(200,{pendentes:lista.map(p => p.tipo === 'cron' ? {...p,quandoTexto:descreverHorario(p.horario)} : p),multipessoa:true});
+            // O horário em palavras vai nos dois modos; `personalizado` diz à tela que o cron cru vai na dica.
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
+            return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
         const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/escrita','/api/claude-code/navegador',...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar','/api/canal-whatsapp/desconectar'] : []),'/api/composio/atualizar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/ligar','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : [])];

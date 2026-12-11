@@ -218,6 +218,14 @@ test('fila de uma pessoa (sem multipessoa): cartão como hoje e nada de pop-up',
   assert.equal(await p.locator('dialog.fila-det').count(), 0);
 });
 
+test('fila de uma pessoa: a rotina proposta mostra o horário em palavras; o personalizado guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async t => {
+  const cron = (id, horario, quandoTexto, personalizado) => ({ id, tipo: 'cron', pessoa: 'ana', horario, quandoTexto, ...(personalizado && { personalizado }), pedido: 'resumir a caixa', enviaPara: [], acoes: [], criado: Date.now() });
+  const p = await pagina(t, { contexto: 'painel', pendentes: [cron('c1', '25 9 * * *', 'Todo dia, às 09:25'), cron('c2', '0 8 */2 * *', 'Horário personalizado', true)] });
+  await p.click('#notif-botao'); await p.waitForSelector('.fila-card');
+  const horarios = await p.locator('.fila-fatos dt', { hasText: 'Horário' }).evaluateAll(dts => dts.map(dt => [dt.nextElementSibling.textContent, dt.nextElementSibling.title]));
+  assert.deepEqual(horarios, [['Todo dia, às 09:25', ''], ['Horário personalizado', '0 8 */2 * *']]);
+});
+
 test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje', { skip: !CHROME, timeout: 60000 }, async t => {
   const pendentes = [];
   const p = await pagina(t, { contexto: 'painel', pendentes });
