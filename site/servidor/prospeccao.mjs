@@ -1,19 +1,21 @@
-// Rotas do painel para o agente de Prospecção (/api/prospeccao/<agente>/*): o Quadro de leads e a Busca. Só montam as
+// Rotas do painel para o agente de Prospecção (/api/prospeccao/<agente>/*): o Quadro de leads, a Busca e o Configurar. Só montam as
 // respostas: as regras ficam em ops/prospeccao/. Cada função devolve o corpo JSON ou lança erro(status, mensagem); o
 // server.mjs cuida de dono, CSRF e origem, e do 404 com o módulo desligado. O telefone do lead não sai daqui.
-import { lerAgentes, tipoDoAgente } from "../../ops/agente/agentes.mjs";
+import { lerAgentes, slugDoNome, tipoDoAgente } from "../../ops/agente/agentes.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { cidadesDoNicho } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
-import { lerListas, listarNichos } from "../../ops/prospeccao/nichos.mjs";
+import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { normalizar } from "../../ops/prospeccao/regras.mjs";
+import { CHAVES_DE_TEXTO, lerTexto, listarTextos, novaVersao } from "../../ops/prospeccao/textos.mjs";
 
 // /api/prospeccao/<agente>/<ação>; a ação pode ter barra ("lead/assumir").
 const CAMINHO = /^\/api\/prospeccao\/([^/]+)\/(.+)$/;
 const partes = (caminho) => { const [, agente, acao] = CAMINHO.exec(caminho) ?? []; return { agente, acao }; };
 
 // As ações que escrevem, na lista de POST do server.mjs. Toda chave de `escritas` (abaixo) entra aqui.
-const ACOES_POST = Object.freeze(["lead/assumir", "buscar"]);
+const ACOES_POST = Object.freeze(["lead/assumir", "buscar", "nicho", "listas", "texto"]);
 export const ehRotaPostProspeccao = (caminho) => ACOES_POST.includes(partes(caminho).acao);
 
 /** Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); leads e buscas precisam de `consultar` e `transacao`. */
@@ -48,6 +50,21 @@ function idDoLead(v) {
   return id;
 }
 
+// O nicho como o Configurar lê e manda de volta: os campos dele, mais o estado e a versão.
+const paraConfig = ({ id, agente, atualizado, ...nicho }) => nicho;
+
+// O slug é interno: sai do nome, sem repetir, dentro do limite de `validarNicho` (2 a 40).
+function slugDoNicho(nome, existentes) {
+  const slug = slugDoNome(String(nome ?? "").slice(0, 30), []);
+  return slugDoNome(slug.length < 2 ? `nicho-${slug}` : slug, existentes);
+}
+
+function versaoDoTexto(v) {
+  const n = Number(v);
+  if (!/^\d+$/.test(String(v)) || n < 1 || n > 2 ** 31 - 1) throw erro(400, "Versão do texto inválida.");
+  return n;
+}
+
 /**
  * `buscas` é o criarBuscas do processo (ops/prospeccao/busca.mjs). Rota nova: uma função em `leituras` ou em `escritas`
  * (e, se escreve, o nome dela em ACOES_POST). Todas recebem o id de um agente de prospecção já conferido.
@@ -61,6 +78,12 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     return new Map(rows.map((r) => [Number(r.lead), Number(r.ts)]));
   }
   const cardDe = async (lead) => paraCard(lead, (await ultimasMensagens(lead.agente, lead.id)).get(lead.id));
+  async function textoDoAgente(agente, chave, versao) {
+    if (!CHAVES_DE_TEXTO.includes(chave)) throw erro(400, "Esse texto não existe.");
+    const texto = await lerTexto(banco, agente, chave, versao);
+    if (!texto) throw erro(404, versao === undefined ? "Esse texto ainda não foi escrito." : "Essa versão do texto não existe.");
+    return texto;
+  }
   const doAgente = (lead, agente) => { if (lead?.agente !== agente) throw erro(404, "Lead não encontrado."); return lead; };
 
   const leituras = {
@@ -84,6 +107,14 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     async buscas(agente) {
       const [ultimas, ativos, listas] = await Promise.all([buscas.ultimas(agente, 10), listarNichos(banco, agente, { estados: ["ativo"] }), lerListas(banco, agente)]);
       return { buscas: ultimas, opcoes: ativos.map((n) => ({ slug: n.slug, nome: n.nome, cidades: cidadesDoNicho(n, listas).map((c) => c.nome) })) };
+    },
+    async config(agente) {
+      const [nichos, listas, textos] = await Promise.all([listarNichos(banco, agente), lerListas(banco, agente), listarTextos(banco, agente)]);
+      return { nichos: nichos.map(paraConfig), listas, textos };
+    },
+    async texto(agente, consulta) {
+      const versao = consulta.get("versao");
+      return { texto: await textoDoAgente(agente, consulta.get("chave"), versao === null ? undefined : versaoDoTexto(versao)) };
     },
   };
 
@@ -115,6 +146,27 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
         if (nome && e.status === 400) throw erro(400, `A cidade "${nome.slice(0, 60)}" não está mais entre as cadastradas. Escolha outra da lista.`);
         throw e;
       }
+    },
+    // Sem `slug`, é um nicho novo. Sem `estado`, vale o que ele já tem: quem edita as buscas não reativa um nicho pausado.
+    async nicho(agente, { nicho, estado }) {
+      const salvos = await listarNichos(banco, agente), novo = nicho?.slug === undefined;
+      const n = validarNicho(novo ? { ...nicho, slug: slugDoNicho(nicho?.nome, salvos.map((s) => s.slug)) } : nicho);
+      const atual = salvos.find((s) => s.slug === n.slug), chave = ({ nome, canal }) => `${canal} ${normalizar(nome)}`;
+      const igual = atual && chave(atual) === chave(n) ? null : salvos.find((s) => s !== atual && chave(s) === chave(n));
+      if (igual) throw erro(409, `Já existe um nicho com o nome "${igual.nome}".`);
+      await salvarNicho(banco, { agente, nicho: n, estado: estado ?? atual?.estado });
+      return { nicho: paraConfig(await lerNicho(banco, agente, n.slug)) };
+    },
+    // Cada seção manda só as listas dela; as outras ficam como estão.
+    async listas(agente, { listas }) {
+      validarListas(listas);
+      return { listas: await salvarListas(banco, agente, { ...await lerListas(banco, agente), ...listas }) };
+    },
+    // Sempre uma versão nova: `voltarPara` grava de novo o texto da versão antiga.
+    async texto(agente, dados) {
+      const texto = "voltarPara" in dados ? (await textoDoAgente(agente, dados.chave, versaoDoTexto(dados.voltarPara))).texto : dados.texto;
+      const versao = await novaVersao(banco, { agente, chave: dados.chave, texto, autor: "dono" });
+      return { texto: await textoDoAgente(agente, dados.chave, versao) };
     },
   };
 

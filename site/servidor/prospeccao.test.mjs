@@ -13,7 +13,8 @@ import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { criarBuscas } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, conferir, hashDoTexto } from "../../ops/prospeccao/etapas.mjs";
 import { inserirLead, lerLead, mensagensDoLead, paraLeitura } from "../../ops/prospeccao/leads.mjs";
-import { salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { novaVersao } from "../../ops/prospeccao/textos.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
 import { bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from "./prospeccao.mjs";
 import { criarServidor } from "./server.mjs";
@@ -196,8 +197,8 @@ test("assumir: lead de outro agente dá 404 e não muda; pedido torto dá 400", 
 test("agente que não existe ou de outro tipo dá 404 em toda rota", async (t) => {
   const r = rotas(t, { consultar: async () => { throw new Error("abriu o banco"); } });
   for (const id of ["sumido", "comum", "revy", "A B"]) {
-    for (const acao of ["leads", "hoje", "lead", "buscas"]) await assert.rejects(r.ler(acao, { id: "1" }, id), { status: 404 }, `${id}/${acao}`);
-    await assert.rejects(r.escrever("buscar", { nicho: "marmoraria" }, id), { status: 404 });
+    for (const acao of ["leads", "hoje", "lead", "buscas", "config", "texto"]) await assert.rejects(r.ler(acao, { id: "1", chave: "roteiro" }, id), { status: 404 }, `${id}/${acao}`);
+    for (const [acao, dados] of [["buscar", { nicho: "marmoraria" }], ["nicho", { nicho: NICHO }], ["listas", { listas: {} }], ["texto", { chave: "roteiro", texto: "x" }]]) await assert.rejects(r.escrever(acao, dados, id), { status: 404 }, `${id}/${acao}`);
   }
   assert.equal(await r.ler("sumida"), undefined);
 });
@@ -248,9 +249,87 @@ test("buscas: as opções são só o que a Busca de verdade aceita", comBanco, a
     ["sem-cidade", "Canoas+Porto Alegre", "pronta"], ["sem-cidade", "Canoas", "pronta"], ["sem-cidade", "Porto Alegre", "pronta"]]);
 });
 
+test("config: nichos com estado (rascunho também), listas e a última versão de cada texto, só deste agente", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "vidro", nome: "Vidraçaria" } });
+  await salvarNicho(banco, { agente: "outras", nicho: { ...NICHO, slug: "moveis", nome: "Móveis" }, estado: "ativo" });
+  await salvarListas(banco, "vendas", { franquias: ["Rede Exemplo"] });
+  for (const texto of ["um", "dois"]) await novaVersao(banco, { agente: "vendas", chave: "roteiro", texto, autor: "dono" });
+  await novaVersao(banco, { agente: "outras", chave: "rotina", texto: "x", autor: "dono" });
+  const { nichos, listas, textos, ...resto } = await rotas(t, banco).ler("config");
+  assert.deepEqual(resto, {});
+  assert.deepEqual(nichos, [{ ...NICHO, link: null, estado: "ativo", versao: 1 }, { ...NICHO, slug: "vidro", nome: "Vidraçaria", link: null, estado: "rascunho", versao: 1 }]);
+  assert.deepEqual(listas, { franquias: ["Rede Exemplo"], regiao: [], cidades: [], ignorar: [], persona: null });
+  assert.deepEqual(textos.map(({ criado, ...x }) => [x, Number.isFinite(Date.parse(criado))]), [[{ chave: "roteiro", versao: 2, autor: "dono" }, true]]);
+});
+
+test("nicho: cria sem slug, edita sem mexer no estado, pausa, e a expressão torta diz o campo", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const r = rotas(t, banco);
+  await assert.rejects(r.escrever("nicho", { nicho: { ...NICHO, entra: ["mar(mor"] }, estado: "ativo" }), (e) => e.status === 400 && /entra/.test(e.message));
+  for (const nicho of [undefined, null, "x", []]) await assert.rejects(r.escrever("nicho", { nicho }), { status: 400 });
+  assert.deepEqual(await listarNichos(banco, "vendas"), []);
+
+  const { slug: _, ...semSlug } = NICHO;
+  const { nicho } = await r.escrever("nicho", { nicho: { ...semSlug, nome: "Pet shop" }, estado: "ativo" });
+  assert.deepEqual(nicho, { ...NICHO, slug: "pet-shop", nome: "Pet shop", link: null, estado: "ativo", versao: 1 });
+  await assert.rejects(r.escrever("nicho", { nicho: { ...semSlug, nome: "pet SHOP" }, estado: "ativo" }), (e) => e.status === 409 && /Já existe.*Pet shop/.test(e.message));
+  // O nome mudou e o slug ficou: um nicho novo com o nome antigo não cai em cima dele.
+  await r.escrever("nicho", { nicho: { ...NICHO, slug: "pet-shop", nome: "Casa de ração" } });
+  assert.equal((await r.escrever("nicho", { nicho: { ...semSlug, nome: "Pet shop" }, estado: "ativo" })).nicho.slug, "pet-shop-2");
+  for (const nome of ["É", "3D", "!!", "a".repeat(60)]) assert.ok((await r.escrever("nicho", { nicho: { ...semSlug, nome }, estado: "ativo" })).nicho.slug, nome);
+
+  const pausado = await r.escrever("nicho", { nicho: { ...NICHO, slug: "pet-shop", nome: "Casa de ração" }, estado: "pausado" });
+  assert.deepEqual([pausado.nicho.estado, pausado.nicho.versao], ["pausado", 3]);
+  assert.equal((await r.escrever("nicho", { nicho: { ...NICHO, slug: "pet-shop", nome: "Casa de ração", buscas: ["ração"] } })).nicho.estado, "pausado", "salvar sem dizer o estado não reativa");
+  await assert.rejects(r.escrever("nicho", { nicho: { ...NICHO, slug: "pet-shop", nome: "Pet shop" } }), { status: 409 });
+  await assert.rejects(r.escrever("nicho", { nicho: { ...NICHO, slug: "pet-shop", nome: "Casa de ração" }, estado: "ligado" }), { status: 400 });
+  assert.equal(await lerNicho(banco, "outras", "pet-shop"), null);
+});
+
+test("nicho: nome repetido que já estava salvo não impede de editar os dois", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [slug, canal] of [["moveis", "whatsapp"], ["moveis-b", "whatsapp"], ["moveis-ig", "instagram"]]) await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug, canal, nome: "Móveis" }, estado: "ativo" });
+  const r = rotas(t, banco);
+  assert.deepEqual((await r.escrever("nicho", { nicho: { ...NICHO, slug: "moveis", nome: "Móveis", buscas: ["sofá"] } })).nicho.buscas, ["sofá"]);
+});
+
+test("listas: o que não veio continua como está; lista torta é 400 e não grava", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await salvarListas(banco, "vendas", { persona: "Alex", franquias: ["Rede Exemplo"], cidades: NICHO.cidades });
+  const r = rotas(t, banco);
+  const { listas } = await r.escrever("listas", { listas: { regiao: ["Canoas"], franquias: [] } });
+  assert.deepEqual(listas, { franquias: [], regiao: ["Canoas"], cidades: NICHO.cidades, ignorar: [], persona: "Alex" });
+  for (const ruim of [undefined, null, [], "x", { cidades: [{ nome: "Canoas", lat: 900, lon: 0 }] }, { outra: [] }]) await assert.rejects(r.escrever("listas", { listas: ruim }), { status: 400 });
+  assert.deepEqual(await lerListas(banco, "vendas"), listas);
+  assert.deepEqual((await lerListas(banco, "outras")).regiao, []);
+});
+
+test("texto: salvar cria versão e voltar a uma antiga também; nenhuma é mudada", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const r = rotas(t, banco);
+  await assert.rejects(r.ler("texto", { chave: "roteiro" }), { status: 404 });
+  assert.equal((await r.escrever("texto", { chave: "roteiro", texto: "um" })).texto.versao, 1);
+  assert.equal((await r.escrever("texto", { chave: "roteiro", texto: "dois" })).texto.versao, 2);
+  const { texto } = await r.escrever("texto", { chave: "roteiro", voltarPara: 1 });
+  assert.deepEqual([texto.versao, texto.texto, texto.autor], [3, "um", "dono"]);
+  const versoes = [];
+  for (const versao of ["1", "2", "3"]) versoes.push((await r.ler("texto", { chave: "roteiro", versao })).texto.texto);
+  assert.deepEqual(versoes, ["um", "dois", "um"]);
+  assert.equal((await r.ler("texto", { chave: "roteiro" })).texto.versao, 3);
+
+  for (const versao of ["9"]) await assert.rejects(r.ler("texto", { chave: "roteiro", versao }), { status: 404 });
+  for (const versao of ["0", "-1", "1.5", "x", "99999999999"]) await assert.rejects(r.ler("texto", { chave: "roteiro", versao }), { status: 400 }, versao);
+  await assert.rejects(r.ler("texto", { chave: "segredo" }), { status: 400 });
+  await assert.rejects(r.escrever("texto", { chave: "roteiro", voltarPara: 9 }), { status: 404 });
+  for (const dados of [{ chave: "roteiro" }, { chave: "roteiro", texto: " " }, { chave: "roteiro", voltarPara: "x" }, { chave: "roteiro", voltarPara: null }, { chave: "segredo", texto: "x" }, { chave: "segredo", voltarPara: 1 }]) await assert.rejects(r.escrever("texto", dados), { status: 400 }, JSON.stringify(dados));
+  await assert.rejects(r.ler("texto", { chave: "roteiro" }, "outras"), { status: 404 });
+});
+
 test("ehRotaPostProspeccao: só as escritas que existem", () => {
-  for (const c of ["/api/prospeccao/vendas/buscar", "/api/prospeccao/vendas-2/lead/assumir"]) assert.equal(ehRotaPostProspeccao(c), true, c);
-  for (const c of ["/api/prospeccao/vendas/leads", "/api/prospeccao/buscar", "/api/prospeccao/vendas/buscar/x", "/api/prospeccao/vendas/constructor", "/api/esteira/buscar", "/api/prospeccao/a/b/buscar"]) assert.equal(ehRotaPostProspeccao(c), false, c);
+  for (const c of ["/api/prospeccao/vendas/buscar", "/api/prospeccao/vendas-2/lead/assumir", "/api/prospeccao/vendas/nicho", "/api/prospeccao/vendas/listas", "/api/prospeccao/vendas/texto"]) assert.equal(ehRotaPostProspeccao(c), true, c);
+  for (const c of ["/api/prospeccao/vendas/leads", "/api/prospeccao/vendas/config", "/api/prospeccao/buscar", "/api/prospeccao/vendas/buscar/x", "/api/prospeccao/vendas/constructor", "/api/esteira/buscar", "/api/prospeccao/a/b/buscar"]) assert.equal(ehRotaPostProspeccao(c), false, c);
 });
 
 test("servidor: só o dono lê e escreve, com CSRF e origem do painel", async (t) => {
@@ -268,6 +347,16 @@ test("servidor: só o dono lê e escreve, com CSRF e origem do painel", async (t
   assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, { "x-painel-csrf": "outro" })).status, 403);
   assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, { origin: "https://fora.example" })).status, 403);
   assert.equal((await mandar("/api/prospeccao/vendas/leads", {})).status, 404);
+  for (const acao of ["config", "texto?chave=roteiro"]) {
+    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, bia)).status, 403, acao);
+    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, {})).status, 401, acao);
+    assert.equal((await ler(`/api/prospeccao/comum/${acao}`)).status, 404, acao);
+  }
+  for (const acao of ["nicho", "listas", "texto"]) {
+    for (const cab of [bia, { "x-painel-csrf": "outro" }, { origin: "https://fora.example" }]) assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, cab)).status, 403, acao);
+    assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {})).status, 400, acao);
+    assert.equal((await mandar(`/api/prospeccao/comum/${acao}`, {})).status, 404, acao);
+  }
   assert.deepEqual(buscas.chamadas, []);
   assert.deepEqual(await mandar("/api/prospeccao/vendas/buscar", pedido), { status: 200, corpo: { busca: 9, avisos: ["um aviso"] } });
   assert.deepEqual(buscas.chamadas, [["iniciar", { agente: "vendas", nicho: "marmoraria", cidade: undefined }]]);
@@ -279,15 +368,15 @@ test("servidor: só o dono lê e escreve, com CSRF e origem do painel", async (t
 test("módulo desligado: rotas e página dão 404, na subida e depois dela", async (t) => {
   const banco = { consultar: async () => ({ rows: [] }) };
   const status = async ({ url, ana, ler, mandar }) => [
-    (await ler("/api/prospeccao/vendas/buscas")).status, (await mandar("/api/prospeccao/vendas/buscar", { nicho: "marmoraria" })).status, (await fetch(url + "/prospeccao?agente=vendas", { headers: ana })).status];
+    (await ler("/api/prospeccao/vendas/buscas")).status, (await ler("/api/prospeccao/vendas/config")).status, (await mandar("/api/prospeccao/vendas/buscar", { nicho: "marmoraria" })).status, (await fetch(url + "/prospeccao?agente=vendas", { headers: ana })).status];
   const desligado = await servidor(t, { raiz: workspace(t, { ligado: false }), banco });
   assert.equal(desligado.s.buscasDaProspeccao, null);
-  assert.deepEqual(await status(desligado), [404, 404, 404]);
+  assert.deepEqual(await status(desligado), [404, 404, 404, 404]);
   const raiz = workspace(t);
   const ligado = await servidor(t, { raiz, banco });
-  assert.deepEqual(await status(ligado), [200, 200, 200]);
+  assert.deepEqual(await status(ligado), [200, 200, 200, 200]);
   modulo(raiz, false);
-  assert.deepEqual(await status(ligado), [404, 404, 404]);
+  assert.deepEqual(await status(ligado), [404, 404, 404, 404]);
 });
 
 test("com o banco preguiçoso da produção, assumir, devolver e a Busca gravam", comBanco, async (t) => {
