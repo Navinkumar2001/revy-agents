@@ -179,6 +179,16 @@ test('Meu uso: leitura que falha diz "Não consegui ler agora" com Tentar de nov
   await foto(p, 'perfil-uso-lido-1440.png');
 });
 
+test('Meu uso: /api/estado com 200 mas hoje: null (o servidor não leu o uso) também é "Não consegui ler agora"', sem, async (t) => {
+  const { p } = await abrir(t, { modulos: {}, rotas: {
+    '**/api/estado': (r) => r.fulfill({ json: { avisos: ['consumo: uso indisponível'], consumo: { pessoas: [{ id: 'ana', hoje: null }] } } }),
+    '**/api/perfil/uso': (r) => r.fulfill({ json: { mes: [] } }),
+  } });
+  await p.locator('#hoje-total', { hasText: 'Não consegui ler agora.' }).waitFor();
+  assert.equal(await p.locator('#hoje-total + .tentar').textContent(), 'Tentar de novo');
+  assert.equal(await p.getByText(/Sem leitura|Nada usado hoje/).count(), 0, 'falha de leitura não parece vazio');
+});
+
 test('Meu uso do colaborador: sem a coluna Hoje (o consumo do dia é só do dono), nada de "sem leitura"', sem, async (t) => {
   const { p } = await abrir(t, { pessoa: 'bia', modulos: {}, rotas: { '**/api/perfil/uso': (r) => r.fulfill({ json: { mes: [] } }) } });
   await p.locator('#mes-total', { hasText: 'Nada usado este mês.' }).waitFor();

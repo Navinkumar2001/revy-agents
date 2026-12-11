@@ -85,8 +85,9 @@ async function carregarUso() {
     else {
       if (!r.ok) throw new Error();
       const eu = (await r.json()).consumo?.pessoas?.find(p => p.id === perfil.id);
-      if (!eu?.hoje) { total('hoje-total', 0, 'Sem leitura de hoje.'); }
-      else { total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []); }
+      // `hoje: null` é o servidor sem ler o uso (falha ou sem OpenClaw): erro de leitura, não dia vazio.
+      if (!eu?.hoje) throw new Error();
+      total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []);
     }
   } catch { semLeitura('hoje-total', 'hoje-modelos'); }
   try {
