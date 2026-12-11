@@ -135,11 +135,11 @@ function cidadesDaBusca(nicho, listas, cidade) {
 
 /**
  * @param {{ banco: { consultar: Function, transacao?: Function }, raiz: string, home?: string,
- *   executar?: Function, buscarHtml?: Function, agora?: () => number }} deps
+ *   executar?: Function, buscarHtml?: Function, agora?: () => number, cronometro?: () => number }} deps `cronometro`: ms, só para medir intervalos
  */
 export function criarBuscas({
   banco, raiz, home = homedir(), executar = executarPadrao, buscarHtml = buscarHtmlPadrao, agora = () => Date.now(),
-  tetoPorCidade = TETO_POR_CIDADE,
+  tetoPorCidade = TETO_POR_CIDADE, cronometro = () => performance.now(),
 }) {
   // Um container por vez na instalação: as buscas entram numa fila em memória.
   let cadeia = Promise.resolve();
@@ -222,10 +222,10 @@ export function criarBuscas({
     const sairam = {};
     const sai = (motivo) => { sairam[motivo] = (sairam[motivo] || 0) + 1; };
     const candidatos = [];
-    let devolvido = performance.now();
+    let devolvido = cronometro();
     for (const loja of lojas) {
       // Conferir as lojas é trabalho direto no processo do painel: a cada 50 ms ele volta a atender.
-      if (performance.now() - devolvido > 50) { await new Promise((ok) => setImmediate(ok)); devolvido = performance.now(); }
+      if (cronometro() - devolvido > 50) { await new Promise((ok) => setImmediate(ok)); devolvido = cronometro(); }
       if (vistos.has(loja.id)) { sai("duplicada no CSV"); continue; }
       vistos.add(loja.id);
       if (noEstado.has(loja.id)) { sai("já está no estado"); continue; }

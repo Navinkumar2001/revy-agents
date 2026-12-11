@@ -60,7 +60,7 @@ async function esperarEstado(b, id, estado) {
   assert.fail(`a busca ${id} não chegou a ${estado}: ${JSON.stringify(rows[0])}`);
 }
 
-async function preparar(t, { nicho = MARMORARIA, estado = "ativo", listas, exec = falso(), html = buscarHtml, projeto, tetoPorCidade } = {}) {
+async function preparar(t, { nicho = MARMORARIA, estado = "ativo", listas, exec = falso(), html = buscarHtml, projeto, tetoPorCidade, cronometro } = {}) {
   const b = await bancoDeTeste(t, { migrado: true });
   const { raiz, home } = pastas(t);
   if (projeto) {
@@ -69,7 +69,7 @@ async function preparar(t, { nicho = MARMORARIA, estado = "ativo", listas, exec 
   }
   await salvarNicho(b, { agente: "vendas", nicho, estado });
   if (listas) await salvarListas(b, "vendas", listas);
-  const buscas = criarBuscas({ banco: b, raiz, home, executar: exec.executar, buscarHtml: html, tetoPorCidade });
+  const buscas = criarBuscas({ banco: b, raiz, home, executar: exec.executar, buscarHtml: html, tetoPorCidade, cronometro });
   return { b, raiz, home, buscas, chamadas: exec.chamadas };
 }
 
@@ -304,18 +304,18 @@ test("expressão pesada demais: a busca falha dizendo o nicho, nada entra na fil
   await esperarEstado(b, (await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" })).id, "pronta");
 });
 
-test("expressões lentas, mas dentro do limite: entre uma loja e outra o painel responde", { skip: semBanco, timeout: 60_000 }, async (t) => {
-  // O nome que custa uns 20 ms nesta máquina, medido com a expressão já aquecida.
-  const expressao = `${"\\w*".repeat(5)}!`, r = new RegExp(expressao, "i");
-  let nome = "a".repeat(10), custo = 0;
-  while (custo < 20 && nome.length < 150) { nome += "aa"; const antes = performance.now(); r.test(`Marmoraria ${nome}`); custo = performance.now() - antes; }
-  const exec = falso({ csv: csvDe(Array(40).fill(nome)) });
-  const { b, buscas } = await preparar(t, { exec, nicho: { ...MARMORARIA, entra: [expressao] } });
-  let ultimo = performance.now(), maiorPausa = 0;
-  const relogio = setInterval(() => { maiorPausa = Math.max(maiorPausa, performance.now() - ultimo); ultimo = performance.now(); }, 5);
-  t.after(() => clearInterval(relogio));
-  await esperarEstado(b, (await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" })).id, "pronta");
-  assert.ok(maiorPausa < 10 * custo, `o painel ficou ${Math.round(maiorPausa)} ms parado, com ${Math.round(custo)} ms por loja`);
+test("conferindo as lojas, o painel volta a atender quando o relógio passa de 50 ms, e só então", { skip: semBanco }, async (t) => {
+  // O relógio é injetado: cada leitura anda `passo` ms. Cada leitura agenda uma marca para a próxima volta do painel;
+  // uma marca já contada na leitura seguinte quer dizer que o painel atendeu entre as duas.
+  const rodar = async (passo) => {
+    let agora = 0, marcas = 0, vezes = 0, antes = 0;
+    const cronometro = () => { if (marcas > antes) vezes++; antes = marcas; setImmediate(() => { marcas++; }); return (agora += passo); };
+    const { b, buscas } = await preparar(t, { exec: falso({ csv: csvDe(Array.from({ length: 30 }, (_, i) => `Marmoraria ${i}`)) }), cronometro });
+    await esperarEstado(b, (await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" })).id, "pronta");
+    return vezes;
+  };
+  assert.ok(await rodar(100) >= 30, "uma volta por loja");
+  assert.equal(await rodar(1), 0, "relógio parado: nenhuma volta à toa");
 });
 
 test("sem Docker a busca falha com o aviso, e a próxima ainda roda", { skip: semBanco }, async (t) => {
