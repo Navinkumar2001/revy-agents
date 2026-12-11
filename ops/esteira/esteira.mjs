@@ -328,7 +328,7 @@ export function criarEsteira({
       entrada.despacho = despacho;
       const pasta = pastaDeTrabalho(raiz, numero);
       const cmds = lerComandos(raiz, gravado.projeto);
-      const inicial = pedidoDaEtapa({ card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, falha });
+      const inicial = pedidoDaEtapa({ card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, retorno: falha ? { origem: "checagem", itens: [falha] } : null });
       let pedido = texto ?? inicial;
       if (texto && mensagens.length) pedido += `\n\nMensagens do dono:\n${mensagens.map((m) => `- ${m}`).join("\n")}`;
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
