@@ -32,6 +32,40 @@ test("todo código de saída do instalador está explicado", () => {
 
 test("README.md e AGENTS.md apontam para o INSTALAR.md; nenhum nome de dono no texto", () => {
   for (const arq of ["README.md", "AGENTS.md"]) assert.match(readFileSync(join(raizDoMotor(), arq), "utf8"), /INSTALAR\.md/, arq);
-  assert.ok(texto.length > 0);
   assert.doesNotMatch(texto, /gustavo|vanusa/i);
+});
+
+// O código do texto: cada linha de bloco cercado e cada trecho entre crases, com o que vem antes (para saber quem roda).
+function trechosDeCodigo(md) {
+  const trechos = [];
+  const partes = md.split(/^```.*$/m);
+  partes.forEach((parte, i) => {
+    if (i % 2 === 1) {
+      const antes = partes[i - 1].trim().split(/\r?\n/).slice(-3).join("\n");
+      for (const linha of parte.split(/\r?\n/).filter((l) => l.trim())) trechos.push({ codigo: linha, antes });
+    } else {
+      for (const linha of parte.split(/\r?\n/)) for (const [, codigo] of linha.matchAll(/`([^`]+)`/g)) trechos.push({ codigo, antes: linha });
+    }
+  });
+  return trechos;
+}
+
+test("nenhum comando do INSTALAR.md imprime o valor de variável de ambiente, o .env ou o log do gateway", () => {
+  const trechos = trechosDeCodigo(texto);
+  assert.ok(trechos.length > 50);
+  const PERIGOS = [
+    [/Get-ChildItem\s+Env:|\b(gci|ls|dir)\s+Env:/i, (c) => !/-ExpandProperty\s+Name|\)\.Name\b/.test(c)],
+    [/(^|[|;&(]\s*)env\b/, (c) => !/^\s*env\s*\|\s*cut -d= -f1\b/.test(c)],
+    [/\b(printenv|export -p|Get-Variable)\b/i, () => true],
+    [/\b(echo|printf|Write-Host|Write-Output)\b[^|]*\$/i, () => true],
+    [/\b(cat|type|Get-Content|gc|more|less|head|tail|grep|Select-String|notepad|code|nano|vi|vim)\b.*(\.env\b|brain-servico-)/i, () => true],
+  ];
+  for (const { codigo } of trechos) for (const [padrao, ruim] of PERIGOS) assert.ok(!(padrao.test(codigo) && ruim(codigo)), codigo);
+});
+
+test("todo sudo e todo enable-linger do INSTALAR.md vão para o terminal da pessoa", () => {
+  const PESSOA = /terminal (dela|da pessoa)/;
+  const comSenha = trechosDeCodigo(texto).filter(({ codigo }) => /(^|[\s;&|(])sudo\s|enable-linger/.test(codigo));
+  assert.ok(comSenha.length > 0);
+  for (const { codigo, antes } of comSenha) assert.match(antes, PESSOA, codigo);
 });
