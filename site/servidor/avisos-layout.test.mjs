@@ -219,3 +219,42 @@ test('Mapa: salvar o token do navegador diz "Token salvo" no aviso, não numa li
   await p.locator('.toast', { hasText: 'Token salvo. Reinicie o gateway para o navegador valer.' }).waitFor();
   assert.equal(await p.locator('.navegador').getByText('Token salvo. Reinicie').count(), 0);
 });
+
+// O prazo para só enquanto o mouse está em cima ou o foco está dentro; acabou um e o outro, ele recomeça.
+test('Desfazer com foco posto pelo código: passar o mouse e sair recomeça o prazo (o aviso não fica preso)', sem, async (t) => {
+  const { p } = await abrir(t, '/');
+  await p.locator('#trilho').waitFor();
+  await p.mouse.move(5, 5);
+  await p.evaluate(async () => {
+    document.activeElement?.blur();
+    const { mostrarAviso } = await import('/toast.mjs');
+    window.__aviso = [];
+    mostrarAviso('Conversa apagada', { ms: 500, focar: true, acao: { texto: 'Desfazer', fazer() {} }, aoSumir: () => window.__aviso.push('sumiu') });
+  });
+  const botao = p.locator('.toast-acao');
+  assert.equal(await botao.evaluate((b) => b === document.activeElement), true, 'o foco foi para o Desfazer');
+  await p.locator('.toast').hover();
+  await p.waitForTimeout(800);
+  assert.equal(await p.locator('.toast').count(), 1, 'com o mouse em cima, o aviso fica');
+  await p.mouse.move(5, 5);
+  await p.waitForFunction(() => window.__aviso.length === 1, null, { timeout: 2000 });
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu']);
+  assert.equal(await p.locator('.toast').count(), 0);
+});
+
+test('mouse e foco juntos: sair com o mouse não solta enquanto o foco (posto pela pessoa) está dentro; sair dos dois solta', sem, async (t) => {
+  const { p } = await abrir(t, '/');
+  await p.locator('#trilho').waitFor();
+  await p.mouse.move(5, 5);
+  await avisar(p, 'Histórico apagado', { ms: 500, acao: 'Desfazer' });
+  await p.evaluate(() => { const ultimo = [...document.querySelectorAll('a[href],button:not([disabled])')].filter((b) => !b.closest('.toast') && b.offsetParent).at(-1); ultimo.focus(); });
+  const botao = p.locator('.toast-acao');
+  for (let i = 0; i < 5 && !(await botao.evaluate((b) => b === document.activeElement)); i++) await p.keyboard.press('Tab');
+  await p.locator('.toast').hover();
+  await p.mouse.move(5, 5);
+  await p.waitForTimeout(800);
+  assert.equal(await p.locator('.toast').count(), 1, 'o foco dentro segura o prazo');
+  await p.evaluate(() => document.activeElement.blur());
+  await p.waitForFunction(() => window.__aviso.length === 1, null, { timeout: 2000 });
+  assert.deepEqual(await p.evaluate(() => window.__aviso), ['sumiu']);
+});

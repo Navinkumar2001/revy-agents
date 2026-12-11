@@ -1,6 +1,7 @@
 // Aviso que some sozinho (toast): o jeito único de o painel dizer que algo deu certo. Erro de campo fica junto do campo.
 // O estilo `.toast` mora em casca.css; o contêiner é um `role="status"` para o leitor de tela anunciar texto e ação.
-// `acao` ({ texto, fazer }) põe um botão no aviso (Desfazer); com o mouse em cima ou o foco nele, o prazo para.
+// `acao` ({ texto, fazer }) põe um botão no aviso (Desfazer); com o mouse em cima ou o foco nele, o prazo para e,
+// quando os dois saem, recomeça.
 // `aoSumir(motivo)` roda quando o aviso vai embora sem a ação: 'prazo', ou 'saida' quando a página sai ou a aba some
 // (encerrarPendentes: quem grava nessa hora usa fetch com keepalive, porque a página pode não voltar).
 // `focar`: se o foco se perdeu (o botão que apagou sumiu da tela), vai para o botão da ação; esse foco não para o prazo.
@@ -76,11 +77,18 @@ function mostrar(texto, { ms = 2600, acao, aoSumir, focar, voltarFoco } = {}) {
     b.addEventListener('click', () => { sumir('acao'); acao.fazer(); });
     t.append(b);
   }
+  // O prazo para enquanto o mouse está em cima ou o foco posto pela pessoa está dentro, e recomeça quando os dois acabam.
+  // O foco posto pelo código (`focar`) não conta: senão, depois de apagar com o mouse, o aviso nunca mais sairia.
   // Só o mouse em cima segura: no toque, o mouseenter emulado só sairia no próximo toque fora.
-  t.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') clearTimeout(prazo); });
-  t.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !t.contains(document.activeElement)) esperar(); });
-  t.addEventListener('focusin', () => { if (!nosso) clearTimeout(prazo); });
-  t.addEventListener('focusout', (e) => { if (!t.contains(e.relatedTarget)) esperar(); });
+  let mouse = false, foco = false;
+  const marcar = (m, f) => {
+    const antes = mouse || foco; mouse = m; foco = f;
+    if (antes && !(mouse || foco)) esperar(); else if (!antes && (mouse || foco)) clearTimeout(prazo);
+  };
+  t.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') marcar(true, foco); });
+  t.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') marcar(false, foco); });
+  t.addEventListener('focusin', () => { if (!nosso) marcar(mouse, true); });
+  t.addEventListener('focusout', (e) => { if (!t.contains(e.relatedTarget)) marcar(mouse, false); });
   caixa.append(t); atual = sumir; pendente = !!aoSumir; esperar();
   if (b && focar && (!document.activeElement || document.activeElement === document.body)) { nosso = true; b.focus(); nosso = false; }
 }
