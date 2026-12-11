@@ -891,3 +891,24 @@ test("a trava do git sai depois de os serviços pararem: no --atualizar do Windo
   assert.equal(await desinstalar({ apagarDados: true }, dep({ tirarTrava, ler: apagarSim })), SAIDA.ok);
   assert.ok(!ordem.includes("trava"));
 });
+
+test("--atualizar depois de um --desinstalar simples: diz que foi desinstalada e manda rodar o instalar, sem tocar em nada (R9)", async (t) => {
+  const { arquivo, ordem, gits, linhas, dep, migra } = instalada(t);
+  assert.equal(await desinstalar({}, dep()), SAIDA.ok, linhas.join("\n"));
+  const registro = readFileSync(arquivo, "utf8");
+  ordem.length = 0;
+  gits.length = 0;
+  assert.equal(await atualizar(dep({ ...migra, registros: () => [], banco: () => assert.fail("não devia abrir o banco") })), SAIDA.erro);
+  assert.equal(linhas.at(-1), "esta instalação foi desinstalada (--desinstalar), então não atualizei nada. O próximo passo é instalar de novo: rode node ops/operacao/instalar.mjs");
+  assert.doesNotMatch(linhas.at(-1), /Docker/);
+  assert.deepEqual(ordem, []);
+  assert.deepEqual(gits, []);
+  assert.equal(readFileSync(arquivo, "utf8"), registro);
+});
+
+test("--atualizar sem serviço registrado: a linha de como retomar não promete ligar serviço (R9)", async (t) => {
+  const { linhas, dep, migra } = instalada(t);
+  assert.equal(await atualizar(dep({ ...migra, registros: () => [] })), SAIDA.ok, linhas.at(-1));
+  assert.ok(!linhas.includes(RETOMAR), linhas.join("\n"));
+  assert.ok(linhas.includes("se esta janela fechar antes do fim, rode node ops/operacao/instalar.mjs --atualizar de novo: ele termina a troca"), linhas.join("\n"));
+});

@@ -108,6 +108,8 @@ async function voltarServicos(ws, { parados, retomar, reiniciar, ambiente }) {
   return desligadas.length ? { nomes, comando: "instalar", verbo: "religou", causa } : { nomes, comando: `reiniciar ${nomes.join(" ")}`, verbo: "reiniciou", causa };
 }
 
+const DESINSTALADA = "esta instalação foi desinstalada (--desinstalar), então não atualizei nada. O próximo passo é instalar de novo: rode node ops/operacao/instalar.mjs";
+
 const SEM_SERVICOS = "serviços: nenhum registrado, então nada foi parado nem religado. Para terminar a instalação e registrá-los, rode node ops/operacao/instalar.mjs";
 
 const naoVoltou = ({ nomes, comando, verbo, causa }) => `não ${verbo}: ${nomes.join(", ")}. Rode: node ops/operacao/servico.mjs ${comando}${causa}`;
@@ -130,6 +132,12 @@ export async function atualizar(dep = {}) {
   const instalacao = lerInstalacao({ motor });
   if (!instalacao) {
     erro(SEM_INSTALACAO);
+    return SAIDA.erro;
+  }
+  // Depois do --desinstalar o banco está parado e não há serviço: a migração falharia com um conselho errado. Quem tira a
+  // marca é o instalar, que reescreve o instalacao.json.
+  if (instalacao.desinstalado === true && !peloInstalar) {
+    erro(DESINSTALADA);
     return SAIDA.erro;
   }
   const ws = resolve(instalacao.workspace);
@@ -172,7 +180,7 @@ export async function atualizar(dep = {}) {
       return SAIDA.ok;
     }
 
-    log("se esta janela fechar antes do fim, rode node ops/operacao/instalar.mjs --atualizar de novo: ele termina a troca e liga os serviços");
+    log(`se esta janela fechar antes do fim, rode node ops/operacao/instalar.mjs --atualizar de novo: ele termina a troca${temServicos ? " e liga os serviços" : ""}`);
     // Ctrl-C derruba o npm, mas não este processo, que ainda precisa religar os serviços.
     const segurar = () => {};
     process.on("SIGINT", segurar);
