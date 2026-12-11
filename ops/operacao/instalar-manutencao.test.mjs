@@ -847,14 +847,22 @@ test("workspace que sumiu ou está num disco desligado: diz para pôr de volta o
   for (const p of [arquivo, perfil]) assert.equal(existsSync(p), true);
 });
 
-test("--atualizar sem serviço registrado, depois de um --desinstalar: manda rodar o instalar e não puxa nada", async (t) => {
+test("--atualizar sem serviço registrado (instalação que não terminou, ou depois de um --desinstalar): atualiza sem parar nem religar e manda rodar o instalar", async (t) => {
   const { arquivo, registro, ordem, gits, linhas, dep, migra } = instalada(t);
-  assert.equal(await desinstalar({}, dep()), SAIDA.ok);
+  const SEM_SERVICOS = "serviços: nenhum registrado, então nada foi parado nem religado. Para terminar a instalação e registrá-los, rode node ops/operacao/instalar.mjs";
+  for (const plataforma of ["win32", "linux"]) {
+    ordem.length = 0;
+    assert.equal(await atualizar(dep({ ...migra, plataforma, registros: () => [] })), SAIDA.ok, linhas.at(-1));
+    assert.deepEqual(ordem, ["npm ci", "runtime", "migrar"]);
+    assert.equal(linhas.at(-1), SEM_SERVICOS);
+    assert.ok(gits.some((a) => a[0] === "checkout"));
+    assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), registro);
+  }
+  // Em dia: só o aviso.
   ordem.length = 0;
-  assert.equal(await atualizar(dep({ ...migra, registros: () => [] })), SAIDA.erro);
-  assert.equal(linhas.at(-1), "não atualizei: os serviços desta instalação não estão registrados. Rode node ops/operacao/instalar.mjs, que os registra, e depois o --atualizar de novo");
-  assert.deepEqual([ordem, gits], [[], []]);
-  assert.deepEqual(JSON.parse(readFileSync(arquivo, "utf8")), { ...registro, desinstalado: true });
+  assert.equal(await atualizar(dep({ ...migra, git: tagJaPuxada, registros: () => [] })), SAIDA.ok);
+  assert.deepEqual(ordem, ["runtime"]);
+  assert.equal(linhas.at(-1), SEM_SERVICOS);
 });
 
 test("a trava do git sai depois de os serviços pararem: no --atualizar do Windows e no --desinstalar que deixa o workspace", async (t) => {

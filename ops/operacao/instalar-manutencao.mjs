@@ -107,6 +107,8 @@ async function voltarServicos(ws, { parados, retomar, reiniciar, ambiente }) {
   return desligadas.length ? { nomes, comando: "instalar", verbo: "religou", causa } : { nomes, comando: `reiniciar ${nomes.join(" ")}`, verbo: "reiniciou", causa };
 }
 
+const SEM_SERVICOS = "serviços: nenhum registrado, então nada foi parado nem religado. Para terminar a instalação e registrá-los, rode node ops/operacao/instalar.mjs";
+
 const naoVoltou = ({ nomes, comando, verbo, causa }) => `não ${verbo}: ${nomes.join(", ")}. Rode: node ops/operacao/servico.mjs ${comando}${causa}`;
 
 // Leva o motor à tag `estavel` e aplica a versão nova. No Windows os serviços param antes da troca, porque arquivo em uso
@@ -139,7 +141,8 @@ export async function atualizar(dep = {}) {
     clienteDaInstalacao(instalacao);
     const registrados = exigirNomesDaqui(ws, { motor, ws, casa, registros });
     const temServicos = registrados.length > 0;
-    if (!temServicos && !peloInstalar) return falhar("não atualizei: os serviços desta instalação não estão registrados. Rode node ops/operacao/instalar.mjs, que os registra, e depois o --atualizar de novo");
+    // Sem serviço (instalação que não terminou, ou depois do --desinstalar) a troca vale igual: só não há o que parar e religar.
+    const semServicos = () => { if (!temServicos && !peloInstalar) log(SEM_SERVICOS); };
     exigirDeFora(ws, dentroDe);
     const limpo = ambienteDaInstalacao(ws, { motor, ambiente });
     const parar = plataforma === "win32" && temServicos;
@@ -164,6 +167,7 @@ export async function atualizar(dep = {}) {
     if (!haTroca) {
       await trocar();
       desmarcar();
+      semServicos();
       return SAIDA.ok;
     }
 
@@ -195,6 +199,7 @@ export async function atualizar(dep = {}) {
     }
     if (falta) return falhar(`o motor está atualizado, mas ${naoVoltou(falta)}`);
     if (temServicos) log("serviços: gateway e painel reiniciados");
+    semServicos();
     for (const { rotulo, arquivo } of registrados) if (arquivo) log(`aviso: o arquivo do serviço ${rotulo}, ${arquivo}, está estragado; para refazer, rode node ops/operacao/servico.mjs instalar`);
     desmarcar();
     return SAIDA.ok;
