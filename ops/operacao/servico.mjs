@@ -246,9 +246,9 @@ const linhaDe = (args) => ["schtasks", ...args.map((a) => (/\s/.test(a) ? entreA
 
 // Registra as tarefas e sobe o gateway. Com `seco`, só devolve o que faria: não grava arquivo nem
 // registra nada (o `whoami` roda, é leitura). Devolve { passos, avisos, xmls }; lança na primeira falha.
-export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir(), uid = process.getuid?.() ?? 501 }) {
+export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir(), uid = process.getuid?.() ?? 501, dormir = dormirParado }) {
   const local = lerCliente(raiz).local;
-  if (local && plataforma === "darwin") return instalarMac({ raiz, motor, node, seco, executar, casa, uid });
+  if (local && plataforma === "darwin") return instalarMac({ raiz, motor, node, seco, executar, casa, uid, dormir });
   if (local && plataforma === "linux") return instalarLinux({ raiz, motor, node, seco, executar, casa });
   exigirWindows(plataforma);
   const avisos = [];
@@ -646,7 +646,21 @@ const linhaCmd = (comando, args) => [comando, ...args].join(" ");
 const pastaAgentes = (casa) => join(casa, "Library", "LaunchAgents");
 const pastaUnits = (casa) => join(casa, ".config", "systemd", "user");
 
-function instalarMac({ raiz, motor, node, seco, executar, casa, uid }) {
+// Espera sem soltar o processo: o instalar é todo síncrono.
+const dormirParado = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+// O bootout volta antes de o launchd largar o serviço, e até lá o bootstrap é recusado.
+const TENTATIVAS_BOOTSTRAP = 5;
+const ENTRE_TENTATIVAS_MS = 1_000;
+function bootstrapTeimoso(args, { executar, dormir }) {
+  for (let tentativa = 1; ; tentativa++) {
+    const r = executar("launchctl", args);
+    if (r.status === 0 || tentativa === TENTATIVAS_BOOTSTRAP) return r;
+    dormir(ENTRE_TENTATIVAS_MS);
+  }
+}
+
+function instalarMac({ raiz, motor, node, seco, executar, casa, uid, dormir }) {
   const passos = [];
   if (!seco) {
     mkdirSync(pastaAgentes(casa), { recursive: true });
@@ -661,7 +675,7 @@ function instalarMac({ raiz, motor, node, seco, executar, casa, uid }) {
     if (seco) continue;
     writeFileSync(plist, plistDoServico(nome, { raiz, motor, node }));
     executar("launchctl", sai);
-    const r = executar("launchctl", entra);
+    const r = bootstrapTeimoso(entra, { executar, dormir });
     if (r.status !== 0) throw new Error(`launchctl recusou ${rotulo} (código ${r.status}): ${(r.stderr ?? "").trim()}`);
   }
   return { passos, avisos: [] };

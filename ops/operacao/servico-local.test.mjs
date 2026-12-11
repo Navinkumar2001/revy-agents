@@ -227,12 +227,33 @@ test("macOS local: cinco plists em ~/Library/LaunchAgents, com TZ, carregados po
   assert.ok(r.passos.every((p) => typeof p.linha === "string" && p.linha.startsWith("launchctl ")));
 });
 
-test("macOS local: bootstrap recusado para e diz qual", () => {
+test("macOS local: o bootstrap tenta de novo enquanto o bootout não terminou", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const casa = casaTemporaria();
+  const alvo = `launchctl bootstrap gui/501 ${join(agentes(casa), "dev.revy.gateway.plist")}`;
+  const { executar, linhas } = falso();
+  let recusas = 2;
+  const teimoso = (comando, args) => {
+    const r = executar(comando, args);
+    return [comando, ...args].join(" ") === alvo && recusas-- > 0 ? { status: 5, stdout: "", stderr: "Input/output error\n" } : r;
+  };
+  const esperas = [];
+  const r = instalar({ raiz: ws, motor: MOTOR, node: "/usr/local/bin/node", plataforma: "darwin", executar: teimoso, casa, uid: 501, dormir: (ms) => esperas.push(ms) });
+  assert.equal(linhas().filter((l) => l === alvo).length, 3);
+  assert.deepEqual(esperas, [1000, 1000]);
+  assert.equal(linhas().filter((l) => l.startsWith("launchctl bootstrap")).length, CONJUNTO_LOCAL.length + 2);
+  assert.equal(r.passos.length, 10);
+});
+
+test("macOS local: bootstrap recusado cinco vezes para e diz qual", () => {
   const ws = workspaceLocal(CLIENTE_MAC);
   const casa = casaTemporaria();
   const plist = join(agentes(casa), "dev.revy.gateway.plist");
+  const esperas = [];
   const { chamadas, executar } = falso({ [`launchctl bootstrap gui/501 ${plist}`]: { status: 5, stdout: "", stderr: "Input/output error\n" } });
-  assert.throws(() => instalar({ raiz: ws, motor: MOTOR, node: "/usr/local/bin/node", plataforma: "darwin", executar, casa, uid: 501 }), /launchctl recusou dev\.revy\.gateway \(código 5\): Input\/output error/);
+  assert.throws(() => instalar({ raiz: ws, motor: MOTOR, node: "/usr/local/bin/node", plataforma: "darwin", executar, casa, uid: 501, dormir: (ms) => esperas.push(ms) }), /launchctl recusou dev\.revy\.gateway \(código 5\): Input\/output error/);
+  assert.equal(chamadas.filter((c) => c[1] === "bootstrap").length, 5);
+  assert.deepEqual(esperas, [1000, 1000, 1000, 1000]);
   assert.ok(!chamadas.some((c) => c.join(" ").includes("dev.revy.painel")));
 });
 
