@@ -65,3 +65,29 @@ test("pendência com tipo, dados ou decisão inválidos é recusada", { skip: se
   await assert.rejects(decidirPendencia(b, { id, decisao: "talvez", por: "dono" }), { status: 400 });
   await assert.rejects(decidirPendencia(b, { id, decisao: "aprovar", por: "" }), { status: 400 });
 });
+
+test("re-salvar o rascunho depois da pendência faz a aprovação dar 409 e deixa o nicho como está", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(b, { agente: "vendas", nicho, estado: "rascunho" });
+  const id = await criarPendencia(b, { agente: "vendas", tipo: "nicho", dados: { slug: "pet" } });
+  await salvarNicho(b, { agente: "vendas", nicho: { ...nicho, entra: ["outra"] }, estado: "rascunho" });
+  await assert.rejects(decidirPendencia(b, { id, decisao: "aprovar", por: "dono" }), { status: 409 });
+  const n = await lerNicho(b, "vendas", "pet");
+  assert.deepEqual([n.estado, n.versao, n.entra], ["rascunho", 2, ["outra"]]);
+  assert.equal((await listarPendencias(b, {})).length, 1);
+});
+
+test("aprovar com a versão igual ativa o rascunho; o texto que mudou depois do pedido dá 409", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(b, { agente: "vendas", nicho, estado: "rascunho" });
+  await salvarNicho(b, { agente: "vendas", nicho, estado: "rascunho" });
+  const id = await criarPendencia(b, { agente: "vendas", tipo: "nicho", dados: { slug: "pet" } });
+  assert.equal((await listarPendencias(b, {}))[0].dados.versao, 2);
+  await decidirPendencia(b, { id, decisao: "aprovar", por: "dono" });
+  const n = await lerNicho(b, "vendas", "pet");
+  assert.deepEqual([n.estado, n.versao], ["ativo", 2]);
+  const x = await criarPendencia(b, { agente: "vendas", tipo: "texto", dados: { chave: "roteiro", texto: "novo" } });
+  await novaVersao(b, { agente: "vendas", chave: "roteiro", texto: "outro", autor: "painel" });
+  await assert.rejects(decidirPendencia(b, { id: x, decisao: "aprovar", por: "dono" }), { status: 409 });
+  assert.equal((await lerTexto(b, "vendas", "roteiro")).texto, "outro");
+});

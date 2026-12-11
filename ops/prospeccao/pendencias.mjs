@@ -19,6 +19,15 @@ export async function criarPendencia(banco, { agente, tipo, dados, rodada = null
   if (dados === null || typeof dados !== "object" || Array.isArray(dados)) throw erro(400, "Os dados da pendência devem ser um objeto.");
   if (tipo === "nicho" && typeof dados.slug !== "string") throw erro(400, "A pendência de nicho precisa do slug.");
   if (tipo === "texto") validarTexto(dados);
+  // Fixa a versão que o dono viu: nicho = versão do rascunho; texto = versão atual da chave (a base da comparação).
+  if (tipo === "nicho" && dados.versao === undefined) {
+    const { rows: [n] } = await banco.consultar("select versao from prospeccao_nichos where agente = $1 and slug = $2 and estado = 'rascunho'", [agente, dados.slug]);
+    dados = { ...dados, versao: n?.versao ?? null };
+  }
+  if (tipo === "texto" && dados.base === undefined) {
+    const { rows: [t] } = await banco.consultar("select coalesce(max(versao), 0) as v from prospeccao_textos where agente = $1 and chave = $2", [agente, dados.chave]);
+    dados = { ...dados, base: t.v };
+  }
   const { rows } = await banco.consultar(
     "insert into prospeccao_pendencias (agente, tipo, dados, rodada) values ($1, $2, $3, $4) returning id",
     [agente, tipo, JSON.stringify(dados), rodada],
@@ -50,12 +59,14 @@ export async function decidirPendencia(banco, { id, decisao, por }) {
     const { agente, tipo, dados } = rows[0];
     if (tipo === "nicho") {
       if (decisao === "aprovar") {
-        const { rowCount } = await tx.consultar("update prospeccao_nichos set estado = 'ativo', atualizado = now() where agente = $1 and slug = $2 and estado = 'rascunho'", [agente, dados.slug]);
-        if (rowCount === 0) throw erro(409, "O rascunho desse nicho não existe mais.");
+        const { rowCount } = await tx.consultar("update prospeccao_nichos set estado = 'ativo', atualizado = now() where agente = $1 and slug = $2 and estado = 'rascunho' and versao = $3", [agente, dados.slug, dados.versao ?? null]);
+        if (rowCount === 0) throw erro(409, "O rascunho desse nicho mudou ou não existe mais; confira de novo.");
       } else {
         await apagarRascunho(tx, agente, dados.slug);
       }
     } else if (tipo === "texto" && decisao === "aprovar") {
+      const { rows: [t] } = await tx.consultar("select coalesce(max(versao), 0) as v from prospeccao_textos where agente = $1 and chave = $2", [agente, dados.chave]);
+      if (t.v !== (dados.base ?? 0)) throw erro(409, "O texto mudou depois do pedido; confira de novo.");
       await novaVersao(tx, { agente, chave: dados.chave, texto: dados.texto, autor: `pendencia:${id}` });
     }
     return { estado };
