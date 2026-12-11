@@ -399,7 +399,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
   // As etapas da esteira entram com o card e a etapa: a conversa do card adota o turno como qualquer outro.
-  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
+  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, modeloClaude, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(card !== undefined && { modeloClaude: modeloClaude ?? null }), ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
 
   // Só a rota do dono chama (server.mjs confere ehDono e a dona da conversa).
   async function liberar({ conversa, ligar }) {
