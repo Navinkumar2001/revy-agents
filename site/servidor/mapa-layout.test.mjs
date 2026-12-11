@@ -145,6 +145,37 @@ test('rotinas mostram o nome só no foco; os rótulos não se cruzam nem saem do
   }
 });
 
+// Nenhum nome visível cruza um rosto ou outro nome, e nenhum sai do canvas.
+const rotulosLimpos = async (p, largura, estado) => {
+  await p.waitForTimeout(500);
+  const rs = await rotulos(p), cs = await caixas(p);
+  for (const r of rs) {
+    assert.ok(r.x >= 0 && r.x + r.w <= largura, `a ${largura}, ${estado}: rótulo de ${r.id} sai do canvas: x ${r.x}, largura ${r.w}`);
+    for (const c of cs) assert.ok(!cruzaCirculo(r, c), `a ${largura}, ${estado}: rótulo de ${r.id} cobre o rosto de ${c.id}`);
+  }
+  for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) assert.ok(!cruzaCaixas(rs[i], rs[j]), `a ${largura}, ${estado}: rótulos de ${rs[i].id} e ${rs[j].id} se cruzam`);
+  return rs;
+};
+
+test('passar o mouse, focar ou selecionar o agente das rotinas soltas: os nomes não se cruzam nem cobrem rostos, a 1440 e a 390', { skip: !CHROME, timeout: 120000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { agentes: 3, largura, altura, rotinas: ROTINAS_LONGAS });
+    const dono = (await caixas(p)).find(c => c.id === 'pessoa:revy');
+    assert.ok(dono, 'a Revy tem rosto no anel');
+    await p.mouse.move(dono.x, dono.y);
+    let rs = await rotulosLimpos(p, largura, 'hover');
+    assert.deepEqual(rs.filter(r => r.id.startsWith('cron:')).map(r => r.id), [], `a ${largura}, o hover no agente não mostra o nome das rotinas`);
+    await p.mouse.move(1, altura - 1);
+    await p.locator('#nos-do-mapa li[data-id="pessoa:revy"] button').focus();
+    rs = await rotulosLimpos(p, largura, 'foco');
+    assert.deepEqual(rs.filter(r => r.id.startsWith('cron:')).map(r => r.id), [], `a ${largura}, o foco no agente não mostra o nome das rotinas`);
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('#ficha.on');
+    rs = await rotulosLimpos(p, largura, 'seleção');
+    assert.ok(rs.some(r => r.id.startsWith('cron:')), `a ${largura}, com o agente selecionado as rotinas dele mostram o nome`);
+  }
+});
+
 test('a busca ignora acento: "financas" acha Finanças', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   await p.fill('#busca', 'financas');
