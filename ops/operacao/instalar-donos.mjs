@@ -14,7 +14,8 @@ import { NOMES_DA_INSTALACAO, NOMES_PROPRIOS, nomesEscritos } from "./instalar-w
 
 const TETO_DOCKER_MS = 15_000;
 const DESINSTALE_POR_LA = "Desinstale por lá";
-const COMO_INSTALAR = `Use ${NOMES_PROPRIOS} neste workspace, ou desinstale a outra e apague os dados dela: node ops/operacao/instalar.mjs --desinstalar --apagar-dados, na pasta do motor dela`;
+const USE_OUTROS_NOMES = `Use ${NOMES_PROPRIOS} neste workspace`;
+const DESINSTALAR = "node ops/operacao/instalar.mjs --desinstalar";
 
 // O caminho sem link, junção nem nome curto do Windows. Do que ainda não existe, vale o da pasta de cima que existe.
 export function caminhoReal(p) {
@@ -83,9 +84,20 @@ export function exigirNomesGravados(instalacao, nomesDe, { ws, campos = NOMES_DA
 
 export const temNomesGravados = (instalacao) => NOMES_DA_INSTALACAO.some((campo) => instalacao?.[campo] !== undefined);
 
-function recusar(oQue, { motor, workspace }, saida) {
-  const ws = workspace ?? lerInstalacao({ motor })?.workspace;
-  throw new Error(`${oQue} é de outra instalação deste computador (${[ws && `workspace ${ws}`, motor && `motor ${resolve(motor)}`].filter(Boolean).join(", ")}). Não mexi em nada. ${saida}`);
+// O que fazer quando os nomes são de outra instalação. O `--apagar-dados` de lá apaga o workspace anotado lá: só entra no
+// conselho se esse workspace é conhecido e não é o `ws` daqui.
+function comoInstalar({ motor, workspace }, ws) {
+  const deLa = motor ? lerInstalacao({ motor })?.workspace : undefined;
+  if ([workspace, deLa].some((p) => p && mesmaPasta(p, ws))) return `Esse motor usa este mesmo workspace: rode lá ${DESINSTALAR}, que deixa os dados no lugar`;
+  if (!deLa || !existsSync(deLa) || (workspace && !mesmaPasta(workspace, deLa))) return USE_OUTROS_NOMES;
+  return `${USE_OUTROS_NOMES}. Ou, se não precisa mais daquele brain, rode ${DESINSTALAR} --apagar-dados na pasta do motor dele: isso apaga os dados dele, o workspace ${deLa} e o banco`;
+}
+
+// `ws` é o workspace que se está instalando, ou null nos outros comandos.
+function recusar(oQue, { motor, workspace }, ws) {
+  const doDono = workspace ?? lerInstalacao({ motor })?.workspace;
+  const quem = [doDono && `workspace ${doDono}`, motor && `motor ${resolve(motor)}`].filter(Boolean).join(", ");
+  throw new Error(`${oQue} é de outra instalação deste computador (${quem}). Não mexi em nada. ${ws ? comoInstalar({ motor, workspace }, ws) : DESINSTALE_POR_LA}`);
 }
 
 const recusarFora = (oQue, pasta) => {
@@ -116,17 +128,17 @@ function exigirPerfilLivre(pasta, achado, anotado) {
 // Lança se a pasta do perfil ou um serviço com os nomes de `nomesDe` (a pasta que tem o config/cliente.json) é de outra
 // instalação. `registros` é o do servico.mjs. `instalando` troca o conselho do fim da frase e não aceita perfil sem dono.
 export function exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalando = false }) {
-  const saida = instalando ? COMO_INSTALAR : DESINSTALE_POR_LA;
+  const instalaEm = instalando ? ws : null;
   const { perfil } = lerCliente(nomesDe);
   const pasta = perfil && pastaDoPerfil(casa, perfil);
   const achado = pasta && donoDoPerfil(pasta, { motor });
   if (pasta && instalando) exigirPastasSeparadas(pasta, { motor, ws, instalando });
-  if (achado?.dono === "outra") recusar(pasta, { motor: achado.motor }, saida);
+  if (achado?.dono === "outra") recusar(pasta, { motor: achado.motor }, instalaEm);
   if (achado && instalando) exigirPerfilLivre(pasta, achado, lerInstalacao({ motor })?.perfil === perfil);
   for (const r of registros({ raiz: nomesDe, casa })) {
-    if (!r.motor && !r.workspace) throw new Error(`o serviço ${r.rotulo} já existe e não é de um brain. Não mexi em nada. ${saida}`);
+    if (!r.motor && !r.workspace) throw new Error(`o serviço ${r.rotulo} já existe e não é de um brain. Não mexi em nada. ${instalando ? USE_OUTROS_NOMES : DESINSTALE_POR_LA}`);
     const donos = [[r.motor, deQuem(r.motor, motor)], [r.workspace, deQuem(r.workspace, ws)]];
-    if (donos.some(([, dono]) => dono === "outra")) recusar(`o serviço ${r.rotulo}`, r, saida);
+    if (donos.some(([, dono]) => dono === "outra")) recusar(`o serviço ${r.rotulo}`, r, instalaEm);
     const fora = donos.find(([, dono]) => dono === "fora");
     if (fora) recusarFora(`o serviço ${r.rotulo}`, fora[0]);
   }
@@ -168,7 +180,7 @@ export function exigirBancoDaqui(nomesDe, { motor, ws, donoDoBanco, instalando =
   const achado = donoDoBanco(projetoBanco);
   if (!achado) return null;
   const dono = situacaoDoBanco(achado, { motor, ws });
-  if (dono === "outra") recusar(`o banco ${projetoBanco}`, achado, instalando ? COMO_INSTALAR : DESINSTALE_POR_LA);
+  if (dono === "outra") recusar(`o banco ${projetoBanco}`, achado, instalando ? ws : null);
   if (!instalando) return achado;
   if (achado.semResposta) throw new Error(`não deu para ver se já existe um banco ${projetoBanco}: ${achado.semResposta}. Não mexi em nada; ${ABRA_O_DOCKER}`);
   if (dono === "fora") recusarFora(`o banco ${projetoBanco}`, achado.workspace ?? achado.motor);

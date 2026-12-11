@@ -178,10 +178,11 @@ function vizinha(t) {
   writeFileSync(join(motor, "estado", "instalacao.json"), JSON.stringify({ workspace: ws, dono: "bia" }));
   return { motor, ws };
 }
-const SAIDA_PARA_OUTRA = "Não mexi em nada. Use nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json) neste workspace, ou desinstale a outra e apague os dados dela: node ops/operacao/instalar.mjs --desinstalar --apagar-dados, na pasta do motor dela";
+const OUTROS_NOMES = "Não mexi em nada. Use nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json) neste workspace";
 
 test("nomes que já são de outra instalação: recusa antes de criar qualquer coisa e diz de quem são", async (t) => {
   const outra = vizinha(t);
+  const apagar = `${OUTROS_NOMES}. Ou, se não precisa mais daquele brain, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados na pasta do motor dele: isso apaga os dados dele, o workspace ${outra.ws} e o banco`;
   const de = `de outra instalação deste computador (workspace ${outra.ws}, motor ${outra.motor})`;
   const casos = [
     // O perfil só diz o motor; o workspace vem do instalacao.json dele.
@@ -189,19 +190,42 @@ test("nomes que já são de outra instalação: recusa antes de criar qualquer c
       mkdirSync(join(casa, ".openclaw-revy"));
       writeFileSync(join(casa, ".openclaw-revy", "openclaw.json"), JSON.stringify({ plugins: { load: { paths: [`${outra.motor.split("\\").join("/")}/ops/agente/plugin`] } } }));
       return {};
-    }, (casa) => `${join(casa, ".openclaw-revy")} é ${de}`],
-    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: outra.motor, workspace: outra.ws }] }), () => `o serviço revy-gateway é ${de}`],
-    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: null, workspace: null }] }), () => "o serviço revy-gateway já existe e não é de um brain"],
-    [() => ({ donoDoBanco: () => ({ motor: outra.motor, workspace: outra.ws }) }), () => `o banco revy-banco é ${de}`],
+    }, (casa) => `${join(casa, ".openclaw-revy")} é ${de}`, apagar],
+    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: outra.motor, workspace: outra.ws }] }), () => `o serviço revy-gateway é ${de}`, apagar],
+    [() => ({ registros: () => [{ rotulo: "revy-gateway", motor: null, workspace: null }] }), () => "o serviço revy-gateway já existe e não é de um brain", OUTROS_NOMES],
+    [() => ({ donoDoBanco: () => ({ motor: outra.motor, workspace: outra.ws }) }), () => `o banco revy-banco é ${de}`, apagar],
   ];
-  for (const [preparar, frase] of casos) {
+  for (const [preparar, frase, saida] of casos) {
     const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
     const troca = preparar(casa);
     assert.equal(await instalar({ workspace: ws }, dep(troca)), SAIDA.erro);
-    assert.equal(linhas.at(-1), `${frase(casa)}. ${SAIDA_PARA_OUTRA}`);
+    assert.equal(linhas.at(-1), `${frase(casa)}. ${saida}`);
     assert.equal(existsSync(ws), false);
     assert.equal(lerInstalacao({ motor }), null);
     assert.deepEqual(ordem, troca.donoDoBanco ? ["requisitos"] : []);
+  }
+});
+
+test("o outro motor usa este mesmo workspace: manda só desinstalar por lá, e nunca apagar os dados", async (t) => {
+  const { ws, linhas, dep } = bancada(t);
+  const outra = vizinha(t);
+  writeFileSync(join(outra.motor, "estado", "instalacao.json"), JSON.stringify({ workspace: ws, dono: "ana" }));
+  for (const workspace of [ws, null]) {
+    assert.equal(await instalar({ workspace: ws }, dep({ registros: () => [{ rotulo: "revy-gateway", motor: outra.motor, workspace }] })), SAIDA.erro);
+    assert.equal(linhas.at(-1), `o serviço revy-gateway é de outra instalação deste computador (workspace ${ws}, motor ${outra.motor}). Não mexi em nada. Esse motor usa este mesmo workspace: rode lá node ops/operacao/instalar.mjs --desinstalar, que deixa os dados no lugar`);
+  }
+});
+
+test("o workspace da outra instalação não é conhecido, ou não existe: só manda usar outros nomes", async (t) => {
+  const { casa, ws, linhas, dep } = bancada(t);
+  const outra = vizinha(t);
+  const arquivo = join(outra.motor, "estado", "instalacao.json");
+  for (const instalacao of [null, { workspace: join(casa, "ws-que-sumiu") }, { workspace: casa }]) {
+    if (instalacao) writeFileSync(arquivo, JSON.stringify(instalacao));
+    else rmSync(arquivo);
+    assert.equal(await instalar({ workspace: ws }, dep({ registros: () => [{ rotulo: "revy-gateway", motor: outra.motor, workspace: instalacao?.workspace === casa ? outra.ws : null }] })), SAIDA.erro);
+    assert.ok(linhas.at(-1).endsWith(`). ${OUTROS_NOMES}`), linhas.at(-1));
+    assert.doesNotMatch(linhas.at(-1), /apagar/);
   }
 });
 
