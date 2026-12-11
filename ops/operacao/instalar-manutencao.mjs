@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, parse, resolve } from "node:path";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosDoEnv, segredosDoProcesso } from "../comum/mascara.mjs";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
@@ -12,8 +12,8 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
 import {
-  apagarBancoNaMao, caminhoReal, dobrarCaixa, donoDoBancoNoDocker, donoDoPerfil, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, pastaDoPerfil, situacaoDoBanco,
-  temNomesGravados,
+  apagarBancoNaMao, caminhoReal, contem, donoDoBancoNoDocker, donoDoPerfil, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, exigirPastasSeparadas, pastaDoPerfil,
+  situacaoDoBanco, temNomesGravados,
 } from "./instalar-donos.mjs";
 import { instalarRuntime, pastaDoRuntime, rodarNpm, versaoDoRuntime, versaoFixa } from "./instalar-runtime.mjs";
 import { nomesEscritos } from "./instalar-workspace.mjs";
@@ -179,12 +179,6 @@ export async function atualizar(dep = {}) {
   }
 }
 
-// `filho` é `pai` ou está dentro dele, pelo caminho real.
-function contem(pai, filho) {
-  const rel = relative(dobrarCaixa(caminhoReal(pai)), dobrarCaixa(caminhoReal(filho)));
-  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-
 // Pasta que é link (ou junção): apagar tiraria só o link e deixaria os dados, ou iria parar em pasta que não é daqui.
 function recusarLink(pasta) {
   if (lstatSync(pasta, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`não apago ${pasta}: é um link; tire o link e rode de novo`);
@@ -271,7 +265,10 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
     const volume = cliente && `${cliente.projetoBanco}_dados`;
     let banco = null;
     const perfil = cliente?.perfil ? pastaDoPerfil(casa, cliente.perfil) : null;
-    if (perfil) recusarLink(perfil);
+    if (perfil) {
+      recusarLink(perfil);
+      exigirPastasSeparadas(perfil, { motor, ws });
+    }
     if (cliente) {
       exigirNomesDaqui(ws, { motor, ws, casa, registros });
       banco = exigirBancoDaqui(ws, { motor, ws, donoDoBanco });

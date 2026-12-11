@@ -4,7 +4,7 @@
 // prova: dono que não dá para saber não é daqui nem de outra, e quem apaga deixa no lugar.
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, parse, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerInstalacao } from "../comum/raizes.mjs";
@@ -16,8 +16,18 @@ const TETO_DOCKER_MS = 15_000;
 const DESINSTALE_POR_LA = "Desinstale por lá";
 const COMO_INSTALAR = `Use ${NOMES_PROPRIOS} neste workspace, ou desinstale a outra e apague os dados dela: node ops/operacao/instalar.mjs --desinstalar --apagar-dados, na pasta do motor dela`;
 
-export const caminhoReal = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
-export const dobrarCaixa = (p) => (process.platform === "linux" ? p : p.toLowerCase());
+// O caminho sem link, junção nem nome curto do Windows. Do que ainda não existe, vale o da pasta de cima que existe.
+export function caminhoReal(p) {
+  const inteiro = resolve(p);
+  try { return realpathSync.native(inteiro); } catch { return dirname(inteiro) === inteiro ? inteiro : join(caminhoReal(dirname(inteiro)), basename(inteiro)); }
+}
+const dobrarCaixa = (p) => (process.platform === "linux" ? p : p.toLowerCase());
+
+// `filho` é `pai` ou está dentro dele, pelo caminho real.
+export function contem(pai, filho) {
+  const rel = relative(dobrarCaixa(caminhoReal(pai)), dobrarCaixa(caminhoReal(filho)));
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
 const mesmaPasta = (a, b) => dobrarCaixa(caminhoReal(a)) === dobrarCaixa(caminhoReal(b));
 
 // ~/.openclaw-<perfil>. Nunca outra pasta, seja qual for o texto do perfil.
@@ -26,6 +36,14 @@ export function pastaDoPerfil(casa, perfil) {
   const pasta = join(resolve(casa), nome);
   if (dirname(pasta) !== resolve(casa) || basename(pasta) !== nome) throw new Error(`perfil inválido: ${perfil}`);
   return pasta;
+}
+
+// Lança se a pasta do perfil está dentro do workspace ou do motor, ou um deles dentro dela: apagar uma levaria a outra.
+export function exigirPastasSeparadas(pasta, { motor, ws, instalando = false }) {
+  for (const [oQue, outra, saida] of [["o workspace", ws, "Use outra pasta de workspace (--workspace <pasta>)"], ["o motor", motor, "Ponha o motor em outra pasta"]]) {
+    if (!contem(pasta, outra) && !contem(outra, pasta)) continue;
+    throw new Error(`${oQue} (${outra}) e a pasta do OpenClaw (${pasta}) estão um dentro do outro: desinstalar apagaria os dois. Não mexi em nada. ${instalando ? saida : "Apague à mão o que for do brain"}`);
+  }
 }
 
 // Onde o macOS e o Linux montam disco externo e de rede.
@@ -102,6 +120,7 @@ export function exigirNomesDaqui(nomesDe, { motor, ws, casa, registros, instalan
   const { perfil } = lerCliente(nomesDe);
   const pasta = perfil && pastaDoPerfil(casa, perfil);
   const achado = pasta && donoDoPerfil(pasta, { motor });
+  if (pasta && instalando) exigirPastasSeparadas(pasta, { motor, ws, instalando });
   if (achado?.dono === "outra") recusar(pasta, { motor: achado.motor }, saida);
   if (achado && instalando) exigirPerfilLivre(pasta, achado, lerInstalacao({ motor })?.perfil === perfil);
   for (const r of registros({ raiz: nomesDe, casa })) {

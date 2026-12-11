@@ -240,6 +240,22 @@ function porPerfil(casa, config) {
 }
 const configDoPerfil = (motor) => JSON.stringify({ plugins: { load: { paths: [`${motor.split("\\").join("/")}/ops/agente/plugin`] } } });
 
+test("workspace ou motor dentro da pasta do perfil, ou com ela dentro: recusa antes de criar qualquer coisa", async (t) => {
+  const { casa, ordem, linhas, dep } = bancada(t);
+  const perfil = join(casa, ".openclaw-revy");
+  const motorDentro = join(perfil, "motor");
+  for (const [workspace, troca, frase] of [
+    [join(perfil, "workspace"), {}, `o workspace (${join(perfil, "workspace")})`],
+    [casa, {}, `o workspace (${casa})`],
+    [join(casa, "ws"), { motor: motorDentro }, `o motor (${motorDentro})`],
+  ]) {
+    assert.equal(await instalar({ workspace }, dep(troca)), SAIDA.erro);
+    assert.ok(linhas.at(-1).startsWith(`${frase} e a pasta do OpenClaw (${perfil}) estão um dentro do outro: desinstalar apagaria os dois. Não mexi em nada. `), linhas.at(-1));
+  }
+  assert.deepEqual(ordem, []);
+  assert.equal(existsSync(perfil), false);
+});
+
 test("pasta do perfil que já tem a config de outro OpenClaw: recusa antes de criar qualquer coisa, e a config fica como estava", async (t) => {
   for (const config of ["{}", JSON.stringify({ plugins: { load: { paths: ["C:/meu/plugin"] } } }), '{"meia": ']) {
     const { motor, casa, ws, ordem, linhas, dep } = bancada(t);

@@ -44,8 +44,10 @@ function porRuntime(motor, version) {
 }
 
 // Uma instalação pronta em pastas temporárias, com o ~/.openclaw padrão ao lado. Git, npm, docker e serviços são falsos.
-function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado } = {}) {
-  const motor = temporaria(t, "instalar-motor-");
+function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado, motor: motorDado } = {}) {
+  const motor = motorDado ?? temporaria(t, "instalar-motor-");
+  soTemporaria(motor);
+  mkdirSync(motor, { recursive: true });
   writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { openclaw: "2026.9.6" } }));
   const casa = casaDada ?? temporaria(t, "instalar-casa-");
   const ordem = [];
@@ -56,7 +58,7 @@ function instalada(t, { cliente = CLIENTE, casa: casaDada, ws: wsDado } = {}) {
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
   writeFileSync(join(ws, ".env"), `BRAIN_DB_SENHA=${SENHA_DO_BANCO}\nBRAIN_DB_PORTA=5999\n`);
   for (const [p, config] of [[".openclaw", "{}"], [".openclaw-revy", configDoPerfil(motor)]]) {
-    mkdirSync(join(casa, p));
+    mkdirSync(join(casa, p), { recursive: true });
     writeFileSync(join(casa, p, "openclaw.json"), config);
   }
   porRuntime(motor, "2026.9.6");
@@ -391,13 +393,23 @@ test("exigirApagavel: recusa o motor, a casa, a raiz do disco, quem contém um d
   assert.throws(() => caso(join(base, "atalho", "ana")), recusa);
 });
 
-test("--apagar-dados num workspace que é a casa: recusa antes de perguntar e nada muda", async (t) => {
-  const casa = temporaria(t, "instalar-casa-ws-");
-  const { arquivo, perfil, ordem, linhas, dep } = instalada(t, { casa, ws: casa });
-  assert.equal(await desinstalar({ apagarDados: true }, dep()), SAIDA.erro);
-  assert.match(linhas.at(-1), /^não apago /);
-  for (const p of [arquivo, perfil, join(casa, ".env")]) assert.equal(existsSync(p), true);
-  assert.deepEqual(ordem, []);
+test("workspace ou motor dentro da pasta do perfil, ou com ela dentro: recusa antes de perguntar e nada muda", async (t) => {
+  const casos = [
+    ["o workspace", (casa) => ({ ws: join(casa, ".openclaw-revy", "workspace") })],
+    ["o workspace", (casa) => ({ ws: casa })],
+    ["o motor", (casa) => ({ motor: join(casa, ".openclaw-revy", "motor") })],
+  ];
+  for (const [oQue, onde] of casos) {
+    const casa = temporaria(t, "instalar-casa-");
+    const pastas = onde(casa);
+    const { ws, motor, arquivo, perfil, ordem, linhas, dep } = instalada(t, { casa, ...pastas });
+    for (const apagarDados of [false, true]) {
+      assert.equal(await desinstalar({ apagarDados }, dep()), SAIDA.erro);
+      assert.equal(linhas.at(-1), `${oQue} (${pastas.ws ?? pastas.motor}) e a pasta do OpenClaw (${perfil}) estão um dentro do outro: desinstalar apagaria os dois. Não mexi em nada. Apague à mão o que for do brain`);
+    }
+    for (const p of [arquivo, perfil, join(ws, ".env"), motor]) assert.equal(existsSync(p), true);
+    assert.deepEqual(ordem, []);
+  }
 });
 
 test("perfil que é link: recusa antes de mexer em qualquer coisa", async (t) => {
