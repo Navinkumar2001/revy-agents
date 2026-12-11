@@ -41,7 +41,14 @@ export async function listarCards(banco, { agente, estados } = {}) {
 
 // Com `despacho`, só grava se a rodada ainda é a dona do card (decisão 29); senão devolve null e nada muda.
 // Com `de` (lista de estados), só grava se o card ainda está num deles: a guarda de quem pega o card sem despacho.
-export async function mudar(banco, numero, campos, { despacho, de } = {}) {
+export async function mudar(banco, numero, campos, opcoes = {}) {
+  return (await mudarComAntes(banco, numero, campos, opcoes))?.depois ?? null;
+}
+
+// O mesmo mudar, mas devolve também o estado de antes ({ antes, depois }, ou null se nada gravou). O estado antigo vem na
+// mesma instrução (CTE que trava a linha), nunca de uma leitura anterior: quem avisa da entrada em pr-pronta/travou não
+// pode enxergar um estado que outra rodada já trocou.
+export async function mudarComAntes(banco, numero, campos, { despacho, de } = {}) {
   const sets = [];
   const valores = [numero];
   for (const [k, v] of Object.entries(campos ?? {})) {
@@ -52,10 +59,14 @@ export async function mudar(banco, numero, campos, { despacho, de } = {}) {
   }
   sets.push("atualizado = now()");
   if ((campos?.estado === "feito" || campos?.estado === "cancelado") && campos.fim === undefined) sets.push("fim = now()");
-  let onde = "numero = $1";
-  if (despacho !== undefined) { valores.push(despacho); onde += ` and despacho = $${valores.length}`; }
-  if (de !== undefined) { valores.push(de); onde += ` and estado = any($${valores.length})`; }
-  return um(banco, `update esteira_cards set ${sets.join(", ")} where ${onde} returning *`, valores);
+  let onde = "esteira_cards.numero = $1";
+  if (despacho !== undefined) { valores.push(despacho); onde += ` and esteira_cards.despacho = $${valores.length}`; }
+  if (de !== undefined) { valores.push(de); onde += ` and esteira_cards.estado = any($${valores.length})`; }
+  const { rows } = await banco.consultar(
+    `with velho as (select estado from esteira_cards where numero = $1 for update)
+     update esteira_cards set ${sets.join(", ")} from velho where ${onde} returning esteira_cards.*, velho.estado as estado_antes`, valores);
+  if (!rows[0]) return null;
+  return { antes: rows[0].estado_antes, depois: card(rows[0]) };
 }
 
 // false só quando o índice único de `resposta` recusa a segunda resposta à mesma pergunta.

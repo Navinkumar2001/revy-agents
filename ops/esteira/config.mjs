@@ -5,7 +5,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
 export const ESTEIRA_PADRAO = Object.freeze({
-  etapas: Object.freeze({ grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }),
+  etapas: Object.freeze({ grill: true, produto: true, design: false, dev: true, qa: true, review: true, seguranca: false }),
   repos: Object.freeze([]),
   freios: Object.freeze({ voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 }),
 });
@@ -76,6 +76,16 @@ export function podeMandarNaMain(repo, regras) {
   if (!dono || !String(repo).includes("/")) return false;
   if ((regras?.orgsBarradas ?? []).some((o) => String(o).toLowerCase() === dono)) return false;
   return (regras?.donosMain ?? []).some((d) => String(d).toLowerCase() === dono);
+}
+
+// Repo em `esteira.qaBarrado` (cliente.json): o card trava ao chegar no QA e a etapa nunca começa (decisão 1 de 10 dez).
+// Devolve o motivo para o card, ou null fora da lista. Quem usa é o `iniciar` da esteira.
+export function qaBarrado(repo, regras) {
+  const alvo = String(repo ?? "").toLowerCase();
+  const achado = alvo ? (regras?.qaBarrado ?? []).find((r) => String(r).toLowerCase() === alvo) : undefined;
+  if (!achado) return null;
+  const nome = String(achado).split("/").pop();
+  return `O QA do ${nome} precisa do ambiente de teste na VPS (ponto 6 do spec de 8 dez), que ainda não existe. Quando existir, tire o repo de esteira.qaBarrado em config/cliente.json e clique em Retomar.`;
 }
 
 // O brain é o repo do próprio workspace: o slug "dono/nome" vem do remote origin dele, lido uma vez. Sem remote legível,

@@ -10,7 +10,7 @@ import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fi
 import { bolinha, CLAUDE_CODE, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
-import { faixaHtml, perguntaHtml, respostasDoFormulario } from './esteira-conversa.mjs';
+import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -1308,12 +1308,12 @@ function repintarParar() {
 }
 // Guarda o que a pessoa já marcou ou escreveu na pergunta (e no pedido de mudança) para o repintar da leitura não apagar.
 function estadoDosCampos() {
-  const campos = [...$('esteira-ponta').querySelectorAll('.es-pergunta input, .es-mudanca textarea')];
+  const campos = [...$('esteira-ponta').querySelectorAll('.es-pergunta input, .es-mudanca textarea, .es-discorda input, .es-retomar input')];
   const form = $('esteira-ponta').querySelector('.es-pergunta');
   return { numero: numeroPintado, id: form?.dataset.id ?? null, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
 }
 function restaurarCampos(antes, raiz) {
-  for (const c of raiz.querySelectorAll('.es-pergunta input, .es-mudanca textarea')) {
+  for (const c of raiz.querySelectorAll('.es-pergunta input, .es-mudanca textarea, .es-discorda input, .es-retomar input')) {
     const nome = c.name || 'mudanca';
     for (const x of antes.valores) {
       if (x.n !== nome) continue;
@@ -1347,6 +1347,33 @@ function pintarEsteira() {
     renderTexto(caixa, arquivos[arquivoAberto]); ponta.append(caixa);
   }
   if (card.estado === 'travou') ponta.append(elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
+  // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
+  const html = (trecho) => { if (!trecho) return null; const t = document.createElement('template'); t.innerHTML = trecho; return t.content.firstElementChild; };
+  const doQa = html(qaHtml({ criterios: c.criterios, prints: c.prints, numero: card.numero, emAndamento: c.etapas?.some(e => e.etapa === 'qa' && e.estado === 'agora') }));
+  const doReview = html(achadosHtml(c.achados, { existe: Boolean(arquivos?.review) }));
+  if (doQa) ponta.append(doQa);
+  if (doReview) ponta.append(doReview);
+  if (card.estado === 'travou' && Array.isArray(c.discordancias) && c.discordancias.length) {
+    const caixa = elemento('section', undefined, 'es-caixa'); caixa.setAttribute('aria-label', 'Achados em discordância');
+    caixa.append(elemento('h3', 'O Dev discorda destes achados', 'es-titulo'));
+    for (const d of c.discordancias) {
+      const f = html(discordanciaHtml(d));
+      if (antes.numero === card.numero) restaurarCampos(antes, f);
+      f.addEventListener('click', e => {
+        const b = e.target.closest('button[data-decisao]'); if (!b) return;
+        const texto = f.querySelector('input').value.trim();
+        agirNoCard('/api/esteira/decidir', { achado: d.achado, decisao: b.dataset.decisao, ...(texto && { texto }) });
+      });
+      caixa.append(f);
+    }
+    ponta.append(caixa);
+  }
+  if (card.estado === 'travou' && c.podeRetomar) {
+    const f = html(retomarHtml());
+    if (antes.numero === card.numero) restaurarCampos(antes, f);
+    f.addEventListener('submit', e => { e.preventDefault(); const texto = f.querySelector('input').value.trim(); agirNoCard('/api/esteira/retomar', texto ? { texto } : {}); });
+    ponta.append(f);
+  }
   if (card.estado === 'cancelado') ponta.append(elemento('p', 'Card cancelado.', 'es-nota'));
   if (card.estado === 'feito') ponta.append(elemento('p', 'Card concluído.', 'es-nota'));
   if (perguntaAberta?.id && Array.isArray(perguntaAberta.perguntas) && perguntaAberta.perguntas.length) {

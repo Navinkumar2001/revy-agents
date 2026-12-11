@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { lerCliente } from '../comum/cliente.mjs';
 import http from 'node:http';
 import net from 'node:net';
-import { NAVEGADORES, configMcp, disponiveis, portaCdpVps, portaDoPc, sondarHttp } from './navegadores.mjs';
+import { tmpdir } from 'node:os';
+import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis, origensBloqueadas, portaCdpVps, portaDoPc, sondarHttp } from './navegadores.mjs';
 
 test('NAVEGADORES: os três ids com os nomes do seletor', () => {
   assert.deepEqual(NAVEGADORES.map(n => [n.id, n.nome]), [
@@ -65,6 +66,32 @@ test('disponiveis: vps segue a sonda do CDP (/json/version, 2xx); pc segue a son
 test('configMcp vps: PAINEL_PORT entra nas origens bloqueadas', () => {
   const args = configMcp('vps-playwright', { raiz: '/r', env: { PAINEL_PORT: '9999' }, home: '/h' }).mcpServers.navegador.args;
   assert.ok(args.at(-1).includes("http://127.0.0.1:9999;http://localhost:9999"));
+});
+
+test('origensBloqueadas: painel, gateway e noVNC nos quatro hosts de loopback; o configMcp vps usa a mesma lista', () => {
+  assert.equal(origensBloqueadas({}), 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080');
+  assert.ok(origensBloqueadas({ PAINEL_PORT: '9999' }).startsWith('http://127.0.0.1:9999;http://localhost:9999'));
+  const env = { PAINEL_PORT: '9100' };
+  const args = configMcp('vps-playwright', { motor: '/m', env, home: '/h', node: '/n' }).mcpServers.navegador.args;
+  assert.equal(args[args.indexOf('--blocked-origins') + 1], origensBloqueadas(env));
+});
+
+test('configMcpDoQa: Chromium próprio, headless, sem sandbox, com perfil e saída da etapa; nunca --cdp-endpoint', () => {
+  const tmp = tmpdir(), saida = join(tmp, 'prints'), perfil = join(tmp, 'perfil'), env = { PAINEL_PORT: '9100' };
+  const { mcpServers } = configMcpDoQa({ saida, perfil, motor: '/m', node: '/n', env });
+  assert.deepEqual(Object.keys(mcpServers), ['navegador']);
+  const { command, args } = mcpServers.navegador;
+  assert.equal(command, '/n');
+  assert.equal(args[0], join('/m', 'node_modules', '@playwright', 'mcp', 'cli.js'));
+  assert.ok(args.includes('--headless'));
+  assert.ok(args.includes('--no-sandbox'));
+  assert.equal(args[args.indexOf('--browser') + 1], 'chromium');
+  assert.equal(args[args.indexOf('--user-data-dir') + 1], perfil);
+  assert.equal(args[args.indexOf('--output-dir') + 1], saida);
+  assert.equal(args[args.indexOf('--blocked-origins') + 1], origensBloqueadas(env));
+  assert.ok(!args.includes('--cdp-endpoint'));
+  assert.ok(!args.some((a) => String(a).includes('9222')));
+  assert.throws(() => configMcpDoQa({ saida, motor: '/m' }));
 });
 
 test('sondarHttp: qualquer resposta HTTP é no ar; porta fechada é fora do ar', async () => {

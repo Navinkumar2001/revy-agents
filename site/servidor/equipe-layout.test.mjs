@@ -50,7 +50,7 @@ test('dono: dois cartões, Finanças sem .contas vazio, link para a conversa e a
   assert.equal(await p.locator('.ag.novo').isVisible(), true);
   assert.equal(await p.locator('.ag.novo').getAttribute('href'), '/agentes/novo');
   await p.waitForFunction(() => document.getElementById('espera').textContent.includes('Nada esperando por você.'));
-  assert.equal((await p.locator('#espera').textContent()).trim(), 'Nada esperando por você.');
+  assert.equal((await p.locator('#espera .nada').textContent()).trim(), 'Nada esperando por você.');
 });
 
 test('dono: cada cartão tem o botão Configurar, visível, focável e que leva a /agente?id=', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -225,3 +225,32 @@ test('módulo desligado: /api/esteira/esperando dá 404 e a Equipe desenha sem e
   assert.equal(await p.locator('#espera .nada').textContent(), 'Nada esperando por você.');
   assert.deepEqual(erros, []);
 });
+
+// "Esperando você" é um painel com borda e fundo, ao lado dos cartões, nos três tamanhos; o vazio e a lista cabem sem rolagem lateral.
+const CONVERSA = '00000000-0000-4000-8000-000000000007';
+const comItens = { rotas: async ctx => { await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela de contas', tipo: 'aprovar', conversa: CONVERSA }, { numero: 8, titulo: 'Qual repositório?', tipo: 'pergunta', conversa: CONVERSA.replace(/7$/, '8') }] } })); } };
+for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) {
+  for (const [estado, opcoes] of [['vazio', {}], ['lista', comItens]]) {
+    test(`Esperando você em painel, ${estado}, a ${largura} px`, { skip: !CHROME, timeout: 60000 }, async t => {
+      const p = await subir(t, { ...opcoes, largura, altura });
+      const painel = p.locator('aside.lado-espera');
+      await painel.waitFor();
+      if (estado === 'lista') await p.locator('#espera a.card-esperando').first().waitFor(); else await p.locator('#espera .vazio').waitFor();
+      const c = await painel.evaluate(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return { borda: s.borderTopWidth, raio: parseFloat(s.borderTopLeftRadius), fundo: s.backgroundColor, x: r.left, w: r.width, topo: r.top, rolagem: document.documentElement.scrollWidth - innerWidth }; });
+      assert.equal(c.borda, '1px'); assert.ok(c.raio >= 12); assert.notEqual(c.fundo, 'rgba(0, 0, 0, 0)');
+      assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
+      assert.ok(c.x + c.w <= largura + 0.5, 'painel dentro da tela');
+      if (largura >= 1440) assert.ok(c.x > largura / 2, 'painel à direita dos cartões');
+      if (estado === 'lista') {
+        assert.equal(await p.locator('#espera-n').textContent(), '2');
+        const links = await p.locator('#espera a.card-esperando').evaluateAll(l => l.map(a => a.getAttribute('href')));
+        assert.deepEqual(links, [`/conversa?abrir=${CONVERSA}`, `/conversa?abrir=${CONVERSA.replace(/7$/, '8')}`]);
+        assert.match(await p.locator('#espera a.card-esperando').first().textContent(), /Abrir conversa/);
+      } else {
+        assert.equal(await p.locator('#espera-n').isHidden(), true);
+        assert.match(await p.locator('#espera .vazio').textContent(), /Nada esperando por você\./);
+      }
+      if (largura === 1440 && process.env.FOTOS) { await p.waitForTimeout(1200); await p.screenshot({ path: join(process.env.FOTOS, `equipe-${estado}-1440.png`) }); }
+    });
+  }
+}

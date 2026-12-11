@@ -513,3 +513,44 @@ test('esteira: GET do card com erro numa conversa do agente com esteira: enviar 
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/mensagem').corpo, { numero: 7, texto: 'manda na main' });
   assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false);
 });
+
+const ETAPAS_QA = [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'feita' }, { etapa: 'qa', estado: 'agora' }, { etapa: 'review', estado: 'falta' }, { etapa: 'pr', estado: 'falta' }];
+const esperarPost = async (r, url) => { for (let i = 0; i < 50 && !r.posts.some((x) => x.url === url); i++) await r.p.waitForTimeout(50); return r.posts.find((x) => x.url === url); };
+
+test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do arquivo não vira HTML', sem, async (t) => {
+  const criterios = [{ numero: 1, passou: true, titulo: 'Abre a tela', evidencia: 'viu', prints: ['c1.png'] }, { numero: 2, passou: false, titulo: '<img src=x onerror="window.__xss=1">', evidencia: 'erro', prints: [] }];
+  const achados = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }, { id: 'R2', bloqueante: true, local: 'b.js', texto: 'grave' }];
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false }) }) });
+  await r.p.locator('.es-qa').waitFor();
+  const faixa = (await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ');
+  assert.match(faixa, /▸ QA ○ Review/);
+  const qa = await r.p.locator('.es-qa').innerText();
+  assert.match(qa, /✓/); assert.match(qa, /✗/);
+  assert.equal(await r.p.locator('.es-qa img').count(), 1);
+  assert.equal(await r.p.locator('.es-qa a.es-print').getAttribute('href'), '/api/esteira/print?numero=7&nome=c1.png');
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  assert.match(qa, /<img src=x/);
+  const nomes = await r.p.locator('.es-review .es-achado strong').allInnerTexts();
+  assert.match(nomes[0], /R2/);
+});
+
+test('esteira: card travado com discordância pede a decisão e Descartar achado faz POST em /api/esteira/decidir', sem, async (t) => {
+  const discordancias = [{ achado: 'R2', motivo: 'O código já trata isso', local: 'b.js', texto: 'grave' }];
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ discordancias, podeRetomar: false }, { estado: 'travou', motivo: 'O Dev discorda do achado R2. Decida no card.' }) }) });
+  await r.p.locator('.es-discorda').waitFor();
+  assert.match(await r.p.locator('.es-discorda').innerText(), /O código já trata isso/);
+  assert.equal(await r.p.getByRole('button', { name: 'Retomar' }).count(), 0);
+  await r.p.locator('.es-discorda input').fill('é verdade');
+  await r.p.getByRole('button', { name: 'Descartar achado' }).click();
+  const post = await esperarPost(r, '/api/esteira/decidir');
+  assert.deepEqual(post.corpo, { numero: 7, achado: 'R2', decisao: 'descartar', texto: 'é verdade' });
+});
+
+test('esteira: card travado sem discordância mostra Retomar e faz POST em /api/esteira/retomar', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ discordancias: [], podeRetomar: true }, { estado: 'travou', motivo: 'cinco voltas' }) }) });
+  await r.p.getByRole('button', { name: 'Retomar' }).waitFor();
+  assert.equal(await r.p.locator('.es-discorda').count(), 0);
+  await r.p.getByRole('button', { name: 'Retomar' }).click();
+  const post = await esperarPost(r, '/api/esteira/retomar');
+  assert.deepEqual(post.corpo, { numero: 7 });
+});

@@ -1,9 +1,10 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
@@ -16,7 +17,7 @@ import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRe
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
-import { NAVEGADORES, configMcp, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
+import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { mcpDaComposioDoAgente } from '../../ops/claude-code/composio-agente.mjs';
 import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
@@ -34,7 +35,10 @@ import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { ehOBrain } from '../../ops/esteira/config.mjs';
+import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 
+// `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
+const dentroDe = (base, alvo) => { const r = relative(resolve(base), resolve(alvo)); return r !== '' && r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r); };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
@@ -320,7 +324,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // Etapa da esteira (Desenvolvedor): o mesmo preparo do `enviar` (conta, worktree do card, navegador, instruções e Composio
   // do agente), com stdin aberto e sem --restricted (decisão 7: a única exceção ao modo da conversa comum). Sem `ocupados`
   // nem o 503: a vez do card é do orquestrador (ops/esteira/esteira.mjs), que também segura o deploy com `durante`.
-  async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], aoPergunta, aoControle, sinal }) {
+  // `navegador: { saida, perfil }` (só na etapa qa, card com tela): Chromium próprio da etapa (configMcpDoQa), sem a conta
+  // `navegador` nem o Chromium compartilhado; o perfil some no fim, os prints ficam. A etapa qa nunca usa o compartilhado.
+  async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], aoPergunta, aoControle, sinal, navegador = null }) {
     const id = String(card.conversa).toLowerCase();
     const conta = card.conta ?? 'pessoal';
     prepararConta(conta);
@@ -339,11 +345,19 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero });
     const agente = card.agente;
     let mcpConfig = null;
-    const escolhido = ciclo.navegador(id);
-    if (escolhido !== 'nenhum' && (lerAgentes(raiz)[agente]?.contas ?? []).includes('navegador')) {
-      let vivo = false;
-      try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* fora do ar */ }
-      if (vivo) mcpConfig = configMcp(escolhido, { env, home });
+    const doQa = etapa === 'qa' && navegador?.saida && navegador?.perfil ? navegador : null;
+    // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
+    if (doQa && ![doQa.saida, doQa.perfil].every((p) => dentroDe(pastaEsteira(raiz), p))) throw new Error('Pastas do navegador do QA fora de estado/esteira.');
+    if (doQa) {
+      for (const pasta of [doQa.saida, doQa.perfil]) mkdirSync(pasta, { recursive: true });
+      mcpConfig = configMcpDoQa({ saida: doQa.saida, perfil: doQa.perfil, env });
+    } else if (etapa !== 'qa') {
+      const escolhido = ciclo.navegador(id);
+      if (escolhido !== 'nenhum' && (lerAgentes(raiz)[agente]?.contas ?? []).includes('navegador')) {
+        let vivo = false;
+        try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* fora do ar */ }
+        if (vivo) mcpConfig = configMcp(escolhido, { env, home });
+      }
     }
     const sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
     const composio = agente && agente !== REVY ? mcpDaComposioDoAgente({ raiz, dono: card.pessoa, agente, env }) : {};
@@ -363,7 +377,11 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } catch (e) {
       if (e?.limite) guardarUso(e.janelas);
       throw e;
-    } finally { passo({ tipo: 'fim' }); if (etapas.get(id) === registro) etapas.delete(id); }
+    } finally {
+      passo({ tipo: 'fim' }); if (etapas.get(id) === registro) etapas.delete(id);
+      // O `rodar` só volta com o scope da etapa parado: o Chromium já saiu e o perfil pode sumir.
+      if (doQa) await rm(doQa.perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* o recuperar apaga o que sobrar */ });
+    }
   }
 
   function cancelar({ conversa, pessoa }) {

@@ -1,6 +1,6 @@
 // Etapas da esteira: a ordem, o que cada uma pede ao claude e quando acabou. Funções puras (só `pronta` lê arquivo).
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ESTEIRA_PADRAO } from "./config.mjs";
 
 export const SKILLS_DA_ETAPA = Object.freeze({
@@ -15,17 +15,25 @@ export const SKILLS_DA_ETAPA = Object.freeze({
 export const EMBUTIDAS = Object.freeze(["run", "security-review"]);
 export const COM_O_DONO = Object.freeze(["grill", "produto", "design"]);
 export const EM_SEGUNDO_PLANO = Object.freeze(["dev", "qa", "review"]);
+// Etapas que o Configurar deixa ligar hoje; a entrega 3 acrescenta "design".
+export const ETAPAS_NO_AR = Object.freeze(["grill", "produto", "dev", "qa", "review", "seguranca"]);
 
 // Respostas 4 e 5 da sonda (docs/superpowers/ledgers/2026-12-10-desenvolvedor-1-sonda.md): `/skill` como mensagem abre a
 // skill (sem "Unknown command"), e só o comando da primeira linha é expandido. Se a VPS discordar, muda aqui.
-const SONDA = Object.freeze({ comandoAbre: true, doisComandosAbrem: false });
+// Respostas 6 a 8 (VPS, entrega 2): o nome curto abre a verification-before-completion (o com prefixo `superpowers:` estourou o
+// tempo); o /code-review abre; só a primeira linha expande, então o /security-review não vai em linha própria.
+const SONDA = Object.freeze({ comandoAbre: true, doisComandosAbrem: false, qaAbre: true });
 const ABERTURA = Object.freeze({ grill: "grilling", produto: "to-spec", dev: "implement", design: "frontend-design" });
+export const ABERTURA_DO_QA = "/verification-before-completion";
+export const ABERTURA_DO_REVIEW = "/code-review";
 
 export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
   const on = (e) => ligadas?.[e] !== false && (ligadas?.[e] === true || ESTEIRA_PADRAO.etapas[e]);
   const enxuto = card?.tamanho === "pequeno" || card?.tipo === "refactor";
   const etapa = card?.etapa;
-  if (etapa === "dev") return "pr";
+  if (etapa === "dev") return on("qa") ? "qa" : on("review") ? "review" : "pr";
+  if (etapa === "qa") return on("review") ? "review" : "pr";
+  if (etapa === "review") return "pr";
   if (etapa === "aprovacao") return "dev";
   if (etapa === "grill" && !enxuto && on("produto")) return "produto";
   if ((etapa === "grill" || etapa === "produto") && !enxuto && card?.tela !== false && on("design")) return "design";
@@ -34,7 +42,8 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
 
 const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(pasta, "spec.md") });
 
-export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
+// `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só).
+export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     return [
@@ -43,7 +52,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
       '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"checagem":"<comando>","preparo":"<comando ou vazio>"} -->',
       "Primeiro card deste repo (nenhum comando de checagem guardado ainda): proponha checagem e preparo lendo package.json, Makefile, pyproject.toml e AGENTS.md, e confirme os dois por AskUserQuestion antes de gravar o bloco.",
-      `Se o tamanho for pequeno (o card pula Produto e Design), grave também um ${spec} curto, com a seção "## Critérios de aceite" numerada e "Como verificar:" em cada item: a PR tira Summary e Acceptance criteria dele.`,
+      `Se o card é pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
     ].join("\n");
   }
   if (etapa === "produto") {
@@ -66,11 +75,45 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
     const n = Number.isInteger(card.subcard) ? card.subcard + 1 : null;
     return [
       "Você está na etapa Dev do painel, num worktree do repo do card.",
-      `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
+      extras.cardInteiro
+        ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
+        : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       "Não faça commit nem push: o servidor commita.",
       "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
     ].join("\n");
+  }
+  if (etapa === "qa") {
+    const preparo = extras.preparo ? ` (\`${extras.preparo}\`)` : "";
+    return [
+      "Você está na etapa QA do painel, num worktree do repo do card. Não edite o código do repo.",
+      `Rode o preparo${preparo} se precisar e suba a app numa porta livre que não seja 8787, 18789 nem 6080 (o navegador bloqueia essas). Use também a skill run para subir e dirigir a app.`,
+      `Verifique cada critério de ${spec} como ele diz.`,
+      ...(card.tela ? [`Com tela, use o navegador e tire prints com browser_take_screenshot sem \`filename\`: eles caem em ${join(pasta, "prints")}; renomeie com mv para c<N>-<curto>.png.`] : []),
+      `Grave ${join(pasta, "qa.md")} em inglês, neste formato (um item por critério do spec, com o número dele):`,
+      "## Summary",
+      "<2 a 3 linhas do que mudou>",
+      "## Criteria",
+      "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
+      "- C2 [fail] <título curto> — evidence: <o que viu>",
+      "Antes de terminar, pare o que você subiu.",
+    ].join("\n");
+  }
+  if (etapa === "review") {
+    const linhas = [
+      "Você está na etapa Review do painel, num worktree do repo do card. Não edite o código do repo.",
+      `Revise o diff contra ${spec}. Use também a skill ponytail-review.`,
+      ...(extras.seguranca ? ["Use também a skill security-review."] : []),
+      `Grave ${join(pasta, "review.md")} em inglês, neste formato:`,
+      "## Findings",
+      "- R1 [blocking] src/a.mjs:12 — <texto>",
+      "- R2 [non-blocking] src/b.mjs:40 — <texto>",
+      "Sem achado, escreva a linha `None.` na seção.",
+      "Bloqueante é só o que quebra um critério de aceite, a checagem, segurança ou dado; estilo e gosto são não bloqueantes.",
+    ];
+    const desc = (extras.descartados ?? []).map(textoDoItem).filter(Boolean);
+    if (desc.length) linhas.push(`O dono já descartou estes achados; não repita: ${desc.join("; ")}.`);
+    return linhas.join("\n");
   }
   return "";
 }
@@ -78,16 +121,48 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}) {
 const vazio = (v) => v == null || (Array.isArray(v) ? v.length === 0 : typeof v === "object" ? Object.keys(v).length === 0 : v === "");
 const texto = (m) => (typeof m === "string" ? m : m?.texto ?? m?.text ?? "");
 
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, falha }) {
+// Um item do retorno ou da lista de descartados: texto pronto ou objeto de achado/critério.
+function textoDoItem(i) {
+  if (typeof i === "string") return i;
+  if (i == null || typeof i !== "object") return "";
+  if (i.id) return `${i.id} [${i.bloqueante === false ? "non-blocking" : "blocking"}] ${i.local ?? ""} — ${i.texto ?? ""}`.trim();
+  if (i.numero != null) return `C${i.numero} [fail] ${i.titulo ?? ""} — evidence: ${i.evidencia ?? ""}`.trim();
+  return String(i.texto ?? "");
+}
+
+const DISCORDAR = "use a skill receiving-code-review; se discordar de um achado, não o corrija e termine com a linha `Discordo de R<n>: <motivo>`";
+function fimDoRetorno(retorno) {
+  const itens = (Array.isArray(retorno.itens) ? retorno.itens : [retorno.itens]).map(textoDoItem).filter(Boolean);
+  if (!itens.length) return "";
+  const lista = itens.map((i) => `- ${i}`).join("\n");
+  if (retorno.origem === "checagem") return `A checagem anterior falhou. Saída:\n${itens.join("\n")}`;
+  if (retorno.origem === "qa") return `O QA reprovou estes critérios (corrija e a checagem roda de novo):\n${lista}`;
+  if (retorno.origem === "review") return `O Review achou estes bloqueantes; ${DISCORDAR}:\n${lista}`;
+  if (retorno.origem === "decisao") return `O dono decidiu sobre os achados:\n${lista}`;
+  return "";
+}
+
+// As voltas do QA, do Review e da decisão do dono: a fase em que o Dev olha o card inteiro.
+const DA_CONFERENCIA = ["qa", "review", "decisao"];
+// `retorno`: { origem: "checagem"|"qa"|"review"|"decisao", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
+// segue valendo como atalho.
+// `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro }) {
   const partes = [];
   const skill = ABERTURA[etapa];
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card);
+  const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
+  const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro });
   let notaFinal = nota;
   if (etapa === "grill" && vazio(comandos) === false) {
     notaFinal = nota.split("\n").filter((l) => !l.startsWith("Primeiro card deste repo")).join("\n")
       + `\nComandos guardados deste repo (o dono edita no Configurar; o painel ignora os do bloco): checagem \`${comandos.checagem ?? ""}\`, preparo \`${comandos.preparo ?? ""}\`. Não pergunte sobre eles.`;
   }
-  if (skill) {
+  if (etapa === "qa") {
+    partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
+  } else if (etapa === "review") {
+    partes.push(`${ABERTURA_DO_REVIEW} ponto fixo: \`origin/${padrao || "main"}\`; spec: \`${join(pasta, "spec.md")}\``);
+  } else if (skill) {
     if (SONDA.comandoAbre) partes.push(`/${skill}`);
     else partes.push(`Abra a skill ${skill} e siga o corpo dela.`);
   }
@@ -95,7 +170,13 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, falha }
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
   if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));
-  if (etapa === "dev" && falha) partes.push(`A checagem anterior falhou. Saída:\n${falha}`);
+  if (etapa === "dev" && volta) {
+    // Os itens que seguem abertos vêm antes da saída da checagem que falhou depois deles.
+    for (const r of [volta.pendente, volta]) {
+      const fim = r ? fimDoRetorno(r) : "";
+      if (fim) partes.push(fim);
+    }
+  }
   return partes.join("\n\n");
 }
 
@@ -116,39 +197,191 @@ export function lerMarcador(textoDecisoes) {
 }
 
 // Itens numerados de uma seção "## <titulo>", cada um com as linhas de continuação.
-function itensDaSecao(textoSpec, titulo) {
+function numeradosDaSecao(textoSpec, titulo) {
   const linhas = String(textoSpec ?? "").split(/\r?\n/);
   const ini = linhas.findIndex((l) => new RegExp(`^##\\s+${titulo}\\s*$`, "i").test(l));
   if (ini < 0) return [];
   const itens = [];
+  let recuo = null;
   for (const l of linhas.slice(ini + 1)) {
     if (/^##\s/.test(l)) break;
-    const novo = l.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (novo) itens.push(novo[1]);
-    else if (itens.length && l.trim()) itens[itens.length - 1] += "\n" + l.trim();
+    const novo = l.match(/^(\s*)(\d+)[.)]\s+(.*)$/);
+    // Linha numerada no recuo do item aberto, ou menos, abre item novo; mais funda é passo dele (continuação).
+    if (novo && (recuo === null || novo[1].length <= recuo)) {
+      recuo = novo[1].length;
+      itens.push({ numero: Number(novo[2]), texto: novo[3] });
+    }
+    else if (itens.length && l.trim()) itens[itens.length - 1].texto += "\n" + l.trim();
   }
-  return itens.map((i) => i.trim());
+  return itens.map((i) => ({ numero: i.numero, texto: i.texto.trim() }));
 }
+const itensDaSecao = (textoSpec, titulo) => numeradosDaSecao(textoSpec, titulo).map((i) => i.texto);
 
 export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
 export const lerCriterios = (textoSpec) => itensDaSecao(textoSpec, "Critérios de aceite");
+export const criteriosDoSpec = (textoSpec) => numeradosDaSecao(textoSpec, "Critérios de aceite");
 
-export function pronta(etapa, pasta) {
+// O primeiro número de critério que aparece duas vezes ("1. 1. 1." do Markdown), ou null. Com ele o spec não vale: o QA
+// conferiria o mesmo critério várias vezes e pularia os outros.
+function criterioRepetido(criterios) {
+  const vistos = new Set();
+  for (const c of criterios) {
+    if (vistos.has(c.numero)) return c.numero;
+    vistos.add(c.numero);
+  }
+  return null;
+}
+const REPETIDO = (n) => `critério ${n} repetido no spec.md; numere os critérios em sequência (1, 2, 3)`;
+
+const criteriosValidos = (txt) => {
+  const c = criteriosDoSpec(txt);
+  return c.length > 0 && criterioRepetido(c) === null && c.every((i) => /Como verificar:/i.test(i.texto));
+};
+
+// `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem).
+export function pronta(etapa, pasta, { ligadas, card } = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     if (!existsSync(decisoes)) return { ok: false, motivo: "falta o decisoes.md" };
     const marcador = lerMarcador(readFileSync(decisoes, "utf8"));
     if (!marcador) return { ok: false, motivo: "o decisoes.md não tem o bloco esteira válido" };
-    if (marcador.tamanho === "pequeno" && !existsSync(spec)) return { ok: false, motivo: "falta o spec.md do card pequeno" };
+    const semProduto = marcador.tamanho === "pequeno" || marcador.tipo === "refactor"
+      || (ligadas?.produto ?? ESTEIRA_PADRAO.etapas.produto) === false;
+    if (semProduto) {
+      const falta = { ok: false, motivo: "card sem Produto precisa de spec.md curto com critérios de aceite" };
+      if (!existsSync(spec) || !criteriosValidos(readFileSync(spec, "utf8"))) return falta;
+    }
     return { ok: true };
   }
   if (etapa === "produto") {
     if (!existsSync(spec)) return { ok: false, motivo: "falta o spec.md" };
-    const criterios = itensDaSecao(readFileSync(spec, "utf8"), "Critérios de aceite");
+    const criterios = criteriosDoSpec(readFileSync(spec, "utf8"));
     if (!criterios.length) return { ok: false, motivo: "o spec.md não tem critérios de aceite" };
-    const falta = criterios.findIndex((c) => !/Como verificar:/i.test(c));
+    const repetido = criterioRepetido(criterios);
+    if (repetido !== null) return { ok: false, motivo: REPETIDO(repetido) };
+    const falta = criterios.findIndex((c) => !/Como verificar:/i.test(c.texto));
     if (falta >= 0) return { ok: false, motivo: `critério ${falta + 1} sem "Como verificar"` };
     return { ok: true };
   }
+  if (etapa === "qa") {
+    const arq = join(pasta, "qa.md");
+    const criterios = existsSync(spec) ? criteriosDoSpec(readFileSync(spec, "utf8")) : [];
+    // O QA não conserta o spec: reabrir a etapa não adianta, o card trava (`travar`) até o dono corrigir e retomar.
+    const repetido = criterioRepetido(criterios);
+    if (repetido !== null) return { ok: false, travar: true, motivo: `${REPETIDO(repetido)} e clique em Retomar` };
+    if (!existsSync(arq)) return { ok: false, motivo: "falta o qa.md" };
+    if (!criterios.length) return { ok: false, motivo: "o spec.md não tem critérios de aceite" };
+    const { criterios: feitos } = lerQa(readFileSync(arq, "utf8"));
+    for (const c of criterios) {
+      const achados = feitos.filter((f) => f.numero === c.numero);
+      if (!achados.length) return { ok: false, motivo: `critério ${c.numero} sem resultado no qa.md` };
+      if (achados.length > 1) return { ok: false, motivo: `critério ${c.numero} repetido no qa.md` };
+      if (!achados[0].evidencia) return { ok: false, motivo: `critério ${c.numero} sem evidência` };
+    }
+    if (card?.tela) {
+      const prints = feitos.flatMap((f) => f.prints);
+      if (!prints.length) return { ok: false, motivo: "card com tela e nenhum print" };
+      const falta = prints.find((p) => p !== basename(p) || !existsSync(join(pasta, "prints", p)));
+      if (falta) return { ok: false, motivo: `print ${falta} não existe` };
+    }
+    return { ok: true };
+  }
+  if (etapa === "review") {
+    const arq = join(pasta, "review.md");
+    const txt = existsSync(arq) ? readFileSync(arq, "utf8") : null;
+    if (txt !== null && reviewLegivel(txt)) return { ok: true };
+    // O motivo volta ao Review na reabertura: diz o que está errado de fato, não manda criar uma seção que já existe.
+    const { ilegiveis } = lerReview(txt ?? "");
+    if (ilegiveis?.length) return { ok: false, motivo: `linha fora do formato no review.md: ${ilegiveis[0].slice(0, 80)}` };
+    if (ilegiveis) return { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." };
+    return { ok: false, motivo: "review.md sem a seção Findings" };
+  }
   return { ok: true };
 }
+
+// Linhas de uma seção "## <titulo>" (inglês, do qa.md e do review.md), ou null se ela não existe.
+function linhasDaSecao(txt, titulo) {
+  const linhas = String(txt ?? "").split(/\r?\n/);
+  const ini = linhas.findIndex((l) => new RegExp(`^##\\s+${titulo}\\s*$`, "i").test(l));
+  if (ini < 0) return null;
+  const fim = linhas.findIndex((l, i) => i > ini && /^##\s/.test(l));
+  return linhas.slice(ini + 1, fim < 0 ? undefined : fim).map((l) => l.trim()).filter(Boolean);
+}
+
+const SEPARADOR = /\s[—–-]+\s+/;
+// Itens no formato que `assinaturaDaEtapa` (freios.mjs) espera: qa lê `numero`, review lê `local`.
+export function lerQa(txt) {
+  const criterios = [];
+  for (const l of linhasDaSecao(txt, "Criteria") ?? []) {
+    const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail)\]\s*(.*)$/i);
+    if (!m) continue;
+    let resto = m[3];
+    const prints = [];
+    const p = resto.match(/\(prints?:\s*([^)]*)\)\s*$/i);
+    if (p) {
+      prints.push(...p[1].split(",").map((x) => x.trim()).filter(Boolean));
+      resto = resto.slice(0, p.index).trim();
+    }
+    const ev = resto.match(/^(.*?)\s*[—–-]+\s*evidence:\s*(.*)$/i);
+    criterios.push({ numero: Number(m[1]), passou: m[2].toLowerCase() === "pass", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(), prints });
+  }
+  return { resumo: (linhasDaSecao(txt, "Summary") ?? []).join("\n"), criterios };
+}
+
+const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
+// `ilegiveis`: linhas da seção que não são achado nem `None.` (null se a seção não existe). Quem decide precisa olhar as duas listas.
+export function lerReview(txt) {
+  const linhas = linhasDaSecao(txt, "Findings");
+  const achados = [];
+  const ilegiveis = linhas ? [] : null;
+  for (const l of linhas ?? []) {
+    const m = l.match(ACHADO);
+    if (m) achados.push({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() });
+    else if (!/^none\.?$/i.test(l)) ilegiveis.push(l);
+  }
+  return { achados, ilegiveis };
+}
+// A seção existe, tem conteúdo e nenhuma linha dela é ilegível.
+export function reviewLegivel(txt) {
+  const { achados, ilegiveis } = lerReview(txt);
+  if (!ilegiveis || ilegiveis.length) return false;
+  return achados.length > 0 || (linhasDaSecao(txt, "Findings") ?? []).length > 0;
+}
+
+// Descartado pelo dono casa por local + texto normalizado, nunca pelo número R<n> (o número muda de uma rodada para outra).
+const normal = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+export function chaveDoAchado(a) {
+  if (typeof a === "string") {
+    const m = a.trim().match(/^[-*]?\s*(?:R\d+\s*:?\s*)?(?:\[[a-z-]+\]\s+)?(\S+)\s+[—–-]+\s+(.*)$/i);
+    return m ? `${normal(m[1])}|${normal(m[2])}` : null;
+  }
+  return `${normal(a?.local)}|${normal(a?.texto)}`;
+}
+export function semDescartados(achados, descartados = []) {
+  const fora = new Set(descartados.map(chaveDoAchado).filter(Boolean));
+  return achados.filter((a) => !fora.has(chaveDoAchado(a)));
+}
+
+export function lerDiscordancias(textoFinal) {
+  return [...String(textoFinal ?? "").matchAll(/^\s*Discordo de (R\d+)\s*:\s*(.+)$/gim)].map((m) => ({ achado: m[1].toUpperCase(), motivo: m[2].trim() }));
+}
+
+const verde = (e) => e.tipo === "checagem" && e.dados?.ok === true;
+// Os `dados` do último evento `volta`, a menos que uma checagem verde tenha vindo depois (a volta já foi atendida).
+// Volta da checagem com uma volta do QA, do Review ou do dono ainda aberta antes dela (nenhuma verde no meio): essa vai em
+// `pendente`, para o Dev não perder os itens dela.
+export function ultimoRetorno(eventos = []) {
+  const i = eventos.findLastIndex((e) => e.tipo === "volta");
+  if (i < 0) return null;
+  if (eventos.slice(i + 1).some(verde)) return null;
+  const dados = eventos[i].dados ?? null;
+  if (dados?.origem !== "checagem") return dados;
+  for (let k = i - 1; k >= 0 && !verde(eventos[k]); k--) {
+    const e = eventos[k];
+    if (e.tipo === "volta" && DA_CONFERENCIA.includes(e.dados?.origem)) return { ...dados, pendente: e.dados };
+  }
+  return dados;
+}
+
+// A volta do Review que o Dev pode contestar: a última, ou a que segue aberta por baixo de uma checagem vermelha.
+export const voltaDoReview = (retorno) => [retorno, retorno?.pendente].find((r) => r?.origem === "review") ?? null;

@@ -67,8 +67,9 @@ test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link le
   const ana = p.locator('#quem-fala li', { hasText: 'Ana' }), gab = p.locator('#quem-fala li', { hasText: 'Gustavo' });
   assert.equal(await ana.locator('.troca').getAttribute('aria-checked'), 'true');
   assert.equal(await ana.locator('.troca').isDisabled(), false);
-  assert.equal(await gab.locator('.troca').isDisabled(), true);
-  assert.equal(await gab.locator('.troca').getAttribute('aria-checked'), 'true');
+  assert.equal(await gab.locator('.troca').count(), 0, 'a linha do dono não tem chave');
+  assert.match(await gab.locator('.fixo').textContent(), /Sempre ligado/);
+  assert.match(await gab.locator('.fixo').getAttribute('aria-label'), /Sempre ligado para você/);
   assert.equal(await gab.locator('.canal').count(), 2); assert.equal(await ana.locator('.canal').count(), 1);
   assert.equal(await p.locator('#quem-liberar').getAttribute('href'), '/pessoas');
   if (process.env.TELA_AGENTE) await p.screenshot({ path: process.env.TELA_AGENTE });

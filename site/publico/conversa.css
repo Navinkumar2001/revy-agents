@@ -510,3 +510,23 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-parar.confirmando{width:auto;padding:0 12px;gap:8px}
 .cv-parar.confirmando svg{display:none}
 .editor-page .es-secundario.confirmando{border-color:var(--warn);color:var(--warn)}
+
+/* Esteira: QA, Review e achados em discordância. Etiquetas de estado em mono maiúsculo de 12px (site/DESIGN.md). */
+.es-criterios,.es-achados{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.es-criterio,.es-achado{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.es-marca-q{flex:none;width:20px;font-weight:700;text-align:center}
+.es-criterio.passou .es-marca-q{color:var(--ok)}
+.es-criterio.falhou .es-marca-q{color:var(--error)}
+.es-criterio-txt,.es-achado-txt{display:grid;gap:4px;min-width:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.es-evidencia{color:var(--text-muted);font-size:13px}
+.es-prints{display:flex;flex-wrap:wrap;gap:8px}
+.es-print{display:block;border:1px solid var(--line-forte);border-radius:8px;overflow:hidden;background:var(--raised)}
+.es-print:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.es-print img{display:block;width:120px;height:80px;object-fit:cover}
+.es-etiqueta{flex:none;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+.es-achado.bloqueante .es-etiqueta{color:var(--error)}
+.es-achado .es-etiqueta{width:92px}
+.es-discorda{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.es-discorda-q,.es-discorda-motivo{margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.es-retomar{display:grid;gap:8px}
+@media (max-width:520px){.es-achado{flex-direction:column;gap:4px}.es-achado .es-etiqueta{width:auto}}

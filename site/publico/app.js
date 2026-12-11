@@ -461,13 +461,12 @@ function renderSecao(entrando) {
   if(!entrando)corpo.scrollTop=rolagem;
   if(foco)Array.from(corpo.querySelectorAll('[data-k]')).find(b=>b.dataset.k===foco)?.focus({preventScroll:true});
 }
-const ABAS=['consumo','saude','erros','atividade'];
 function abrirSecao(id,manter) {
   if(id==='mapa'||(id===secao&&!manter))id=null;
   const mudou=id!==secao;secao=id;
   // O Painel do menu fica aceso com o mapa e com qualquer aba dele; a aba Mapa, com o mapa e com as seções do menu.
-  const naAba=ABAS.includes(secao),acesos={trilho:'mapa',abas:naAba?secao:'mapa'};
-  for(const a of document.querySelectorAll('#trilho [data-s],#eu-menu [data-s],#abas [data-s]')){if(a.dataset.s===acesos[a.parentElement.id])a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
+  const acesos={trilho:'mapa'};
+  for(const a of document.querySelectorAll('#trilho [data-s],#eu-menu [data-s]')){if(a.dataset.s===acesos[a.parentElement.id])a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
   $('painel').classList.toggle('on',!!secao);mapa.abrirPainel(!!secao);mapa.destacar(secao?SECOES[secao].tipo:null);
   renderSecao(mudou);
 }
@@ -490,9 +489,7 @@ function render(novos) {
   if(selecionado&&!itemSelecionado())limparSelecao(false);
   mapa.atualizar(estado,novos);renderNosDoMapa();
   const item=itemSelecionado();if(item)desenharDetalhe(item,selecionado.tipo);
-  const saude=estado.saude,sinal=$('sinal-saude');sinal.hidden=!saude;if(saude)sinal.style.setProperty('--c',COR_ESTADO[saude.estado]||'var(--muted)');
-  const erros=errosPara(estado,null).length,sinalErros=$('sinal-erros');sinalErros.hidden=!erros;sinalErros.textContent=erros;sinalErros.style.setProperty('--c','var(--red)');
-  $('nav-consumo').hidden=!estado.consumo;if(!estado.consumo&&secao==='consumo')abrirSecao(null);
+  const navConsumo=document.querySelector('#eu-menu [data-s="consumo"]');if(navConsumo)navConsumo.hidden=!estado.consumo;if(!estado.consumo&&secao==='consumo')abrirSecao(null);
   renderSecao(false);
   $('avisos').hidden=!estado.avisos.length;
   $('avisos').textContent='Alguns dados locais estão indisponíveis. Confira os arquivos de configuração.';
@@ -519,7 +516,7 @@ $('atualizar').addEventListener('click',atualizar);
 $('limpar').addEventListener('click',()=>limparSelecao());
 $('fechar-painel').addEventListener('click',()=>abrirSecao(null));
 // No trilho as seções são links (/#skills): aqui abrem sem sair da página; Conversa navega.
-for(const a of document.querySelectorAll('#trilho [data-s],#eu-menu [data-s],#abas [data-s]'))if(a.dataset.s==='mapa'||(Object.hasOwn(SECOES,a.dataset.s)&&a.getAttribute('href').startsWith('/mapa#')))a.addEventListener('click',e=>{e.preventDefault();if(estado)abrirSecao(a.dataset.s);});
+for(const a of document.querySelectorAll('#trilho [data-s],#eu-menu [data-s]'))if(a.dataset.s==='mapa'||(Object.hasOwn(SECOES,a.dataset.s)&&a.getAttribute('href').startsWith('/mapa#')))a.addEventListener('click',e=>{e.preventDefault();if(estado)abrirSecao(a.dataset.s);});
 // Organização do mapa: um botão que mostra a vista atual e abre as quatro num menu pequeno.
 const abrirVistas=(aberto,foco)=>{$('vistas').hidden=!aberto;$('vista-botao').setAttribute('aria-expanded',String(aberto));if(aberto&&foco)$('vistas').querySelector('[aria-checked=true]').focus();if(!aberto&&foco)$('vista-botao').focus();};
 $('vista-botao').addEventListener('click',()=>abrirVistas($('vistas').hidden,true));
@@ -540,7 +537,7 @@ addEventListener('keydown',e=>{
 });
 // As outras páginas apontam para uma seção daqui pelo endereço: /#skills abre Skills. Abre já na carga,
 // sem esperar /api/estado, para o menu não acender Painel e só depois trocar para a seção pedida.
-function abrirDoEndereco() {const id=location.hash.slice(1);if(Object.hasOwn(SECOES,id)&&!document.querySelector(`#trilho [data-s="${id}"],#eu-menu [data-s="${id}"],#abas [data-s="${id}"]`)?.hidden)abrirSecao(id,true);}
+function abrirDoEndereco() {const id=location.hash.slice(1);if(Object.hasOwn(SECOES,id)&&!document.querySelector(`#trilho [data-s="${id}"],#eu-menu [data-s="${id}"]`)?.hidden)abrirSecao(id,true);}
 addEventListener('hashchange',abrirDoEndereco);
 // A volta do login de um app (/mapa?fonte=<id>) abre Conexões e segue para o resumo das ferramentas.
 function voltaDoLogin() {
