@@ -19,13 +19,14 @@ import { erro } from "../comum/util.mjs";
 import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
+import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, modeloValido, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, pedidoDaEtapa,
   pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
-import { apagarPerfilQueSobrou, instrucoesDoProjeto, lerComandos, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
+import { apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 
@@ -43,6 +44,9 @@ const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
+// Repo sem testes detectáveis (comandosDoCard): o card segue como verde, com este aviso no card e a nota na PR.
+export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.";
+const REFACTOR_SEM_TESTES = "Refactor sem testes: não há como conferir a base antes.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
 // O gh da VPS roda o CI de novo (`gh run rerun --failed`, escopo workflow): conferido na VPS em 11 dez, portão da entrega 4.
@@ -180,7 +184,7 @@ export function corpoDaPR(card, { spec = "", qa = null, review = null, decisoes 
     const descartados = (decisoes ?? []).map((x) => `- Dismissed by the owner: ${x.achado}${x.texto ? ` — ${x.texto}` : ""}`);
     partes.push(...(leves.length || descartados.length ? [...leves, ...descartados] : ["No findings."]));
   }
-  partes.push("", "## Checks", "", `\`${checagem?.comando ?? ""}\` passed`);
+  partes.push("", "## Checks", "", checagem?.semTestes ? "No automated tests found in this repo; no check was run." : `\`${checagem?.comando ?? ""}\` passed`);
   const prints = [...new Set((lidoQa?.criterios ?? []).flatMap((c) => c.prints).filter((p) => PRINT.test(p)))];
   if (prints.length) {
     partes.push("", "## Screenshots", "");
@@ -284,6 +288,7 @@ export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO,
+  detectar = detectarComandos,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -557,9 +562,10 @@ export function criarEsteira({
       }
       entrada.despacho = despacho;
       const pasta = pastaDeTrabalho(raiz, numero);
-      const cmds = lerComandos(raiz, gravado.projeto);
+      // Só o QA usa os comandos (o preparo); a detecção no repo lê arquivos e pergunta pelo binário, então fica só nele.
+      const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
       const inicial = pedidoDaEtapa({
-        card: gravado, etapa, pasta, comandos: cmds.checagem || cmds.preparo ? cmds : null, mensagens, retorno, descartados,
+        card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto),
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos) }),
@@ -626,18 +632,18 @@ export function criarEsteira({
     return atual;
   }
 
-  // Checagem do card na worktree dele: o portão do brain no gustavo-brain, o comando do INSTRUCOES.md nos outros.
-  // null: o repo não tem comando de checagem.
+  // Checagem do card na worktree dele: o portão do brain no gustavo-brain; nos outros, os comandos do comandosDoCard (a linha
+  // Checagem do projeto, senão o que o repo tem). `{ travar }`: falta a ferramenta na VPS. Repo sem testes: verde sem rodar nada.
   // `sinal`: o da rodada (ou da reserva); cancelar o card mata a árvore do comando.
   async function checar(card, sinal) {
-    const cmds = ehOBrain(card.repo) ? null : lerComandos(raiz, card.projeto);
-    if (cmds && !cmds.checagem.trim()) return null;
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
-    if (!cmds) return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz })) };
+    if (ehOBrain(card.repo)) return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz })) };
+    const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar });
+    if (cmds.erro) return { travar: cmds.erro };
+    if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
     return { comando: cmds.checagem, ...(await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal })) };
   }
-  const semComando = (card) => `Sem comando de checagem para ${card.projeto}. Confirme no Configurar.`;
   const aindaDono = (numero, despacho) => mudar(banco, numero, {}, { despacho });
 
   // Fim de uma volta do Dev: commit, checagem, freios e, passando, a etapa seguinte do ticket (QA, Review) ou o fim dele.
@@ -662,13 +668,14 @@ export function criarEsteira({
       return c;
     }
     const r = await checar(card, entrada?.parar.signal);
-    if (!r) return travar(numero, semComando(card), despacho);
+    if (r.travar) return travar(numero, r.travar, despacho);
     // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.
     if (!(await aindaDono(numero, despacho))) return null;
     const mudou = commit?.mudou === true;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
-    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }) });
+    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }) });
+    if (r.semTestes) await avisarUmaVez(numero, SEM_TESTES);
     if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida] });
     // Verde sem diff só conta como volta sem progresso quando o Dev respondia ao QA ou ao Review: a vermelha já conta pela
     // checagem, e a decisão do dono pode não pedir mudança nenhuma (contarProgresso false).
@@ -831,10 +838,13 @@ export function criarEsteira({
       }
       if (base) {
         const r = await checar(card, reserva.parar.signal);
-        if (!r) { await travar(card.numero, semComando(card), dono); return; }
+        if (r.travar) { await travar(card.numero, r.travar, dono); return; }
         if (!(await aindaDono(card.numero, dono))) return;
-        await anotar(card.numero, "checagem-base", { ok: r.ok, saida: r.saida, comando: r.comando });
-        if (!r.ok) { await travar(card.numero, `A checagem já falha antes do refactor: ${r.saida}`, dono); return; }
+        if (r.semTestes) await anotar(card.numero, "aviso", { texto: REFACTOR_SEM_TESTES });
+        else {
+          await anotar(card.numero, "checagem-base", { ok: r.ok, saida: r.saida, comando: r.comando });
+          if (!r.ok) { await travar(card.numero, `A checagem já falha antes do refactor: ${r.saida}`, dono); return; }
+        }
       }
       if (reserva.encerrada) return;
       await iniciar(card, etapa, { retomar: card.retomar, dono, substituir: reserva });

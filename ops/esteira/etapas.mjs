@@ -51,8 +51,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Você está na etapa Grill do painel. Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
       "Antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
-      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"checagem":"<comando>","preparo":"<comando ou vazio>"} -->',
-      "Primeiro card deste repo (nenhum comando de checagem guardado ainda): proponha checagem e preparo lendo package.json, Makefile, pyproject.toml e AGENTS.md, e confirme os dois por AskUserQuestion antes de gravar o bloco.",
+      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false} -->',
       `Se o card é pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
     ].join("\n");
   }
@@ -123,7 +122,6 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   return "";
 }
 
-const vazio = (v) => v == null || (Array.isArray(v) ? v.length === 0 : typeof v === "object" ? Object.keys(v).length === 0 : v === "");
 const texto = (m) => (typeof m === "string" ? m : m?.texto ?? m?.text ?? "");
 
 // Um item do retorno ou da lista de descartados: texto pronto ou objeto de achado/critério.
@@ -161,11 +159,6 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
   const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro, designAnterior });
-  let notaFinal = nota;
-  if (etapa === "grill" && vazio(comandos) === false) {
-    notaFinal = nota.split("\n").filter((l) => !l.startsWith("Primeiro card deste repo")).join("\n")
-      + `\nComandos guardados deste repo (o dono edita no Configurar; o painel ignora os do bloco): checagem \`${comandos.checagem ?? ""}\`, preparo \`${comandos.preparo ?? ""}\`. Não pergunte sobre eles.`;
-  }
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
   } else if (etapa === "review") {
@@ -174,7 +167,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
     if (SONDA.comandoAbre) partes.push(`/${skill}`);
     else partes.push(`Abra a skill ${skill} e siga o corpo dela.`);
   }
-  if (notaFinal) partes.push(notaFinal);
+  if (nota) partes.push(nota);
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
@@ -200,9 +193,8 @@ export function lerMarcador(textoDecisoes) {
   try { m = JSON.parse(todos[todos.length - 1][1]); } catch { return null; }
   if (!m || typeof m !== "object" || Array.isArray(m)) return null;
   if (!TIPOS.includes(m.tipo) || !TAMANHOS.includes(m.tamanho) || typeof m.tela !== "boolean") return null;
-  if (typeof m.checagem !== "string" || !m.checagem.trim()) return null;
-  if (m.preparo !== undefined && typeof m.preparo !== "string") return null;
-  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, checagem: m.checagem, preparo: m.preparo ?? "" };
+  // Cards antigos trazem checagem e preparo no bloco: lidos e ignorados (os comandos vêm do comandosDoCard).
+  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela };
 }
 
 // Itens numerados de uma seção "## <titulo>", cada um com as linhas de continuação.

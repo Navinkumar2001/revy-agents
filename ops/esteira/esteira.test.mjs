@@ -8,7 +8,7 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
 
@@ -363,17 +363,19 @@ test("grill grava o marcador: o card passa por produto e para em spec-para-aprov
   assert.equal((await tipos(banco, card.numero, "concluida")).length, 2);
 });
 
-// Revisão final, I3 (spec, decisão 8): o grill só propõe os comandos no primeiro card; depois valem os do Configurar.
-test("grill de um card seguinte: o marcador com outro comando não reescreve o que o dono guardou, e o pedido leva o guardado", { skip: semBanco }, async (t) => {
+// O grill não propõe nem grava comando: o marcador antigo, com checagem e preparo, é lido e esses campos são ignorados.
+test("grill com o marcador antigo (com checagem): nada é gravado em Projects/ e o pedido não fala em checagem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco);
+  const antigo = `# Decisões\n\n${MARCADOR({ checagem: "pnpm test", preparo: "pnpm i" })}\n`;
+  const m = montar(t, banco, { rodar: { grill: (o) => writeFileSync(join(o.extraDirs[0], "decisoes.md"), antigo) } });
   mkdirSync(join(m.raiz, "Projects", "x"), { recursive: true });
-  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/app\nChecagem: `make check`\nPreparo: `make deps`\n");
+  const instrucoes = join(m.raiz, "Projects", "x", "INSTRUCOES.md");
+  writeFileSync(instrucoes, "# x\n\nRepo: acme/app\nChecagem: `make check`\nPreparo: `make deps`\n");
   const card = await m.esteira.criarCard(PEDIDO);
   await m.esteira.ocioso();
   assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
-  assert.match(m.chamadas[0].texto, /checagem `make check`, preparo `make deps`/);
-  assert.doesNotMatch(m.chamadas[0].texto, /Primeiro card deste repo/);
+  assert.doesNotMatch(m.chamadas[0].texto, /checagem|Primeiro card deste repo/);
+  assert.equal(readFileSync(instrucoes, "utf8"), "# x\n\nRepo: acme/app\nChecagem: `make check`\nPreparo: `make deps`\n");
   assert.deepEqual(lerComandos(m.raiz, "x"), { checagem: "make check", preparo: "make deps" });
   assert.ok(!m.syncs.flatMap((s) => s.apenas).includes("Projects/x/INSTRUCOES.md"));
 });
@@ -1025,16 +1027,59 @@ test("entregarCard com erro: o card trava com o motivo e não vira pr-pronta", {
   assert.equal(c.pr, null);
 });
 
-test("sem comando de checagem: trava pedindo para confirmar no Configurar", { skip: semBanco }, async (t) => {
+// O projeto sem a linha Checagem: os comandos do card vêm do repo (o `detectar` faz o papel do detectarComandos).
+const semLinhaDeChecagem = (m, projeto = "x") => writeFileSync(join(m.raiz, "Projects", projeto, "INSTRUCOES.md"), `# ${projeto}\n\nRepo: gacherubini/${projeto}\n`);
+
+test("repo sem testes: o card passa do Dev à PR sem rodar nada, com um aviso só em duas voltas e a PR dizendo que não há testes", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco);
+  const detectados = [];
+  const m = montar(t, banco, { detectar: (wt) => { detectados.push(wt); return { semTestes: true }; } });
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. CSV.\n2. PDF.\n` });
+  semLinhaDeChecagem(m);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).subcard, 1);
+  await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "pr-pronta");
+  assert.equal(SEM_TESTES, "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.");
+  assert.equal((await tipos(banco, card.numero, "aviso")).filter((e) => e.dados.texto === SEM_TESTES).length, 1);
+  const checagens = await tipos(banco, card.numero, "checagem");
+  assert.equal(checagens.length, 2);
+  assert.ok(checagens.every((e) => e.dados.ok === true && e.dados.semTestes === true && e.dados.saida === SEM_TESTES));
+  assert.equal(m.checagens.length, 0, "o rodarChecagem não foi chamado");
+  assert.match(m.entregas[0].corpo, /## Checks\n\nNo automated tests found in this repo; no check was run\.\n/);
+  assert.ok(detectados.length >= 2 && detectados.every((w) => w === "/wt"));
+});
+
+test("repo com ferramenta que a VPS não tem: o card trava com a frase e nada roda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { detectar: () => ({ erro: "O repo usa pnpm, que a VPS não tem." }) });
   const card = await cardEm(m, banco);
-  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n");
+  semLinhaDeChecagem(m);
   await rodada(m);
   const c = await lerCard(banco, card.numero);
   assert.equal(c.estado, "travou");
-  assert.equal(c.motivo, "Sem comando de checagem para x. Confirme no Configurar.");
+  assert.equal(c.motivo, "O repo usa pnpm, que a VPS não tem.");
   assert.equal(m.checagens.length, 0);
+  assert.equal(m.entregas.length, 0);
+});
+
+test("Checagem no INSTRUCOES.md do projeto vale antes do package.json do repo; o QA recebe o preparo dela", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const wt = pasta(t, "est-wt-");
+  writeFileSync(join(wt, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
+  const m = montar(t, banco, { etapas: { qa: true, review: false }, ciclo: { estadoDe: () => ({ worktree: wt, escrita: true }) } });
+  const card = await cardEm(m, banco);
+  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: gacherubini/x\nChecagem: `make check`\nPreparo: `make deps`\n");
+  await rodada(m);
+  assert.equal(m.checagens.length, 1);
+  assert.equal(m.checagens[0].checagem, "make check");
+  assert.equal(m.checagens[0].preparo, "make deps");
+  assert.equal(m.checagens[0].cwd, wt);
+  const qa = m.chamadas.find((c) => c.etapa === "qa");
+  assert.ok(qa?.texto.includes("Rode o preparo (`make deps`)"));
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.match(m.entregas[0].corpo, /`make check` passed/);
 });
 
 test("mandarNaMain: AcmeLabs dá 403 sem chamar o mandarNaPadrao; erro do mandarNaPadrao dá 409 e o card segue pr-pronta", { skip: semBanco }, async (t) => {
@@ -1155,6 +1200,29 @@ test("refactor: checagem vermelha na base trava sem chamar o Dev; verde, o Dev r
   assert.equal(m.chamadas.length, 1);
   assert.equal(m.checagens.length, 3, "a da base do vermelho, a da base do verde e a da volta");
   assert.equal((await lerCard(banco, verde.numero)).estado, "pr-pronta");
+});
+
+test("refactor em repo sem testes: avisa que não há como conferir a base e o Dev roda; ferramenta faltando trava antes do Dev", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { detectar: () => ({ semTestes: true }) });
+  const card = await cardEm(m, banco, { tipo: "refactor" });
+  semLinhaDeChecagem(m);
+  await rodada(m);
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["dev"]);
+  const avisos = (await tipos(banco, card.numero, "aviso")).map((e) => e.dados.texto);
+  assert.ok(avisos.includes("Refactor sem testes: não há como conferir a base antes."));
+  assert.deepEqual(await tipos(banco, card.numero, "checagem-base"), []);
+  assert.equal(m.checagens.length, 0);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+
+  const sem = montar(t, banco, { detectar: () => ({ erro: "O repo usa make, que a VPS não tem." }) });
+  const preso = await cardEm(sem, banco, { tipo: "refactor" });
+  semLinhaDeChecagem(sem);
+  await rodada(sem);
+  const c = await lerCard(banco, preso.numero);
+  assert.equal(c.estado, "travou");
+  assert.equal(c.motivo, "O repo usa make, que a VPS não tem.");
+  assert.equal(sem.chamadas.length, 0);
 });
 
 test("vigiarFechadas: mergeada vira feito (limpa 8 dias depois), fechada vira cancelado, null não muda; 2 tiques em 5 min perguntam uma vez", { skip: semBanco }, async (t) => {
