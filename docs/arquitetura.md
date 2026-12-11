@@ -22,6 +22,9 @@ Timer (rotinas) ──────► ops/operacao/timer.mjs ──► gateway  
 - **Contexto do Telegram.** `ops/agente/nota-do-canal.mjs`: quem pede trabalho de código ao Desenvolvedor pelo Telegram é apontado ao painel.
 - **Tools.** MCP `brain` por pessoa (`ops/empresa/brain-mcp.mjs`: ler, buscar, propor), Composio (`ops/conexoes/composio-mcp.mjs`),
   navegador (`ops/conexoes/navegador-mcp.mjs`) e os MCPs do workspace (`ops/agente/mcps-workspace.mjs`, declarados em `config/mcps.json`).
+  Todo servidor MCP tem `requestTimeoutMs: 60000`. A Composio responde do cache de definições mesmo vencido e renova em segundo plano.
+  Cada adaptador de integração grava a última falha em `estado/quedas/<nome>.json` (`ops/conexoes/quedas.mjs`); por 15 minutos o plugin
+  põe no prompt "Fora do ar agora: ..." para quem usa a integração, e o diagnóstico mostra `integracao:<nome>` como pendente.
 - **Timer.** `ops/operacao/timer.mjs`, duas partes: rápida (1 min: rotinas no horário, retomada depois do "sim") e lenta (15 min: sincronizar, expirar, git).
 
 ## Modelo de permissão

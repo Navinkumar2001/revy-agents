@@ -16,6 +16,7 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
 - `plugin/`: plugin `brain-tetos`, roda dentro do gateway (teto de tools por turno, gasto por pessoa por dia, guarda de aprovação).
   Só liga ganchos; a regra mora em `ops/operacao/consumo.mjs` e `ops/aprovacao/`.
 - `modelo.mjs`, `provedor.mjs`, `passos.mjs`, `contexto.mjs`: modelos e esforço, provedor, passos mostrados no painel, contexto do turno.
+- `guia-tools.mjs`: o guia "Ferramentas à mão" (nomes completos das ferramentas comuns do perfil, no prompt de cada turno, depois do TOOLS.md). `contexto.mjs` também traz `avisoDeQueda` e `permissoesDoPerfil`.
 - `portao-delegacao.md`: medição da entrega 7 (histórico).
 
 ## Invariantes
