@@ -12,7 +12,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
 import {
-  apagarBancoNaMao, caminhoReal, contem, donoDoBancoNoDocker, donoDoPerfil, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, exigirPastasSeparadas, pastaDoPerfil,
+  apagarBancoNaMao, caminhoReal, contem, donoDoBancoNoDocker, donoDoPerfil, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, exigirPastasSeparadas, foraDeAlcance, pastaDoPerfil,
   situacaoDoBanco, temNomesGravados,
 } from "./instalar-donos.mjs";
 import { instalarRuntime, pastaDoRuntime, rodarNpm, runtimeEmDia, versaoFixa } from "./instalar-runtime.mjs";
@@ -35,9 +35,18 @@ function anotarInstalacao(motor, campos) {
   gravarAtomico(arquivoDaInstalacao(motor), JSON.stringify({ ...lerInstalacao({ motor }), ...campos }, null, 2) + "\n");
 }
 
+// Lança se a pasta do workspace não está onde foi instalada.
+function exigirWorkspace(ws) {
+  if (foraDeAlcance(ws)) throw new Error(`o workspace ${ws} está num disco que não responde: não mexi em nada. Ligue o disco e rode de novo`);
+  if (!existsSync(ws)) {
+    throw new Error(`o workspace ${ws} não está mais lá: não mexi em nada. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo; se ela foi apagada de vez, rode node ops/operacao/instalar.mjs, que diz como seguir`);
+  }
+}
+
 // O cliente.json desta instalação, com os nomes de serviço e de banco escritos nele e iguais aos anotados ao instalar.
 function clienteDaInstalacao(instalacao) {
   const ws = resolve(instalacao.workspace);
+  exigirWorkspace(ws);
   const cliente = lerCliente(ws);
   const nomes = nomesEscritos(ws);
   if (cliente.local === true) exigirNomesGravados(instalacao, ws, { ws });
@@ -268,6 +277,7 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
   };
   let comecou = false;
   try {
+    if (soFaltaApagar && foraDeAlcance(ws)) exigirWorkspace(ws);
     const cliente = soFaltaApagar ? null : clienteDaInstalacao(instalacao);
     const temNomes = temNomesGravados(instalacao);
     const volume = cliente && `${cliente.projetoBanco}_dados`;

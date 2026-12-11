@@ -326,6 +326,12 @@ test("instalacao.json grava o workspace, o dono e os nomes escritos no cliente.j
     return true;
   });
   assert.ok(!existsSync(arquivoDaInstalacao(motor) + ".tmp"));
+  // A pasta mudou de lugar: pôr de volta vem antes de apagar o banco dela.
+  rmSync(ws, { recursive: true });
+  assert.throws(() => exigirMesmoWorkspace(motor, outro), (e) => {
+    assert.equal(e.message, `este motor já instala ${ws}, que não está mais lá. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo sem --workspace; para instalar em outra, use outra cópia do motor, num workspace com nomes próprios (perfil, prefixoUnits, rotuloMac e projetoBanco no config/cliente.json)`);
+    return true;
+  });
 });
 
 test("mesmo workspace com outra caixa: no Windows é o mesmo, no Linux é outro", (t) => {

@@ -198,6 +198,9 @@ export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.pl
   const atual = lerInstalacao({ motor });
   const comparavel = (p) => (plataforma === "win32" ? resolve(p).toLowerCase() : resolve(p));
   if (atual && comparavel(atual.workspace) !== comparavel(workspace)) {
+    if (!existsSync(atual.workspace)) {
+      throw new Error(`este motor já instala ${atual.workspace}, que não está mais lá. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo sem --workspace; para instalar em outra, use outra cópia do motor, num workspace com ${NOMES_PROPRIOS}`);
+    }
     // O --desinstalar sozinho guarda os dados e o instalacao.json: depois dele esta recusa continuaria.
     throw new Error(`este motor já instala ${atual.workspace}. Para trocar, rode node ops/operacao/instalar.mjs --desinstalar --apagar-dados, que apaga esse workspace e o banco dele; ou use outra cópia do motor, num workspace com ${NOMES_PROPRIOS}`);
   }

@@ -828,3 +828,20 @@ test("--apagar-dados num workspace que já tinha outras coisas antes de instalar
   for (const p of [ws, perfil]) assert.equal(existsSync(p), true);
   assert.equal(await desinstalar({}, dep()), SAIDA.ok);
 });
+
+test("workspace que sumiu ou está num disco desligado: diz para pôr de volta ou ligar o disco, e não mexe em nada", async (t) => {
+  const { ws, arquivo, perfil, anotar, ordem, linhas, dep, migra } = instalada(t);
+  rmSync(ws, { recursive: true });
+  for (const acao of [() => desinstalar({}, dep()), () => desinstalar({ apagarDados: true }, dep()), () => atualizar(dep(migra))]) {
+    assert.equal(await acao(), SAIDA.erro);
+    assert.equal(linhas.at(-1), `o workspace ${ws} não está mais lá: não mexi em nada. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo; se ela foi apagada de vez, rode node ops/operacao/instalar.mjs, que diz como seguir`);
+  }
+  const longe = discoDesligado();
+  for (const apagando of [undefined, true]) {
+    anotar({ workspace: longe, apagando });
+    assert.equal(await desinstalar({ apagarDados: true }, dep()), SAIDA.erro);
+    assert.equal(linhas.at(-1), `o workspace ${longe} está num disco que não responde: não mexi em nada. Ligue o disco e rode de novo`);
+  }
+  assert.deepEqual(ordem, []);
+  for (const p of [arquivo, perfil]) assert.equal(existsSync(p), true);
+});
