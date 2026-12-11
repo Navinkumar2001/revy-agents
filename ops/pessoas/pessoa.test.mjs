@@ -24,14 +24,20 @@ test("ehDesenvolvedor: só quem tem a marca booleana", () => {
 test("CLI define e retira papel de dono sem mudar número ou memória", () => {
   const r = raiz();
   const perfil = { numero: "+5551900000001" };
-  gravarPessoas(r, { ana: perfil });
+  gravarPessoas(r, { ana: perfil, bia: {} });
   const arq = join(r, "MEMORY.md");
   const antes = readFileSync(arq, "utf8");
   const rodar = (papel, pessoa = "ana") => spawnSync(process.execPath, [join(import.meta.dirname, "pessoa.mjs"), "papel", pessoa, papel, "--raiz", r], { encoding: "utf8" });
   assert.equal(rodar("dono").status, 0);
   assert.deepEqual(lerPessoas(r).ana, { ...perfil, dono: true });
-  assert.equal(rodar("colaborador").status, 0);
-  assert.deepEqual(lerPessoas(r).ana, perfil);
+  // um dono só: o último não sai, e outro não entra
+  const ultimo = rodar("colaborador");
+  assert.equal(ultimo.status, 1);
+  assert.match(ultimo.stderr, /último dono/);
+  const segundo = rodar("dono", "bia");
+  assert.equal(segundo.status, 1);
+  assert.match(segundo.stderr, /já tem um dono \(ana\)/);
+  assert.deepEqual(lerPessoas(r), { ana: { ...perfil, dono: true }, bia: {} });
   assert.equal(rodar("admin").status, 1);
   assert.equal(rodar("dono", "bia").status, 1);
   assert.equal(readFileSync(arq, "utf8"), antes);
@@ -298,7 +304,7 @@ test("campos que o motor não conhece sobrevivem a toda escrita do registro", ()
   });
   const antes = lerPessoas(r).ana;
   definirPermissoes(r, "ana", { papel: "colaborador", liberado: [{ tool: "linear__list_issues", modo: "leitura" }] });
-  definirPapel(r, "gustavo", "colaborador"); definirPapel(r, "ana", "dono"); definirPapel(r, "ana", "colaborador"); definirPapel(r, "gustavo", "dono");
+  definirPapel(r, "ana", "colaborador"); definirPapel(r, "gustavo", "dono");
   registrar(r, { pessoa: "bia", numero: "+5551900000002" }); remover(r, { pessoa: "bia" });
   const depois = lerPessoas(r).ana;
   assert.deepEqual([depois.timesheet, depois.timesheetAcoes, depois.extra, depois.numero], [antes.timesheet, true, { a: 1 }, "+5551900000001"]);
@@ -366,7 +372,7 @@ test("definirTelegram grava, troca e tira o id, sem mexer no resto da pessoa", (
 });
 test("definirTelegram recusa sem gravar: fora do cadastro, id torto, dono do bot, id repetido", () => {
   const r = raiz();
-  gravarPessoas(r, { dona: { dono: true, telegram: { id: 990000000001 } }, jo: { dono: true, telegram: { id: 990000000003 } }, lu: {} });
+  gravarPessoas(r, { dona: { dono: true, telegram: { id: 990000000001 } }, jo: { telegram: { id: 990000000003 } }, lu: {} });
   const antes = readFileSync(arquivoPessoas(r), "utf8");
   assert.throws(() => definirTelegram(r, "ze", 990000000005), /não cadastrada/);
   for (const id of [0, -1, 1.5, "990000000002", 2 ** 53, NaN]) assert.throws(() => definirTelegram(r, "lu", id), /inválido/);
@@ -374,11 +380,15 @@ test("definirTelegram recusa sem gravar: fora do cadastro, id torto, dono do bot
   assert.throws(() => definirTelegram(r, "lu", 990000000003), /já é de jo/);
   assert.equal(readFileSync(arquivoPessoas(r), "utf8"), antes);
 });
-test("outro dono (não o do bot) pode ter o id trocado", () => {
+test("registro antigo com dois donos: ler continua valendo; gravar é recusado sem mexer no arquivo", () => {
   const r = raiz();
-  gravarPessoas(r, { dona: { dono: true, telegram: { id: 990000000001 } }, jo: { dono: true } });
-  definirTelegram(r, "jo", 990000000003);
-  assert.deepEqual(lerPessoas(r).jo, { dono: true, telegram: { id: 990000000003 } });
+  const antigo = JSON.stringify({ dona: { dono: true, telegram: { id: 990000000001 } }, jo: { dono: true } });
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(arquivoPessoas(r), antigo);
+  assert.deepEqual(Object.keys(lerPessoas(r)).filter((p) => lerPessoas(r)[p].dono === true), ["dona", "jo"]);
+  assert.throws(() => definirTelegram(r, "jo", 990000000003), /Só pode haver um dono por instalação, e o registro teria 2 \(dona, jo\)/);
+  assert.throws(() => gravarPessoas(r, { a: { dono: true }, b: { dono: true } }), /Só pode haver um dono/);
+  assert.equal(readFileSync(arquivoPessoas(r), "utf8"), antigo);
 });
 test("CLI telegram: grava e tira; id torto sai com erro", () => {
   const r = raiz();

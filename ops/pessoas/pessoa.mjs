@@ -156,8 +156,17 @@ export function definirAgentesDaPessoa(raiz, pessoa, lista) {
   return novo;
 }
 
+// Toda escrita do registro passa aqui: além das permissões, no máximo um dono. Ler um registro antigo com dois continua
+// valendo (lerPessoas não confere); só gravar é recusado.
+export function validarUmDono(pessoas) {
+  const donos = Object.keys(pessoas ?? {}).sort().filter((p) => pessoas[p]?.dono === true);
+  if (donos.length > 1) throw new Error(`Só pode haver um dono por instalação, e o registro teria ${donos.length} (${donos.join(", ")}).`);
+  return pessoas;
+}
+
 export function gravarPessoas(raiz, pessoas) {
   validarPermissoes(pessoas);
+  validarUmDono(pessoas);
   const ordenado = Object.fromEntries(Object.entries(pessoas).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
   writeFileSync(arquivoPessoas(raiz), JSON.stringify(ordenado, null, 2) + "\n");
@@ -178,6 +187,7 @@ export function definirPapel(raiz, pessoa, papel) {
   if (!["dono", "colaborador"].includes(papel)) throw new Error("papel inválido: use dono ou colaborador");
   const pessoas = lerPessoas(raiz);
   if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
+  if (papel !== "dono" && pessoas[pessoa].dono === true && !Object.entries(pessoas).some(([p, perfil]) => p !== pessoa && perfil?.dono === true)) throw new Error("não dá para tirar o último dono");
   if (papel === "dono" && pessoas[pessoa].dono !== true) conferirUmDono(pessoas, pessoa);
   const { dono, ...perfil } = pessoas[pessoa];
   pessoas[pessoa] = papel === "dono" ? { ...perfil, dono: true } : perfil;
