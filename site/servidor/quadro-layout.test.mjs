@@ -80,14 +80,18 @@ test('seis colunas na ordem, cada card na sua, com o motivo do que travou', sem,
   assert.equal(await p.locator('.trilho a[data-s="equipe"]').getAttribute('aria-current'), 'page');
 });
 
-test('card sem repo (a pergunta do repo ainda aberta) aparece com "Repo: a escolher" na fonte da interface, não na do slug', sem, async (t) => {
+test('card sem repo (a pergunta do repo ainda aberta) aparece com "Onde: a escolher"; com repo, o nome em palavras e o slug só na dica', sem, async (t) => {
   const { p } = await abrir(t, { cards: [card(6, 'grill', { etapa: 'grill', titulo: 'Sem repo ainda', repo: null, projeto: null }), card(7, 'grill', { etapa: 'grill', titulo: 'Com repo' })] });
   const semRepo = p.locator('[data-coluna="grill"] .card[data-numero="6"] .repo');
-  assert.equal(await semRepo.textContent(), 'Repo: a escolher');
+  assert.equal(await semRepo.textContent(), 'Onde: a escolher');
   const fonte = (l) => l.evaluate((n) => getComputedStyle(n).fontFamily);
   const doCorpo = await p.evaluate(() => getComputedStyle(document.body).fontFamily);
   assert.equal(await fonte(semRepo), doCorpo);
-  assert.notEqual(await fonte(p.locator('[data-coluna="grill"] .card[data-numero="7"] .repo')), doCorpo, "o slug segue em monoespaçada");
+  const comRepo = p.locator('[data-coluna="grill"] .card[data-numero="7"] .repo');
+  assert.equal(await comRepo.textContent(), 'App a');
+  assert.equal(await comRepo.getAttribute('title'), 'gacherubini/app-a');
+  assert.equal(await fonte(comRepo), doCorpo, 'texto comum, não mono');
+  assert.doesNotMatch(await p.locator('#colunas, main').first().innerText(), /gacherubini/);
   assert.deepEqual(await naColuna(p, 'grill'), ['Sem repo ainda', 'Com repo']);
 });
 
@@ -111,6 +115,12 @@ test('sem cards: o estado de vazio vem escrito', sem, async (t) => {
   const { p } = await abrir(t, { cards: [], vps: { conversas: [], rotinas: [] } });
   assert.match(await p.locator('#quadro-vazio').textContent(), /Nenhum card ainda/);
   assert.equal(await p.locator('#vps-vazio').isVisible(), true);
+});
+
+test('o que está rodando não veio: o aviso não fala de VPS', sem, async (t) => {
+  const { p } = await abrir(t, { vps: null });
+  await p.locator('#vps-vazio:not([hidden])').waitFor();
+  assert.equal(await p.locator('#vps-vazio').textContent(), 'Não deu para ler o que está rodando.');
 });
 
 test('releitura que falha mostra o erro sem apagar o último quadro; Tentar de novo volta', sem, async (t) => {

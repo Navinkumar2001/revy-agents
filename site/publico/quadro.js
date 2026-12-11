@@ -1,6 +1,6 @@
 // Quadro do Desenvolvedor: os cards de /api/esteira/cards em colunas, a faixa só leitura do que roda na VPS e a releitura a cada 10 s.
 // Colunas e etapas com nome de dono (Entendendo o pedido, Plano para aprovar...); os ids da esteira ficam só no código.
-import { rotuloDaEtapa } from './esteira-conversa.mjs';
+import { ondeDoCard, rotuloDaEtapa } from './esteira-conversa.mjs';
 // Título, repo, conta e motivo (que pode ter saída de comando) são texto de fora: entram sempre por textContent, nunca por innerHTML.
 const COLUNAS = [
   { id: 'grill', nome: 'Entendendo o pedido', estados: ['grill', 'produto'], vazio: 'Nada em conversa.' },
@@ -30,8 +30,10 @@ function cartao(c) {
   const a = el('a', 'card');
   a.dataset.estado = c.estado; a.dataset.numero = String(c.numero);
   a.href = c.conversa ? `/conversa?${agente ? `agente=${encodeURIComponent(agente)}&` : ''}abrir=${encodeURIComponent(c.conversa)}` : '/conversa';
-  // Card sem repo espera a resposta da pergunta do repo, na conversa dele.
-  a.append(c.repo ? el('span', 'repo', c.repo) : el('span', 'repo sem-repo', 'Repo: a escolher'), el('span', 'titulo', c.titulo ?? ''));
+  // Card sem repo espera a resposta da pergunta do repo, na conversa dele. O slug dono/repo só na dica.
+  const onde = ondeDoCard(c), repo = el('span', onde.texto ? 'repo' : 'repo sem-repo', onde.texto ?? 'Onde: a escolher');
+  if (onde.dica) repo.title = onde.dica;
+  a.append(repo, el('span', 'titulo', c.titulo ?? ''));
   const meta = el('div', 'meta');
   if (c.estado === 'feito' || c.estado === 'cancelado') meta.append(el('span', 'tag', ESTADO_FIM[c.estado]));
   else if (c.etapa) meta.append(el('span', 'tag', rotuloDaEtapa(c.etapa)));
@@ -86,7 +88,7 @@ async function ler() {
     ]);
     cards = Array.isArray(c.cards) ? c.cards : [];
     $('quadro-erro').hidden = true;
-    if (v) desenharVps(v); else { $('vps-lista').replaceChildren(); $('vps-vazio').hidden = false; $('vps-vazio').textContent = 'Não deu para ler o que roda na VPS.'; }
+    if (v) desenharVps(v); else { $('vps-lista').replaceChildren(); $('vps-vazio').hidden = false; $('vps-vazio').textContent = 'Não deu para ler o que está rodando.'; }
     desenhar();
     $('quadro-status').textContent = '';
   } catch (e) {

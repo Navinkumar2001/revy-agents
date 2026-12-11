@@ -509,6 +509,7 @@ test('esteira: Mandar na main só existe quando o servidor permite', sem, async 
   await sem_.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   assert.equal(await sem_.p.getByRole('button', { name: 'Mandar na main' }).count(), 0);
   assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').getAttribute('href'), 'https://github.com/gacherubini/app-a/pull/3');
+  assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').innerText(), 'Ver as mudanças');
   const com = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: true }, { estado: 'pr-pronta', etapa: 'pr' }) }) });
   await com.p.getByRole('button', { name: 'Mandar na main' }).click();
   await com.p.getByRole('button', { name: 'Confirmar: mandar na main?' }).waitFor();
@@ -607,7 +608,8 @@ test('esteira: na conversa do card, modelo e conta ficam travados com os do card
   assert.equal(await r.p.locator('#escolher-conta').isDisabled(), true);
   assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'trabalho');
   assert.equal(await r.p.locator('#escolher-conta').getAttribute('title'), 'Fixo neste card');
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a · projeto app-a');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: App a');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
   assert.match(await r.p.locator('#faixa-esteira .es-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   // Modelo nulo é o padrão da conta.
   const padrao = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: null, conta: 'pessoal' }) }) });
@@ -615,7 +617,7 @@ test('esteira: na conversa do card, modelo e conta ficam travados com os do card
   await padrao.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
   assert.equal(await padrao.p.locator('#esteira-modelo option:checked').innerText(), 'Padrão da conta');
   assert.equal(await padrao.p.locator('#esteira-modelo').isDisabled(), true);
-  assert.equal(await padrao.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a');
+  assert.equal(await padrao.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: App a');
   assert.deepEqual([...r.erros, ...padrao.erros], []);
 });
 
@@ -635,7 +637,7 @@ test('esteira: card sem repo mostra a pergunta do repo com as opções e o Outro
   // "Outro" é o único jeito de digitar um repo fora das opções: tem cara de campo (borda e cantos de 10px).
   const campo = await r.p.locator('.es-outro input').evaluate((e) => { const c = getComputedStyle(e); return { borda: c.borderTopWidth, estilo: c.borderTopStyle, raio: c.borderTopLeftRadius }; });
   assert.deepEqual(campo, { borda: '1px', estilo: 'solid', raio: '10px' });
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: a escolher');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: a escolher');
   // O pedido do dono vem antes da pergunta e do Cancelar card.
   await r.p.locator('#conversa .cv-msg.user').first().waitFor();
   assert.deepEqual(await depoisDoPedido(r.p, ['.es-pergunta', '.es-cancelar']), [true, true]);

@@ -11,7 +11,7 @@ import { bolinha, CLAUDE_CODE, contaDaConversa, corpoDoClaudeCode, ehClaudeCode,
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { comentarioHtml, faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { comentarioHtml, faixaHtml, ondeDoCard, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -1372,15 +1372,16 @@ function pintarEsteira() {
   const { card, arquivos, perguntaAberta } = c;
   faixa.innerHTML = faixaHtml(c.etapas); // escapado em esteira-conversa.mjs
   // Onde o card trabalha, fixo desde a escolha do repo. Sem repo, a pergunta do repo está aberta na ponta.
-  const onde = elemento('span', `Repo: ${card.repo ? `${card.repo}${card.projeto ? ` · projeto ${card.projeto}` : ''}` : 'a escolher'}`, 'es-onde');
-  onde.title = 'Repo e projeto deste card'; faixa.append(onde);
+  // Na tela, o projeto ou o nome do repo em palavras; o slug dono/repo só na dica (ondeDoCard).
+  const lugar = ondeDoCard(card), onde = elemento('span', `Onde: ${lugar.texto ?? 'a escolher'}`, 'es-onde');
+  onde.title = lugar.dica || 'Onde este pedido vai ser feito'; faixa.append(onde);
   const links = elemento('span', undefined, 'es-links');
   for (const [chave, nome] of [['decisoes', 'Decisões'], ['spec', 'Plano']]) {
     if (!arquivos?.[chave]) continue;
     const b = botaoDeAcao(nome, 'es-link', () => { arquivoAberto = arquivoAberto === chave ? null : chave; pintarEsteira(); });
     b.setAttribute('aria-pressed', String(arquivoAberto === chave)); links.append(b);
   }
-  if (urlDaPr(card.pr)) { const a = elemento('a', 'PR', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
+  if (urlDaPr(card.pr)) { const a = elemento('a', 'Ver as mudanças', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
   if (links.childElementCount) faixa.append(links);
   const ativo = card.estado !== 'feito' && card.estado !== 'cancelado';
   // Avisos do card (empate de projeto, conta, sem testes...): o servidor manda até 5, do mais novo ao mais velho, já mascarados.

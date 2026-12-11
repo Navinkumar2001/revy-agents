@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml } from './esteira-conversa.mjs';
+import { ondeDoCard, faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -108,4 +108,10 @@ test('comentarioHtml: decidido troca os botões por Atendido ou Ignorado', () =>
   assert.doesNotMatch(comentarioHtml(c, { decidido: 'ignorado' }), /<button/);
   assert.match(texto(comentarioHtml(c, { decidido: 'ignorado' })), /Ignorado/);
   assert.match(texto(comentarioHtml(c, { decidido: 'atendido' })), /Atendido/);
+});
+
+test('ondeDoCard: o projeto ou o nome do repo em palavras; o slug inteiro só na dica', () => {
+  assert.deepEqual(ondeDoCard({ repo: 'dono/loja-nova', projeto: null }), { texto: 'Loja nova', dica: 'dono/loja-nova' });
+  assert.deepEqual(ondeDoCard({ repo: 'dono/app-a', projeto: 'casa-azul' }), { texto: 'Casa azul', dica: 'dono/app-a · projeto casa-azul' });
+  assert.deepEqual(ondeDoCard({ repo: null, projeto: null }), { texto: null, dica: '' });
 });
