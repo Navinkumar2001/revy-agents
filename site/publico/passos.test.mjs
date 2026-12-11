@@ -162,3 +162,10 @@ test('juntar: etapa da esteira vira divisor; pergunta fica guardada e o início 
   juntar(e, [{ tipo: 'inicio' }]);
   assert.deepEqual(e.perguntas, []);
 });
+
+test('juntar: comentário de terceiro vira item próprio, sem colar no texto do assistente, e não repete o id', () => {
+  const c = { tipo: 'comentario', id: 'rc-1', autor: 'fulano', texto: 'conserte', url: 'https://github.com/a/b/pull/1#rc-1', local: 'a.mjs:9' };
+  const e = juntar(novoPassos(), [{ tipo: 'texto', texto: 'oi' }, c, c, { tipo: 'texto', texto: 'tchau' }]);
+  assert.deepEqual(e.passos.map(p => p.texto ?? p.comentario?.autor), ['oi', 'fulano', 'tchau']);
+  assert.deepEqual(e.passos[1].comentario, { id: 'rc-1', autor: 'fulano', texto: 'conserte', url: c.url, local: 'a.mjs:9' });
+});

@@ -10,7 +10,7 @@ import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fi
 import { bolinha, CLAUDE_CODE, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
-import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { comentarioHtml, faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -996,10 +996,11 @@ function chamarAtencao(a) {
 function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = new Set()) {
   const ul = elemento('ul', undefined, 'cv-passos-lista');
   // Ao vivo, o último passo com saída fica aberto até o próximo começar.
-  const ultimo = rodando ? passos.findLastIndex(p => !p.texto) : -1;
+  const ultimo = rodando ? passos.findLastIndex(p => !p.texto && !p.comentario) : -1;
   passos.forEach((p, i) => {
     if (p.texto) { const li = elemento('li', undefined, 'cv-passo-texto'); renderTexto(li, p.texto); ul.append(li); return; }
     if (p.divisor) { ul.append(elemento('li', p.rotulo, 'cv-passo-divisor')); return; }
+    if (p.comentario) { ul.append(elemento('li', `Comentário de ${p.comentario.autor} na PR`, 'cv-passo-divisor')); return; }
     const feito = p.ok !== undefined;
     const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
@@ -1056,7 +1057,7 @@ function repintarCartoes() { for (const c of $('conversa').querySelectorAll('.cv
 function conteudoDoCartao(t) {
   const dentro = elemento('div', undefined, 'cv-cartao-dentro');
   if (t.pensamento) { const d = elemento('details', undefined, 'cv-detalhe'); d.append(elemento('summary', 'Pensamento'), elemento('div', t.pensamento, 'cv-pensamento')); dentro.append(d); }
-  const passos = (t.passos ?? []).map(p => (p.texto || p.divisor ? p : { ...passoNaLista(p), ...(t.fim && { ok: p.ok !== false }) }));
+  const passos = (t.passos ?? []).map(p => (p.texto || p.divisor || p.comentario ? p : { ...passoNaLista(p), ...(t.fim && { ok: p.ok !== false }) }));
   if (passos.length) dentro.append(listaDePassos(passos, !t.fim, t.abertos, t.fechados));
   if (t.prints?.length) { const faixa = elemento('div', undefined, 'cv-prints'); for (const n of t.prints) faixa.append(quadro(n, 'Print do navegador')); dentro.append(faixa); }
   return dentro;
@@ -1260,6 +1261,7 @@ async function abrir() {
 // Pedido de confirmação do Parar: { numero, conversa, timer }; vale só para o card e a conversa em que foi armado.
 let confirmandoParar = null;
 const timersDeConfirmacao = new Set();
+const comentariosDecididos = new Map(); // `numero:id` -> { d: comentário, decidido: 'atendido' | 'ignorado' }
 let numeroPintado = null; // card da última pintura da faixa
 // `pedindoMudanca`: false, ou a etapa a que o pedido de mudança volta ('produto' ou 'design').
 let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, arquivoAberto = null, pedindoMudanca = false;
@@ -1360,6 +1362,23 @@ function pintarEsteira() {
   const doReview = html(achadosHtml(c.achados, { existe: Boolean(arquivos?.review) }));
   if (doQa) ponta.append(doQa);
   if (doReview) ponta.append(doReview);
+  // Comentários de terceiros na PR: o texto entra escapado (esteira-conversa.mjs). Decidido, o bloco fica com "Atendido" ou "Ignorado"
+  // até o card trocar de tela, mesmo depois de a leitura seguinte já não o listar como pendente.
+  const doCard = [...comentariosDecididos].filter(([k]) => k.startsWith(`${card.numero}:`)).map(([, v]) => v);
+  const pendentes = (Array.isArray(c.comentarios) ? c.comentarios : []).filter(x => !comentariosDecididos.has(`${card.numero}:${x.id}`));
+  if (pendentes.length || doCard.length) {
+    const caixa = elemento('section', undefined, 'es-caixa es-comentarios'); caixa.setAttribute('aria-label', 'Comentários na PR');
+    caixa.append(elemento('h3', 'Comentários na PR', 'es-titulo'));
+    for (const x of [...pendentes.map(d => ({ d, decidido: null })), ...doCard]) {
+      const b = html(comentarioHtml(x.d, { decidido: x.decidido }));
+      b.addEventListener('click', async e => {
+        const botao = e.target.closest('button[data-acao]'); if (!botao) return;
+        if (await agirNoCard('/api/esteira/comentario', { id: x.d.id, acao: botao.dataset.acao })) { comentariosDecididos.set(`${card.numero}:${x.d.id}`, { d: x.d, decidido: botao.dataset.acao === 'atender' ? 'atendido' : 'ignorado' }); pintarEsteira(); }
+      });
+      caixa.append(b);
+    }
+    ponta.append(caixa);
+  }
   if (card.estado === 'travou' && Array.isArray(c.discordancias) && c.discordancias.length) {
     const caixa = elemento('section', undefined, 'es-caixa'); caixa.setAttribute('aria-label', 'Achados em discordância');
     caixa.append(elemento('h3', 'O Dev discorda destes achados', 'es-titulo'));
@@ -1455,9 +1474,11 @@ function campoDeMudanca(caixa, comTela, antes) {
 async function agirNoCard(rota, extra = {}) {
   const c = cardAtual; if (!c) return;
   for (const b of $('esteira-ponta').querySelectorAll('button')) b.disabled = true;
-  try { await pedir(rota, { numero: c.card.numero, ...extra }); $('chat-erro').hidden = true; }
+  let ok = false;
+  try { await pedir(rota, { numero: c.card.numero, ...extra }); $('chat-erro').hidden = true; ok = true; }
   catch (e) { erroDoChat(e.message); }
   await atualizarCard(true);
+  return ok;
 }
 async function atualizarCard(forcar = false) {
   const id = conversa;

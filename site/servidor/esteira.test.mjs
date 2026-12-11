@@ -474,3 +474,48 @@ test('mudar: etapa fora de produto|design dá 400; sem etapa é produto; design 
   assert.equal((await post(url, '/api/esteira/mudar', dono, csrf, { numero: 7, texto: 'mude a tela', etapa: 'design' })).status, 200);
   assert.deepEqual(chamadas, [['pedirMudanca', 7, 'mude o spec', { etapa: 'produto' }], ['pedirMudanca', 7, 'mude a tela', { etapa: 'design' }]]);
 });
+
+test('comentario: ação fora de atender/ignorar dá 400, sem CSRF 403, colaborador 403; atender chama o orquestrador e o 409 passa', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const corpo = { numero: 7, id: 'rc-1', acao: 'atender' };
+  assert.equal((await post(url, '/api/esteira/comentario', dono, csrf, { ...corpo, acao: 'apagar' })).status, 400);
+  assert.equal((await post(url, '/api/esteira/comentario', dono, null, corpo)).status, 403);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await post(url, '/api/esteira/comentario', colab, csrf, corpo)).status, 403);
+  assert.equal(chamadas.length, 0);
+  assert.equal((await post(url, '/api/esteira/comentario', dono, csrf, corpo)).status, 200);
+  assert.equal((await post(url, '/api/esteira/comentario', dono, csrf, { ...corpo, acao: 'ignorar' })).status, 200);
+  assert.deepEqual(chamadas, [['atenderComentario', { numero: 7, id: 'rc-1' }], ['ignorarComentario', { numero: 7, id: 'rc-1' }]]);
+  const jaDecidido = Object.assign(new Error('Este comentário já foi decidido.'), { status: 409 });
+  const outra = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([], { atenderComentario: jaDecidido }) });
+  const d2 = await outra.entrar('gustavo', 'senha-do-gustavo-1');
+  const c2 = (await (await fetch(outra.url + '/api/agentes', { headers: d2 })).json()).csrf;
+  const r = await post(outra.url, '/api/esteira/comentario', d2, c2, corpo);
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).erro, 'Este comentário já foi decidido.');
+});
+
+test('cards, card e esperando: comentário pendente de terceiro conta como esperando você', async (t) => {
+  const raiz = await fixture(t);
+  const linha = (numero, estado) => ({ numero, agente: 'dev', pessoa: 'gustavo', repo: 'a/b', projeto: 'p', conta: 'pessoal', titulo: `T${numero}`, pedido: 'x', estado, etapa: 'pr', volta: 0, conversa: `00000000-0000-4000-8000-00000000000${numero}`, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 });
+  const linhas = [linha(1, 'pr-pronta'), linha(2, 'pr-pronta')];
+  const banco = { consultar: async (sql, v) => {
+    if (/from esteira_eventos/.test(sql)) return { rows: [] };
+    if (/from esteira_cards where conversa/.test(sql)) return { rows: linhas.filter((l) => l.conversa === v[0]) };
+    const estados = v.find(Array.isArray);
+    return { rows: linhas.filter((l) => !estados || estados.includes(l.estado)) };
+  } };
+  const c = { id: 'rc-1', autor: 'fulano', texto: 't', url: 'https://github.com/a/b/pull/1#rc-1', local: '' };
+  const esteira = new Proxy({}, { get: (_, nome) => async (n) => (nome === 'comentariosPendentes' ? (n === 1 ? [c] : []) : { numero: n }) });
+  const { url, entrar } = await subir(t, { raiz, banco, esteira });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const { cards } = await (await fetch(url + '/api/esteira/cards', { headers: dono })).json();
+  assert.deepEqual(cards.map((x) => [x.numero, x.esperandoVoce]), [[1, true], [2, false]]);
+  const { itens } = await (await fetch(url + '/api/esteira/esperando', { headers: dono })).json();
+  assert.deepEqual(itens.map((i) => [i.numero, i.titulo, i.tipo, i.conversa]), [[1, 'T1', 'comentario', linhas[0].conversa]]);
+  const um = await (await fetch(url + `/api/esteira/card?conversa=${linhas[0].conversa}`, { headers: dono })).json();
+  assert.deepEqual(um.comentarios, [c]);
+});
