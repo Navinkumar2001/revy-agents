@@ -33,6 +33,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('pagehide', () => filas.sair());
 // Skill chamada com `/`: skills do projeto, a escolhida (chip) e o item destacado no popover.
 let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
+// slug -> título, para o passo "Usando a skill …" dizer o nome que o dono vê (o slug fica na dica)
+const titulosDasSkills = () => Object.fromEntries(skills.filter(s => s?.nome && s.titulo).map(s => [s.nome, s.titulo]));
 let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
 const MAX_GRAVACAO_S = 120;
 // Histórico no banco (/api/conversas): até 20 {id,titulo,quando,projeto,canal,mensagens}, 100 mensagens cada.
@@ -1014,7 +1016,8 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     const feito = p.ok !== undefined;
     const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
-    linha.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'));
+    const nome = elemento('span', feito ? p.rotulo : `${p.rotulo}…`, 'cv-passo-nome'); if (p.skill) nome.title = p.skill; // o slug só na dica
+    linha.append(elemento('span', feito ? (p.ok ? '✓' : '!') : '', 'cv-passo-marca'), nome);
     if (feito && p.ms != null && p.ms >= 1000) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo')); // abaixo de 1 s é ruído
     const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('div', p.detalhe, 'cv-passo-detalhe') : null;
     if (detalhe) detalhe.title = p.detalhe; // a linha corta com reticências; o texto inteiro fica no title
@@ -1120,7 +1123,7 @@ function acompanhar(pendente, id) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos); desenharVivo(); }
+      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=-1`).then(r => { pos = r.pos; }, () => { pos = 0; });

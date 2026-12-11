@@ -557,6 +557,20 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
 });
 
+test('passo de skill: diz o título da skill (de /api/skills/lista) e deixa o slug só na dica', sem, async (t) => {
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', skill: 'relatorio-semanal' }];
+  const preparar = async (p) => {
+    await stubEsteira({ card: CARD(), passos })(p);
+    await p.route('**/api/skills/lista', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ skills: [{ nome: 'relatorio-semanal', titulo: 'Relatório da semana', descricao: '' }] }) }));
+  };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('.cv-cartao-topo').click();
+  const nome = r.p.locator('.cv-passo-nome', { hasText: 'Usando a skill' });
+  assert.equal(await nome.innerText(), 'Usando a skill Relatório da semana…');
+  assert.equal(await nome.getAttribute('title'), 'relatorio-semanal');
+});
+
 test('esteira: Novo pedido mostra o modelo e a conta, sem repo; Sonnet e trabalho vão no corpo do criar', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#esteira-modelo').waitFor({ state: 'visible' });

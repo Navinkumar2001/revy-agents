@@ -10,7 +10,8 @@ export const PRINT = /^prints\/print-[\w-]+\.(png|jpeg)$/;
 export const MAX_PRINTS = 20;
 export const MAX_TEXTO = 8000;
 
-export function juntar(estado, eventos) {
+// `titulos`: slug da skill -> título para o dono (/api/skills/lista). O slug fica no passo (`skill`), para a dica.
+export function juntar(estado, eventos, titulos = {}) {
   for (const e of eventos ?? []) {
     if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; }
     else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
@@ -25,7 +26,8 @@ export function juntar(estado, eventos) {
     else if (e.tipo === 'fim') estado.fim = true;
     else if (e.tipo === 'passo' && !(estado.envoltos ??= []).includes(e.id)) {
       const p = estado.passos.find(x => x.id && (x.id === e.id || x.juntos?.includes(e.id)));
-      const rotulo = e.skill ? `Usando a skill ${e.skill}` : String(e.rotulo ?? '');
+      const skill = typeof e.skill === 'string' && e.skill ? { skill: e.skill } : {};
+      const rotulo = skill.skill ? `Usando a skill ${Object.hasOwn(titulos, e.skill) ? titulos[e.skill] : e.skill}` : String(e.rotulo ?? '');
       const envelope = e.tool === 'tool_call';
       if (e.fase === 'inicio' && !p) {
         // tool_call só embrulha a tool de verdade: quando ela começa, o envelope sai e fica ela.
@@ -37,11 +39,11 @@ export function juntar(estado, eventos) {
         // leva mais o argumento: dois comandos diferentes têm o mesmo rótulo e só o detalhe os separa.
         const ultimo = estado.passos.at(-1);
         if (!envelope && ultimo?.ok === true && !ultimo.texto && ultimo.rotulo === rotulo && (ultimo.detalhe ?? '') === (typeof e.detalhe === 'string' ? e.detalhe : '')) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
-        else estado.passos.push({ id: e.id, rotulo, ms: null, ok: undefined, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
+        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: null, ok: undefined, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
       } else if (e.fase === 'fim') {
         if (p && typeof e.saida === 'string' && e.saida) p.saida = e.saida;
         if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; }
-        else estado.passos.push({ id: e.id, rotulo, ms: e.ms ?? null, ok: e.ok !== false, ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }) });
+        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: e.ms ?? null, ok: e.ok !== false, ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }) });
       }
     }
   }
