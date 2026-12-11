@@ -22,7 +22,7 @@ const PROPRIEDADES = {
 };
 
 export const esquemaDe = (slug) => ({
-  description: `Ferramenta falsa ${slug}.`,
+  description: `${slug.toLowerCase().replaceAll("_", " ")}`,
   input_schema: { type: "object", properties: PROPRIEDADES[slug] ?? { query: { type: "string" } } },
 });
 
