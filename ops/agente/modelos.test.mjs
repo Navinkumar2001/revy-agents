@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { arquivoModelo } from "../comum/caminhos.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
-import { acharBash } from "../operacao/servico.mjs";
+import { acharBash, reiniciar as reiniciarServicos } from "../operacao/servico.mjs";
 import { lerModelo } from "./modelo.mjs";
 import { PROVEDORES, conectarChave, limparChave, principal } from "./modelos.mjs";
 
@@ -148,4 +148,22 @@ test("falha ao gravar o .env: sem a chave na saída e sem reinício", async (t) 
   await assert.rejects(conectarChave("opencode-go", { raiz, ler: async () => CHAVE, reiniciar, log }), (e) => !e.message.includes(CHAVE));
   assert.deepEqual(reinicios, []);
   assert.deepEqual(linhas, []);
+});
+
+test("com o BRAIN_PERFIL de outro brain no shell, conectar a chave não derruba o gateway dele", async (t) => {
+  const { raiz, log } = montar(t);
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ local: true, perfil: "revy", prefixoUnits: "revy-" }));
+  const antes = process.env.BRAIN_PERFIL;
+  process.env.BRAIN_PERFIL = "outro";
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_PERFIL; else process.env.BRAIN_PERFIL = antes; });
+  const gateway = (ProcessId, perfil) => ({ ProcessId, CommandLine: `node openclaw.mjs --profile ${perfil} gateway` });
+  const mortos = [];
+  const executar = (comando, args) => {
+    if (comando === "taskkill") mortos.push(args[1]);
+    return { status: 0, stdout: comando === "powershell" ? JSON.stringify([gateway(40, "revy"), gateway(41, "outro")]) : "", stderr: "" };
+  };
+  const reiniciar = (nomes) => reiniciarServicos(nomes, { raiz, plataforma: "win32", executar });
+  await conectarChave("opencode-go", { raiz, ler: async () => CHAVE, reiniciar, log });
+  assert.deepEqual(mortos, ["40"]);
 });

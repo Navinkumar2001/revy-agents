@@ -47,6 +47,13 @@ import { ambienteLocal, comNaFrenteDoPath } from "../comum/ambiente-local.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente, perfilDoOpenClaw } from "../comum/cliente.mjs";
 
+// O perfil do OpenClaw dos serviços deste workspace. Na instalação local é só o do cliente.json: o BRAIN_PERFIL do shell
+// pode ser de outro brain do mesmo computador, e parar ou subir por ele atingiria o gateway do outro.
+const perfilDosServicos = (raiz, ambiente) => {
+  const { local, perfil } = lerCliente(raiz);
+  return local ? (perfil ?? "") : perfilDoOpenClaw({ env: ambiente, raiz });
+};
+
 const LOG_MAX_BYTES = 5 * 1024 * 1024;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -142,8 +149,9 @@ export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPa
     const { local } = lerCliente(raiz);
     let env = ambienteComRaizes(raiz, { env: local ? ambienteLocal(raiz, { ambiente }) : ambiente, motor });
     // O filho usa o perfil desta instalação (o gateway.sh, o timer e o painel falam com o mesmo ~/.openclaw-<perfil>).
-    const perfil = perfilDoOpenClaw({ env: ambiente, raiz });
+    const perfil = perfilDosServicos(raiz, ambiente);
     if (perfil) env.BRAIN_PERFIL = perfil;
+    else if (local) delete env.BRAIN_PERFIL;
     // ops/operacao/timer.mjs chama `bash ops/agente/gateway.sh` pelo PATH: o do Git tem de vir antes do System32.
     // Na instalação local o node do serviço vem antes de tudo: o gateway.sh e o openclaw acham o node pelo PATH,
     // e o do sistema pode ser outro (mais velho).
@@ -607,7 +615,7 @@ export function parar(nomes, { raiz: raizDada, plataforma = process.platform, am
   const raiz = raizDada ?? raizDoWorkspace({ env: ambiente });
   exigirServicos(nomes);
   const local = lerCliente(raiz).local;
-  const perfil = perfilDoOpenClaw({ env: ambiente, raiz });
+  const perfil = perfilDosServicos(raiz, ambiente);
   const processos = listarProcessos(executar).filter((p) => p.pid !== pidProprio);
   return nomes.map((nome) => {
     const mortos = [];

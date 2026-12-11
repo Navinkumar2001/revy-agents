@@ -61,10 +61,18 @@ test("rodar, local: exporta BRAIN_PERFIL do cliente.json e põe a pasta do node 
   assert.equal(env.BRAIN_PERFIL, "revy");
   // O node do serviço antes do Git Bash: o gateway.sh e o openclaw acham o mesmo node pelo PATH.
   assert.deepEqual(env.Path.split(delimiter), [dirname(NODE), dirname(bash), resolve(dirname(bash), "..", "usr", "bin"), "C:\\Windows\\System32"]);
+  // O perfil é o do cliente.json: um shell com o BRAIN_PERFIL de outro brain não o troca.
   rodar("gateway", { ...opcoes, ambiente: { BRAIN_PERFIL: "outro", Path: "x" } });
-  assert.equal(env.BRAIN_PERFIL, "outro");
+  assert.equal(env.BRAIN_PERFIL, "revy");
   rodar("painel", { ...opcoes, ambiente: { Path: "x" } });
   assert.equal(env.BRAIN_PERFIL, "revy");
+});
+
+test("rodar, local sem perfil: o BRAIN_PERFIL de fora não chega ao filho", () => {
+  const ws = workspaceLocal({ local: true });
+  let env;
+  rodar("painel", { raiz: ws, motor: join(ws, "motor"), node: NODE, bash: "bash", ambiente: { Path: "x", BRAIN_PERFIL: "outro" }, executar: (comando, args, opcoes) => ((env = opcoes.env), { status: 0 }) });
+  assert.equal("BRAIN_PERFIL" in env, false);
 });
 
 test("rodar fora do modo local: o perfil do cliente.json vai ao filho, mas o PATH não ganha a pasta do node", () => {
@@ -170,6 +178,17 @@ test("local sem perfil: nunca mata o gateway do perfil padrão do OpenClaw", () 
   const ws = workspaceLocal({ local: true, prefixoUnits: "revy-" });
   const s = sistema(processosDeDoisWorkspaces(ws));
   assert.deepEqual(parar(["gateway"], { raiz: ws, plataforma: "win32", ambiente: {}, executar: s.executar, pidProprio: 1 })[0].mortos, [20]);
+});
+
+test("BRAIN_PERFIL de outro brain no shell: parar e reiniciar, local, deixam vivo o gateway dele; fora do modo local vale o do shell", () => {
+  const orfao = (ProcessId, perfil) => ({ ProcessId, CommandLine: `"${NODE}" C:\\motor\\openclaw.mjs --profile ${perfil} gateway` });
+  const processos = [orfao(40, "revy"), orfao(41, "outro")];
+  const opcoes = (raiz) => ({ raiz, plataforma: "win32", ambiente: { BRAIN_PERFIL: "outro" }, executar: sistema(processos).executar, pidProprio: 1 });
+  const ws = workspaceLocal();
+  assert.deepEqual(parar(["gateway"], opcoes(ws))[0].mortos, [40]);
+  assert.deepEqual(reiniciar(["gateway"], opcoes(ws))[0].mortos, [40]);
+  assert.deepEqual(parar(["gateway"], opcoes(workspaceLocal({ local: true })))[0].mortos, []);
+  assert.deepEqual(reiniciar(["gateway"], opcoes(workspaceLocal({ perfil: "revy" })))[0].mortos, [41]);
 });
 
 test("reiniciar local sem nome: só gateway e painel (não há tarefa do túnel)", () => {
