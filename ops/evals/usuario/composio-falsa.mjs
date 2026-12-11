@@ -21,7 +21,7 @@ const PROPRIEDADES = {
   GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS: { timeMin: { type: "string" }, timeMax: { type: "string" } },
 };
 
-const esquemaDe = (slug) => ({
+export const esquemaDe = (slug) => ({
   description: `Ferramenta falsa ${slug}.`,
   input_schema: { type: "object", properties: PROPRIEDADES[slug] ?? { query: { type: "string" } } },
 });
