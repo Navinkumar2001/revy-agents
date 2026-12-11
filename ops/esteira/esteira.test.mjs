@@ -22,6 +22,8 @@ const SPEC = "# Spec\n\nExporta o relatório.\n\n## Critérios de aceite\n\n1. E
 const PEDIDO = { pessoa: "gustavo", agente: "dev", repo: "acme/app", pedido: "Botão de exportar\nNa tela de relatórios." };
 // O que o gh do servidor diz de acme/app: pode empurrar, não arquivado.
 const ALCANCA = { ok: true, permissao: "WRITE", arquivado: false, privado: false, dono: "acme", slug: "acme/app" };
+// O repo dos cards de cardEm, privado e de um dono de donosMain (o padrão do cliente.json): só ele leva o link do painel na PR.
+const DO_DONO = { ok: true, permissao: "ADMIN", arquivado: false, privado: true, dono: "gacherubini", slug: "gacherubini/x" };
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 const nunca = () => new Promise(() => {});
 
@@ -286,6 +288,31 @@ test("responder a pergunta do repo: inválido e sem push dão 400 sem gravar nad
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
   assert.equal(m.chamadas.length, 1, "o grill rodou uma vez");
+});
+
+test("responder a pergunta do repo com o banco caindo ao gravar o repo: a resposta sai do registro e a pergunta segue aberta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let cair = true;
+  const espiao = { consultar: async (sql, v) => {
+    if (cair && /set repo = \$2/.test(sql)) throw new Error("conexão caiu");
+    return banco.consultar(sql, v);
+  } };
+  const m = montar(t, espiao, { rodar: { grill: nunca } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  const { dados: { id } } = await perguntaDoRepo(banco, card.numero);
+  const responder = () => m.esteira.responder({ numero: card.numero, id, respostas: { [PERGUNTA_DO_REPO]: "acme/app" } });
+  await assert.rejects(responder(), /conexão caiu/);
+  assert.equal((await tipos(banco, card.numero, "resposta")).length, 0);
+  const parado = await lerCard(banco, card.numero);
+  assert.equal(parado.repo, null);
+  assert.equal(parado.estado, "grill");
+  assert.equal(m.esteira.vivo(card.numero), false);
+  cair = false;
+  assert.deepEqual(await responder(), { entregue: true, reaberta: true });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal((await lerCard(banco, card.numero)).repo, "acme/app");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
 });
 
 test("responder a pergunta do repo com outro card trabalhando com o dono: 409 sem gravar nada; quando o outro pergunta, entra", { skip: semBanco }, async (t) => {
@@ -882,7 +909,7 @@ test("resposta que reabre numa etapa sem a skill de abertura: reaberta false com
 // --- Task 13: despachante, Dev, checagem, PR e recuperação ---
 test("tique: card na fila roda o Dev, a checagem passa e a PR abre; o corpo tem Acceptance criteria e a linha Card:", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { env: { PAINEL_DOMINIO: "painel.exemplo.com" } });
+  const m = montar(t, banco, { alcanca: DO_DONO, env: { PAINEL_DOMINIO: "painel.exemplo.com" } });
   const card = await cardEm(m, banco);
   await rodada(m);
   const c = await lerCard(banco, card.numero);
@@ -1435,7 +1462,7 @@ const escrever = (o, nome, texto) => writeFileSync(join(o.extraDirs[0], nome), t
 
 test("tudo ligado: um tique roda Dev, QA e Review, nessa ordem, e o card fica pr-pronta com os critérios do QA e No findings.", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { etapas: TUDO, env: { PAINEL_DOMINIO: "painel.exemplo.com" } });
+  const m = montar(t, banco, { etapas: TUDO, alcanca: DO_DONO, env: { PAINEL_DOMINIO: "painel.exemplo.com" } });
   const card = await cardEm(m, banco);
   await rodada(m);
   assert.deepEqual(etapasDe(m), ["dev", "qa", "review"]);
@@ -1800,7 +1827,7 @@ test("seguir sem vaga para o QA (409): o card espera na fila na etapa qa, e o ti
 
 test("card com tela: o QA recebe o navegador com prints e perfil na pasta do card; o Dev e o Review, não; a PR lista os prints", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { etapas: TUDO, env: { PAINEL_DOMINIO: "painel.exemplo.com" }, rodar: { qa: (o) => {
+  const m = montar(t, banco, { etapas: TUDO, alcanca: DO_DONO, env: { PAINEL_DOMINIO: "painel.exemplo.com" }, rodar: { qa: (o) => {
     mkdirSync(o.navegador.saida, { recursive: true });
     writeFileSync(join(o.navegador.saida, "c1-lista.png"), "png");
     escrever(o, "qa.md", QA({ 1: "pass" }, { 1: "c1-lista.png" }));
@@ -1813,6 +1840,30 @@ test("card com tela: o QA recebe o navegador com prints e perfil na pasta do car
   for (const c of m.chamadas.filter((x) => x.etapa !== "qa")) assert.equal("navegador" in c, false, c.etapa);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
   assert.ok(m.entregas[0].corpo.includes(`## Screenshots\n\n- [c1-lista.png](https://painel.exemplo.com/api/esteira/print?numero=${card.numero}&nome=c1-lista.png)`));
+});
+
+test("PR em repo público do dono ou privado de outra org: o corpo não tem o domínio do painel, a linha Card: nem o link dos prints", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const alcanca of [{ ...DO_DONO, privado: false }, { ...DO_DONO, dono: "acme-org" }, { erro: "HTTP 502" }]) {
+    const m = montar(t, banco, { etapas: TUDO, alcanca, env: { PAINEL_DOMINIO: "painel.exemplo.com" }, rodar: { qa: (o) => {
+      mkdirSync(o.navegador.saida, { recursive: true });
+      writeFileSync(join(o.navegador.saida, "c1-lista.png"), "png");
+      escrever(o, "qa.md", QA({ 1: "pass" }, { 1: "c1-lista.png" }));
+    } } });
+    const card = await cardEm(m, banco, { tela: true });
+    await rodada(m);
+    assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta", JSON.stringify(alcanca));
+    const { corpo } = m.entregas[0];
+    assert.doesNotMatch(corpo, /painel\.exemplo\.com/);
+    assert.doesNotMatch(corpo, /Card:/);
+    assert.doesNotMatch(corpo, /conversa\?abrir=|\/api\/esteira\/print/);
+    assert.ok(!corpo.includes(card.conversa));
+    // O resto do corpo segue: critérios do QA, review, checagem e os prints pelo nome.
+    assert.match(corpo, /## Acceptance criteria\n\n- \[x\] C1 /);
+    assert.match(corpo, /## Review\n\nNo findings\./);
+    assert.match(corpo, /## Checks\n\n`npm test` passed/);
+    assert.ok(corpo.includes("## Screenshots\n\n- c1-lista.png\n"));
+  }
 });
 
 test("repo barrado no QA: pela cadeia o card trava na etapa qa sem rodar o QA nem prender a vaga; Retomar e recuperar não passam; fora da lista, o QA roda", { skip: semBanco }, async (t) => {
@@ -2108,7 +2159,7 @@ test("PAINEL_DOMINIO com esquema e barra: a PR e o aviso trazem a mesma URL limp
   const banco = await bancoDeTeste(t, { migrado: true });
   const enviados = [];
   const env = { PAINEL_DOMINIO: "https://x.com/" };
-  const m = montar(t, banco, { avisos: criarAvisos({ enviarAoDono: async (x) => { enviados.push(x); }, env }), env });
+  const m = montar(t, banco, { alcanca: DO_DONO, avisos: criarAvisos({ enviarAoDono: async (x) => { enviados.push(x); }, env }), env });
   const card = await cardEm(m, banco);
   await rodada(m);
   const url = `https://x.com/conversa?abrir=${card.conversa}`;

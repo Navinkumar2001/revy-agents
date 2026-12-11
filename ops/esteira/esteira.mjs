@@ -728,6 +728,9 @@ export function criarEsteira({
     const ligadas = ligadasDe(card.agente);
     const lidos = await eventos(banco, numero);
     const checagemVerde = lidos.filter((e) => e.tipo === "checagem" && e.dados?.ok === true).at(-1)?.dados ?? null;
+    // O endereço do painel (linha Card: e links dos prints) só vai a repo privado de um dono de donosMain: em repo público
+    // ou de outra org ele publicaria o domínio do painel e o id do card. Sem saber (gh falhou), não vai.
+    const painel = await soDoDono(card.repo);
     // Spec, qa.md e review.md vêm do modelo: nada de segredo do painel no corpo público da PR.
     const corpo = mascarar(corpoDaPR(card, {
       spec: ler("spec.md") ?? "",
@@ -735,8 +738,8 @@ export function criarEsteira({
       review: ligada(ligadas, "review") ? ler("review.md") : null,
       decisoes: decisoesDe(lidos).filter((x) => x.decisao === "descartar"),
       checagem: checagemVerde,
-      dominio: env?.PAINEL_DOMINIO,
-      link: linkDoCard(card.conversa, env) ?? "",
+      dominio: painel ? env?.PAINEL_DOMINIO : "",
+      link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
     }), segredosPadrao());
     const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(card.titulo), corpo });
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
@@ -923,6 +926,14 @@ export function criarEsteira({
     const s = String(c.texto ?? "").trim();
     return s.length > LIMITE_COMENTARIO ? `${s.slice(0, LIMITE_COMENTARIO)}…` : s;
   };
+
+  // Repo privado de um dono de donosMain (config/cliente.json), pelo que o gh do servidor diz agora.
+  async function soDoDono(repo) {
+    if (typeof repo !== "string" || !repo) return false;
+    const a = await alcanceDoRepo(repo, agora());
+    if (a?.ok !== true || a.privado !== true || typeof a.dono !== "string") return false;
+    return (lerCliente(raiz).esteira?.donosMain ?? []).some((d) => String(d).toLowerCase() === a.dono.toLowerCase());
+  }
 
   async function alcanceDoRepo(repo, ms) {
     const guardado = alcances.get(repo);
@@ -1193,7 +1204,10 @@ export function criarEsteira({
       if (!(await evento(banco, numero, "resposta", { id, respostas }))) throw erro(409, JA_RESPONDIDA);
       // O despacho novo é o dono do grill: cancelado no meio, o iniciar não revive o card.
       const despacho = randomUUID();
-      const comRepo = await mudar(banco, numero, { repo: slug, projeto, despacho }, { de: ["grill"] });
+      let comRepo;
+      // O mudar que falha (banco fora) desfaz a resposta: a pergunta fica aberta e o card não fica preso em grill sem repo.
+      try { comRepo = await mudar(banco, numero, { repo: slug, projeto, despacho }, { de: ["grill"] }); }
+      catch (e) { await desfazerResposta(banco, numero, id).catch(() => {}); throw e; }
       if (!comRepo) {
         await desfazerResposta(banco, numero, id);
         throw erro(409, MUDOU);
