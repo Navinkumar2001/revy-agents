@@ -162,7 +162,7 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
   assert.equal(await p.locator('.nao-existe a').getAttribute('href'), '/');
 });
 
-test('Configurar o Desenvolvedor: três seções antes do Salvar, QA travado, comandos preenchidos e salvar em ordem', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar o Desenvolvedor: três seções antes do Salvar, Design travado, comandos preenchidos e salvar em ordem', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
   await p.waitForSelector('.esteira-config .es-repo');
   assert.match(await p.locator('.es-nota').textContent(), /Roda com shell livre na VPS, sem sandbox\./);
@@ -171,11 +171,14 @@ test('Configurar o Desenvolvedor: três seções antes do Salvar, QA travado, co
     return ['Como ele trabalha', 'Repos', 'Freios'].map(h => !!pos(h) && !!(pos(h).compareDocumentPosition(sal) & Node.DOCUMENT_POSITION_FOLLOWING));
   });
   assert.deepEqual(ordem, [true, true, true]);
-  assert.equal(await p.getByRole('switch', { name: 'QA' }).isDisabled(), true);
-  assert.equal(await p.getByRole('switch', { name: 'QA' }).getAttribute('aria-checked'), 'false');
+  assert.equal(await p.getByRole('switch', { name: 'QA' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Review' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Segurança' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Design' }).isDisabled(), true);
+  assert.equal(await p.getByRole('switch', { name: 'Design' }).getAttribute('aria-checked'), 'false');
   assert.equal(await p.getByRole('switch', { name: 'Código' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Código' }).getAttribute('aria-checked'), 'true');
-  assert.equal(await p.locator('.es-tag').count(), 4);
+  assert.equal(await p.locator('.es-tag').count(), 1);
   assert.equal(await p.locator('[data-es=checagem]').inputValue(), 'npm test');
   assert.equal(await p.locator('[data-es=preparo]').inputValue(), 'npm ci');
   assert.equal(await p.locator('#salvar').isDisabled(), true);
@@ -185,7 +188,8 @@ test('Configurar o Desenvolvedor: três seções antes do Salvar, QA travado, co
   await p.waitForSelector('.toast');
   const s = posts.find(x => x.rota === 'salvar'), c = posts.find(x => x.rota === 'comandos');
   assert.equal(s.corpo.dados.esteira.repos[0].repo, 'gacherubini/x');
-  assert.equal(s.corpo.dados.esteira.etapas.qa, false);
+  assert.equal(s.corpo.dados.esteira.etapas.qa, true);
+  assert.equal(s.corpo.dados.esteira.etapas.design, false);
   assert.deepEqual(c.corpo, { projeto: 'x', repo: 'gacherubini/x', checagem: 'npm run check', preparo: 'npm ci' });
   assert.ok(c.csrf); assert.ok(posts.indexOf(s) < posts.indexOf(c));
 });

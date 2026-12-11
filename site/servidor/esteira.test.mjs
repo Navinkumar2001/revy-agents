@@ -161,12 +161,13 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const sem = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
-  assert.deepEqual(sem.arquivos, { decisoes: '', spec: '' });
+  assert.deepEqual(sem.arquivos, { decisoes: '', spec: '', qa: '', review: '' });
+  assert.deepEqual([sem.prints, sem.discordancias, sem.podeRetomar], [[], [], false]);
   assert.equal(existsSync(pastaEsteira(raiz)), false);
   const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
   await writeFile(join(pasta, 'spec.md'), '# Spec'); await writeFile(join(pasta, 'decisoes.md'), 'dec');
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
-  assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec' });
+  assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '' });
   assert.equal(r.card.numero, 7);
   assert.equal(r.perguntaAberta, null);
   assert.equal(r.podeMandarNaMain, true);
@@ -221,4 +222,91 @@ test('claude-code/mensagem numa conversa de card dá 409 e não chega ao Claude 
   const comum = await post(url, '/api/claude-code/mensagem', dono, csrf, { texto: 'oi', conversa: '22222222-2222-4333-8444-555555555555' });
   assert.notEqual(comum.status, 409);
   assert.equal(enviados.length, 1);
+});
+
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+async function comPrint(t, nome = 'c1.png') {
+  const raiz = await fixture(t);
+  const pasta = join(pastaEsteira(raiz), '7', 'prints'); await mkdir(pasta, { recursive: true });
+  await writeFile(join(pasta, nome), PNG); await writeFile(join(pastaEsteira(raiz), '7', '.env'), 'SEGREDO=1');
+  return raiz;
+}
+
+test('print: nome forjado dá 400, arquivo some dá 404, imagem boa sai com CSP sandbox e nosniff', async (t) => {
+  const raiz = await comPrint(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ver = (q) => fetch(url + '/api/esteira/print?' + q, { headers: dono });
+  assert.equal((await ver('numero=7&nome=' + encodeURIComponent('../../.env'))).status, 400);
+  assert.equal((await ver('numero=7&nome=' + encodeURIComponent('..\\x.png'))).status, 400);
+  assert.equal((await ver('numero=7&nome=a..b.png')).status, 400);
+  assert.equal((await ver('numero=7&nome=x.svg')).status, 400);
+  assert.equal((await ver('numero=..&nome=c1.png')).status, 400);
+  assert.equal((await ver('numero=7&nome=c2.png')).status, 404);
+  assert.equal((await ver('numero=8&nome=c1.png')).status, 404);
+  const ok = await ver('numero=7&nome=c1.png');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('content-type'), 'image/png');
+  assert.match(ok.headers.get('content-security-policy'), /sandbox/);
+  assert.equal(ok.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(ok.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await ok.arrayBuffer()), PNG);
+});
+
+test('print: colaborador dá 403, sem login não serve, módulo desligado dá 404 e a GET não cria pasta', async (t) => {
+  const raiz = await comPrint(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const colab = await entrar('ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await fetch(url + '/api/esteira/print?numero=7&nome=c1.png', { headers: colab })).status, 403);
+  assert.notEqual((await fetch(url + '/api/esteira/print?numero=7&nome=c1.png')).status, 200);
+  const sem = await fixture(t, { ligado: false });
+  const outro = await subir(t, { raiz: sem, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await outro.entrar('gustavo', 'senha-do-gustavo-1');
+  assert.equal((await fetch(outro.url + '/api/esteira/print?numero=7&nome=c1.png', { headers: dono })).status, 404);
+  const vazia = await fixture(t);
+  const terceiro = await subir(t, { raiz: vazia, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const d3 = await terceiro.entrar('gustavo', 'senha-do-gustavo-1');
+  assert.equal((await fetch(terceiro.url + '/api/esteira/print?numero=7&nome=c1.png', { headers: d3 })).status, 404);
+  assert.equal(existsSync(pastaEsteira(vazia)), false);
+});
+
+test('decidir e retomar: CSRF, decisão fora de manter/descartar, e o repasse ao criarEsteira', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const corpo = { numero: 7, achado: 'R2', decisao: 'manter', texto: 'porque sim' };
+  assert.equal((await post(url, '/api/esteira/decidir', dono, null, corpo)).status, 403);
+  assert.equal((await post(url, '/api/esteira/retomar', dono, null, { numero: 7 })).status, 403);
+  assert.equal((await post(url, '/api/esteira/decidir', dono, csrf, { ...corpo, decisao: 'talvez' })).status, 400);
+  assert.equal(chamadas.length, 0);
+  assert.equal((await post(url, '/api/esteira/decidir', dono, csrf, corpo)).status, 200);
+  assert.equal((await post(url, '/api/esteira/retomar', dono, csrf, { numero: 7, texto: 'mude' })).status, 200);
+  assert.deepEqual(chamadas, [['decidirAchado', { numero: 7, achado: 'R2', decisao: 'manter', texto: 'porque sim' }], ['retomar', { numero: 7, texto: 'mude' }]]);
+});
+
+test('card: qa, review, prints, discordâncias pendentes e podeRetomar', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  const achados = [{ achado: 'R1', motivo: 'm1', local: 'a.js', texto: 't1' }, { achado: 'R2', motivo: 'm2', local: 'b.js', texto: 't2' }];
+  let eventosDoBanco = [{ id: 1, card: 7, tipo: 'discordancia', dados: { achados, volta: 0 } }, { id: 2, card: 7, tipo: 'decisao', dados: { achado: 'R1' } }];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoBanco : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const pasta = join(pastaEsteira(raiz), '7'); await mkdir(join(pasta, 'prints'), { recursive: true });
+  await writeFile(join(pasta, 'qa.md'), '## Summary\nok\n## Criteria\n- C1 [pass] Abre — evidence: viu (prints: c1.png)\n- C2 [fail] Salva — evidence: erro\n');
+  await writeFile(join(pasta, 'review.md'), '## Findings\n- R1: [non-blocking] a.js — leve\n- R2: [blocking] b.js — grave\n');
+  await writeFile(join(pasta, 'prints', 'c1.png'), PNG); await writeFile(join(pasta, 'prints', 'x.svg'), '<svg/>');
+  let r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  assert.match(r.arquivos.qa, /C1 \[pass\]/); assert.match(r.arquivos.review, /R2/);
+  assert.deepEqual(r.criterios.map((c) => [c.numero, c.passou, c.prints]), [[1, true, ['c1.png']], [2, false, []]]);
+  assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante]), [['R1', false], ['R2', true]]);
+  assert.deepEqual(r.prints, ['c1.png']);
+  assert.deepEqual(r.discordancias.map((d) => [d.achado, d.motivo]), [['R2', 'm2']]);
+  assert.equal(r.podeRetomar, false);
+  eventosDoBanco = [...eventosDoBanco, { id: 3, card: 7, tipo: 'decisao', dados: { achado: 'R2' } }];
+  r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  assert.deepEqual([r.discordancias, r.podeRetomar], [[], true]);
+  assert.equal(r.etapas.some((e) => e.etapa === 'seguranca'), false);
 });

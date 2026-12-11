@@ -36,3 +36,41 @@ export function respostasDoFormulario(dados, perguntas) {
   });
   return respostas;
 }
+
+// ---- QA, Review e achados em discordância (Task 8). Todo texto que veio de arquivo do card entra escapado. ----
+const urlDoPrint = (numero, nome) => `/api/esteira/print?numero=${encodeURIComponent(numero)}&nome=${encodeURIComponent(nome)}`;
+const miniatura = (numero, nome) => `<a class="es-print" href="${escapar(urlDoPrint(numero, nome))}" target="_blank" rel="noopener noreferrer"><img src="${escapar(urlDoPrint(numero, nome))}" alt="${escapar(nome)}" loading="lazy"></a>`;
+
+// `criterios`: [{ numero, passou, titulo, evidencia, prints }]. `prints`: todos os nomes em prints/ (os que nenhum critério cita
+// entram numa fileira à parte). Sem critério e sem print, só aparece se o QA está rodando (`emAndamento`).
+export function qaHtml({ criterios, prints, numero, emAndamento = false } = {}) {
+  const lista = Array.isArray(criterios) ? criterios : [], todos = Array.isArray(prints) ? prints : [];
+  if (!lista.length && !todos.length) return emAndamento ? '<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3><p class="es-nota">O QA está rodando. Os critérios aparecem quando ele fechar.</p></section>' : '';
+  const citados = new Set(lista.flatMap((c) => (Array.isArray(c?.prints) ? c.prints : [])));
+  const itens = lista.map((c) => {
+    const donos = (Array.isArray(c?.prints) ? c.prints : []).filter((p) => todos.includes(p));
+    return `<li class="es-criterio ${c?.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c?.passou ? 'Passou' : 'Falhou'}">${c?.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c?.numero ?? '')} ${escapar(c?.titulo ?? '')}</strong>${c?.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}${donos.length ? `<span class="es-prints">${donos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</div></li>`;
+  }).join('');
+  const soltos = todos.filter((p) => !citados.has(p));
+  return `<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3>${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${soltos.length ? `<span class="es-prints" aria-label="Prints">${soltos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</section>`;
+}
+
+// `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.
+export function achadosHtml(achados, { existe = false } = {}) {
+  const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);
+  if (!lista.length) return existe ? '<section class="es-caixa es-review" aria-label="Review"><h3 class="es-titulo">Review</h3><p class="es-nota">Sem achados.</p></section>' : '';
+  const ordenados = [...lista.filter((a) => a.bloqueante), ...lista.filter((a) => !a.bloqueante)];
+  const itens = ordenados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? 'Bloqueante' : 'Leve'}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
+  return `<section class="es-caixa es-review" aria-label="Review"><h3 class="es-titulo">Review</h3><ul class="es-achados">${itens}</ul></section>`;
+}
+
+// Um achado de que o Dev discorda: o motivo dele e as duas decisões do dono, com um "Por quê" opcional.
+export function discordanciaHtml({ achado, motivo, local = '', texto = '' }) {
+  const id = escapar(achado ?? '');
+  return `<form class="es-discorda" data-achado="${id}" novalidate><p class="es-discorda-q"><strong>${id}</strong>${local ? ` <code>${escapar(local)}</code>` : ''}${texto ? ` ${escapar(texto)}` : ''}</p><p class="es-discorda-motivo"><span class="es-etiqueta">O Dev discorda</span> ${escapar(motivo ?? '')}</p><label class="es-outro"><span>Por quê</span><input type="text" name="porque-${id}" maxlength="4000" autocomplete="off" placeholder="Opcional"></label><div class="es-acoes"><button type="button" class="es-secundario" data-decisao="manter">Manter achado</button><button type="button" class="es-secundario" data-decisao="descartar">Descartar achado</button></div></form>`;
+}
+
+// [Retomar] de um card travado sem discordância pendente; o texto é opcional.
+export function retomarHtml() {
+  return '<form class="es-retomar" novalidate><label class="es-outro"><span>O que mudar</span><input type="text" name="retomar" maxlength="4000" autocomplete="off" placeholder="Opcional"></label><div class="es-acoes"><button type="submit" class="primary-button">Retomar</button></div></form>';
+}

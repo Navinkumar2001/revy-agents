@@ -152,7 +152,7 @@ export function corpoDaPR(card, { spec = "", qa = null, review = null, decisoes 
 }
 
 // A última discordância do Dev e os achados dela que o dono ainda não decidiu.
-function discordanciasAbertas(lidos) {
+export function discordanciasAbertas(lidos) {
   let i = -1;
   lidos.forEach((e, k) => { if (e.tipo === "discordancia") i = k; });
   if (i < 0) return [];

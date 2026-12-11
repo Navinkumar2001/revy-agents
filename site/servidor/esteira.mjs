@@ -2,7 +2,7 @@
 // (ops/esteira/esteira.mjs). Cada função devolve o corpo JSON ou lança erro(status, mensagem); o server.mjs cuida de
 // dono, CSRF e origem, e do 404 com o módulo desligado.
 import { join } from "node:path";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { lerAgentes } from "../../ops/agente/agentes.mjs";
 import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
 import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
@@ -11,16 +11,22 @@ import { erro } from "../../ops/comum/util.mjs";
 import { cardDaConversa, eventos, listarCards } from "../../ops/esteira/cards.mjs";
 import { podeMandarNaMain } from "../../ops/esteira/config.mjs";
 import { gravarComandos } from "../../ops/esteira/pasta.mjs";
+import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
+import { lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
-  "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/comandos",
+  "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/comandos", "/api/esteira/decidir", "/api/esteira/retomar",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "seguranca", "pr"];
+const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "pr"];
 const SEMPRE = new Set(["aprovacao", "pr"]);
 const LIMITE_COMANDO = 1000;
+// Só imagem, nome simples, sem barra nem "..": o que a rota de prints serve de dentro de prints/ do card.
+const NOME_DO_PRINT = /^[\w.-]{1,80}\.(png|jpe?g|webp)$/i;
+const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+const LIMITE_PRINT = 20 * 1024 * 1024;
 
 // Perguntas do card sem resposta gravada, na ordem em que foram feitas. Vale também depois de um restart (vem do diário).
 function perguntasAbertas(lidos) {
@@ -54,6 +60,11 @@ function lerArquivo(pasta, nome) {
   try { return readFileSync(join(pasta, nome), "utf8"); } catch { return ""; }
 }
 
+// Os nomes de imagem em prints/ (só os que a rota de prints serviria). Sem pasta, lista vazia.
+function listarPrints(pasta) {
+  try { return readdirSync(join(pasta, "prints")).filter((n) => NOME_DO_PRINT.test(n) && !n.includes("..")).sort(); } catch { return []; }
+}
+
 // O relógio do painel chama isto a cada minuto: com o módulo desligado em runtime, nada é despachado.
 export function tiqueSeLigado(esteira, raiz) {
   if (!esteira || !moduloLigado("desenvolvedor", raiz)) return null;
@@ -85,10 +96,18 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     // Só lê: a pasta não é criada por uma consulta.
     const caminho = join(pastaEsteira(raiz), String(c.numero));
     const pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
+    const qa = pasta ? lerArquivo(pasta, "qa.md") : "", review = pasta ? lerArquivo(pasta, "review.md") : "";
+    const abertas = c.estado === "travou" ? discordanciasAbertas(await eventos(banco, c.numero)) : [];
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
-      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "" },
+      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review },
+      // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
+      criterios: qa ? lerQa(qa).criterios : [],
+      achados: review ? lerReview(review).achados : [],
+      prints: pasta ? listarPrints(pasta) : [],
+      discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
+      podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, lerCliente(raiz).esteira),
     };
@@ -125,6 +144,19 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
   const como409 = (e) => { throw e?.status ? e : erro(409, mascarar(e?.message ?? "Não consegui concluir.", segredosPadrao())); };
 
   return {
+    // GET /api/esteira/print: { tipo, dados } ou erro. Sem mkdir (um GET não cria pasta) e sem ler fora de prints/.
+    print(consulta) {
+      const n = consulta.get("numero") ?? "", nome = consulta.get("nome") ?? "";
+      if (!/^[1-9]\d{0,9}$/.test(n)) throw erro(400, "Card inválido.");
+      if (!NOME_DO_PRINT.test(nome) || nome.includes("..")) throw erro(400, "Nome de imagem inválido.");
+      const arquivo = join(pastaEsteira(raiz), n, "prints", nome);
+      let dados;
+      try {
+        if (!statSync(arquivo).isFile() || statSync(arquivo).size > LIMITE_PRINT) throw new Error("fora do limite");
+        dados = readFileSync(arquivo);
+      } catch { throw erro(404, "Imagem não encontrada."); }
+      return { tipo: TIPO_DO_PRINT[nome.split(".").pop().toLowerCase()], dados };
+    },
     // A rota comum do Claude Code recusa conversa de card (até a de card na fila, que ainda não passou pelo rodarEtapa).
     // Banco fora: false; a marca do card no estado do ciclo ainda segura as que já rodaram etapa.
     async ehDeCard(conversa) {
@@ -151,6 +183,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
           try { return { card: await esteira.mandarNaMain(d.numero) }; } catch (e) { return como409(e); }
         }
         case "/api/esteira/comandos": return comandos(d);
+        case "/api/esteira/decidir": {
+          if (d.decisao !== "manter" && d.decisao !== "descartar") throw erro(400, "Decisão inválida.");
+          return { card: await esteira.decidirAchado({ numero: d.numero, achado: d.achado, decisao: d.decisao, texto: d.texto }) };
+        }
+        case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         default: return undefined;
       }
     },

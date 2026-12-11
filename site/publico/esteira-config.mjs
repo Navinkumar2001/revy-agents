@@ -2,8 +2,8 @@
 import { escapar } from './personagens.mjs';
 
 const ETAPAS = [['grill', 'Grill'], ['produto', 'Produto'], ['design', 'Design'], ['dev', 'Código'], ['qa', 'QA'], ['review', 'Review'], ['seguranca', 'Segurança']];
-// Ainda sem skill pronta: aparecem desligadas e travadas.
-const DEPOIS = new Set(['design', 'qa', 'review', 'seguranca']);
+// Sem `opcoes.etapasNoAr` (servidor antigo), vale a lista de antes: design, QA, Review e Segurança chegam depois.
+const NO_AR_ANTES = ['grill', 'produto', 'dev'];
 const FREIOS = [['voltas', 'Voltas', 20], ['semProgresso', 'Voltas sem mudança', 20], ['mesmaFalha', 'Mesma falha', 20], ['processos', 'Cards ao mesmo tempo', 4]];
 const LIMITE = 1000;
 
@@ -13,6 +13,9 @@ const comOQueTem = (lista, atual) => (atual && !lista.includes(atual) ? [atual, 
 export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   const padrao = opcoes.esteiraPadrao ?? {};
   const etapas = { ...padrao.etapas, ...esteira?.etapas };
+  // Ainda sem skill pronta (fora de etapasNoAr): aparecem desligadas e travadas.
+  const noAr = new Set(Array.isArray(opcoes.etapasNoAr) ? opcoes.etapasNoAr : NO_AR_ANTES);
+  const DEPOIS = new Set(ETAPAS.map(([id]) => id).filter((id) => !noAr.has(id)));
   for (const e of DEPOIS) etapas[e] = false;
   const freios = { ...padrao.freios, ...esteira?.freios };
   let repos = (esteira?.repos ?? padrao.repos ?? []).map((r) => ({ ...r }));

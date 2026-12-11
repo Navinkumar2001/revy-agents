@@ -535,6 +535,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Cache-Control','no-store');
             return json(200,detalheDaRotina(cron));
           }
+          // Print do QA: ramo próprio, binário (o GET genérico abaixo responde JSON). Só o dono, módulo ligado.
+          if (caminho === '/api/esteira/print') {
+            if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            const { tipo, dados } = rotasEsteira.print(new URL(pedido.url,'http://localhost').searchParams);
+            resposta.setHeader('Content-Type',tipo);
+            resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+            resposta.setHeader('X-Content-Type-Options','nosniff');
+            resposta.setHeader('Cache-Control','no-store');
+            return terminar(200,dados);
+          }
           // Esteira do Desenvolvedor: só o dono; com o módulo desligado a rota não existe.
           if (caminho.startsWith('/api/esteira/')) {
             if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { faixaHtml, perguntaHtml, respostasDoFormulario } from './esteira-conversa.mjs';
+import { faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -34,4 +34,38 @@ test('respostasDoFormulario: rótulos marcados, múltipla com vírgula, Outro va
   assert.deepEqual(respostasDoFormulario(dados([['q0', 'Reusar'], ['q1', 'Lista'], ['q1', 'Detalhe']]), PERGUNTAS), { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Lista, Detalhe' });
   assert.deepEqual(respostasDoFormulario(dados([['q0', 'Reusar'], ['o0', '  Outra coisa  '], ['o1', 'Só a home']]), PERGUNTAS), { 'Qual abordagem?': 'Outra coisa', 'Quais telas?': 'Só a home' });
   assert.deepEqual(respostasDoFormulario(dados([['q0', 'Nova rota']]), PERGUNTAS), { 'Qual abordagem?': 'Nova rota' });
+});
+
+test('qaHtml: texto do arquivo entra escapado, nunca como elemento', () => {
+  const html = qaHtml({ criterios: [{ numero: 1, passou: true, titulo: '<img src=x onerror=alert(1)>', evidencia: '<script>x</script>', prints: [] }], prints: [], numero: 7 });
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.doesNotMatch(html, /<script/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /✓/);
+});
+
+test('qaHtml: ✓ e ✗, miniaturas só dos prints que existem, os soltos à parte, e vazio escrito', () => {
+  const html = qaHtml({ criterios: [{ numero: 1, passou: true, titulo: 'A', evidencia: 'ev', prints: ['c1.png', 'fantasma.png'] }, { numero: 2, passou: false, titulo: 'B', evidencia: '', prints: [] }], prints: ['c1.png', 'extra.png'], numero: 7 });
+  assert.match(html, /✓/); assert.match(html, /✗/);
+  assert.equal((html.match(/<img /g) ?? []).length, 2);
+  assert.match(html, /src="\/api\/esteira\/print\?numero=7&amp;nome=c1\.png"/);
+  assert.doesNotMatch(html, /fantasma/);
+  assert.equal(qaHtml({ criterios: [], prints: [], numero: 7 }), '');
+  assert.match(qaHtml({ criterios: [], prints: [], numero: 7, emAndamento: true }), /O QA está rodando/);
+});
+
+test('achadosHtml: bloqueantes primeiro, texto escapado e vazio escrito', () => {
+  const html = achadosHtml([{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }, { id: 'R2', bloqueante: true, local: 'b.js', texto: '<b>grave</b>' }]);
+  assert.ok(html.indexOf('R2') < html.indexOf('R1'));
+  assert.doesNotMatch(html, /<b>grave/);
+  assert.equal(achadosHtml([]), '');
+  assert.match(achadosHtml([], { existe: true }), /Sem achados/);
+});
+
+test('discordanciaHtml: o motivo do Dev e os dois botões com data-decisao', () => {
+  const html = discordanciaHtml({ achado: 'R2', motivo: '<i>x</i>' });
+  assert.match(html, /data-decisao="manter"[^>]*>Manter achado</);
+  assert.match(html, /data-decisao="descartar"[^>]*>Descartar achado</);
+  assert.doesNotMatch(html, /<i>x/);
+  assert.match(html, /Por quê/);
 });
