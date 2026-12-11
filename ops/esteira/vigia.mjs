@@ -5,6 +5,7 @@ import { ambienteGit } from "../claude-code/git-seguro.mjs";
 
 const UMA_HORA = 3_600_000;
 const FIM_DO_LOG = 8000;
+const CORTADA = Symbol("cortada");
 
 export function numeroDaPR(url) {
   const m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(String(url ?? "").trim());
@@ -52,13 +53,16 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
   }
 
   async function logDaFalha({ slug, id }) {
-    const r = await gh(["run", "view", String(id), "--repo", slug, "--log-failed"], { tempo: 60_000 });
+    // `fim`: o executar guarda o fim do log, não os primeiros 4 MB (o fim é onde o job quebrou).
+    const r = await gh(["run", "view", String(id), "--repo", slug, "--log-failed"], { tempo: 60_000, fim: FIM_DO_LOG });
     return r ? r.stdout.slice(-FIM_DO_LOG) : `(não consegui ler o log do run ${id})`;
   }
 
+  // null: o gh falhou. CORTADA: a saída passou do teto do executar e a lista viria pela metade.
   async function itens(caminho) {
     const r = await gh(["api", "--paginate", caminho, "--jq", ".[] | tojson"]);
     if (!r) return null;
+    if (r.cortado) return CORTADA;
     const out = [];
     for (const l of linhas(r.stdout)) {
       try { out.push(JSON.parse(l)); } catch { return null; }
@@ -68,12 +72,18 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
 
   const converter = (prefixo, x, local = null) => ({ id: `${prefixo}-${x.id}`, autor: x.user?.login ?? "", bot: x.user?.type === "Bot", texto: x.body ?? "", url: x.html_url ?? "", local });
 
+  // Lista parcial nunca volta: com a saída cortada, { erro } (o vigia avisa no card); com o gh falhando, null. Para na
+  // primeira fonte que falha.
   async function comentarios({ slug, numero }) {
     const base = `repos/${slug}`;
-    const gerais = await itens(`${base}/issues/${numero}/comments`);
-    const deLinha = await itens(`${base}/pulls/${numero}/comments`);
-    const reviews = await itens(`${base}/pulls/${numero}/reviews`);
-    if (!gerais || !deLinha || !reviews) return null;
+    const fontes = [];
+    for (const caminho of [`${base}/issues/${numero}/comments`, `${base}/pulls/${numero}/comments`, `${base}/pulls/${numero}/reviews`]) {
+      const lista = await itens(caminho);
+      if (lista === CORTADA) return { erro: "a lista de comentários desta PR passou do teto de 4 MB do executar" };
+      if (!lista) return null;
+      fontes.push(lista);
+    }
+    const [gerais, deLinha, reviews] = fontes;
     return [
       ...gerais.map((x) => converter("ic", x)),
       ...deLinha.map((x) => converter("rc", x, x.path ? `${x.path}:${x.line ?? x.original_line ?? ""}` : null)),

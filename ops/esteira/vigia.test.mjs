@@ -89,6 +89,8 @@ test("logDaFalha devolve os últimos 8000 caracteres, com tempo de 60 s", async 
   assert.equal(log.length, 8000);
   assert.equal(log, "b".repeat(8000));
   assert.equal(chamadas[0].opcoes.tempo, 60_000);
+  // O executar guarda o FIM da saída (o começo de um log de mais de 4 MB não serve ao Dev).
+  assert.equal(chamadas[0].opcoes.fim, 8000);
   assert.equal(await criarLeitorGitHub({ executar: falso({}).executar }).logDaFalha({ slug: SLUG, id: 7 }), "(não consegui ler o log do run 7)");
 });
 
@@ -114,6 +116,15 @@ test("comentarios devolve null se qualquer chamada falha", async () => {
     const r = respostasComentarios();
     r[quebra] = { status: 1, stdout: "" };
     assert.equal(await criarLeitorGitHub({ executar: falso(r).executar }).comentarios({ slug: SLUG, numero: 5 }), null, quebra);
+  }
+});
+
+test("comentarios com a saída cortada no teto do executar devolve { erro }, nunca a lista parcial", async () => {
+  for (const quebra of ["issues/5/comments", "pulls/5/comments", "pulls/5/reviews"]) {
+    const r = respostasComentarios();
+    r[quebra] = { ...r[quebra], cortado: true };
+    const c = await criarLeitorGitHub({ executar: falso(r).executar }).comentarios({ slug: SLUG, numero: 5 });
+    assert.ok(c && !Array.isArray(c) && typeof c.erro === "string", quebra);
   }
 });
 
