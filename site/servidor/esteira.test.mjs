@@ -201,6 +201,19 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   assert.deepEqual([est.grill, est.design, est.qa, est.pr], ['feita', 'pulada', 'pulada', 'feita']);
 });
 
+test('card: o texto dos avisos passa pela máscara de segredos', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  const eventosDoCard = [{ id: 1, card: 7, quando: 'q1', tipo: 'aviso', dados: { texto: 'Não publiquei no brain: push recusado para https://x:ghp_abcdefghijklmnopqrstuvwxyz0123456789AB@github.com/acme/app' } }];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  assert.equal(r.avisos.length, 1);
+  assert.doesNotMatch(r.avisos[0].texto, /ghp_abcdefghijkl/);
+  assert.equal(r.avisos[0].em, 'q1');
+});
+
 test('main: o texto do erro comum passa pela máscara de segredos', async (t) => {
   const raiz = await fixture(t);
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([], { mandarNaMain: new Error('falhou com ghp_abcdefghijklmnopqrstuvwxyz0123456789AB') }) });

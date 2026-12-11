@@ -30,7 +30,7 @@ async function subir(t, { ligado = true } = {}) {
   if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { 'desenvolvedor-2': { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-03T00:00:00Z', esteira: { repos: [{ repo: 'gacherubini/app-a', projeto: 'app-a' }], freios: { voltas: 4 } } } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { 'desenvolvedor-2': { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-03T00:00:00Z', esteira: { freios: { voltas: 4 } } } } }));
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, banco: { consultar: async () => ({ rows: [] }) }, esteira: {} });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -76,6 +76,12 @@ test('seis colunas na ordem, cada card na sua, com o motivo do que travou', sem,
   assert.equal(await travado.getAttribute('href'), `/conversa?agente=desenvolvedor-2&abrir=${ID(2)}`);
   assert.equal(await p.locator('[data-coluna="feito"]').count(), 0);
   assert.equal(await p.locator('.trilho a[data-s="equipe"]').getAttribute('aria-current'), 'page');
+});
+
+test('card sem repo (a pergunta do repo ainda aberta) aparece com "repo a escolher"', sem, async (t) => {
+  const { p } = await abrir(t, { cards: [card(6, 'grill', { etapa: 'grill', titulo: 'Sem repo ainda', repo: null, projeto: null })] });
+  assert.equal(await p.locator('[data-coluna="grill"] .card .repo').textContent(), 'repo a escolher');
+  assert.deepEqual(await naColuna(p, 'grill'), ['Sem repo ainda']);
 });
 
 test('Mostrar terminados faz aparecer o card feito', sem, async (t) => {

@@ -31,15 +31,17 @@ const BANCO = [
   { id: ID(8), titulo: 'Outro card', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Outro card' }] },
 ];
 
-async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, banco, design } = {}) {
+// `contas`: liga as contas do Claude (pessoal, a padrão, e trabalho), como na VPS.
+async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }) } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }), ...(contas && { contasClaude: true }) } }));
+  if (contas) await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
   const base = { personagem: 'financas', instrucoes: '', contas: [] };
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
     financas: { ...base, nome: 'Finanças', faz: 'Fecha o mês e cobra o que falta', criadoEm: '2026-12-01T00:00:00Z' },
     codigo: { ...base, nome: 'Código', personagem: 'trabalho', faz: 'Revisa e escreve código', modelo: 'claude', criadoEm: '2026-12-02T00:00:00Z' },
-    'desenvolvedor-2': { ...base, nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', criadoEm: '2026-12-03T00:00:00Z', esteira: { repos: [{ repo: 'gacherubini/app-a', projeto: 'app-a' }, { repo: 'gacherubini/app-b', projeto: 'app-b' }] } },
+    'desenvolvedor-2': { ...base, nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', criadoEm: '2026-12-03T00:00:00Z', esteira: { etapas: { grill: true, produto: true, dev: true } } },
     desenvolvedor: { ...base, nome: 'Dev sem esteira', personagem: 'trabalho', faz: 'Só conversa', criadoEm: '2026-12-04T00:00:00Z' },
   } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
@@ -47,7 +49,7 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   if (design) { await mkdir(join(pastaEsteira(raiz), '7'), { recursive: true }); await writeFile(join(pastaEsteira(raiz), '7', 'design.html'), design); }
   const envios = [], claude = []; let segurar = null;
   const claudeCode = {
-    estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [],
+    estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => (contas ? [{ nome: 'pessoal', estado: 'logado', dica: '', limites: null }, { nome: 'trabalho', estado: 'logado', dica: '', limites: null }] : []),
     enviar: async (a) => { claude.push(a); return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
     escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
   };
@@ -66,8 +68,8 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design } = {}) {
-  const srv = await subir(t, { comVoz, andamento, desenvolvedor, banco, design });
+async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas } = {}) {
+  const srv = await subir(t, { comVoz, andamento, desenvolvedor, banco, design, contas });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -263,11 +265,14 @@ const CARD = (extra = {}, card = {}) => ({
   etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'design', estado: 'pulada' }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }],
   arquivos: { decisoes: '- escolhi A', spec: '# Spec\n\nFazer a tela.' }, perguntaAberta: null, podeMandarNaMain: false, ...extra,
 });
+// As opções do "Novo pedido", no formato de GET /api/esteira/opcoes.
+const OPCOES = { modelos: [{ ref: 'fable', nome: 'Fable' }, { ref: 'opus', nome: 'Opus' }, { ref: 'sonnet', nome: 'Sonnet' }, { ref: 'haiku', nome: 'Haiku' }], contas: ['pessoal', 'trabalho'], padrao: { conta: 'pessoal', modelo: null } };
 // `estado.card` vale para GET /api/esteira/card; os POSTs respondem ok. `passos`: eventos que a conversa do card devolve.
 const stubEsteira = (estado) => async (p) => {
   await p.route('**/api/esteira/**', (rota) => {
     const r = rota.request();
     if (new URL(r.url()).pathname === '/api/esteira/design') return rota.fallback(); // a tela vem do servidor de verdade, com a CSP dele
+    if (new URL(r.url()).pathname === '/api/esteira/opcoes') return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(OPCOES) });
     return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(r.method() === 'GET' ? estado.card : { ok: true, entregue: true, card: estado.card.card }) });
   });
   if (estado.passos) await p.route('**/api/agente/passos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).searchParams.get('desde') === '-1' ? { pos: 0, eventos: [] } : { pos: 1, eventos: estado.passos }) }));
@@ -289,7 +294,7 @@ test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andam
 test('esteira: conversa comum do mesmo agente e agente sem esteira ficam sem faixa', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=codigo', { preparar: stubEsteira({ card: CARD() }) });
   assert.equal(await r.p.locator('#faixa-esteira').isVisible(), false);
-  assert.equal(await r.p.locator('#esteira-repo-campo').isVisible(), false);
+  assert.equal(await r.p.locator('#esteira-modelo-campo').isVisible(), false);
   assert.equal(r.gets.some((g) => g.startsWith('/api/esteira')), false);
 });
 
@@ -386,22 +391,102 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
 });
 
-test('esteira: Novo pedido num agente com esteira (id qualquer) cria o card com o repo escolhido; sem esteira não aparece', sem, async (t) => {
-  const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: stubEsteira({ card: CARD() }) });
-  await r.p.locator('#esteira-repo').waitFor({ state: 'visible' });
-  assert.deepEqual(await r.p.locator('#esteira-repo option').allInnerTexts(), ['gacherubini/app-a', 'gacherubini/app-b']);
+test('esteira: Novo pedido mostra o modelo e a conta, sem repo; Sonnet e trabalho vão no corpo do criar', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await r.p.locator('#esteira-modelo').waitFor({ state: 'visible' });
+  await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#esteira-repo').count(), 0);
+  await r.p.locator('#esteira-modelo option[value="sonnet"]').waitFor({ state: 'attached' });
+  assert.deepEqual(await r.p.locator('#esteira-modelo option').allInnerTexts(), ['Padrão da conta', 'Fable', 'Opus', 'Sonnet', 'Haiku']);
+  assert.equal(await r.p.locator('#esteira-modelo').inputValue(), '');
+  assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'pessoal');
+  assert.equal(await r.p.locator('#esteira-modelo').isDisabled(), false);
+  assert.equal(await r.p.locator('#escolher-conta').isDisabled(), false);
+  // As opções vêm uma vez por página.
+  assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
-  await r.p.locator('#esteira-repo').selectOption('gacherubini/app-b');
+  await r.p.locator('#esteira-modelo').selectOption({ label: 'Sonnet' });
+  await r.p.locator('#escolher-conta').selectOption('trabalho');
   await r.p.locator('#pedido').fill('Fazer a tela X');
+  assert.equal(await r.p.locator('#enviar').isDisabled(), false);
   await r.p.locator('#enviar').click();
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', repo: 'gacherubini/app-b', pedido: 'Fazer a tela X' });
-  assert.equal(await r.p.locator('#esteira-repo').isVisible(), false);
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'trabalho', modelo: 'sonnet' });
   assert.equal(r.posts.some((x) => x.url === '/api/agente/mensagem' || x.url === '/api/claude-code/mensagem'), false);
+  assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: Novo pedido com "Padrão da conta" não manda modelo; agente sem esteira não tem Novo pedido', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await r.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
+  await r.p.locator('#pedido').fill('Fazer a tela X');
+  await r.p.locator('#enviar').click();
+  const criar = await esperarPost(r, '/api/esteira/criar');
+  assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal' });
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor', { preparar: stubEsteira({ card: CARD() }) });
   await sem_.p.locator('#cabeca-agente').waitFor();
-  assert.equal(await sem_.p.locator('#esteira-repo').isVisible(), false);
+  assert.equal(await sem_.p.locator('#esteira-modelo-campo').isVisible(), false);
   assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
+  assert.equal(sem_.gets.some((g) => g.startsWith('/api/esteira')), false);
+});
+
+test('esteira: agente com `esteira` sem `repos` (o formato de 11 dez) abre o modo esteira', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: stubEsteira({ card: CARD() }) });
+  await r.p.locator('#esteira-modelo-campo').waitFor({ state: 'visible' });
+  assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
+  const card = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
+  await card.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+});
+
+test('esteira: na conversa do card, modelo e conta ficam travados com os do card, e a faixa diz o repo e o projeto', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'opus', conta: 'trabalho' }) }) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
+  await r.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
+  assert.equal(await r.p.locator('#esteira-modelo').isDisabled(), true);
+  assert.equal(await r.p.locator('#esteira-modelo').inputValue(), 'opus');
+  assert.equal(await r.p.locator('#esteira-modelo').getAttribute('title'), 'Fixo neste card');
+  assert.equal(await r.p.locator('#escolher-conta').isDisabled(), true);
+  assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'trabalho');
+  assert.equal(await r.p.locator('#escolher-conta').getAttribute('title'), 'Fixo neste card');
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'gacherubini/app-a · projeto app-a');
+  // Modelo nulo é o padrão da conta.
+  const padrao = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: null, conta: 'pessoal' }) }) });
+  await padrao.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await padrao.p.locator('#esteira-modelo option[value="opus"]').waitFor({ state: 'attached' });
+  assert.equal(await padrao.p.locator('#esteira-modelo option:checked').innerText(), 'Padrão da conta');
+  assert.equal(await padrao.p.locator('#esteira-modelo').isDisabled(), true);
+  assert.equal(await padrao.p.locator('#faixa-esteira .es-onde').innerText(), 'gacherubini/app-a');
+  assert.deepEqual([...r.erros, ...padrao.erros], []);
+});
+
+const PERGUNTA_DO_REPO = { id: 'repo-1f2e', perguntas: [{ header: 'Repo', question: 'Em qual repo é este pedido?', multiSelect: false, options: [{ label: 'acme/app' }, { label: 'acme/site' }] }] };
+
+test('esteira: card sem repo mostra a pergunta do repo com as opções e o Outro; o texto digitado vai para /api/esteira/responder', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA_DO_REPO, etapas: [{ etapa: 'grill', estado: 'agora' }] }, { repo: null, projeto: null, estado: 'grill', etapa: 'grill' }) }) });
+  await r.p.locator('.es-pergunta').waitFor();
+  assert.match(await r.p.locator('.es-pergunta legend').innerText(), /Em qual repo é este pedido\?/);
+  assert.deepEqual(await r.p.locator('.es-opcao-rotulo').allInnerTexts(), ['acme/app', 'acme/site']);
+  assert.equal(await r.p.locator('.es-outro input').count(), 1);
+  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'repo a escolher');
+  await r.p.locator('.es-outro input').fill('acme/novo');
+  await r.p.locator('.es-pergunta button[type=submit]').click();
+  const post = await esperarPost(r, '/api/esteira/responder');
+  assert.deepEqual(post.corpo, { numero: 7, id: 'repo-1f2e', respostas: { 'Em qual repo é este pedido?': 'acme/novo' } });
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: os avisos do card aparecem como texto, do mais novo ao mais velho', sem, async (t) => {
+  const avisos = [{ texto: 'Nenhum teste rodou: o repo não tem npm test.', em: '2026-12-10T15:00:00Z' }, { texto: '<img src=x onerror="window.__xss=1"> casa com dois projetos', em: '2026-12-10T14:00:00Z' }];
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ avisos }) }) });
+  await r.p.locator('.es-avisos').waitFor();
+  assert.deepEqual(await r.p.locator('.es-avisos li').allInnerTexts(), avisos.map((a) => a.texto));
+  assert.equal(await r.p.locator('.es-avisos img').count(), 0);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  const sem_ = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ avisos: [] }) }) });
+  await sem_.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  assert.equal(await sem_.p.locator('.es-avisos').count(), 0);
 });
 
 test('esteira: o link da PR só vale para github.com', sem, async (t) => {
@@ -483,7 +568,7 @@ test('módulo desenvolvedor desligado: sem Quadro, sem Novo pedido, sem faixa e 
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#cabeca-agente').waitFor();
   assert.equal(await r.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
-  assert.equal(await r.p.locator('#esteira-repo-campo').isVisible(), false);
+  assert.equal(await r.p.locator('#esteira-modelo-campo').isVisible(), false);
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
   const c = await abrir(t, DO_CARD, { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
   await c.p.locator('#cabeca-agente').waitFor();

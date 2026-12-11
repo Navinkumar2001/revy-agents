@@ -115,11 +115,12 @@ function controles() {
   $('anexar').disabled = !livre || pend.length >= MAX_ANEXOS;
   // Conversa de card ou "Novo pedido" (esteira do Desenvolvedor): o envio vai para a esteira, nunca para a fila.
   const novo = modoNovoPedido();
-  $('esteira-repo-campo').hidden = !novo;
+  pintarModeloDaEsteira();
   if (cardAtual || novo) {
     const escrito = $('pedido').value.trim();
     $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : 'Escreva para o card…';
-    $('enviar').disabled = !podeEscrever || !escrito || (novo && !$('esteira-repo').value);
+    // O repo não é pré-requisito: o pedido pode nomeá-lo, e sem ele o card pergunta.
+    $('enviar').disabled = !podeEscrever || !escrito;
     $('enviar').hidden = ocupada() && !escrito;
     const rotuloCard = novo ? 'Enviar o novo pedido (Enter)' : 'Mandar para o card (Enter)';
     $('enviar').title = rotuloCard; $('enviar').setAttribute('aria-label', novo ? 'Enviar novo pedido' : 'Mandar mensagem para o card');
@@ -375,6 +376,8 @@ function contaPara(skill) {
 }
 function recalcularConta() {
   if (!contasLigadas()) { contaAtual = null; avisoConta = null; return; }
+  // Conversa de card: a conta foi gravada na criação do card e não muda até o fim dele.
+  if (cardAtual) { contaAtual = cardAtual.card.conta ?? null; avisoConta = null; return; }
   ({ conta: contaAtual, aviso: avisoConta } = contaPara(skillEscolhida));
   // A conversa já está fixa numa conta e a skill do chip pede outra: segue na da conversa, mas diz.
   const daSkill = skills.find(s => s.nome === skillEscolhida)?.contaClaude;
@@ -388,9 +391,12 @@ function pintarConta() {
   const caixa = $('cc-conta'), aviso = $('cc-conta-aviso'), visivel = usaConta(modeloAtual) && contasLigadas();
   caixa.hidden = !visivel; aviso.hidden = !visivel || !avisoConta;
   if (!visivel) return;
-  const sel = $('escolher-conta');
-  sel.replaceChildren(...estadoClaudeCode.contas.map(c => new Option(rotuloDaConta(c), c.nome, false, c.nome === contaAtual)));
-  sel.value = contaAtual;
+  const sel = $('escolher-conta'), fixa = Boolean(cardAtual);
+  // A conta do card que saiu do registro ainda aparece pelo nome: o seletor travado mostra a que o card usa.
+  const sumida = contaAtual && !estadoClaudeCode.contas.some(c => c.nome === contaAtual) ? [new Option(contaAtual, contaAtual)] : [];
+  sel.replaceChildren(...estadoClaudeCode.contas.map(c => new Option(rotuloDaConta(c), c.nome, false, c.nome === contaAtual)), ...sumida);
+  sel.value = contaAtual; sel.disabled = fixa;
+  sel.title = fixa ? 'Fixo neste card' : 'Conta do Claude desta conversa';
   aviso.textContent = avisoConta ?? '';
 }
 // Bolinha do Claude Code (logado / login expirou / binário ausente): só aparece com ele escolhido.
@@ -1272,12 +1278,32 @@ const situacaoCard = new Map();
 const AVISO_CARD_CARREGANDO = 'Ainda conferindo se esta conversa é de um card. Tente de novo em instantes.';
 const AVISO_CARD_ERRO = 'Não consegui conferir se esta conversa é de um card. Tente de novo.';
 const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-pronta', 'travou']);
-const esteiraDoAgente = () => (Array.isArray(agenteFixo?.esteira?.repos) ? agenteFixo.esteira : null);
+// Todo agente com o bloco `esteira` (objeto) está no modo esteira; o `repos` de antes de 11 dez não conta mais.
+const esteiraDoAgente = () => (agenteFixo?.esteira && typeof agenteFixo.esteira === 'object' && !Array.isArray(agenteFixo.esteira) ? agenteFixo.esteira : null);
 const modoNovoPedido = () => Boolean(esteiraDoAgente() && !cardAtual && atuais.length === 0 && !somenteLeitura && !agenteApagado);
-function pintarRepos() {
-  const sel = $('esteira-repo'), repos = esteiraDoAgente()?.repos ?? [], antes = sel.value;
-  sel.replaceChildren(...repos.map(r => Object.assign(elemento('option', r.repo), { value: r.repo })));
-  if (repos.some(r => r.repo === antes)) sel.value = antes;
+// Modelo do card: escolhido no "Novo pedido" ('' é o padrão da conta); na conversa do card, o gravado na criação, travado.
+// Os modelos vêm de GET /api/esteira/opcoes, uma vez por página, na primeira vez que o seletor aparece.
+let opcoesDaEsteira = null, opcoesPedidas = false, modeloDoPedido = '';
+async function pedirOpcoesDaEsteira() {
+  opcoesPedidas = true;
+  try { opcoesDaEsteira = await pedir('/api/esteira/opcoes'); } catch { return; } // sem as opções, fica só o padrão da conta
+  pintarModeloDaEsteira();
+}
+function pintarModeloDaEsteira() {
+  const campo = $('esteira-modelo-campo'), sel = $('esteira-modelo'), doCard = cardAtual?.card ?? null;
+  campo.hidden = !doCard && !modoNovoPedido();
+  if (campo.hidden) return;
+  if (!opcoesPedidas) pedirOpcoesDaEsteira();
+  const atual = doCard ? (doCard.modelo ?? '') : modeloDoPedido;
+  const lista = [{ ref: '', nome: 'Padrão da conta' }, ...(Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : []).filter(m => typeof m?.ref === 'string' && m.ref)];
+  if (!lista.some(m => m.ref === atual)) lista.push({ ref: atual, nome: atual });
+  // Só redesenha quando algo muda: o controles() roda a cada tecla.
+  const chave = JSON.stringify([lista, atual, Boolean(doCard)]);
+  if (sel.dataset.chave === chave) return;
+  sel.dataset.chave = chave;
+  sel.replaceChildren(...lista.map(m => new Option(m.nome ?? m.ref, m.ref, false, m.ref === atual)));
+  sel.value = atual; sel.disabled = Boolean(doCard);
+  sel.title = doCard ? 'Fixo neste card' : 'Modelo do novo pedido';
 }
 // Só links do GitHub viram link; qualquer outra coisa que o servidor mande fica sem href.
 function urlDaPr(pr) {
@@ -1327,7 +1353,7 @@ function restaurarCampos(antes, raiz) {
 }
 function pintarEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
-  pintarRepos();
+  if (esteiraDoAgente()) pintarEstadoClaudeCode(); // a conta do seletor: a do card (travada) ou a da conversa
   const antes = estadoDosCampos();
   // O pacote com a tela, do mesmo card e da mesma versão do design.html, fica na página: tirar o iframe dela o recarregaria, e a
   // tela perderia onde a pessoa estava. Versão nova (o Design reescreveu, mesmo sem nenhuma pintura ver o card sair) troca o pacote.
@@ -1342,6 +1368,9 @@ function pintarEsteira() {
   if (!c) { controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
   faixa.innerHTML = faixaHtml(c.etapas); // escapado em esteira-conversa.mjs
+  // Onde o card trabalha, fixo desde a escolha do repo. Sem repo, a pergunta do repo está aberta na ponta.
+  const onde = elemento('span', card.repo ? `${card.repo}${card.projeto ? ` · projeto ${card.projeto}` : ''}` : 'repo a escolher', 'es-onde');
+  onde.title = 'Repo e projeto deste card'; faixa.append(onde);
   const links = elemento('span', undefined, 'es-links');
   for (const [chave, nome] of [['decisoes', 'decisoes.md'], ['spec', 'spec.md']]) {
     if (!arquivos?.[chave]) continue;
@@ -1351,6 +1380,14 @@ function pintarEsteira() {
   if (urlDaPr(card.pr)) { const a = elemento('a', 'PR', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
   if (links.childElementCount) faixa.append(links);
   const ativo = card.estado !== 'feito' && card.estado !== 'cancelado';
+  // Avisos do card (empate de projeto, conta, sem testes...): o servidor manda até 5, do mais novo ao mais velho, já mascarados.
+  const avisos = (Array.isArray(c.avisos) ? c.avisos : []).filter(a => typeof a?.texto === 'string' && a.texto);
+  if (avisos.length) {
+    const caixa = elemento('section', undefined, 'es-caixa es-avisos'), lista = elemento('ul', undefined, 'es-avisos-lista');
+    caixa.setAttribute('aria-label', 'Avisos do card');
+    for (const a of avisos) lista.append(elemento('li', a.texto));
+    caixa.append(elemento('h3', 'Avisos', 'es-titulo'), lista); ponta.append(caixa);
+  }
   if (arquivoAberto && arquivos?.[arquivoAberto]) {
     const caixa = elemento('section', undefined, 'es-caixa es-arquivo'); caixa.setAttribute('aria-label', `${arquivoAberto}.md`);
     renderTexto(caixa, arquivos[arquivoAberto]); ponta.append(caixa);
@@ -1547,17 +1584,17 @@ function cardIncerto() {
   if (s === 'erro') { atualizarCard(true); return AVISO_CARD_ERRO; }
   return null;
 }
+// Conta e modelo vão na criação e ficam no card até o fim. O repo sai do texto do pedido ou da pergunta do repo.
 async function criarPedido(pedido) {
-  const repo = $('esteira-repo').value;
-  if (!repo) return erroDoChat('Escolha o repo do pedido.');
+  const modelo = modeloDoPedido;
   $('chat-erro').hidden = true; $('enviar').disabled = true;
   try {
-    const { card } = await pedir('/api/esteira/criar', { agente: agenteId, repo, pedido });
+    const { card } = await pedir('/api/esteira/criar', { agente: agenteId, pedido, conta: contaAtual, ...(modelo && { modelo }) });
     if (typeof card?.conversa !== 'string') throw new Error('O servidor não devolveu a conversa do card.');
     const id = card.conversa.toLowerCase();
     const lista = (await lerHist(agenteId, true)).itens; if (lista.length) hist.itens = lista;
     if (!hist.itens.some(e => e.id === id)) hist.itens = [{ id, titulo: tituloDe([{ role: 'user', texto: pedido }]), quando: new Date().toISOString(), agente: agenteId, mensagens: [{ role: 'user', texto: pedido }] }, ...hist.itens];
-    cartoes.add(id); $('pedido').value = ''; retomar(id);
+    cartoes.add(id); $('pedido').value = ''; modeloDoPedido = ''; retomar(id);
   } catch (e) { erroDoChat(e.message); }
   controles();
 }
@@ -2072,6 +2109,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-
 $('alternar-hist').addEventListener('click', alternarTrilha);
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
 $('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
+$('esteira-modelo').addEventListener('change', e => { modeloDoPedido = e.target.value; });
 $('escolher-modelo').addEventListener('change', e => { pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); } });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
 $('resumir').addEventListener('click', resumirEContinuar);

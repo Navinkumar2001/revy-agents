@@ -92,7 +92,7 @@ export function tiqueSeLigado(esteira, raiz) {
   return esteira.tique();
 }
 
-export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincronizar }) {
+export function criarRotasEsteira({ raiz, banco, esteira, claudeCode }) {
   // Comentários de terceiros esperando o Atender ou o Ignorar. Só a PR pronta os recebe; a esteira falsa dos testes pode devolver outra coisa.
   const pendentesDe = async (numero) => { const l = await esteira.comentariosPendentes(numero); return Array.isArray(l) ? l : []; };
   const resumo = async (c) => {
@@ -123,6 +123,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
     const qa = pasta ? lerArquivo(pasta, "qa.md") : "", review = pasta ? lerArquivo(pasta, "review.md") : "";
     const todos = await eventos(banco, c.numero);
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
+    const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse();
+    const segredos = avisos.length ? segredosPadrao() : [];
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
@@ -135,7 +137,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, sincroniza
       prints: pasta ? listarPrints(pasta) : [],
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
-      avisos: todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse().map((e) => ({ texto: e.dados.texto, em: e.quando })),
+      // Mascarados: um aviso pode trazer a mensagem de erro de um push (publicar no brain), com token na URL.
+      avisos: avisos.map((e) => ({ texto: mascarar(e.dados.texto, segredos), em: e.quando })),
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),

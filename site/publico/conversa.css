@@ -56,6 +56,12 @@
 .cv-custo{color:var(--text-muted);font:11px var(--mono);margin-left:auto;align-self:center}
 .cv-aviso-modelo{margin:0 0 6px 8px;color:var(--amber,var(--warn));font-size:12px}
 .editor-page .cv-modelo select[hidden]{display:none}
+/* Modelo e conta travados na conversa de um card: sem a seta, que diria que dá para trocar. */
+.editor-page #esteira-modelo:disabled,.editor-page #escolher-conta:disabled{cursor:default;background-image:none;padding-right:10px;color:var(--muted);opacity:1}
+/* "Modelo" escrito antes do seletor do card: "Padrão da conta" sozinho, ao lado da conta, não diria que é o modelo. */
+.cv-rotulado{display:inline-flex;align-items:center;gap:6px}
+.cv-rotulado[hidden]{display:none}
+.cv-rotulo{color:var(--muted);font-size:12px}
 /* Ao vivo: o último print do navegador como quadro da tela, acima dos passos. */
 .cv-quadro{margin:0 0 10px;display:grid;gap:4px;max-width:min(560px,100%)}
 .cv-quadro-img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;cursor:zoom-in;background:var(--raised)}
@@ -483,6 +489,10 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-etapa.agora{color:var(--ink);font-weight:650}
 .es-etapa.agora .es-marca{color:var(--claro)}
 .es-links{display:flex;gap:6px;margin-left:auto}
+.es-onde{font:600 12px var(--mono);color:var(--text-muted);overflow-wrap:anywhere}
+.es-avisos-lista{display:grid;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+.es-avisos-lista li{position:relative;padding-left:16px}
+.es-avisos-lista li::before{content:'';position:absolute;left:2px;top:.6em;width:6px;height:6px;border-radius:50%;background:var(--warn)}
 .editor-page .es-link{min-height:28px;padding:2px 10px;border:1px solid var(--line-forte);border-radius:8px;background:transparent;color:var(--ink);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-decoration:none;cursor:pointer}
 .editor-page .es-link:hover,.editor-page .es-link[aria-pressed="true"]{border-color:var(--claro);background:var(--hover)}
 .es-link:focus-visible,.es-secundario:focus-visible,.es-opcao:focus-within{outline:2px solid var(--gelo);outline-offset:2px}

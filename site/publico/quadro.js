@@ -29,7 +29,8 @@ function cartao(c) {
   const a = el('a', 'card');
   a.dataset.estado = c.estado; a.dataset.numero = String(c.numero);
   a.href = c.conversa ? `/conversa?${agente ? `agente=${encodeURIComponent(agente)}&` : ''}abrir=${encodeURIComponent(c.conversa)}` : '/conversa';
-  a.append(el('span', 'repo', c.repo ?? ''), el('span', 'titulo', c.titulo ?? ''));
+  // Card sem repo espera a resposta da pergunta do repo, na conversa dele.
+  a.append(el('span', 'repo', c.repo || 'repo a escolher'), el('span', 'titulo', c.titulo ?? ''));
   const meta = el('div', 'meta');
   if (c.estado === 'feito' || c.estado === 'cancelado') meta.append(el('span', 'tag', ESTADO_FIM[c.estado]));
   else if (c.etapa) meta.append(el('span', 'tag', ETAPA[c.etapa] ?? String(c.etapa)));
