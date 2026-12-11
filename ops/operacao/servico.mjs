@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Registra o gateway, o painel, o túnel, o timer, o vigia, o resumo do dia e o backup no agendador do
-// sistema, para subirem sozinhos e voltarem se caírem. O instalador é só do Windows (Scheduled
-// Tasks); no macOS e no Linux o `plists` e o `units` geram os arquivos do launchd e do systemd
-// apontando para `servico.mjs rodar <nome>`, e quem carrega é o humano.
+// sistema, para subirem sozinhos e voltarem se caírem. O instalador é do Windows (Scheduled Tasks); no
+// modo local (cliente.json com `local`) ele registra também no macOS (launchd) e no Linux (systemd
+// --user). Fora do modo local, no macOS e no Linux o `plists` e o `units` geram os arquivos do launchd
+// e do systemd apontando para `servico.mjs rodar <nome>`, e quem carrega é o humano.
 //
 //   gateway   no logon e a cada minuto; com ele de pé a rodada nova é ignorada, então
 //             quem caiu volta em até um minuto
@@ -250,12 +251,14 @@ const linhaDe = (args) => ["schtasks", ...args.map((a) => (/\s/.test(a) ? entreA
 
 // Registra as tarefas e sobe o gateway. Com `seco`, só devolve o que faria: não grava arquivo nem
 // registra nada (o `whoami` roda, é leitura). Devolve { passos, avisos, xmls }; lança na primeira falha.
-export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir() }) {
+export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, node = process.execPath, ambiente = process.env, plataforma = process.platform, existe = existsSync, executar = executarDeVerdade, pastaDosXml, casa = homedir(), uid = process.getuid?.() ?? 501 }) {
+  const local = lerCliente(raiz).local;
+  if (local && plataforma === "darwin") return instalarMac({ raiz, motor, node, seco, executar, casa, uid });
+  if (local && plataforma === "linux") return instalarLinux({ raiz, motor, node, seco, executar, casa });
   exigirWindows(plataforma);
   const avisos = [];
   // O túnel só entra montado: sem o config.yml ele não sabe para onde apontar. Na instalação local nunca:
   // o cloudflared e o config.yml do PC podem ser de outra instalação.
-  const local = lerCliente(raiz).local;
   const tunel = !local && Boolean(acharCloudflared({ ambiente, existe, plataforma })) && existe(join(casa, ".cloudflared", "config.yml"));
   if (!existe(join(raiz, ".env"))) avisos.push("falta o .env na raiz: as tarefas vão falhar até ele existir");
   if (!acharBash({ ambiente, existe, plataforma })) avisos.push("Git Bash não encontrado: o gateway e os crons não rodam sem o Git for Windows");
@@ -291,7 +294,10 @@ export function instalar({ raiz, motor = raizDoMotor(), seco = false, horarios, 
 }
 
 // Para e apaga as tarefas. Tarefa que não existe não é erro.
-export function remover({ raiz, seco = false, plataforma = process.platform, executar = executarDeVerdade } = {}) {
+export function remover({ raiz, seco = false, plataforma = process.platform, executar = executarDeVerdade, casa = homedir(), uid = process.getuid?.() ?? 501 } = {}) {
+  const local = lerCliente(raiz).local;
+  if (local && plataforma === "darwin") return removerMac({ raiz, seco, executar, casa, uid });
+  if (local && plataforma === "linux") return removerLinux({ raiz, seco, executar, casa });
   exigirWindows(plataforma);
   const passos = [];
   for (const { nome } of montarTarefas({ tunel: true })) {
@@ -305,7 +311,8 @@ export function remover({ raiz, seco = false, plataforma = process.platform, exe
 }
 
 // Uma linha por tarefa, como o schtasks devolve (o texto do estado vem no idioma do Windows).
-export function estado({ raiz, plataforma = process.platform, executar = executarDeVerdade } = {}) {
+export function estado({ raiz, plataforma = process.platform, executar = executarDeVerdade, uid = process.getuid?.() ?? 501 } = {}) {
+  if (plataforma === "darwin" && lerCliente(raiz).local) return estadoMac({ raiz, executar, uid });
   if (plataforma === "linux") return estadoLinux(executar, raiz);
   exigirWindows(plataforma);
   return montarTarefas({ tunel: true }).map(({ nome }) => {
@@ -353,7 +360,7 @@ export function plistDoServico(nome, { raiz, motor = raizDoMotor(), node = proce
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-${chave("Label", `<string>${LABEL_MAC(raiz)}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t\t<key>BRAIN_MOTOR</key>\n\t\t<string>${strXml(motor)}</string>\n\t\t<key>BRAIN_WORKSPACE</key>\n\t\t<string>${strXml(raiz)}</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
+${chave("Label", `<string>${LABEL_MAC(raiz)}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t\t<key>BRAIN_MOTOR</key>\n\t\t<string>${strXml(motor)}</string>\n\t\t<key>BRAIN_WORKSPACE</key>\n\t\t<string>${strXml(raiz)}</string>\n\t\t<key>TZ</key>\n\t\t<string>America/Sao_Paulo</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
 </plist>
 `;
 }
@@ -551,7 +558,8 @@ function estadoLinux(executar, raiz) {
     const m = unit?.startsWith(UNIT_PREFIXO(raiz)) && unit.slice(UNIT_PREFIXO(raiz).length).match(/^(.+)\.(service|timer)$/);
     if (m && (m[2] === "timer" || !vistas[m[1]])) vistas[m[1]] = { load, situacao: `${ativo}/${sub}`, timer: m[2] === "timer" };
   }
-  return Object.keys(UNITS).map((nome) => {
+  const nomes = Object.keys(UNITS).filter((n) => !lerCliente(raiz).local || CONJUNTO_LOCAL.includes(n));
+  return nomes.map((nome) => {
     const v = vistas[nome];
     const rotulo = UNIT_PREFIXO(raiz) + nome;
     return v && v.load !== "not-found" ? { nome, rotulo, instalada: true, proxima: "", situacao: v.situacao } : { nome, rotulo, instalada: false };
@@ -621,12 +629,13 @@ export function parar(nomes, { raiz: raizDada, plataforma = process.platform, am
 
 // Mata a árvore de cada serviço e roda a tarefa de novo: com "ignorar a nova", o /Run sem matar antes não
 // faria nada. Sem nomes, os de longa duração (na instalação local não há túnel). Devolve uma linha por serviço.
-export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
-  if (plataforma !== "linux") exigirWindows(plataforma);
+export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid, uid = process.getuid?.() ?? 501 } = {}) {
   const raiz = raizDada ?? raizDoWorkspace({ env: ambiente });
   const local = lerCliente(raiz).local;
+  if (plataforma !== "linux" && !(local && plataforma === "darwin")) exigirWindows(plataforma);
   const alvos = nomes.length ? nomes : LONGA_DURACAO.filter((n) => !local || CONJUNTO_LOCAL.includes(n));
   exigirServicos(alvos);
+  if (plataforma === "darwin") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("launchctl", ["kickstart", "-k", `gui/${uid}/${LABEL_MAC(raiz)}${nome}`]).status === 0 }));
   // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
   if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO(raiz)}${nome}.service`]).status === 0 }));
   return parar(alvos, { raiz, plataforma, ambiente, executar, pidProprio }).map(({ nome, mortos }) => ({
@@ -634,6 +643,100 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
     mortos,
     subiu: executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0,
   }));
+}
+
+// ---- Modo local: macOS (launchd) e Linux (systemd --user) ----
+// Só com `local` no cliente.json; o conjunto é o CONJUNTO_LOCAL. Nunca toca no ai.openclaw.gateway.
+const linhaCmd = (comando, args) => [comando, ...args].join(" ");
+const pastaAgentes = (casa) => join(casa, "Library", "LaunchAgents");
+const pastaUnits = (casa) => join(casa, ".config", "systemd", "user");
+
+function instalarMac({ raiz, motor, node, seco, executar, casa, uid }) {
+  const passos = [];
+  if (!seco) {
+    mkdirSync(pastaAgentes(casa), { recursive: true });
+    mkdirSync(join(raiz, "estado", "logs"), { recursive: true });
+  }
+  for (const nome of CONJUNTO_LOCAL) {
+    const rotulo = LABEL_MAC(raiz) + nome;
+    const plist = join(pastaAgentes(casa), `${rotulo}.plist`);
+    const sai = ["bootout", `gui/${uid}/${rotulo}`];
+    const entra = ["bootstrap", `gui/${uid}`, plist];
+    passos.push({ linha: linhaCmd("launchctl", sai) }, { linha: linhaCmd("launchctl", entra) });
+    if (seco) continue;
+    writeFileSync(plist, plistDoServico(nome, { raiz, motor, node }));
+    executar("launchctl", sai);
+    const r = executar("launchctl", entra);
+    if (r.status !== 0) throw new Error(`launchctl recusou ${rotulo} (código ${r.status}): ${(r.stderr ?? "").trim()}`);
+  }
+  return { passos, avisos: [] };
+}
+
+function removerMac({ raiz, seco, executar, casa, uid }) {
+  const passos = [];
+  for (const nome of CONJUNTO_LOCAL) {
+    const rotulo = LABEL_MAC(raiz) + nome;
+    const args = ["bootout", `gui/${uid}/${rotulo}`];
+    const passo = { nome, linha: linhaCmd("launchctl", args) };
+    if (!seco) {
+      passo.status = executar("launchctl", args).status;
+      rmSync(join(pastaAgentes(casa), `${rotulo}.plist`), { force: true });
+    }
+    passos.push(passo);
+  }
+  return { passos };
+}
+
+function estadoMac({ raiz, executar, uid }) {
+  return CONJUNTO_LOCAL.map((nome) => {
+    const rotulo = LABEL_MAC(raiz) + nome;
+    const r = executar("launchctl", ["print", `gui/${uid}/${rotulo}`]);
+    if (r.status !== 0) return { nome, rotulo, instalada: false };
+    return { nome, rotulo, instalada: true, proxima: "", situacao: (r.stdout ?? "").match(/\bstate = (\S+)/)?.[1] ?? "" };
+  });
+}
+
+// A unidade que liga cada serviço: o .timer quando há, senão o .service.
+const unidadeLigada = (raiz, nome, u) => `${UNIT_PREFIXO(raiz)}${nome}.${u.timer ? "timer" : "service"}`;
+
+function instalarLinux({ raiz, motor, node, seco, executar, casa }) {
+  const passos = [];
+  const pasta = pastaUnits(casa);
+  if (!seco) mkdirSync(pasta, { recursive: true });
+  const ligar = [];
+  for (const nome of CONJUNTO_LOCAL) {
+    const u = unitDoServico(nome, { motor, workspace: raiz, node, casa });
+    if (!seco) {
+      writeFileSync(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.service`), u.service);
+      if (u.timer) writeFileSync(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.timer`), u.timer);
+    }
+    ligar.push(unidadeLigada(raiz, nome, u));
+  }
+  const comandos = [["--user", "daemon-reload"], ...ligar.map((u) => ["--user", "enable", "--now", u])];
+  for (const args of comandos) {
+    passos.push({ linha: linhaCmd("systemctl", args) });
+    if (seco) continue;
+    const r = executar("systemctl", args);
+    if (r.status !== 0) throw new Error(`systemctl --user recusou ${args.at(-1)} (código ${r.status}): ${(r.stderr ?? "").trim()}`);
+  }
+  return { passos, avisos: [] };
+}
+
+function removerLinux({ raiz, seco, executar, casa }) {
+  const passos = [];
+  const pasta = pastaUnits(casa);
+  const unidades = CONJUNTO_LOCAL.map((nome) => ({ nome, ...unitDoServico(nome, { workspace: raiz }) }));
+  for (const u of unidades) {
+    const args = ["--user", "disable", "--now", unidadeLigada(raiz, u.nome, u)];
+    const passo = { nome: u.nome, linha: linhaCmd("systemctl", args) };
+    if (!seco) passo.status = executar("systemctl", args).status;
+    passos.push(passo);
+  }
+  if (!seco) for (const u of unidades) for (const tipo of ["service", "timer"]) rmSync(join(pasta, `${UNIT_PREFIXO(raiz)}${u.nome}.${tipo}`), { force: true });
+  const recarga = ["--user", "daemon-reload"];
+  passos.push({ linha: linhaCmd("systemctl", recarga) });
+  if (!seco) executar("systemctl", recarga);
+  return { passos };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -658,7 +761,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       for (const c of comandosSystemd(feitos)) console.log(c);
     } else if (args[0] === "instalar") {
       const r = instalar({ raiz, seco, horarios: { backup: arg("--backup"), resumo: arg("--resumo") } });
-      console.log(seco ? `Simulação: nada foi registrado. Usuário das tarefas: ${r.usuario}` : `Tarefas registradas para ${r.usuario}.`);
+      console.log(seco ? `Simulação: nada foi registrado.${r.usuario ? ` Usuário das tarefas: ${r.usuario}` : ""}` : r.usuario ? `Tarefas registradas para ${r.usuario}.` : "Serviços registrados.");
       for (const p of r.passos) {
         if (p.tarefa) {
           const t = p.tarefa;

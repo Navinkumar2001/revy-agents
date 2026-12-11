@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { CONJUNTO_LOCAL, ehDoServico, instalar, montarTarefas, parar, reiniciar, rodar } from "./servico.mjs";
+import { CONJUNTO_LOCAL, ehDoServico, estado, instalar, montarTarefas, parar, reiniciar, remover, rodar, unitDoServico } from "./servico.mjs";
 
 const NODE = "C:\\Runtimes\\node24\\node.exe";
 const AMBIENTE = { SystemRoot: "C:\\Windows", ProgramFiles: "C:\\Program Files" };
@@ -146,4 +147,121 @@ test("ehDoServico com raiz: --raiz igual sem diferença de caixa, com \\ ou /, c
   assert.equal(ehDoServico("painel", linha(raiz), raiz), false);
   // Sem raiz, como antes: qualquer workspace.
   assert.equal(ehDoServico("gateway", linha('"C:\\outro"')), true);
+});
+
+// ---- macOS e Linux, modo local ----
+const CLIENTE_MAC = { local: true, perfil: "revy", prefixoUnits: "revy-", rotuloMac: "dev.revy." };
+const MOTOR = "/opt/motor";
+// `executar` falso: guarda [comando, ...args]; `respostas` troca a resposta de uma chamada pela linha dela.
+function falso(respostas = {}) {
+  const chamadas = [];
+  const executar = (comando, args) => {
+    chamadas.push([comando, ...args]);
+    return respostas[[comando, ...args].join(" ")] ?? { status: 0, stdout: "", stderr: "" };
+  };
+  return { chamadas, executar, linhas: () => chamadas.map((c) => c.join(" ")) };
+}
+const casaTemporaria = () => mkdtempSync(join(tmpdir(), "servico-casa-"));
+const agentes = (casa) => join(casa, "Library", "LaunchAgents");
+
+test("macOS local: cinco plists em ~/Library/LaunchAgents, com TZ, carregados por bootstrap; nunca o ai.openclaw.gateway", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const casa = casaTemporaria();
+  const { chamadas, executar } = falso();
+  const r = instalar({ raiz: ws, motor: MOTOR, node: "/usr/local/bin/node", plataforma: "darwin", executar, casa, uid: 501 });
+  for (const n of CONJUNTO_LOCAL) {
+    const plist = readFileSync(join(agentes(casa), `dev.revy.${n}.plist`), "utf8");
+    assert.match(plist, /<key>TZ<\/key>\s*<string>America\/Sao_Paulo<\/string>/);
+  }
+  assert.ok(chamadas.some((c) => c.join(" ") === `launchctl bootstrap gui/501 ${join(agentes(casa), "dev.revy.gateway.plist")}`));
+  assert.ok(chamadas.some((c) => c.join(" ") === "launchctl bootout gui/501/dev.revy.gateway"));
+  assert.ok(!chamadas.some((c) => c.join(" ").includes("ai.openclaw.gateway")));
+  assert.equal(existsSync(join(agentes(casa), "dev.revy.backup.plist")), false);
+  assert.equal(readdirSync(agentes(casa)).length, 5);
+  assert.deepEqual(r.avisos, []);
+  assert.equal(r.passos.length, 10);
+  assert.ok(r.passos.every((p) => typeof p.linha === "string" && p.linha.startsWith("launchctl ")));
+});
+
+test("macOS local: bootstrap recusado para e diz qual", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const casa = casaTemporaria();
+  const plist = join(agentes(casa), "dev.revy.gateway.plist");
+  const { chamadas, executar } = falso({ [`launchctl bootstrap gui/501 ${plist}`]: { status: 5, stdout: "", stderr: "Input/output error\n" } });
+  assert.throws(() => instalar({ raiz: ws, motor: MOTOR, node: "/usr/local/bin/node", plataforma: "darwin", executar, casa, uid: 501 }), /launchctl recusou dev\.revy\.gateway \(código 5\): Input\/output error/);
+  assert.ok(!chamadas.some((c) => c.join(" ").includes("dev.revy.painel")));
+});
+
+test("macOS local: remover tira e apaga; reiniciar usa kickstart -k; estado lê launchctl print", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const casa = casaTemporaria();
+  instalar({ raiz: ws, motor: MOTOR, node: "/usr/local/bin/node", plataforma: "darwin", executar: falso().executar, casa, uid: 501 });
+  const rem = falso();
+  remover({ raiz: ws, plataforma: "darwin", executar: rem.executar, casa, uid: 501 });
+  assert.deepEqual(rem.linhas(), CONJUNTO_LOCAL.map((n) => `launchctl bootout gui/501/dev.revy.${n}`));
+  assert.deepEqual(readdirSync(agentes(casa)), []);
+  const rei = falso();
+  assert.deepEqual(reiniciar(["gateway"], { raiz: ws, plataforma: "darwin", executar: rei.executar, uid: 501 }), [{ nome: "gateway", mortos: [], subiu: true }]);
+  assert.deepEqual(rei.linhas(), ["launchctl kickstart -k gui/501/dev.revy.gateway"]);
+  const est = falso({
+    "launchctl print gui/501/dev.revy.gateway": { status: 0, stdout: "dev.revy.gateway = {\n\tstate = running\n}", stderr: "" },
+    "launchctl print gui/501/dev.revy.painel": { status: 113, stdout: "", stderr: "Could not find service" },
+  });
+  const linhas = estado({ raiz: ws, plataforma: "darwin", executar: est.executar, uid: 501 });
+  assert.deepEqual(linhas.map((l) => l.nome), [...CONJUNTO_LOCAL]);
+  assert.deepEqual(linhas[0], { nome: "gateway", rotulo: "dev.revy.gateway", instalada: true, proxima: "", situacao: "running" });
+  assert.deepEqual(linhas[1], { nome: "painel", rotulo: "dev.revy.painel", instalada: false });
+});
+
+test("Linux local: units em ~/.config/systemd/user, daemon-reload e enable --now do timer ou do service; só o conjunto local", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const casa = casaTemporaria();
+  const { executar, linhas } = falso();
+  instalar({ raiz: ws, motor: MOTOR, node: "/usr/bin/node", plataforma: "linux", executar, casa });
+  const pasta = join(casa, ".config", "systemd", "user");
+  assert.deepEqual(readdirSync(pasta).sort(), ["revy-gateway.service", "revy-painel.service", "revy-timer-lento.service", "revy-timer-lento.timer", "revy-timer.service", "revy-timer.timer", "revy-vigia.service", "revy-vigia.timer"]);
+  assert.deepEqual(linhas(), ["systemctl --user daemon-reload", ...["revy-gateway.service", "revy-painel.service", "revy-timer.timer", "revy-timer-lento.timer", "revy-vigia.timer"].map((u) => `systemctl --user enable --now ${u}`)]);
+  assert.match(readFileSync(join(pasta, "revy-gateway.service"), "utf8"), /Environment=TZ=America\/Sao_Paulo/);
+});
+
+test("Linux local: systemctl recusado para e diz qual", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const { executar } = falso({ "systemctl --user enable --now revy-painel.service": { status: 1, stdout: "", stderr: "Failed\n" } });
+  assert.throws(() => instalar({ raiz: ws, motor: MOTOR, node: "/usr/bin/node", plataforma: "linux", executar, casa: casaTemporaria() }), /systemctl --user recusou revy-painel\.service \(código 1\): Failed/);
+});
+
+test("Linux local: remover desliga, apaga e recarrega; estado só olha o conjunto local", () => {
+  const ws = workspaceLocal(CLIENTE_MAC);
+  const casa = casaTemporaria();
+  instalar({ raiz: ws, motor: MOTOR, node: "/usr/bin/node", plataforma: "linux", executar: falso().executar, casa });
+  const { executar, linhas } = falso();
+  remover({ raiz: ws, plataforma: "linux", executar, casa });
+  assert.deepEqual(linhas(), [...["revy-gateway.service", "revy-painel.service", "revy-timer.timer", "revy-timer-lento.timer", "revy-vigia.timer"].map((u) => `systemctl --user disable --now ${u}`), "systemctl --user daemon-reload"]);
+  assert.deepEqual(readdirSync(join(casa, ".config", "systemd", "user")).filter((f) => f.startsWith("revy-")), []);
+  const lista = estado({ raiz: ws, plataforma: "linux", executar: () => ({ status: 0, stdout: "", stderr: "" }) });
+  assert.deepEqual(lista.map((l) => l.nome), [...CONJUNTO_LOCAL]);
+});
+
+test("fora do modo local, macOS e Linux continuam sem instalador", () => {
+  const wsNaoLocal = workspaceLocal({ prefixoUnits: "brain-" });
+  const { chamadas, executar } = falso();
+  for (const plataforma of ["darwin", "linux"]) {
+    assert.throws(() => instalar({ raiz: wsNaoLocal, plataforma, executar }), /só o Windows tem instalador/);
+    assert.throws(() => remover({ raiz: wsNaoLocal, plataforma, executar }), /só o Windows tem instalador/);
+  }
+  assert.throws(() => reiniciar(["gateway"], { raiz: wsNaoLocal, plataforma: "darwin", executar }), /só o Windows tem instalador/);
+  assert.deepEqual(chamadas, []);
+});
+
+// Digest das units da VPS (não local) gerado ANTES da mudança da Tarefa 8: a VPS tem de seguir igual.
+test("fora do modo local, as units do Linux saem idênticas às de antes", () => {
+  const esperado = {
+    gateway: "afff22cb26f7628b", painel: "c1ea89da8a296037", tunel: "bf20cc611f3239f6", xvfb: "9adb1bb66803c4fa", novnc: "4fe4bde52af880de",
+    navegador: "9c552fb2bbcd62f2", timer: "f175203af939b03d", "timer-lento": "74f4c9765acd4098", vigia: "34ceff87b7fd6f02",
+    resumo: "790bafdfad570449", backup: "36379d462e87346c", deploy: "7cac20c22e613595",
+  };
+  for (const [nome, digest] of Object.entries(esperado)) {
+    const u = unitDoServico(nome, { motor: "/opt/motor", workspace: "/srv/ws-inexistente", node: "/usr/bin/node", casa: "/home/u" });
+    assert.equal(createHash("sha256").update(JSON.stringify(u)).digest("hex").slice(0, 16), digest, nome);
+  }
 });
