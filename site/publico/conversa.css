@@ -500,6 +500,11 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-outro input{flex:1;min-width:0}
 .es-acoes{display:flex;flex-wrap:wrap;gap:8px}
 .es-mudanca{display:grid;gap:8px}
+.editor-page .es-mudanca textarea{display:block;width:100%;min-height:88px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);caret-color:var(--claro);font:15px/1.6 Manrope,system-ui,sans-serif;resize:vertical}
+.editor-page .es-mudanca textarea::placeholder{color:var(--text-muted)}
+/* Foco como o do compositor: a borda acende na cor clara, sem o anel global (--ring) de revy-tokens.css. */
+.editor-page .es-mudanca textarea:focus,.editor-page .es-mudanca textarea:focus-visible{outline:0;box-shadow:none;border-color:var(--claro)}
+@media (max-width:760px){.editor-page .es-mudanca textarea{font-size:16px}}
 .editor-page .es-secundario{min-height:40px;padding:8px 14px;border:1px solid var(--line-forte);border-radius:10px;background:transparent;color:var(--ink);font:600 13.5px/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
 .editor-page .es-secundario:hover:not(:disabled){border-color:var(--claro);background:var(--hover)}
 .es-secundario:disabled,.es-acoes .primary-button:disabled{opacity:.5;cursor:default}

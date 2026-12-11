@@ -621,6 +621,10 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
   const campo = r.p.locator('.es-mudanca textarea');
   assert.equal(await campo.getAttribute('placeholder'), 'O que mudar na tela?');
+  // O campo segue os campos do painel (Manrope, borda fina na cor da linha), não o textarea do navegador em monoespaçada.
+  const estilo = await campo.evaluate((x) => { const c = getComputedStyle(x); return { foco: document.activeElement === x, fonte: c.fontFamily, borda: c.borderTopWidth, contorno: c.outlineStyle, anel: c.boxShadow, raio: c.borderTopLeftRadius }; });
+  assert.match(estilo.fonte, /^Manrope/);
+  assert.deepEqual([estilo.foco, estilo.borda, estilo.contorno, estilo.anel, estilo.raio], [true, '1px', 'none', 'none', '10px']);
   assert.equal(await frame.evaluate(() => window.__marca), 1);
   await campo.fill('Botão maior');
   await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
