@@ -130,7 +130,7 @@ function commitar(raiz, comoDono, itens, mensagem) {
   const arquivos = itens.map((i) => i.caminho).sort();
   exigir(raiz, ["add", "-A", "--", ...arquivos]);
   if (git(raiz, ["diff", "--cached", "--quiet"]).ok) return null;
-  exigir(raiz, ["commit", "-q", "-m", mensagem ?? mensagemDosArquivos(itens), "--", ...arquivos], { env: comoDono });
+  exigir(raiz, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", mensagem ?? mensagemDosArquivos(itens), "--", ...arquivos], { env: comoDono });
   return { arquivos, sha: exigir(raiz, ["rev-parse", "HEAD"]) };
 }
 

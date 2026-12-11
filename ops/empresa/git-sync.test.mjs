@@ -151,6 +151,14 @@ test("mensagem pelo que mudou: só novos é Add, só apagados é Delete, o resto
   assert.equal(log(pc)[0], "dono-teste|Add Skills/a.md, Skills/b.md, Skills/c.md (+1)");
 });
 
+test("commit do sync ignora commit.gpgsign do usuário: nenhuma janela de senha em segundo plano", () => {
+  const { pc } = montar();
+  git(pc, "config", "commit.gpgsign", "true");
+  git(pc, "config", "gpg.program", join(pc, "nao-existe-gpg"));
+  escrever(pc, "privado/ana/MEMORY.md", "ana\n");
+  assert.equal(sync({ raiz: pc }).commits.length, 1);
+});
+
 test("sem a identidade do dono configurada: não commita e lança; sem nada a commitar segue limpo", () => {
   const { pc } = montar({ comIdentidade: false });
   assert.equal(sync({ raiz: pc }).status, "limpo");
