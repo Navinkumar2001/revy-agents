@@ -7,7 +7,7 @@ import { isAbsolute, join, parse, resolve } from "node:path";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosDoEnv, segredosDoProcesso } from "../comum/mascara.mjs";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
-import { lerEscondido } from "../comum/terminal.mjs";
+import { SAIDA_CANCELADO, SAIDA_SEM_TERMINAL, lerEscondido } from "../comum/terminal.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
@@ -252,13 +252,13 @@ async function tirarServicos(ws, { motor, casa, plataforma, ambiente, prefixo, p
   }
 }
 
-// null se a pessoa digitou `apagar`; senão a frase do motivo.
+// null se a pessoa digitou `apagar`; senão a frase do motivo e o código de saída: 2 sem terminal, 130 no Ctrl-C, 1 no resto.
 async function semConfirmacao(ler, comando) {
   try {
-    return (await ler("Para apagar, digite apagar: ")) === "apagar" ? null : "não digitou apagar: nada foi apagado";
+    return (await ler("Para apagar, digite apagar: ")) === "apagar" ? null : { frase: "não digitou apagar: nada foi apagado", codigo: SAIDA.erro };
   } catch (e) {
-    if (e.codigo === "SEM_TERMINAL") return `sem terminal: rode \`${comando}\` no seu terminal; nada foi apagado`;
-    if (e.codigo === "CANCELADO") return "cancelado: nada foi apagado";
+    if (e.codigo === "SEM_TERMINAL") return { frase: `sem terminal: rode \`${comando}\` no seu terminal; nada foi apagado`, codigo: SAIDA_SEM_TERMINAL };
+    if (e.codigo === "CANCELADO") return { frase: "cancelado: nada foi apagado", codigo: SAIDA_CANCELADO };
     throw e;
   }
 }
@@ -332,8 +332,8 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
       if (doPerfil && !apagaPerfil) log(`vai ficar: ${perfil}`);
       const recusa = await semConfirmacao(ler, comando);
       if (recusa) {
-        erro(recusa);
-        return SAIDA.erro;
+        erro(recusa.frase);
+        return recusa.codigo;
       }
     }
 

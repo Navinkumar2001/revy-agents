@@ -12,8 +12,8 @@
 //   node ops/operacao/instalar.mjs --desinstalar    tira os serviços e ~/.openclaw-<perfil> e para o banco; os dados ficam
 //       --apagar-dados: apaga também o workspace, o volume do banco e o instalacao.json; pede confirmação no terminal
 //
-// Saída: os códigos de SAIDA (--atualizar e --desinstalar só usam 0 e 1); no `senha`, 2 também é "sem terminal" e 130 é
-// Ctrl-C (a mensagem diz qual).
+// Saída: os códigos de SAIDA (--atualizar e --desinstalar só usam 0 e 1); no `senha` e no --desinstalar --apagar-dados,
+// 2 também é "sem terminal" e 130 é Ctrl-C (a mensagem diz qual).
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";

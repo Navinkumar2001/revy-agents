@@ -361,15 +361,15 @@ test("--apagar-dados: lista o que some e só apaga com 'apagar'; sem terminal, n
   const { ws, arquivo, perfil, padrao, ordem, linhas, docker, dep } = instalada(t);
   const comCodigo = (codigo) => async () => { throw Object.assign(new Error("x"), { codigo }); };
   const recusas = [
-    [async () => "nao", "não digitou apagar: nada foi apagado"],
-    [async () => "", "não digitou apagar: nada foi apagado"],
-    [comCodigo("SEM_TERMINAL"), `sem terminal: rode \`${DESINSTALAR} --apagar-dados\` no seu terminal; nada foi apagado`],
-    [comCodigo("CANCELADO"), "cancelado: nada foi apagado"],
+    [async () => "nao", "não digitou apagar: nada foi apagado", SAIDA.erro],
+    [async () => "", "não digitou apagar: nada foi apagado", SAIDA.erro],
+    [comCodigo("SEM_TERMINAL"), `sem terminal: rode \`${DESINSTALAR} --apagar-dados\` no seu terminal; nada foi apagado`, 2],
+    [comCodigo("CANCELADO"), "cancelado: nada foi apagado", 130],
   ];
   const lista = [`vai sumir: ${ws}`, "vai sumir: volume revy-banco_dados", `vai sumir: ${arquivo}`, `vai sumir: ${perfil}`];
-  for (const [ler, frase] of recusas) {
+  for (const [ler, frase, codigo] of recusas) {
     linhas.length = 0;
-    assert.equal(await desinstalar({ apagarDados: true }, dep({ ler })), SAIDA.erro);
+    assert.equal(await desinstalar({ apagarDados: true }, dep({ ler })), codigo);
     assert.deepEqual(linhas, [...lista, frase]);
     for (const p of [join(ws, ".env"), arquivo, perfil]) assert.equal(existsSync(p), true);
     assert.deepEqual(ordem, []);
