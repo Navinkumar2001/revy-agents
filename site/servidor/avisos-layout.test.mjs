@@ -197,6 +197,15 @@ test('editor de skill: salvar diz "salvo" no aviso, não na faixa verde do topo'
   assert.match(await readFile(join(raiz, 'Skills', 'relatorio', 'SKILL.md'), 'utf8'), /Relatório novo/);
 });
 
+test('editor de skill: o título é o nome da skill, não o slug; o rodapé não mostra o caminho do arquivo', sem, async (t) => {
+  const { p } = await abrir(t, '/skill?skill=relatorio');
+  await p.locator('#arquivos button').first().waitFor();
+  await p.waitForFunction(() => !/Carregando/.test(document.getElementById('markdown').textContent));
+  assert.equal(await p.locator('#nome-skill').textContent(), 'Relatório');
+  assert.match(await p.title(), /^Relatório · /);
+  assert.doesNotMatch(await p.locator('#arquivo-caminho').textContent(), /Skills\/|\//, 'sem caminho');
+});
+
 test('editor de skill: os contadores +N −N só aparecem quando há mudança', sem, async (t) => {
   const { p } = await abrir(t, '/skill?skill=relatorio');
   await p.locator('#arquivos button').first().waitFor();
@@ -220,9 +229,11 @@ test('projeto: salvar diz "Projeto salvo." no aviso, sem linha solta acima da tr
   await p.locator('#salvar').click();
   await p.locator('.toast', { hasText: 'Projeto salvo.' }).waitFor();
   assert.equal(await p.locator('#proj-msg').isVisible(), false);
+  // As skills do projeto aparecem pelo nome (o "# " do SKILL.md), não pelo slug.
+  assert.deepEqual(await p.locator('#skills-proj label').allTextContents(), ['Relatório']);
 });
 
-test('Mapa: salvar o token do navegador diz "Token salvo" no aviso, não numa linha da ficha', sem, async (t) => {
+test('Mapa: salvar o código do navegador diz "Código salvo" no aviso, não numa linha da ficha; sem token, gateway nem .env', sem, async (t) => {
   const { p } = await abrir(t, '/mapa');
   await p.route('**/api/fontes/navegador', (r) => r.fulfill({ json: { ok: true } }));
   await p.locator('[data-k="fonte:navegador"]').first().waitFor({ state: 'attached' });
@@ -232,8 +243,12 @@ test('Mapa: salvar o token do navegador diz "Token salvo" no aviso, não numa li
   if (!(await form.isVisible())) await p.locator('.nav-troca > summary').click();
   await form.locator('input').fill('token-de-teste');
   await form.locator('button[type=submit]').click();
-  await p.locator('.toast', { hasText: 'Token salvo. Reinicie o gateway para o navegador valer.' }).waitFor();
-  assert.equal(await p.locator('.navegador').getByText('Token salvo. Reinicie').count(), 0);
+  await p.locator('.toast', { hasText: 'Código salvo.' }).waitFor();
+  assert.doesNotMatch(await p.locator('.toast-texto').textContent(), /token|gateway/i);
+  assert.equal(await p.locator('.navegador').getByText('Código salvo.').count(), 0);
+  // A ficha inteira (passos, campo, botões) em palavras do dono.
+  await p.locator('.nav-troca').evaluate((d) => { d.open = true; });
+  assert.doesNotMatch(await p.locator('.navegador').innerText(), /token|gateway|\.env|do dono/i);
 });
 
 // O prazo para só enquanto o mouse está em cima ou o foco está dentro; acabou um e o outro, ele recomeça.

@@ -47,6 +47,8 @@ function itemSelecionado() {
   return {fonte:estado.conexoes,cron:estado.crons,skill:estado.skills,pessoa:selecionado.agente?estado.agentes:estado.pessoas}[selecionado.tipo]?.find(i=>i.id===selecionado.id)||null;
 }
 const falhou=(item)=>item.estado==='falha recente'||item.resultado==='falha';
+// O valor do servidor fica como é; na tela, "sem token" (navegador sem o código da extensão) vira "não conectado".
+const rotuloEstado=(e)=>e==='sem token'?'não conectado':e;
 const relogio=v=>new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v));
 const quantos=(n,um,varios)=>`${new Intl.NumberFormat('pt-BR').format(n)} ${n===1?um:varios}`;
 const frase=t=>t?t[0].toUpperCase()+t.slice(1):'';
@@ -81,7 +83,7 @@ function desenharDetalhe(item,tipo) {
   else if(tipo==='fonte') {
     if(item.nota)d.append(elemento('p',item.nota));
     d.append(elemento('p',item.estado==='falha recente'?'Há falha registrada nas últimas 24 horas. Confira a configuração e o serviço.':'A configuração local não comprova acesso ao serviço.'));
-    d.append(campos([['Estado',item.estado],['Verificação',item.medicao],...(item.modelo?[['Modelo',item.modelo]]:[])]));
+    d.append(campos([['Estado',rotuloEstado(item.estado)],['Verificação',item.medicao],...(item.modelo?[['Modelo',item.modelo]]:[])]));
     if(item.toolkit&&item.contas)d.append(contasDoApp(item));
     if(item.coleta)d.append(coletaDoApp(item));
     if(['composio','oauth'].includes(item.remocao?.tipo))d.append(ferramentasDoApp(item));
@@ -178,6 +180,7 @@ function lista(itens) {
   const ul=elemento('ul',undefined,'linhas');itens.forEach((li,i)=>{li.style.setProperty('--i',i);ul.append(li);});return ul;
 }
 // Navegador: o token da extensão do Chrome. O formulário é criado uma vez, como o de adicionar fonte:
+// para o dono, o token é "o código da extensão" e reiniciar o gateway é "quando o agente reiniciar".
 // a leitura a cada 5 s redesenha a ficha, mas o que se colou fica.
 let formNavegador=null;
 function criarNavegador() {
@@ -186,15 +189,15 @@ function criarNavegador() {
   const status=elemento('div',undefined,'nav-status'),marca=elemento('span',undefined,'nav-marca'),textos=elemento('div'),titulo=elemento('strong'),detalhe=elemento('p');
   marca.setAttribute('aria-hidden','true');textos.append(titulo,detalhe);status.append(marca,textos);status.setAttribute('role','status');
   const passos=elemento('ol',undefined,'passos');
-  for(const t of ['No Chrome do dono, instale a extensão Playwright Extension (na Chrome Web Store, "Playwright MCP Bridge").','Abra a extensão e copie o token que ela mostra.','Cole o token aqui e salve. Depois reinicie o gateway: o navegador só liga na subida.'])passos.append(elemento('li',t));
-  const f=elemento('form',undefined,'fonte-form'),l=elemento('label','Token da extensão'),i=elemento('input'),b=elemento('button','Salvar token','acao pri'),msg=elemento('small');
+  for(const t of ['No seu Chrome, instale a extensão Playwright Extension (na Chrome Web Store, "Playwright MCP Bridge").','Abra a extensão e copie o código que ela mostra.','Cole o código aqui e salve. O agente passa a usar o navegador quando reiniciar.'])passos.append(elemento('li',t));
+  const f=elemento('form',undefined,'fonte-form'),l=elemento('label','Código da extensão'),i=elemento('input'),b=elemento('button','Salvar código','acao pri'),msg=elemento('small');
   i.type='password';i.autocomplete='off';i.spellcheck=false;b.type='submit';msg.setAttribute('role','status');l.append(i);f.append(l,b);
   f.onsubmit=async e=>{e.preventDefault();b.disabled=true;msg.textContent='';
-    try{await api('/api/fontes/navegador',{token:i.value});i.value='';mostrarAviso('Token salvo. Reinicie o gateway para o navegador valer.',{ms:5000});troca.open=false;await atualizar();}
-    catch(x){msg.textContent=x.message||'Não foi possível salvar o token.';}
+    try{await api('/api/fontes/navegador',{token:i.value});i.value='';mostrarAviso('Código salvo. O agente passa a usar o navegador quando reiniciar.',{ms:5000});troca.open=false;await atualizar();}
+    catch(x){msg.textContent=x.message||'Não foi possível salvar o código.';}
     b.disabled=false;};
   // Com token, os passos e o campo ficam recolhidos em "Trocar token"; sem token, abertos.
-  const troca=elemento('details',undefined,'nav-troca'),resumo=elemento('summary','Trocar token');troca.append(resumo,passos,f);
+  const troca=elemento('details',undefined,'nav-troca'),resumo=elemento('summary','Trocar código');troca.append(resumo,passos,f);
   caixa.append(status,troca,msg);
   let anterior=null;
   const quando=iso=>{const d=new Date(iso);return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' às '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});};
@@ -202,12 +205,12 @@ function criarNavegador() {
     const ok=item.estado==='configurado';
     status.className='nav-status '+(ok?(item.ativo?'ativo':'pendente'):'vazio');
     marca.textContent=ok?(item.ativo?'✓':'↻'):'○';
-    titulo.textContent=ok?(item.ativo?'Conectado ao Chrome':'Token salvo, falta reiniciar'):'Não conectado';
-    const origem=item.salvoEm?'Token salvo em '+quando(item.salvoEm)+'.':item.remocao?'':'Token no .env; salvar aqui passa a valer no lugar dele.';
-    detalhe.textContent=ok?(item.ativo?'O agente já usa o seu Chrome pela extensão: abre páginas, lê e clica, e pede o seu "sim" antes de enviar, comprar ou apagar. ':'O gateway ainda está com a configuração de antes. Reinicie o gateway para o agente passar a usar o navegador. ')+origem:'Sem token, o agente não usa o navegador. Siga os passos abaixo.';
+    titulo.textContent=ok?(item.ativo?'Conectado ao Chrome':'Código salvo, falta o agente reiniciar'):'Não conectado';
+    const origem=item.salvoEm?'Código salvo em '+quando(item.salvoEm)+'.':item.remocao?'':'Código posto na instalação; salvar aqui passa a valer no lugar dele.';
+    detalhe.textContent=ok?(item.ativo?'O agente já usa o seu Chrome pela extensão: abre páginas, lê e clica, e pede o seu "sim" antes de enviar, comprar ou apagar. ':'O agente ainda está com a configuração de antes. Ele passa a usar o navegador quando reiniciar. ')+origem:'Sem o código, o agente não usa o navegador. Siga os passos abaixo.';
     if(ok!==anterior){troca.open=!ok;anterior=ok;}
     resumo.hidden=!ok;
-    b.textContent=ok?'Trocar token':'Salvar token';return caixa;}};
+    b.textContent=ok?'Trocar código':'Salvar código';return caixa;}};
 }
 // Ferramentas de um app conectado (leitura e, na Composio, escrita): uma chave por ferramenta e Salvar. O elemento é guardado por app,
 // porque a leitura a cada 5 s redesenha a ficha e o que se marcou não pode se perder.
@@ -268,13 +271,13 @@ function ferramentasDoApp(item) {
 let fecharConfirmacao=null;
 function removerConexao(item,detalhe=false) {
   const nome=item.nome||item.id,t=item.remocao?.tipo,ehComposio=t==='composio';
-  const gatilho=elemento('button',detalhe?(t==='navegador'?'Apagar token':'Desconectar'):undefined,detalhe?'remover-texto':'remover-icone');gatilho.type='button';
+  const gatilho=elemento('button',detalhe?(t==='navegador'?'Apagar código':'Desconectar'):undefined,detalhe?'remover-texto':'remover-icone');gatilho.type='button';
   if(!detalhe){gatilho.setAttribute('aria-label','Desconectar '+nome);gatilho.title='Desconectar '+nome;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
     svg.innerHTML='<path d="m18.8 13.2 1.7-1.7a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="m5.2 10.8-1.7 1.7a4 4 0 0 0 5.7 5.7l1.7-1.7"/><path d="m8.5 8.5-2-2M15.5 15.5l2 2M9 3.5V5.5M3.5 9H5.5M15 18.5v2M18.5 15h2"/>';gatilho.append(svg);}
   else gatilho.setAttribute('aria-label','Desconectar '+nome);
   const area=elemento('div',undefined,'remover'),dentro=elemento('div',undefined,'remover-in'),msg=elemento('p',undefined,'remover-erro');msg.setAttribute('role','alert');
-  const texto=elemento('p',t==='navegador'?'Apagar o token do navegador? O agente deixa de usar o Chrome quando o gateway reiniciar.':ehComposio?'O agente deixa de ler '+nome+'. Para voltar, será preciso entrar de novo.':item.id==='composio'?'Remover a Composio? O agente perde Email, Drive e as outras fontes que vêm dela.':'Remover '+nome+'? O agente deixa de ler esta fonte.','remover-txt');
+  const texto=elemento('p',t==='navegador'?'Apagar o código do navegador? O agente deixa de usar o Chrome quando reiniciar.':ehComposio?'O agente deixa de ler '+nome+'. Para voltar, será preciso entrar de novo.':item.id==='composio'?'Remover a Composio? O agente perde Email, Drive e as outras fontes que vêm dela.':'Remover '+nome+'? O agente deixa de ler esta fonte.','remover-txt');
   const ok=elemento('button',ehComposio?'Desconectar':t==='navegador'?'Apagar':'Remover','acao perigo cheio'),nao=elemento('button','Cancelar','acao fantasma'),bts=elemento('div',undefined,'remover-bts');
   ok.type=nao.type='button';bts.append(ok,nao);dentro.append(texto,msg,bts);area.append(dentro);area.inert=true;
   const linhaLi=()=>area.parentElement;
@@ -283,7 +286,7 @@ function removerConexao(item,detalhe=false) {
   gatilho.onclick=abrir;nao.onclick=()=>fechar();
   area.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ok.disabled){e.stopPropagation();fechar();}});
   ok.onclick=async()=>{ok.disabled=nao.disabled=true;ok.textContent='Desconectando…';msg.textContent='';
-    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();mostrarAviso(r.reiniciar?'Token apagado. Reinicie o gateway para valer.':r.tipo||r.revogado?'Removida.':'Removida. Para cortar o acesso de vez, remova também nas configurações do app.',{ms:5000});}
+    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();mostrarAviso(r.reiniciar?'Código apagado. Vale quando o agente reiniciar.':r.tipo||r.revogado?'Removida.':'Removida. Para cortar o acesso de vez, remova também nas configurações do app.',{ms:5000});}
     catch(e){msg.textContent=e.message||'Não foi possível remover.';ok.disabled=nao.disabled=false;ok.textContent=ehComposio?'Desconectar':'Remover';}};
   return {gatilho,area};
 }
@@ -478,7 +481,7 @@ function renderNosDoMapa() {
   const marca=JSON.stringify(grupos.map(([tipo,itens])=>itens.map(i=>[tipo,i.id,i.nome,i.estado,i.resultado,i.personagem])));if(marca===nosNaTela)return;nosNaTela=marca;
   const foco=document.activeElement?.closest?.('#nos-do-mapa')?document.activeElement.dataset.k:null;
   $('nos-do-mapa').replaceChildren(...grupos.flatMap(([tipo,itens])=>itens.map(item=>{
-    const li=elemento('li'),b=elemento('button',`${item.nome||item.id}, ${NOME_TIPO[item.personagem?'agente':tipo]}${item.estado?', '+item.estado:falhou(item)?', falha':''}`);b.type='button';b.dataset.k=tipo+':'+item.id;li.dataset.id=tipo+':'+item.id;
+    const li=elemento('li'),b=elemento('button',`${item.nome||item.id}, ${NOME_TIPO[item.personagem?'agente':tipo]}${item.estado?', '+rotuloEstado(item.estado):falhou(item)?', falha':''}`);b.type='button';b.dataset.k=tipo+':'+item.id;li.dataset.id=tipo+':'+item.id;
     b.addEventListener('focus',()=>mapa.focar(tipo,item.id));b.addEventListener('blur',()=>mapa.focar(null));b.addEventListener('click',()=>selecionar(item,tipo));
     li.append(b);return li;
   })));

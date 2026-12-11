@@ -38,7 +38,7 @@ import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidi
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
-import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, removerFoto, salvarNome } from './perfil.mjs';
+import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, removerFoto, salvarNome } from './perfil.mjs';
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
 import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
@@ -621,7 +621,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
             return terminar(200,await readFile(f.caminho));
           }
-          if (caminho === '/api/projetos') return json(200,{...await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())}),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
+          // `nomes`: a tela mostra cada pessoa pelo nome, não pelo id (estadoProjetos guarda o formato de antes).
+          if (caminho === '/api/projetos') return json(200,{...await (async e=>({...e,nomes:Object.fromEntries((e.pessoas ?? []).map(id=>{try{return [id,nomeDe(raiz,id)];}catch{return [id,id];}}))}))(await estadoProjetos(raiz,{memoria:memoriaProjetosLigada(raiz) && ehDono(),hoje:hojeEmSaoPaulo(agora())})),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
           if (caminho === '/api/projetos/colheita') return json(200,{...colheitaDe(raiz),csrf});
           if (caminho.startsWith('/api/projetos/')) {
             const [slug, sub, ...nomeParte] = caminho.slice(14).split('/');
@@ -673,7 +674,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === entrada).map(publica)});
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
-          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica)});
+          // pessoaNome/aprovadorNome: o pedido de colaborador mostra as pessoas pelo nome, não pelo id.
+          if (caminho === '/api/aprovacoes/pendentes') { const nome=id=>{try{return nomeDe(raiz,id);}catch{return id;}}; return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica).map(a=>a.aprovador?{...a,pessoaNome:nome(a.pessoa),aprovadorNome:nome(a.aprovador)}:a)}); }
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') {
             // ?agente=<id>: só as conversas desse agente (a Revy inclui as antigas, sem agente). Só o dono fala com agentes.
@@ -707,7 +709,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/avisos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); resposta.setHeader('Cache-Control','no-store'); return json(200,lerAvisos(raiz)); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:estadoDoAgente(),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
+          // `donoNome`: a tela diz "Agente de Ana", não o id do perfil.
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>({...e,...(e.dono && {donoNome:(()=>{try{return nomeDe(raiz,e.dono);}catch{return null;}})()})}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:PADRAO_CONVERSA,...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();

@@ -1,15 +1,16 @@
 // Quadro do Desenvolvedor: os cards de /api/esteira/cards em colunas, a faixa só leitura do que roda na VPS e a releitura a cada 10 s.
+// Colunas e etapas com nome de dono (Entendendo o pedido, Plano para aprovar...); os ids da esteira ficam só no código.
+import { rotuloDaEtapa } from './esteira-conversa.mjs';
 // Título, repo, conta e motivo (que pode ter saída de comando) são texto de fora: entram sempre por textContent, nunca por innerHTML.
 const COLUNAS = [
-  { id: 'grill', nome: 'Grill', estados: ['grill', 'produto'], vazio: 'Nada em conversa.' },
-  { id: 'spec', nome: 'Spec para aprovar', estados: ['spec-para-aprovar'], vazio: 'Nenhuma spec esperando.' },
+  { id: 'grill', nome: 'Entendendo o pedido', estados: ['grill', 'produto'], vazio: 'Nada em conversa.' },
+  { id: 'spec', nome: 'Plano para aprovar', estados: ['spec-para-aprovar'], vazio: 'Nenhum plano esperando.' },
   { id: 'fila', nome: 'Na fila', estados: ['na-fila'], vazio: 'Fila vazia.' },
   { id: 'fazendo', nome: 'Fazendo', estados: ['fazendo'], vazio: 'Nada rodando.' },
   { id: 'travou', nome: 'Travou', estados: ['travou'], vazio: 'Nada travado.' },
-  { id: 'pr', nome: 'PR pronta', estados: ['pr-pronta'], vazio: 'Nenhuma PR esperando.' },
+  { id: 'pr', nome: 'Pronto para revisar', estados: ['pr-pronta'], vazio: 'Nada esperando revisão.' },
 ];
 const TERMINADOS = { id: 'feito', nome: 'Terminados', estados: ['feito', 'cancelado'], vazio: 'Nenhum card terminado.', fim: true };
-const ETAPA = { grill: 'Grill', produto: 'Spec', design: 'Design', aprovacao: 'Aprovação', dev: 'Dev', qa: 'QA', review: 'Review', seguranca: 'Segurança', pr: 'PR' };
 const ESTADO_FIM = { feito: 'Feito', cancelado: 'Cancelado' };
 const PERIODO = 10_000;
 
@@ -33,7 +34,7 @@ function cartao(c) {
   a.append(c.repo ? el('span', 'repo', c.repo) : el('span', 'repo sem-repo', 'Repo: a escolher'), el('span', 'titulo', c.titulo ?? ''));
   const meta = el('div', 'meta');
   if (c.estado === 'feito' || c.estado === 'cancelado') meta.append(el('span', 'tag', ESTADO_FIM[c.estado]));
-  else if (c.etapa) meta.append(el('span', 'tag', ETAPA[c.etapa] ?? String(c.etapa)));
+  else if (c.etapa) meta.append(el('span', 'tag', rotuloDaEtapa(c.etapa)));
   if (Number.isFinite(c.volta) && c.volta > 0) meta.append(el('span', 'volta', `volta ${c.volta} de ${maxVoltas}`));
   meta.append(el('span', 'conta', c.conta || 'pessoal'));
   const quando = desde(c.atualizado);

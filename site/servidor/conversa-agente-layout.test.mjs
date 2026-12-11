@@ -281,6 +281,12 @@ test('agente fora do ar: a mensagem que não foi volta ao campo e não deixa um 
   assert.deepEqual(r.erros, []);
 });
 
+test('cabeçalho da conversa: o agente é de uma pessoa, dita pelo nome, sem "perfil" e sem id', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
+  await r.p.waitForFunction(() => document.getElementById('nome-agente')?.textContent.trim());
+  assert.equal(await r.p.locator('#nome-agente').textContent(), 'Agente de Ana');
+});
+
 test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece depois dele', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
   await r.p.locator('.hist-titulo').first().waitFor();
@@ -434,10 +440,10 @@ const ETAPA_RODANDO = [{ conversa: ID(7), texto: 'prompt da etapa', agente: 'des
 test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andamento e os arquivos', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Grill ✓ Spec ✓ Aprovação ▸ Dev ○ PR');
-  assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Dev');
-  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['decisoes.md', 'spec.md']);
-  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+  assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Entender ✓ Plano ✓ Aprovação ▸ Fazer ○ Revisar');
+  assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Fazer');
+  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['Decisões', 'Plano']);
+  await r.p.locator('.es-link', { hasText: 'Plano' }).click();
   assert.match(await r.p.locator('#esteira-ponta .es-arquivo').innerText(), /Fazer a tela\./);
   assert.deepEqual(r.erros, []);
 });
@@ -529,7 +535,7 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
   await r.p.locator('.cv-cartao-topo').click();
-  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Dev começou/);
+  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Começou a etapa Fazer/);
   assert.equal(await r.p.locator('#cancelar').isVisible(), true);
   assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
   await r.p.locator('#cancelar').click();
@@ -690,7 +696,7 @@ test('esteira: o que a pessoa marcou ou escreveu na pergunta sobrevive à atuali
   await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
   await r.p.locator('input[name=o1]').fill('Só a home');
   estado.card = CARD({ perguntaAberta: PERGUNTA, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'pr', estado: 'agora' }] }, { estado: 'grill', etapa: 'grill' });
-  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ PR'));
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ Revisar'));
   assert.equal(await r.p.locator('input[name=q0][value="Reusar"]').isChecked(), true);
   assert.equal(await r.p.locator('input[name=o1]').inputValue(), 'Só a home');
 });
@@ -787,7 +793,7 @@ test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false }) }) });
   await r.p.locator('.es-qa').waitFor();
   const faixa = (await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ');
-  assert.match(faixa, /▸ QA ○ Review/);
+  assert.match(faixa, /▸ Testar ○ Conferir/);
   const qa = await r.p.locator('.es-qa').innerText();
   assert.match(qa, /✓/); assert.match(qa, /✗/);
   assert.equal(await r.p.locator('.es-qa img').count(), 1);
@@ -891,7 +897,7 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   const { frame } = await quadroDoDesign(r);
   await frame.evaluate(() => { window.__marca = 1; });
   // Repintar a ponta (abrir o spec.md) põe o arquivo antes do pacote e não recarrega a tela.
-  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+  await r.p.locator('.es-link', { hasText: 'Plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
   assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote');
   assert.equal(await frame.evaluate(() => window.__marca), 1);

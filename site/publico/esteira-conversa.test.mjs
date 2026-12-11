@@ -11,7 +11,7 @@ const dados = (campos) => { const f = new FormData(); for (const [k, v] of campo
 
 test('faixaHtml: marca de cada etapa, a atual com aria-current e as puladas fora', () => {
   const html = faixaHtml([{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'design', estado: 'pulada' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }]);
-  assert.equal(texto(html), '✓ Grill ✓ Spec ▸ Dev ○ PR');
+  assert.equal(texto(html), '✓ Entender ✓ Plano ▸ Fazer ○ Revisar');
   assert.match(html, /<li class="es-etapa agora" aria-current="step">/);
   assert.equal((html.match(/aria-current/g) ?? []).length, 1);
 });

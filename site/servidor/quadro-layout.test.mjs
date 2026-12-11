@@ -63,12 +63,14 @@ const naColuna = (p, id) => p.locator(`[data-coluna="${id}"] .card .titulo`).all
 
 test('seis colunas na ordem, cada card na sua, com o motivo do que travou', sem, async (t) => {
   const { p } = await abrir(t);
-  assert.deepEqual(await p.locator('#colunas .coluna h2 span:first-child').allTextContents(), ['Grill', 'Spec para aprovar', 'Na fila', 'Fazendo', 'Travou', 'PR pronta']);
+  assert.deepEqual(await p.locator('#colunas .coluna h2 span:first-child').allTextContents(), ['Entendendo o pedido', 'Plano para aprovar', 'Na fila', 'Fazendo', 'Travou', 'Pronto para revisar']);
+  // Etapa do card em palavras do dono, não o nome interno (Grill, Spec, Dev, PR).
+  assert.equal(await p.locator('[data-coluna="grill"] .card .tag').first().textContent(), 'Entender');
   assert.deepEqual(await naColuna(p, 'grill'), ['Pedido em conversa']);
   assert.deepEqual(await naColuna(p, 'travou'), ['Vai travar']);
   assert.deepEqual(await naColuna(p, 'pr'), ['Pronto para revisar']);
   assert.equal(await p.locator('[data-coluna="travou"] .motivo').textContent(), 'npm test falhou: 3 testes');
-  assert.equal(await p.locator('[data-coluna="spec"] .vazio').textContent(), 'Nenhuma spec esperando.');
+  assert.equal(await p.locator('[data-coluna="spec"] .vazio').textContent(), 'Nenhum plano esperando.');
   const travado = p.locator('[data-coluna="travou"] .card');
   assert.match(await travado.locator('.meta').innerText(), /volta 2 de 4/);
   assert.match(await travado.locator('.meta').innerText(), /trabalho/);
@@ -97,8 +99,9 @@ test('Mostrar terminados faz aparecer o card feito', sem, async (t) => {
   assert.equal(await p.locator('[data-coluna="feito"]').count(), 0);
 });
 
-test('a faixa Rodando na VPS mostra a conversa; texto de fora não vira HTML', sem, async (t) => {
+test('a faixa Rodando mostra a conversa; texto de fora não vira HTML', sem, async (t) => {
   const { p } = await abrir(t, { cards: [card(5, 'grill', { titulo: '<img src=x onerror="window.pwn=1">' })] });
+  assert.equal(await p.locator('#vps-t').textContent(), 'Rodando', 'sem "na VPS"');
   assert.match(await p.locator('#vps-lista li').first().innerText(), /Revisar o deploy\s+há 3 min/);
   assert.equal(await p.locator('.card .titulo img').count(), 0);
   assert.equal(await p.evaluate(() => window.pwn), undefined);

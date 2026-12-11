@@ -13,8 +13,9 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
   const l = conta?.limites ?? {};
   return {
     estado: ESTADOS[chave], logada: chave === 'logado', padrao: conta?.nome === padrao,
-    uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: '5h', agora }),
-      textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: '7d', agora })],
+    // Na ficha da conta o limite vem por extenso; o seletor da conversa segue com o curto ("5h 34%").
+    uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: 'Limite de 5 horas:', agora }),
+      textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: 'Limite da semana:', agora })],
   };
 }
 
@@ -28,7 +29,7 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   const adicionar = botao('+ Adicionar conta'); adicionar.id = 'cc-adicionar';
   const nova = el('form', 'cc-nova'); nova.hidden = true;
   const msg = el('p', 'msg'); msg.id = 'cc-msg'; msg.setAttribute('role', 'status');
-  secao.append(h, el('p', 'estado', 'Cada conta é um login do Claude Code na VPS. A conversa, a skill e o projeto escolhem qual usar.'), lista, adicionar, nova, msg);
+  secao.append(h, el('p', 'estado', 'Cada conta é um login do Claude. A conversa, a skill e o projeto escolhem qual usar.'), lista, adicionar, nova, msg);
   const dizer = (texto, erro) => { msg.textContent = texto; msg.classList.toggle('erro', !!erro); };
   const acao = async (fn) => { dizer(''); try { await fn(); } catch (e) { dizer(e.message, true); } };
 

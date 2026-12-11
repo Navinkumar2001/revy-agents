@@ -13,9 +13,9 @@ export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cance
 export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente }) => ({ texto, conversa, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
 
 const ROTULOS = {
-  logado: ['logado', 'Claude Code logado na VPS.'],
-  expirou: ['login expirou', 'O login do Claude Code expirou: rode /login na VPS.'],
-  ausente: ['binário ausente', 'O binário claude não está instalado na VPS.'],
+  logado: ['logado', 'Claude Code conectado.'],
+  expirou: ['login expirou', 'O login do Claude Code expirou. Entre de novo em Meu perfil, Contas do Claude.'],
+  ausente: ['não instalado', 'O Claude Code não está instalado. Avise quem instalou a Revy.'],
 };
 // Estado desconhecido ou torto vale "login expirou" (mesma regra do servidor).
 export function bolinha(estado) {

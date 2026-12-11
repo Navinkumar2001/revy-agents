@@ -267,7 +267,7 @@ test('fontes/navegador: token só no .env aparece como configurado, sem remoçã
   const raiz = await mkdtemp(join(tmpdir(), 'nav-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true } }));
   const f = (await snapshot({ raiz, agora, buscar: saude, ambiente: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'do-env-123' } })).conexoes.find(c => c.id === 'navegador');
-  assert.deepEqual([f.estado, !!f.removivel], ['configurado', false]); assert.match(f.nota, /\.env/);
+  assert.deepEqual([f.estado, !!f.removivel], ['configurado', false]); assert.match(f.nota, /instalação/); assert.doesNotMatch(f.nota, /token|\.env/);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: {} }));
   assert.equal((await snapshot({ raiz, agora, buscar: saude, ambiente: {} })).conexoes.find(c => c.id === 'navegador'), undefined);
 });

@@ -203,11 +203,12 @@ test('aside: pedido de colaborador para agente apagado diz "Agente apagado"', { 
   assert.equal(await p.locator('.aviso p').textContent(), 'Ana pediu pelo Agente apagado: X?');
 });
 
-test('colaborador: o próprio pedido mostra "Esperando o gustavo" e nenhum botão', { skip: !CHROME, timeout: 60000 }, async t => {
-  const pedido = { id: 'ap7', agente: 'revy', pessoa: 'ana', aprovador: 'gustavo', caminho: 'telegram', titulo: 'Enviar?', criado: Date.now(), expira: Date.now() + 3600000 };
+test('colaborador: o próprio pedido mostra "Esperando Marta decidir" (o nome, não o id) e nenhum botão', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedido = { id: 'ap7', agente: 'revy', pessoa: 'ana', aprovador: 'dono-1', aprovadorNome: 'Marta', caminho: 'telegram', titulo: 'Enviar?', criado: Date.now(), expira: Date.now() + 3600000 };
   const p = await subir(t, { dono: false, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
   const linha = p.locator('.aviso');
-  assert.match(await linha.textContent(), /Esperando o gustavo/);
+  assert.match(await linha.textContent(), /Esperando Marta decidir/);
+  assert.doesNotMatch(await linha.textContent(), /dono-1/);
   assert.equal(await linha.locator('button').count(), 0);
 });
 

@@ -99,7 +99,8 @@ function documento() {
   $('contagem-diff').hidden = !inclusoes && !remocoes; // "+0 −0" em verde e vermelho seria cor sem estado
   $('markdown').textContent = a.conteudo || 'Arquivo vazio.';
   if ($('texto-md').value !== a.conteudo) $('texto-md').value = a.conteudo;
-  $('arquivo-caminho').textContent = `Skills/${skill}/${nome}`;
+  // O nome do arquivo, sem a pasta: o caminho no brain é coisa de quem instalou.
+  $('arquivo-caminho').textContent = nome;
   $('diff-vazio').hidden = modificado(a);
   $('linhas-diff').replaceChildren(); exibidas = 0;
   $('comparacao').querySelector('table').hidden = !modificado(a);
@@ -150,14 +151,22 @@ function scripts(lista = []) {
     return li;
   }));
 }
+function tituloDe(conteudo, slug) {
+  const h1 = /^# (.+)$/m.exec(String(conteudo ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---/, ''))?.[1].trim();
+  if (h1) return h1;
+  const t = String(slug).replace(/[-_]+/g, ' ').trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : String(slug);
+}
 async function abrir() {
   try {
     if (!skill) throw new Error('Escolha uma skill no painel para abrir o editor.');
     const dados = await api(`/api/skills?skill=${encodeURIComponent(skill)}`);
     csrf = dados.csrf;
-    $('nome-skill').textContent = dados.skill;
+    // O nome para o dono: o "# " do SKILL.md, ou o slug em palavras (tituloDaSkill em site/servidor/skills.mjs).
+    const titulo = tituloDe(dados.arquivos.find(a => a.nome === 'SKILL.md')?.conteudo, dados.skill);
+    $('nome-skill').textContent = titulo;
     scripts(dados.scripts);
-    document.title = `${dados.skill} · Editor de skill · Revy`;
+    document.title = `${titulo} · Editor de skill · Revy`;
     $('arquivos').replaceChildren();
     for (const arquivo of dados.arquivos) {
       arquivos.set(arquivo.nome, { ...arquivo, salvo: arquivo.conteudo, conflito: false });

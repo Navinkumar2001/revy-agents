@@ -292,7 +292,7 @@ function projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }) {
     estado: origem ? 'configurado' : 'sem token',
     ...(origem && { ativo: navegadorNoGateway(estadoOpenClaw, salvo) }),
     ...(salvo && { salvoEm: new Date(salvo).toISOString() }),
-    nota: origem === 'env' ? 'Chrome do dono · token no .env' : 'Chrome do dono · Playwright',
+    nota: origem === 'env' ? 'Seu Chrome · posto na instalação' : 'Seu Chrome',
     ...(origem === 'painel' && { removivel: true, remocao: { tipo: 'navegador', id: 'navegador' } }),
   }];
 }

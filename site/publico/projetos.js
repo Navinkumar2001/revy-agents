@@ -7,7 +7,7 @@ const MAX_IMAGEM = 2 * 1048576, TIPOS_IMAGEM = ['image/png', 'image/jpeg', 'imag
 const MAX_INSTR = 20000;
 // Memória do projeto: `temMemoria` vem de /api/projetos (só o dono, com o módulo ligado); `mem` é a leitura de /memoria.
 let mem = null, aba = 'instrucoes', aberto = null, criando = null, temMemoria = false, nomeCasa = '';
-let csrf, atual = null, ocupado = false, pessoas = [], skills = [], rotinas = [], contasClaude = null;
+let csrf, atual = null, ocupado = false, pessoas = [], nomes = {}, skills = [], rotinas = [], contasClaude = null;
 // Imagem escolhida antes de o projeto existir: vai junto depois do Criar. `previa` é o blob: da tela.
 let imagemPendente = null, previa = null;
 function aviso(id, texto) { $(id).textContent = texto ?? ''; $(id).hidden = !texto; }
@@ -22,13 +22,13 @@ const buscar = rota => fetch(rota, { cache: 'no-store' }).then(resposta);
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
 function h(tag, classe, ...filhos) { const e = el(tag, classe); for (const f of filhos.flat()) if (f != null && f !== false) e.append(f); return e; }
 const tamanho = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-const gitAviso = d => d.commit && d.commit !== 'ok' && d.commit !== 'nada' ? ` (git: ${d.commit})` : '';
 function travar(v) { ocupado = v; for (const b of [$('novo'), $('salvar'), $('enviar-arq'), $('arquivar'), $('arquivar-sim'), $('buscar-colheita'), $('remover-imagem')]) b.disabled = v || !csrf; }
 // `proj-msg` só diz o que está em andamento; o "deu certo" vai no aviso (toast). Sem `ok`, quem chamou avisa depois.
 async function agir(fn, ok) {
   if (ocupado) return null;
   travar(true); aviso('proj-erro', null); aviso('proj-msg', 'Salvando…');
-  try { const d = await fn(); aviso('proj-msg', null); if (ok) mostrarAviso(ok + gitAviso(d)); return d; }
+  // O resultado do git (d.commit) não aparece para o dono: o aviso diz só o que aconteceu com o projeto.
+  try { const d = await fn(); aviso('proj-msg', null); if (ok) mostrarAviso(ok); return d; }
   catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); return null; }
   finally { travar(false); }
 }
@@ -70,7 +70,7 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 function contas(c) {
   const itens = [
     c.atrasados ? ['vencido', plural(c.atrasados, 'atrasado', 'atrasados')] : null,
-    c.sim ? ['sim', `${c.sim} seu sim`] : null,
+    c.sim ? ['sim', `${c.sim} ${c.sim === 1 ? 'pede' : 'pedem'} seu sim`] : null,
     !c.atrasados && !c.sim ? ['ok', 'em dia'] : null,
   ].filter(Boolean);
   return h('span', 'contas', itens.map(([k, t]) => h('span', 'conta ' + k, t)));
@@ -92,7 +92,7 @@ function cartoes(projetos) {
 }
 async function lista() {
   const d = await buscar('/api/projetos');
-  csrf = d.csrf; pessoas = d.pessoas;
+  csrf = d.csrf; pessoas = d.pessoas; nomes = d.nomes ?? {};
   temMemoria = d.memoria === true; nomeCasa = d.projetos.find(p => p.slug === '_casa')?.nome ?? '';
   contasClaude = d.contasClaude ?? null;
   contasDoClaude();
@@ -137,7 +137,7 @@ async function importar(nome) {
   travar(true); aviso('proj-erro', null); aviso('proj-msg', 'Importando…');
   try {
     const d = await pedir('/api/projetos/importar', { nome });
-    aviso('proj-msg', null); mostrarAviso(`"${nome}" importado.` + gitAviso(d));
+    aviso('proj-msg', null); mostrarAviso(`"${nome}" importado.`);
     await lista();
   } catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); }
   finally { travar(false); }
@@ -147,14 +147,14 @@ $('buscar-colheita').addEventListener('click', buscarColheita);
 function colabs(marcados) {
   $('colabs').replaceChildren(...(pessoas.length ? pessoas.map(p => {
     const l = el('label'), c = el('input'); c.type = 'checkbox'; c.value = p; c.checked = marcados.includes(p);
-    l.append(c, document.createTextNode(p)); return l;
+    l.append(c, document.createTextNode(nomes[p] ?? p)); return l;
   }) : [el('span', 'ajuda', 'Nenhuma outra pessoa cadastrada.')]));
 }
 function skillsDoProjeto(marcados) {
   $('skills-proj').replaceChildren(...(skills.length ? skills.map(s => {
     const l = el('label'), c = el('input'); c.type = 'checkbox'; c.value = s.nome; c.checked = marcados.includes(s.nome);
     if (s.descricao) l.title = s.descricao;
-    l.append(c, document.createTextNode(s.nome)); return l;
+    l.append(c, document.createTextNode(s.titulo || s.nome)); return l;
   }) : [el('span', 'ajuda', 'Nenhuma skill cadastrada.')]));
 }
 function preencher(p) {
@@ -229,9 +229,9 @@ $('form-proj').addEventListener('submit', async e => {
     const pendente = imagemPendente;
     const d = await agir(() => pedir('/api/projetos/criar', { ...dados(), instrucoes: $('p-instr').value }));
     if (d) {
-      let msg = 'Projeto criado.' + gitAviso(d), falhou = null;
+      let msg = 'Projeto criado.', falhou = null;
       // O projeto já existe; se a imagem falhar, ele fica sem ela e o aviso diz o porquê.
-      if (pendente) try { await enviarImagem(d.slug, pendente); msg = 'Projeto criado com a imagem.' + gitAviso(d); } catch (e) { falhou = `O projeto foi criado, mas a imagem não: ${e.message}`; }
+      if (pendente) try { await enviarImagem(d.slug, pendente); msg = 'Projeto criado com a imagem.'; } catch (e) { falhou = `O projeto foi criado, mas a imagem não: ${e.message}`; }
       await abrir(d.slug); if (falhou) aviso('proj-erro', falhou); else mostrarAviso(msg);
     }
   }
@@ -269,7 +269,7 @@ $('confirma-arquivar').addEventListener('keydown', e => { if (e.key === 'Escape'
 $('arquivar-sim').addEventListener('click', async () => {
   const nome = atual.nome;
   const d = await agir(() => pedir('/api/projetos/remover', { slug: atual.slug }));
-  if (d) { atual = null; mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } mostrarAviso(`${nome} arquivado em Archives/projetos/.` + gitAviso(d), { ms: 4000 }); }
+  if (d) { atual = null; mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } mostrarAviso(`${nome} arquivado.`, { ms: 4000 }); }
   else confirmarArquivo(false);
 });
 

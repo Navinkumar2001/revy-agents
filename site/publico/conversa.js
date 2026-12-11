@@ -1211,8 +1211,8 @@ async function abrir() {
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);
     // Sem botão, a tela diz por quê: senão parece que o áudio não foi feito.
-    audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: falta a chave de transcrição (GROQ_API_KEY) no .env do painel.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
-    $('nome-agente').textContent = agente.disponivel ? `Agente · perfil ${agente.dono}` : 'Agente · indisponível';
+    audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou a Revy.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
+    $('nome-agente').textContent = !agente.disponivel ? 'Agente indisponível' : agente.donoNome ? `Agente de ${agente.donoNome}` : 'Agente';
     $('agente-motivo').hidden = agente.disponivel;
     $('agente-motivo').textContent = agente.motivo || 'O agente não está disponível.';
     if (agenteApagado) { $('agente-motivo').textContent = MOTIVO_APAGADO; $('agente-motivo').hidden = false; }
@@ -1375,7 +1375,7 @@ function pintarEsteira() {
   const onde = elemento('span', `Repo: ${card.repo ? `${card.repo}${card.projeto ? ` · projeto ${card.projeto}` : ''}` : 'a escolher'}`, 'es-onde');
   onde.title = 'Repo e projeto deste card'; faixa.append(onde);
   const links = elemento('span', undefined, 'es-links');
-  for (const [chave, nome] of [['decisoes', 'decisoes.md'], ['spec', 'spec.md']]) {
+  for (const [chave, nome] of [['decisoes', 'Decisões'], ['spec', 'Plano']]) {
     if (!arquivos?.[chave]) continue;
     const b = botaoDeAcao(nome, 'es-link', () => { arquivoAberto = arquivoAberto === chave ? null : chave; pintarEsteira(); });
     b.setAttribute('aria-pressed', String(arquivoAberto === chave)); links.append(b);

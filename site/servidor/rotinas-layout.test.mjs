@@ -141,6 +141,19 @@ test('cor só para estado: a hora prevista de hoje e a faixa do dia todo não us
   assert.doesNotMatch(css.match(/\.faixa\{[^}]*\}/)[0], /--warn|--amber/, 'a faixa não puxa a cor de atenção');
 });
 
+test('a ficha diz o horário em palavras; o que não cabe numa frase diz "Horário personalizado" e guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t, { crons: [...CRONS_RICAS, { id: 'r9', pessoa: 'ana', nome: 'Dia sim, dia não', horario: '0 8 */2 * *', pedido: 'olhar', enviaPara: [] }] });
+  await carta(p, 'r9').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Horário personalizado');
+  assert.equal(await p.locator('#ficha-quando').getAttribute('title'), '0 8 */2 * *');
+  await p.keyboard.press('Escape');
+  await carta(p, 'agenda').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Todo dia, às 07:00');
+  assert.equal(await p.locator('#ficha-quando').getAttribute('title'), null, 'sem dica quando a frase já diz tudo');
+});
+
 test('dia sem nada: "Nada programado"', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { crons: [{ id: 'so-sabado', pessoa: 'ana', nome: 'Só no sábado', horario: '0 8 * * 6', pedido: 'x', enviaPara: [] }] });
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
