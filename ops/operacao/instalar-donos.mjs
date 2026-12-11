@@ -7,10 +7,10 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
-import { lerInstalacao } from "../comum/raizes.mjs";
+import { arquivoDaInstalacao, lerInstalacao } from "../comum/raizes.mjs";
 import { lerJson } from "../comum/util.mjs";
 import { ABRA_O_DOCKER, ultimaLinha } from "./instalar-comum.mjs";
-import { COMO_TER_NOMES_PROPRIOS, NOMES_DA_INSTALACAO, nomesEscritos } from "./instalar-workspace.mjs";
+import { COMO_TER_NOMES_PROPRIOS, NOMES_DA_INSTALACAO, nomesEscritos, temOutrasCoisas } from "./instalar-workspace.mjs";
 
 const TETO_DOCKER_MS = 15_000;
 const DESINSTALE_POR_LA = "Desinstale por lá";
@@ -217,3 +217,17 @@ export function exigirBancoDaqui(nomesDe, { motor, ws, donoDoBanco, instalando =
 }
 
 export const apagarBancoNaMao = (projeto) => `docker rm -f ${containerDoBanco({ projetoBanco: projeto })} e docker volume rm ${projeto}_dados`;
+
+// Por que esta pasta não pode virar o workspace, ou null. Vale a pasta vazia (ou só com o config/cliente.json), a que já é o
+// workspace desta instalação e a que uma rodada parada no meio começou (só aceita vazia ou com .env). Nunca o motor, a pasta pessoal nem uma que contém um.
+export function recusaDaPasta(motor, workspace, { casa }) {
+  const ws = resolve(workspace);
+  if (contem(ws, motor) || contem(ws, casa) || contem(motor, ws)) {
+    return `${ws} é o motor, a sua pasta pessoal, ou uma pasta que contém um deles ou está dentro do motor. Não mexi em nada. Escolha uma pasta vazia com --workspace`;
+  }
+  const instalacao = lerInstalacao({ motor });
+  const preparando = lerJson(arquivoDaInstalacao(motor))?.preparando;
+  const eDesta = instalacao ? mesmaPasta(instalacao.workspace, ws) : preparando?.pasta !== undefined && mesmaPasta(preparando.pasta, ws);
+  if (eDesta || !temOutrasCoisas(ws, { tolerar: [".env"] })) return null;
+  return `${ws} já tem outras coisas e não é o workspace desta instalação; não vou misturar o brain com elas (o git-sync commitaria e empurraria tudo). Não mexi em nada. Escolha uma pasta vazia com --workspace`;
+}

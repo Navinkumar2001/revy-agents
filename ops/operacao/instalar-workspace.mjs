@@ -213,9 +213,10 @@ export function exigirMesmoWorkspace(motor, workspace, { plataforma = process.pl
 const DO_SISTEMA = [".DS_Store", "desktop.ini", "Thumbs.db"];
 
 // A pasta tem algo além do config/cliente.json, que a pessoa pode criar antes para usar nomes próprios.
-function temOutrasCoisas(pasta) {
+// `tolerar`: nomes na raiz que não contam, como o .env que a mensagem do banco manda pôr antes.
+export function temOutrasCoisas(pasta, { tolerar = [] } = {}) {
   const entradas = (p) => (existsSync(p) ? readdirSync(p) : []).filter((nome) => !DO_SISTEMA.includes(nome));
-  return entradas(pasta).some((nome) => nome !== "config") || entradas(join(pasta, "config")).some((nome) => nome !== "cliente.json");
+  return entradas(pasta).some((nome) => nome !== "config" && !tolerar.includes(nome)) || entradas(join(pasta, "config")).some((nome) => nome !== "cliente.json");
 }
 
 // Anota se a pasta já tinha coisas da pessoa, antes de pôr o workspace nela: o --apagar-dados não apaga uma assim. Fica fora

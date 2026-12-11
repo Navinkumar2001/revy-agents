@@ -283,7 +283,6 @@ test("workspace ou motor dentro da pasta do perfil, ou com ela dentro: recusa an
   const motorDentro = join(perfil, "motor");
   for (const [workspace, troca, frase] of [
     [join(perfil, "workspace"), {}, `o workspace (${join(perfil, "workspace")})`],
-    [casa, {}, `o workspace (${casa})`],
     [join(casa, "ws"), { motor: motorDentro }, `o motor (${motorDentro})`],
   ]) {
     assert.equal(await instalar({ workspace }, dep(troca)), SAIDA.erro);
@@ -496,8 +495,7 @@ test("instalacao.json anota se a pasta já tinha outras coisas, mesmo se a prime
     [false, () => {}],
     [false, (ws) => mkdirSync(join(ws, "config"), { recursive: true })],
     [false, (ws) => { mkdirSync(join(ws, "config"), { recursive: true }); cpSync(join(raizDoMotor(), "modelos", "workspace", "config", "cliente.json"), join(ws, "config", "cliente.json")); writeFileSync(join(ws, ".DS_Store"), ""); }],
-    [true, (ws) => { mkdirSync(ws); writeFileSync(join(ws, "contas.txt"), "x"); }],
-    [true, (ws) => { mkdirSync(join(ws, "config"), { recursive: true }); writeFileSync(join(ws, "config", "meu.txt"), "x"); }],
+    [true, (ws) => { mkdirSync(ws); writeFileSync(join(ws, ".env"), "BRAIN_DB_SENHA=a-senha-de-antes\n"); }],
   ];
   for (const [esperado, preparar] of casos) {
     const semIdentidade = bancada(t, { identidade: false });
@@ -863,4 +861,59 @@ test("CLI: --atualizar e --desinstalar sem instalação dizem o que rodar, com 1
     assert.equal(linhas.at(-1), "nada instalado neste motor: rode node ops/operacao/instalar.mjs");
   }
   assert.deepEqual(ordem, []);
+});
+
+// ---- pasta que não é vazia nem desta instalação: recusa com 2, antes de criar qualquer coisa ----
+
+const COMANDO_GIT = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } });
+
+test("pasta que já é um repositório com remoto: recusa com 2 e não mexe em nada", async (t) => {
+  const { ws, linhas, ordem, motor, dep } = bancada(t);
+  mkdirSync(ws, { recursive: true });
+  COMANDO_GIT(ws, "init", "-q");
+  COMANDO_GIT(ws, "remote", "add", "origin", "https://exemplo.invalid/notas.git");
+  writeFileSync(join(ws, "nota.md"), "minhas notas");
+  const gitignoreAntes = existsSync(join(ws, ".gitignore"));
+  assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.uso);
+  assert.match(linhas.join("\n"), /Não mexi em nada/);
+  assert.deepEqual(ordem, []);
+  assert.equal(existsSync(join(ws, ".gitignore")), gitignoreAntes);
+  assert.equal(existsSync(join(ws, "config")), false);
+  assert.equal(existsSync(arquivoDaInstalacao(motor)), false);
+  assert.equal(readFileSync(join(ws, "nota.md"), "utf8"), "minhas notas");
+});
+
+test("pasta comum com arquivos: recusa com 2", async (t) => {
+  const { ws, linhas, ordem, dep } = bancada(t);
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(ws, "tcc.docx"), "x");
+  assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.uso);
+  assert.match(linhas.join("\n"), /Não mexi em nada/);
+  assert.deepEqual(ordem, []);
+  assert.equal(existsSync(join(ws, "config")), false);
+});
+
+test("pasta vazia, ou só com o config/cliente.json, ou que não existe: segue", async (t) => {
+  const { ws, dep } = bancada(t);
+  mkdirSync(ws, { recursive: true });
+  assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.faltaSenha);
+});
+
+test("--workspace dentro do motor, o motor e a pasta pessoal: recusa com 2", async (t) => {
+  const { motor, casa, linhas, ordem, dep } = bancada(t);
+  mkdirSync(join(motor, "dentro"));
+  for (const alvo of [motor, join(motor, "dentro"), casa, dirname(casa)]) {
+    linhas.length = 0;
+    assert.equal(await instalar({ workspace: alvo }, dep()), SAIDA.uso, alvo);
+    assert.match(linhas.join("\n"), /Não mexi em nada/);
+  }
+  assert.deepEqual(ordem, []);
+  assert.equal(existsSync(join(motor, "config")), false);
+});
+
+test("rodar de novo no próprio workspace, que já tem conteúdo, continua funcionando", async (t) => {
+  const { ws, dep } = bancada(t);
+  assert.equal(await instalar({ workspace: ws, dono: "ana" }, dep()), SAIDA.faltaSenha);
+  assert.equal(await instalar({ workspace: ws }, dep()), SAIDA.faltaSenha);
+  assert.equal(await instalar({}, dep()), SAIDA.faltaSenha);
 });

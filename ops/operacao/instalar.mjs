@@ -30,7 +30,7 @@ import { lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { SAIDA_CANCELADO, SAIDA_SEM_TERMINAL } from "../comum/terminal.mjs";
 import { lerSenhas, pedirSenhaNova } from "../pessoas/senha.mjs";
 import { MAX_SAIDA, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, ateDarCerto, bancoDoWorkspace, dormirDeVerdade } from "./instalar-comum.mjs";
-import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, mesmaPasta, USE_OUTROS_NOMES } from "./instalar-donos.mjs";
+import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, mesmaPasta, recusaDaPasta, USE_OUTROS_NOMES } from "./instalar-donos.mjs";
 import { atualizar, desinstalar } from "./instalar-manutencao.mjs";
 import { conferirRequisitos } from "./instalar-requisitos.mjs";
 import { descreverRuntime, instalarRuntime, pastaDoRuntime, runtimeEmDia, versaoFixa } from "./instalar-runtime.mjs";
@@ -133,6 +133,11 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
   try {
     // Antes de tudo, para não deixar uma pasta pela metade. Workspace novo ganha os nomes do modelo.
     exigirMesmoWorkspace(motor, ws);
+    const recusa = recusaDaPasta(motor, ws, { casa });
+    if (recusa) {
+      erro(recusa);
+      return SAIDA.uso;
+    }
     const nomesDe = existsSync(join(ws, "config", "cliente.json")) ? ws : (modelo ?? MODELO_WORKSPACE);
     // Trocar de nome só depois de desinstalar, e o do banco nem assim: o volume com os dados tem o nome de antes.
     const instalacao = lerInstalacao({ motor });
