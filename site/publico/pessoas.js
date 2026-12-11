@@ -2,7 +2,8 @@
 // O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
 import { marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
-import { porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
+import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } from '/contas-lista.mjs';
+import { chaveDaConta } from '/contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 const $ = id => document.getElementById(id);
 let conexoes = { itens: [], soApps: [] }; // as ligações do escritório (GET /api/estado, só o dono), as mesmas da tela Conexões
@@ -20,7 +21,11 @@ const pedir = (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content
 function aviso(id, texto) { $(id).textContent = texto ?? ''; $(id).hidden = !texto; }
 
 const pessoa = id => dados.pessoas.find(p => p.id === id);
-const doRascunho = p => ({ papel: p.papel, desenvolvedor: p.desenvolvedor, liberado: p.liberado.map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? '' })) });
+// Do colaborador também vão as contas da equipe (só se o servidor conseguiu ler; senão ficam como estão) e "agir sem aprovação".
+const doRascunho = p => ({
+  papel: p.papel, desenvolvedor: p.desenvolvedor, liberado: p.liberado.map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? '' })),
+  ...(p.papel !== 'dono' && { agirSemAprovacao: p.agirSemAprovacao === true, ...(Array.isArray(p.contas) && { contas: [...p.contas].sort() }) }),
+});
 const sujo = () => rascunho && JSON.stringify(rascunho) !== original;
 
 // ---- marcas ----
@@ -79,9 +84,13 @@ function ficha() {
   telegram(p);
   timesheet(p);
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
-  // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave.
+  // Um dono por instalação: com outro dono no registro, "Dono" nem aparece.
+  document.querySelector('[data-papel=dono]').hidden = dados.pessoas.some(x => x.papel === 'dono' && x.id !== p.id);
+  // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave. "Agir sem aprovação" é só do colaborador.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
   $('desenvolvedor').checked = rascunho.desenvolvedor;
+  $('chave-agir').hidden = rascunho.papel === 'dono';
+  $('agir-sem-aprovacao').checked = rascunho.agirSemAprovacao === true;
   apps();
   agentes(p);
   barra();
@@ -224,8 +233,8 @@ function nomeAchado(nome, termo) {
   else b.append(nome.slice(0, i), el('mark', null, nome.slice(i, i + termo.length)), nome.slice(i + termo.length));
   return b;
 }
-// Contas ligadas do escritório, uma linha por e-mail como em Conexões. O dono usa todas; o colaborador só usa os
-// apps liberados abaixo (a Composio é um adaptador do dono e não chega até ele).
+// Contas ligadas do escritório, uma linha por e-mail como em Conexões. O dono usa todas; o colaborador, as contas da
+// equipe marcadas em contasDaEquipe (pelos agentes) e os apps liberados abaixo.
 function contasLigadas() {
   const ul = $('contas-pessoa'), grupos = porEmail(conexoes.itens);
   ul.hidden = rascunho.papel !== 'dono';
@@ -234,9 +243,39 @@ function contasLigadas() {
   conexoes.soApps.forEach((item, i) => linhas.push(linhaDoApp(item, grupos.length + i)));
   ul.replaceChildren(...(linhas.length ? linhas : [el('li', 'vazio', 'Nenhuma conta conectada ainda.')]));
 }
+// Contas da equipe que o colaborador pode receber (segundo portão): uma linha por e-mail, uma caixa por app. Ligações
+// repetidas do mesmo e-mail no mesmo app vão juntas na caixa. Só as "Da equipe"; a conta chega só pelo agente que também a tem.
+function contasDaEquipe() {
+  const caixa = $('contas-equipe'), ul = $('contas-equipe-lista');
+  caixa.hidden = rascunho.papel === 'dono' || !Array.isArray(rascunho.contas);
+  if (caixa.hidden) return;
+  const itens = conexoes.itens.map(i => ({ ...i, contas: i.contas.filter(c => c.dona === 'empresa') })).filter(i => i.contas.length);
+  const grupos = porEmail(itens), marcadas = new Set(rascunho.contas);
+  if (!grupos.length) { ul.replaceChildren(el('li', 'vazio', 'Nenhuma conta da equipe ainda. Em Conexões, marque a conta como Da equipe.')); return; }
+  ul.replaceChildren(...grupos.map(g => {
+    const li = el('li', 'conta-equipe'), d = el('div', 'linha linha-conta'); d.dataset.conta = g.chave; d.append(...miolo(g));
+    const caixas = el('div', 'conta-caixas');
+    for (const { item } of g.ligacoes) {
+      const ids = item.contas.filter(c => chaveDaConta(c) === g.chave).map(c => c.id), app = nomeDoApp(item.toolkit);
+      const rotulo = el('label', 'conta-caixa'), cx = el('input'); cx.type = 'checkbox'; cx.dataset.ids = ids.join(' ');
+      cx.checked = ids.some(id => marcadas.has(id));
+      cx.setAttribute('aria-label', `${app} de ${g.apelido || g.email || ids[0]}`);
+      cx.addEventListener('change', () => {
+        const s = new Set(rascunho.contas);
+        for (const id of ids) if (cx.checked) s.add(id); else s.delete(id);
+        rascunho.contas = [...s].sort(); barra();
+      });
+      rotulo.append(cx, pastilha(item), el('span', null, app));
+      caixas.append(rotulo);
+    }
+    li.append(d, caixas);
+    return li;
+  }));
+}
 function apps() {
   const dono = rascunho.papel === 'dono';
   contasLigadas();
+  contasDaEquipe();
   $('apps-dono').hidden = !dono; $('apps').hidden = dono; $('apps-legenda').hidden = dono;
   $('busca-apps').hidden = dono || dados.apps.length < MIN_BUSCA;
   if (dono) return;
@@ -409,6 +448,7 @@ $('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.
 // App ligado aqui entra na lista na hora, sem perder o que se mudou na ficha.
 $('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { dados.apps = (await buscar('/api/pessoas')).apps; await lerConexoes(); apps(); } }), { id: 'ligar-app' }));
 $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
+$('agir-sem-aprovacao').addEventListener('change', e => { rascunho.agirSemAprovacao = e.target.checked; barra(); });
 $('salvar').addEventListener('click', salvar);
 $('descartar').addEventListener('click', () => { rascunho = JSON.parse(original); ficha(); });
 $('uso-atualizar').addEventListener('click', carregarUso);

@@ -474,3 +474,49 @@ test('acesso do dono: 400; pessoa que não existe: 404; formato errado: 400', as
  await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: 'financas', regenerar }), e => e.status === 400);
  await assert.rejects(salvarAgentesDaPessoa({ raiz, pessoa: 'ana', agentes: [1], regenerar }), e => e.status === 400);
 });
+
+// ---- Um dono por instalação, contas da equipe e "agir sem aprovação" (11 dez 2026) ----
+async function comContasDaEquipe(t) {
+ const raiz = await fixture(t);
+ const ag = { nome: 'Finanças', personagem: 'financas', faz: 'x', instrucoes: '', modelo: 'claude', contas: ['ca_equipe', 'ca_minha', 'timesheet'], criadoEm: '2026-12-01T00:00:00.000Z' };
+ await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: ag } }));
+ await writeFile(join(raiz, 'config', 'composio-contas.json'), JSON.stringify({ migrado: true, pendentes: [], contas: {
+  ca_equipe: { toolkit: 'gmail', dona: 'empresa', apelido: 'Equipe' }, ca_outra: { toolkit: 'notion', dona: 'empresa', apelido: 'Notion' }, ca_minha: { toolkit: 'gmail', dona: 'gustavo', apelido: 'Minha' },
+ } }));
+ const pessoas = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8'));
+ await writeFile(arquivoPessoas(raiz), JSON.stringify({ ...pessoas, ana: { ...pessoas.ana, agentes: ['financas'] } }));
+ return raiz;
+}
+
+test('salvar recusa um segundo dono com a frase, sem gravar', async t => {
+ const raiz = await fixture(t); const { post } = await subir(t, raiz);
+ const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+ const r = await post('/api/pessoas/salvar', { pessoa: 'ana', papel: 'dono', desenvolvedor: false, liberado: [] });
+ assert.equal(r.status, 400);
+ assert.match((await r.json()).erro, /^Esta instalação já tem um dono \(gustavo\)\. Só pode haver um\.$/);
+ assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+});
+
+test('estado: o colaborador traz as contas da equipe dos agentes dele (sem lista na ficha) e agirSemAprovacao; o dono, null', async t => {
+ const { url, auth } = await subir(t, await comContasDaEquipe(t));
+ const d = await (await fetch(url + '/api/pessoas', { headers: auth })).json();
+ const ana = d.pessoas.find(p => p.id === 'ana'), dono = d.pessoas.find(p => p.id === 'gustavo');
+ assert.deepEqual([ana.contas, ana.agirSemAprovacao], [['ca_equipe'], false]);
+ assert.equal(dono.contas, null);
+});
+
+test('salvar grava contas (só as da equipe) e agirSemAprovacao; [] fica explícito; ausentes ficam', async t => {
+ const raiz = await comContasDaEquipe(t); const { post } = await subir(t, raiz);
+ const base = { pessoa: 'ana', papel: 'colaborador', desenvolvedor: false, liberado: [] };
+ const r = await post('/api/pessoas/salvar', { ...base, contas: ['ca_outra', 'ca_minha', 'ca_sumida', 'ca_equipe'], agirSemAprovacao: true });
+ assert.equal(r.status, 200);
+ const d = await r.json();
+ assert.deepEqual([d.pessoa.contas, d.pessoa.agirSemAprovacao], [['ca_equipe', 'ca_outra'], true]);
+ assert.deepEqual([lerPessoas(raiz).ana.contas, lerPessoas(raiz).ana.agirSemAprovacao], [['ca_equipe', 'ca_outra'], true]);
+ assert.equal((await post('/api/pessoas/salvar', base)).status, 200);
+ assert.deepEqual([lerPessoas(raiz).ana.contas, lerPessoas(raiz).ana.agirSemAprovacao], [['ca_equipe', 'ca_outra'], true]);
+ assert.equal((await post('/api/pessoas/salvar', { ...base, contas: [], agirSemAprovacao: false })).status, 200);
+ assert.deepEqual(lerPessoas(raiz).ana.contas, []);
+ assert.equal(lerPessoas(raiz).ana.agirSemAprovacao, undefined);
+ for (const ruim of [{ contas: 'todas' }, { contas: [1] }, { agirSemAprovacao: 'sim' }]) assert.equal((await post('/api/pessoas/salvar', { ...base, ...ruim })).status, 400, JSON.stringify(ruim));
+});

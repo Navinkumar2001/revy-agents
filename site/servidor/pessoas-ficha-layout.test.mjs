@@ -2,7 +2,7 @@
 // agrupadas por e-mail, registro de uso agrupado por dia e recolhido, e sem rolagem horizontal no celular.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -62,6 +62,7 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana' } = {})
   await page.request.post(url + '/api/composio/atualizar', { headers: { 'x-painel-csrf': csrf }, data: {} });
   await page.goto(`${url}/pessoas?pessoa=${pessoa}`);
   await page.waitForSelector('#ficha:not([hidden]) #ficha-nome:not(:empty)');
+  page.raiz = raiz;
   return page;
 }
 
@@ -150,4 +151,42 @@ test('celular de 390 px: a ficha não rola para o lado, com contas e registro ab
   assert.ok(rolagem <= largura, `scrollWidth ${rolagem} > ${largura}`);
   const fora = await p.evaluate(() => [...document.querySelectorAll('.ficha *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.elenco')).map(e => e.tagName + '.' + e.className).slice(0, 5));
   assert.deepEqual(fora, []);
+});
+
+test('colaborador: contas da equipe por e-mail com caixa por app, "Pode agir sem aprovação" e sem a opção Dono; salva e grava', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana' });
+  const lista = p.locator('#contas-equipe-lista');
+  await lista.locator('.conta-caixa').first().waitFor();
+  assert.equal(await p.locator('#contas-equipe').isVisible(), true);
+  // dois e-mails; a@x.com tem Gmail (as duas ligações numa caixa) e Agenda; b@x.com, só Gmail. Nada marcado: ana não tem agentes.
+  assert.deepEqual((await lista.locator('.linha-conta strong').allTextContents()).sort(), ['pessoal', 'trabalho']);
+  const caixas = lista.locator('input[type=checkbox]');
+  assert.equal(await caixas.count(), 3);
+  assert.deepEqual(await caixas.evaluateAll(cs => cs.map(c => c.checked)), [false, false, false]);
+  assert.equal(await p.locator('[data-papel=dono]').isVisible(), false, 'um dono por instalação');
+  assert.equal(await p.locator('#chave-agir').isVisible(), true);
+  assert.match(await p.locator('#agir-explica').textContent(), /sem o seu cartão/);
+  await lista.locator('.linha-conta', { hasText: 'pessoal' }).locator('xpath=..').locator('.conta-caixa', { hasText: 'Gmail' }).click();
+  await p.locator('#chave-agir .chave-trilho').click();
+  assert.equal(await p.locator('#barra').isVisible(), true);
+  await p.click('#salvar');
+  await p.locator('#salvo:not(:empty)').waitFor();
+  const ficha = JSON.parse(await readFile(join(p.raiz, 'config', 'pessoas.json'), 'utf8')).ana;
+  assert.deepEqual([ficha.contas, ficha.agirSemAprovacao], [['g1', 'g2'], true]);
+  assert.equal(await p.locator('#agir-sem-aprovacao').isChecked(), true);
+});
+
+test('dono: a ficha fica como era, sem contas da equipe nem "agir sem aprovação"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'chefe' });
+  await p.locator('#contas-pessoa .linha-conta').first().waitFor();
+  assert.equal(await p.locator('#contas-equipe').isVisible(), false);
+  assert.equal(await p.locator('#chave-agir').isVisible(), false);
+  assert.equal(await p.locator('[data-papel=dono]').isVisible(), true);
+});
+
+test('celular de 390 px: a lista de contas da equipe não rola para o lado', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 390, pessoa: 'ana' });
+  await p.locator('#contas-equipe-lista .conta-caixa').first().waitFor();
+  const { rolagem, largura } = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth, largura: document.documentElement.clientWidth }));
+  assert.ok(rolagem <= largura, `scrollWidth ${rolagem} > ${largura}`);
 });

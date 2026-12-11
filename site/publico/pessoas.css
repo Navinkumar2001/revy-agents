@@ -64,6 +64,7 @@
 .pessoas .papel:hover{border-color:var(--revy-cinza);background:var(--raised)}
 .pessoas .papel[aria-checked=true]{border-color:var(--claro);background:var(--hover)}
 .pessoas .papel[aria-checked=true] svg{color:var(--claro)}
+.pessoas .papel[hidden]{display:none}
 
 /* Chave liga/desliga do desenvolvedor. */
 .chave{position:relative;display:inline-flex;align-items:center;gap:12px;margin-top:16px;cursor:pointer}
@@ -97,6 +98,19 @@
 .contas-pessoa .marcas .brand-chip:first-child{margin-left:0}
 .contas-pessoa .tag{flex:none;font-size:13px;padding:3px 9px;border:1px solid var(--line);border-radius:8px;color:var(--c,var(--muted))}
 .contas-pessoa .vazio{padding:12px 0}
+/* Contas da equipe do colaborador: a linha da conta e, embaixo, uma caixa de marcar por app. */
+.contas-equipe{margin:0 0 18px}
+.contas-equipe[hidden]{display:none}
+.contas-equipe h4{margin:0;font-size:14px;font-weight:650}
+.contas-equipe .dica{margin:4px 0 0}
+.contas-equipe .contas-pessoa{margin:8px 0 0}
+.contas-equipe .linha{padding:12px 0 8px}
+.conta-caixas{display:flex;flex-wrap:wrap;gap:8px;padding:0 0 12px}
+.conta-caixa{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:4px 14px 4px 6px;border-radius:10px;background:var(--poco);border:1px solid var(--line);font-size:14px;font-weight:600;cursor:pointer;transition:border-color .2s,background .2s}
+.conta-caixa:hover{border-color:var(--revy-cinza);background:var(--raised)}
+.conta-caixa:has(input:checked){border-color:var(--claro)}
+.conta-caixa input{width:18px;height:18px;margin:0 0 0 6px;accent-color:var(--claro);cursor:pointer}
+.conta-caixa .brand-chip{width:30px;height:30px}.conta-caixa .brand-chip svg,.conta-caixa .brand-chip img{width:16px;height:16px}
 /* Busca na lista: mesmo cartão dos apps, lupa azul, letras achadas grifadas no nome. */
 .busca-apps{display:flex;align-items:center;gap:10px;margin-bottom:10px;min-height:48px;padding:0 14px;border-radius:12px;background:var(--poco);border:1px solid var(--line);cursor:text;transition:border-color .2s,background .2s}
 .busca-apps[hidden]{display:none}
