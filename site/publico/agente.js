@@ -49,7 +49,7 @@ raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encod
 <div id="form"></div>
 ${sumidas.length ? `<ul class="linhas" id="sumidas">${sumidas.map((c) => `<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul>` : ''}
 ${minhas ? `<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="linhas" id="rotinas">${minhas.map(linhaRotina).join('') || '<li><p class="vazio">Nenhuma rotina ainda. Peça uma na conversa.</p></li>'}</ul><p class="erro" id="erro-rotina" role="alert" hidden></p></div>` : ''}
-<button type="button" class="acao pri" id="salvar" disabled>Salvar</button>
+<div class="barra-salvar" id="barra-salvar"><button type="button" class="acao pri" id="salvar" disabled>Salvar</button></div>
 <p class="erro" id="erro" role="alert" hidden></p>
 ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" class="acao perigo" id="apagar-abrir">Apagar ${escapar(agente.nome)}</button></div>`}`;
 
@@ -64,7 +64,7 @@ salvar.disabled = true;
 // Só o agente com esteira (o Desenvolvedor) ganha as seções de como trabalha, repos e freios.
 if (inicial.esteira) {
   const caixa = document.createElement('div'); caixa.id = 'esteira';
-  salvar.before(caixa);
+  document.getElementById('barra-salvar').before(caixa);
   es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
 }
 
@@ -165,7 +165,7 @@ async function montarQuemFala() {
     pessoas = p.pessoas; todosIds = a.agentes.filter((x) => !x.revy).map((x) => x.id);
   } catch { return; } // sem a lista de pessoas o bloco não aparece
   const bloco = document.createElement('div'); bloco.className = 'bloco vidro'; bloco.id = 'quem-fala';
-  raiz.insertBefore(bloco, document.getElementById('salvar'));
+  raiz.insertBefore(bloco, document.getElementById('barra-salvar'));
   const desenhar = () => { bloco.innerHTML = quemFalaHtml(pessoas, todosIds); };
   desenhar();
   let ocupado = false;

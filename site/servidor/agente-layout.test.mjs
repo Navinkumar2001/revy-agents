@@ -287,7 +287,7 @@ test('Configurar a 1850px: Contas e Rotinas começam na mesma altura, sem buraco
   assert.ok(quem.y - retrato.b <= 24, 'Quem ele é logo abaixo do Personagem');
   assert.ok(rotinas.y - contas.b <= 24, 'Rotinas logo abaixo das Contas');
   await p.fill('[data-af=nome]', 'Outro nome');
-  const salvar = await caixa('#salvar');
+  const salvar = await caixa('#barra-salvar');
   assert.ok(salvar.b <= 700, 'Salvar com mudança fica visível sem rolar');
   assert.equal(await p.locator('#salvar').isEnabled(), true);
   assert.match(await p.locator('.af-bloco:has(.es-nota) h2').first().textContent(), /Como ele trabalha/);
@@ -313,4 +313,14 @@ test('Desenvolvedor: cada repo em linhas alinhadas, Tirar no fim da linha e Adic
   assert.ok(checagem.y > repo.y);
   const borda = await p.locator('[data-es-add]').evaluate(e => getComputedStyle(e).borderTopWidth);
   assert.equal(borda, '1px');
+});
+
+test('Configurar o Desenvolvedor: com mudança, o Salvar vira uma barra no pé que não cobre nenhum campo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', largura: 1850, altura: 700 });
+  await p.waitForSelector('.es-repo');
+  await p.fill('[data-af=nome]', 'Outro nome');
+  await p.locator('[data-es=checagem]').scrollIntoViewIfNeeded();
+  const r = await p.evaluate(() => { const b = document.getElementById('barra-salvar').getBoundingClientRect(), c = document.querySelector('[data-es=checagem]').getBoundingClientRect(); return { bt: b.top, bb: b.bottom, bw: b.width, cb: c.bottom, ct: c.top, vh: innerHeight, cw: document.getElementById('config').getBoundingClientRect().width }; });
+  assert.ok(r.bb <= r.vh && r.bw > r.cw * 0.9, 'barra de largura toda, dentro da janela');
+  assert.ok(r.cb <= r.bt || r.ct >= r.bb, 'a barra não cobre o campo Checagem');
 });

@@ -19,7 +19,9 @@
 }
 @media(min-width:2200px){.config{column-count:3}}
 /* O Salvar acompanha a rolagem: nunca fica cortado na borda de baixo. */
-.config>#salvar{display:block;position:sticky;bottom:16px;z-index:5;column-span:all;margin:0 0 18px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.config>.barra-salvar{position:sticky;bottom:0;z-index:5;column-span:all;margin:0 0 18px;padding:12px 0;background:var(--bg);border-top:1px solid var(--line);box-shadow:0 -8px 16px -12px rgba(0,0,0,.35)}
+.config>.barra-salvar #salvar{display:block}
+.config{padding-bottom:12px}
 .config>h1{margin-bottom:6px}
 .config .voltar{justify-self:start}
 .config .bloco{border-radius:16px;padding:8px 22px 14px}
@@ -62,6 +64,7 @@
 .quem-linha .fixo svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 /* O body da casca é um contêiner de rolagem sem altura limite; aqui ele não rola, para o Salvar fixar na janela. */
 body.casa:has(.config){overflow:visible}
-@media(max-width:700px){.config>#salvar{bottom:92px}}
+@media(max-width:700px){.config>.barra-salvar{bottom:84px}}
 /* Salvar sem mudança fica no fluxo, opaco e apagado; só com mudança ele acompanha a rolagem, em cor cheia. */
-.config>#salvar:disabled{position:static;opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line);box-shadow:none}
+.config>.barra-salvar:has(#salvar:disabled){position:static;border-top:0;box-shadow:none;padding:0;background:none}
+#salvar:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line)}
