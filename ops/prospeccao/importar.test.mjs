@@ -33,6 +33,7 @@ function cenario(t, mexer) {
   const [raiz, home, origem, textos] = ["ws", "home", "origem", "references"].map((n) => join(pasta, n));
   for (const p of [join(raiz, "config"), home, textos]) mkdirSync(p, { recursive: true });
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ pastaDados: ".local/share/prospeccao-teste" }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { vendas: { nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: { modelo: "claude-code" } } } }));
   writeFileSync(join(textos, "script.md"), "# Roteiro\n\nA chave é chave-falsa-000.\n");
   cpSync(ORIGEM, origem, { recursive: true });
   if (mexer) {
@@ -76,7 +77,7 @@ test("seco conta sem gravar nada e sem tocar no banco", async (t) => {
   const { ctx, raiz, home } = cenario(t);
   const banco = new Proxy({}, { get: () => { throw new Error("o seco abriu o banco"); } });
   assert.deepEqual(await importar({ ...ctx, banco, seco: true }), CONTAGENS);
-  assert.deepEqual(await importar({ ...ctx, envAntigo: undefined, textos: undefined, seco: true }), CONTAGENS);
+  assert.deepEqual(await importar({ ...ctx, envAntigo: undefined, seco: true }), CONTAGENS);
   assert.equal(existsSync(join(raiz, ".env")), false);
   assert.deepEqual(readdirSync(home), []);
 });
@@ -277,6 +278,21 @@ test("lead que já é de outro agente para tudo e desfaz a transação", { skip:
   assert.equal(existsSync(join(raiz, ".env")), false);
 });
 
+test("o que já andou no sistema novo fica: lead fora da fila, print trocado; conversa sem lead ganha o dela", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  await inserirLead(b, { agente: "vendas", canal: "whatsapp", placeId: "p-4", telefone: "+5551999990004", nicho: "vidracaria", nome: "Loja Exemplo Quatro", etapa: "perdido", motivoPerda: "nota baixa" });
+  await b.consultar("insert into prospeccao_conversas (agente, jid) values ('vendas', '111@lid')");
+  const { ctx, destinoPrints } = cenario(t);
+  const r = await importar({ ...ctx, banco: b });
+  assert.deepEqual([r.leads, r.conversas], [{ novos: 5, atualizados: 0 }, 1]);
+  const l = await porLugar(b);
+  assert.deepEqual([l["p-4"].etapa, l["p-4"].motivoPerda], ["perdido", "nota baixa"]);
+  assert.equal(Number((await b.consultar("select lead from prospeccao_conversas where jid = '111@lid'")).rows[0].lead), l["p-5"].id);
+  writeFileSync(join(destinoPrints, "p-4.png"), "print novo");
+  await importar({ ...ctx, banco: b });
+  assert.equal(readFileSync(join(destinoPrints, "p-4.png"), "utf8"), "print novo");
+});
+
 const CLI = resolve(AQUI, "importar.mjs");
 const PRIVADO = /99999|9999-?0|Loja|Contato|chave-falsa|https?:/i;
 const argumentos = (ctx, ...mais) => ["--agente", ctx.agente, "--origem", ctx.origem, "--mapa", ctx.mapa, "--textos", ctx.textos, "--env-antigo", ctx.envAntigo, ...mais];
@@ -313,4 +329,44 @@ test("a saída do CLI não tem telefone, nome de loja nem a chave", { skip: semB
   assert.equal(recusado.status, 1);
   assert.match(recusado.stderr, /banco recusou/);
   for (const r of [real, recusado]) assert.doesNotMatch(r.stdout + r.stderr, PRIVADO);
+});
+
+test("sem --textos, com textos no mapa, e nicho fora do mapa avisam no stderr; o stdout segue só JSON", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const { ctx, raiz, home } = cenario(t, (e) => { e.conversas["p-1"].nicho = "padaria"; });
+  const env = { BRAIN_WORKSPACE: raiz, BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: b.esquema, HOME: home, USERPROFILE: home };
+  const semTextos = ["--agente", "vendas", "--origem", ctx.origem, "--mapa", ctx.mapa, "--env-antigo", ctx.envAntigo];
+  const AVISO = "aviso: textos não importados; passe --textos <pasta references>\n";
+  const NICHO = "aviso: nicho fora do mapa, tratado como WhatsApp: padaria\n";
+  for (const mais of [["--seco"], []]) {
+    const r = rodarCli([...semTextos, ...mais], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, AVISO + NICHO);
+    assert.equal(JSON.parse(r.stdout).porNicho.padaria, 1);
+  }
+  assert.equal(rodarCli(argumentos(ctx, "--seco"), env).stderr, NICHO);
+});
+
+test("agente que não existe ou não é de prospecção é recusado antes do banco", (t) => {
+  const { ctx, raiz } = cenario(t);
+  const r = rodarCli(argumentos({ ...ctx, agente: "vemdas" }), { BRAIN_WORKSPACE: raiz });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /vemdas não é um agente de prospecção/);
+});
+
+test("falha depois do commit diz que o banco já entrou, e rodar de novo completa", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const { ctx, raiz, home, destinoPrints } = cenario(t);
+  const env = { BRAIN_WORKSPACE: raiz, BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: b.esquema, HOME: home, USERPROFILE: home };
+  mkdirSync(resolve(destinoPrints, ".."), { recursive: true });
+  writeFileSync(destinoPrints, "um arquivo no lugar da pasta");
+  const r = rodarCli(argumentos(ctx), env);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /O banco já foi gravado.*Rode de novo/);
+  assert.doesNotMatch(r.stderr, /Nada foi gravado/);
+  assert.equal(await contar(b, "prospeccao_leads"), 6);
+  rmSync(destinoPrints);
+  assert.equal(rodarCli(argumentos(ctx), env).status, 0);
+  assert.deepEqual(readdirSync(destinoPrints), ["p-4.png"]);
+  assert.equal(lerVariaveis(raiz).PROSPECCAO_PIX_VENDAS, "chave-falsa-000");
 });

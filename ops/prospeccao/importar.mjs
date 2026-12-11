@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
-import { idValido } from "../agente/agentes.mjs";
+import { idValido, lerAgentes, tipoDoAgente } from "../agente/agentes.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
@@ -165,15 +165,15 @@ export function planejar({ estado, guarda, mapa, pix, prints, textos = [] }) {
   };
 }
 
-// Grava o lead e devolve o id. Já importado: fica como está, porque dali em diante quem manda é o agente novo. Achado
-// antes pela Busca: recebe o histórico da origem.
+// Grava o lead e devolve o id. Já importado ou já fora da fila: fica como está, porque dali em diante quem manda é o
+// agente novo. Achado antes pela Busca e ainda na fila: recebe o histórico da origem.
 async function gravarLead(tx, agente, lead, contas) {
-  const { rows } = await tx.consultar("select id, agente, importado from prospeccao_leads where place_id = $1", [lead.placeId]);
+  const { rows } = await tx.consultar("select id, agente, importado, etapa from prospeccao_leads where place_id = $1", [lead.placeId]);
   const atual = rows[0];
   if (atual && atual.agente !== agente) throw erro(409, `Um lead da origem já é do agente ${atual.agente}. Nada foi importado.`);
   if (atual) {
     const id = Number(atual.id);
-    if (atual.importado) return id;
+    if (atual.importado || atual.etapa !== "fila") return id;
     await mudarLead(tx, id, (l) => { for (const [campo, v] of Object.entries(lead)) if (!IDENTIDADE.has(campo)) l[campo] = v; });
     contas.leads.atualizados++;
     return id;
@@ -191,7 +191,7 @@ async function gravarConversa(tx, agente, c, lead, contas) {
      on conflict (agente, jid) do nothing returning id`, [agente, c.jid, lead, c.telefone, c.nome, c.lidaAte]);
   contas.conversas += nova.rowCount;
   const id = nova.rows[0]?.id
-    ?? (await tx.consultar("select id from prospeccao_conversas where agente = $1 and jid = $2", [agente, c.jid])).rows[0].id;
+    ?? (await tx.consultar("update prospeccao_conversas set lead = coalesce(lead, $3) where agente = $1 and jid = $2 returning id", [agente, c.jid, lead])).rows[0].id;
   const { rowCount } = await tx.consultar(
     `insert into prospeccao_mensagens (conversa, msg_id, de_mim, texto, ts, ao_vivo, servidor)
      select $1, m.* from jsonb_to_recordset($2::jsonb) as m(msg_id text, de_mim boolean, texto text, ts bigint, ao_vivo boolean, servidor jsonb)
@@ -248,12 +248,13 @@ function lerJsonDaOrigem(arquivo) {
  * Importa a pasta `origem` pelo arquivo `mapa`. `seco`: só conta, sem gravar nada nem usar o banco. De verdade, devolve
  * as mesmas contagens com `leads`, `envios`, `conversas` e `mensagens` do que entrou nesta rodada.
  */
-export async function importar({ raiz, banco, home, agente, origem, mapa: arquivoDoMapa, textos: pastaDosTextos, envAntigo, seco = false }) {
+export async function importar({ raiz, banco, home, agente, origem, mapa: arquivoDoMapa, textos: pastaDosTextos, envAntigo, seco = false, avisar = console.error }) {
   const mapa = lerJsonDaOrigem(arquivoDoMapa);
   const antigas = envAntigo ? parseEnv(readFileSync(envAntigo, "utf8")) : {};
   const { pix: nomeDoPix, linkExemplo } = mapa.variaveis ?? {};
   const pix = antigas[nomeDoPix]?.trim() || null;
   if (!seco && nomeDoPix && !pix) throw erro(400, `Falta ${nomeDoPix} no env antigo: sem ela, a chave PIX entraria no banco sem ser trocada.`);
+  if (!pastaDosTextos && Object.keys(mapa.textos ?? {}).length) avisar("aviso: textos não importados; passe --textos <pasta references>");
   const link = antigas[linkExemplo]?.trim();
   if (link) for (const n of mapa.nichos ?? []) if (n.slug === mapa.nichoPadrao) n.link = link;
 
@@ -266,24 +267,28 @@ export async function importar({ raiz, banco, home, agente, origem, mapa: arquiv
     prints: existsSync(prints) ? readdirSync(prints) : [],
     textos: pastaDosTextos ? Object.entries(mapa.textos ?? {}).map(([arquivo, chave]) => ({ chave, texto: readFileSync(join(pastaDosTextos, basename(arquivo)), "utf8") })) : [],
   });
+  const foraDoMapa = Object.keys(plano.contagens.porNicho).filter((slug) => !plano.nichos.some((n) => n.dados.slug === slug));
+  if (foraDoMapa.length) avisar(`aviso: nicho fora do mapa, tratado como WhatsApp: ${foraDoMapa.join(", ")}`);
   if (seco) return plano.contagens;
 
   const gravado = await aplicar(banco, plano, { agente });
-  if (plano.prints.length) {
+  try {
     const destino = resolve(pastaDaProspeccao(lerCliente(raiz), home, agente), "prints");
-    mkdirSync(destino, { recursive: true });
-    for (const p of plano.prints) copyFileSync(join(prints, p), join(destino, p));
+    if (plano.prints.length) mkdirSync(destino, { recursive: true });
+    for (const p of plano.prints) if (!existsSync(join(destino, p))) copyFileSync(join(prints, p), join(destino, p));
+    // Chave que o dono já trocou no painel não volta para a antiga.
+    if (pix && !lerVariaveis(raiz)[variavelDoPix(agente)]) definirVariavel(raiz, variavelDoPix(agente), pix);
+  } catch (e) {
+    throw erro(500, `O banco já foi gravado, mas os prints ou a chave PIX não (${e.code ?? "erro"}). Rode de novo para completar.`);
   }
-  // Chave que o dono já trocou no painel não volta para a antiga.
-  if (pix && !lerVariaveis(raiz)[variavelDoPix(agente)]) definirVariavel(raiz, variavelDoPix(agente), pix);
   return { ...plano.contagens, ...gravado };
 }
 
 const USO = "Uso: node ops/prospeccao/importar.mjs --agente <id> --origem <pasta dados> --mapa <arquivo> [--textos <pasta references>] [--env-antigo <arquivo>] [--seco]";
 
-// O Postgres cita o valor recusado na mensagem; aqui sai só o código e o lugar.
+// O Postgres cita o valor recusado na mensagem; aqui sai só o código e o lugar. `severity` só vem em erro dele.
 function fraseDoErro(e) {
-  if (!e.status && /^[0-9A-Z]{5}$/.test(e.code ?? "")) return `O banco recusou a importação (${[e.code, e.table, e.column ?? e.constraint].filter(Boolean).join(", ")}). Nada foi gravado.`;
+  if (!e.status && e.severity) return `O banco recusou a importação (${[e.code, e.table, e.column ?? e.constraint].filter(Boolean).join(", ")}). Nada foi gravado.`;
   return e.message;
 }
 
@@ -297,6 +302,7 @@ async function principal(argv) {
   const raiz = raizDoWorkspace();
   let banco;
   try {
+    if (!o.seco && tipoDoAgente(lerAgentes(raiz)[o.agente]) !== "prospeccao") throw erro(404, `${o.agente} não é um agente de prospecção neste workspace.`);
     if (!o.seco) banco = await bancoPreguicoso({ raiz, motor: raizDoMotor() })();
     const contagens = await importar({ raiz, banco, home: homedir(), agente: o.agente, origem: o.origem, mapa: o.mapa, textos: o.textos, envAntigo: o["env-antigo"], seco: o.seco });
     console.log(JSON.stringify(contagens, null, 2));
