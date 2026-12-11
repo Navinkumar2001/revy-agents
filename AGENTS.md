@@ -60,6 +60,7 @@ Detalhe e modelo de permissão em `docs/arquitetura.md`. Resumo:
 ## Rodar e testar
 
 - `npm ci`; `npm run painel` (lê `.env`; painel em `127.0.0.1:8787`); `npm run lint`; `npm run skills:teste`.
+- **Instalação local** (o brain no computador de alguém, sem VPS): siga o `INSTALAR.md`, passo a passo.
 - **Teste um arquivo por vez:** `BRAIN_WORKSPACE=<workspace> node --test ops/esteira/cards.test.mjs`. A suíte inteira (`npm test`) é só para o PC do dono.
 - **Nunca rode a suíte inteira na VPS.** Causou OOM em 07/12/2026. Na VPS, só os testes da área que você mudou.
 - Testes com Postgres precisam de `BRAIN_DB_URL_TESTE` (database `brain_teste`, `ops/testes/banco-teste.mjs`). Sem a variável, pulam sozinhos.

@@ -149,7 +149,7 @@ async function subir(t, pessoas, claudeCode, quem = Object.keys(pessoas)[0]) {
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas)); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
   const { definirSenha } = await import('../../ops/pessoas/senha.mjs'); for (const p of Object.keys(pessoas)) definirSenha(raiz, p, `senha-de-${p}-123`);
-  const s = criarServidor({ raiz, senha: 'x', agente: criarAgente({ raiz, perguntar: async () => 'oi', env: {} }), claudeCode, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agente: criarAgente({ raiz, perguntar: async () => 'oi', env: {} }), claudeCode, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: quem, senha: `senha-de-${quem}-123` }) });

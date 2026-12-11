@@ -21,7 +21,7 @@ async function subir(t) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
   usarFila(raiz, filaEmMemoria()); // sem fila, /api/fila estoura antes de chegar na checagem de dono
-  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
+  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => {

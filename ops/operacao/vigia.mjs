@@ -16,7 +16,7 @@
 // Uso:
 //   node --env-file=.env ops/operacao/vigia.mjs           uma conferência; sai com 2 se há problema
 //   node --env-file=.env ops/operacao/vigia.mjs resumo    manda o resumo do dia, com ou sem problema
-//   opções: --raiz <dir>  --url <http://127.0.0.1:18789>  --timer-max-min <n>
+//   opções: --raiz <dir>  --url <http://127.0.0.1:porta>  --timer-max-min <n>
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -30,8 +30,8 @@ import { medirProvedores, problemasDoProvedor } from "../agente/provedor.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { reiniciar } from "./servico.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { portaDoGateway } from "../comum/portas.mjs";
 
-const URL_PADRAO = "http://127.0.0.1:18789";
 const TIMER_MAX_PADRAO_MS = 20 * 60 * 1000;
 const LENTA_MAX_MS = 45 * 60 * 1000;
 const SEGUIDAS_PARA_ALERTAR = 2;
@@ -77,11 +77,11 @@ async function bancoResponde(raiz, ambiente) {
   try { return await saude(banco); } finally { await banco.fechar().catch(() => {}); }
 }
 
-export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url = URL_PADRAO, timerMaxMs = TIMER_MAX_PADRAO_MS, ambiente = process.env, saudeDoBanco = () => bancoResponde(raiz, ambiente) }) {
+export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url, timerMaxMs = TIMER_MAX_PADRAO_MS, ambiente = process.env, saudeDoBanco = () => bancoResponde(raiz, ambiente) }) {
   const problemas = [];
   if ((await saudeDoBanco().catch(() => false)) === false) problemas.push({ chave: "banco", detalhe: "banco fora do ar" });
   try {
-    const res = await buscar(`${url}/readyz`, { signal: AbortSignal.timeout(5000) });
+    const res = await buscar(`${url ?? `http://127.0.0.1:${portaDoGateway(ambiente)}`}/readyz`, { signal: AbortSignal.timeout(5000) });
     const corpo = await res.json();
     if (corpo.ready !== true) {
       // Só nomes simples saem daqui: o resto da resposta não vai para o alerta.
@@ -208,7 +208,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     return i > 0 ? process.argv[i + 1] : undefined;
   };
   const raiz = resolve(arg("--raiz") ?? raizDoWorkspace());
-  const opcoes = { raiz, url: arg("--url") ?? URL_PADRAO };
+  const opcoes = { raiz, url: arg("--url") };
   const minutos = Number(arg("--timer-max-min"));
   if (Number.isFinite(minutos) && minutos > 0) opcoes.timerMaxMs = minutos * 60 * 1000;
 

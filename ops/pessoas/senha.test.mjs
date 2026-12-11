@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ARQUIVO_SENHAS, conferirSenha, definirSenha, hashDaSenha, lerSenhas, quemEntra, removerSenha } from "./senha.mjs";
+import { ARQUIVO_SENHAS, conferirSenha, definirSenha, hashDaSenha, lerSenhas, pedirSenhaNova, quemEntra, removerSenha } from "./senha.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 
 function raiz(t, pessoas = { gustavo: { dono: true }, vanusa: { dono: true }, ana: {} }) {
@@ -52,4 +52,15 @@ test("quemEntra: usuário é o slug do perfil; senha errada, desconhecido ou ex-
   assert.equal(quemEntra(r, "../x", "senha-do-gustavo"), null);
   writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true }, vanusa: {} }));
   assert.equal(quemEntra(r, "vanusa", "senha-da-vanusa"), null);
+});
+
+test("pedirSenhaNova grava quando as duas batem e recusa quando não", async (t) => {
+  const rd = raiz(t, { ana: { dono: true } });
+  const certas = ["senha-bem-longa", "senha-bem-longa"];
+  await pedirSenhaNova(rd, "ana", { ler: async () => certas.shift() });
+  assert.equal(quemEntra(rd, "ana", "senha-bem-longa"), "ana");
+  const outras = ["uma-senha-longa", "outra-senha-longa"];
+  await assert.rejects(pedirSenhaNova(rd, "ana", { ler: async () => outras.shift() }), /não batem/);
+  assert.equal(quemEntra(rd, "ana", "senha-bem-longa"), "ana");
+  assert.equal(quemEntra(rd, "ana", "uma-senha-longa"), null);
 });

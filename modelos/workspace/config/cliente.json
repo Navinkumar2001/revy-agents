@@ -1,0 +1,14 @@
+{
+  "nome": "Revy",
+  "local": true,
+  "perfil": "revy",
+  "prefixoUnits": "revy-",
+  "rotuloMac": "dev.revy.",
+  "projetoBanco": "revy-banco",
+  "pastaDados": ".local/share/revy",
+  "canalMotor": "estavel",
+  "terminal": true,
+  "ocultar": ["tela", "whatsapp", "telegram"],
+  "esteira": { "donosMain": [], "orgsBarradas": [], "qaBarrado": [] },
+  "modulos": { "pessoas": true, "memoriaProjetos": true, "entrevista": true, "promocaoMemoria": true, "contasClaude": true }
+}

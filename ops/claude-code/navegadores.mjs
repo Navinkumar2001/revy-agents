@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { portaDoGateway } from "../comum/portas.mjs";
 
 export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "nenhum", nome: "nenhum" }),
@@ -36,7 +37,7 @@ export const portaCdpVps = (env = process.env) => lerPorta(env.NAVEGADOR_VPS_CDP
 // O Playwright casa origem exata (esquema + host + porta) e não olha redirecionamento: é filtro, não fronteira.
 export function origensBloqueadas(env = process.env) {
   const painel = Number(env.PAINEL_PORT) || PORTA_PAINEL_PADRAO;
-  return [...new Set([painel, 18789, 6080])]
+  return [...new Set([painel, portaDoGateway(env), 6080])]
     .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`]).join(";");
 }
 
