@@ -11,7 +11,7 @@ import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { hashDoTexto } from "./etapas.mjs";
 import { importar, planejar, variavelDoPix } from "./importar.mjs";
 import { inserirLead, listarLeads } from "./leads.mjs";
-import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "./nichos.mjs";
+import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente } from "./nichos.mjs";
 import { lerTexto, novaVersao } from "./textos.mjs";
 
 const AQUI = fileURLToPath(new URL(".", import.meta.url));
@@ -284,6 +284,21 @@ test("nicho, lista e texto que já existem ficam; o resto entra do mapa", { skip
   const listas = await lerListas(b, "vendas");
   assert.deepEqual([listas.regiao, listas.franquias, listas.ignorar, listas.persona], [["Pelotas"], ["Franquia Exemplo"], ["loja isca"], "Alex"]);
   assert.deepEqual([(await lerTexto(b, "vendas", "roteiro")).texto, (await lerTexto(b, "vendas", "roteiro")).versao], ["Texto do painel", 1]);
+});
+
+test("lista salva na tela durante a importação fica: a importação espera a trava do agente e lê depois", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  let soltar, dentro;
+  const travou = new Promise((ok) => { dentro = ok; }), porta = new Promise((ok) => { soltar = ok; });
+  // A rota `listas` do painel: trava o agente, grava, e só confirma depois que a importação já começou.
+  const tela = b.transacao(async (q) => { const tx = { consultar: q }; await travarAgente(tx, "vendas"); await salvarListas(tx, "vendas", { ignorar: ["isca da tela"] }); dentro(); await porta; });
+  await travou;
+  const importacao = importar({ ...cenario(t).ctx, banco: b });
+  await new Promise((ok) => setTimeout(ok, 300));
+  soltar();
+  await Promise.all([tela, importacao]);
+  const listas = await lerListas(b, "vendas");
+  assert.deepEqual([listas.ignorar, listas.franquias, listas.regiao], [["isca da tela"], ["Franquia Exemplo"], ["Canoas", "Porto Alegre"]]);
 });
 
 test("o link do env antigo vira o link do nicho padrão; texto entra como versão 1 da importação", { skip: semBanco }, async (t) => {

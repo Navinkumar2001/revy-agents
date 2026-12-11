@@ -21,7 +21,7 @@ import { erro, escapar } from "../comum/util.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
 import { ETAPAS, TIPOS_ENVIO, hashDoTexto } from "./etapas.mjs";
 import { inserirLead, mudarLead } from "./leads.mjs";
-import { lerListas, salvarListas, validarListas, validarNicho } from "./nichos.mjs";
+import { lerListas, salvarListas, travarAgente, validarListas, validarNicho } from "./nichos.mjs";
 import { chaveTelefone, normalizar } from "./regras.mjs";
 import { validarTexto } from "./textos.mjs";
 
@@ -219,6 +219,8 @@ async function gravarPadroes(tx, agente, { nichos, listas, textos }) {
       `insert into prospeccao_nichos (agente, slug, nome, estado, dados) values ($1, $2, $3, $4, $5)
        on conflict (agente, slug) do nothing`, [agente, dados.slug, dados.nome, estado, JSON.stringify(dados)]);
   }
+  // A mesma trava do Configurar: uma lista salva na tela enquanto a importação roda não é apagada por ela.
+  await travarAgente(tx, agente);
   const atuais = await lerListas(tx, agente);
   const faltam = Object.entries(listas).filter(([k, v]) => v?.length && !atuais[k]?.length);
   if (faltam.length) await salvarListas(tx, agente, { ...atuais, ...Object.fromEntries(faltam) });
