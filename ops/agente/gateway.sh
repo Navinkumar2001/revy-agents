@@ -91,7 +91,9 @@ elif [ -n "${BRAIN_CONFIG:-}" ]; then
 else
   # O nome não pode ser TEMP: no Windows essa é a variável da pasta temporária, e o OpenClaw
   # e o npm passariam a criar pastas dentro do estado (medido em 10 out 2026).
-  NOVA="$(mktemp "$ESTADO/openclaw.json.XXXXXX")"
+  # O prefixo brain- distingue o temporário de uma cópia openclaw.json.<algo> de quem usa o OpenClaw: o instalador aceita a
+  # pasta do perfil que só tem estes (ops/operacao/instalar-donos.mjs).
+  NOVA="$(mktemp "$ESTADO/openclaw.json.brain-XXXXXX")"
   trap 'rm -f "$NOVA"' EXIT
   node "$MOTOR/ops/agente/config.mjs" --raiz "$BRAIN_WORKSPACE" > "$NOVA"
   # Preserva os recibos de instalação e a revisão do OpenClaw. Sem meta o gateway

@@ -9,7 +9,7 @@ import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { conferirSenha, definirSenha, lerSenhas } from "../pessoas/senha.mjs";
-import { donoDoPerfil } from "./instalar-donos.mjs";
+import { donoDoPerfil, ehTemporarioDaConfig } from "./instalar-donos.mjs";
 import { COMO_TER_NOMES_PROPRIOS } from "./instalar-workspace.mjs";
 import { acharBash } from "./servico.mjs";
 import {
@@ -337,15 +337,25 @@ test("pasta do perfil que esta instalação deixou pela metade: instala (R8)", a
   // Um gateway.sh morto no meio deixa só o temporário do mktemp, com ou sem instalação anterior.
   const c = bancada(t);
   porPerfil(c.casa);
-  writeFileSync(join(c.casa, ".openclaw-revy", "openclaw.json.Ab12Cd"), "{}");
-  writeFileSync(join(c.casa, ".openclaw-revy", "openclaw.json.x9Y8z7"), "");
+  writeFileSync(join(c.casa, ".openclaw-revy", "openclaw.json.brain-Ab12Cd"), "{}");
+  writeFileSync(join(c.casa, ".openclaw-revy", "openclaw.json.brain-x9Y8z7"), "");
   assert.equal(await instalar({ workspace: c.ws }, c.dep()), SAIDA.faltaSenha, c.linhas.at(-1));
+});
+
+test("o temporário que o R8 aceita tem a forma exata do mktemp do gateway.sh", () => {
+  const gateway = readFileSync(join(raizDoMotor(), "ops", "agente", "gateway.sh"), "utf8");
+  const modelos = [...gateway.matchAll(/mktemp "\$ESTADO\/([^"]+)"/g)].map(([, nome]) => nome);
+  assert.equal(modelos.length, 1, "um mktemp na pasta do perfil");
+  assert.match(modelos[0], /X{6}$/);
+  assert.equal(ehTemporarioDaConfig(modelos[0].replace(/X{6}$/, "Ab12Cd")), true, modelos[0]);
+  for (const nome of ["openclaw.json.backup", "openclaw.json.Ab12Cd", "openclaw.json", modelos[0].replace(/X{6}$/, "Ab12C")]) assert.equal(ehTemporarioDaConfig(nome), false, nome);
 });
 
 test("pasta do perfil com outras sobras: continua recusada (R8)", async (t) => {
   const OUTRO = "já existe, sem openclaw.json mas com outros arquivos";
-  // Temporário junto com outro arquivo, ou nome que não é o do mktemp.
-  for (const nomes of [["openclaw.json.Ab12Cd", "solto.txt"], ["openclaw.json.bak.1"], ["openclaw.jsonAb12Cd"]]) {
+  // Temporário junto com outro arquivo, cópia de quem usa o OpenClaw (openclaw.json.backup tem a forma de um mktemp qualquer),
+  // ou nome que não é o do mktemp do gateway.sh.
+  for (const nomes of [["openclaw.json.brain-Ab12Cd", "solto.txt"], ["openclaw.json.backup"], ["openclaw.json.Ab12Cd"], ["openclaw.json.bak.1"], ["openclaw.json.brain-Ab12Cd.1"], ["openclaw.jsonAb12Cd"]]) {
     const { casa, ws, linhas, dep } = bancada(t);
     porPerfil(casa);
     for (const nome of nomes) writeFileSync(join(casa, ".openclaw-revy", nome), "x");

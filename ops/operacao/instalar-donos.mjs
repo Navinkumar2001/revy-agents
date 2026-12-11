@@ -118,8 +118,10 @@ export function donoDoPerfil(pasta, { motor }) {
   return { dono: deQuem(doPerfil, motor) ?? "desconhecido", motor: doPerfil, config: dado ? "lida" : existsSync(arquivo) ? "ilegível" : "falta" };
 }
 
-// O temporário que o gateway.sh cria com mktemp ao lado da config; morto no meio no Windows, ele fica.
-const TEMPORARIO_DA_CONFIG = /^openclaw\.json\.[A-Za-z0-9]{6}$/;
+// O temporário que o gateway.sh cria com `mktemp openclaw.json.brain-XXXXXX` ao lado da config; morto no meio no Windows,
+// ele fica. O prefixo brain- o separa de uma cópia da pessoa, como openclaw.json.backup.
+const TEMPORARIO_DA_CONFIG = /^openclaw\.json\.brain-[A-Za-z0-9]{6}$/;
+export const ehTemporarioDaConfig = (nome) => TEMPORARIO_DA_CONFIG.test(nome);
 
 // Instalar grava a config na pasta do perfil: a que já tem uma só serve se for daqui, ou de um motor que não existe mais.
 // Config estragada de perfil que esta instalação já anotou também: o gateway a refaz. Sem config, a pasta vazia, a que só
@@ -128,7 +130,7 @@ const TEMPORARIO_DA_CONFIG = /^openclaw\.json\.[A-Za-z0-9]{6}$/;
 function exigirPerfilLivre(pasta, achado, { anotado, apagando }) {
   const OUTRO = `pode ser de outro OpenClaw seu. Não mexi em nada. Use outro "perfil" no config/cliente.json deste workspace ou, se essa pasta não serve mais, mude o nome dela`;
   if (achado.config === "falta") {
-    if (apagando || readdirSync(pasta).every((nome) => TEMPORARIO_DA_CONFIG.test(nome))) return;
+    if (apagando || readdirSync(pasta).every(ehTemporarioDaConfig)) return;
     throw new Error(`${pasta} já existe, sem openclaw.json mas com outros arquivos: ${OUTRO}`);
   }
   if (["daqui", "sumiu"].includes(achado.dono) || (anotado && achado.config === "ilegível")) return;
