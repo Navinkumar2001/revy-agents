@@ -5,6 +5,7 @@ import { marcaFonte } from '/galaxia.mjs';
 import { nomeDaConta } from '/nomes-contas.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
 import { montarEsteira } from '/esteira-config.mjs';
+import { montarProspeccao } from '/prospeccao-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
 
 const raiz = document.getElementById('config');
@@ -69,6 +70,13 @@ if (inicial.esteira) {
   es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
 }
 
+// E o de Prospecção, as cinco seções dele (o bloco só vem com o módulo ligado).
+if (agente.prospeccao) {
+  const caixa = document.createElement('div'); caixa.id = 'prospeccao';
+  document.getElementById('barra-salvar').before(caixa);
+  es = montarProspeccao({ raiz: caixa, agente: id, bloco: agente.prospeccao, opcoes, csrf, aoMudar: () => { salvar.disabled = false; } });
+}
+
 // As contas que sumiram ficam no fim do bloco de contas, junto das outras.
 const sumidasUl = document.getElementById('sumidas');
 if (sumidasUl) { const bloco = raiz.querySelector('[data-af=contas]')?.closest('.af-bloco'); if (bloco) bloco.append(sumidasUl); }
@@ -84,7 +92,7 @@ salvar.addEventListener('click', async () => {
   f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true;
   try {
     const mais = es?.estado();
-    await enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado() });
+    await enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), ...mais } : f.estado() });
     // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
     const salvo = f.estado();
     agente = { ...agente, nome: salvo.nome.trim() };
@@ -93,9 +101,10 @@ salvar.addEventListener('click', async () => {
     const abrir = document.getElementById('apagar-abrir'); if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
     document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
     pintarRetrato(salvo.personagem);
-    f.travar(false); es?.travar(false); aviso('Salvo');
+    f.travar(false); es?.travar(false); aviso(es?.falta?.() || 'Salvo');
   } catch (e) {
-    f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
+    f.travar(false); es?.travar(false); salvar.disabled = false;
+    if (!es?.apontar?.(e.message)) { erro.textContent = e.message; erro.hidden = false; }
   }
 });
 

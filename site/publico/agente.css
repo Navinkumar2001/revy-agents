@@ -12,10 +12,10 @@
   .config{display:block;column-count:2;column-gap:var(--gap-cartoes)}
   #form{display:contents}
   .config>.bloco,#form>.af-bloco,.config>#sumidas{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
-  .config>h1,.config>.voltar,#form>.af-bloco:first-child,#esteira,.config>.apagar-bloco{column-span:all}
+  .config>h1,.config>.voltar,#form>.af-bloco:first-child,#esteira,#prospeccao,.config>.apagar-bloco{column-span:all}
   .config>h1{margin:0 0 14px}
   /* A margem de baixo do último cartão de uma coluna se perde na quebra: quem atravessa as colunas leva o espaço dos dois lados. */
-  #esteira,.config>.apagar-bloco{margin:var(--gap-cartoes) 0}
+  #esteira,#prospeccao,.config>.apagar-bloco{margin:var(--gap-cartoes) 0}
   .config>.voltar{display:block;margin-bottom:6px}
   .config .campo-m input,.config .campo-m textarea{max-width:none}
 }
@@ -103,4 +103,63 @@ body.casa:has(.config){overflow:visible}
   .tg-copias{grid-template-columns:minmax(0,max-content) auto;row-gap:4px}
   .tg-copia>span{grid-column:1 / -1;margin-top:6px}
   #telegram .tg-acoes .acao{flex:1}
+}
+
+/* Prospecção (prospeccao-config.mjs): cinco seções num cartão só, fechadas em uma linha cada. */
+.pc-secoes{margin:0;min-width:0;padding:4px 22px;border-radius:16px}
+.pc-secao+.pc-secao{border-top:1px solid var(--line)}
+.config .pc-secao h2{margin:0}
+.pc-abrir{width:100%;min-height:64px;padding:12px 0;display:flex;align-items:center;gap:14px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pc-abrir::after,.pc-secoes .linha[aria-expanded]::after{content:'';flex:none;width:8px;height:8px;margin:0 4px;border:solid var(--muted);border-width:0 1.7px 1.7px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s}
+.pc-abrir[aria-expanded=true]::after,.pc-secoes .linha[aria-expanded=true]::after{transform:rotate(225deg) translate(-2px,-2px)}
+.pc-textos{flex:1;min-width:0;display:grid;gap:2px}
+.pc-titulo{font-size:17px}
+.pc-resumo{font-size:14px;font-weight:500;letter-spacing:0;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.pc-resumo::first-letter{text-transform:uppercase}
+.pc-falta{flex:none;font-size:13px;font-weight:600;letter-spacing:0;color:var(--amber)}
+.pc-corpo{padding:0 0 22px;display:grid;grid-template-columns:minmax(0,1fr);gap:0 40px}
+.pc-forma fieldset{border:0;margin:0;padding:0;min-width:0}
+.pc-forma fieldset:focus{outline:0}
+.config .pc-campo{align-content:start;margin:14px 0 0}
+.pc-campo>label{font-size:14px;font-weight:600;color:var(--ink)}
+.pc-campo input:not([type=checkbox]),.pc-campo select,.pc-campo textarea{width:100%;min-width:0;min-height:44px}
+.pc-campo select{border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);padding:9px 12px;font:15px/1.5 Manrope,system-ui,sans-serif;text-overflow:ellipsis}
+.pc-campo input[type=number]{max-width:140px}
+.pc-campo textarea{min-height:96px;max-height:320px;field-sizing:content;overflow-wrap:anywhere}
+.pc-campo .pc-mono{font:500 14px/1.7 var(--mono)}
+.pc-campo [aria-invalid]{border-color:var(--red)}
+.pc-campo .erro{margin:0;overflow-wrap:anywhere}
+.pc-dica{font-size:13px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.config .pc-troca{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.pc-troca .pc-dica,.pc-troca .erro{grid-column:1/-1}
+.pc-marcas{display:flex;flex-wrap:wrap;gap:4px 20px}
+.pc-marcas label{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--ink);cursor:pointer}
+.pc-marcas input{width:18px;height:18px;margin:0;accent-color:var(--ink)}
+.pc-pe{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.pc-secoes .acao,.casa .config .pc-secoes .acao.pri{min-height:44px;padding:9px 16px;font-size:14px}
+.pc-secoes .acao.pri:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line)}
+.pc-espera{display:grid;gap:10px;justify-items:start;padding-top:14px}
+.pc-por-nicho{margin-top:28px;padding-top:18px;border-top:1px solid var(--line)}
+.config .pc-por-nicho>.pc-campo{margin-top:0}
+.pc-por-nicho .pc-forma>.pc-dica{margin-top:12px}
+.pc-secoes .linhas>li{flex-wrap:wrap}
+.pc-secoes .linha{flex:1 0 100%;min-height:56px;font:inherit;color:inherit}
+.pc-secoes .linha .txt{overflow-wrap:anywhere}
+.pc-secoes .linha small{white-space:normal;font-weight:500}
+.pc-secoes li>.pc-forma,.pc-secoes li>.pc-texto{flex:0 0 100%;min-width:0;padding-bottom:20px}
+.pc-secoes li>.erro{flex:0 0 100%;margin:0 0 12px}
+[data-secao=nichos] .linhas+.acao{margin-top:14px}
+[data-secao=nichos] .linhas:empty+.acao{margin-top:0}
+.pc-texto .pc-campo textarea{min-height:220px;max-height:60vh}
+.pc-antigo{margin:8px 0 12px;max-height:40vh;overflow:auto;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--text);font:14px/1.6 Manrope,system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.pc-texto .acao+.pc-dica{margin-top:8px}
+@media(prefers-reduced-motion:reduce){.pc-abrir::after,.pc-secoes .linha[aria-expanded]::after{transition:none}}
+@media(min-width:1100px){
+  [data-secao=roda] .pc-corpo{grid-template-columns:repeat(3,minmax(0,1fr))}
+  [data-secao=nichos] .pc-corpo,[data-secao=textos] .pc-corpo{max-width:860px}
+  /* Busca e Fila: o que vale para o agente à esquerda, o nicho escolhido à direita. */
+  [data-secao=busca] .pc-corpo,[data-secao=fila] .pc-corpo{grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-secao=busca] .pc-banco,[data-secao=fila] .pc-banco{display:contents}
+  [data-secao=busca] .pc-corpo>*,[data-secao=fila] .pc-corpo>*,.pc-banco>.pc-forma{grid-column:1}
+  .pc-corpo .pc-por-nicho{grid-column:2;grid-row:1/span 9;margin:14px 0 0;padding:0 0 0 40px;border-top:0;border-left:1px solid var(--line)}
 }

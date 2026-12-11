@@ -18,8 +18,8 @@ function regexes(campo, lista) {
   if (!Array.isArray(lista) || lista.length > 20) throw erro(400, `O campo ${campo} deve ser uma lista de até 20 expressões.`);
   for (const r of lista) {
     if (!texto(r, 200) || r === "") throw erro(400, `O campo ${campo} tem uma expressão vazia ou com mais de 200 caracteres.`);
-    if (ANINHADO.test(r)) throw erro(400, `O campo ${campo} tem uma expressão com repetição aninhada: ${r.slice(0, 40)}`);
-    try { new RegExp(r, "i"); } catch { throw erro(400, `O campo ${campo} tem uma expressão que não compila: ${r.slice(0, 40)}`); }
+    if (ANINHADO.test(r)) throw erro(400, `O campo ${campo} tem uma expressão com repetição dentro de repetição: ${r.slice(0, 40)}`);
+    try { new RegExp(r, "i"); } catch { throw erro(400, `O campo ${campo} tem uma expressão escrita errado: ${r.slice(0, 40)}`); }
   }
   return [...lista];
 }
