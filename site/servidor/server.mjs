@@ -975,8 +975,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/composio/ligar') {
           if (!podeComposio()) throw erro(403,'Só o dono.');
-          const { mexidos } = await ligarComposio({raiz,env:env ?? process.env,url:dados.url,chave:dados.chave,buscar:buscarMcp,regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),reiniciar:() => reiniciar(['gateway'],{raiz})});
-          return json(200,{ok:true,commit:await gravarNoGit(mexidos)});
+          const { mexidos, erroAoReiniciar } = await ligarComposio({raiz,env:env ?? process.env,url:dados.url,chave:dados.chave,buscar:buscarMcp,regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),reiniciar:() => reiniciar(['gateway'],{raiz})});
+          return json(200,{ok:true,...(erroAoReiniciar && {aviso:'Ligado, mas o assistente não reiniciou sozinho. Tente de novo em instantes.'}),commit:await gravarNoGit(mexidos)});
         }
         if (['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'].includes(caminho)) {
           if (!podeComposio()) throw erro(403,'Só o dono.');

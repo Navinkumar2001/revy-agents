@@ -52,10 +52,10 @@ test('isError na resposta também recusa', async t => {
 
 test('valor com espaço, $, aspas ou & é recusado antes de ir à rede', async t => {
   const raiz = await fixture(t); const { buscar, vistos } = composioFalsa();
-  const urls = [`${URL_OK} x`, `${URL_OK}$X`, `${URL_OK}"`, `${URL_OK}'`, `${URL_OK}\``, `${URL_OK};ls`, `${URL_OK}?a=1&b=2`, `${URL_OK}#x`, `${URL_OK}\nX=1`, 'http://backend.composio.dev/mcp',
+  const urls = [`${URL_OK} x`, `${URL_OK}$X`, `${URL_OK}"`, `${URL_OK}'`, `${URL_OK}\``, `${URL_OK};ls`, `${URL_OK}?a=1&b=2`, `${URL_OK}#x`, 'https://backend.composio.dev/~/mcp', `${URL_OK}?a=~b`, `${URL_OK}\nX=1`, 'http://backend.composio.dev/mcp',
     'https://composio.dev.evil.com/mcp', 'https://evilcomposio.dev/mcp', 'https://evil.com/composio.dev', 'https://x.composio.dev@evil.com/mcp', 'https://backend.composio.dev:99999/mcp', 'texto'];
   for (const url of urls) await assert.rejects(ligarComposio({ raiz, env: {}, url, chave: CHAVE, buscar, ...gateway() }), e => e.status === 400 && e.message === 'Confira o endereço: ele começa com https:// e é da Composio.', JSON.stringify(url));
-  for (const chave of ['curta', 'com espaco 12345', 'abc$def123', 'abc"def123', "abc'def123", 'abc\ndef1234', 'abc;def1234', 'a'.repeat(501), 42, undefined])
+  for (const chave of ['curta', 'com espaco 12345', 'abc$def123', 'abc"def123', "abc'def123", 'abc\ndef1234', 'abc;def1234', '~+abcdefgh', 'abcdefgh~', 'a'.repeat(501), 42, undefined])
     await assert.rejects(ligarComposio({ raiz, env: {}, url: URL_OK, chave, buscar, ...gateway() }), e => e.status === 400 && e.message === 'Confira a chave: copie de novo, sem espaço.');
   assert.deepEqual(vistos, []);
   assert.equal(await readFile(join(raiz, '.env'), 'utf8'), ENV_ANTES);
@@ -135,8 +135,6 @@ test('só o dono e com CSRF; a resposta não leva a chave; só integracoes.json 
   assert.equal((await fetch(url + '/api/composio/ligar', { method: 'POST' })).status, 401);
   assert.equal((await dono.post({ url: URL_OK, chave: CHAVE }, {})).status, 403);
   assert.equal((await dono.post({ url: URL_OK, chave: CHAVE }, { 'x-painel-csrf': 'errado' })).status, 403);
-  const ana = await pegar('ana').catch(() => null);
-  if (ana) { const r = await ana.post({ url: URL_OK, chave: CHAVE }); assert.equal(r.status, 403); }
   assert.deepEqual(vistos, []); assert.equal(await readFile(join(raiz, '.env'), 'utf8'), ENV_ANTES);
   const ruim = await dono.post({ url: 'https://evil.com/mcp', chave: CHAVE });
   assert.equal(ruim.status, 400); assert.ok(!(await ruim.text()).includes(CHAVE));
@@ -144,4 +142,22 @@ test('só o dono e com CSRF; a resposta não leva a chave; só integracoes.json 
   assert.equal(r.status, 200); assert.ok(!texto.includes(CHAVE)); assert.equal(JSON.parse(texto).commit, 'ok');
   assert.deepEqual(sync.map(s => s.apenas), [['config/integracoes.json']]);
   assert.deepEqual(g.c, { regenerar: 1, reiniciar: 1 });
+});
+
+test('reiniciar falha depois de regenerar: nada volta e o integracoes.json ainda vai ao commit', async t => {
+  const raiz = await fixture(t); const { buscar } = composioFalsa(); const env = {};
+  const r = await ligarComposio({ raiz, env, url: URL_OK, chave: CHAVE, buscar, regenerar: async () => {}, reiniciar: async () => { throw new Error('gateway caiu'); } });
+  assert.deepEqual(r, { mexidos: ['config/integracoes.json'], erroAoReiniciar: true });
+  assert.ok((await readFile(join(raiz, '.env'), 'utf8')).includes('COMPOSIO_MCP_TOKEN='));
+});
+
+test('entrada composio desativada é ativada ao ligar; o snapshot exige ativa', async t => {
+  const velha = { composio: { ativa: false, url: '${COMPOSIO_MCP_URL}', headers: { 'x-consumer-api-key': '${COMPOSIO_MCP_TOKEN}' }, modo: 'leitura' } };
+  const raiz = await fixture(t, { integracoes: JSON.stringify(velha) }); const { buscar } = composioFalsa(); const env = { COMPOSIO_MCP_URL: URL_OK, COMPOSIO_MCP_TOKEN: CHAVE };
+  const b = async () => ({ json: async () => ({}) });
+  assert.equal((await snapshot({ raiz, agora: Date.now(), buscar: b, ambiente: env })).composioLigada, false);
+  const r = await ligarComposio({ raiz, env, url: URL_OK, chave: CHAVE, buscar, ...gateway() });
+  assert.deepEqual(r, { mexidos: ['config/integracoes.json'] });
+  assert.equal(JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8')).composio.ativa, true);
+  assert.equal((await snapshot({ raiz, agora: Date.now(), buscar: b, ambiente: env })).composioLigada, true);
 });

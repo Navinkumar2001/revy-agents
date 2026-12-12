@@ -581,7 +581,7 @@ export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = pr
     crons,
     skills,
     conexoes,
-    composioLigada: !!ambiente.COMPOSIO_MCP_URL && !!ambiente.COMPOSIO_MCP_TOKEN && Object.hasOwn(manifesto, 'composio'),
+    composioLigada: !!ambiente.COMPOSIO_MCP_URL && !!ambiente.COMPOSIO_MCP_TOKEN && Object.hasOwn(manifesto, 'composio') && manifesto.composio?.ativa !== false,
     ...agentesDoMapa({ raiz, pessoa, pessoas, conexoes }),
     consumo,
     atividade: atividade.slice(0, 30),
