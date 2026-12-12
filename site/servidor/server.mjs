@@ -65,7 +65,7 @@ import { homedir } from 'node:os';
 import { criarTela } from './tela-vps.mjs';
 import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CONECTE_UM_MODELO, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CONECTE_UM_MODELO, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
 import { botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
@@ -1145,7 +1145,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const motor = await motorDaConversa(dados,quem);
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
           const modeloCC = dados.modelo === undefined || dados.modelo === null ? CLAUDE_CODE.ref : dados.modelo;
-          if (!ehClaudeCode(modeloCC) || (modeloCC === CLAUDE_CODE_DEEPSEEK.ref && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude Code.');
+          if (!ehClaudeCode(modeloCC) || (ehClaudeCodeOpencode(modeloCC) && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude Code.');
           const comConta = contasClaudeLigado() && modeloCC === CLAUDE_CODE.ref;
           // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador. Ligado, a mesma regra
           // do navegador: a escolhida e, sem ela (aba aberta antes de ligar), a padrão do registro; conta que sumiu cai com aviso.

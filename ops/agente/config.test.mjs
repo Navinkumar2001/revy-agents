@@ -41,6 +41,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
     ] }, 'opencode-go': { baseUrl: 'https://opencode.ai/zen/go/v1', api: 'openai-completions', models: [
       { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', reasoning: true, input: ['text', 'image'], contextWindow: 400000, maxTokens: 384000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['low', 'high', 'max'] } },
+      { id: 'muse-ember-1.1-free', name: 'Muse Ember 1.1', reasoning: true, input: ['text'], contextWindow: 1000000, maxTokens: 64000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['max'] } },
       { id: 'muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', reasoning: true, input: ['text'], contextWindow: 256000, maxTokens: 64000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] } },
       { id: 'mimo-v2.6-flash', name: 'MiMo V2.6 Flash', reasoning: true, input: ['text', 'image'], contextWindow: 256000, maxTokens: 64000 },
     ] } } },
@@ -71,6 +72,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           'anthropic/claude-opus-5-5': { params: { thinking: 'medium' } },
           'anthropic/claude-sonnet-5-5': { params: { thinking: 'high' } },
           'anthropic/claude-haiku-5-5': { params: { thinking: 'medium' } },
+          'opencode-go/muse-ember-1.1-free': { params: { thinking: 'max' } },
           'opencode-go/muse-spark-1.3-contributor': { params: { thinking: 'medium' } },
           'opencode-go/mimo-v2.6-flash': { params: { thinking: 'off' } },
         },

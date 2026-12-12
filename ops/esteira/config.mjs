@@ -1,7 +1,7 @@
 // Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas, freios, modelos e as regras de repo, push, main e brain.
 import { spawnSync } from "node:child_process";
 import { erro } from "../comum/util.mjs";
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, SEM_CHAVE_DO_DEEPSEEK, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCodeOpencode, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
@@ -76,14 +76,14 @@ export function podeMandarNaMain(repo, regras) {
 // Modelo e esforço do card, gravados na criação: os mesmos `claude` do seletor da conversa. O Claude Code roda na conta do
 // card, sem --model; o Claude Code (DeepSeek) só existe com a chave do OpenCode no ambiente. O OpenClaw (DeepSeek V4.1
 // Flash) não entra: a esteira é o `claude` CLI num worktree.
-const DA_ESTEIRA = [CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK];
+const DA_ESTEIRA = [CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CLAUDE_CODE];
 export const modelosDaEsteira = (env = process.env) =>
-  DA_ESTEIRA.filter((m) => m !== CLAUDE_CODE_DEEPSEEK || temClaudeCodeDeepseek(env)).map(({ ref, nome, esforcos, padrao }) => ({ ref, nome, esforcos: [...esforcos], padrao }));
+  DA_ESTEIRA.filter((m) => !ehClaudeCodeOpencode(m.ref) || temClaudeCodeDeepseek(env)).map(({ ref, nome, esforcos, padrao }) => ({ ref, nome, esforcos: [...esforcos], padrao }));
 // Sem modelo, o Claude Code; sem esforço, o padrão do modelo. O resto dá 400.
 export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
   const m = DA_ESTEIRA.find((x) => x.ref === (modelo ?? CLAUDE_CODE.ref));
   if (!m) throw erro(400, "Modelo inválido.");
-  if (m === CLAUDE_CODE_DEEPSEEK && !temClaudeCodeDeepseek(env)) throw erro(400, SEM_CHAVE_DO_DEEPSEEK);
+  if (ehClaudeCodeOpencode(m.ref) && !temClaudeCodeDeepseek(env)) throw erro(400, SEM_CHAVE_DO_DEEPSEEK);
   const e = esforco ?? m.padrao;
   if (!m.esforcos.includes(e)) throw erro(400, "Esforço indisponível para esse modelo.");
   return { modelo: m.ref, esforco: e };
@@ -94,6 +94,7 @@ export const aliasAntigo = (m) => ALIASES_ANTIGOS.includes(m);
 // O nome que o seletor travado mostra. Card antigo sem modelo rodou no Claude Code da conta; com alias, diz qual.
 export function nomeDoModeloDoCard(modelo) {
   if (modelo === CLAUDE_CODE_DEEPSEEK.ref) return CLAUDE_CODE_DEEPSEEK.nome;
+  if (modelo === CLAUDE_CODE_EMBER.ref) return CLAUDE_CODE_EMBER.nome;
   if (aliasAntigo(modelo)) return `${CLAUDE_CODE.nome} (${modelo[0].toUpperCase()}${modelo.slice(1)})`;
   return CLAUDE_CODE.nome;
 }

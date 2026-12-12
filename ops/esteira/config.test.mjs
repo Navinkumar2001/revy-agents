@@ -144,11 +144,11 @@ test("reposDoPedido: slug hostil não sai", () => {
   assert.deepEqual(reposDoPedido(undefined), []);
 });
 
-test("modelosDaEsteira: o Claude Code e, só com a chave do OpenCode, o Claude Code (DeepSeek); nunca o OpenClaw", () => {
-  assert.deepEqual(modelosDaEsteira({}), [{ ref: "claude-code", nome: "Claude Code", esforcos: ["low", "medium", "high", "xhigh", "max"], padrao: "high" }]);
+test("modelosDaEsteira: Claude e, só com a chave do OpenCode, DeepSeek e Ember (todos no Claude Code); nunca o OpenClaw", () => {
+  assert.deepEqual(modelosDaEsteira({}), [{ ref: "claude-code", nome: "Claude", esforcos: ["low", "medium", "high", "xhigh", "max"], padrao: "high" }]);
   assert.deepEqual(modelosDaEsteira({ OPENCODE_API_KEY: "  " }).map((m) => m.ref), ["claude-code"]);
   const com = modelosDaEsteira({ OPENCODE_API_KEY: "oc" });
-  assert.deepEqual(com.map((m) => [m.ref, m.nome, m.padrao]), [["claude-code", "Claude Code", "high"], ["claude-code-deepseek", "Claude Code (DeepSeek)", "high"]]);
+  assert.deepEqual(com.map((m) => [m.ref, m.nome, m.padrao]), [["claude-code-deepseek", "DeepSeek", "high"], ["claude-code-ember", "Ember", "high"], ["claude-code", "Claude", "high"]]);
   assert.deepEqual(com[1].esforcos, ["low", "medium", "high", "xhigh", "max"]);
 });
 
@@ -165,16 +165,19 @@ test("escolhaDoCard: sem modelo, o Claude Code no esforço padrão; fora da list
   for (const esforco of ["off", "minimal", "", "MAX", 3]) {
     assert.throws(() => escolhaDoCard({ modelo: "claude-code", esforco }, env), status400("Esforço indisponível para esse modelo."), String(esforco));
   }
-  assert.throws(() => escolhaDoCard({ modelo: "claude-code-deepseek" }, {}), status400("O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS."));
+  assert.deepEqual(escolhaDoCard({ modelo: "claude-code-ember" }, env), { modelo: "claude-code-ember", esforco: "high" });
+  assert.throws(() => escolhaDoCard({ modelo: "claude-code-deepseek" }, {}), status400("Este modelo precisa da OPENCODE_API_KEY no .env da VPS."));
+  assert.throws(() => escolhaDoCard({ modelo: "claude-code-ember" }, {}), status400("Este modelo precisa da OPENCODE_API_KEY no .env da VPS."));
 });
 
 test("nomeDoModeloDoCard: o nome do seletor; card antigo sem modelo rodou no Claude Code, com alias diz qual", () => {
-  assert.equal(nomeDoModeloDoCard("claude-code"), "Claude Code");
-  assert.equal(nomeDoModeloDoCard("claude-code-deepseek"), "Claude Code (DeepSeek)");
-  assert.equal(nomeDoModeloDoCard(null), "Claude Code");
-  assert.equal(nomeDoModeloDoCard("opus"), "Claude Code (Opus)");
-  assert.equal(nomeDoModeloDoCard("haiku"), "Claude Code (Haiku)");
-  assert.equal(nomeDoModeloDoCard("<b>x</b>"), "Claude Code");
+  assert.equal(nomeDoModeloDoCard("claude-code"), "Claude");
+  assert.equal(nomeDoModeloDoCard("claude-code-deepseek"), "DeepSeek");
+  assert.equal(nomeDoModeloDoCard("claude-code-ember"), "Ember");
+  assert.equal(nomeDoModeloDoCard(null), "Claude");
+  assert.equal(nomeDoModeloDoCard("opus"), "Claude (Opus)");
+  assert.equal(nomeDoModeloDoCard("haiku"), "Claude (Haiku)");
+  assert.equal(nomeDoModeloDoCard("<b>x</b>"), "Claude");
 });
 
 test("aliasAntigo: os aliases dos cards de antes de 11 dez continuam valendo só na execução", () => {
