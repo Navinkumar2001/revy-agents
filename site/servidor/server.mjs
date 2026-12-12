@@ -26,7 +26,7 @@ import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { criarCanalWhatsapp } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
-import { lerPassos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
+import { lerPassos, lerTurnoAtual, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
 import { segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarAvisos } from '../../ops/esteira/avisos.mjs';
@@ -685,6 +685,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!/^[0-9a-f-]{36}$/i.test(conversa ?? '')) return json(400,{erro:'Conversa inválida.'});
             if (!(await daPessoa(conversa.toLowerCase(), quem))) return json(404,{erro:'Conversa não encontrada.'});
             resposta.setHeader('Cache-Control','no-store');
+            // `desde=turno`: o turno em andamento desde o começo (a conversa reaberta depois de um F5 redesenha o que já houve).
+            if (q.get('desde') === 'turno') return json(200,lerTurnoAtual(estadoOpenClaw ?? estadoDoOpenClaw(),conversa));
             return json(200,lerPassos(estadoOpenClaw ?? estadoDoOpenClaw(),conversa,Number(q.get('desde') ?? -1)));
           }
           // Pedidos de aprovação desta conversa (ops/aprovacao/aprovacao.mjs): o cartão pergunta o estado ao abrir e ao esperar.

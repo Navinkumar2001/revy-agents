@@ -1112,7 +1112,8 @@ function anexarPassos(div, m) {
   if (card) div.querySelector('.cv-corpo').prepend(card);
 }
 // Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
-function acompanhar(pendente, id) {
+// `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
+function acompanhar(pendente, id, { retomar = false } = {}) {
   const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), abertos = new Set(), fechados = new Set();
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null;
   // Ao vivo: um cartão só (cartão de status), criado no primeiro passo; até lá ficam os três pontinhos.
@@ -1147,7 +1148,10 @@ function acompanhar(pendente, id) {
       pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
-  const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=-1`).then(r => { pos = r.pos; }, () => { pos = 0; });
+  const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
+    pos = r.pos;
+    if (retomar && r.eventos?.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
+  }, () => { pos = 0; });
   const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, 700);
   return {
     estado,
@@ -1649,7 +1653,7 @@ async function criarPedido(pedido) {
 function adotarEtapa(t) {
   const id = t.conversa, pendente = digitando(false);
   cartoes.add(id);
-  emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id), remoto: true, claudeCode: true, card: t.card });
+  emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true }), remoto: true, claudeCode: true, card: t.card });
   if (id === conversa) { $('conversa').append(pendente); rolar(); controles(); }
 }
 async function terminarEtapa(id, t) {
@@ -1935,7 +1939,7 @@ async function adotarAndamento() {
     else Object.assign(entrada, escolhas);
     if (entrada.mensagens.at(-1)?.role !== 'user') entrada.mensagens = [...entrada.mensagens, pergunta];
     const pendente = digitando(false);
-    emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id), remoto: true, claudeCode: t.claudeCode === true });
+    emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true }), remoto: true, claudeCode: t.claudeCode === true });
   }
   vigiarRemotos();
 }
