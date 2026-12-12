@@ -30,7 +30,7 @@ import { lerCliente } from "../comum/cliente.mjs";
 import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
-import { conexoesDaEntrada } from "../conexoes/conexoes-da-entrada.mjs";
+import { conexoesDaEntrada, diretasVivas, substituidas } from "../conexoes/conexoes-da-entrada.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -203,16 +203,19 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const servidoresTs = nomes.filter((p) => comToken.includes(p) && pessoas[p].timesheet);
   const voz = modulos?.voz === true && vozComChave === true;
   // A Composio (modo "leitura") não tem servidor único: é um adaptador por entrada, logo abaixo.
+  // `agentes` traz `__donas` (lerDonas(raiz).contas) e `__migrado`; sem eles o registro conta como não migrado e vazio.
+  const { __donas: donas = {}, __migrado: migrado = false, ...doArquivo } = agentes ?? {};
+  // Troca na leitura: o login direto só vale enquanto a Composio não tem conta do app; o github_escrita, sem GitHub nela.
+  const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas);
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) {
     if (modo === "leitura") continue;
+    if (servidor.login === "oauth" && !vivas.includes(nome)) continue;
     servers[nome] = servidor.login ? { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: nome } } : servidor;
   }
 
   // Entradas: a Revy de cada pessoa e os agentes que ela usa (agentesDaPessoa: o dono usa todos; o colaborador, os que o
   // dono liberou). As conexões de cada uma saem da regra única (conexoesDaEntrada, com os dois portões do colaborador).
-  // `agentes` traz `__donas` (lerDonas(raiz).contas) e `__migrado`; sem eles o registro conta como não migrado e vazio, e
-  // só a Revy do dono fica com a Composio, ao vivo, como antes.
-  const { __donas: donas = {}, __migrado: migrado = false, ...doArquivo } = agentes ?? {};
+  // Sem `__donas`/`__migrado` só a Revy do dono fica com a Composio, ao vivo, como antes.
   const registroAgentes = { [REVY]: { contas: "todas" }, ...doArquivo };
   const diretas = Object.keys(externas).filter((n) => externas[n].login === "oauth");
   const agentesDasPessoas = nomes.flatMap((p) => agentesDaPessoa(pessoas[p], registroAgentes)
@@ -247,7 +250,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 
   // GitHub escrita direto (sem Composio): o token vai por referência e o servidor lê do ambiente. Cada tool pede "sim".
-  const escreve = !!dono && github === true;
+  const escreve = !!dono && github === true && substituidas(donas, diretas).github === null;
   if (escreve) servers.github_escrita = {
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],

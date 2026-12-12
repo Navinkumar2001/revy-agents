@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conexoesDaEntrada, lerConexoes, VAZIO } from './conexoes-da-entrada.mjs';
+import { conexoesDaEntrada, diretasVivas, lerConexoes, substituidas, VAZIO } from './conexoes-da-entrada.mjs';
 
 // Registro de teste: dono "gustavo"; colaboradora "ana", liberada só para "financas", com ficha [gmail_eq, gmail_eq3, gmail_meu].
 // "financas" tem duas contas da equipe (gmail_eq na ficha da ana, gmail_eq2 fora), a só-minha do dono e duas especiais;
@@ -205,4 +205,56 @@ test('conta removida que ficou em semContas ou em contas é ignorada', () => {
 test('Revy da colaboradora continua sem conta, mesmo com semContas vazio e conta da equipe na ficha', () => {
   const agentes = { ...base.agentes, revy: { contas: 'todas', semContas: [] } };
   assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'ana', a: 'revy' }), VAZIO);
+});
+
+// ---- Troca: GitHub e logins diretos viram a conta da Composio quando ela existe ----
+const comGit = { ...base.donas, github_a: { toolkit: 'github', dona: 'empresa', apelido: 'Org' }, github_b: { toolkit: 'github', dona: 'gustavo', apelido: 'Meu' }, github_c: { toolkit: 'github', dona: 'ana', apelido: 'Dela' } };
+
+test('substituidas e diretasVivas', () => {
+  assert.deepEqual(substituidas(base.donas, ['linear']), { github: null, diretas: {} });
+  assert.deepEqual(substituidas(comGit, ['linear']), { github: ['github_a', 'github_b', 'github_c'], diretas: {} });
+  const comLin = { ...base.donas, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } };
+  assert.deepEqual(substituidas(comLin, ['linear', 'notion']).diretas, { linear: ['linear_x'] });
+  assert.deepEqual(diretasVivas(['linear', 'notion'], comLin), ['notion']);
+  assert.deepEqual(diretasVivas(['linear'], base.donas), ['linear']);
+});
+
+test('sem GitHub na Composio: github segue especial', () => {
+  const r = conexoesDaEntrada({ ...base, p: 'gustavo', a: 'revy' });
+  assert.equal(r.github, true);
+  assert.deepEqual(r.diretas, ['linear']);
+});
+
+test('com GitHub na Composio: quem tinha "github" recebe as contas GitHub; github_escrita não sobra', () => {
+  const agentes = { ...base.agentes, dev: { contas: ['github', 'gmail_meu'] } };
+  const r = conexoesDaEntrada({ ...base, donas: comGit, agentes, pessoas: { ...base.pessoas, gustavo: { dono: true } }, p: 'gustavo', a: 'dev' });
+  assert.equal(r.github, false);
+  assert.deepEqual(r.composio, ['github_a', 'github_b', 'gmail_meu']);
+  const revy = conexoesDaEntrada({ ...base, donas: comGit, p: 'gustavo', a: 'revy' });
+  assert.equal(revy.github, false);
+  assert.ok(revy.composio.includes('github_a') && revy.composio.includes('github_b'));
+});
+
+test('Linear direto vive até existir conta linear; depois some e a conta Composio entra', () => {
+  const agentes = { ...base.agentes, ag: { contas: ['linear'] } };
+  const antes = conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'ag' });
+  assert.deepEqual(antes.diretas, ['linear']);
+  const donas = { ...base.donas, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } };
+  const depois = conexoesDaEntrada({ ...base, donas, agentes, p: 'gustavo', a: 'ag' });
+  assert.deepEqual(depois.diretas, []);
+  assert.deepEqual(depois.composio, ['linear_x']);
+  assert.deepEqual(conexoesDaEntrada({ ...base, donas, p: 'gustavo', a: 'revy' }).diretas, []);
+});
+
+test('GitHub "Só minha" de outra dona não entra pela troca; Revy da colaboradora segue vazia', () => {
+  const agentes = { ...base.agentes, dev: { contas: ['github'] } };
+  const r = conexoesDaEntrada({ ...base, donas: comGit, agentes, p: 'gustavo', a: 'dev' });
+  assert.ok(!r.composio.includes('github_c'));
+  assert.deepEqual(conexoesDaEntrada({ ...base, donas: comGit, p: 'ana', a: 'revy' }), VAZIO);
+});
+
+test('semContas da Revy: os ids que trocaram seguem as próprias entradas', () => {
+  const agentes = { ...base.agentes, revy: { contas: 'todas', semContas: ['github', 'github_a'] } };
+  const r = conexoesDaEntrada({ ...base, donas: comGit, agentes, p: 'gustavo', a: 'revy' });
+  assert.ok(!r.composio.includes('github_a') && r.composio.includes('github_b'));
 });
