@@ -7,18 +7,25 @@ export const ESPERA_MS = 10 * 60_000;
 export const TIMEOUT_DO_HOOK_S = 900;
 
 const MOTIVO_RECUSA = "Recusado por quem aprova. Não fiz.";
+const MOTIVO_USADO = "Esse sim já foi usado por outra chamada. Não fiz. Peça de novo se quiser repetir.";
 const MOTIVO_PRAZO = "Ninguém respondeu em 10 min. Não fiz. Se aprovarem depois, refaça a mesma chamada.";
 
 // `mcp__composio__X` vira `composio_<entrada>__X` (o nome do OpenClaw, que o cartão usa para mostrar a conta);
 // `mcp__<nome>__x` (login direto) vira `<nome>__x`.
-export function nomeDoPedido(tool, entrada) {
-  const m = /^mcp__(.+?)__(.+)$/.exec(String(tool ?? ""));
-  if (!m) return String(tool ?? "");
-  return m[1] === "composio" ? `composio_${entrada}__${m[2]}` : `${m[1]}__${m[2]}`;
+// O servidor sai da lista de conexões (o nome pode ter `__` ou terminar em `_`): vale o prefixo mais longo.
+export const servidorDaTool = (tool, conexoes) =>
+  [...(conexoes ?? [])].sort((a, b) => b.length - a.length).find((n) => String(tool ?? "").startsWith(`mcp__${n}__`)) ?? null;
+
+export function nomeDoPedido(tool, entrada, conexoes) {
+  const t = String(tool ?? "");
+  const srv = conexoes ? servidorDaTool(t, conexoes) : /^mcp__(.+?)__/.exec(t)?.[1];
+  if (!srv || !t.startsWith(`mcp__${srv}__`)) return t;
+  const resto = t.slice(`mcp__${srv}__`.length);
+  return srv === "composio" ? `composio_${entrada}__${resto}` : `${srv}__${resto}`;
 }
 
-export async function esperarAprovacao({ registro, entrada, sessao, tool, params, pessoas, lerAgentes, raiz, aoPedido = () => {}, agora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), prazoMs = ESPERA_MS, intervaloMs = 2000 }) {
-  const toolName = nomeDoPedido(tool, entrada);
+export async function esperarAprovacao({ registro, entrada, sessao, tool, params, pessoas, lerAgentes, raiz, conexoes, aoPedido = () => {}, agora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), prazoMs = ESPERA_MS, intervaloMs = 2000 }) {
+  const toolName = nomeDoPedido(tool, entrada, conexoes);
   const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code" };
   const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada }, agora());
   if (r.passa) return { passa: true };
@@ -31,9 +38,10 @@ export async function esperarAprovacao({ registro, entrada, sessao, tool, params
     if (atual?.estado === "aceito") {
       // Consome o "sim" (uma vez só); se outro hook levou antes, vira pedido novo e a chamada nega.
       const c = await conferir(registro, { ...chamada, agente: entrada, aprovador: r.aprovador ?? null }, agora());
-      return c.passa ? { passa: true } : { passa: false, motivo: MOTIVO_PRAZO };
+      return c.passa ? { passa: true } : { passa: false, motivo: MOTIVO_USADO };
     }
     if (atual?.estado === "recusado") return { passa: false, motivo: MOTIVO_RECUSA };
-    if (!atual || atual.estado === "expirado" || atual.estado === "usado" || agora() >= limite) return { passa: false, motivo: MOTIVO_PRAZO };
+    if (atual?.estado === "usado") return { passa: false, motivo: MOTIVO_USADO };
+    if (!atual || atual.estado === "expirado" || agora() >= limite) return { passa: false, motivo: MOTIVO_PRAZO };
   }
 }

@@ -28,6 +28,21 @@ test('nomeDoPedido: composio ganha a conta da entrada; login direto mantém o no
   assert.equal(nomeDoPedido('mcp__github_escrita__gravar_arquivo', 'gustavo'), 'github_escrita__gravar_arquivo');
 });
 
+test('nomeDoPedido: nome de servidor com __ ou terminado em _ acha o servidor pela lista', () => {
+  assert.equal(nomeDoPedido('mcp__a__b__acao_criar', 'gustavo', ['a', 'a__b']), 'a__b__acao_criar');
+  assert.equal(nomeDoPedido('mcp__linear___acao_criar', 'gustavo', ['linear_']), 'linear___acao_criar');
+  assert.equal(nomeDoPedido('mcp__composio__X_SEND', 'ana', ['composio', 'linear']), 'composio_ana__X_SEND');
+});
+
+test('sim já consumido por outra chamada: motivo próprio, não o do prazo', async () => {
+  const { reg, esperar, relogio } = montar();
+  const r = await esperar({ aoPedido: async (a) => {
+    await decidir(reg, { id: a.id, pessoa: 'gustavo', decisao: 'aceitar' }, relogio());
+    const l = reg.linhas.get(a.id); reg.linhas.set(a.id, { ...l, estado: 'usado', usado: relogio() });
+  } });
+  assert.equal(r.passa, false); assert.match(r.motivo, /já foi usado/);
+});
+
 test('leitura passa sem pedido', async () => {
   const { reg, esperar } = montar();
   assert.deepEqual(await esperar({ tool: 'mcp__composio__GMAIL_FETCH_EMAILS' }), { passa: true });
@@ -97,6 +112,13 @@ test('hook de verdade: tool de fora das conexões passa; leitura de conexão pas
   assert.equal(r.status, 2);
   const r2 = hook(JSON.stringify({ tool_name: 'mcp__linear__criar_issue', tool_input: {} }));
   assert.equal(r2.status, 2);
+});
+
+test('hook de verdade: servidor com __ ou terminado em _ também pede o sim (nega com banco fora)', () => {
+  const args = (c) => ['--raiz', '/nao-existe', '--estado', '/nao-existe', '--entrada', 'gustavo', '--sessao', 's', '--conexoes', c];
+  assert.equal(hook(JSON.stringify({ tool_name: 'mcp__linear___acao_criar_issue', tool_input: {} }), args('linear_')).status, 2);
+  assert.equal(hook(JSON.stringify({ tool_name: 'mcp__a__b__acao_criar_issue', tool_input: {} }), args('a__b')).status, 2);
+  assert.equal(hook(JSON.stringify({ tool_name: 'mcp__a__b__acao_criar_issue', tool_input: {} }), args('linear')).status, 0);
 });
 
 test('hook de verdade: sem argumentos obrigatórios nega', () => {

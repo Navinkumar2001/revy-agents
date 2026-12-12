@@ -1140,3 +1140,17 @@ test('enviar com conexão: o hook de aprovação vai nas settings, com a entrada
   assert.match(h.hooks[0].command, new RegExp(`"--entrada" "ana--financas" "--sessao" "${CONVERSA}"`));
   assert.equal(h.hooks[0].timeout, 900);
 });
+
+for (const [etapa, comHook] of [['dev', true], ['qa', false]]) {
+  test(`rodarEtapa ${etapa}: ${comHook ? 'o hook de aprovação leva a pessoa do card e a sessão' : 'sem servidores de conta, sem hook'}`, async (t) => {
+    const raiz = raizComAgentes(t), chamadas = [];
+    process.env.COMPOSIO_MCP_URL_TESTE = 'u'; process.env.COMPOSIO_MCP_TOKEN_TESTE = 't';
+    t.after(() => { delete process.env.COMPOSIO_MCP_URL_TESTE; delete process.env.COMPOSIO_MCP_TOKEN_TESTE; });
+    const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo, reposDir: join(raiz, 'repos'), clonar: async () => {} });
+    await cc.rodarEtapa({ card: { ...CARD, pessoa: 'ana', agente: 'financas' }, etapa, texto: '/x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+    const h = chamadas[0].settings.hooks?.PreToolUse?.find((x) => x.matcher.startsWith('mcp__'));
+    if (!comHook) return assert.equal(h, undefined);
+    assert.match(h.hooks[0].command, new RegExp(`"--entrada" "ana--financas" "--sessao" "${CONVERSA}"`));
+  });
+}
