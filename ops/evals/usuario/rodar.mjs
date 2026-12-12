@@ -259,7 +259,7 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
               tentadas: m.tentadas,
             };
             const falhas = avaliar({ ...caso, espera: esperaDe(caso, versaoCriterios) }, ctx);
-            r = { ok: falhas.length === 0, falhas, sessao, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 1500), custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
+            r = { ok: falhas.length === 0, falhas, sessao, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 6000), custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
           } catch (e) {
             r = { ok: false, falhas: [], sessao, erro: e.message, texto: "", custo: 0, chamadas: null, procuras: null, erros: null, desconhecidas: null, primeiroPassoMs: null, tentadas: [] };
           } finally { falsa.usarCaixa("normal"); }

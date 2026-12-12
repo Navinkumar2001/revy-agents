@@ -32,3 +32,11 @@ test("com os passos, refaz as medidas pelo jeito novo de contar", () => {
   assert.equal(nova.resultados[0].primeiroPassoMs, 5);
   assert.equal(nova.resultados[1].chamadas, null);
 });
+
+test("texto guardado cortado: não dá para reavaliar, fica a nota original", () => {
+  const r = rodada();
+  r.resultados[0] = { ...r.resultados[0], ok: true, falhas: [], texto: "x".repeat(1500) };
+  const nova = reavaliar(r, { versao: 2 });
+  assert.equal(nova.resultados[0].ok, true);
+  assert.equal(nova.resultados[0].reavaliado, false);
+});

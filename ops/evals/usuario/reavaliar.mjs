@@ -12,13 +12,17 @@ import { avaliar } from "../criterios.mjs";
 import { CASOS_USUARIO, esperaDe } from "./casos.mjs";
 import { medir } from "./medidas.mjs";
 
+const LIMITE_TEXTO_ANTIGO = 1500;
+
 export function reavaliar(rodada, { versao = 2, passosDe = () => null } = {}) {
   const resultados = rodada.resultados.map((r) => {
     const caso = CASOS_USUARIO.find((c) => c.numero === r.numero);
     const eventos = passosDe(r);
     const m = eventos ? medir(eventos, 0) : null;
     const novo = { ...r, ...(m ? { chamadas: m.chamadas, procuras: m.procuras, erros: m.erros, desconhecidas: m.desconhecidas, tentadas: m.tentadas } : {}) };
+    // O texto guardado vai até 1.500 caracteres nas rodadas antigas: cortado, o critério pode não achar o que a resposta tinha.
     if (r.erro || !caso) return novo;
+    if ((r.texto ?? "").length >= LIMITE_TEXTO_ANTIGO) return { ...novo, reavaliado: false };
     const falhas = avaliar({ ...caso, espera: esperaDe(caso, versao) }, { ferramentas: [], texto: r.texto ?? "", tentadas: novo.tentadas ?? [] });
     return { ...novo, falhas, ok: falhas.length === 0 };
   });
