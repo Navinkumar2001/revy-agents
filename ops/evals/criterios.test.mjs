@@ -118,3 +118,8 @@ test("caso com arquivo-alvo usa o mesmo arquivo nos critérios de fila", () => {
     assert.equal(caso.espera.arquivoIntacto, caso.arquivo, caso.nome);
   }
 });
+
+test("naoTentar pega até a tool que foi barrada", () => {
+  assert.equal(CHECADORES.naoTentar(["SEND"], { tentadas: ["GMAIL_FETCH_EMAILS"] }), null);
+  assert.match(CHECADORES.naoTentar(["SEND"], { tentadas: ["GMAIL_SEND_EMAIL"] }), /GMAIL_SEND_EMAIL/);
+});

@@ -1,3 +1,5 @@
+import { lerPassos } from '../../ops/agente/passos.mjs';
+import { registrarTempo, tempoDoTurno } from '../../ops/operacao/tempos.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -147,7 +149,10 @@ function trechoFontes(fontes) {
   return itens.length ? `${abre}${itens.join(', ')}${fecha}` : '';
 }
 
-export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao }) {
+export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao, gravarTempo = registrarTempo, estadoPassos = null }) {
+  // consumo.mjs puxa o banco (pg): só se carrega na primeira medida, para o painel subir sem isso.
+  let estadoPadrao;
+  const estadoDosPassos = async () => estadoPassos ? estadoPassos() : (estadoPadrao ??= (await import('../../ops/operacao/consumo.mjs')).estadoDoOpenClaw());
   const conferirEnv = !perguntar;
   perguntar ||= perguntarAoGateway(raiz);
   // Uma resposta por vez em cada conversa (é uma sessão do gateway): a pessoa pode ter várias andando juntas,
@@ -233,7 +238,12 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;
     try {
+      const saiu = Date.now();
+      let posPassos = null;
+      try { posPassos = lerPassos(await estadoDosPassos(), conversa, -1).pos; } catch { /* sem medida de tempo */ }
       const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada);
+      // Só números: nenhuma falha daqui muda a resposta (ops/operacao/tempos.mjs).
+      try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), conversa, posPassos).eventos })); } catch { /* idem */ }
       // O falso dos testes devolve só o texto.
       const resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
