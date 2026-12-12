@@ -317,3 +317,17 @@ test('nenhum nome cobre o ícone de uma fonte ou de uma skill: repouso, seleçã
     await longeDosIcones(p, largura, 'Esfera');
   }
 });
+
+test('mapa: painel do app sem "Ferramentas", sem interruptor e sem rota /api/fontes/ligar', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const app = await readFile(new URL('../publico/app.js', import.meta.url), 'utf8');
+  const server = await readFile(new URL('./server.mjs', import.meta.url), 'utf8');
+  const fontes = await readFile(new URL('./fontes.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(app, /ferramentasDoApp|painelFerramentas/);
+  assert.doesNotMatch(app, /'Ferramentas/);
+  assert.doesNotMatch(app, /\/api\/fontes\/ligar/);
+  assert.doesNotMatch(server, /\/api\/fontes\/ligar|fontes\.ligar/);
+  assert.doesNotMatch(fontes, /async function ligar|gravarIntegracoes/);
+  assert.match(app, /contasDoApp\(item\)/);
+  assert.match(app, /coletaDoApp\(item\)/);
+});

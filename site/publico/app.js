@@ -87,7 +87,6 @@ function desenharDetalhe(item,tipo) {
     d.append(campos([['Estado',rotuloEstado(item.estado)],['Verificação',item.medicao],...(item.modelo?[['Modelo',item.modelo]]:[])]));
     if(item.toolkit&&item.contas)d.append(contasDoApp(item));
     if(item.coleta)d.append(coletaDoApp(item));
-    if(['composio','oauth'].includes(item.remocao?.tipo))d.append(ferramentasDoApp(item));
   }
   if(tipo==='cron')d.append(campos([['Pessoa',nomePessoa(item.pessoa)],['Quando',item.quando||item.horario||'Inválido',item.personalizado?item.horario:''],['Próxima',item.status==='desligada'?'Desligada, não roda':item.proxima?hora(item.proxima):'Fora dos próximos 7 dias'],['Última',hora(item.ultima)],['Resultado',item.resultado],['Estado',item.status]]));
   if(tipo==='cron')d.append(oQueFaz(item));
@@ -213,9 +212,6 @@ function criarNavegador() {
     resumo.hidden=!ok;
     b.textContent=ok?'Trocar código':'Salvar código';return caixa;}};
 }
-// Ferramentas de um app conectado (leitura e, na Composio, escrita): uma chave por ferramenta e Salvar. O elemento é guardado por app,
-// porque a leitura a cada 5 s redesenha a ficha e o que se marcou não pode se perder.
-const painelFerramentas=new Map();
 // Chave "Coletar fatos" (Email). Desligar sempre vale; ligar o servidor recusa sem a conta da Empresa escolhida, e a dica aparece sob a chave.
 const COLETA_DO_ITEM={email:'email'};
 const painelColeta=new Map();
@@ -235,38 +231,6 @@ function coletaDoApp(item) {
     salvando=false;atual.coleta={...atual.coleta,ligada:c.checked};c.disabled=!atual.coleta.disponivel&&!c.checked;
   });
   l.append(elemento('span','Coletar fatos'),c,trilho);li.append(l);lista.append(li);caixa.append(lista,msg);painelColeta.set(item.id,{caixa,salvando:()=>salvando,sincronizar});return caixa;
-}
-function ferramentasDoApp(item) {
-  const tipo=item.remocao.tipo,id=item.remocao.id,chave=tipo+':'+id;
-  if(painelFerramentas.has(chave))return painelFerramentas.get(chave);
-  const caixa=elemento('div',undefined,'ferramentas'),titulo=elemento('h4','Ferramentas'),lista=elemento('ul',undefined,'chaves'),
-    salvar=elemento('button','Salvar','acao pri'),msg=elemento('small',undefined,'ferr-msg'),pe=elemento('div',undefined,'rodape');
-  salvar.type='button';salvar.disabled=true;msg.setAttribute('role','status');pe.append(salvar,msg);caixa.append(titulo,lista,pe);painelFerramentas.set(chave,caixa);
-  let original=new Set();const caixas=[];
-  const marcadas=()=>caixas.filter(c=>c.checked).map(c=>c.value);
-  const mudou=()=>{const m=marcadas();return m.length!==original.size||m.some(t=>!original.has(t));};
-  const atualizar=()=>{salvar.disabled=!mudou()||!caixas.some(c=>c.checked);if(mudou())msg.textContent='';};
-  lista.append(elemento('li','Lendo as ferramentas…','carregando'));
-  api('/api/fontes/ferramentas',{id,tipo}).then(r=>{
-    original=new Set(r.ferramentas.filter(f=>f.ligada).map(f=>f.nome));titulo.textContent=`Ferramentas · ${original.size} de ${r.ferramentas.length}`;
-    const chave=f=>{
-      const li=elemento('li'),l=elemento('label'),c=elemento('input'),trilho=elemento('i',undefined,'chave-tr');
-      c.type='checkbox';c.value=f.nome;c.checked=f.ligada;c.setAttribute('role','switch');c.addEventListener('change',atualizar);caixas.push(c);
-      l.append(elemento('span',f.titulo),c,trilho);li.append(l);return li;
-    };
-    // Escrita (Composio) em grupo próprio: na conversa cada uma pede "sim" antes (ops/aprovacao/aprovacao.mjs).
-    const ler=r.ferramentas.filter(f=>!f.escrita),fazer=r.ferramentas.filter(f=>f.escrita);
-    lista.replaceChildren(...(fazer.length?[elemento('li','Ler','grupo')]:[]),...ler.map(chave),
-      ...(fazer.length?[elemento('li','Fazer · o agente pergunta antes de cada uma','grupo'),...fazer.map(chave)]:[]));
-    atualizar();
-  }).catch(e=>{painelFerramentas.delete(chave);lista.replaceChildren(elemento('li',e.message||'Não foi possível ler as ferramentas.','carregando'));});
-  salvar.onclick=async()=>{
-    salvar.disabled=true;salvar.textContent='Salvando…';msg.textContent='';
-    try{const r=await api('/api/fontes/ligar',{id,tipo,tools:marcadas()});original=new Set(marcadas());titulo.textContent=`Ferramentas · ${r.ligadas} de ${caixas.length}`;mostrarAviso('Salvo.');}
-    catch(e){msg.textContent=e.message||'Não foi possível salvar.';}
-    salvar.textContent='Salvar';atualizar();
-  };
-  return caixa;
 }
 // Remover conexão (só fontes ligadas pelo painel): ícone/botão discreto → confirmação inline → aviso (toast).
 let fecharConfirmacao=null;

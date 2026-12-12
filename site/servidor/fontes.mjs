@@ -103,26 +103,11 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     return p.id;
   }
 
-  const gravarIntegracoes = novo => gravarAtomico(arquivoIntegracoes(raiz), JSON.stringify(novo, null, 2) + '\n');
   async function ferramentas({ id: ident }) {
     const nome = id(ident);
     if (!temConexao(raiz, nome)) throw erro(404, 'Entre no app primeiro.');
     const tools = await lerTools(nome), atual = lerIntegracoes(raiz)[nome], ligadas = new Set(atual?.tools ?? []);
     return { id: nome, nome: String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), ferramentas: tools.map(t => ({ nome: t.name, titulo: humanizarTool(t), ligada: atual ? ligadas.has(t.name) : true })) };
-  }
-
-  // Quais tools de um app de login próprio ficam ligadas: só as que o app oferece como leitura. Apps da Composio não passam por aqui: entram com tudo ao conectar.
-  async function ligar({ id: ident, tipo = 'oauth', tools }) {
-    const nome = id(ident);
-    if (!Array.isArray(tools) || tools.length > 500 || tools.some(t => typeof t !== 'string')) throw erro(400, 'Lista de ferramentas inválida.');
-    const atual = lerIntegracoes(raiz), escolhidas = [...new Set(tools)].sort();
-    if (tipo !== 'oauth' || atual[nome]?.login !== 'oauth') throw erro(400, 'Esta fonte não foi conectada pelo painel.');
-    const validas = new Set((await lerTools(nome)).map(t => t.name));
-    if (escolhidas.some(t => !validas.has(t))) throw erro(400, 'Só ferramentas de leitura do app podem ser ligadas.');
-    const novo = { ...atual, [nome]: { ...atual[nome], tools: escolhidas } };
-    try { validarIntegracoes(novo); } catch { throw erro(400, 'Deixe ao menos uma ferramenta ligada.'); }
-    gravarIntegracoes(novo);
-    return { id: nome, ligadas: escolhidas.length };
   }
 
   async function confirmar({ id: ident }) {
@@ -195,5 +180,5 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     return { id: nome, revogado };
   }
 
-  return { remover, descartar, procurar, entrar, guardarToken, guardarNavegador, retorno, ferramentas, ligar, confirmar };
+  return { remover, descartar, procurar, entrar, guardarToken, guardarNavegador, retorno, ferramentas, confirmar };
 }
