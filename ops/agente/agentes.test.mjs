@@ -158,3 +158,23 @@ test("bot: botDoAgente recusa usuário ou id fora do formato", () => {
   assert.equal(botDoAgente({ telegram: { usuario: "ana_k3f9_bot", id: 1.5 } }), null);
   assert.equal(botDoAgente({}), null);
   assert.deepEqual(botDoAgente({ telegram: { usuario: "ana_k3f9_bot", id: 5 } }), { usuario: "ana_k3f9_bot", id: 5 }); });
+
+test("semContas: ausente vira [], só strings válidas ficam, outro agente não tem", () => {
+  const r = tmp();
+  assert.deepEqual(lerAgentes(r).revy.semContas, []);
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { revy: { semContas: ["gmail_meu", "navegador", "../x", 3, null, "gmail_meu"] }, x: { nome: "X", semContas: ["gmail_meu"] } } }));
+  assert.deepEqual(lerAgentes(r).revy.semContas, ["gmail_meu", "navegador"]);
+  assert.equal(lerAgentes(r).revy.contas, "todas");
+});
+test("salvarAgente da Revy grava semContas e mantém contas 'todas'; outro agente descarta semContas", () => {
+  const r = tmp();
+  const dados = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: [] };
+  salvarAgente(r, "revy", { ...dados, semContas: ["gmail_meu", "timesheet"] });
+  assert.deepEqual(lerAgentes(r).revy.semContas, ["gmail_meu", "timesheet"]);
+  assert.equal(lerAgentes(r).revy.contas, "todas");
+  assert.throws(() => salvarAgente(r, "revy", { ...dados, semContas: ["../x"] }), (e) => e.status === 400);
+  const { id } = criarAgente(r, { nome: "Fin", personagem: "financas", faz: "", instrucoes: "", contas: [] });
+  salvarAgente(r, id, { nome: "Fin", personagem: "financas", faz: "", instrucoes: "", contas: [], semContas: ["gmail_meu"] });
+  assert.equal(lerAgentes(r)[id].semContas, undefined);
+  assert.equal(JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes[id].semContas, undefined);
+});

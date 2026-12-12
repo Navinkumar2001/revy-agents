@@ -4,7 +4,7 @@
 //
 // - Pessoa fora do registro, agente fora do registro, ou agente que não é a Revy e não está em agentesDaPessoa: VAZIO.
 // - Lista do agente: a Revy com `contas === "todas"` é o universo, todas as contas de `donas`, os logins diretos e as
-//   especiais (github, navegador, timesheet); senão, o array `contas` (só strings). Outro agente com "todas" (só à mão:
+//   especiais (github, navegador, timesheet), menos `semContas` da Revy (só tira, nunca acrescenta); senão, o array `contas` (só strings). Outro agente com "todas" (só à mão:
 //   o painel grava lista) não recebe nada.
 // - Dono: composio = lista ∩ contas de `donas` que ele pode usar (podeUsar: da equipe ou dele; conta sem dona, nunca);
 //   diretas = lista ∩ logins diretos; navegador/timesheet/github = a lista tem o nome.
@@ -22,8 +22,9 @@ import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 
 export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, github: false, composioAoVivo: false });
 
+// A Revy ("todas") é o universo menos `semContas` (o que o dono desmarcou); conta nova entra marcada, sem escrita em arquivo.
 const listaDoAgente = (todas, agente, donas, diretas) => todas
-  ? [...Object.keys(donas), ...diretas, ...CONTAS_ESPECIAIS]
+  ? [...Object.keys(donas), ...diretas, ...CONTAS_ESPECIAIS].filter(c => !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c))
   : (Array.isArray(agente.contas) ? agente.contas : []).filter(c => typeof c === 'string');
 
 // `donas`: lerDonas(raiz).contas (id -> { toolkit, dona, apelido }). `diretas`: nomes das integrações login "oauth" ativas.

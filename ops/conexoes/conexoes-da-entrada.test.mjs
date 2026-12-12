@@ -169,3 +169,40 @@ test('lerConexoes lança se algum arquivo está ilegível', () => {
   assert.throws(() => lerConexoes(raiz({ integracoes: '{quebrado' })));
   assert.throws(() => lerConexoes(raiz({ integracoes: { composio: { url: 'http://solto' } } })));
 });
+
+// ---- semContas: a Revy do dono perde só o que ele desmarcou ----
+test('Revy sem semContas recebe o mesmo da Entrega 1', () => {
+  const sem = conexoesDaEntrada({ ...base, p: 'gustavo', a: 'revy' });
+  const vazio = conexoesDaEntrada({ ...base, agentes: { ...base.agentes, revy: { contas: 'todas', semContas: [] } }, p: 'gustavo', a: 'revy' });
+  assert.deepEqual(vazio, sem);
+});
+
+test('conta desmarcada na Revy sai dela e só dela', () => {
+  const agentes = { ...base.agentes, revy: { contas: 'todas', semContas: ['gmail_meu', 'linear', 'navegador', 'timesheet', 'github'] } };
+  const r = conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'revy' });
+  assert.deepEqual(r.composio, ['gmail_eq', 'gmail_eq2', 'gmail_eq3']);
+  assert.deepEqual(r.diretas, []);
+  assert.deepEqual([r.navegador, r.timesheet, r.github], [false, false, false]);
+  const fin = conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'financas' });
+  assert.deepEqual(fin, conexoesDaEntrada({ ...base, p: 'gustavo', a: 'financas' }));
+  assert.ok(fin.composio.includes('gmail_meu'));
+});
+
+test('conta nova no registro entra na Revy e não entra nos outros agentes', () => {
+  const donas = { ...base.donas, gmail_novo: { toolkit: 'gmail', dona: 'gustavo', apelido: 'Novo' } };
+  const agentes = { ...base.agentes, revy: { contas: 'todas', semContas: ['gmail_meu'] } };
+  assert.ok(conexoesDaEntrada({ ...base, donas, agentes, p: 'gustavo', a: 'revy' }).composio.includes('gmail_novo'));
+  assert.ok(!conexoesDaEntrada({ ...base, donas, agentes, p: 'gustavo', a: 'financas' }).composio.includes('gmail_novo'));
+});
+
+test('conta removida que ficou em semContas ou em contas é ignorada', () => {
+  const agentes = { ...base.agentes, revy: { contas: 'todas', semContas: ['gmail_fantasma', 42, null] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'revy' }), conexoesDaEntrada({ ...base, p: 'gustavo', a: 'revy' }));
+  const ag2 = { ...base.agentes, financas: { contas: ['gmail_fantasma', 'gmail_meu'] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes: ag2, p: 'gustavo', a: 'financas' }).composio, ['gmail_meu']);
+});
+
+test('Revy da colaboradora continua sem conta, mesmo com semContas vazio e conta da equipe na ficha', () => {
+  const agentes = { ...base.agentes, revy: { contas: 'todas', semContas: [] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'ana', a: 'revy' }), VAZIO);
+});
