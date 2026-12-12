@@ -45,6 +45,12 @@ test('agente do dono recebe só a lista dele', () => {
   assert.equal(r.timesheet, false);
 });
 
+test('"todas" só vale para a Revy: outro agente com "todas" escrito à mão não recebe nada, nem ao vivo', () => {
+  const agentes = { ...base.agentes, solto: { contas: 'todas' } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'solto' }), VAZIO);
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, donas: {}, migrado: false, p: 'gustavo', a: 'solto' }), VAZIO);
+});
+
 test('agente do dono: a lista sai em ordem', () => {
   assert.deepEqual(conexoesDaEntrada({ ...base, p: 'gustavo', a: 'financas' }).composio, ['gmail_eq', 'gmail_eq2', 'gmail_meu']);
 });

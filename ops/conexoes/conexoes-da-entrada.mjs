@@ -3,8 +3,9 @@
 // GITHUB_TOKEN, a Composio ligada) é quem chama.
 //
 // - Pessoa fora do registro, agente fora do registro, ou agente que não é a Revy e não está em agentesDaPessoa: VAZIO.
-// - Lista do agente: `contas === "todas"` (a Revy) é o universo, todas as contas de `donas`, os logins diretos e as
-//   especiais (github, navegador, timesheet); senão, o array `contas` (só strings).
+// - Lista do agente: a Revy com `contas === "todas"` é o universo, todas as contas de `donas`, os logins diretos e as
+//   especiais (github, navegador, timesheet); senão, o array `contas` (só strings). Outro agente com "todas" (só à mão:
+//   o painel grava lista) não recebe nada.
 // - Dono: composio = lista ∩ contas de `donas` que ele pode usar (podeUsar: da equipe ou dele; conta sem dona, nunca);
 //   diretas = lista ∩ logins diretos; navegador/timesheet/github = a lista tem o nome.
 // - Colaborador: composio = lista ∩ contasDoColaborador (agente E ficha E da equipe); diretas = []; navegador = github =
@@ -21,7 +22,7 @@ import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 
 export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, github: false, composioAoVivo: false });
 
-const listaDoAgente = (agente, donas, diretas) => agente.contas === 'todas'
+const listaDoAgente = (todas, agente, donas, diretas) => todas
   ? [...Object.keys(donas), ...diretas, ...CONTAS_ESPECIAIS]
   : (Array.isArray(agente.contas) ? agente.contas : []).filter(c => typeof c === 'string');
 
@@ -34,14 +35,15 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   if (a !== REVY && !agentesDaPessoa(perfil, agentes).includes(a)) return VAZIO;
   const dono = perfil.dono === true;
   if (a === REVY && !dono) return VAZIO; // Revy de colaborador: nenhuma conexão (decisão do dono, 11 dez 2026)
-  const lista = new Set(listaDoAgente(agente, donas, diretas));
+  const todas = a === REVY && agente.contas === 'todas';
+  const lista = new Set(listaDoAgente(todas, agente, donas, diretas));
   const tem = nome => lista.has(nome);
   const naLista = ids => ids.filter(tem).sort();
   if (dono) return {
     composio: naLista(Object.keys(donas).filter(id => podeUsar(donas[id], p, true))),
     diretas: naLista([...diretas]),
     navegador: tem('navegador'), timesheet: tem('timesheet'), github: tem('github'),
-    composioAoVivo: agente.contas === 'todas' && migrado === false && Object.keys(donas).length === 0,
+    composioAoVivo: todas && migrado === false && Object.keys(donas).length === 0,
   };
   const donaPorId = Object.fromEntries(Object.entries(donas).map(([id, c]) => [id, c.dona]));
   return {

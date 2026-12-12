@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { montarConfig } from "../agente/config.mjs";
+import { PRAZO_MCP_MS, montarConfig } from "../agente/config.mjs";
 import { validarIntegracoes } from "./integracoes.mjs";
 import { arquivoIntegracoes, arquivoPessoas } from "../comum/caminhos.mjs";
 
@@ -13,9 +13,10 @@ const composio = () => ({ url: "${COMPOSIO_MCP_URL}", headers: { Authorization: 
 test('Composio Connect usa um adaptador que só expõe leituras concretas', () => {
   const i = { composio: { ...composio(), modo: 'leitura', tools: ['GMAIL_FETCH_EMAILS', 'GOOGLEDRIVE_FIND_FILE'] } };
   const cfg = montarConfig({ gustavo: { dono: true }, ana: {} }, i);
-  assert.deepEqual(cfg.mcp.servers.composio, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', COMPOSIO_MCP_URL: '${COMPOSIO_MCP_URL}', COMPOSIO_MCP_TOKEN: '${COMPOSIO_MCP_TOKEN}' } });
-  assert.ok(cfg.agents.entries.gustavo.tools.allow.includes('composio__GMAIL_FETCH_EMAILS'));
-  assert.ok(cfg.agents.entries.ana.tools.deny.includes('composio__*'));
+  assert.equal(cfg.mcp.servers.composio, undefined);
+  assert.deepEqual(cfg.mcp.servers.composio_gustavo, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', BRAIN_PESSOA: 'gustavo', BRAIN_AGENTE: 'revy', BRAIN_FALANTE: 'gustavo', COMPOSIO_MCP_URL: '${COMPOSIO_MCP_URL}', COMPOSIO_MCP_TOKEN: '${COMPOSIO_MCP_TOKEN}' }, requestTimeoutMs: PRAZO_MCP_MS });
+  assert.ok(cfg.agents.entries.gustavo.tools.allow.includes('composio_gustavo__*'));
+  assert.ok(cfg.agents.entries.ana.tools.deny.includes('composio_gustavo__*'));
   for (const tool of ['COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_REMOTE_BASH_TOOL', 'GOOGLESHEETS_EXECUTE_SQL']) assert.throws(() => montarConfig({ gustavo: { dono: true } }, { composio: { ...i.composio, tools: [tool] } }));
 });
 
@@ -80,8 +81,8 @@ test('nomes livres e modo oauth com URL literal https; segredos literais seguem 
   assert.throws(() => validarIntegracoes({ composio: oauth }));
   assert.throws(() => validarIntegracoes({ outro: { url: '${U}', headers: { Authorization: 'Bearer literal' }, tools: ['x'] } }));
   const cfg = montarConfig({ ana: { dono: true } }, { linear: oauth });
-  assert.deepEqual(cfg.mcp.servers.linear, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: 'linear' } });
-  assert.ok(cfg.agents.entries.ana.tools.allow.includes('linear__ler'));
+  assert.deepEqual(cfg.mcp.servers.linear, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: 'linear' }, requestTimeoutMs: PRAZO_MCP_MS });
+  assert.ok(cfg.agents.entries.ana.tools.allow.includes('linear__*'));
 });
 
 import { ehLeituraComposio } from "./integracoes.mjs";
