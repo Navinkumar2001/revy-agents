@@ -1,4 +1,4 @@
-// "O que sei de você" (só o dono): o que o agente guarda sobre ele, com Editar, Esquecer (com Desfazer) e Ensinar.
+// Memória (só o dono): o que o agente guarda sobre ele, com Editar, Esquecer (com Desfazer) e Ensinar.
 // O servidor monta a lista e dá um id a cada item; a tela só devolve o id e o texto que mostrou.
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
