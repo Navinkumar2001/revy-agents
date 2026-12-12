@@ -1,0 +1,165 @@
+// A regra única de conexões por entrada (pessoa + agente): os dois portões, a Revy, as especiais e a instalação sem
+// registro de donas.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { conexoesDaEntrada, lerConexoes, VAZIO } from './conexoes-da-entrada.mjs';
+
+// Registro de teste: dono "gustavo"; colaboradora "ana", liberada só para "financas", com ficha [gmail_eq, gmail_eq3, gmail_meu].
+// "financas" tem duas contas da equipe (gmail_eq na ficha da ana, gmail_eq2 fora), a só-minha do dono e duas especiais;
+// gmail_eq3 é da equipe e está na ficha da ana, mas não no agente.
+// "agenda" (só do dono) tem a só-minha e o navegador.
+const base = {
+  pessoas: { gustavo: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_eq', 'gmail_eq3', 'gmail_meu'] } },
+  agentes: {
+    revy: { contas: 'todas' },
+    financas: { contas: ['gmail_meu', 'gmail_eq2', 'gmail_eq', 'timesheet', 'navegador'] },
+    agenda: { contas: ['gmail_meu', 'navegador'] },
+  },
+  donas: {
+    gmail_eq: { toolkit: 'gmail', dona: 'empresa', apelido: 'Contato' },
+    gmail_eq2: { toolkit: 'gmail', dona: 'empresa', apelido: 'Vendas' },
+    gmail_eq3: { toolkit: 'gmail', dona: 'empresa', apelido: 'Suporte' },
+    gmail_meu: { toolkit: 'gmail', dona: 'gustavo', apelido: 'Pessoal' },
+    gmail_semdona: { toolkit: 'gmail', dona: null, apelido: '' },
+  },
+  diretas: ['linear'],
+};
+
+test('Revy do dono recebe todas as contas que ele pode usar, o login direto e as especiais', () => {
+  const r = conexoesDaEntrada({ ...base, p: 'gustavo', a: 'revy' });
+  assert.deepEqual(r.composio, ['gmail_eq', 'gmail_eq2', 'gmail_eq3', 'gmail_meu']);
+  assert.deepEqual(r.diretas, ['linear']);
+  assert.equal(r.navegador && r.timesheet && r.github, true);
+  assert.equal(r.composioAoVivo, false);
+});
+
+test('agente do dono recebe só a lista dele', () => {
+  const r = conexoesDaEntrada({ ...base, p: 'gustavo', a: 'agenda' });
+  assert.deepEqual(r.composio, ['gmail_meu']);
+  assert.deepEqual(r.diretas, []);
+  assert.equal(r.navegador, true);
+  assert.equal(r.github, false);
+  assert.equal(r.timesheet, false);
+});
+
+test('agente do dono: a lista sai em ordem', () => {
+  assert.deepEqual(conexoesDaEntrada({ ...base, p: 'gustavo', a: 'financas' }).composio, ['gmail_eq', 'gmail_eq2', 'gmail_meu']);
+});
+
+test('colaboradora no agente: só conta do agente E da ficha E da equipe; sem navegador nem github', () => {
+  // gmail_eq2: da equipe e do agente, fora da ficha. gmail_eq3: da equipe e da ficha, fora do agente.
+  // gmail_meu: no agente e na ficha, mas é só do dono.
+  const r = conexoesDaEntrada({ ...base, p: 'ana', a: 'financas' });
+  assert.deepEqual(r.composio, ['gmail_eq']);
+  assert.deepEqual(r.diretas, []);
+  assert.equal(r.navegador, false);
+  assert.equal(r.github, false);
+  assert.equal(r.timesheet, true);
+});
+
+test('colaboradora sem `contas` na ficha: vale a união dos agentes dela, só as da equipe', () => {
+  const pessoas = { ...base.pessoas, ana: { agentes: ['financas'] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, pessoas, p: 'ana', a: 'financas' }).composio, ['gmail_eq', 'gmail_eq2']);
+});
+
+test('Revy da colaboradora: nada', () => assert.deepEqual(conexoesDaEntrada({ ...base, p: 'ana', a: 'revy' }), VAZIO));
+
+test('agente não liberado, agente inexistente ou pessoa de fora: nada', () => {
+  // agenda com o que a ana alcançaria se estivesse liberada a ela
+  const agentes = { ...base.agentes, agenda: { contas: ['gmail_eq', 'timesheet'] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'ana', a: 'agenda' }), VAZIO);
+  assert.deepEqual(conexoesDaEntrada({ ...base, p: 'gustavo', a: 'sumiu' }), VAZIO);
+  assert.deepEqual(conexoesDaEntrada({ ...base, p: 'ze', a: 'revy' }), VAZIO);
+  assert.deepEqual(conexoesDaEntrada({ ...base, p: 'constructor', a: 'revy' }), VAZIO);
+  assert.deepEqual(conexoesDaEntrada({ ...base, p: 'gustavo', a: 'constructor' }), VAZIO);
+});
+
+test('id de conta com outra caixa ou que não está em donas não passa', () => {
+  const agentes = { ...base.agentes, caixa: { contas: ['GMAIL_EQ', 'gmail_x'] } };
+  const pessoas = { ...base.pessoas, ana: { ...base.pessoas.ana, agentes: ['caixa'], contas: ['GMAIL_EQ', 'gmail_x'] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'caixa' }).composio, []);
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, pessoas, p: 'ana', a: 'caixa' }).composio, []);
+});
+
+test('conta sem dona não chega a ninguém, nem ao dono', () => {
+  assert.equal(conexoesDaEntrada({ ...base, p: 'gustavo', a: 'revy' }).composio.includes('gmail_semdona'), false);
+  const agentes = { ...base.agentes, financas: { contas: ['gmail_semdona'] } };
+  const pessoas = { ...base.pessoas, ana: { agentes: ['financas'], contas: ['gmail_semdona'] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'financas' }).composio, []);
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, pessoas, p: 'ana', a: 'financas' }).composio, []);
+});
+
+test('login direto vai só para o dono, e só se está na lista do agente', () => {
+  const agentes = { ...base.agentes, financas: { contas: ['linear', 'outro'] } };
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'gustavo', a: 'financas' }).diretas, ['linear']);
+  assert.deepEqual(conexoesDaEntrada({ ...base, agentes, p: 'ana', a: 'financas' }).diretas, []);
+});
+
+test('VAZIO não concede nada e é congelado', () => {
+  assert.deepEqual(VAZIO, { composio: [], diretas: [], navegador: false, timesheet: false, github: false, composioAoVivo: false });
+  assert.equal(Object.isFrozen(VAZIO) && Object.isFrozen(VAZIO.composio) && Object.isFrozen(VAZIO.diretas), true);
+});
+
+test('registro de donas não migrado e vazio: só a Revy do dono fica com a Composio de hoje (ao vivo)', () => {
+  const semRegistro = { ...base, donas: {}, migrado: false };
+  const r = conexoesDaEntrada({ ...semRegistro, p: 'gustavo', a: 'revy' });
+  assert.equal(r.composioAoVivo, true);
+  assert.deepEqual(r.composio, []);
+  assert.equal(conexoesDaEntrada({ ...semRegistro, p: 'gustavo', a: 'agenda' }).composioAoVivo, false);
+  const ana = conexoesDaEntrada({ ...semRegistro, p: 'ana', a: 'financas' });
+  assert.deepEqual([ana.composio, ana.composioAoVivo], [[], false]);
+  assert.deepEqual(conexoesDaEntrada({ ...semRegistro, p: 'ana', a: 'revy' }), VAZIO);
+  // migrado (ou sem dizer): registro vazio é nenhuma conta.
+  assert.equal(conexoesDaEntrada({ ...base, donas: {}, migrado: true, p: 'gustavo', a: 'revy' }).composioAoVivo, false);
+  assert.equal(conexoesDaEntrada({ ...base, donas: {}, p: 'gustavo', a: 'revy' }).composioAoVivo, false);
+  // não migrado mas com contas: vale o registro.
+  assert.equal(conexoesDaEntrada({ ...base, migrado: false, p: 'gustavo', a: 'revy' }).composioAoVivo, false);
+});
+
+// ---- lerConexoes, com pasta temporária ----
+const COMPOSIO = { url: '${COMPOSIO_MCP_URL}', modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } };
+const LINEAR = { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] };
+function raiz({ pessoas = { gustavo: { dono: true }, ana: {} }, integracoes = { composio: COMPOSIO }, cliente, agentes, donas } = {}) {
+  const r = mkdtempSync(join(tmpdir(), 'conexoes-'));
+  mkdirSync(join(r, 'config'), { recursive: true });
+  const gravar = (nome, v) => writeFileSync(join(r, 'config', nome), typeof v === 'string' ? v : JSON.stringify(v));
+  gravar('pessoas.json', pessoas);
+  gravar('integracoes.json', integracoes);
+  if (cliente !== undefined) gravar('cliente.json', cliente);
+  if (agentes !== undefined) gravar('agentes.json', agentes);
+  if (donas !== undefined) gravar('composio-contas.json', donas);
+  return r;
+}
+
+test('instalação com pessoas desligado, sem composio-contas.json e sem composio.contas: a Revy do dono mantém a Composio', () => {
+  const lidas = lerConexoes(raiz({ cliente: { modulos: {} } }));
+  assert.deepEqual(lidas.donas, {});
+  assert.equal(lidas.migrado, false);
+  const r = conexoesDaEntrada({ ...lidas, p: 'gustavo', a: 'revy' });
+  assert.equal(r.composioAoVivo, true);
+  assert.deepEqual(conexoesDaEntrada({ ...lidas, p: 'ana', a: 'revy' }), VAZIO);
+});
+
+test('lerConexoes: diretas são os logins oauth ativos; donas vêm do registro', () => {
+  const integracoes = { composio: COMPOSIO, linear: LINEAR, notion: { ...LINEAR, nome: 'Notion', ativa: false } };
+  const donas = { migrado: true, contas: { gmail_eq: { toolkit: 'gmail', dona: 'empresa', apelido: 'Contato' } } };
+  const agentes = { agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', contas: ['gmail_eq'] } } };
+  const lidas = lerConexoes(raiz({ integracoes, donas, agentes }));
+  assert.deepEqual(lidas.diretas, ['linear']);
+  assert.deepEqual(lidas.donas, donas.contas);
+  assert.equal(lidas.migrado, true);
+  assert.deepEqual(Object.keys(lidas.agentes), ['revy', 'financas']);
+  assert.deepEqual(Object.keys(lidas.pessoas), ['gustavo', 'ana']);
+  assert.deepEqual(conexoesDaEntrada({ ...lidas, p: 'gustavo', a: 'revy' }).composio, ['gmail_eq']);
+});
+
+test('lerConexoes lança se algum arquivo está ilegível', () => {
+  assert.throws(() => lerConexoes(raiz({ donas: '{quebrado' })));
+  assert.throws(() => lerConexoes(raiz({ pessoas: '{quebrado' })));
+  assert.throws(() => lerConexoes(raiz({ agentes: '{quebrado' })));
+  assert.throws(() => lerConexoes(raiz({ integracoes: '{quebrado' })));
+  assert.throws(() => lerConexoes(raiz({ integracoes: { composio: { url: 'http://solto' } } })));
+});
