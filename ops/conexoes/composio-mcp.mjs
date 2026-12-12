@@ -1,13 +1,15 @@
 // O Connect MCP tem executor e shell remotos. Aqui o agente só vê as tools escolhidas do app: leituras e escritas.
 import { createInterface } from 'node:readline';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { REVY, lerAgentes } from '../agente/agentes.mjs';
 import { contasDoColaborador, contasDoRegistro, ehDono, listarAtivas, podeUsar, sincronizarContas } from './composio-donas.mjs';
 import { agentesDaPessoa, lerPessoas } from '../pessoas/pessoa.mjs';
+import { gravarAtomico } from '../comum/util.mjs';
+import { comQueda } from './quedas.mjs';
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function resultado(r) {
@@ -43,14 +45,15 @@ export function clienteComposio({ url, headers, buscar = fetch }) {
 }
 
 // O gateway sobe este adaptador e pede a lista em cada conversa nova; buscar as definições na Composio
-// custava 2,7 s (9 nov 2026). Elas ficam em disco por 24 h; com a rede fora, vale a cópia velha.
+// custava 2,7 s (9 nov 2026). Elas ficam em disco; passadas 24 h o cache completo ainda responde na hora e a renovação
+// roda em segundo plano. Só cache incompleto ou ausente espera a rede, até `prazoMs`. Com a rede fora, vale a cópia velha.
 export const VALIDADE_DEFINICOES = 24 * 3600_000;
 const temTodas = (guardado, tools) => objeto(guardado?.definicoes) && tools.every(t => objeto(guardado.definicoes[t]?.input_schema));
 
 export function cacheEmDisco(arquivo) {
   return {
     ler: () => { try { return JSON.parse(readFileSync(arquivo, 'utf8')); } catch { return null; } },
-    gravar: (valor) => { try { mkdirSync(dirname(arquivo), { recursive: true }); writeFileSync(arquivo, JSON.stringify(valor)); } catch { /* sem cache, só fica mais lento */ } },
+    gravar: (valor) => { try { gravarAtomico(arquivo, JSON.stringify(valor)); } catch { /* sem cache, só fica mais lento */ } },
   };
 }
 
@@ -78,20 +81,32 @@ export function contasDaConfig(lista) {
 // Colaborador (BRAIN_SO_LEITURA=1) só recebe as tools de leitura da lista, mesmo que ela tenha escrita.
 export const ferramentasDoAdaptador = (tools, soLeitura) => soLeitura ? tools.filter(t => ehLeituraComposio(t)) : tools;
 
-export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, contas = null, conta: contaFixa = null, toolkitDe = toolkitPeloNome }) {
+export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, contas = null, conta: contaFixa = null, toolkitDe = toolkitPeloNome, prazoMs = 10_000 }) {
   if (!Array.isArray(tools) || !tools.length || tools.some(t => !ehLeituraComposio(t) && !ehEscritaComposio(t))) throw new Error('Somente tools explícitas do app');
   const permitidas = new Set(tools);
   let schemas;
+  const buscar = async () => {
+    let timer;
+    const prazo = new Promise((_, no) => { timer = setTimeout(() => no(new Error('Composio não respondeu a tempo')), prazoMs); });
+    try {
+      const lista = resultado(await Promise.race([chamar('COMPOSIO_GET_TOOL_SCHEMAS', { tool_slugs: tools }), prazo]))?.data?.tool_schemas;
+      if (!objeto(lista)) throw new Error('Composio não retornou as definições das leituras');
+      return lista;
+    } finally { clearTimeout(timer); }
+  };
+  const guardar = (guardado, lista) => cache?.gravar({ quando: agora(), definicoes: { ...(objeto(guardado?.definicoes) ? guardado.definicoes : {}), ...Object.fromEntries(tools.filter(t => objeto(lista[t])).map(t => [t, lista[t]])) } });
+  let emRenovacao = null;
   async function definicoes() {
     const guardado = cache?.ler();
     const serve = temTodas(guardado, tools);
     if (serve && agora() - guardado.quando < VALIDADE_DEFINICOES) return guardado.definicoes;
+    if (serve) {
+      emRenovacao ??= buscar().then(lista => guardar(guardado, lista)).catch(() => {}).finally(() => { emRenovacao = null; });
+      return guardado.definicoes;
+    }
     let lista;
-    try {
-      lista = resultado(await chamar('COMPOSIO_GET_TOOL_SCHEMAS', { tool_slugs: tools }))?.data?.tool_schemas;
-      if (!objeto(lista)) throw new Error('Composio não retornou as definições das leituras');
-    } catch (e) { if (serve) return guardado.definicoes; throw e; }
-    cache?.gravar({ quando: agora(), definicoes: { ...(objeto(guardado?.definicoes) ? guardado.definicoes : {}), ...Object.fromEntries(tools.filter(t => objeto(lista[t])).map(t => [t, lista[t]])) } });
+    try { lista = await buscar(); } catch (e) { if (serve) return guardado.definicoes; throw e; }
+    guardar(guardado, lista);
     return lista;
   }
   async function base() {
@@ -154,7 +169,7 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
     const corpo = { contas: cs.map((c, i) => partes[i].status === 'fulfilled' ? { conta: c.apelido, resultado: partes[i].value } : { conta: c.apelido, erro: 'Não foi possível ler esta conta.' }) };
     return { content: [{ type: 'text', text: JSON.stringify(corpo) }] };
   }
-  return { listar, executar };
+  return { listar, executar, renovacao: async () => { await emRenovacao; } };
 }
 
 // `contas(app)` do adaptador de um dono: lê o registro em disco, confere na Composio em segundo plano (uma conferência de
@@ -207,14 +222,16 @@ async function iniciar() {
   const raiz = raizDoWorkspace();
   const i = validarIntegracoes(lerIntegracoes(raiz)).composio;
   if (!i || i.modo !== 'leitura') throw new Error('Composio de leitura não configurada');
-  const chamar = clienteComposio({ url: expandir(i.url), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v)])) });
+  // A conferência de contas roda sozinha, a cada minuto: falha dela não é falha de uso e não conta como queda.
+  const chamarSemQueda = clienteComposio({ url: expandir(i.url), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v)])) });
+  const chamar = comQueda(chamarSemQueda, { raiz, nome: 'composio', apps: Object.keys(i.toolkits ?? {}) });
   const appDe = Object.fromEntries(Object.entries(i.toolkits ?? {}).flatMap(([app, ts]) => ts.map(t => [t, app])));
   // Com BRAIN_PESSOA (um adaptador por dono, composio_<p>) as contas saem do registro em disco e só entram as que a
   // pessoa pode usar (ops/conexoes/composio-donas.mjs). Consultar a Composio app por app custava ~1 s cada; a conferência
   // (conta nova, apelido trocado) roda em segundo plano, uma vez por minuto, numa chamada só. Antes da migração não há
   // registro: aí espera a Composio. Sem BRAIN_PESSOA, valem as contas do config/integracoes.json, como sempre.
   const pessoa = process.env.BRAIN_PESSOA ?? '';
-  const contas = escolherContas({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, falante: process.env.BRAIN_FALANTE?.trim() || undefined, i, appDe, chamar });
+  const contas = escolherContas({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, falante: process.env.BRAIN_FALANTE?.trim() || undefined, i, appDe, chamar: chamarSemQueda });
   // Colaborador (BRAIN_SO_LEITURA): só as tools de leitura, mesmo que a lista do dono tenha escrita.
   const soLeitura = process.env.BRAIN_SO_LEITURA === '1';
   const leituras = criarLeituras({ tools: ferramentasDoAdaptador(i.tools, soLeitura), cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });

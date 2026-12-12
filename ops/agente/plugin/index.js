@@ -52,10 +52,20 @@ export default {
     contexto.catch((erro) => api.logger?.error?.(`brain-tetos: contexto extra desligado, ops/agente/contexto.mjs não carregou: ${erro?.message}`));
     // No WhatsApp vai junto o pedido de narrar as etapas (ops/agente/progresso-zap.mjs, NOTA_NARRACAO).
     const notaNarracao = import(pathToFileURL(join(MOTOR, "ops", "agente", "progresso-zap.mjs")).href).then((m) => m.NOTA_NARRACAO).catch(() => "");
+    const quedas = import(pathToFileURL(join(MOTOR, "ops", "conexoes", "quedas.mjs")).href).catch(() => null);
+    const guia = import(pathToFileURL(join(MOTOR, "ops", "agente", "guia-tools.mjs")).href).catch(() => null);
+    // Por último, para o resto do prompt continuar em cache. Qualquer falha aqui: sem aviso.
+    const avisoDeQuedaDoTurno = async (ctx) => {
+      try {
+        const q = await quedas;
+        if (!q) return "";
+        return (await contexto).avisoDeQueda(q.integracoesFora(WORKSPACE), (await contexto).permissoesDoPerfil(ESTADO(), entradaDoCtx(ctx)).allow);
+      } catch { return ""; }
+    };
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), doZap ? await notaNarracao : ""].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx) }) ?? "", doZap ? await notaNarracao : "", await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });

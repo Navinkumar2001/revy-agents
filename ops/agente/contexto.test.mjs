@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ARQUIVOS_DO_CONTEXTO, contextoExtra, linhaDeData } from "./contexto.mjs";
+import { ARQUIVOS_DO_CONTEXTO, avisoDeQueda, contextoExtra, linhaDeData, permissoesDoPerfil } from "./contexto.mjs";
 
 function pasta(t, arquivos) {
   const p = mkdtempSync(join(tmpdir(), "contexto-"));
@@ -55,4 +55,20 @@ test("arquivo grande é cortado com aviso, para não estourar o prompt", (t) => 
   const texto = contextoExtra(p, { maxPorArquivo: 1000 });
   assert.ok(texto.length < 1800);
   assert.match(texto, /cortado: leia RULES\.md inteiro/);
+});
+
+const fora = [{ nome: "composio", apps: ["gmail", "googlecalendar"], desde: 1 }];
+test("quem usa a integração é avisado; quem não usa, não", () => {
+  assert.equal(avisoDeQueda(fora, ["read", "composio_ana__GMAIL_FETCH_EMAILS"]), "Fora do ar agora: gmail, googlecalendar. Se o pedido depender disso, tento uma vez; se falhar, digo em uma frase a quem pediu que não consegui acessar a integração.");
+  assert.doesNotMatch(avisoDeQueda(fora, ["composio__X"]), /\bparo\b/);
+  assert.equal(avisoDeQueda(fora, ["read", "brain_bia__*"]), "");
+  assert.equal(avisoDeQueda([], ["composio__X"]), "");
+});
+
+test("permissoesDoPerfil lê o allow e o deny da entrada, e devolve vazio sem config", () => {
+  const estado = mkdtempSync(join(tmpdir(), "perm-"));
+  assert.deepEqual(permissoesDoPerfil(estado, "ana"), { allow: [], deny: [] });
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify({ agents: { entries: { ana: { tools: { allow: ["a"], deny: ["b"] } } } } }));
+  assert.deepEqual(permissoesDoPerfil(estado, "ana"), { allow: ["a"], deny: ["b"] });
+  assert.deepEqual(permissoesDoPerfil(estado, "bia"), { allow: [], deny: [] });
 });

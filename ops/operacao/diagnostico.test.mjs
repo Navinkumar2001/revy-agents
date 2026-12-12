@@ -153,3 +153,15 @@ test("instalação que não é local segue cobrando tudo, sem ler o .env", () =>
   assert.deepEqual(d.verificacoes.map((v) => v.id), ["config", "OPENCODE_API_KEY", "OPENCLAW_GATEWAY_TOKEN", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "alerta", "BRAIN_DB_URL", "BACKUP_DESTINO", "backup-nuvem", "TELEGRAM_BOT_TOKEN", "pessoas", "dono", "telegram-dono"]);
   assert.equal(d.verificacoes.find((v) => v.id === "OPENCLAW_GATEWAY_TOKEN").estado, "pendente");
 });
+
+test("integração fora do ar aparece como pendente e não derruba o pronto", () => {
+  const r = raiz({ ana: { numero: "+5551900000001" } });
+  const ambiente = { OPENCLAW_GATEWAY_TOKEN: "x", OPENCODE_API_KEY: "x", BRAIN_DB_URL: "postgres://x" };
+  const antes = diagnostico.diagnosticar(r, { ambiente });
+  mkdirSync(join(r, "estado", "quedas"), { recursive: true });
+  const agora = Date.now();
+  writeFileSync(join(r, "estado", "quedas", "composio.json"), JSON.stringify({ nome: "composio", apps: ["gmail"], falhas: 2, desde: agora, ultima: agora }));
+  const d = diagnostico.diagnosticar(r, { ambiente });
+  assert.ok(d.verificacoes.some((v) => v.id === "integracao:composio" && v.estado === "pendente"));
+  assert.equal(d.pronto, antes.pronto);
+});

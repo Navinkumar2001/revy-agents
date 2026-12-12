@@ -354,7 +354,7 @@ O que ele apaga:
 
 Conte à pessoa antes de terminar:
 
-- **`terminal: true`** no `<workspace>/config/cliente.json` (vem ligado) dá ao dono, pelo agente, um shell nesta máquina
-  sem pedir o "sim": o agente roda comandos e lê qualquer arquivo que o usuário lê. Para desligar, ponha
-  `"terminal": false` nesse arquivo e rode `node ops/operacao/servico.mjs reiniciar gateway painel --raiz "<workspace>"`.
+- **`terminal: true`** no `<workspace>/config/cliente.json` (workspace novo nasce com `false`) dá ao dono, pelo agente, um shell nesta máquina
+  sem pedir o "sim": o agente roda comandos e lê qualquer arquivo que o usuário lê. Para ligar, ponha
+  `"terminal": true` nesse arquivo (o Claude Code do chat também depende dele) e rode `node ops/operacao/servico.mjs reiniciar gateway painel --raiz "<workspace>"`.
 - **Gemini** (quando entrar): no plano grátis do AI Studio, o Google pode usar os dados para treinar os modelos dele.

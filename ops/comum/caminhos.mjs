@@ -15,6 +15,7 @@ export const relativo = {
   tetos: "config/tetos.json",
   perfis: "config/perfis",
   conexoes: "estado/conexoes",
+  quedas: "estado/quedas",
   cronsLog: "estado/crons.log",
   leituras: "estado/leituras.json",
   scriptsSim: "estado/scripts-sim.json",
@@ -41,6 +42,7 @@ export const arquivoModelo = em("modelo");
 export const arquivoTetos = em("tetos");
 export const pastaPerfis = em("perfis");
 export const pastaConexoes = em("conexoes");
+export const pastaQuedas = em("quedas");
 export const arquivoCronsLog = em("cronsLog");
 export const arquivoLeituras = em("leituras");
 export const arquivoScriptsSim = em("scriptsSim");

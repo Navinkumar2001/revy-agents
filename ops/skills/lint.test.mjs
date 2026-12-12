@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lint } from './lint.mjs';
@@ -76,4 +76,23 @@ test('peça 8: pasta só com LOGS.md de skill do motor passa, ligada ou não; de
     assert.ok(!msgs.some((m) => m.includes('Skills/entrevista/')), JSON.stringify(msgs));
     assert.ok(msgs.includes('`Skills/qualquer/` sem SKILL.md'), JSON.stringify(msgs));
   }
+});
+
+test('tools: nome de ferramenta da Composio que não existe é erro; variável do .env.example e nome certo não', (t) => {
+  const raiz = mkdtempSync(join(tmpdir(), 'lint-tools-'));
+  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  mkdirSync(join(raiz, 'config'));
+  mkdirSync(join(raiz, 'Skills', 'rotina'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'integracoes.json'), JSON.stringify({ composio: { url: 'https://x', modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], github: ['GITHUB_FIND_PULL_REQUESTS'] }, tools: ['GMAIL_FETCH_EMAILS', 'GITHUB_FIND_PULL_REQUESTS'] } }));
+  writeFileSync(join(raiz, '.env.example'), 'GITHUB_APP_ID=\n');
+  writeFileSync(join(raiz, 'Skills', 'rotina', 'SKILL.md'), 'Use `GMAIL_FETCH_EMAILS`, `composio_ana__GMAIL_FETCH_EMAILS`, `GMAIL_LER_TUDO`, `GITHUB_TOKEN`, `GITHUB_APP_ID` e `brain__ler`.\n');
+  const achados = lint(raiz, { motor: raizDoMotor() }).categorias.find((c) => c.id === 'tools').achados;
+  assert.equal(achados.length, 1);
+  assert.match(achados[0].mensagem, /GMAIL_LER_TUDO/);
+  assert.equal(achados[0].linha, 1);
+});
+
+test('tools: sem integracoes.json a categoria não acusa nada', (t) => {
+  const r = lint(workspaceTempSemOps(t, { 'TOOLS.md': 'Use `GMAIL_LER_TUDO`.' }), { motor: raizDoMotor() });
+  assert.deepEqual(r.categorias.find((c) => c.id === 'tools').achados, []);
 });

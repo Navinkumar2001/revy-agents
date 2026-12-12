@@ -108,6 +108,39 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
     });
   }
 
+
+  // 1b. Nomes de ferramenta da Composio que a conta não tem: o agente chamava e ouvia "não existe".
+  // Nome = 3+ partes em maiúsculas com o prefixo de um app ligado (GMAIL_, GITHUB_...), com ou sem `composio...__` na frente.
+  // Fora ficam as variáveis do .env.example do motor e do workspace. Sem config/integracoes.json, nada a conferir.
+  const nomesTool = cat("tools", "Ferramentas citadas que não existem");
+  const conhecidas = (() => {
+    try {
+      const c = JSON.parse(ler(join(raiz, "config", "integracoes.json"))).composio;
+      const toolkits = c && typeof c.toolkits === "object" && c.toolkits ? c.toolkits : {};
+      const tools = new Set([...Object.values(toolkits).flat(), ...(Array.isArray(c?.tools) ? c.tools : [])].filter((t) => typeof t === "string"));
+      return { tools, prefixos: Object.keys(toolkits).map((a) => `${a.toUpperCase()}_`) };
+    } catch { return null; }
+  })();
+  if (conhecidas) {
+    const variaveis = new Set();
+    for (const base of new Set([raiz, motor])) {
+      try { for (const l of ler(join(base, ".env.example")).split(/\r?\n/)) { const m = l.match(/^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=/); if (m) variaveis.add(m[1]); } } catch { /* sem .env.example */ }
+    }
+    const alvos = [join(raiz, "TOOLS.md")];
+    try { for (const n of readdirSync(join(raiz, "Skills")).sort()) alvos.push(join(raiz, "Skills", n, "SKILL.md")); } catch { /* sem Skills */ }
+    for (const arquivo of alvos) {
+      if (!existsSync(arquivo)) continue;
+      ler(arquivo).split(/\r?\n/).forEach((linha, i) => {
+        for (const [, bruto] of linha.matchAll(/`([^`\n]+)`/g)) {
+          const nome = bruto.replace(/^composio[A-Za-z0-9_-]*__/, "");
+          if (!/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){2,}$/.test(nome) || variaveis.has(nome)) continue;
+          if (!conhecidas.prefixos.some((p) => nome.startsWith(p)) || conhecidas.tools.has(nome)) continue;
+          nomesTool(`\`${nome}\` não é uma ferramenta da Composio deste workspace (config/integracoes.json)`, rel(arquivo), i + 1);
+        }
+      });
+    }
+  }
+
   // 2. Índices: toda pasta tem `_indice.md`, uma linha por item
   const indice = cat("indices", "Índices desatualizados");
   for (const topo of COM_INDICE) {
