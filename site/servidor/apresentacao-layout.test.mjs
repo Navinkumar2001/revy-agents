@@ -142,6 +142,7 @@ test('proposta de rotina vira cartão na conversa: Criar aprova pela rota do sin
   assert.match(await card.innerText(), /Notícias de IA/);
   assert.match(await card.innerText(), /Resumir as notícias de IA do dia/);
   assert.match(await card.innerText(), /8/);
+  assert.match(await card.innerText(), /Sugestão do agente. Confira antes de criar./);
   assert.equal(await card.locator('button').count(), 2);
   assert.deepEqual(await card.locator('button').allTextContents(), ['Criar', 'Descartar']);
   assert.equal((await pendentes(r.raiz)).length, 1);

@@ -28,12 +28,12 @@ async function subir(t, { resposta = () => 'Oi, Ana! Quero acertar o formato.', 
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   usarFila(raiz, filaEmMemoria());
-  const envios = [], claude = [], registros = [];
+  const envios = [], claude = [], registros = [], existentes = new Set();
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); if (falhar) throw Object.assign(new Error('gateway caiu'), { status: 502 }); return { mensagem: resposta(a), custo: null, modelo: a.escolha?.modelo, uso: null }; } };
   const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
     enviar: async (a) => { claude.push(a); return { mensagem: resposta(a), custo: null, modelo: 'claude-code', uso: null }; } };
-  const conversas = { donaDe: async () => 'ana', daPessoa: async () => null, registrar: async (q, c) => { registros.push(c); return {}; }, salvar: async (q, c) => ({ id: c.id }), listar: async () => [], ocultar: async () => ({}) };
+  const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => (existentes.has(id) ? { id, agente: 'novo' } : null), registrar: async (q, c) => { registros.push(c); return {}; }, salvar: async (q, c) => ({ id: c.id }), listar: async () => [], ocultar: async () => ({}) };
   const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -43,7 +43,7 @@ async function subir(t, { resposta = () => 'Oi, Ana! Quero acertar o formato.', 
   const post = (rota, corpo) => fetch(url + rota, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
   const get = (rota) => fetch(url + rota, { headers: { cookie } });
   const marcas = () => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes;
-  return { raiz, envios, claude, registros, post, get, marcas };
+  return { raiz, envios, claude, registros, post, get, marcas, existentes };
 }
 
 test('/api/agentes diz quem falta se apresentar', async (t) => {
@@ -62,7 +62,7 @@ test('apresentação pelo gateway: pedido escondido com o que o dono escreveu, m
   assert.equal(s.envios.length, 1);
   const texto = s.envios[0].texto;
   assert.match(texto, /Notícias/); assert.match(texto, /Traz as notícias de IA/); assert.match(texto, /Seja breve/); assert.match(texto, /Ana/);
-  assert.match(texto, /opcoes/); assert.match(texto, /rotina/);
+  assert.match(texto, /opcoes/); assert.match(texto, /rotina/); assert.match(texto, /Mensagem do dono/);
   assert.equal(s.envios[0].entrada, 'ana--novo');
   assert.deepEqual(s.registros[0].mensagens.map((m) => m.role), ['assistant']);
   assert.equal(s.marcas().novo.faltaSeApresentar, undefined);
@@ -119,4 +119,35 @@ test('bloco rotina malformado ou numa conversa da Revy não propõe nada', async
   await s.post('/api/agente/mensagem', { conversa: ID(9), agente: 'novo', texto: 'oi' });
   await s.post('/api/agente/mensagem', { conversa: ID(10), texto: 'oi' });
   assert.equal((await pendentes(s.raiz)).length, 0);
+});
+
+test('o formato dos blocos vai só na mensagem enviada ao agente pelo painel, não na gravada nem fora do painel', async (t) => {
+  const s = await subir(t);
+  await s.post('/api/agente/mensagem', { conversa: ID(11), agente: 'antigo', texto: 'oi' });
+  assert.match(s.envios[0].texto, /```opcoes/); assert.match(s.envios[0].texto, /oi$/);
+  assert.equal(s.registros[0].mensagens[0].texto, 'oi');
+  await s.post('/api/agente/mensagem', { conversa: ID(12), texto: 'oi da Revy' });
+  assert.equal(s.envios[1].texto, 'oi da Revy');
+  const md = readFileSync(new URL('../../ops/pessoas/pessoa.mjs', import.meta.url), 'utf8');
+  assert.ok(!md.includes('FORMATO_DA_FALA'));
+});
+
+test('no máximo 2 propostas do agente esperando; a terceira é ignorada', async (t) => {
+  const tres = [1, 2, 3].map((n) => '```rotina\n' + JSON.stringify({ horario: `0 ${n} * * *`, pedido: `Pedido ${n}` }) + '\n```').join('\n');
+  const s = await subir(t, { resposta: () => tres });
+  await s.post('/api/agente/mensagem', { conversa: ID(13), agente: 'novo', texto: 'oi' });
+  await s.post('/api/agente/mensagem', { conversa: ID(13), agente: 'novo', texto: 'de novo' });
+  assert.deepEqual((await pendentes(s.raiz)).map((p) => p.pedido).sort(), ['Pedido 1', 'Pedido 2']);
+});
+
+test('apresentação: conversa inválida ou já existente não gasta a marca; reivindicação velha sem fala vale de novo', async (t) => {
+  const s = await subir(t);
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: 'abc', agente: 'novo', apresentacao: true })).status, 400);
+  s.existentes.add(ID(14));
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(14), agente: 'novo', apresentacao: true })).status, 409);
+  assert.equal(s.marcas().novo.apresentacaoIniciadaEm, undefined);
+  const antigas = s.marcas(); antigas.novo.apresentacaoIniciadaEm = new Date(T - 11 * 60 * 1000).toISOString();
+  await writeFile(arquivoAgentes(s.raiz), JSON.stringify({ agentes: antigas }));
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(15), agente: 'novo', apresentacao: true })).status, 200);
+  assert.equal(s.marcas().novo.faltaSeApresentar, undefined);
 });

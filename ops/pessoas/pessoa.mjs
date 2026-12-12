@@ -15,7 +15,6 @@
 //   node ops/pessoas/pessoa.mjs papel <pessoa> dono|colaborador
 //   node ops/pessoas/pessoa.mjs sincronizar
 //   (todos aceitam --raiz <dir>)
-import { FORMATO_DA_FALA } from "../agente/formato-da-fala.mjs";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -332,7 +331,7 @@ Se ${pessoa} não tiver acesso ao timesheet, responda "Você ainda não tem logi
     const dir = pastaDoAgente(raiz, pessoa, id);
     mkdirSync(dir, { recursive: true });
     copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n`);
-    writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}${semLogin}\n\n${FORMATO_DA_FALA}\n`);
+    writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}${semLogin}\n`);
   }
 }
 

@@ -70,8 +70,8 @@ import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/o
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
 import { botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
-import { idDaEntrada, reivindicarApresentacao, devolverApresentacao } from '../../ops/agente/agentes.mjs';
-import { pedidoDeApresentacao, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
+import { idDaEntrada, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
+import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
@@ -511,11 +511,19 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         const comecarApresentacao = async (d, motor, quem) => {
           if (d.apresentacao !== true) return null;
           if (!motor) throw erro(400,'A apresentação é de um agente.');
-          if (!reivindicarApresentacao(raiz,motor.agente)) throw erro(409,'Esse agente já se apresentou.');
+          // A conversa precisa ter um id válido e ainda não existir (sem mensagens) antes de a marca ser reivindicada.
+          if (typeof d.conversa !== 'string' || !/^[0-9a-f-]{36}$/i.test(d.conversa)) throw erro(400,'Conversa inválida.');
+          let existente = null;
+          try { existente = await conversas.daPessoa?.(d.conversa.toLowerCase(),quem); } catch { /* banco fora: não há como conferir */ }
+          if (existente) throw erro(409,'Essa conversa já começou.');
+          if (!reivindicarApresentacao(raiz,motor.agente,agora())) throw erro(409,'Esse agente já se apresentou.');
           try { d.texto = pedidoDeApresentacao(raiz,quem,motor.agente); } catch (e) { devolverApresentacao(raiz,motor.agente); throw e; }
           await gravarNoGit([relativo.agentes]);
-          return () => devolverApresentacao(raiz,motor.agente);
+          // A marca só sai quando a fala foi gravada (`concluir`); se falhar, `desfazer` reabre na hora.
+          return Object.assign(() => devolverApresentacao(raiz,motor.agente),{concluir:() => { try { concluirApresentacao(raiz,motor.agente); } catch { /* a marca fica; vale de novo em 10 min */ } }});
         };
+        // Só as rotas do painel conhecem os blocos de opções e de rotina: a instrução vai junto da mensagem daquela vez.
+        const paraOAgente = (texto,motor) => motor && typeof texto === 'string' ? comFormatoDoPainel(texto) : texto;
         const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
         // Quem está no painel (a pessoa da sessão; o login antigo cai no único dono) e se pode mexer nas contas da Composio: só dono.
         const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
@@ -1146,11 +1154,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
           const r = await durante(async () => {
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
-            const r = await claudeCode.enviar({texto:dados.texto,conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...(motor && {agente:motor.agente})});
+            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto,motor),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...(motor && {agente:motor.agente})});
             const pergunta = {role:'user',texto:dados.texto,...(anexos && {anexos:anexos.map(nome => ({nome}))})};
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
             // A apresentação não grava a pergunta: o pedido escondido nunca é mensagem do dono.
             try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            desfazerApresentacao?.concluir();
             if (motor) await proporRotinaDaFala(raiz,quem,motor.agente,r.mensagem,agora());
             push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
             return r;
@@ -1178,7 +1187,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
           const r = await durante(async () => {
           let r;
-          try { r = await agente.enviar({...dados,navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente})}); }
+          try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto,motor),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente})}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
@@ -1186,6 +1195,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.map(nome => ({nome}))})};
           const fala = {role:'assistant',texto:r.mensagem,...(Number.isFinite(r.custo) && {custo:r.custo}),...(r.modelo && {modelo:r.modelo}),...(r.uso && {uso:r.uso})};
           try { await conversas.registrar(quem,{id:dados.conversa,projeto:dados.projeto ?? null,modelo:escolha.modelo ?? null,esforco:escolha.esforco ?? null,...(motor && {agente:motor.agente}),mensagens:desfazerApresentacao ? [fala] : [pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+          desfazerApresentacao?.concluir();
           if (motor) await proporRotinaDaFala(raiz,quem,motor.agente,r.mensagem,agora());
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') push.avisar(quem,{titulo:'Resposta pronta',corpo:'O agente respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});

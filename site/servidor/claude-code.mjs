@@ -1,7 +1,6 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
@@ -83,8 +82,6 @@ ${a.faz}
 ## Instruções
 
 ${a.instrucoes}
-
-${FORMATO_DA_FALA}
 ` : null;
 }
 

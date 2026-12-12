@@ -828,13 +828,14 @@ function desenhar(role, texto, pendente = false, skill = null, anexos = [], cust
   }
   else {
     // Blocos do agente (opções e rotina) só valem em conversa de agente; o bloco válido sai do texto e vira cartão.
-    const blocos = agenteId ? lerBlocos(texto) : { texto, opcoes: null, rotina: null };
+    const blocos = agenteId ? lerBlocos(texto) : { texto, opcoes: [], rotinas: [] };
     const { texto: limpo, midias } = extrairMedia(blocos.texto);
-    const p = blocos.opcoes ? null : lerPergunta(limpo);
+    const p = blocos.opcoes.length ? null : lerPergunta(limpo);
     renderTexto(corpo, p ? p.antes : limpo); for (const m of midias) corpo.append(cartao(m));
     if (p) { corpo.append(cartaoDePergunta(p)); if (p.depois) { const d = elemento('div'); renderTexto(d, p.depois); corpo.append(...d.childNodes); } }
-    if (blocos.opcoes) corpo.append(cartaoDePergunta(blocos.opcoes, true));
-    if (blocos.rotina) { corpo.append(cartaoDeRotina(blocos.rotina)); agendarRotinas(); }
+    for (const o of blocos.opcoes) corpo.append(cartaoDePergunta(o, true));
+    for (const r of blocos.rotinas) corpo.append(cartaoDeRotina(r));
+    if (blocos.rotinas.length) agendarRotinas();
     div.append(marca(), corpo, elemento('div', undefined, 'cv-acoes')); div.querySelector('.cv-acoes').append(botaoCopiar(limpo));
     if (custo && Number.isFinite(custo.valor)) div.querySelector('.cv-acoes').append(elemento('span', `${usd(custo.valor)}${custo.modelo ? ` · ${nomeCurtoModelo(custo.modelo)}` : ''}`, 'cv-custo'));
   }
@@ -932,6 +933,7 @@ function pintarRotina(card, estado, dados = {}) {
   const linhas = elemento('dl', undefined, 'cv-rotina-linhas');
   linhas.append(elemento('dt', 'Quando'), elemento('dd', dados.quandoTexto || r.horario), elemento('dt', 'O que roda'), elemento('dd', r.pedido));
   card.append(elemento('div', nome, 'cv-rotina-nome'), linhas);
+  if (estado === 'pendente') card.append(elemento('p', 'Sugestão do agente. Confira antes de criar.', 'cv-rotina-dica'));
   if (estado === 'pendente') {
     const pe = elemento('div', undefined, 'cv-rotina-pe');
     const criar = elemento('button', 'Criar', 'cv-rotina-sim'), descartar = elemento('button', 'Descartar', 'cv-rotina-nao');
@@ -941,6 +943,7 @@ function pintarRotina(card, estado, dados = {}) {
     descartar.addEventListener('click', () => decidirRotina(card, 'descartar'));
     pe.append(criar, descartar); card.append(pe, aviso);
   } else if (estado === 'erro') card.append(elemento('p', 'Não consegui conferir esta proposta agora.', 'cv-rotina-aviso'));
+  else if (estado === 'desconhecida') card.append(elemento('p', 'Esta proposta não está mais na fila.', 'cv-rotina-aviso'));
 }
 async function decidirRotina(card, acao) {
   const botoes = [...card.querySelectorAll('button')], aviso = card.querySelector('.cv-rotina-aviso');
@@ -958,18 +961,19 @@ async function hidratarRotinas() {
   if (!cards.length || !agenteId) return;
   let l;
   try { l = await pedir(`/api/agentes/rotinas?id=${encodeURIComponent(agenteId)}`); } catch { for (const c of cards) if (c.dataset.estado === 'carregando') pintarRotina(c, 'erro'); return; }
-  const acha = (lista, r) => { const m = lista.filter(x => normaliza(x.pedido) === normaliza(r.pedido)); return m.find(x => normaliza(x.horario) === normaliza(r.horario)) ?? m.at(-1); };
+  const acha = (lista, r) => lista.find(x => normaliza(x.pedido) === normaliza(r.pedido) && normaliza(x.horario) === normaliza(r.horario));
   for (const c of cards) {
     if (c.querySelector('button:disabled')) continue; // decidindo agora
     const pend = acha(l.pendentes ?? [], c._r), feita = pend ? null : acha(l.criadas ?? [], c._r);
     c._nome = (pend ?? feita)?.nome ?? undefined;
     if (pend) { if (c.dataset.estado !== 'pendente' || c.dataset.id !== pend.id) pintarRotina(c, 'pendente', pend); }
-    else pintarRotina(c, feita ? 'criada' : 'nao-criada', feita ?? {});
+    else if (feita) pintarRotina(c, 'criada', feita);
+    else pintarRotina(c, 'desconhecida');
   }
   rolar(); // o cartão cresceu: quem está no fim continua no fim
 }
 // Voltou à aba: a decisão pode ter sido tomada no sino.
-addEventListener('focus', () => { if ($('conversa').querySelector('.cv-rotina[data-estado="pendente"]')) agendarRotinas(); });
+addEventListener('focus', () => { if ($('conversa').querySelector('.cv-rotina[data-estado="pendente"], .cv-rotina[data-estado="erro"]')) agendarRotinas(); });
 
 // Agente criado agora: na primeira abertura, sem mensagens, ele fala primeiro. O pedido é escondido (o servidor o monta e
 // marca "já se apresentou" antes de rodar); pelo mesmo caminho e modelo de uma mensagem normal, sem mensagem do dono na tela.

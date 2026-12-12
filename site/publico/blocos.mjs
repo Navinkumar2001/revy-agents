@@ -11,6 +11,8 @@ function opcoesDe(j) {
   if (!pergunta || !Array.isArray(j.opcoes) || j.opcoes.length < 2 || j.opcoes.length > LIMITES.opcoes) return null;
   const opcoes = j.opcoes.map((o) => texto(o, LIMITES.opcao));
   if (opcoes.some((o) => o === null) || new Set(opcoes).size !== opcoes.length) return null;
+  // Várias escolhas voltam juntas numa só mensagem separada por vírgula: opção com vírgula não vale nesse modo.
+  if (j.varias === true && opcoes.some((o) => o.includes(','))) return null;
   return { pergunta, opcoes, varias: j.varias === true };
 }
 function rotinaDe(j) {
@@ -21,16 +23,16 @@ function rotinaDe(j) {
   return { ...(nome && { nome }), horario, pedido };
 }
 
-// { texto sem os blocos válidos, opcoes | null, rotina | null }; vale o último bloco válido de cada tipo.
+// { texto sem os blocos válidos, opcoes: [...], rotinas: [...] }, todos os blocos válidos, na ordem em que vieram.
 export function lerBlocos(entrada) {
   const original = typeof entrada === 'string' ? entrada : '';
-  let opcoes = null, rotina = null;
+  const opcoes = [], rotinas = [];
   const limpo = original.replace(BLOCO, (inteiro, tipo, corpo) => {
     let j; try { j = JSON.parse(corpo); } catch { return inteiro; }
     const v = tipo === 'opcoes' ? opcoesDe(j) : rotinaDe(j);
     if (!v) return inteiro;
-    if (tipo === 'opcoes') opcoes = v; else rotina = v;
+    (tipo === 'opcoes' ? opcoes : rotinas).push(v);
     return '';
   });
-  return { texto: opcoes || rotina ? limpo.replace(/\n{3,}/g, '\n\n').trim() : original, opcoes, rotina };
+  return { texto: opcoes.length || rotinas.length ? limpo.replace(/\n{3,}/g, '\n\n').trim() : original, opcoes, rotinas };
 }
