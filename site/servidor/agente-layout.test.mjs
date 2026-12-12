@@ -190,7 +190,7 @@ test('Configurar a Revy: sem botão Apagar e com o bloco de contas como os outro
     assert.equal(await p.getByRole('button', { name: /^Apagar/ }).count(), 0);
     assert.equal(await p.locator('[data-af=contas] [data-c]').count(), 1);
     assert.equal(await p.locator('[data-af=contas] [data-c="gmail_a"]').getAttribute('aria-checked'), 'true');
-    assert.equal(await p.locator('.af-bloco h2', { hasText: 'Contas que ela pode usar' }).count(), 1);
+    assert.equal(await p.locator('.af-bloco h2', { hasText: 'Contas que ele pode usar' }).count(), 1);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${largura}: rolagem horizontal`);
     if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `revy-ficha-${largura}.png`), fullPage: true });
   }

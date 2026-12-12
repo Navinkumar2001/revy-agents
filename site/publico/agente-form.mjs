@@ -68,7 +68,7 @@ ${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar 
 <label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>
 <label class="campo-m">O que ele faz<input data-af="faz" maxlength="160" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
 <label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label></div>
-<div class="af-bloco vidro"><h2>Contas que ${revy ? 'ela' : 'ele'} pode usar</h2><ul class="linhas" data-af="contas"></ul></div>`;
+<div class="af-bloco vidro"><h2>Contas que ele pode usar</h2><ul class="linhas" data-af="contas"></ul></div>`;
   const $ = (n) => raiz.querySelector(`[data-af="${n}"]`);
   const campos = ['nome', 'faz', 'instrucoes'];
   const contador = () => { const n = estado.instrucoes.length; $('contador').hidden = n < contadorDesde; $('contador').textContent = `${n} / ${limiteInstrucoes}`; };
