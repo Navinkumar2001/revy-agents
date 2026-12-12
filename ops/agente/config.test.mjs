@@ -766,6 +766,13 @@ test("Linear direto: o servidor linear só existe enquanto a Composio não tem c
   assert.ok(!depois.agents.entries.gustavo.tools.allow.includes("linear__*"));
 });
 
+test("só GitHub \"Só minha\" de colaboradora no registro: o dono mantém github_escrita", () => {
+  const integracoes = { composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { github: ["GITHUB_FETCH"] } } };
+  const donas = { github_c: { toolkit: "github", dona: "ana", apelido: "" } };
+  const c = montarConfig({ gustavo: { dono: true }, ana: {} }, integracoes, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: donas, __migrado: true });
+  assert.ok(c.mcp.servers.github_escrita);
+});
+
 // ---- Agentes do dono (config/agentes.json) ----
 
 const integracoesAgentes = {

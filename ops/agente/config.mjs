@@ -206,7 +206,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // `agentes` traz `__donas` (lerDonas(raiz).contas) e `__migrado`; sem eles o registro conta como não migrado e vazio.
   const { __donas: donas = {}, __migrado: migrado = false, ...doArquivo } = agentes ?? {};
   // Troca na leitura: o login direto só vale enquanto a Composio não tem conta do app; o github_escrita, sem GitHub nela.
-  const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas);
+  const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas, dono);
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) {
     if (modo === "leitura") continue;
     if (servidor.login === "oauth" && !vivas.includes(nome)) continue;
@@ -250,7 +250,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 
   // GitHub escrita direto (sem Composio): o token vai por referência e o servidor lê do ambiente. Cada tool pede "sim".
-  const escreve = !!dono && github === true && substituidas(donas, diretas).github === null;
+  const escreve = !!dono && github === true && substituidas(donas, diretas, dono).github === null;
   if (escreve) servers.github_escrita = {
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],

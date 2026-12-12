@@ -16,7 +16,7 @@
 //   composio.contas): a Revy do dono continua com a Composio de hoje. `composio` fica vazio e `composioAoVivo` vai true;
 //   quem chama monta o adaptador e ele lista as contas ao vivo (ou usa a conta única), como antes.
 import { REVY, CONTAS_ESPECIAIS, lerAgentes } from '../agente/agentes.mjs';
-import { agentesDaPessoa, lerPessoas } from '../pessoas/pessoa.mjs';
+import { agentesDaPessoa, donoDe, lerPessoas } from '../pessoas/pessoa.mjs';
 import { contasDoColaborador, lerDonas, podeUsar } from './composio-donas.mjs';
 import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 
@@ -24,19 +24,20 @@ export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Objec
 
 // O que a Composio já cobre: `github` são os ids de GitHub de `donas` (null se não há); `diretas[nome]` os ids do app de
 // mesmo nome de cada login direto, só dos nomes que têm algum. Troca feita na leitura, sem mexer no arquivo.
-export function substituidas(donas, diretas) {
-  const ids = t => Object.keys(donas).filter(id => donas[id]?.toolkit === t);
+// Só contam as contas que o dono da instalação (`dono`, o nome) pode usar: da equipe ou dele. "Só minha" de outra pessoa não troca nada.
+export function substituidas(donas, diretas, dono) {
+  const ids = t => Object.keys(donas).filter(id => donas[id]?.toolkit === t && podeUsar(donas[id], dono, true));
   const git = ids('github');
   return { github: git.length ? git : null, diretas: Object.fromEntries([...diretas].map(n => [n, ids(n)]).filter(([, v]) => v.length)) };
 }
 
 // Os logins diretos que a Composio ainda não cobre.
-export const diretasVivas = (diretas, donas) => { const s = substituidas(donas, diretas).diretas; return [...diretas].filter(n => !Object.hasOwn(s, n)); };
+export const diretasVivas = (diretas, donas, dono) => { const s = substituidas(donas, diretas, dono).diretas; return [...diretas].filter(n => !Object.hasOwn(s, n)); };
 
 // A Revy ("todas") é o universo menos `semContas` (o que o dono desmarcou); conta nova entra marcada, sem escrita em arquivo.
 // O universo já sai sem `github` e sem as diretas trocadas: no lugar entram os ids da Composio, que seguem as próprias entradas.
-const listaDoAgente = (todas, agente, donas, diretas, troca) => todas
-  ? [...Object.keys(donas), ...diretasVivas(diretas, donas), ...CONTAS_ESPECIAIS.filter(c => !(c === 'github' && troca.github))].filter(c => !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c))
+const listaDoAgente = (todas, agente, donas, diretas, troca, dono) => todas
+  ? [...Object.keys(donas), ...diretasVivas(diretas, donas, dono), ...CONTAS_ESPECIAIS.filter(c => !(c === 'github' && troca.github))].filter(c => !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c))
   : (Array.isArray(agente.contas) ? agente.contas : []).filter(c => typeof c === 'string');
 
 // `donas`: lerDonas(raiz).contas (id -> { toolkit, dona, apelido }). `diretas`: nomes das integrações login "oauth" ativas.
@@ -49,8 +50,9 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   const dono = perfil.dono === true;
   if (a === REVY && !dono) return VAZIO; // Revy de colaborador: nenhuma conexão (decisão do dono, 11 dez 2026)
   const todas = a === REVY && agente.contas === 'todas';
-  const troca = substituidas(donas, diretas);
-  const lista = new Set(listaDoAgente(todas, agente, donas, diretas, troca));
+  const donoNome = donoDe(pessoas);
+  const troca = substituidas(donas, diretas, donoNome);
+  const lista = new Set(listaDoAgente(todas, agente, donas, diretas, troca, donoNome));
   // A troca vem antes dos portões: quem tinha "github" (ou o login direto) recebe os ids da Composio, que ainda passam por podeUsar e pela ficha.
   if (troca.github && lista.delete('github')) troca.github.forEach(id => lista.add(id));
   for (const [nome, ids] of Object.entries(troca.diretas)) if (lista.delete(nome)) ids.forEach(id => lista.add(id));
@@ -58,7 +60,7 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   const naLista = ids => ids.filter(tem).sort();
   if (dono) return {
     composio: naLista(Object.keys(donas).filter(id => podeUsar(donas[id], p, true))),
-    diretas: naLista(diretasVivas(diretas, donas)),
+    diretas: naLista(diretasVivas(diretas, donas, donoNome)),
     navegador: tem('navegador'), timesheet: tem('timesheet'), github: tem('github') && !troca.github,
     composioAoVivo: todas && migrado === false && Object.keys(donas).length === 0,
   };

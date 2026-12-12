@@ -211,12 +211,12 @@ test('Revy da colaboradora continua sem conta, mesmo com semContas vazio e conta
 const comGit = { ...base.donas, github_a: { toolkit: 'github', dona: 'empresa', apelido: 'Org' }, github_b: { toolkit: 'github', dona: 'gustavo', apelido: 'Meu' }, github_c: { toolkit: 'github', dona: 'ana', apelido: 'Dela' } };
 
 test('substituidas e diretasVivas', () => {
-  assert.deepEqual(substituidas(base.donas, ['linear']), { github: null, diretas: {} });
-  assert.deepEqual(substituidas(comGit, ['linear']), { github: ['github_a', 'github_b', 'github_c'], diretas: {} });
+  assert.deepEqual(substituidas(base.donas, ['linear'], 'gustavo'), { github: null, diretas: {} });
+  assert.deepEqual(substituidas(comGit, ['linear'], 'gustavo'), { github: ['github_a', 'github_b'], diretas: {} });
   const comLin = { ...base.donas, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } };
-  assert.deepEqual(substituidas(comLin, ['linear', 'notion']).diretas, { linear: ['linear_x'] });
-  assert.deepEqual(diretasVivas(['linear', 'notion'], comLin), ['notion']);
-  assert.deepEqual(diretasVivas(['linear'], base.donas), ['linear']);
+  assert.deepEqual(substituidas(comLin, ['linear', 'notion'], 'gustavo').diretas, { linear: ['linear_x'] });
+  assert.deepEqual(diretasVivas(['linear', 'notion'], comLin, 'gustavo'), ['notion']);
+  assert.deepEqual(diretasVivas(['linear'], base.donas, 'gustavo'), ['linear']);
 });
 
 test('sem GitHub na Composio: github segue especial', () => {
@@ -257,4 +257,13 @@ test('semContas da Revy: os ids que trocaram seguem as próprias entradas', () =
   const agentes = { ...base.agentes, revy: { contas: 'todas', semContas: ['github', 'github_a'] } };
   const r = conexoesDaEntrada({ ...base, donas: comGit, agentes, p: 'gustavo', a: 'revy' });
   assert.ok(!r.composio.includes('github_a') && r.composio.includes('github_b'));
+});
+
+test('só GitHub/Linear "Só minha" de colaboradora no registro: o dono mantém github e o login direto', () => {
+  const donas = { ...base.donas, github_c: { toolkit: 'github', dona: 'ana', apelido: '' }, linear_c: { toolkit: 'linear', dona: 'ana', apelido: '' } };
+  assert.deepEqual(substituidas(donas, ['linear'], 'gustavo'), { github: null, diretas: {} });
+  const r = conexoesDaEntrada({ ...base, donas, p: 'gustavo', a: 'revy' });
+  assert.equal(r.github, true);
+  assert.deepEqual(r.diretas, ['linear']);
+  assert.ok(!r.composio.includes('github_c'));
 });
