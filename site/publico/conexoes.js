@@ -2,6 +2,7 @@
 // Clicar na linha abre as ligações daquela conta, uma por app (renomear, remover); à direita, "Conectar nova".
 import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
+import { criarPassoComposio } from '/composio-passo.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
 
@@ -29,9 +30,9 @@ async function agentes() {
 async function conexoes() {
   try {
     const r = await fetch('/api/estado', { cache: 'no-store' });
-    if (r.ok) return { todas: (await r.json()).conexoes ?? [], leitura: null };
-    return { todas: [], leitura: r.status === 403 ? 'so-dono' : 'falhou' };
-  } catch { return { todas: [], leitura: 'falhou' }; }
+    if (r.ok) { const e = await r.json(); return { todas: e.conexoes ?? [], leitura: null, composio: e.composioLigada !== false }; }
+    return { todas: [], leitura: r.status === 403 ? 'so-dono' : 'falhou', composio: true };
+  } catch { return { todas: [], leitura: 'falhou', composio: true }; }
 }
 
 let lista = SO_REVY, itens = [], soApps = [], aberta = null, leitura = null; // aberta: toolkit do app cujo painel de contas está aberto
@@ -86,8 +87,21 @@ function desenhar() {
   ul.replaceChildren(...(grupos.length || apps.length ? [...grupos.map((g, i) => linha(g, i)), ...apps] : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
 }
 
+// Sem a Composio ligada a página é só o cartão do primeiro passo; ligou, volta a tela normal.
+const passo = document.getElementById('passo'), duas = document.querySelector('.duas'), aviso = document.getElementById('aviso');
+function mostrarPasso(sim) {
+  if (sim && !passo.querySelector('.passo-composio')) {
+    const h1 = document.createElement('h1'); h1.textContent = 'Conexões';
+    passo.append(h1, criarPassoComposio({ api, aoLigar: async ({ aviso: a } = {}) => { await atualizar(); aviso.textContent = a ?? ''; aviso.hidden = !a; } }));
+  }
+  if (!sim) passo.replaceChildren();
+  passo.hidden = !sim; duas.hidden = sim;
+}
+
 async function atualizar({ soSeMudou } = {}) {
-  const { todas, leitura: l } = await conexoes();
+  const { todas, leitura: l, composio } = await conexoes();
+  mostrarPasso(!composio);
+  if (!composio) return;
   // Releitura em segundo plano (voltar à aba) que falha não troca a lista boa pelo erro.
   if (soSeMudou && l && !leitura) return;
   leitura = l;
