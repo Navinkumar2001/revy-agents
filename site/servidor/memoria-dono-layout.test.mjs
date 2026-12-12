@@ -1,4 +1,4 @@
-// "O que sei de você" no Meu perfil, no navegador: grupos, editar no lugar (Enter/Esc), esquecer com Desfazer, ensinar,
+// "O que sei de você" na página própria (/memoria, entrada "Memória" no menu), no navegador: grupos, editar no lugar (Enter/Esc), esquecer com Desfazer, ensinar,
 // só o dono, 1440 e 390 px sem rolagem lateral. Servidor real. Fotos: MEMORIA_FOTOS=<pasta>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ const AGORA = Date.parse('2026-12-12T15:00:00Z');
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function abrir(t, { largura = 1440, dono = true, vazio = false } = {}) {
+async function abrir(t, { largura = 1440, dono = true, vazio = false, rota = '/memoria' } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'memoria-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   for (const d of ['config', 'estado', 'Projects/revy', 'Spaces/casa-nova']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
@@ -47,9 +47,9 @@ async function abrir(t, { largura = 1440, dono = true, vazio = false } = {}) {
   const p = await ctx.newPage();
   await p.clock.setFixedTime(AGORA);
   const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
-  await p.goto(url + '/perfil');
-  await p.locator('#p-nome').waitFor();
-  return { p, raiz, pedidos };
+  const resp = await p.goto(url + rota);
+  if (dono) await p.locator(rota === '/perfil' ? '#p-nome' : '#mem').waitFor();
+  return { p, raiz, pedidos, url, resp };
 }
 const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 // A página rola dentro de .perfil no desktop e solta no celular: a foto é da janela, com a seção no topo (e inteira em 390 px).
@@ -62,12 +62,39 @@ const foto = async (p, nome) => {
   await p.screenshot({ path: join(FOTOS, nome), fullPage: larga });
 };
 
-test('colaborador: sem a seção e sem pedir o módulo', sem, async (t) => {
-  const { p, pedidos } = await abrir(t, { dono: false });
+test('colaborador: a página recusa, o menu não tem Memória e o perfil não pede a lista', sem, async (t) => {
+  const { resp } = await abrir(t, { dono: false });
+  assert.equal(resp.status(), 403);
+  const { p, pedidos } = await abrir(t, { dono: false, rota: '/perfil' });
   await p.waitForTimeout(600);
-  assert.equal(await p.locator('#mem').isVisible(), false);
-  assert.ok(!pedidos.some((x) => x.includes('memoria-perfil')));
+  await p.click('#eu-botao');
+  assert.equal(await p.locator('#eu-menu a[href="/memoria"]').count(), 0);
+  assert.ok(!pedidos.some((x) => x.includes('/api/perfil/memoria')));
 });
+
+test('o perfil não mostra mais a memória, nem para o dono', sem, async (t) => {
+  const { p, pedidos } = await abrir(t, { rota: '/perfil' });
+  await p.waitForTimeout(600);
+  assert.equal(await p.locator('#mem').count(), 0);
+  assert.doesNotMatch(await p.locator('main').innerText(), /O que sei de você/);
+  assert.ok(!pedidos.some((x) => x.includes('/api/perfil/memoria')));
+});
+
+for (const largura of [1440, 390]) {
+  test(`dono a ${largura} px: o menu tem Memória e ela abre a página`, sem, async (t) => {
+    const { p } = await abrir(t, { largura, rota: '/perfil' });
+    await p.click('#eu-botao');
+    const entrada = p.locator('#eu-menu a[href="/memoria"]');
+    assert.equal(await entrada.innerText(), 'Memória');
+    assert.equal(await entrada.locator('svg').count(), 1);
+    if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, `memoria-menu-${largura}.png`) }); }
+    await Promise.all([p.waitForURL('**/memoria'), entrada.click()]);
+    await p.locator('#mem .mem-item').first().waitFor();
+    assert.equal(await p.locator('#trilho, #eu-botao').first().isVisible(), true);
+    assert.equal(await p.locator('#eu-menu a[href="/memoria"]').getAttribute('aria-current'), 'page');
+    assert.equal(await p.locator('h1').innerText(), 'Memória');
+  });
+}
 
 for (const largura of [1440, 390]) {
   test(`dono a ${largura} px: grupos, editar, esquecer com Desfazer e ensinar`, sem, async (t) => {
@@ -75,7 +102,7 @@ for (const largura of [1440, 390]) {
     const mem = p.locator('#mem');
     await mem.waitFor();
     const texto = await mem.innerText();
-    for (const t1 of ['O que sei de você', 'Quem você é', 'O que lembro', 'Por área', 'Revy', 'Casa nova', '29 nov', '14 set']) assert.ok(texto.includes(t1), t1);
+    for (const t1 of ['Memória', 'Quem você é', 'O que lembro', 'Por área', 'Revy', 'Casa nova', '29 nov', '14 set']) assert.ok(texto.includes(t1), t1);
     assert.doesNotMatch(texto, /MEMORY|USER\.md|Projects\/|Spaces\//);
     assert.ok(await semRolagem(p));
     await foto(p, `memoria-${largura}.png`);
