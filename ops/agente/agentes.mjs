@@ -111,7 +111,8 @@ function gravar(raiz, agentes) {
 }
 
 export function criarAgente(raiz, dados, agora = Date.now()) {
-  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString() };
+  // `faltaSeApresentar`: só o agente criado agora se apresenta na primeira conversa; a Revy e os que já existem ficam sem a marca.
+  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString(), faltaSeApresentar: true };
   const todos = lerAgentes(raiz);
   const id = slugDoNome(agente.nome, Object.keys(todos));
   const arquivo = gravar(raiz, { ...lerArquivo(raiz), [id]: agente });
@@ -129,10 +130,32 @@ export function salvarAgente(raiz, id, dados) {
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
   const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
-  const agente = id === REVY ? { ...novo, contas: "todas", semContas } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
+  const agente = id === REVY ? { ...novo, contas: "todas", semContas } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}), ...(gravado[id].faltaSeApresentar === true ? { faltaSeApresentar: true, ...(gravado[id].apresentacaoIniciadaEm !== undefined ? { apresentacaoIniciadaEm: gravado[id].apresentacaoIniciadaEm } : {}) } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };
 }
+
+// A apresentação do agente novo. `faltaSeApresentar` só sai quando a fala foi gravada (`concluirApresentacao`). Quem pede a
+// apresentação reivindica antes de rodar: `apresentacaoIniciadaEm` impede a segunda aba (uma fala). Reivindicação com mais de
+// 10 min e sem fala (reinício do painel no meio) vale de novo; `devolverApresentacao` reabre na hora quando a fala falhou.
+const ESPERA_DA_APRESENTACAO_MS = 10 * 60 * 1000;
+export function reivindicarApresentacao(raiz, id, agora = Date.now()) {
+  if (id === REVY || !idValido(id)) return false;
+  const gravado = lerArquivo(raiz), a = gravado[id];
+  if (!objeto(a) || a.faltaSeApresentar !== true) return false;
+  const inicio = Date.parse(a.apresentacaoIniciadaEm);
+  if (Number.isFinite(inicio) && agora - inicio < ESPERA_DA_APRESENTACAO_MS) return false;
+  gravar(raiz, { ...gravado, [id]: { ...a, apresentacaoIniciadaEm: new Date(agora).toISOString() } });
+  return true;
+}
+function tirarDaApresentacao(raiz, id, campos) {
+  const gravado = lerArquivo(raiz);
+  if (id === REVY || !objeto(gravado[id]) || !campos.some((c) => c in gravado[id])) return;
+  const resto = { ...gravado[id] }; for (const c of campos) delete resto[c];
+  gravar(raiz, { ...gravado, [id]: resto });
+}
+export const concluirApresentacao = (raiz, id) => tirarDaApresentacao(raiz, id, ["faltaSeApresentar", "apresentacaoIniciadaEm"]);
+export const devolverApresentacao = (raiz, id) => tirarDaApresentacao(raiz, id, ["apresentacaoIniciadaEm"]);
 
 // Bot do Telegram do agente: a conta no gateway e a variável do token no .env saem do id do agente.
 export const contaDoBot = (id) => `agente-${id}`;

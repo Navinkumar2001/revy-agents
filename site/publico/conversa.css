@@ -430,6 +430,35 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .cv-perg-ir{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:8px;background:var(--claro);color:var(--bg);font:700 16px/1 Manrope,system-ui,sans-serif;cursor:pointer}
 .editor-page .cv-perg-ir:disabled{opacity:.35;cursor:default}
 .cv-perg-ir:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+/* Opções de ```opcoes com mais de uma escolha: o quadrado marca, o botão Enviar manda todas. */
+.cv-perg-opcao.varias .cv-perg-n{border-radius:5px}
+.cv-perg-opcao.varias[aria-pressed="true"]{border-color:var(--claro);background:color-mix(in srgb,var(--text) 10%,transparent)}
+.cv-perg-opcao.varias[aria-pressed="true"] .cv-perg-n{background:var(--claro);border-color:var(--claro)}
+.cv-perg-opcao.varias[aria-pressed="true"] .cv-perg-n::after{content:"";width:9px;height:5px;border:solid var(--bg);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.editor-page .cv-perg-enviar{justify-self:start;min-height:40px;padding:8px 18px;border:0;border-radius:10px;background:var(--claro);color:var(--bg);font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.editor-page .cv-perg-enviar:disabled{opacity:.35;cursor:default}
+.cv-perg-enviar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+/* Proposta de rotina dentro da fala do agente: mesmo desenho do pedido de aprovação, com Criar e Descartar. Decidida, vira uma linha. */
+.cv-rotina{margin-top:14px;max-width:min(72ch,100%);border:1px solid var(--line-forte);background:var(--surface);border-radius:14px;padding:14px 16px;display:grid;gap:10px;animation:entra .28s var(--mola)}
+.cv-rotina[data-estado="carregando"]{opacity:.6}
+.cv-rotina.encerrada{border:0;background:none;padding:0;gap:0;animation:none}
+.cv-rotina-nome{font-size:15px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.cv-rotina-linhas{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13px;line-height:1.55}
+.cv-rotina-linhas dt{color:var(--text-muted)}
+.cv-rotina-linhas dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+.cv-rotina-pe{display:flex;flex-wrap:wrap;gap:8px}
+.cv-rotina-pe button{min-height:40px;border-radius:10px;padding:8px 18px;font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.cv-rotina-sim{border:0;background:var(--claro);color:var(--bg)}
+.cv-rotina-nao{border:1px solid var(--line-forte);background:transparent;color:var(--ink)}
+.cv-rotina-pe button:disabled{opacity:.5;cursor:progress}
+.cv-rotina-pe button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-rotina-dica{margin:0;font-size:13px;color:var(--text-muted)}
+.cv-rotina-aviso{margin:0;font-size:13px;color:var(--muted)}
+.cv-rotina-aviso:empty{display:none}
+.cv-rotina-feita,.cv-rotina-nota{margin:0;font-size:13px;color:var(--text-muted)}
+.cv-rotina-feita{display:flex;align-items:center;gap:8px;color:var(--text)}
+.cv-rotina-feita::before{content:"";flex:none;width:9px;height:5px;border:solid var(--ok);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+@media(prefers-reduced-motion:reduce){.cv-rotina{animation:none}}
 @media(prefers-reduced-motion:reduce){.cv-perg{animation:none}}
 
 /* Claude Code: bolinha de estado ao lado do seletor de modelo */

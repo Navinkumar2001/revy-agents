@@ -46,7 +46,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(a.faltaSeApresentar === true && { faltaSeApresentar: true }), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
     // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
     telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
     contas: contasDe(id),

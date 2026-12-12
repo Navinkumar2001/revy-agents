@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
-import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirBot, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirBot, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -177,4 +177,29 @@ test("salvarAgente da Revy grava semContas e mantém contas 'todas'; outro agent
   salvarAgente(r, id, { nome: "Fin", personagem: "financas", faz: "", instrucoes: "", contas: [], semContas: ["gmail_meu"] });
   assert.equal(lerAgentes(r)[id].semContas, undefined);
   assert.equal(JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes[id].semContas, undefined);
+});
+
+test("agente criado agora falta se apresentar; a Revy e os antigos não", () => {
+  const r = tmp();
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { antigo: { ...ok, nome: "Antigo" } } }));
+  const { id, agente } = criarAgente(r, ok);
+  assert.equal(agente.faltaSeApresentar, true);
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, true);
+  assert.equal(lerAgentes(r).antigo.faltaSeApresentar, undefined);
+  assert.equal(lerAgentes(r).revy.faltaSeApresentar, undefined);
+});
+test("reivindicar a apresentação vale uma vez; sem fala em 10 min vale de novo; concluir tira a marca; salvar não a perde", () => {
+  const r = tmp(); const { id } = criarAgente(r, ok);
+  salvarAgente(r, id, { ...ok, faz: "outra coisa" });
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, true);
+  assert.equal(reivindicarApresentacao(r, id, 1000), true);
+  assert.equal(reivindicarApresentacao(r, id, 2000), false);
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, true); // só sai quando a fala foi gravada
+  salvarAgente(r, id, ok); assert.ok(lerAgentes(r)[id].apresentacaoIniciadaEm);
+  assert.equal(reivindicarApresentacao(r, id, 1000 + 10 * 60 * 1000 + 1), true);
+  devolverApresentacao(r, id); assert.equal(reivindicarApresentacao(r, id, 5000), true);
+  concluirApresentacao(r, id);
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, undefined); assert.equal(lerAgentes(r)[id].apresentacaoIniciadaEm, undefined);
+  assert.equal(reivindicarApresentacao(r, id), false);
+  assert.equal(reivindicarApresentacao(r, "revy"), false); assert.equal(reivindicarApresentacao(r, "nao-existe"), false);
 });
