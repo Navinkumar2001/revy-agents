@@ -2,11 +2,11 @@
 // Lê USER.md, MEMORY.md e os MEMORY.md de Spaces/ e Projects/. O cliente nunca manda caminho: manda o id de um item que
 // esta lista montou ("u:3", "m:7", "s:pasta:2", "p:pasta:5": arquivo + número da linha) e o texto que ele mostrou;
 // se a linha de hoje não tem esse texto, é 409 e a tela recarrega.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { erro, gravarAtomico, lerJson } from '../../ops/comum/util.mjs';
 import { escreverFato, lerFato } from '../../ops/empresa/fatos.mjs';
-import { gravarFato, removerLinha } from '../../ops/empresa/memoria.mjs';
+import { gravarFato } from '../../ops/empresa/memoria.mjs';
 import { acharSegredos } from '../../ops/empresa/git-sync.mjs';
 
 export const MAX_TEXTO = 300;
@@ -15,7 +15,10 @@ const ID = /^(?:([um]):(\d+)|([sp]):([A-Za-z0-9][A-Za-z0-9._-]*):(\d+))$/;
 const PASTAS = { s: 'Spaces', p: 'Projects' };
 
 const bonito = (slug) => slug.replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-const linhasDe = (raiz, rel) => (existsSync(join(raiz, rel)) ? readFileSync(join(raiz, rel), 'utf8').split('\n') : []);
+// Arquivo ou pasta que é atalho (symlink) não vale: ler ou gravar por ele sairia da pasta do brain.
+const ehAtalho = (abs) => { try { return lstatSync(abs).isSymbolicLink(); } catch { return false; } };
+const seguro = (raiz, rel) => rel.split('/').every((_, i, a) => !ehAtalho(join(raiz, ...a.slice(0, i + 1))));
+const linhasDe = (raiz, rel) => (seguro(raiz, rel) && existsSync(join(raiz, rel)) ? readFileSync(join(raiz, rel), 'utf8').split('\n') : []);
 
 function nomeDaPasta(raiz, tipo, slug) {
   if (tipo === 'p') { const n = lerJson(join(raiz, 'Projects', slug, 'projeto.json'), {})?.nome; if (typeof n === 'string' && n.trim()) return n.trim(); }
@@ -82,18 +85,19 @@ export function editarMemoria(raiz, { id, antes, texto }) {
   const { arquivo, linhas, n, cru, ehUser } = achar(raiz, id, antes);
   linhas[n - 1] = ehUser ? `- ${novo}` : escreverFato({ ...lerFato(cru), texto: novo });
   gravarAtomico(join(raiz, arquivo), linhas.join('\n'));
-  return { mexidos: [arquivo], verbo: 'Update' };
+  return { mexidos: [arquivo] };
 }
 
 export function esquecerMemoria(raiz, { id, antes }) {
-  const { arquivo, cru } = achar(raiz, id, antes);
-  const conteudo = readFileSync(join(raiz, arquivo), 'utf8');
-  gravarAtomico(join(raiz, arquivo), removerLinha(conteudo, cru));
+  const { arquivo, linhas, n } = achar(raiz, id, antes);
+  linhas.splice(n - 1, 1); // a linha n, mesmo que haja outra igual antes dela
+  gravarAtomico(join(raiz, arquivo), linhas.join('\n'));
   return { mexidos: [arquivo] };
 }
 
 export function ensinarMemoria(raiz, { texto }, hoje) {
   const limpo = texto1Linha(texto);
+  if (!seguro(raiz, 'MEMORY.md')) throw erro(409, 'Não consigo gravar nesse arquivo.');
   const { mexidos } = gravarFato(raiz, 'MEMORY.md', { tipo: 'nota', texto: limpo, conferido: true, autor: null }, { hoje });
   // O item novo (a tela o põe na lista sem reler): é a última linha do arquivo.
   const n = linhasDe(raiz, 'MEMORY.md').filter((l, i, a) => i < a.length - 1 || l !== '').length;

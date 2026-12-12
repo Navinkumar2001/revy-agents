@@ -57,7 +57,9 @@ const foto = async (p, nome) => {
   if (!FOTOS) return;
   mkdirSync(FOTOS, { recursive: true });
   await p.locator('#mem').evaluate((e) => e.scrollIntoView({ block: 'start' }));
-  await p.screenshot({ path: join(FOTOS, nome), fullPage: p.viewportSize().width < 700 });
+  const larga = p.viewportSize().width < 700;
+  if (larga) await p.evaluate(() => scrollTo(0, 0)); // elementos fixos (menu, sino) ficam no topo da foto inteira
+  await p.screenshot({ path: join(FOTOS, nome), fullPage: larga });
 };
 
 test('colaborador: sem a seção e sem pedir o módulo', sem, async (t) => {
@@ -103,7 +105,7 @@ for (const largura of [1440, 390]) {
 
     // Esquecer de verdade: grava quando o aviso vai embora.
     await mem.locator('.mem-item', { hasText: 'Escrita no brain' }).getByRole('button', { name: /^Esquecer/ }).click();
-    await p.waitForFunction(() => !document.querySelector('.toast-acao'), null, { timeout: 12_000 });
+    await p.waitForResponse('**/memoria/esquecer', { timeout: 12_000 });
     assert.doesNotMatch(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /Escrita no brain/);
 
     // Ensinar: entra no topo de "O que lembro".
@@ -121,4 +123,40 @@ test('sem nada guardado: frase calma e o campo de ensinar', sem, async (t) => {
   assert.match(await p.locator('#mem').innerText(), /Ainda não guardei nada sobre você/);
   assert.ok(await semRolagem(p));
   await foto(p, 'memoria-vazio.png');
+});
+
+test('esquecer a 1a e a 3a linha do mesmo arquivo: só essas duas somem', sem, async (t) => {
+  const { p, raiz } = await abrir(t);
+  await writeFile(join(raiz, 'MEMORY.md'), '# M\n\n- 2026-12-04: quatro\n- 2026-12-03: tres\n- 2026-12-02: dois\n- 2026-12-01: um\n');
+  await p.reload();
+  const mem = p.locator('#mem'); await mem.waitFor();
+  const lembro = mem.locator('.mem-grupo', { hasText: 'O que lembro' });
+  await lembro.locator('.mem-item', { hasText: 'quatro' }).getByRole('button', { name: /^Esquecer/ }).click();
+  await p.waitForResponse((r) => r.url().endsWith('/memoria/esquecer'), { timeout: 15_000 });
+  await lembro.locator('.mem-item', { hasText: 'dois' }).getByRole('button', { name: /^Esquecer/ }).click();
+  await p.waitForResponse((r) => r.url().endsWith('/memoria/esquecer'), { timeout: 15_000 });
+  assert.equal(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), '# M\n\n- 2026-12-03: tres\n- 2026-12-01: um\n');
+  assert.deepEqual(await lembro.locator('.mem-item .mem-texto').allTextContents(), ['tres', 'um']);
+});
+
+test('arquivo mudou por fora: avisa e recarrega a lista', sem, async (t) => {
+  const { p, raiz } = await abrir(t);
+  const mem = p.locator('#mem'); await mem.waitFor();
+  await writeFile(join(raiz, 'USER.md'), '# U\n\n- Nome: Outro nome\n');
+  await mem.locator('.mem-item', { hasText: 'Trato' }).getByRole('button', { name: /^Editar/ }).click();
+  await mem.locator('.mem-edita').fill('Trato: novo');
+  await mem.locator('.mem-edita').press('Enter');
+  await p.locator('.toast', { hasText: 'mudou' }).waitFor();
+  await mem.locator('.mem-item', { hasText: 'Outro nome' }).waitFor();
+  assert.equal(await mem.locator('.mem-item', { hasText: 'Trato' }).count(), 0);
+});
+
+test('fechar a página com o Desfazer na tela ainda esquece (keepalive)', sem, async (t) => {
+  const { p, raiz } = await abrir(t);
+  const mem = p.locator('#mem'); await mem.waitFor();
+  await mem.locator('.mem-item', { hasText: 'Escrita no brain' }).getByRole('button', { name: /^Esquecer/ }).click();
+  await p.locator('.toast-acao').waitFor();
+  await p.close({ runBeforeUnload: true });
+  for (let i = 0; i < 50 && /Escrita no brain/.test(await readFile(join(raiz, 'MEMORY.md'), 'utf8')); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.doesNotMatch(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /Escrita no brain/);
 });

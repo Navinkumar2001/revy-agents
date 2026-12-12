@@ -8,7 +8,7 @@ const dataCurta = (d, hoje = new Date()) => {
 };
 const semCrase = t => t.replace(/`/g, '');
 
-export async function montarMemoria({ pedir, avisar }) {
+export async function montarMemoria({ pedir, avisar, csrf }) {
   const raiz = document.getElementById('mem'), grupos = document.getElementById('mem-grupos');
   const form = document.getElementById('mem-ensinar'), campo = document.getElementById('mem-novo'), msg = document.getElementById('mem-msg');
   let dados = null;
@@ -78,6 +78,8 @@ export async function montarMemoria({ pedir, avisar }) {
       acao: { texto: 'Desfazer', fazer: () => { volta(); li.querySelector('.mem-bt')?.focus(); } },
       aoSumir: async motivo => {
         try {
+          // Página saindo: o fetch normal pode ser cortado; keepalive termina o envio (a resposta ninguém lê).
+          if (motivo === 'saida') { fetch('/api/perfil/memoria/esquecer', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf() }, body: JSON.stringify({ id: item.id, antes: item.texto }) }).catch(() => {}); return; }
           await pedir('/api/perfil/memoria/esquecer', { id: item.id, antes: item.texto });
           const [pref, n] = [item.id.slice(0, item.id.lastIndexOf(':')), Number(item.id.slice(item.id.lastIndexOf(':') + 1))];
           for (const o of todos()) { const k = o.id.lastIndexOf(':'); if (o !== item && o.id.slice(0, k) === pref && Number(o.id.slice(k + 1)) > n) o.id = `${pref}:${Number(o.id.slice(k + 1)) - 1}`; }

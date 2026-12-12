@@ -1,7 +1,7 @@
 // Painel: "O que sei de você" (/api/perfil/memoria): listar, editar, esquecer e ensinar, só o dono, com CSRF.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
@@ -112,4 +112,24 @@ test('só o dono, e escrita pede CSRF', async (t) => {
   const d = await subir(t);
   for (const a of ['ensinar', 'editar', 'esquecer']) assert.equal((await d.post(a, { texto: 'x' }, { semCsrf: true })).status, 403, a);
   assert.equal(d.commits.length, 0);
+});
+
+test('esquecer apaga a linha do id, não a primeira igual', async (t) => {
+  const c = await subir(t);
+  await writeFile(join(c.raiz, 'MEMORY.md'), '# M\n\n- 2026-10-01: igual\n- 2026-10-02: outra\n- 2026-10-01: igual\n');
+  const { lembro } = await (await c.get()).json();
+  const segunda = lembro.find((i) => i.id === 'm:5');
+  assert.equal((await c.post('esquecer', { id: segunda.id, antes: segunda.texto })).status, 200);
+  assert.equal(await readFile(join(c.raiz, 'MEMORY.md'), 'utf8'), '# M\n\n- 2026-10-01: igual\n- 2026-10-02: outra\n');
+});
+
+test('MEMORY.md que é atalho (symlink) não é lido nem gravado', async (t) => {
+  const c = await subir(t);
+  await writeFile(join(c.raiz, 'fora.md'), '- 2026-10-01: de fora\n');
+  await rm(join(c.raiz, 'Spaces/acme-ltda/MEMORY.md'));
+  try { await symlink(join(c.raiz, 'fora.md'), join(c.raiz, 'Spaces/acme-ltda/MEMORY.md')); } catch { return t.skip('sem permissão para symlink'); }
+  const d = await (await c.get()).json();
+  assert.ok(!JSON.stringify(d).includes('de fora'));
+  assert.equal((await c.post('esquecer', { id: 's:acme-ltda:1', antes: 'de fora' })).status, 409);
+  assert.match(await readFile(join(c.raiz, 'fora.md'), 'utf8'), /de fora/);
 });
