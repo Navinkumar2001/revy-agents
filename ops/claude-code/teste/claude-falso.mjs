@@ -8,7 +8,7 @@
 // cada linha do stdout vira `escrever` e cada `sonda_stdin` vira `esperarStdin` do mesmo tipo. Assim o falso dá
 // os mesmos `result` que o claude de verdade deu (ex.: uma `user` no meio do turno não ganha result próprio).
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, appendFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +31,9 @@ function roteiroDaSonda(nome, arquivo) {
   return passos;
 }
 const args = process.argv.slice(2);
+// O --mcp-config chega como caminho de arquivo (que o painel apaga no fim): o registro guarda o que havia nele.
+const iMcp = args.indexOf("--mcp-config"), mcpArg = iMcp >= 0 ? args[iMcp + 1] : null;
+let mcpLido = null; try { if (mcpArg && !mcpArg.startsWith("{")) mcpLido = { caminho: mcpArg, texto: readFileSync(mcpArg, "utf8"), modo: statSync(mcpArg).mode & 0o777 }; } catch { /* sem arquivo */ }
 if (args[0] === "auth") {
   if (cfg.semBinario) process.exit(127);
   process.stdout.write(JSON.stringify(cfg.login ?? { loggedIn: true }));
@@ -52,7 +55,7 @@ if (cfg.roteiro) {
       await new Promise((r) => { acordar = r; });
     }
   };
-  const gravar = () => { if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada: recebidas.map((l) => l + "\n").join(""), linhas: recebidas, fechou: fechado, cwd: process.cwd() }) + "\n"); };
+  const gravar = () => { if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, mcpLido, entrada: recebidas.map((l) => l + "\n").join(""), linhas: recebidas, fechou: fechado, cwd: process.cwd() }) + "\n"); };
   (async () => {
     for (const passo of cfg.roteiro) {
       if (passo.escrever !== undefined) process.stdout.write(passo.escrever + "\n");
@@ -69,7 +72,7 @@ let entrada = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (p) => { entrada += p; });
 process.stdin.on("end", async () => {
-  if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada, cwd: process.cwd(), temOauth: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN), temChaveApi: Boolean(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY), temGh: Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN), temSegredo: Boolean(process.env.SEGREDO_TESTE), ghConfig: process.env.GH_CONFIG_DIR ?? null, base: process.env.ANTHROPIC_BASE_URL ?? null, chave: process.env.ANTHROPIC_API_KEY ?? null }) + "\n");
+  if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada, mcpLido, cwd: process.cwd(), temOauth: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN), temChaveApi: Boolean(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY), temGh: Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN), temSegredo: Boolean(process.env.SEGREDO_TESTE), ghConfig: process.env.GH_CONFIG_DIR ?? null, base: process.env.ANTHROPIC_BASE_URL ?? null, chave: process.env.ANTHROPIC_API_KEY ?? null }) + "\n");
   for (const [rel, texto] of Object.entries(cfg.escrever ?? {})) { mkdirSync(dirname(rel) === "." ? "." : dirname(rel), { recursive: true }); writeFileSync(rel, texto); }
   const linhas = cfg.linhas ?? readFileSync(cfg.arquivo ?? fileURLToPath(new URL("./fluxo-gravado.jsonl", import.meta.url)), "utf8").split("\n").filter(Boolean);
   for (const l of linhas) { process.stdout.write(l + "\n"); if (cfg.dormir) await new Promise((r) => setTimeout(r, cfg.dormir)); }
