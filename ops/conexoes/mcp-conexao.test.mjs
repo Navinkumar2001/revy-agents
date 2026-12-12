@@ -78,3 +78,10 @@ test('login direto: chamar acao_x repassa x ao app; nome fora da lista é recusa
   // sem burlar por renomeação: leitura chamada com acao_, escrita sem acao_, nome desconhecido
   for (const n of ['acao_ler_pagina', 'apagar', 'sem_nota', 'acao_inexistente', 'acao_acao_apagar', 'buscar']) await assert.rejects(l.executar(n, {}), /não permitida/, n);
 });
+
+test('nome exposto repetido (leitura acao_x e escrita x) é recusado', async () => {
+  const tools = [{ name: 'acao_x', annotations: { readOnlyHint: true } }, { name: 'x', annotations: { readOnlyHint: false } }];
+  const rpc = async () => ({ tools });
+  const l = criarLeituras({ tools: ['acao_x'], rpc });
+  await assert.rejects(l.listar());
+});

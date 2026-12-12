@@ -1,4 +1,4 @@
-// Adicionar fonte pelo painel: busca o app, leva ao login do próprio app e, depois, libera só as tools de leitura.
+// Adicionar fonte pelo painel: busca o app, leva ao login do próprio app e, depois, libera as tools (as de escrita saem como acao_ e pedem o "sim").
 import { writeFileSync, renameSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { erro } from './skills.mjs';

@@ -33,7 +33,7 @@ export function validarIntegracoes(integracoes) {
   const ativas = {};
   for (const nome of Object.keys(integracoes).sort()) {
     let i = integracoes[nome];
-    if (!NOME.test(nome) || /^(brain|timesheet)_/.test(nome) || nome === "playwright" || !objeto(i)) recusar();
+    if (!NOME.test(nome) || /^(brain|timesheet|composio)_/.test(nome) || nome === "playwright" || !objeto(i)) recusar();
     // Formato novo da Composio (sem lista de tools): `modo` é preenchido, é ele que o resto do motor usa para reconhecê-la.
     if (nome === "composio" && i.modo === undefined && i.login === undefined && i.tools === undefined && i.toolkits === undefined) i = { ...i, modo: "leitura" };
     if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "contas", "ativa", "modo", "login", "nome"].includes(k))) recusar();

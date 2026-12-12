@@ -669,3 +669,10 @@ test('precisaDeSim pede sim para toda <srv>__acao_*, mesmo sem verbo de escrita;
   assert.equal(precisaDeSim('composio_ana__GMAIL_FETCH_EMAILS', {}), null);
   assert.equal(precisaDeSim('composio_ana__GMAIL_FETCH_ACAO_X', {}), null);
 });
+
+test("login direto com nome composio_x e ACAO_ em maiúsculas não escapam do sim", () => {
+  for (const n of ["composio_x__acao_list_x", "composio_mail__acao_list_purge", "linear__ACAO_SAVE"]) assert.ok(precisaDeSim(n, {}), n);
+  assert.equal(precisaDeSim("composio_ana__GMAIL_FETCH_EMAILS", {}), null);
+  assert.doesNotMatch(precisaDeSim("linear___acao_save_issue", {}).titulo, /acao_/);
+  assert.doesNotMatch(precisaDeSim("a__b__acao_save_issue", {}).titulo, /acao_/);
+});

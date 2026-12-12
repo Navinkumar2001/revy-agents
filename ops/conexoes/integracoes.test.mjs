@@ -126,3 +126,8 @@ test('contas: mais de uma por app, com id e rótulo; sem a lista nada muda', () 
   assert.throws(() => validarIntegracoes({ composio: { url: '${X}', tools: ['GMAIL_FETCH_EMAILS'], contas } }), /inválida/); // formato sem modo leitura
   assert.throws(() => validarIntegracoes({ outra: { url: '${X}', tools: ['x'], contas } }), /inválida/);
 });
+
+test("login direto não pode se chamar composio_x", async () => {
+  const { validarIntegracoes } = await import("./integracoes.mjs");
+  assert.throws(() => validarIntegracoes({ composio_x: { login: "oauth", url: "https://x.test/mcp", tools: ["a"] } }));
+});

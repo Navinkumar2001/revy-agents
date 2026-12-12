@@ -60,11 +60,16 @@ export const soLeitura = tools => tools.filter(t => t.annotations?.readOnlyHint 
 export const nomeExposto = t => t.annotations?.readOnlyHint === true ? t.name : 'acao_' + t.name;
 
 export function criarLeituras({ tools, rpc }) {
-  if (!Array.isArray(tools) || !tools.length) throw new Error('Nenhuma leitura permitida');
+  if (!Array.isArray(tools) || !tools.length) throw new Error('Nenhuma ferramenta permitida');
   const permitidas = new Set(tools);
   let lista;
   // Só entra o que o dono liberou, pelo nome exposto: registro antigo (só leituras) não ganha escritas sozinho.
-  const doApp = async () => lista ??= (await listarTools(rpc)).filter(t => permitidas.has(nomeExposto(t)));
+  const doApp = async () => {
+    if (lista) return lista;
+    const todas = (await listarTools(rpc)).filter(t => permitidas.has(nomeExposto(t)));
+    if (new Set(todas.map(nomeExposto)).size !== todas.length) throw new Error('Nome de ferramenta repetido');
+    return lista = todas;
+  };
   const listar = async () => (await doApp()).map(t => {
     const { name, title, description, inputSchema, annotations } = t, leitura = annotations?.readOnlyHint === true;
     return { name: nomeExposto(t), ...(title ? { title } : {}), description: leitura ? `Somente leitura. ${description ?? name}` : `Ação com efeito: pede o "sim" da pessoa antes. ${description ?? name}`, inputSchema: objeto(inputSchema) ? inputSchema : { type: 'object' }, annotations: { ...annotations, readOnlyHint: leitura } };
@@ -72,7 +77,7 @@ export function criarLeituras({ tools, rpc }) {
   async function executar(name, args) {
     // Mapa pelo nome exposto: acao_<leitura> e <escrita> sem acao_ não existem nele, então não há burla por renomear.
     const t = typeof name === 'string' && objeto(args) ? (await doApp()).find(x => nomeExposto(x) === name) : null;
-    if (!t) throw new Error('Leitura não permitida');
+    if (!t) throw new Error('Ferramenta não permitida');
     return rpc('tools/call', { name: t.name, arguments: args });
   }
   return { listar, executar };
