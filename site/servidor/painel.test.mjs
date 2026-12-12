@@ -780,3 +780,19 @@ test('aprovações: pedido do agente do dono (com conversa, sem aprovador) decid
  await new Promise(r=>setTimeout(r,20));
  assert.deepEqual(chamadas,[[dele.id,'aceitar']]); assert.deepEqual(canal,[]);
 });
+
+test('aprovações: pedido do Claude Code só decide, sem retomar canal nem colaborador', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{gustavo:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
+ const sessaoCC='11111111-2222-3333-4444-555555555555';
+ const pedido=(await conferir(estado,{agente:'gustavo--claude-code',chave:`claude-code:${sessaoCC}`,sessao:sessaoCC,toolName:'composio__GMAIL_SEND_EMAIL',params:{recipient_email:'joao@x.com',subject:'Oi',body:'x'},canal:'claude-code'})).aprovacao;
+ const chamadas=[], canal=[];
+ const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado,retomar:async(r)=>{canal.push(r.id);},retomarColaborador:async(r,d)=>{chamadas.push([r.id,d]);}}); const headers=await sessao();
+ const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
+ const sino=await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json();
+ assert.deepEqual(sino.aprovacoes.map(a=>[a.id,a.caminho]),[[pedido.id,'claude-code']]);
+ const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
+ const r=await decidir({id:pedido.id,decisao:'aceitar'}); assert.equal(r.status,200); assert.equal((await r.json()).aprovacao.estado,'aceito');
+ await new Promise(r=>setTimeout(r,20));
+ assert.deepEqual(chamadas,[]); assert.deepEqual(canal,[]);
+});

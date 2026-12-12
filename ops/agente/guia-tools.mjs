@@ -4,6 +4,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { permissoesDoPerfil } from "./contexto.mjs";
+import { agenteDaEntrada, pessoaDaEntrada } from "./agentes.mjs";
+import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
+import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
 
 export const MAX_FERRAMENTAS = 15;
 export const MAX_CARACTERES = 6000;
@@ -41,12 +44,15 @@ const casa = (padrao, nome) => padrao === nome || (padrao.endsWith("*") && nome.
 const pessoaDe = (entrada) => { const i = String(entrada).indexOf("--"); return i < 0 ? String(entrada) : String(entrada).slice(0, i); };
 
 // Candidatos que o allow libera: o id completo é o do próprio allow (explícito) ou o prefixo do servidor + nome (curinga).
-function idsPermitidos(allow, deny, { prefixo, nome }) {
+// O curinga só vale para a tool que existe para a entrada (`existentes`, de toolsDaEntrada): sem isso o guia mandava
+// chamar direto tool de app que a pessoa não tem.
+function idsPermitidos(allow, deny, existentes, { prefixo, nome }) {
   const ids = new Set();
   for (const a of allow) {
     const m = a.match(prefixo);
     if (!m) continue;
-    if (a.endsWith("__*")) ids.add(`${a.slice(0, -1)}${nome}`);
+    const doCuringa = `${a.slice(0, -1)}${nome}`;
+    if (a.endsWith("__*")) { if (existentes.has(doCuringa)) ids.add(doCuringa); }
     else if (a.endsWith(`__${nome}`)) ids.add(a);
   }
   return [...ids].filter((id) => !deny.some((d) => casa(d, id)));
@@ -70,7 +76,7 @@ function linhaDe(id, nome, def) {
 }
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-export function montarGuia({ entrada, tools, definicoes = {} }) {
+export function montarGuia({ entrada, tools, definicoes = {}, existentes = new Set() }) {
   const allow = Array.isArray(tools?.allow) ? tools.allow : [];
   const deny = Array.isArray(tools?.deny) ? tools.deny : [];
   const p = pessoaDe(entrada);
@@ -83,9 +89,9 @@ export function montarGuia({ entrada, tools, definicoes = {} }) {
     }
   };
   pegar(PREFERIDAS.brain, { ids: (n) => (allow.some((a) => casa(a, `brain_${p}__${n}`)) && !deny.some((d) => casa(d, `brain_${p}__${n}`)) ? [`brain_${p}__${n}`] : []) });
-  pegar(PREFERIDAS.composio, { max: MAX_COMPOSIO, ids: (n) => idsPermitidos(allow, deny, { prefixo: /^composio[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
+  pegar(PREFERIDAS.composio, { max: MAX_COMPOSIO, ids: (n) => idsPermitidos(allow, deny, existentes, { prefixo: /^composio[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
   pegar(PREFERIDAS.openclaw, { ids: (n) => (allow.includes(n) && !deny.some((d) => casa(d, n)) ? [n] : []) });
-  pegar(PREFERIDAS.linear, { ids: (n) => idsPermitidos(allow, deny, { prefixo: /^linear[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
+  pegar(PREFERIDAS.linear, { ids: (n) => idsPermitidos(allow, deny, existentes, { prefixo: /^linear[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
   if (!linhas.length) return "";
   const cab = "## Ferramentas à mão\nChamo direto com `tool_call`, usando o `id` abaixo, sem `tool_search` nem `tool_describe` antes. O que não está aqui, procuro com `tool_search`, em inglês. Só abro caminho que veio de um índice ou de uma listagem desta conversa; se não conheço, listo antes.\nRegras de chamada:\n- Nunca invento id, endereço ou nome para pôr numa chamada: uso o que um resultado deu, ou procuro antes. Se já tenho o id ou o link, abro direto, sem buscar de novo.\n- Busca que não acha nada não prova que não existe: tento de outro jeito antes de dizer que não existe. E espero a busca de ferramenta voltar antes de dizer que algo não dá.\n- Falha por tipo: tempo esgotado: uma nova tentativa; o que a pessoa recusou continua recusado; ação de resultado desconhecido: confiro antes de refazer; falha que se repete: relato curto, sem laço.\n- Só digo que fiz, mandei ou salvei se um resultado de ferramenta desta conversa mostrou.";
   let saida = linhas.slice(0, MAX_FERRAMENTAS);
@@ -106,12 +112,28 @@ function lerCached(arquivo) {
   } catch { return null; }
 }
 
+// Ids das tools que existem para a entrada, pela regra única: na Composio, as dos apps das contas dela (ao vivo, todas as
+// da integração); no login direto que ela tem, as `tools` do integracoes.json. Sem raiz ou com arquivo ilegível, nenhuma.
+export function toolsDaEntrada(raiz, entrada) {
+  try {
+    const c = lerConexoes(raiz);
+    const r = conexoesDaEntrada({ ...c, p: pessoaDaEntrada(entrada), a: agenteDaEntrada(entrada) });
+    const externas = validarIntegracoes(lerIntegracoes(raiz));
+    const apps = new Set(r.composio.map((id) => c.donas[id].toolkit.toLowerCase()));
+    const composio = Object.values(externas).find((i) => i.modo === "leitura");
+    const ids = Object.entries(composio?.toolkits ?? {}).filter(([app]) => r.composioAoVivo || apps.has(app.toLowerCase()))
+      .flatMap(([, ts]) => ts.map((t) => `composio_${entrada}__${t}`));
+    for (const nome of r.diretas) ids.push(...externas[nome].tools.map((t) => `${nome}__${t}`));
+    return new Set(ids);
+  } catch { return new Set(); }
+}
+
 // `estado`: pasta do estado do OpenClaw ; `raiz`: workspace (estado/cache/composio-definicoes.json).
 export function guiaDoPerfil({ estado, raiz, entrada }) {
   try {
     if (!estado || !entrada) return "";
     const tools = permissoesDoPerfil(estado, entrada);
     const definicoes = (raiz && lerCached(join(raiz, "estado", "cache", "composio-definicoes.json"))?.definicoes) || {};
-    return montarGuia({ entrada, tools, definicoes });
+    return montarGuia({ entrada, tools, definicoes, existentes: raiz ? toolsDaEntrada(raiz, entrada) : new Set() });
   } catch { return ""; }
 }

@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { montarGuia, PREFERIDAS } from "./guia-tools.mjs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { guiaDoPerfil, montarGuia, PREFERIDAS } from "./guia-tools.mjs";
+import { agentesParaConfig, montarConfig } from "./config.mjs";
+import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 
 const defs = { GMAIL_FETCH_EMAILS: { input_schema: { properties: { query: {}, max_results: {} } } } };
 
@@ -53,4 +59,56 @@ test("o cabeçalho leva as regras de chamada de ferramenta", () => {
   assert.match(cab, /falha que se repete: relato curto, sem laço/);
   assert.match(cab, /Só digo que fiz, mandei ou salvei se um resultado de ferramenta desta conversa mostrou/);
   assert.ok(cab.length < 1700);
+});
+
+test("curinga só vira id da tool que existe para a entrada; sem a lista, nenhum", () => {
+  const tools = { allow: ["composio_ana__*", "linear__*"], deny: [] };
+  const existentes = new Set(["composio_ana__GMAIL_FETCH_EMAILS", "linear__list_issues"]);
+  const g = montarGuia({ entrada: "ana", tools, existentes });
+  assert.match(g, /`composio_ana__GMAIL_FETCH_EMAILS`/);
+  assert.match(g, /`linear__list_issues`/);
+  assert.doesNotMatch(g, /GOOGLE|OUTLOOK|GITHUB|get_issue/);
+  assert.equal(montarGuia({ entrada: "ana", tools }), "");
+});
+
+// Instalação com a forma da do Gustavo: 7 apps na Composio (sem googledrive nem googlesheets), Linear com uma tool,
+// a Revy com todas as contas, um agente só com um Gmail.
+function workspaceDoGustavo() {
+  const raiz = mkdtempSync(join(tmpdir(), "guia-gustavo-"));
+  const estado = join(raiz, "estado-openclaw");
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  mkdirSync(estado, { recursive: true });
+  const toolkits = {
+    gmail: ["GMAIL_FETCH_EMAILS"], googletasks: ["GOOGLETASKS_LIST_TASKS"], outlook: ["OUTLOOK_SEARCH_MESSAGES"], linkedin: ["LINKEDIN_GET_MY_INFO"],
+    github: ["GITHUB_FIND_PULL_REQUESTS"], googledocs: ["GOOGLEDOCS_GET_DOCUMENT_BY_ID"], googlecalendar: ["GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS", "GOOGLECALENDAR_EVENTS_LIST"],
+  };
+  writeFileSync(join(raiz, "config", "integracoes.json"), JSON.stringify({
+    composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits },
+    linear: { url: "https://mcp.linear.app/mcp", login: "oauth", nome: "Linear", tools: ["list_issues"] },
+  }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
+  const ids = ["github_azul-lago", "gmail_verde-mata", "outlook_musgo-ilha", "googledrive_rubi-monte", "googlecalendar_anil-porto", "googledocs_ambar-campo"];
+  writeFileSync(join(raiz, "config", "composio-contas.json"), JSON.stringify({ migrado: true, contas: Object.fromEntries(ids.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }])) }));
+  const agente = { nome: "Correio", personagem: "financas", faz: "", instrucoes: "", contas: ["gmail_verde-mata"] };
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { correio: agente } }));
+  const config = montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, 1, false, false, {}, [], { pessoas: true }, false, true, agentesParaConfig(raiz));
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(config));
+  return { raiz, estado };
+}
+
+test("Revy do Gustavo: o guia não cita app que ele não tem e não corta o que tem", () => {
+  const { raiz, estado } = workspaceDoGustavo();
+  const g = guiaDoPerfil({ estado, raiz, entrada: "gustavo" });
+  assert.doesNotMatch(g, /GOOGLEDRIVE|GOOGLESHEETS/);
+  for (const t of ["GMAIL_FETCH_EMAILS", "GOOGLECALENDAR_EVENTS_LIST", "OUTLOOK_SEARCH_MESSAGES", "GOOGLEDOCS_GET_DOCUMENT_BY_ID", "GITHUB_FIND_PULL_REQUESTS"])
+    assert.match(g, new RegExp(`\`composio_gustavo__${t}\``), t);
+  assert.match(g, /`linear__list_issues`/);
+  assert.doesNotMatch(g, /get_issue/);
+});
+
+test("agente só com um Gmail: o guia não cita Outlook nem agenda, nem o Linear", () => {
+  const { raiz, estado } = workspaceDoGustavo();
+  const g = guiaDoPerfil({ estado, raiz, entrada: "gustavo--correio" });
+  assert.match(g, /`composio_gustavo--correio__GMAIL_FETCH_EMAILS`/);
+  assert.doesNotMatch(g, /OUTLOOK|GOOGLECALENDAR|GOOGLEDOCS|GITHUB|linear__/);
 });

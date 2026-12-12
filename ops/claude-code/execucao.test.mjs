@@ -313,7 +313,7 @@ reiniciarSondaSystemd();
 test('comandoDoClaude: no linux com systemd-run o claude roda num scope com teto, choom e sem o systemd do usuário', () => {
   const r = cdc();
   assert.equal(r.comando, 'systemd-run');
-  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'env', '-u', 'XDG_RUNTIME_DIR', '-u', 'DBUS_SESSION_BUS_ADDRESS', 'claude', '--x', '-p']);
+  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '--description=claude', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'env', '-u', 'XDG_RUNTIME_DIR', '-u', 'DBUS_SESSION_BUS_ADDRESS', 'claude', '--x', '-p']);
   assert.equal(r.env.XDG_RUNTIME_DIR, '/run/user/1000');
   assert.equal(r.env.DBUS_SESSION_BUS_ADDRESS, 'unix:path=/run/user/1000/bus');
   assert.equal(r.env.PATH, '/bin');
@@ -321,7 +321,7 @@ test('comandoDoClaude: no linux com systemd-run o claude roda num scope com teto
 
 test('comandoDoClaude: conversa liberada (ambiente já com XDG_RUNTIME_DIR) não leva o env -u', () => {
   const r = cdc({ ambiente: { PATH: '/bin', ...PAINEL } });
-  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'claude', '--x', '-p']);
+  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '--description=claude', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'claude', '--x', '-p']);
 });
 
 test('comandoDoClaude: darwin, win32, sem systemd-run ou teto 0 rodam o binário direto', () => {

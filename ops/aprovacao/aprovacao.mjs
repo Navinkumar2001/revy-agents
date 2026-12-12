@@ -271,6 +271,8 @@ export function caminhoDaDecisao(r) {
   if (r.cron || r.tipo === "liberar") return "rotina";
   // Pedido de um agente da pessoa (perguntar_ao_agente): a conversa é a da Revy, que o painel não abre pela sessão da delegação.
   if (r.conversa) return "delegado";
+  // Hook do Claude Code (ops/claude-code/aprovacao-espera.mjs): o hook espera no processo e o painel decide.
+  if (r.canal === "claude-code") return "claude-code";
   if (r.canal === "whatsapp" && CHAVE_WHATSAPP.test(String(r.chave ?? ""))) return "whatsapp";
   if (r.canal === "telegram" && CHAVE_TELEGRAM.test(String(r.chave ?? ""))) return "telegram";
   return r.sessao ? "painel" : "nenhum";

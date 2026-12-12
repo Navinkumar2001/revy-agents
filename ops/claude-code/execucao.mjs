@@ -80,12 +80,13 @@ export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, 
   for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (envPainel[k] !== undefined) env[k] = envPainel[k];
   return {
     comando: "systemd-run",
-    args: ["--user", "--scope", "--quiet", "--collect", `--unit=${unidade}`, "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "choom", "-n", "1000", "--",
+    args: ["--user", "--scope", "--quiet", "--collect", `--unit=${unidade}`, "--description=claude", "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "choom", "-n", "1000", "--",
       ...(tinhaSystemd ? [] : ["env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS"]), bin, ...binArgs, ...args],
     env,
   };
 }
 
+// `--description` fixo: sem ele a descrição da unidade é a linha de comando inteira, que leva o --mcp-config com segredo, e o journal registra.
 // Scope do systemd: `systemctl --user stop` derruba tudo o que está no cgroup. Fora dele, a árvore de processos.
 // O nome leva `.scope`: sem sufixo o systemctl procura um `.service` que não existe.
 export function matarArvoreDoClaude({ filho, unidade, escopo, env, executar = spawnSync }) {

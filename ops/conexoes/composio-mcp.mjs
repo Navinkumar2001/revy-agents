@@ -5,9 +5,10 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
-import { REVY, lerAgentes } from '../agente/agentes.mjs';
-import { contasDoColaborador, contasDoRegistro, ehDono, listarAtivas, podeUsar, sincronizarContas } from './composio-donas.mjs';
-import { agentesDaPessoa, lerPessoas } from '../pessoas/pessoa.mjs';
+import { REVY } from '../agente/agentes.mjs';
+import { contasDoRegistro, lerDonas, listarAtivas, sincronizarContas } from './composio-donas.mjs';
+import { VAZIO, conexoesDaEntrada, lerConexoes } from './conexoes-da-entrada.mjs';
+import { moduloLigado } from '../comum/cliente.mjs';
 import { gravarAtomico } from '../comum/util.mjs';
 import { comQueda } from './quedas.mjs';
 
@@ -62,16 +63,6 @@ export class ErroDeUso extends Error {}
 
 const toolkitPeloNome = tool => String(tool).split('_')[0].toLowerCase();
 const PARAMETRO_CONTA = 'conta';
-
-// `contas` do config/integracoes.json ([{ app, conta, rotulo }]) vira a função que `criarLeituras` pede:
-// app -> [{ id, apelido }], ou null quando o app não tem contas listadas (fica a conta única de sempre).
-export function contasDaConfig(lista) {
-  if (!Array.isArray(lista) || !lista.length) return null;
-  return app => {
-    const doApp = lista.filter(c => c.app === app).map(c => ({ id: c.conta, apelido: c.rotulo }));
-    return doApp.length ? doApp : null;
-  };
-}
 
 // `contas(app)` devolve as contas que QUEM PERGUNTA pode usar ([{ id, apelido }]), ou null; pode ser valor direto ou Promise.
 // Sem ele, ou com null, a tool fica como sempre foi, sem `account`. Com lista vazia, as tools do app somem. `conta` fixa uma
@@ -172,50 +163,49 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
   return { listar, executar, renovacao: async () => { await emRenovacao; } };
 }
 
-// `contas(app)` do adaptador de um dono: lê o registro em disco, confere na Composio em segundo plano (uma conferência de
-// cada vez, no máximo uma por minuto) e devolve só as contas que a pessoa pode usar. Antes da migração não há registro: espera a
-// Composio. Registro ilegível: não escreve nada e não libera conta nenhuma (as tools do app somem).
-// Agente que não é a Revy: além de `podeUsar`, a conta tem de estar na lista `contas` dele no config/agentes.json (lido a
-// cada chamada). Agente fora do registro, ou registro de agentes ilegível, não vê conta nenhuma.
-// `falante` (BRAIN_FALANTE) é quem conversa. Se não é `pessoa` (colaborador num agente do dono), vale o segundo portão,
-// conferido de novo aqui além da config: o agente tem de estar liberado a ele, e a conta, na ficha dele e ser da equipe
-// (contasDoColaborador). A Revy de um colaborador, pessoa fora do registro ou registro ilegível: nenhuma conta.
-// Sem `falante`, só a Revy do dono vê as contas dele: agente sem falante não vê nenhuma (falha fechada).
+// `contas(app)` do adaptador de uma entrada (pessoa + agente): quem decide quais contas saem é a regra única
+// (conexoesDaEntrada, ops/conexoes/conexoes-da-entrada.mjs), a mesma da config do gateway. Aqui só se monta a lista de contas
+// que a regra confere, e se aplica o segundo portão: nunca sai conta que a regra nega.
+// Lista de contas: com o registro em disco migrado, ele (a conferência com a Composio roda em segundo plano, uma de cada vez,
+// no máximo uma por minuto). Sem migração e com `modulos.pessoas` ligado, espera a Composio, como sempre. Com pessoas
+// desligado e sem migração, nada de rede nem de escrita: valem as contas do config/integracoes.json (rótulos de hoje); sem
+// elas, a Revy do dono usa a conta única da Composio como antes (`null`, composioAoVivo da regra).
+// `pessoa` (BRAIN_PESSOA) é o dono das contas; `falante` (BRAIN_FALANTE) é quem conversa e é quem a regra confere (p).
+// Sem `falante`, só a Revy do dono vê as contas dele: agente sem falante não vê nenhuma. Sem `pessoa`, nenhuma conta.
+// Qualquer estado ilegível (pessoas, agentes, registro, integrações): nenhuma conta, nunca a lista sem conferir.
 export function contasDoDono({ raiz, pessoa, agente = REVY, falante, apps, chamar, agora = Date.now }) {
   const quem = falante || (agente === REVY ? pessoa : '');
-  const dono = ehDono(raiz, pessoa);
   let conferida = 0, emCurso = null;
   const conferir = () => emCurso ??= listarAtivas(chamar, apps).then(ativas => sincronizarContas({ raiz, ativas })).finally(() => { emCurso = null; });
   return async app => {
+    if (!pessoa || !quem) return [];
+    let falhaDeRede = null;
+    const contas = await (async () => {
     try {
-      let lista = contasDoRegistro(raiz);
-      if (!lista) lista = await conferir();
-      else if (agora() - conferida > 60_000) { conferida = agora(); conferir().catch(() => {}); }
-      let liberadas = null;
-      if (agente !== REVY) {
-        try { const registro = lerAgentes(raiz); liberadas = Object.hasOwn(registro, agente) ? registro[agente]?.contas : null; } catch { return []; }
-        if (!Array.isArray(liberadas)) return [];
+      const pessoasLigado = moduloLigado('pessoas', raiz);
+      const base = lerConexoes(raiz);
+      // A regra primeiro: entrada que ela nega (Revy de colaborador, agente fora da ficha) não espera nem toca a Composio.
+      if (conexoesDaEntrada({ ...base, p: quem, a: agente }) === VAZIO) return [];
+      let lista = contasDoRegistro(raiz), daConfig = false;
+      if (lista) {
+        if (pessoasLigado && agora() - conferida > 60_000) { conferida = agora(); conferir().catch(() => {}); }
+      } else if (pessoasLigado) {
+        try { lista = await conferir(); } catch (e) { if (e?.status === 500) return []; falhaDeRede = e; return []; }
+      } else {
+        lista = Object.entries(base.donas).map(([id, c]) => ({ id, toolkit: c.toolkit, apelido: c.apelido || id, dona: c.dona }));
+        daConfig = true;
       }
-      if (!quem) return [];
-      let doFalante = null;
-      if (quem !== pessoa) {
-        if (agente === REVY) return [];
-        try {
-          const perfil = lerPessoas(raiz)[quem], agentes = lerAgentes(raiz);
-          if (!perfil || !agentesDaPessoa(perfil, agentes).includes(agente)) return [];
-          doFalante = new Set(contasDoColaborador(perfil, agentes, Object.fromEntries(lista.map(c => [c.id, c.dona]))));
-        } catch { return []; }
-      }
-      return lista.filter(c => c.toolkit === app && podeUsar(c, pessoa, dono) && (!liberadas || liberadas.includes(c.id)) && (!doFalante || doFalante.has(c.id))).map(c => ({ id: c.id, apelido: c.apelido }));
-    } catch (e) { if (e?.status === 500) return []; throw e; }
+      const donas = daConfig ? base.donas : Object.fromEntries(lista.map(c => [c.id, { toolkit: c.toolkit, dona: c.dona ?? null, apelido: c.apelido }]));
+      const r = conexoesDaEntrada({ ...base, donas, migrado: daConfig ? base.migrado : true, p: quem, a: agente });
+      // Sem pessoas: app sem conta listada na config fica na conta única, só para a Revy do dono (como antes).
+      if (daConfig && (r.composioAoVivo || (agente === REVY && base.pessoas[quem]?.dono === true && !lista.some(c => c.toolkit === app)))) return null;
+      const liberadas = new Set(r.composio);
+      return lista.filter(c => c.toolkit === app && liberadas.has(c.id)).map(c => ({ id: c.id, apelido: c.apelido }));
+    } catch { return []; }
+    })();
+    if (falhaDeRede) throw falhaDeRede; // a Composio não respondeu: erro de uso, não estado ilegível
+    return contas;
   };
-}
-
-// Sem BRAIN_PESSOA valem as contas do config/integracoes.json, mas só para a Revy: agente com outro id e sem dono não vê conta nenhuma.
-export function escolherContas({ raiz, pessoa, agente = REVY, falante, i, appDe, chamar }) {
-  if (pessoa) return contasDoDono({ raiz, pessoa, agente, falante, apps: [...new Set(Object.values(appDe))], chamar });
-  if (agente !== REVY) return async () => [];
-  return contasDaConfig(i.contas);
 }
 
 async function iniciar() {
@@ -229,9 +219,9 @@ async function iniciar() {
   // Com BRAIN_PESSOA (um adaptador por dono, composio_<p>) as contas saem do registro em disco e só entram as que a
   // pessoa pode usar (ops/conexoes/composio-donas.mjs). Consultar a Composio app por app custava ~1 s cada; a conferência
   // (conta nova, apelido trocado) roda em segundo plano, uma vez por minuto, numa chamada só. Antes da migração não há
-  // registro: aí espera a Composio. Sem BRAIN_PESSOA, valem as contas do config/integracoes.json, como sempre.
+  // registro: aí espera a Composio. Sem BRAIN_PESSOA, nenhuma conta sai.
   const pessoa = process.env.BRAIN_PESSOA ?? '';
-  const contas = escolherContas({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, falante: process.env.BRAIN_FALANTE?.trim() || undefined, i, appDe, chamar: chamarSemQueda });
+  const contas = contasDoDono({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, falante: process.env.BRAIN_FALANTE?.trim() || undefined, apps: [...new Set(Object.values(appDe))], chamar: chamarSemQueda });
   // Colaborador (BRAIN_SO_LEITURA): só as tools de leitura, mesmo que a lista do dono tenha escrita.
   const soLeitura = process.env.BRAIN_SO_LEITURA === '1';
   const leituras = criarLeituras({ tools: ferramentasDoAdaptador(i.tools, soLeitura), cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });

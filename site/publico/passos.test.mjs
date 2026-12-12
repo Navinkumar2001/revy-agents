@@ -157,11 +157,12 @@ test('juntar: mesmo rótulo com detalhes diferentes não se junta', () => {
   assert.deepEqual(e.passos.map(p => p.detalhe), ['ls', 'pwd']);
 });
 
-test("juntar: o caminho do pedido sobrevive só se for telegram ou whatsapp", () => {
+test("juntar: o caminho do pedido sobrevive só se for telegram, whatsapp ou claude-code", () => {
   const base = { tipo: 'aprovacao', id: '0123456789abcdef', titulo: 't', onde: 'Gmail', detalhes: [], expira: 1000, estado: 'pendente' };
   const caminhoDe = (caminho) => { const e = novoPassos(); juntar(e, [{ ...base, caminho }]); return e.aprovacoes[0].caminho; };
   assert.equal(caminhoDe('telegram'), 'telegram');
   assert.equal(caminhoDe('whatsapp'), 'whatsapp');
+  assert.equal(caminhoDe('claude-code'), 'claude-code');
   assert.equal(caminhoDe('outro'), undefined);
 });
 
