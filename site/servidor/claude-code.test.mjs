@@ -410,10 +410,11 @@ test('enviar: com vps-playwright disponível o claude falso recebe --mcp-config 
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz, navegador: 'vps-playwright' }), disponiveis: sondaDe(false, true), binario: process.execPath, binArgs: [FALSO], env: {}, rodar: (o) => rodarReal({ ...o, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }) });
   const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   assert.doesNotMatch(r.mensagem, /sem navegador/);
-  const { args } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0]);
+  const { args, mcpLido } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0]);
   const i = args.indexOf('--mcp-config');
   assert.equal(args[i - 1], '--strict-mcp-config');
-  assert.ok(JSON.parse(args[i + 1]).mcpServers.navegador);
+  assert.equal(args[i + 1], mcpLido.caminho);
+  assert.ok(JSON.parse(mcpLido.texto).mcpServers.navegador);
   const s = JSON.parse(args[args.indexOf('--settings') + 1]);
   assert.ok(s.permissions.allow.includes('mcp__navegador__*'));
 });
@@ -499,7 +500,7 @@ function registroDeMcp(t, { dono, navegador = 'nenhum' }) {
   mkdirSync(join(raiz, 'config'), { recursive: true });
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz, navegador }), disponiveis: sondaDe(false, true), binario: process.execPath, binArgs: [FALSO], env: { PROSPECCAO_TOKEN: 'tok', OPENCODE_API_KEY: 'sk-nao' }, rodar: (o) => rodarReal({ ...o, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }) });
-  return { cc, ler: () => { const { args } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0]); const i = args.indexOf('--mcp-config'); return { mcp: i < 0 ? null : JSON.parse(args[i + 1]), settings: JSON.parse(args[args.indexOf('--settings') + 1]) }; } };
+  return { cc, ler: () => { const { args, mcpLido } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0]); const i = args.indexOf('--mcp-config'); return { mcp: i < 0 ? null : JSON.parse(mcpLido.texto), settings: JSON.parse(args[args.indexOf('--settings') + 1]) }; } };
 }
 
 test('enviar: o dono sem navegador leva o MCP da prospecção, com Claude como modelo e sem outros segredos', async (t) => {
@@ -1060,9 +1061,9 @@ async function etapaComFalso(t, { comNavegador, etapa = 'qa', navegador: comPast
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, binario: process.execPath, binArgs: [FALSO], env: {}, disponiveis, clonar: async () => {}, reposDir: join(raiz, 'repos'),
     rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: RESULTADO_ETAPA }] }) } }) });
   const r = await cc.rodarEtapa({ card: CARD, etapa, texto: '/verification-before-completion', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, ...(navegador && { navegador }) });
-  const { args } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+  const { args, mcpLido } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
   const i = args.indexOf('--mcp-config');
-  return { r, sondas, raiz, nav: navegador, mcp: i < 0 ? null : JSON.parse(args[i + 1]), settings: JSON.parse(args[args.indexOf('--settings') + 1]) };
+  return { r, sondas, raiz, nav: navegador, mcp: i < 0 ? null : JSON.parse(mcpLido.texto), settings: JSON.parse(args[args.indexOf('--settings') + 1]) };
 }
 // As pastas que a esteira passa (pastasDoNavegador): dentro de estado/esteira/<n> da raiz.
 const pastasDoQa = (raiz) => { const base = join(raiz, 'estado', 'esteira', '7'); return { saida: join(base, 'prints'), perfil: join(base, 'navegador-perfil') }; };

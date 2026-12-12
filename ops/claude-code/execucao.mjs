@@ -3,8 +3,9 @@
 // A exceção é o `provedor` (Claude Code com DeepSeek do OpenCode Go): a chave é a do OpenCode e só vai para a base dele.
 import { spawn, spawnSync } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
-import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 import { ambienteDoFilho, ambienteLivre } from "./ambiente.mjs";
@@ -32,7 +33,7 @@ export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
 export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false }) {
   return [
     "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose",
-    ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", JSON.stringify(mcpConfig)] : []),
+    ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
     "--tools", esteira ? TOOLS_ESTEIRA : leitura ? TOOLS_LEITURA : TOOLS,
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...(modelo ? ["--model", modelo] : []),
@@ -139,14 +140,26 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     }
     let filho;
     const unidade = `brain-claude-${randomUUID()}`;
+    // O --mcp-config leva o token da Composio: no argv qualquer processo da máquina o lê pelo `ps`. Vai num arquivo
+    // 0600 dentro de uma pasta 0700 própria, que some quando o claude sai (ou não chega a nascer).
+    let pastaMcp = null;
+    const limparMcp = () => { if (pastaMcp) { try { rmSync(pastaMcp, { recursive: true, force: true }); } catch { /* o tmp limpa */ } pastaMcp = null; } };
+    let mcpArquivo = null;
+    if (mcpConfig) {
+      try {
+        pastaMcp = mkdtempSync(join(tmpdir(), "brain-mcp-"));
+        mcpArquivo = join(pastaMcp, "mcp.json");
+        writeFileSync(mcpArquivo, JSON.stringify(mcpConfig), { mode: 0o600 });
+      } catch (e) { limparMcp(); return falha(e); }
+    }
     const comando = comandoDoClaude({
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
-      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema }),
+      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema }),
     });
-    try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { return falha(e); }
+    try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
     const fluxo = criarFluxo({ cwd });
     let cortado = null, entradaFechada = false, resto = "", erros = "", terminou = false, abortado = false;
-    const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
+    const fim = (f) => { if (terminou) return; terminou = true; limparMcp(); clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
     // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.
     const matarTudo = () => matar({ filho, unidade, escopo: comando.comando === "systemd-run", env: comando.env });
     const aoAbortar = () => { abortado = true; matarTudo(); };

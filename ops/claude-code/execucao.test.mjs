@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -659,4 +659,24 @@ test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do 
   assert.equal(b.args[b.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
   assert.ok(!c.args.includes('--model'));
   assert.ok(!d.args.includes('--model'), 'provedor sem modelo não recebe o alias do card');
+});
+
+test('rodar: o --mcp-config vai num arquivo privado (0600), não no argv, e o arquivo some quando o claude sai', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const cfg = { mcpServers: { composio_gustavo: { type: 'http', url: 'https://x.composio.dev/mcp', headers: { 'x-api-key': 'SEGREDO-DO-TOKEN-123' } } } };
+  await rodar(base({ cwd: dir, mcpConfig: cfg, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.ok(!reg.args.some((a) => a.includes('SEGREDO-DO-TOKEN-123')), 'o token não pode estar no argv');
+  assert.ok(reg.mcpLido, 'o claude recebe um caminho de arquivo');
+  assert.deepEqual(JSON.parse(reg.mcpLido.texto), cfg);
+  if (process.platform !== 'win32') assert.equal(reg.mcpLido.modo, 0o600);
+  assert.equal(existsSync(reg.mcpLido.caminho), false, 'o arquivo é apagado no fim');
+});
+
+test('rodar: o arquivo do --mcp-config também some quando o claude falha', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const cfg = { mcpServers: { a: { type: 'http', url: 'https://x.composio.dev/mcp' } } };
+  await assert.rejects(rodar(base({ cwd: dir, mcpConfig: cfg, env: { FALSO_CLAUDE: JSON.stringify({ registro, codigo: 3, linhas: [] }) } })));
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.equal(existsSync(reg.mcpLido.caminho), false);
 });
