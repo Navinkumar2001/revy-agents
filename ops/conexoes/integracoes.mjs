@@ -98,7 +98,7 @@ export function comCatalogo(integracoes, catalogo) {
     toolkits = {};
     for (const t of tools) (toolkits[t.split("_")[0].toLowerCase()] ??= []).push(t);
   }
-  const juntos = { ...toolkits };
+  const juntos = Object.assign(Object.create(null), toolkits);
   for (const [app, slugs] of Object.entries(achadas)) juntos[app] = [...new Set([...(juntos[app] ?? []), ...slugs])].sort();
   return { ...integracoes, composio: { ...resto, ...(c.modo === undefined ? { modo: "leitura" } : {}), toolkits: juntos } };
 }

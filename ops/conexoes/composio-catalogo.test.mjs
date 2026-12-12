@@ -86,3 +86,8 @@ test('adaptador com lista vazia lista [] e não cai', async () => {
   await assert.rejects(l.executar('GMAIL_SEND_EMAIL', {}), /permitida/);
   assert.throws(() => criarLeituras({ tools: ['COMPOSIO_MULTI_EXECUTE_TOOL'], chamar }), /explícitas/);
 });
+
+test('catálogo com chave herdada do Object (constructor) não derruba a leitura', () => {
+  const r = comCatalogo({ composio: { url: '${U}', modo: 'leitura', toolkits: {} } }, { constructor: [{ slug: 'CONSTRUCTOR_GET_X' }] });
+  assert.doesNotThrow(() => validarIntegracoes(r));
+});
