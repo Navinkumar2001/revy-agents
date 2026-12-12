@@ -13,14 +13,14 @@ import { criarServidor } from './server.mjs';
 const CHROME = encontrarChrome();
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
-async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false } = {}) {
+async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conexoes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } }, ...(linear && { linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }) }));
   if (linear) { await mkdir(pastaConexoes(raiz), { recursive: true }); await writeFile(join(pastaConexoes(raiz), 'linear.json'), '{}'); }
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: '', modelo: 'claude', contas: ['gmail_a'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: '', modelo: 'claude', contas: contasFin, criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const rede = async (u, o) => {
     const m = JSON.parse(o.body);
@@ -29,7 +29,7 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
       ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_b', alias: 'trabalho', status: 'active', user_info: { email: 'b@x.com' } }, { id: 'gmail_c', alias: '', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_d', alias: '', status: 'active', user_info: { email: 'b@x.com' } }] } } } } : { data: {} };
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' } });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -90,6 +90,30 @@ test('app conectado sem lista de contas aparece como linha do app', { skip: !CHR
   assert.equal(await l.locator('.tag').textContent(), 'conectado');
   assert.equal(await l.locator('.brand-chip').count(), 1);
   assert.equal(await p.locator('.conexoes-vazio').count(), 0);
+});
+
+test('navegador só do .env e timesheet entram na lista como os apps, com quem usa; sem TS_MCP_URL não há timesheet nem GitHub do brain', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900, env: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'segredo-do-env', TS_MCP_URL: 'https://ts.exemplo/mcp?k=segredo-ts', GITHUB_TOKEN: 'ghp_segredo' }, contasFin: ['gmail_a', 'navegador', 'timesheet'] });
+  const nav = p.locator('.conexoes-lista .linha', { hasText: 'Navegador' }), ts = p.locator('.conexoes-lista .linha', { hasText: 'Timesheet' });
+  await nav.waitFor(); await ts.waitFor();
+  assert.equal(await nav.locator('.tag').textContent(), 'conectado');
+  assert.equal(await nav.locator('.brand-chip').count(), 1);
+  assert.equal(await ts.locator('.brand-chip').count(), 1);
+  assert.equal(await nav.locator('.usam').getAttribute('title'), 'Usada por Revy, Finanças');
+  assert.equal(await ts.locator('.usam .ag-av').count(), 2);
+  assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /GitHub/i }).count(), 0);
+  assert.doesNotMatch(await p.locator('.conexoes-lista').innerHTML(), /segredo/);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await foto(p, 'conexoes-nav-ts-1440');
+  await p.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await foto(p, 'conexoes-nav-ts-390');
+});
+
+test('sem TS_MCP_URL e sem token do navegador a lista não ganha as duas linhas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { env: { GITHUB_TOKEN: 'ghp_segredo' } });
+  await p.locator('.conexoes-lista .linha').first().waitFor();
+  assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /Navegador|Timesheet|GitHub/ }).count(), 0);
 });
 
 test('desktop: "Conectar nova" à direita da lista', { skip: !CHROME, timeout: 60000 }, async t => {

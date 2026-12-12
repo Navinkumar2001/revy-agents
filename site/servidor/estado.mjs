@@ -291,6 +291,7 @@ function projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }) {
   return [{
     id: 'navegador', nome: 'Navegador', navegador: true, medicao: 'sem medição',
     estado: origem ? 'configurado' : 'sem token',
+    ...(origem && { conta: true }),
     ...(origem && { ativo: navegadorNoGateway(estadoOpenClaw, salvo) }),
     ...(salvo && { salvoEm: new Date(salvo).toISOString() }),
     nota: origem === 'env' ? 'Seu Chrome · posto na instalação' : 'Seu Chrome',
@@ -342,6 +343,10 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
   })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
+  // O timesheet entra como linha quando o servidor tem o endereço; o valor nunca sai daqui.
+  const timesheet = String(ambiente.TS_MCP_URL ?? '').trim()
+    ? [{ id: 'timesheet', nome: 'Timesheet', estado: 'configurado', medicao: 'sem medição', nota: 'login de cada pessoa', conta: true }] : [];
+
   const ocultar = lerCliente(raiz).ocultar;
   return [...FONTES.filter(([id]) => !ocultar.includes(id)).map(([id, nome]) => {
     const falha = atividade.some(evento => evento.fonte === id
@@ -366,7 +371,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       ...(conta ? { nota: nota(cs) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
       ...(id === 'modelo' ? { modelo } : {}),
     };
-  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...doWorkspace, ...extras, ...proprias];
+  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...timesheet, ...doWorkspace, ...extras, ...proprias];
 }
 
 const arredondar = (valor, casas) => Math.round(valor * 10 ** casas) / 10 ** casas;

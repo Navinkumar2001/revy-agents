@@ -41,13 +41,18 @@ const contasDoApp = criarContasDoApp({ elemento, api, aoMudar: () => atualizar()
 // Todo agente, a Revy inclusive, entra quando guarda o id da conta. Ordem da equipe.
 const quemUsa = (conta) => lista.filter((a) => (a.contas ?? []).some((c) => c.id === conta.id));
 
+function rostosDe(usam) {
+  const rostos = elemento('span', undefined, 'usam'); rostos.title = `Usada por ${usam.map((a) => a.nome).join(', ')}`;
+  rostos.innerHTML = usam.map((a) => avatarHtml(a, 34, 'redondo')).join(''); ajustarAvatares(rostos);
+  return rostos;
+}
+
 function linha(g, i) {
   const li = elemento('li'), id = `conta-${i}`;
   const usam = lista.filter((a) => g.ligacoes.some(({ conta }) => quemUsa(conta).includes(a)));
   const b = elemento('button', undefined, 'linha linha-conta'); b.type = 'button'; b.dataset.conta = g.chave; b.setAttribute('aria-controls', id);
   const [marcas, txt] = miolo(g);
-  const rostos = elemento('span', undefined, 'usam'); rostos.title = `Usada por ${usam.map((a) => a.nome).join(', ')}`;
-  rostos.innerHTML = usam.map((a) => avatarHtml(a, 34, 'redondo')).join(''); ajustarAvatares(rostos);
+  const rostos = rostosDe(usam);
   const seta = elemento('span', undefined, 'seta'); seta.setAttribute('aria-hidden', 'true');
   b.append(marcas, txt, rostos, seta);
   const aberto = aberta === g.chave; b.setAttribute('aria-expanded', String(aberto));
@@ -74,7 +79,10 @@ function desenhar() {
   if (leitura) { aberta = null; ul.replaceChildren(semLeitura()); return; }
   const grupos = porEmail(itens);
   if (aberta && !grupos.some((g) => g.chave === aberta)) aberta = null;
-  const apps = soApps.map((item, i) => linhaDoApp(item, grupos.length + i));
+  const apps = soApps.map((item, i) => {
+    const usam = quemUsa(item);
+    return linhaDoApp(item, grupos.length + i, usam.length ? rostosDe(usam) : null);
+  });
   ul.replaceChildren(...(grupos.length || apps.length ? [...grupos.map((g, i) => linha(g, i)), ...apps] : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
 }
 
