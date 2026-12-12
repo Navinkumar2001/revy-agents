@@ -563,3 +563,10 @@ test('o tempo do turno é medido, e falha ao gravar não muda a resposta', async
  assert.equal(gravados.length, 1);
  assert.deepEqual(Object.keys(gravados[0]).sort(), ['chamadas', 'procuras', 'subidaMs', 'turnoMs']);
 });
+
+test('carregar o módulo do agente não puxa o pg (o painel não depende do banco para subir)', async () => {
+ const { spawnSync } = await import('node:child_process');
+ const gancho = "data:text/javascript,export async function resolve(s,c,n){ if(s==='pg') throw new Error('pg carregado'); return n(s,c); }";
+ const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { register } from 'node:module'; register(${JSON.stringify(gancho)}); await import('./site/servidor/agente.mjs');`], { encoding: 'utf8', cwd: join(import.meta.dirname, '..', '..') });
+ assert.equal(r.status, 0, r.stderr.slice(-300));
+});
