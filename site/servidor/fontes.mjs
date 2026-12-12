@@ -32,19 +32,21 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
 
   async function procurar({ nome }) {
     if (typeof nome !== 'string' || nome.trim().length < 2 || nome.length > 40) throw erro(400, 'Digite o nome do app.');
+    // Composio primeiro: se ela acha o app, o registro nem é consultado. Só cai no login direto quando ela não acha ou não está ligada.
     const chamar = composio();
-    const [reg, com] = await Promise.allSettled([buscarNoRegistro({ nome: nome.trim(), raiz, agora, buscar, pausa }), chamar ? buscarNaComposio({ nome, chamar }) : null]);
-    if (reg.status === 'rejected' && !com.value) throw reg.reason;
-    const oficial = reg.value;
+    let c = null;
+    if (chamar) { try { c = await buscarNaComposio({ nome, chamar }); } catch {} }
+    if (c) {
+      achados.set(c.id, { tipo: 'composio', ...c });
+      await baixarMarcas({ raiz, slugs: [c.id], buscar: buscarMarcas });
+      return { achado: true, tipo: 'composio', id: c.id, nome: c.nome, selo: 'via Composio', marca: marcaDaFonte(raiz, c.id) ?? `/marcas/composio/${c.id}.svg` };
+    }
+    const oficial = await buscarNoRegistro({ nome: nome.trim(), raiz, agora, buscar, pausa });
     if (oficial) {
       achados.set(oficial.id, { tipo: 'mcp', ...oficial });
       return { achado: true, tipo: 'mcp', id: oficial.id, nome: oficial.nome, selo: 'oficial', marca: await baixarMarcaFonte({ raiz, id: oficial.id, icone: oficial.icone, dominio: oficial.dominio, buscar: buscarMarcas ?? buscar }) ?? null };
     }
-    const c = com.value;
-    if (!c) return { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' };
-    achados.set(c.id, { tipo: 'composio', ...c });
-    await baixarMarcas({ raiz, slugs: [c.id], buscar: buscarMarcas });
-    return { achado: true, tipo: 'composio', id: c.id, nome: c.nome, selo: 'via Composio', marca: marcaDaFonte(raiz, c.id) ?? `/marcas/composio/${c.id}.svg` };
+    return { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' };
   }
 
   // Só o erro "apelido já usado" (400 de apelidoLivre) vale como ocupado; qualquer outro (registro ilegível) sobe.

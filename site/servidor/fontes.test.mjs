@@ -128,6 +128,55 @@ test('fontes: registro fora do ar, a Composio em paralelo responde no lugar', as
   assert.deepEqual(await post('/api/fontes/entrar', { id: 'trello' }), { url: 'https://connect.composio.dev/l' });
 });
 
+// Busca com dois catálogos falsos: a Composio responde pelo endereço fake; o registro, pelo endereço do registro. Conta o que foi chamado.
+async function subirBusca(t, { integracoes, env, chamadas, naComposio }) {
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, '.env'), '');
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify(integracoes));
+  const rede3 = async (url, o = {}) => {
+    if (url.startsWith('https://registry.')) { chamadas.push('registro'); return j(REGISTRO); }
+    if (url.startsWith('https://logos.composio.dev/')) return { ...j(''), headers: new Headers({ 'content-type': 'image/svg+xml' }) };
+    const m = JSON.parse(o.body), a = m.params?.arguments?.toolkits?.[0];
+    if (m.method === 'tools/call') chamadas.push('composio');
+    const dados = a?.action === 'list' && naComposio ? { results: { linear: { status: 'connected' } } } : { results: { linear: { error: 'não encontrado' } } };
+    return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: { data: dados } } : {} }) };
+  };
+  const { criarServidor } = await import('./server.mjs');
+  const s = criarServidor({ raiz, senha: 'segredo', agora: () => agora, buscar: saude, buscarFontes: rede3, env });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const login = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'segredo' }) });
+  const h = { cookie: login.headers.get('set-cookie').split(';')[0] };
+  const { csrf } = await (await fetch(url + '/api/agente', { headers: h })).json();
+  return (rota, corpo) => fetch(url + rota, { method: 'POST', headers: { ...h, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }).then(r => r.json());
+}
+const COMPOSIO_LIGADA = { composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, tools: ['GMAIL_FETCH_EMAILS'] } };
+const ENV_COMPOSIO = { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' };
+
+test('busca: app nos dois catálogos, vem o da Composio e o registro nem é consultado', async t => {
+  const chamadas = [];
+  const post = await subirBusca(t, { integracoes: COMPOSIO_LIGADA, env: ENV_COMPOSIO, chamadas, naComposio: true });
+  const c = await post('/api/fontes/buscar', { nome: 'Linear' });
+  assert.deepEqual([c.achado, c.tipo, c.selo, c.id], [true, 'composio', 'via Composio', 'linear']);
+  assert.deepEqual(chamadas, ['composio']);
+});
+
+test('busca: fora da Composio, cai no registro oficial com login direto', async t => {
+  const chamadas = [];
+  const post = await subirBusca(t, { integracoes: COMPOSIO_LIGADA, env: ENV_COMPOSIO, chamadas, naComposio: false });
+  const c = await post('/api/fontes/buscar', { nome: 'Linear' });
+  assert.deepEqual([c.achado, c.tipo, c.selo, c.id], [true, 'mcp', 'oficial', 'linear']);
+  assert.deepEqual(chamadas, ['composio', 'registro']);
+});
+
+test('busca: Composio não ligada, vai direto ao registro', async t => {
+  const chamadas = [];
+  const post = await subirBusca(t, { integracoes: {}, env: {}, chamadas, naComposio: true });
+  const c = await post('/api/fontes/buscar', { nome: 'Linear' });
+  assert.deepEqual([c.achado, c.tipo, c.selo, c.id], [true, 'mcp', 'oficial', 'linear']);
+  assert.deepEqual(chamadas, ['registro']);
+});
+
 import { humanizarTool } from './fontes.mjs';
 test('humanizarTool: título do app ou nome em frase', () => {
   assert.equal(humanizarTool({ name: 'notion-search' }), 'Notion search');
