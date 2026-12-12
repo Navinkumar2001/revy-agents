@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
 import { configuracaoDaSessao, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
@@ -115,4 +116,23 @@ test('prospeccao: true libera mcp__prospeccao__* em leitura e escrita; sem a fla
     const com = configuracaoDaSessao({ repoTravado: false, escrita, prospeccao: true, ...hook, reposDir: '/home/g/repos' }).permissions;
     assert.ok(com.allow.includes('mcp__prospeccao__*'), `escrita=${escrita}`);
   }
+});
+
+test('conexões: sem aprovacao lança; com ela o hook entra nos dois modos, cobre composio e logins diretos, timeout 900', () => {
+  const base = { node: '/usr/bin/node', script: '/x/trava-hook.mjs', reposDir: '/home/g/repos', conexoes: ['composio', 'linear'] };
+  for (const escrita of [true, false]) assert.throws(() => configuracaoDaSessao({ ...base, escrita }), /composio sem hook de aprovação/);
+  assert.throws(() => configuracaoDaSessao({ ...base, conexoes: ['linear'], escrita: true }), /sem hook de aprovação/);
+  const aprovacao = { script: '/x/aprovacao-hook.mjs', args: ['--raiz', '/r', '--estado', '/e', '--entrada', 'gustavo', '--sessao', 'abc'] };
+  for (const escrita of [true, false]) {
+    const { hooks } = configuracaoDaSessao({ ...base, escrita, aprovacao });
+    const h = hooks.PreToolUse.find((x) => x.matcher !== 'Bash');
+    assert.equal(new RegExp(`^(?:${h.matcher})$`).test('mcp__composio__GMAIL_SEND_EMAIL'), true, escrita);
+    assert.equal(new RegExp(`^(?:${h.matcher})$`).test('mcp__linear__acao_criar'), true);
+    assert.equal(new RegExp(`^(?:${h.matcher})$`).test('mcp__navegador__browser_click'), false);
+    assert.equal(h.hooks[0].timeout, TIMEOUT_DO_HOOK_S); assert.equal(TIMEOUT_DO_HOOK_S, 900);
+    assert.equal(h.hooks[0].command, '"/usr/bin/node" "/x/aprovacao-hook.mjs" "--raiz" "/r" "--estado" "/e" "--entrada" "gustavo" "--sessao" "abc" "--conexoes" "composio,linear" || exit 2');
+    assert.equal(hooks.PreToolUse.some((x) => x.matcher === 'Bash'), !escrita, 'o hook do Bash segue só no modo restrito');
+  }
+  // sem conexões: nada muda (sem hook no modo liberado)
+  assert.equal(configuracaoDaSessao({ ...base, conexoes: [], escrita: true }).hooks, undefined);
 });

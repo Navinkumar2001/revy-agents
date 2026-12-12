@@ -4,6 +4,7 @@
 // commita nem empurra no modo restrito. Toda conversa liberada (repo-travado inclusive) roda sem sandbox, com shell livre
 // (pedido do Gustavo, 01 dez 2026; repo-travado liberado também): sem deny e sem hook; o servidor ainda commita ao fim (ciclo.mjs).
 import { join } from "node:path";
+import { TIMEOUT_DO_HOOK_S } from "./aprovacao-espera.mjs";
 
 // Conversa liberada (qualquer repo, repo-travado incluso): qualquer Bash, sem deny nem hook (sem sandbox, pedido do Gustavo, 01 dez 2026).
 const LIVRE = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
@@ -29,16 +30,30 @@ export const NAVEGADOR_NEGADO = ["mcp__navegador__browser_run_code_unsafe", "mcp
 // Um padrão por servidor de conta (composio e logins diretos): a Task 1.5 liga o hook de aprovação neles, todos.
 export const padroesDeConexao = (conexoes) => (Array.isArray(conexoes) ? conexoes : []).map((n) => `mcp__${n}__*`);
 
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const aspas = (s) => `"${s}"`;
+
+// Hook de aprovação das conexões (Task 1.5): casa todo servidor de conta (composio e logins diretos), nos dois modos.
+// Sem `aprovacao`, qualquer conexão lança: a escrita nunca fica sem o "sim". Os argumentos vão no comando, não na entrada do hook.
+function hookDeAprovacao({ conexoes, aprovacao, node }) {
+  if (!conexoes.length) return null;
+  if (!aprovacao?.script || !Array.isArray(aprovacao.args)) throw new Error("composio sem hook de aprovação");
+  const args = [...aprovacao.args, "--conexoes", conexoes.join(",")];
+  return { matcher: `mcp__(?:${conexoes.map(escaparRegex).join("|")})__.*`, hooks: [{ type: "command", command: `${aspas(node)} ${aspas(aprovacao.script)} ${args.map(aspas).join(" ")} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] };
+}
+
 export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, conexoes = [], aprovacao = null, node, script, reposDir }) {
-  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...padroesDeConexao(conexoes)];
-  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] } };
+  const lista = Array.isArray(conexoes) ? conexoes : [];
+  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...padroesDeConexao(lista)];
+  const hookConexao = hookDeAprovacao({ conexoes: lista, aprovacao, node });
+  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(hookConexao && { hooks: { PreToolUse: [hookConexao] } }) };
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
   const doUB = repoTravado ? REPO_TRAVADO : [];
   const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, "Edit", "Write", "Bash", ...(navegador ? NAVEGADOR_NEGADO : [])];
   return {
     permissions: { allow: [...SOMENTE_LEITURA, ...extras], deny },
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }] },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }, ...(hookConexao ? [hookConexao] : [])] },
   };
 }
 

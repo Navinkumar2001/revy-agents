@@ -86,7 +86,7 @@ test('login direto com nome de servidor fixo não entra', (t) => {
 });
 
 test('configuracaoDaSessao: cada conexão vira mcp__<nome>__* no allow, nos dois modos', () => {
-  const base = { node: '/usr/bin/node', script: '/x/hook.mjs', reposDir: '/home/g/repos', conexoes: ['composio', 'linear'] };
+  const base = { node: '/usr/bin/node', script: '/x/hook.mjs', reposDir: '/home/g/repos', conexoes: ['composio', 'linear'], aprovacao: { script: '/x/aprovacao-hook.mjs', args: [] } };
   for (const escrita of [true, false]) {
     const { permissions } = configuracaoDaSessao({ ...base, escrita });
     assert.ok(permissions.allow.includes('mcp__composio__*'));

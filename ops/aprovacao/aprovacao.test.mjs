@@ -653,3 +653,9 @@ test("alvoDoSim na conversa com o bot de um agente: o pedido de rotina só vale 
   // Na Revy segue como hoje: o mais recente de qualquer entrada da pessoa.
   assert.notEqual((await alvoDoSim(e, "dono", "agent:dono:telegram:direct:555", agora)).id, daRevy.id);
 });
+
+test("caminhoDaDecisao: canal claude-code vira claude-code, depois de cron e conversa", () => {
+  assert.equal(caminhoDaDecisao({ canal: "claude-code", chave: "claude-code:s1", sessao: "s1" }), "claude-code");
+  assert.equal(caminhoDaDecisao({ canal: "claude-code", cron: "c1", sessao: "s1" }), "rotina");
+  assert.equal(caminhoDaDecisao({ canal: "claude-code", conversa: "agent:ana:main", sessao: "s1" }), "delegado");
+});

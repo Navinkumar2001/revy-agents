@@ -20,7 +20,7 @@ import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
-import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
+import { idDaEntrada, lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
 import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
@@ -43,6 +43,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
+const HOOK_APROVACAO = fileURLToPath(new URL('../../ops/claude-code/aprovacao-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // Conversa de card: só a esteira fala nela. Uma mensagem comum rodaria o `fechar` com a escrita que a etapa liberou e
 // empurraria na branch padrão sem PR nem confirmação.
@@ -249,7 +250,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
       if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, conexoes: Object.keys(m.servidores), node: process.execPath, script: HOOK, reposDir });
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
       const nota = NOTA(p.cwd, p.branch, leitura, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
@@ -376,7 +377,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
     // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
     if (etapa !== 'qa' && Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-    const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], node: process.execPath, script: HOOK, reposDir });
+    const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });

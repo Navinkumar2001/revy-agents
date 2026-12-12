@@ -1127,3 +1127,16 @@ test('rodarEtapa qa: perfil ou saída fora de estado/esteira da raiz é recusado
   assert.equal(existsSync(join(fora, 'importante.txt')), true);
   assert.equal(existsSync(join(fora, 'prints')), false);
 });
+
+test('enviar com conexão: o hook de aprovação vai nas settings, com a entrada e a sessão da conversa, também na sessão liberada', async (t) => {
+  const raiz = raizComAgentes(t), chamadas = [];
+  process.env.COMPOSIO_MCP_URL_TESTE = 'u'; process.env.COMPOSIO_MCP_TOKEN_TESTE = 't';
+  t.after(() => { delete process.env.COMPOSIO_MCP_URL_TESTE; delete process.env.COMPOSIO_MCP_TOKEN_TESTE; });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso(), reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async () => ({ ok: true }) });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
+  const h = chamadas[0].settings.hooks.PreToolUse.find((x) => x.matcher.startsWith('mcp__'));
+  assert.ok(h, 'hook de aprovação presente');
+  assert.match(h.hooks[0].command, /aprovacao-hook\.mjs/);
+  assert.match(h.hooks[0].command, new RegExp(`"--entrada" "ana--financas" "--sessao" "${CONVERSA}"`));
+  assert.equal(h.hooks[0].timeout, 900);
+});
