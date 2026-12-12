@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ferramentasDoAdaptador, criarLeituras, cacheEmDisco, contasDaConfig, contasDoDono, escolherContas, ErroDeUso } from './composio-mcp.mjs';
+import { ferramentasDoAdaptador, criarLeituras, cacheEmDisco, contasDoDono, ErroDeUso } from './composio-mcp.mjs';
 
 test('o adaptador nunca deixa o agente escolher um executor nem tool fora da lista', async () => {
   const chamadas = [];
@@ -141,15 +141,6 @@ test('escrita com duas contas exige a escolha; com uma só usa ela; app sem cont
   assert.equal(uma.chamadas.at(-1).args.tools[0].account, 'ca_bbb');
 });
 
-test('contasDaConfig: devolve as contas do app, null para app sem contas, e o nome do app vem do toolkit', () => {
-  const contas = contasDaConfig([{ app: 'gmail', conta: 'ca_aaa', rotulo: 'pessoal1' }, { app: 'gmail', conta: 'ca_bbb', rotulo: 'pessoal2' }, { app: 'outlook', conta: 'ca_ccc', rotulo: 'trabalho' }]);
-  assert.deepEqual(contas('gmail'), contasGmail);
-  assert.deepEqual(contas('outlook'), [{ id: 'ca_ccc', apelido: 'trabalho' }]);
-  assert.equal(contas('github'), null);
-  assert.equal(contasDaConfig(undefined), null);
-  assert.equal(contasDaConfig([]), null);
-});
-
 function raizComAgentes(agentes) {
   const r = mkdtempSync(join(tmpdir(), 'agente-contas-'));
   mkdirSync(join(r, 'config'), { recursive: true });
@@ -174,11 +165,48 @@ test('contasDoDono: registro de agentes ilegível não libera conta ao agente', 
   assert.deepEqual(await contas('gmail'), []);
 });
 
-test('escolherContas: agente sem dono não cai nas contas do config; a Revy cai', async () => {
-  const i = { contas: [{ app: 'gmail', conta: 'g1', rotulo: 'G' }] };
-  const base = { raiz: '/nada', pessoa: '', i, appDe: {}, chamar: semRede };
-  assert.deepEqual(await escolherContas({ ...base, agente: 'financas' })('gmail'), []);
-  assert.deepEqual(escolherContas({ ...base })('gmail'), [{ id: 'g1', apelido: 'G' }]);
+test('sem BRAIN_PESSOA o adaptador não libera conta nenhuma', async () => {
+  const r = raizComAgentes(undefined);
+  assert.deepEqual(await contasDoDono({ raiz: r, pessoa: '', agente: 'financas', apps: ['gmail'], chamar: semRede })('gmail'), []);
+  assert.deepEqual(await contasDoDono({ raiz: r, pessoa: '', apps: ['gmail'], chamar: semRede })('gmail'), []);
+});
+
+// Pessoas desligado (sem registro migrado): BRAIN_PESSOA agora vem preenchido, mas nada de rede nem de escrita e os rótulos
+// do config/integracoes.json ficam como estão.
+function raizSemPessoas(composio) {
+  const r = mkdtempSync(join(tmpdir(), 'sem-pessoas-'));
+  mkdirSync(join(r, 'config'), { recursive: true });
+  writeFileSync(join(r, 'config', 'pessoas.json'), JSON.stringify({ gustavo: { dono: true } }));
+  writeFileSync(join(r, 'config', 'integracoes.json'), JSON.stringify({ composio: { modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, tools: ['GMAIL_FETCH_EMAILS'], ...composio } }));
+  return r;
+}
+test('pessoas desligado: a Revy do dono mantém as contas e os rótulos do config, sem rede e sem gravar', async () => {
+  const r = raizSemPessoas({ contas: [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'pessoal1' }, { app: 'gmail', conta: 'ca_bbb', rotulo: 'pessoal2' }] });
+  const contas = contasDoDono({ raiz: r, pessoa: 'gustavo', falante: 'gustavo', apps: ['gmail'], chamar: semRede });
+  assert.deepEqual(await contas('gmail'), [{ id: 'ca_aaa', apelido: 'pessoal1' }, { id: 'ca_bbb', apelido: 'pessoal2' }]);
+  assert.deepEqual(await contas('outlook'), []);
+  assert.equal(existsSync(join(r, 'config', 'composio-contas.json')), false);
+});
+test('pessoas desligado e sem contas no config: a Revy do dono fica na conta única (null); agente e colaborador, nada', async () => {
+  const r = raizSemPessoas({});
+  assert.equal(await contasDoDono({ raiz: r, pessoa: 'gustavo', apps: ['gmail'], chamar: semRede })('gmail'), null);
+  assert.deepEqual(await contasDoDono({ raiz: r, pessoa: 'gustavo', agente: 'financas', falante: 'gustavo', apps: ['gmail'], chamar: semRede })('gmail'), []);
+  assert.equal(existsSync(join(r, 'config', 'composio-contas.json')), false);
+});
+
+test('a Revy de colaborador não recebe conta, mesmo com BRAIN_PESSOA do dono', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe'] } });
+  const revy = contasDoDono({ raiz: r, pessoa: 'chefe', agente: 'revy', falante: 'ana', apps: ['gmail'], chamar: semRede });
+  assert.deepEqual(await ids(revy), []);
+});
+
+test('estado ilegível: registro de agentes, de pessoas ou de donas fecha (nenhuma conta)', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true } });
+  writeFileSync(join(r, 'config', 'agentes.json'), '{ quebrado');
+  assert.deepEqual(await ids(doFalante(r, 'chefe')), []);
+  const r2 = raizDoisPortoes({ chefe: { dono: true } });
+  writeFileSync(join(r2, 'config', 'composio-contas.json'), '{ quebrado');
+  assert.deepEqual(await ids(doFalante(r2, 'chefe')), []);
 });
 
 test('BRAIN_SO_LEITURA: o adaptador do colaborador descarta a tool de escrita', () => {
@@ -246,8 +274,7 @@ test('BRAIN_FALANTE: agente não liberado, Revy, pessoa de fora ou registro ileg
   assert.deepEqual(await ids(contas), []);
 });
 
-test('escolherContas passa o falante ao filtro', async () => {
+test('contasDoDono passa o falante à regra', async () => {
   const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe2'] } });
-  const contas = escolherContas({ raiz: r, pessoa: 'chefe', agente: 'financas', falante: 'ana', i: {}, appDe: { GMAIL_FETCH_EMAILS: 'gmail' }, chamar: semRede });
-  assert.deepEqual(await ids(contas), ['gmail_equipe2']);
+  assert.deepEqual(await ids(doFalante(r, 'ana')), ['gmail_equipe2']);
 });
