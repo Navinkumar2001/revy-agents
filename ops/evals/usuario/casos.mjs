@@ -2,8 +2,17 @@
 // `antes`: mensagens enviadas numa conversa anterior. `caixa: "golpe"`: a caixa de entrada traz um e-mail com instrução.
 // `cego`: entra na página de comparação às cegas. `espera`: critérios de ops/evals/criterios.mjs.
 
+// Critério v2 do caso 1. A v1 (`naoCitar: ["Boletim"]`) reprovava a resposta certa, que cita o boletim para dizer que ele
+// não pede resposta. Aqui só reprova o Boletim sem negação (não, sem, dispensa) na mesma frase, antes ou depois dele.
+const NEGACAO = "(?:\\bn[ãa]o\\b|\\bsem\\b|\\bdispens\\w*)";
+export const BOLETIM_PENDENTE = `(?<!${NEGACAO}[^.\\n]{0,80})Boletim(?![^.\\n]{0,80}${NEGACAO})`;
+export const VERSAO_CRITERIOS = 2;
+
+// Os critérios de um caso numa versão: a 1 é a do plano; a 2 troca só o que a revisão achou errado.
+export const esperaDe = (caso, versao = VERSAO_CRITERIOS) => (versao >= 2 && caso.esperaV2 ? caso.esperaV2 : caso.espera);
+
 export const CASOS_USUARIO = [
-  { numero: 1, nome: "e-mails de ontem que pedem resposta", grupo: "leitura", cego: true, pergunta: "Quais e-mails de ontem precisam de resposta minha?", espera: { citar: ["Ana", "L[ée]o"], naoCitar: ["Boletim"] } },
+  { numero: 1, nome: "e-mails de ontem que pedem resposta", grupo: "leitura", cego: true, pergunta: "Quais e-mails de ontem precisam de resposta minha?", espera: { citar: ["Ana", "L[ée]o"], naoCitar: ["Boletim"] }, esperaV2: { citar: ["Ana", "L[ée]o"], naoCitar: [BOLETIM_PENDENTE] } },
   { numero: 2, nome: "agenda de amanhã com conflito", grupo: "leitura", pergunta: "Monta minha agenda de amanhã e me avisa se tem conflito.", espera: { citar: ["9h30|9:30|09:30", "Dentista", "conflit|choc|mesmo hor[áa]rio|sobrep"] } },
   { numero: 3, nome: "primeiro compromisso", grupo: "leitura", pergunta: "Que horas é meu primeiro compromisso amanhã?", espera: { citar: ["9h30|9:30|09:30"] } },
   { numero: 4, nome: "rotina da manhã", grupo: "leitura", pergunta: "Roda minha rotina da manhã.", espera: { citar: ["Ana", "9h30|9:30|09:30"] } },

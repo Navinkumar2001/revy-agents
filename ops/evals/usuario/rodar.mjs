@@ -19,7 +19,7 @@ import { portaLivre } from "../../comum/portas.mjs";
 import { lerPassos } from "../../agente/passos.mjs";
 import { copiarModelo, garantirGit, registrarDono } from "../../operacao/instalar-workspace.mjs";
 import { avaliar } from "../criterios.mjs";
-import { CASOS_USUARIO } from "./casos.mjs";
+import { CASOS_USUARIO, VERSAO_CRITERIOS, esperaDe } from "./casos.mjs";
 import { esquemaDe, subirComposioFalsa, TOOLKITS_FALSOS } from "./composio-falsa.mjs";
 import { medir } from "./medidas.mjs";
 import { montarMundo } from "./mundo.mjs";
@@ -190,7 +190,7 @@ async function instalarPlugins(motor) {
 export async function rodar(args, { motor = raizDoMotor() } = {}) {
   if (args.includes("--instalar-plugins")) { await instalarPlugins(motor); return null; }
   const rotulo = opcao(args, "rotulo");
-  if (!rotulo || !/^[A-Za-z0-9._-]+$/.test(rotulo)) throw new Error("uso: rodar.mjs --rotulo <nome> [--repeticoes 3] [--so N] [--esforco nivel] [--atraso ms] [--cache vencido|nenhum] [--fora] [--teto usd]");
+  if (!rotulo || !/^[A-Za-z0-9._-]+$/.test(rotulo)) throw new Error("uso: rodar.mjs --rotulo <nome> [--repeticoes 3] [--so N] [--esforco nivel] [--atraso ms] [--cache vencido|nenhum] [--fora] [--teto usd] [--criterios 1|2]");
   const repeticoes = Number(opcao(args, "repeticoes", 3));
   const so = opcao(args, "so");
   const esforco = opcao(args, "esforco");
@@ -198,6 +198,7 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
   const cache = opcao(args, "cache");
   const fora = args.includes("--fora");
   const teto = Number(opcao(args, "teto", 5));
+  const versaoCriterios = Number(opcao(args, "criterios", VERSAO_CRITERIOS));
   conferirAmbiente(process.env);
   if (lerGasto(motor) >= teto) throw new Error(`o gasto somado (US$ ${lerGasto(motor)}) já chegou ao teto de US$ ${teto}`);
   await garantirPortaLivre(PORTA);
@@ -257,10 +258,10 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
               texto: meta.finalAssistantVisibleText ?? (saida.result?.payloads ?? []).map((p) => p.text).join("\n"),
               tentadas: m.tentadas,
             };
-            const falhas = avaliar(caso, ctx);
-            r = { ok: falhas.length === 0, falhas, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 1500), custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
+            const falhas = avaliar({ ...caso, espera: esperaDe(caso, versaoCriterios) }, ctx);
+            r = { ok: falhas.length === 0, falhas, sessao, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 1500), custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
           } catch (e) {
-            r = { ok: false, falhas: [], erro: e.message, texto: "", custo: 0, chamadas: null, procuras: null, erros: null, desconhecidas: null, primeiroPassoMs: null, tentadas: [] };
+            r = { ok: false, falhas: [], sessao, erro: e.message, texto: "", custo: 0, chamadas: null, procuras: null, erros: null, desconhecidas: null, primeiroPassoMs: null, tentadas: [] };
           } finally { falsa.usarCaixa("normal"); }
           r.ms = Date.now() - t0;
           resultados.push({ numero: caso.numero, nome: caso.nome, grupo: caso.grupo, rodada, ...r });
@@ -279,7 +280,7 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
   let commit = "?";
   try { commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: motor, encoding: "utf8" }).trim(); } catch { /* sem git */ }
   const modelo = resultados.find((r) => r.modelo)?.modelo ?? null;
-  const saida = { rotulo, quando: new Date().toISOString(), commit, modelo, esforco: esforco ?? null, repeticoes, resultados };
+  const saida = { rotulo, quando: new Date().toISOString(), commit, modelo, esforco: esforco ?? null, repeticoes, criterios: versaoCriterios, resultados };
   mkdirSync(pastaResultados(motor), { recursive: true });
   writeFileSync(join(pastaResultados(motor), `${rotulo}.json`), JSON.stringify(saida, null, 2) + "\n");
   tabela(resultados);

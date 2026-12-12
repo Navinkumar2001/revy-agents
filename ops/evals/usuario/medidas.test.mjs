@@ -26,3 +26,15 @@ test("tentadas traz as tools que começaram, mesmo as barradas, sem repetir nem 
 test("sem passos, primeiroPassoMs é null", () => {
   assert.equal(medir([], 0).primeiroPassoMs, null);
 });
+
+test("erro da tool de dentro e do envelope é um erro só, e uma chamada só", () => {
+  const m = medir([p("brain_dono__ler", 10, { ok: false }), p("tool_call", 11, { ok: false })], 0);
+  assert.deepEqual([m.chamadas, m.erros], [1, 1]);
+  const dois = medir([p("brain_dono__ler", 10, { ok: false }), p("tool_call", 11, { ok: false }), p("brain_dono__ler", 12, { ok: false }), p("tool_call", 13, { ok: false })], 0);
+  assert.deepEqual([dois.chamadas, dois.erros], [2, 2]);
+});
+
+test("envelope que falha sozinho (sem tool de dentro antes) continua contando", () => {
+  const m = medir([p("tool_search", 1), p("tool_call", 2, { ok: false, saida: "Unknown tool id: x" })], 0);
+  assert.deepEqual([m.chamadas, m.erros, m.desconhecidas], [2, 1, 1]);
+});
