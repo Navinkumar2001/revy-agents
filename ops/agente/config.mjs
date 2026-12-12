@@ -20,7 +20,7 @@ import { pathToFileURL } from "node:url";
 import { lerPessoas, agentesDaPessoa } from "../pessoas/pessoa.mjs";
 import { lerMcpsDoWorkspace } from "./mcps-workspace.mjs";
 import { PERFIL_REFLEXAO, variavelDoToken } from "../pessoas/pessoa-base.mjs";
-import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerIntegracoesComCatalogo, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
 import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
@@ -571,7 +571,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

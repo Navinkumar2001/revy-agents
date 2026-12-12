@@ -5,7 +5,7 @@ import { clienteMcp, cabecalhoDaConexao, criarLeituras as leiturasOauth } from "
 import { clienteComposio, criarLeituras as leiturasComposio, expandir, ErroDeUso } from "../conexoes/composio-mcp.mjs";
 import { EMPRESA, contasPermitidas } from "../conexoes/composio-donas.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
-import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerIntegracoesAtivas, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { rodarScript, scriptDaSkill, bloqueioDoScript, marcarEnsaio, precisaDeEnsaio, copiarAntes } from "./scripts.mjs";
 import { relative, sep } from "node:path";
@@ -58,7 +58,7 @@ export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar = fetch,
     const args = objeto(params) ? params : {};
     const dados = pessoas ?? lerPessoas(raiz);
     if (dados[pessoa]?.dono !== true) throw new Error(RECUSA);
-    const i = validarIntegracoes(integracoes ?? lerIntegracoes(raiz))[servidor];
+    const i = (integracoes ? validarIntegracoes(integracoes) : lerIntegracoesAtivas(raiz))[servidor];
     if (!i || !i.tools.includes(nome) || precisaDeSim(tool, args) || ehArriscada(tool, args)) throw new Error(RECUSA);
     let leituras = cache.get(servidor);
     if (!leituras) {

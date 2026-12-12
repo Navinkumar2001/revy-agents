@@ -12,7 +12,7 @@ import { montarConfig } from "../agente/config.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
-import { lerIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerIntegracoesComCatalogo } from "../conexoes/integracoes.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerModelo, CHAVES_MODELO, CONECTE_UM_MODELO, credencialDoPrimario } from "../agente/modelo.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
@@ -48,7 +48,7 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor 
   let config;
   try {
     pessoas = lerPessoas(raiz);
-    config = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, Date.now(), false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal);
+    config = montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), {}, Date.now(), false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal);
     anotar("config", "ok", "registro e permissões válidos");
   } catch {
     anotar("config", "erro", "corrija o registro de pessoas ou integrações");
@@ -88,7 +88,7 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor 
       }
     }
     const necessarias = new Set();
-    for (const i of Object.values(lerIntegracoes(raiz))) {
+    for (const i of Object.values(lerIntegracoesComCatalogo(raiz))) {
       if (i.ativa === false || i.modo !== 'leitura') continue;
       for (const texto of [i.url, ...Object.values(i.headers ?? {})]) for (const [, nome] of String(texto ?? '').matchAll(/\$\{([A-Z][A-Z0-9_]*)\}/g)) necessarias.add(nome);
     }

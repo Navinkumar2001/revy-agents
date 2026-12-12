@@ -153,6 +153,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
       if (!atual.composio) throw erro(400, 'A Composio não está configurada.');
       const { tools: _, toolkits: __, ...resto } = atual.composio, toolkits = { ...(validarIntegracoes(atual).composio?.toolkits ?? {}), [nome]: escolhidas };
       if (!escolhidas.length) delete toolkits[nome];
+      if (!Object.keys(toolkits).length) throw erro(400, 'Deixe ao menos uma ferramenta ligada.'); // a 3.2 troca este fluxo
       novo = { ...atual, composio: { ...resto, toolkits } };
     } else {
       if (tipo !== 'oauth' || atual[nome]?.login !== 'oauth') throw erro(400, 'Esta fonte não foi conectada pelo painel.');

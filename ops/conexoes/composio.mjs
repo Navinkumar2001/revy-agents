@@ -7,6 +7,7 @@ import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposi
 import { clienteComposio, expandir } from './composio-mcp.mjs';
 import { listarAtivas, sincronizarContas, ID_CONTA } from './composio-donas.mjs';
 import { arquivoConexao } from "../comum/caminhos.mjs";
+import { lerCatalogo, salvarCatalogo } from './composio-catalogo.mjs';
 import { moduloLigado } from "../comum/cliente.mjs";
 
 // ---- contas ----
@@ -147,16 +148,8 @@ async function descobrir({ chamar, toolkit, pedidos, vale, leitura }) {
   return [...achadas.values()].sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
-// Catálogo local (ignorado pelo git, como composio-contas.json): o que a descoberta achou, para a tela não refazer a busca.
-const arquivo = raiz => arquivoConexao(raiz, 'composio-tools');
-export function lerCatalogo(raiz) {
-  try { const c = JSON.parse(readFileSync(arquivo(raiz), 'utf8')); return c && typeof c === 'object' && !Array.isArray(c) ? c : {}; } catch { return {}; }
-}
-export function salvarCatalogo(raiz, catalogo) {
-  mkdirSync(dirname(arquivo(raiz)), { recursive: true });
-  writeFileSync(arquivo(raiz), JSON.stringify(catalogo, null, 2) + '\n');
-  return catalogo;
-}
+// Catálogo local: vive em composio-catalogo.mjs (sem ciclo com o adaptador); reexportado aqui para quem já importa daqui.
+export { lerCatalogo, salvarCatalogo };
 
 // ---- marcas ----
 // Logos oficiais das contas da Composio: baixadas só a pedido do botão e guardadas em estado/ do workspace
