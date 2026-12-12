@@ -35,7 +35,7 @@ test('aplicarIdeia: sem Gmail nas opções, as contas ficam vazias', () => {
 });
 
 test('as ideias e o limite das instruções', () => {
-  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['atendimento', 'agenda', 'vendas', 'divulgacao', 'trabalho']);
+  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['agenda', 'vendas', 'divulgacao', 'trabalho']);
   assert.equal(limiteInstrucoes, 4000);
 });
 

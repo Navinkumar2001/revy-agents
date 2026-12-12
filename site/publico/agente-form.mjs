@@ -10,7 +10,6 @@ const NOMES = {
 };
 // `contas` são toolkits: vale a primeira conta das opções com esse toolkit (ou id).
 export const IDEIAS = [
-  { rotulo: 'Atender clientes no WhatsApp', personagem: 'atendimento', nome: 'Atendimento', faz: 'Responde os clientes no WhatsApp e me chama quando precisa.', instrucoes: 'Responda dúvidas sobre horário, preço e entrega. Pedido de desconto, reclamação ou qualquer coisa fora disso: me chame antes de responder.', contas: ['whatsapp', 'telegram'] },
   { rotulo: 'Organizar minha agenda', personagem: 'agenda', nome: 'Agenda', faz: 'Cuida dos meus compromissos e me avisa antes de cada um.', instrucoes: 'Leia os convites que chegam por email e me pergunte antes de aceitar. Me avise 30 minutos antes de cada compromisso pelo Telegram.', contas: ['gmail', 'telegram'] },
   { rotulo: 'Acompanhar as vendas', personagem: 'vendas', nome: 'Vendas', faz: 'Junta os pedidos da semana e me mostra como estamos indo.', instrucoes: 'Toda segunda de manhã, me mande o total da semana anterior e compare com a semana de antes. Só leia, nunca altere nada.', contas: ['gmail', 'telegram'] },
   { rotulo: 'Divulgar nas redes', personagem: 'divulgacao', nome: 'Divulgação', faz: 'Prepara posts e campanhas para eu aprovar.', instrucoes: 'Escreva posts curtos e animados sobre as novidades da loja. Nunca publique sem eu aprovar.', contas: ['telegram'] },
