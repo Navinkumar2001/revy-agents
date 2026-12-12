@@ -137,6 +137,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
       ambiente.ANTHROPIC_BASE_URL = provedor.baseUrl;
       ambiente.ANTHROPIC_API_KEY = provedor.chave;
+      // O Claude Code não conhece o id do modelo e assumiria 1M: a janela real vai pela variável da doc (model-config).
+      if (provedor.janela) ambiente.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(provedor.janela);
     }
     let filho;
     const unidade = `brain-claude-${randomUUID()}`;

@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
-import { CLAUDE_CODE_DEEPSEEK } from "../agente/modelo.mjs";
+import { ehClaudeCodeOpencode } from "../agente/modelo.mjs";
 import { contaEfetiva, lerContas, pastaDaConta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
 import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
 import { lerLimites } from "../claude-code/limites.mjs";
@@ -143,7 +143,7 @@ const textoDoResultado = (r) => turno(r).resposta;
 const SEM_CONVERSA = /No conversation found/i;
 const VIGIA_MS = 5 * 60_000;
 const LIMITE_SEM_HORA = 30 * 60_000;
-const noDeepseek = (card) => card?.modelo === CLAUDE_CODE_DEEPSEEK.ref;
+const noDeepseek = (card) => ehClaudeCodeOpencode(card?.modelo);
 const ZERADOS = Object.freeze({ volta: 0, semProgresso: 0, falhas: Object.freeze({}) });
 const SEM_DISCORDANCIA = "Não há discordância aberta sobre esse achado.";
 // Nome simples de imagem dentro de prints/ (a rota do painel só serve esses).
@@ -409,7 +409,7 @@ export function criarEsteira({
 
   async function porLimite(card, limite, despacho) {
     const voltaEm = quandoVolta(card, limite);
-    const motivo = noDeepseek(card) ? "limite do OpenCode (DeepSeek)" : `limite da conta ${card.conta ?? "pessoal"}`;
+    const motivo = noDeepseek(card) ? "limite do OpenCode" : `limite da conta ${card.conta ?? "pessoal"}`;
     const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo, retomar: true }, { despacho });
     if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm?.toISOString() ?? null });
     return c;
@@ -1150,7 +1150,7 @@ export function criarEsteira({
     if (typeof pedido !== "string" || !pedido.trim() || pedido.length > LIMITE_PEDIDO) throw erro(400, "Pedido inválido.");
     if (conta !== null && conta !== undefined && (typeof conta !== "string" || !conta.trim())) throw erro(400, "Conta inválida.");
     const escolha = escolhaDoCard({ modelo, esforco }, env);
-    const semConta = escolha.modelo === CLAUDE_CODE_DEEPSEEK.ref;
+    const semConta = ehClaudeCodeOpencode(escolha.modelo);
     let slug = null, opcoes = [];
     if (repo !== null && repo !== undefined && !(typeof repo === "string" && !repo.trim())) {
       slug = repoValido(repo);

@@ -748,11 +748,22 @@ test('enviar com claude-code-deepseek: chave do OpenCode no provedor, pasta pró
   assert.equal(logins, 0, 'o login da assinatura não conta');
   assert.equal(r.modelo, 'claude-code-deepseek');
   assert.equal(Object.hasOwn(r, 'conta'), false);
-  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x' });
+  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', janela: 400000, chave: 'oc-x' });
   const dir = chamadas[0].env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/');
   assert.ok(dir.endsWith('/casa/.claude-opencode'), dir);
   assert.ok(existsSync(join(chamadas[0].env.CLAUDE_CONFIG_DIR, 'projects')), 'o histórico é o da pessoal');
   assert.equal(chamadas[0].pluginDirs.length, 1);
+});
+
+test('enviar com claude-code-ember: mesmo caminho do DeepSeek, com o id do Ember e a janela de 1M (sem variável de janela)', async (t) => {
+  const raiz = contaRaiz(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: async () => ({ estado: 'expirou', dica: 'relogue' }), ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-ember', esforco: 'max' });
+  assert.equal(r.modelo, 'claude-code-ember');
+  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'muse-ember-1.1-free', chave: 'oc-x' });
+  assert.equal(chamadas[0].esforco, 'max');
+  const sem = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok });
+  await assert.rejects(sem.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-ember' }), (e) => e.status === 503 && /OPENCODE_API_KEY/.test(e.message));
 });
 
 test('enviar com claude-code-deepseek sem OPENCODE_API_KEY é 503; modelo estranho é 400', async (t) => {
@@ -950,7 +961,7 @@ test('rodarEtapa com claude-code-deepseek: provedor do OpenCode, pasta própria,
     limites: { gravar: (...a) => gravados.push(a), ler: () => ({}) },
     rodar: async (o) => { chamadas.push(o); durante.push(cc.andamento('gustavo')[0]); return { ...(await ok(o)), janelas: { cincoHoras: { uso: 0.5 } } }; } });
   await cc.rodarEtapa({ card: { ...CARD, conta: 'trabalho', modelo: 'claude-code-deepseek', esforco: 'max' }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
-  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x' });
+  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', janela: 400000, chave: 'oc-x' });
   assert.equal(chamadas[0].modelo, null);
   assert.equal(chamadas[0].esforco, 'max');
   const dir = chamadas[0].env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/');
@@ -965,7 +976,7 @@ test('rodarEtapa com claude-code-deepseek sem OPENCODE_API_KEY: falha com a fras
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { chamadas.push(o); return ok(o); } });
   await assert.rejects(cc.rodarEtapa({ card: { ...CARD, modelo: 'claude-code-deepseek', esforco: 'high' }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal }),
-    (e) => e.message === 'O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS.');
+    (e) => e.message === 'Este modelo precisa da OPENCODE_API_KEY no .env da VPS.');
   assert.deepEqual(chamadas, []);
   assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), []);
   assert.deepEqual(cc.andamento('gustavo'), []);

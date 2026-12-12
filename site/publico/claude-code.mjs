@@ -2,7 +2,8 @@
 export const CLAUDE_CODE = 'claude-code';
 // O mesmo Claude Code com o DeepSeek do OpenCode Go: sem conta nem login (a chave fica na VPS), então sem bolinha e sem seletor de conta.
 export const CLAUDE_CODE_DEEPSEEK = 'claude-code-deepseek';
-export const ehClaudeCode = ref => ref === CLAUDE_CODE || ref === CLAUDE_CODE_DEEPSEEK;
+export const CLAUDE_CODE_EMBER = 'claude-code-ember';
+export const ehClaudeCode = ref => ref === CLAUDE_CODE || ref === CLAUDE_CODE_DEEPSEEK || ref === CLAUDE_CODE_EMBER;
 export const usaConta = ref => ref === CLAUDE_CODE;
 export const rotaDaMensagem = ref => ehClaudeCode(ref) ? '/api/claude-code/mensagem' : '/api/agente/mensagem';
 export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cancelar' : '/api/agente/cancelar';

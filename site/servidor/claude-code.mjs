@@ -30,7 +30,7 @@ import { ambienteDoFilho } from '../../ops/claude-code/ambiente.mjs';
 import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
@@ -125,8 +125,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     return Promise.all(contas(raiz).contas.map(async ({ nome }) => ({ nome, ...(await estado({ rapido: true, conta: nome })), limites: guardados[nome] ?? null })));
   }
   // Claude Code (DeepSeek): a chave do OpenCode, e o provedor que o `rodar` usa no lugar da conta.
-  const chaveDoOpencode = () => env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim() || null;
-  const provedorDoOpencode = (chave) => ({ baseUrl: PROVEDOR_CLAUDE_CODE_DEEPSEEK.baseUrl, modelo: PROVEDOR_CLAUDE_CODE_DEEPSEEK.modelo, chave });
+  const chaveDoOpencode = () => env[PROVEDORES_CLAUDE_CODE[CLAUDE_CODE_DEEPSEEK.ref].chave]?.trim() || null;
+  const provedorDoOpencode = (chave, ref) => ({ ...PROVEDORES_CLAUDE_CODE[ref], chave });
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
@@ -145,7 +145,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude Code.');
     if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
     // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
-    const deepseek = modelo === CLAUDE_CODE_DEEPSEEK.ref;
+    const deepseek = ehClaudeCodeOpencode(modelo);
     const chaveOpencode = deepseek ? chaveDoOpencode() : null;
     if (deepseek && !chaveOpencode) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
     if (deepseek) conta = null;
@@ -161,7 +161,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     if (!deepseek) prepararConta(conta);
     const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
-    const provedor = deepseek ? provedorDoOpencode(chaveOpencode) : null;
+    const provedor = deepseek ? provedorDoOpencode(chaveOpencode, modelo) : null;
     const fraseDaConta = (limite) => fraseDoLimite(ligado() && conta ? { ...limite, conta } : limite);
     // O uso das janelas só fica guardado com as contas ligadas: desligado, nada de arquivo novo.
     const guardarUso = (janelas) => { if (janelas && ligado() && conta) limites.gravar(raiz, conta, janelas, agora()); };
@@ -337,13 +337,13 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (!repoValido(card.repo)) throw new Error('O card não tem um repo válido: escolha o repo antes de rodar a etapa.');
     // Card no DeepSeek: a chave do OpenCode e a pasta dele, como no `enviar`, sem conta nem limite da assinatura. Sem a
     // chave a etapa falha (o card trava com a frase) antes de tocar em qualquer coisa: nunca cai na conta do Claude.
-    const deepseek = card.modelo === CLAUDE_CODE_DEEPSEEK.ref;
+    const deepseek = ehClaudeCodeOpencode(card.modelo);
     const chave = deepseek ? chaveDoOpencode() : null;
     if (deepseek && !chave) throw new Error(SEM_CHAVE_DO_DEEPSEEK);
     const conta = deepseek ? null : card.conta ?? 'pessoal';
     if (conta) prepararConta(conta);
     const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
-    const provedor = deepseek ? provedorDoOpencode(chave) : null;
+    const provedor = deepseek ? provedorDoOpencode(chave, card.modelo) : null;
     const guardarUso = (janelas) => { if (janelas && ligado() && conta) limites.gravar(raiz, conta, janelas, agora()); };
     // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir; o slug vai à parte, para
     // o push do card conferir o remoto do brain contra ele. Os outros: pasta por dono (pastaDoRepo) e clone conferido.
@@ -385,7 +385,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     // chat) e o DeepSeek com o modelo do provedor; só o alias de um card antigo (opus, sonnet...) vai em --model.
     const modeloClaude = !deepseek && aliasAntigo(card.modelo) ? card.modelo : null;
     const esforco = CLAUDE_CODE.esforcos.includes(card.esforco) ? card.esforco : null;
-    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? CLAUDE_CODE_DEEPSEEK.ref : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
       const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, aoEvento: passo, aoPergunta, aoControle, ...(envConta && { env: envConta }),

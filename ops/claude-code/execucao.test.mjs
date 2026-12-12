@@ -647,6 +647,22 @@ test('argumentos: o modelo do card vira --model; sem modelo nada muda', () => {
   assert.equal(com[com.indexOf('--model') + 1], 'sonnet');
 });
 
+test('provedor: o DeepSeek leva a janela de 400 mil no ambiente; o Ember (1M) e o Claude sem provedor não levam', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = '123';
+  t.after(() => { delete process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS; });
+  const { PROVEDORES_CLAUDE_CODE } = await import('../agente/modelo.mjs');
+  const env = { FALSO_CLAUDE: JSON.stringify({ registro }) };
+  await rodar(base({ cwd: dir, livre: true, provedor: { ...PROVEDORES_CLAUDE_CODE['claude-code-deepseek'], chave: 'oc-x' }, env }));
+  await rodar(base({ cwd: dir, livre: true, provedor: { ...PROVEDORES_CLAUDE_CODE['claude-code-ember'], chave: 'oc-x' }, env }));
+  const [ds, ember] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(ds.janela, '400000');
+  assert.equal(ds.args[ds.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+  assert.equal(ember.args[ember.args.indexOf('--model') + 1], 'muse-ember-1.1-free');
+  assert.equal(ember.base, 'https://opencode.ai/zen/go');
+  assert.equal(ember.chave, 'oc-x');
+});
+
 test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do provedor', async (t) => {
   const dir = pasta(t), registro = join(dir, 'reg.jsonl');
   const env = { FALSO_CLAUDE: JSON.stringify({ registro }) };

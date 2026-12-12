@@ -75,7 +75,7 @@ test('janela por modelo no catálogo (é o "quando compacta") e preço de entrad
   const opcoes = opcoesDaConversa({ OPENCODE_API_KEY: 'x', ANTHROPIC_API_KEY: 'y' }, PRECOS);
   const de = ref => { const { contexto, entrada } = opcoes.find(m => m.ref === ref); return { contexto, entrada }; };
   assert.deepEqual(de('opencode-go/deepseek-v4.1-flash'), { contexto: 400000, entrada: 0.15 });
-  assert.deepEqual(de('anthropic/claude-sonnet-5-5'), { contexto: 200000, entrada: 2 });
+  assert.deepEqual(de('anthropic/claude-sonnet-5-5'), { contexto: 200000, entrada: 2 }); // sem terminal, o Claude da chave da Anthropic
   // Fora do seletor: continuam no catálogo, mas não são oferecidos para escolher.
   const refs = opcoes.map((m) => m.ref);
   assert.ok(!refs.includes('opencode-go/muse-spark-1.3-contributor'));
@@ -84,10 +84,25 @@ test('janela por modelo no catálogo (é o "quando compacta") e preço de entrad
   assert.equal(opcoesDaConversa({ OPENCODE_API_KEY: 'x' }, {}).find((m) => m.ref === 'opencode-go/deepseek-v4.1-flash').entrada, null);
 });
 
-test('o seletor da conversa esconde MiMo e Muse Spark e mantém DeepSeek e Claude Code', async () => {
-  const { opcoesDaConversa } = await import('./modelo.mjs');
+test('o seletor da conversa mostra só modelos (DeepSeek, Ember, Claude), sem MiMo, Muse Spark nem nome de motor', async () => {
+  const { opcoesDaConversa, EMBER_ID } = await import('./modelo.mjs');
   const opcoes = opcoesDaConversa({ OPENCODE_API_KEY: 'x' }, {}, { claudeCode: true });
-  assert.deepEqual(opcoes.map((m) => m.ref), ['opencode-go/deepseek-v4.1-flash', 'claude-code', 'claude-code-deepseek']);
+  assert.deepEqual(opcoes.map((m) => [m.ref, m.nome]), [['opencode-go/deepseek-v4.1-flash', 'DeepSeek'], [`opencode-go/${EMBER_ID}`, 'Ember'], ['claude-code', 'Claude']]);
+  assert.ok(!/claude code|openclaw|motor/i.test(JSON.stringify(opcoes.map((m) => m.nome))));
+  // O Ember sem chave do OpenCode some; o Claude sem terminal e sem chave da Anthropic também.
+  assert.deepEqual(opcoesDaConversa({}, {}, { claudeCode: true }).map((m) => m.nome), ['Claude']);
+  assert.deepEqual(opcoesDaConversa({ OPENCODE_API_KEY: ' ' }, {}).map((m) => m.nome), []);
+  assert.deepEqual(opcoesDaConversa({ OPENCODE_API_KEY: 'x' }, {}).map((m) => m.nome), ['DeepSeek', 'Ember']);
+});
+
+test('Ember: id num lugar só, no catálogo do gateway como modelo próprio com janela de 1M e só o esforço máximo', async () => {
+  const { EMBER_ID, MODELOS, PROVEDOR_CLAUDE_CODE_EMBER } = await import('./modelo.mjs');
+  assert.equal(PROVEDOR_CLAUDE_CODE_EMBER.modelo, EMBER_ID);
+  assert.equal(MODELOS.find(m => m.ref === `opencode-go/${EMBER_ID}`).contexto, 1000000);
+  const ember = CATALOGO_MODELOS.providers['opencode-go'].models.find(m => m.id === EMBER_ID);
+  assert.equal(ember.contextWindow, 1000000);
+  assert.deepEqual(ember.compat.supportedReasoningEfforts, ['max']);
+  assert.doesNotThrow(() => validarModelo({ primary: `opencode-go/${EMBER_ID}`, fallbacks: [], thinking: { [`opencode-go/${EMBER_ID}`]: 'max' } }));
 });
 
 test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deepseek-flash e recusa o nome antigo", t => {
@@ -114,15 +129,14 @@ test("Claude Code: opção só com claudeCode, fora de MODELOS e recusada pelo c
   assert.throws(() => escolhaDaConversa({ modelo: "claude-code" }, { ...env, CLAUDE_API_KEY: "k" }), /indispon/i);
 });
 
-test("Claude Code (DeepSeek): só com claudeCode e a chave do OpenCode, depois do Claude Code, sem expor base nem chave", async () => {
-  const { opcoesDaConversa, escolhaDaConversa, CLAUDE_CODE_DEEPSEEK, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehClaudeCode, MODELOS } = await import("./modelo.mjs");
+test("Claude Code com OpenCode Go (DeepSeek e Ember): refs só da esteira, fora do seletor da conversa, sem expor base nem chave", async () => {
+  const { opcoesDaConversa, escolhaDaConversa, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, PROVEDORES_CLAUDE_CODE, PROVEDOR_CLAUDE_CODE_DEEPSEEK, ehClaudeCode, MODELOS } = await import("./modelo.mjs");
   const com = opcoesDaConversa({ OPENCODE_API_KEY: "x" }, { "opencode-go/deepseek-v4.1-flash": { entrada: 0.2 } }, { claudeCode: true });
-  assert.deepEqual(com.slice(-2).map(m => m.ref), ["claude-code", "claude-code-deepseek"]);
-  assert.equal(com.at(-1).nome, "Claude Code (DeepSeek)");
-  assert.equal(com.at(-1).entrada, 0.2);
+  assert.equal(com[0].entrada, 0.2);
+  assert.ok(!com.some(m => m.ref.startsWith("claude-code-")));
   assert.ok(!JSON.stringify(com).includes(PROVEDOR_CLAUDE_CODE_DEEPSEEK.baseUrl));
-  assert.ok(!opcoesDaConversa({ OPENCODE_API_KEY: "  " }, {}, { claudeCode: true }).some(m => m.ref === CLAUDE_CODE_DEEPSEEK.ref));
-  assert.ok(!opcoesDaConversa({ OPENCODE_API_KEY: "x" }, {}).some(m => m.ref === CLAUDE_CODE_DEEPSEEK.ref));
+  assert.equal(PROVEDORES_CLAUDE_CODE[CLAUDE_CODE_DEEPSEEK.ref].janela, 400000);
+  assert.ok(ehClaudeCode(CLAUDE_CODE_EMBER.ref));
   assert.ok(ehClaudeCode("claude-code-deepseek"));
   assert.ok(!MODELOS.some(m => m.ref === CLAUDE_CODE_DEEPSEEK.ref));
   assert.throws(() => escolhaDaConversa({ modelo: "claude-code-deepseek" }, { OPENCODE_API_KEY: "x" }), /indispon/i);

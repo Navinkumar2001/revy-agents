@@ -27,6 +27,7 @@ const BANCO = [
   { id: ID(4), titulo: 'Trocou de motor', agente: 'financas', modelo: 'claude-code', esforco: 'high', mensagens: msg('motor') },
   { id: ID(5), titulo: 'Revisar o código', agente: 'codigo', modelo: 'claude-code', esforco: 'high', mensagens: msg('código') },
   { id: ID(6), titulo: 'De um agente apagado', agente: 'sumiu', mensagens: msg('sumiu') },
+  { id: ID(9), titulo: 'Gravada no Claude Code (DeepSeek)', agente: 'desenvolvedor', modelo: 'claude-code-deepseek', esforco: 'high', mensagens: msg('antigo') },
   { id: ID(7), titulo: 'Fazer a tela X', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Fazer a tela X' }] },
   { id: ID(8), titulo: 'Outro card', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Outro card' }] },
 ];
@@ -133,7 +134,7 @@ test('agente: o modelo escolhido na conversa decide a rota, mesmo num agente gra
   assert.equal(r.envios[0].entrada, 'ana--codigo');
   // Trocou para o Claude Code no seletor: a mensagem seguinte vai pela rota dele, com o agente.
   await r.p.locator('#escolher-modelo').selectOption('claude-code');
-  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Código responde com .*Claude Code.*\.$/);
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Código responde com Claude\.$/);
   await r.p.locator('#pedido').fill('dois');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
@@ -388,11 +389,11 @@ test('aprovação de um agente aparece na conversa dele, decide-se de lá e não
 test('troca de motor no seletor de uma conversa de agente: a linha avisa uma vez e só quando o motor muda', sem, async (t) => {
   const r = await abrir(t, `/conversa?abrir=${ID(3)}`);
   await r.p.locator('#cabeca-agente').waitFor();
-  // Gateway -> Claude Code: linha. Entre os dois Claude Code (mesma rota): nada. De volta ao gateway: outra linha.
-  await r.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
-  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*Claude Code.*\.$/);
+  // A linha só aparece quando o motor muda por baixo: DeepSeek -> Ember (os dois no gateway) não avisa; -> Claude avisa; de volta, avisa de novo.
+  await r.p.locator('#escolher-modelo').selectOption('opencode-go/muse-ember-1.1-free');
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
   await r.p.locator('#escolher-modelo').selectOption('claude-code');
-  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 1);
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com Claude\.$/);
   await r.p.locator('#escolher-modelo').selectOption('opencode-go/deepseek-v4.1-flash');
   assert.equal(await r.p.locator('.cv-aviso-motor').count(), 2);
   assert.deepEqual(r.erros, []);
@@ -444,7 +445,7 @@ const CARD = (extra = {}, card = {}) => ({
 });
 // As opções do "Novo pedido", no formato de GET /api/esteira/opcoes.
 const ESFORCOS_CLAUDE = ['low', 'medium', 'high', 'xhigh', 'max'];
-const OPCOES = { modelos: [{ ref: 'claude-code', nome: 'Claude Code', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }, { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }], contas: ['pessoal', 'trabalho'], padrao: { conta: 'pessoal', modelo: 'claude-code', esforco: 'high' } };
+const OPCOES = { modelos: [{ ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }, { ref: 'claude-code-ember', nome: 'Ember', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }, { ref: 'claude-code', nome: 'Claude', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }], contas: ['pessoal', 'trabalho'], padrao: { conta: 'pessoal', modelo: 'claude-code', esforco: 'high' } };
 // `estado.card` vale para GET /api/esteira/card; os POSTs respondem ok. `passos`: eventos que a conversa do card devolve.
 const stubEsteira = (estado) => async (p) => {
   await p.route('**/api/esteira/**', (rota) => {
@@ -583,13 +584,13 @@ test('passo de skill: diz o título da skill (de /api/skills/lista) e deixa o sl
   assert.equal(await nome.getAttribute('title'), 'relatorio-semanal');
 });
 
-test('esteira: Novo pedido usa o seletor da conversa (Claude Code e Claude Code (DeepSeek), com esforço), sem o OpenClaw nem o padrão da conta', sem, async (t) => {
+test('esteira: Novo pedido usa o seletor da conversa (DeepSeek, Ember e Claude, com esforço), sem o OpenClaw nem o padrão da conta', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
   assert.equal(await r.p.locator('#esteira-modelo').count(), 0);
   assert.equal(await r.p.locator('#esteira-repo').count(), 0);
-  assert.deepEqual(await r.p.locator('#escolher-modelo option').allInnerTexts(), ['Claude Code', 'Claude Code (DeepSeek)']);
+  assert.deepEqual(await r.p.locator('#escolher-modelo option').allInnerTexts(), ['DeepSeek', 'Ember', 'Claude']);
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
   assert.equal(await r.p.locator('#escolher-esforco').isVisible(), true);
   assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['baixo', 'médio', 'alto', 'muito alto', 'máximo']);
@@ -599,7 +600,7 @@ test('esteira: Novo pedido usa o seletor da conversa (Claude Code e Claude Code 
   // As opções vêm uma vez por página.
   assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
-  // DeepSeek: sem conta nem bolinha de login; volta ao Claude Code e a pílula da conta volta.
+  // DeepSeek: sem conta nem bolinha de login; volta ao Claude e a pílula da conta volta.
   await r.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
   assert.equal(await r.p.locator('#cc-conta').isVisible(), false);
   assert.equal(await r.p.locator('#cc-estado').isVisible(), false);
@@ -632,11 +633,17 @@ test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai se
   await ds.p.locator('#pedido').fill('Fazer a tela Y');
   await ds.p.locator('#enviar').click();
   assert.deepEqual((await esperarPost(ds, '/api/esteira/criar')).corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela Y', modelo: 'claude-code-deepseek', esforco: 'low' });
+  const em = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await em.p.locator('#escolher-modelo option[value="claude-code-ember"]').waitFor({ state: 'attached' });
+  await em.p.locator('#escolher-modelo').selectOption('claude-code-ember');
+  await em.p.locator('#pedido').fill('Fazer a tela Z');
+  await em.p.locator('#enviar').click();
+  assert.deepEqual((await esperarPost(em, '/api/esteira/criar')).corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela Z', modelo: 'claude-code-ember', esforco: 'high' });
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor', { preparar: stubEsteira({ card: CARD() }) });
   await sem_.p.locator('#cabeca-agente').waitFor();
   assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
   assert.equal(sem_.gets.some((g) => g.startsWith('/api/esteira')), false);
-  assert.deepEqual([...r.erros, ...ds.erros, ...sem_.erros], []);
+  assert.deepEqual([...r.erros, ...ds.erros, ...em.erros, ...sem_.erros], []);
 });
 
 test('o esforço vem logo depois do modelo, na conversa comum e no Novo pedido; em 390 os dois ficam na mesma linha', sem, async (t) => {
@@ -666,7 +673,7 @@ test('esteira: agente com `esteira` sem `repos` (o formato de 11 dez) abre o mod
 });
 
 test('esteira: na conversa do card, modelo, esforço e conta ficam travados com os do card, e a faixa diz o repo e o projeto', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'claude-code', modeloNome: 'Claude Code', esforco: 'max', conta: 'trabalho' }) }) });
+  const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'claude-code', modeloNome: 'Claude', esforco: 'max', conta: 'trabalho' }) }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
   await r.p.locator('#escolher-esforco option[value="max"]').waitFor({ state: 'attached' });
@@ -675,26 +682,26 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
     assert.equal(await r.p.locator(id).inputValue(), valor, id);
     assert.equal(await r.p.locator(id).getAttribute('title'), 'Fixo neste card', id);
   }
-  assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code');
+  assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'Claude');
   assert.equal(await r.p.locator('#escolher-esforco option:checked').innerText(), 'máximo');
   assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: App a');
   assert.equal(await r.p.locator('#faixa-esteira .es-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
   assert.match(await r.p.locator('#faixa-esteira .es-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
   // DeepSeek: travado, e sem a pílula da conta.
-  const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'Claude Code (DeepSeek)', esforco: 'low', conta: null }) }) });
+  const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'DeepSeek', esforco: 'low', conta: null }) }) });
   await ds.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await ds.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   assert.equal(await ds.p.locator('#escolher-modelo').isDisabled(), true);
-  assert.equal(await ds.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code (DeepSeek)');
+  assert.equal(await ds.p.locator('#escolher-modelo option:checked').innerText(), 'DeepSeek');
   assert.equal(await ds.p.locator('#escolher-esforco').inputValue(), 'low');
   assert.equal(await ds.p.locator('#cc-conta').isVisible(), false);
   assert.equal(await ds.p.locator('#cc-estado').isVisible(), false);
   // Card de antes (alias do --model, sem esforço): o nome que o servidor manda, sem esforço.
-  const antigo = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'opus', modeloNome: 'Claude Code (Opus)', esforco: null, conta: 'pessoal' }) }) });
+  const antigo = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'opus', modeloNome: 'Claude (Opus)', esforco: null, conta: 'pessoal' }) }) });
   await antigo.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await antigo.p.locator('#escolher-modelo option[value="opus"]').waitFor({ state: 'attached' });
-  assert.equal(await antigo.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code (Opus)');
+  assert.equal(await antigo.p.locator('#escolher-modelo option:checked').innerText(), 'Claude (Opus)');
   assert.equal(await antigo.p.locator('#escolher-modelo').isDisabled(), true);
   assert.equal(await antigo.p.locator('#escolher-esforco').isVisible(), false);
   assert.equal(await antigo.p.locator('#escolher-conta').inputValue(), 'pessoal');
@@ -1132,4 +1139,64 @@ test('F5 no meio do turno: a conversa reaberta mostra o pedido de aprovação qu
   assert.equal(await card.locator('.cv-aprov-sim').isVisible(), true);
   assert.ok(pedidos.includes('turno'), JSON.stringify(pedidos));
   assert.ok(!pedidos.includes('-1'), 'turno retomado não começa do fim');
+});
+
+// Seletor só com modelos (spec modelos-sem-motor, 12 dez): os mesmos três nomes em todo agente, nenhum nome de motor,
+// e cada escolha cai no motor certo sem o dono ver.
+const NOMES = ['DeepSeek', 'Ember', 'Claude'];
+// O popup nativo do select não sai na captura: para a foto, a lista aparece aberta (size) e volta.
+const fotoAberta = async (p, nome) => { await p.evaluate(() => { const s = document.querySelector('#escolher-modelo'); s.size = s.options.length; s.focus(); }); await foto(p, nome); await p.evaluate(() => { document.querySelector('#escolher-modelo').size = 0; }); };
+const semMotor = (t) => assert.doesNotMatch(t.join(' '), /claude code|openclaw|opencode|terminal/i);
+
+test('modelos: Revy e Desenvolvedor mostram os mesmos três nomes, sem nome de motor', sem, async (t) => {
+  const revy = await abrir(t, '/conversa');
+  await revy.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  const dev = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await dev.p.locator('#escolher-modelo option[value="claude-code-ember"]').waitFor({ state: 'attached' });
+  const comum = await abrir(t, '/conversa?agente=financas');
+  await comum.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  for (const r of [revy, dev, comum]) {
+    const nomes = await r.p.locator('#escolher-modelo option').allInnerTexts();
+    assert.deepEqual(nomes, NOMES);
+    semMotor([...nomes, await r.p.locator('#escolher-modelo').getAttribute('title')]);
+  }
+  await fotoAberta(revy.p, 'modelos-revy-1440.png'); await fotoAberta(dev.p, 'modelos-desenvolvedor-1440.png');
+});
+
+test('modelos: no agente comum DeepSeek e Ember vão pelo gateway (cada um com o seu modelo) e Claude pelo Claude Code', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  const enviar = async (texto, n) => { await r.p.locator('#pedido').fill(texto); await r.p.locator('#enviar').click(); await r.p.waitForFunction((k) => document.querySelectorAll('#conversa .cv-msg.assistant').length >= k, n); };
+  await enviar('um', 1);
+  await r.p.locator('#escolher-modelo').selectOption('opencode-go/muse-ember-1.1-free');
+  assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['máximo']);
+  await enviar('dois', 2);
+  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  await enviar('tres', 3);
+  assert.deepEqual(r.posts.filter((x) => /\/mensagem$/.test(x.url)).map((x) => [x.url, x.corpo.modelo]),
+    [['/api/agente/mensagem', 'opencode-go/deepseek-v4.1-flash'], ['/api/agente/mensagem', 'opencode-go/muse-ember-1.1-free'], ['/api/claude-code/mensagem', undefined]]);
+  assert.equal(r.envios[1].escolha.modelo, 'opencode-go/muse-ember-1.1-free');
+  assert.equal(r.claude[0].modelo ?? 'claude-code', 'claude-code');
+  assert.deepEqual(r.erros, []);
+});
+
+test('modelos: conversa gravada como "Claude Code (DeepSeek)" num agente comum reabre como DeepSeek; a gravada no Claude Code, como Claude', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(9)}`);
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'DeepSeek');
+  const c = await abrir(t, `/conversa?abrir=${ID(4)}`);
+  await c.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await c.p.locator('#escolher-modelo option:checked').innerText(), 'Claude');
+  assert.deepEqual([...r.erros, ...c.erros], []);
+});
+
+test('modelos: o seletor aberto em 390 de largura, Revy e Desenvolvedor', sem, async (t) => {
+  for (const [nome, caminho, extra] of [['revy', '/conversa', {}], ['desenvolvedor', '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) }]]) {
+    const r = await abrir(t, caminho, { largura: 390, altura: 800, ...extra });
+    await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+    const caixa = await r.p.locator('#escolher-modelo').boundingBox();
+    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= 390, `${nome} cabe na tela`);
+    assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await fotoAberta(r.p, `modelos-${nome}-390.png`);
+  }
 });

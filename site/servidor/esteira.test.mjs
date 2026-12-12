@@ -98,8 +98,9 @@ test('opcoes: o dono recebe os modelos do Claude Code e as contas; colaborador 4
   const r = await (await fetch(url + '/api/esteira/opcoes', { headers: dono })).json();
   const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
   assert.deepEqual(r.modelos, [
-    { ref: 'claude-code', nome: 'Claude Code', esforcos: claude, padrao: 'high' },
-    { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: claude, padrao: 'high' },
+    { ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: claude, padrao: 'high' },
+    { ref: 'claude-code-ember', nome: 'Ember', esforcos: claude, padrao: 'high' },
+    { ref: 'claude-code', nome: 'Claude', esforcos: claude, padrao: 'high' },
   ]);
   assert.ok(r.contas.includes('pessoal'));
   assert.deepEqual(r.padrao, { conta: 'pessoal', modelo: 'claude-code', esforco: 'high' });
@@ -201,7 +202,7 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', design: false });
   assert.equal(r.card.numero, 7);
-  assert.deepEqual([r.card.projeto, r.card.modelo, r.card.modeloNome, r.card.esforco], ['app', 'claude-code-deepseek', 'Claude Code (DeepSeek)', 'max']);
+  assert.deepEqual([r.card.projeto, r.card.modelo, r.card.modeloNome, r.card.esforco], ['app', 'claude-code-deepseek', 'DeepSeek', 'max']);
   assert.deepEqual(r.avisos, [{ texto: 'a7', em: 'q7' }, { texto: 'a6', em: 'q6' }, { texto: 'a5', em: 'q5' }, { texto: 'a4', em: 'q4' }, { texto: 'a3', em: 'q3' }]);
   assert.equal(r.perguntaAberta, null);
   assert.equal(r.podeMandarNaMain, true);

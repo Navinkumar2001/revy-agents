@@ -432,7 +432,7 @@ function pintarEstadoClaudeCode() {
   pintarEscrita(); pintarNavegador();
   if (!usaConta(modeloAtual)) return;
   const b = bolinha(estadoDaConta());
-  el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude Code: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
+  el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
 }
 // "Liberar escrita" (spec de 30 nov 2026): a conversa do Claude Code começa só lendo; o clique libera editar e empurrar.
 let escritaLiberada = false;
@@ -505,11 +505,13 @@ async function atualizarEstadoClaudeCode() {
   atualizarEscrita();
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
+// Conversa gravada no antigo "Claude Code (DeepSeek)": num agente sem esteira ele reabre como DeepSeek, que agora roda no gateway.
+const modeloGravado = ref => ref === CLAUDE_CODE_DEEPSEEK && !comEsteira() ? padraoModelo.modelo : ref;
 function usarModelo(modelo, esforco) {
   // Agente com esteira: o do card, o do Novo pedido ou o Claude Code (escolherNaEsteira). Os outros agentes seguem a regra da
   // Revy: o da conversa, ou o padrão.
   if (comEsteira()) { escolherNaEsteira(); pintarModelo(); return; }
-  const m = modelos.find(x => x.ref === modelo) ?? modelos.find(x => x.ref === padraoModelo.modelo) ?? modelos[0];
+  const m = modelos.find(x => x.ref === modeloGravado(modelo)) ?? modelos.find(x => x.ref === padraoModelo.modelo) ?? modelos[0];
   modeloAtual = m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
   pintarModelo();
@@ -1433,9 +1435,9 @@ const modelosDaEsteira = () => (Array.isArray(opcoesDaEsteira?.modelos) ? opcoes
   .filter(m => ehClaudeCode(m?.ref) && Array.isArray(m.esforcos));
 function escolherNaEsteira() {
   const doCard = cardAtual?.card;
-  if (doCard) { modeloAtual = doCard.modelo === CLAUDE_CODE_DEEPSEEK ? CLAUDE_CODE_DEEPSEEK : CLAUDE_CODE; esforcoAtual = doCard.esforco ?? null; return; }
+  if (doCard) { modeloAtual = ehClaudeCode(doCard.modelo) ? doCard.modelo : CLAUDE_CODE; esforcoAtual = doCard.esforco ?? null; return; }
   if (!modoNovoPedido()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; return; }
-  const lista = modelosDaEsteira(), m = lista.find(x => x.ref === escolhaDoPedido.modelo) ?? lista[0];
+  const lista = modelosDaEsteira(), m = lista.find(x => x.ref === escolhaDoPedido.modelo) ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
   modeloAtual = m?.ref ?? CLAUDE_CODE;
   esforcoAtual = m?.esforcos.includes(escolhaDoPedido.esforco) ? escolhaDoPedido.esforco : m?.padrao ?? 'high';
 }
@@ -1444,7 +1446,7 @@ function seletorDaEsteira() {
   const doCard = cardAtual?.card;
   if (doCard) {
     const ref = doCard.modelo ?? CLAUDE_CODE;
-    return { lista: [{ ref, nome: doCard.modeloNome ?? modelos.find(m => m.ref === ref)?.nome ?? 'Claude Code' }], valor: ref, esforcos: doCard.esforco ? [doCard.esforco] : [], fixo: true };
+    return { lista: [{ ref, nome: doCard.modeloNome ?? modelos.find(m => m.ref === ref)?.nome ?? 'Claude' }], valor: ref, esforcos: doCard.esforco ? [doCard.esforco] : [], fixo: true };
   }
   if (!modoNovoPedido()) return null;
   const lista = modelosDaEsteira();
