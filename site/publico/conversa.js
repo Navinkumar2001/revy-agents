@@ -51,6 +51,8 @@ const SVG_CANAL = {
 };
 // Pedidos do Telegram mostrados na conversa aberta: só em memória, a cópia local do zap vem do banco e não guarda cartão.
 let aprovZap = [];
+// Pedidos do Claude Code durante o turno: o turno fica parado no "sim", então o cartão entra ao vivo, abaixo do status.
+let aprovVivo = [];
 // As gravações vão uma de cada vez, na ordem: a última vence no banco.
 let gravando = Promise.resolve();
 // Anexos ainda não enviados: {id, nome, bytes, formato, estado: 'enviando'|'ok'|'erro', pct, salvo, previa, erro}.
@@ -941,7 +943,7 @@ function anexarAprovacoes(div, aprovacoes) {
 // Onde está o pedido no histórico desta conversa: a mensagem do agente que o trouxe.
 function aprovacaoEm(id) {
   for (const m of atuais) { const a = m.aprovacoes?.find(x => x.id === id); if (a) return a; }
-  return aprovZap.find(x => x.id === id) ?? null;
+  return aprovZap.find(x => x.id === id) ?? aprovVivo.find(x => x.id === id) ?? null;
 }
 // Cartões do zap: cada um entra logo depois da fala do agente que vem após o pedido (regra em ancoraDaAprovacao); sem horário nas mensagens, no fim.
 async function carregarAprovacoesDoZap(id, divs) {
@@ -964,7 +966,7 @@ function atualizarAprovacao(nova) {
   const a = aprovacaoEm(nova.id), valida = aprovacaoValida(nova);
   if (!a || !valida) return;
   Object.assign(a, valida);
-  if (!aprovZap.includes(a)) persistir();
+  if (!aprovZap.includes(a) && !aprovVivo.includes(a)) persistir();
   const card = $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`);
   if (card) pintarAprovacao(card, a);
 }
@@ -1122,6 +1124,13 @@ function acompanhar(pendente, id) {
       card = cartaoDoTurno(dados()); if (!card) return;
       vivo.replaceChildren(card); pendente.classList.add('com-cartao');
       if (!parado) relogioCartao = setInterval(() => pintarTempo(card), 1000); // a última puxada depois do parar() não liga relógio
+    }
+    // Claude Code: o hook segura o turno até o "sim", então o pedido não espera o fim da resposta para ter os botões.
+    // No OpenClaw o turno acaba no pedido e o cartão entra com a resposta (anexarAprovacoes).
+    for (const a of estado.aprovacoes) {
+      if (a.caminho !== 'claude-code' || vivo.querySelector(`.cv-aprov[data-id="${a.id}"]`)) continue;
+      const meu = aprovVivo.find(x => x.id === a.id) ?? (aprovVivo.push({ ...a }), aprovVivo.at(-1));
+      vivo.append(cartaoDeAprovacao(meu)); vigiarAprovacoes();
     }
     // Com o navegador em uso, "Ver tela" amplia o último print; a faixa de prints fica dentro de "Ver passos".
     if (estado.prints.length && !card.querySelector('.cv-cartao-tela')) {
@@ -1980,7 +1989,7 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
@@ -1993,7 +2002,7 @@ function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('ped
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
+  conversa = entrada.id; contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = entrada.mensagens
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
     .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }) }));
