@@ -33,3 +33,9 @@ test("sem esquema, manda conferir com tool_describe; conta só aparece se o esqu
 });
 
 test("sem nada permitido, sem guia", () => assert.equal(montarGuia({ entrada: "ana", tools: { allow: ["read"], deny: [] } }), ""));
+
+test("o cabeçalho manda listar antes de abrir caminho que não veio de índice ou listagem", () => {
+  const g = montarGuia({ entrada: "ana", tools: { allow: ["brain_ana__*"], deny: [] } });
+  assert.match(g, /Só abro caminho que veio de um índice ou de uma listagem desta conversa; se não conheço, listo antes\./);
+  assert.ok(g.length < 6000);
+});

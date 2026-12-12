@@ -87,7 +87,7 @@ export function montarGuia({ entrada, tools, definicoes = {} }) {
   pegar(PREFERIDAS.openclaw, { ids: (n) => (allow.includes(n) && !deny.some((d) => casa(d, n)) ? [n] : []) });
   pegar(PREFERIDAS.linear, { ids: (n) => idsPermitidos(allow, deny, { prefixo: /^linear[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
   if (!linhas.length) return "";
-  const cab = "## Ferramentas à mão\nChamo direto com `tool_call`, usando o `id` abaixo, sem `tool_search` nem `tool_describe` antes. O que não está aqui, procuro com `tool_search`, em inglês.";
+  const cab = "## Ferramentas à mão\nChamo direto com `tool_call`, usando o `id` abaixo, sem `tool_search` nem `tool_describe` antes. O que não está aqui, procuro com `tool_search`, em inglês. Só abro caminho que veio de um índice ou de uma listagem desta conversa; se não conheço, listo antes.";
   let saida = linhas.slice(0, MAX_FERRAMENTAS);
   while (saida.length > 1 && (cab + "\n" + saida.join("\n")).length > MAX_CARACTERES) saida = saida.slice(0, -1);
   return `${cab}\n${saida.join("\n")}`;
