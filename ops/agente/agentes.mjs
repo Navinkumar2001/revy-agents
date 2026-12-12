@@ -11,7 +11,16 @@ export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador", "timesheet
 
 const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
 const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
-const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: "todas" };
+const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: "todas", semContas: [] };
+
+const contaValida = (c) => typeof c === "string" && (CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c));
+// semContas da Revy: o que o dono desmarcou. Só tira do universo dela, nunca acrescenta; lido de arquivo, o inválido some.
+const semContasLidas = (v) => (Array.isArray(v) ? [...new Set(v.filter(contaValida))] : []);
+function validarSemContas(v) {
+  if (!Array.isArray(v)) throw erro(400, "As contas desmarcadas devem ser uma lista.");
+  for (const c of v) if (!contaValida(c)) throw erro(400, `Conta inválida: ${String(c)}.`);
+  return [...new Set(v)];
+}
 
 export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id); }
 
@@ -92,6 +101,7 @@ export function lerAgentes(raiz) {
   const { revy, ...brutos } = gravado;
   const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)).map(([id, v]) => [id, comEsteiraLida(id, v)]));
   const revyFinal = { ...REVY_PADRAO, ...(objeto(revy) ? revy : {}), contas: "todas" };
+  revyFinal.semContas = semContasLidas(revyFinal.semContas);
   return { [REVY]: revyFinal, ...outros };
 }
 
@@ -118,7 +128,8 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
-  const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
+  const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
+  const agente = id === REVY ? { ...novo, contas: "todas", semContas } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };
 }

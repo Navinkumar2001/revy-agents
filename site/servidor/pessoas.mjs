@@ -6,7 +6,7 @@ import { slugDaPessoa, variavelDoToken } from '../../ops/pessoas/pessoa-base.mjs
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
-import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
+import { lerIntegracoesAtivas } from '../../ops/conexoes/integracoes.mjs';
 import { erro } from './skills.mjs';
 import { lerAgentes } from '../../ops/agente/agentes.mjs';
 import { naFila } from './agentes.mjs';
@@ -60,7 +60,7 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
 // toolkit guardado em integracoes.json; nas outras, a própria integração. Integração inválida não derruba a tela.
 function aplicativos(raiz) {
   let integracoes;
-  try { integracoes = validarIntegracoes(lerIntegracoes(raiz)); } catch { return []; }
+  try { integracoes = lerIntegracoesAtivas(raiz); } catch { return []; }
   const marca = slug => temMarca(raiz, slug) ? `/marcas/composio/${slug}.svg` : marcaDaFonte(raiz, slug) ?? null;
   const apps = [];
   // Ligado, a Composio é um adaptador por dono: colaborador não recebe app dela nem por exceção.

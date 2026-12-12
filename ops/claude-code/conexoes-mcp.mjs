@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { REVY } from "../agente/agentes.mjs";
 import { variaveisDe } from "../agente/config.mjs";
-import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
 import { donoDe } from "../pessoas/pessoa.mjs";
 
@@ -20,7 +20,7 @@ export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, m
     const c = lerConexoes(raiz);
     const r = conexoesDaEntrada({ ...c, p: pessoa, a: agente });
     const servidores = {};
-    const externas = validarIntegracoes(lerIntegracoes(raiz));
+    const externas = lerIntegracoesAtivas(raiz);
     const integracao = Object.values(externas).find((i) => i.modo === "leitura");
     if (integracao && (r.composio.length || r.composioAoVivo)) {
       const variaveis = Object.fromEntries(Object.keys(variaveisDe(integracao)).filter((k) => env[k] !== undefined).map((k) => [k, env[k]]));

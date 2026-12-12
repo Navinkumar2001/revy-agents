@@ -73,6 +73,9 @@ function ondeDoMcp(servidor, tool) {
 
 // As ações do timesheet (timesheet_<pessoa>__acao_*) sempre pedem cartão: nem todo verbo delas está em ESCRITA.
 export const ACAO_TIMESHEET = /^timesheet(_[a-z0-9-]+)?__acao_/i;
+// Toda <servidor>__acao_* (login direto: o adaptador põe acao_ em toda tool que não é leitura) pede cartão, com ou sem verbo de escrita.
+// Vale também para nome composio_*: login direto não pode usar esse prefixo (integracoes.mjs).
+export const ACAO_MCP = /^[a-z][a-z0-9_-]*__acao_/i;
 const FRASES_DO_TIMESHEET = {
   iniciar_relogio: "iniciar o relógio", parar_relogio: "parar o relógio", criar_task: "criar uma tarefa", editar_task: "editar a tarefa",
   mover_task: "mover a tarefa", comentar_task: "comentar na tarefa", pedir_ferias: "pedir férias", aprovar_ferias: "aprovar as férias",
@@ -149,6 +152,11 @@ export function precisaDeSim(toolName, params = {}) {
   if (!mcp || DO_BRAIN.test(nome)) return null;
   const [, servidor, tool] = mcp;
   if (ACAO_TIMESHEET.test(nome)) return { titulo: perguntaDoTimesheet(tool), onde: "Timesheet", detalhes: detalhesDoTimesheet(p) };
+  if (ACAO_MCP.test(nome)) {
+    // Separa no primeiro "__acao_" (servidor pode ter "__" ou terminar em "_"). Sem exceção da Composio: o slug dela nunca leva acao_ logo após o servidor, então no pior caso sobra um "sim" a mais.
+    const [, srv, acao] = /^(.*?)__(acao_.*)$/i.exec(nome), onde = ondeDoMcp(srv, acao);
+    return { titulo: perguntaDaAcao(acao.replace(/^acao_/i, ""), p, onde, false), onde, detalhes: detalhesDoMcp(p, { conta: false }) };
+  }
   // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
   const composio = /^composio(_|$)/i.test(servidor);
   // github_escrita (ops/conexoes/github-mcp.mjs) só expõe escritas, sem verbo reconhecível no nome (gravar_arquivo, abrir_pr_draft).

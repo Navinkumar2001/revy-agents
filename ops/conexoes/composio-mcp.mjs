@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
+import { lerIntegracoesAtivas, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { REVY } from '../agente/agentes.mjs';
 import { contasDoRegistro, lerDonas, listarAtivas, sincronizarContas } from './composio-donas.mjs';
@@ -73,7 +73,7 @@ const PARAMETRO_CONTA = 'conta';
 export const ferramentasDoAdaptador = (tools, soLeitura) => soLeitura ? tools.filter(t => ehLeituraComposio(t)) : tools;
 
 export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, contas = null, conta: contaFixa = null, toolkitDe = toolkitPeloNome, prazoMs = 10_000 }) {
-  if (!Array.isArray(tools) || !tools.length || tools.some(t => !ehLeituraComposio(t) && !ehEscritaComposio(t))) throw new Error('Somente tools explícitas do app');
+  if (!Array.isArray(tools) || tools.some(t => !ehLeituraComposio(t) && !ehEscritaComposio(t))) throw new Error('Somente tools explícitas do app');
   const permitidas = new Set(tools);
   let schemas;
   const buscar = async () => {
@@ -103,14 +103,17 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
   async function base() {
     if (!schemas) {
       const lista = await definicoes();
-      schemas = tools.map(name => {
+      const faltam = [];
+      schemas = tools.flatMap(name => {
         const t = lista[name];
-        if (!objeto(t?.input_schema)) throw new Error('Definição de leitura indisponível');
+        if (!objeto(t?.input_schema)) { faltam.push(name); return []; }
         // Escrita vai marcada: o gancho do gateway pede "sim" antes (ops/aprovacao/aprovacao.mjs, precisaDeSim).
         return ehLeituraComposio(name)
           ? { name, description: `Somente leitura. ${t.description ?? name}`, inputSchema: t.input_schema, annotations: { readOnlyHint: true, destructiveHint: false } }
           : { name, description: `Ação com efeito: pede o "sim" da pessoa antes. ${t.description ?? name}`, inputSchema: t.input_schema, annotations: { readOnlyHint: false, destructiveHint: true } };
       });
+      // Uma tool sem definição não derruba as outras: fica de fora (só os nomes, sem segredo) e o aviso sai uma vez.
+      if (faltam.length) console.error(`composio: ${faltam.length} tool(s) sem definição, ignoradas: ${faltam.slice(0, 20).join(', ')}`);
     }
     return schemas;
   }
@@ -121,6 +124,7 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
     return lista.map(c => { const k = String(c.apelido || c.id).toLowerCase(), n = (vistos.get(k) ?? 0) + 1; vistos.set(k, n); return { id: c.id, apelido: n > 1 ? `${c.apelido || c.id} (${n})` : (c.apelido || c.id) }; });
   };
   async function listar() {
+    if (!tools.length) return [];
     const lista = await base();
     if (!contas) return lista;
     const porApp = new Map();
@@ -210,7 +214,7 @@ export function contasDoDono({ raiz, pessoa, agente = REVY, falante, apps, chama
 
 async function iniciar() {
   const raiz = raizDoWorkspace();
-  const i = validarIntegracoes(lerIntegracoes(raiz)).composio;
+  const i = lerIntegracoesAtivas(raiz).composio;
   if (!i || i.modo !== 'leitura') throw new Error('Composio de leitura não configurada');
   // A conferência de contas roda sozinha, a cada minuto: falha dela não é falha de uso e não conta como queda.
   const chamarSemQueda = clienteComposio({ url: expandir(i.url), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v)])) });

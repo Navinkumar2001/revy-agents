@@ -24,7 +24,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x'], criadoEm: '2026-12-01T00:00:00.000Z' },
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x', 'navegador'], criadoEm: '2026-12-01T00:00:00.000Z' },
     desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } } } })); // `repos` de antes de 11 dez: ignorado, sai no Salvar
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
   await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#000"/></svg>');
@@ -134,7 +134,7 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
   assert.equal(await p.locator('#trocar-p').getAttribute('aria-expanded'), 'true');
   const sumiu = p.locator('li.desconectada');
   assert.equal(await sumiu.count(), 1);
-  assert.match(await sumiu.textContent(), /Gmail · da Bia/);
+  assert.match(await sumiu.textContent(), /Navegador/); // gmail_x é de outra pessoa: a regra única já o tira da lista
   assert.equal(await sumiu.locator('.troca').count(), 0);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
   await p.locator('[data-af=nome]').fill('Caixa');
@@ -182,12 +182,18 @@ test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmaçã
   assert.deepEqual(posts.find(x => x.rota === 'apagar').corpo, { id: 'financas' });
 });
 
-test('Configurar a Revy: sem botão Apagar e sem bloco de contas', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agente?id=revy' });
-  await p.waitForSelector('.agente-form [data-af=nome]');
-  assert.equal(await p.locator('h1').textContent(), 'Configurar Revy');
-  assert.equal(await p.getByRole('button', { name: /^Apagar/ }).count(), 0);
-  assert.equal(await p.locator('[data-af=contas]').count(), 0);
+test('Configurar a Revy: sem botão Apagar e com o bloco de contas como os outros agentes', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const largura of [1440, 390]) {
+    const { p } = await subir(t, { caminho: '/agente?id=revy', largura, altura: 1000 });
+    await p.waitForSelector('.agente-form [data-af=nome]');
+    assert.equal(await p.locator('h1').textContent(), 'Configurar Revy');
+    assert.equal(await p.getByRole('button', { name: /^Apagar/ }).count(), 0);
+    assert.equal(await p.locator('[data-af=contas] [data-c]').count(), 1);
+    assert.equal(await p.locator('[data-af=contas] [data-c="gmail_a"]').getAttribute('aria-checked'), 'true');
+    assert.equal(await p.locator('.af-bloco h2', { hasText: 'Contas que ele pode usar' }).count(), 1);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${largura}: rolagem horizontal`);
+    if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `revy-ficha-${largura}.png`), fullPage: true });
+  }
 });
 
 test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -328,12 +334,14 @@ test('Configurar a 1850px: Contas e Rotinas começam na mesma altura, sem buraco
   assert.equal(await p.locator('.es-nota').evaluate(e => e.parentElement.classList.contains('af-bloco')), true);
 });
 
-test('Configurar a Revy a 1890px: Quem fala com ele sobe, sem buraco embaixo do Personagem', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar a Revy a 1890px: a coluna da direita (Contas, Rotinas, Quem fala) empilha sem buraco e começa junto do Personagem', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=revy', largura: 1890, altura: 1000 });
   await p.waitForSelector('#quem-fala');
+  if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'revy-ficha-1890.png') });
   const caixa = (sel) => p.locator(sel).evaluate(e => { const r = e.getBoundingClientRect(); return { y: r.y, b: r.bottom }; });
-  const retrato = await caixa('.bloco:has(.retrato)'), quem = await caixa('#quem-fala');
-  assert.ok(quem.y - retrato.b <= 24, `buraco de ${quem.y - retrato.b}px`);
+  const retrato = await caixa('.bloco:has(.retrato)'), contas = await caixa('.af-bloco:has([data-af=contas])'), rotinas = await caixa('#rotinas >> xpath=ancestor::div[contains(@class,"bloco")]'), quem = await caixa('#quem-fala');
+  assert.ok(Math.abs(contas.y - retrato.y) <= 2, 'Contas começa na altura do Personagem');
+  assert.ok(rotinas.y - contas.b <= 24 && quem.y - rotinas.b <= 24, `buraco entre Contas, Rotinas e Quem fala: ${rotinas.y - contas.b}px, ${quem.y - rotinas.b}px`);
 });
 
 test('Configurar o Desenvolvedor: com mudança, o Salvar vira uma barra no pé que não cobre nenhum campo', { skip: !CHROME, timeout: 60000 }, async t => {

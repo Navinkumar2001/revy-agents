@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { permissoesDoPerfil } from "./contexto.mjs";
 import { agenteDaEntrada, pessoaDaEntrada } from "./agentes.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
-import { lerIntegracoes, validarIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 
 export const MAX_FERRAMENTAS = 15;
 export const MAX_CARACTERES = 6000;
@@ -118,7 +118,7 @@ export function toolsDaEntrada(raiz, entrada) {
   try {
     const c = lerConexoes(raiz);
     const r = conexoesDaEntrada({ ...c, p: pessoaDaEntrada(entrada), a: agenteDaEntrada(entrada) });
-    const externas = validarIntegracoes(lerIntegracoes(raiz));
+    const externas = lerIntegracoesAtivas(raiz);
     const apps = new Set(r.composio.map((id) => c.donas[id].toolkit.toLowerCase()));
     const composio = Object.values(externas).find((i) => i.modo === "leitura");
     const ids = Object.entries(composio?.toolkits ?? {}).filter(([app]) => r.composioAoVivo || apps.has(app.toLowerCase()))

@@ -8,6 +8,7 @@
 // Sai com código 1 quando há erro, para o cron saber sem ler o texto.
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 import { scriptsDoCabecalho, validarCasos } from "./scripts.mjs";
 import { problemasDaSkill } from "./skills.mjs";
 import { lerContas } from "../claude-code/contas.mjs";
@@ -115,9 +116,12 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
   const nomesTool = cat("tools", "Ferramentas citadas que não existem");
   const conhecidas = (() => {
     try {
-      const c = JSON.parse(ler(join(raiz, "config", "integracoes.json"))).composio;
-      const toolkits = c && typeof c.toolkits === "object" && c.toolkits ? c.toolkits : {};
-      const tools = new Set([...Object.values(toolkits).flat(), ...(Array.isArray(c?.tools) ? c.tools : [])].filter((t) => typeof t === "string"));
+      // Lista ativa (config + catálogo descoberto); se o arquivo não validar, cai para a leitura crua e tolerante de antes.
+      let c;
+      try { c = lerIntegracoesAtivas(raiz).composio; } catch { c = JSON.parse(ler(join(raiz, "config", "integracoes.json"))).composio; }
+      if (!c) return null;
+      const toolkits = c.toolkits && typeof c.toolkits === "object" ? c.toolkits : {};
+      const tools = new Set([...Object.values(toolkits).flat(), ...(Array.isArray(c.tools) ? c.tools : [])].filter((t) => typeof t === "string"));
       return { tools, prefixos: Object.keys(toolkits).map((a) => `${a.toUpperCase()}_`) };
     } catch { return null; }
   })();

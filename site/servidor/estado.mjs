@@ -291,6 +291,7 @@ function projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }) {
   return [{
     id: 'navegador', nome: 'Navegador', navegador: true, medicao: 'sem medição',
     estado: origem ? 'configurado' : 'sem token',
+    ...(origem && { conta: true }),
     ...(origem && { ativo: navegadorNoGateway(estadoOpenClaw, salvo) }),
     ...(salvo && { salvoEm: new Date(salvo).toISOString() }),
     nota: origem === 'env' ? 'Seu Chrome · posto na instalação' : 'Seu Chrome',
@@ -342,6 +343,10 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
   })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
+  // O timesheet entra como linha quando o servidor tem o endereço; o valor nunca sai daqui.
+  const timesheet = String(ambiente.TS_MCP_URL ?? '').trim()
+    ? [{ id: 'timesheet', nome: 'Timesheet', estado: 'configurado', medicao: 'sem medição', nota: 'login de cada pessoa', conta: true }] : [];
+
   const ocultar = lerCliente(raiz).ocultar;
   return [...FONTES.filter(([id]) => !ocultar.includes(id)).map(([id, nome]) => {
     const falha = atividade.some(evento => evento.fonte === id
@@ -366,7 +371,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       ...(conta ? { nota: nota(cs) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
       ...(id === 'modelo' ? { modelo } : {}),
     };
-  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...doWorkspace, ...extras, ...proprias];
+  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...timesheet, ...doWorkspace, ...extras, ...proprias];
 }
 
 const arredondar = (valor, casas) => Math.round(valor * 10 ** casas) / 10 ** casas;
@@ -523,16 +528,16 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   };
 }
 
-// O anel do mapa: os agentes do dono, cada um com os ids de `conexoes` que usa (a Revy usa todos). Uma conta do
+// O anel do mapa: os agentes do dono, cada um com os ids de `conexoes` que usa (a Revy usa os dela, como os outros). Uma conta do
 // agente vira o id da conexão que a lista: o da conta em `contas` da entrada, ou o do app (gmail -> email, o resto
 // com _ trocado por -); github e navegador já são o id. Registro quebrado: sem `agentes`, o mapa volta às pessoas.
 function agentesDoMapa({ raiz, pessoa, pessoas, conexoes }) {
   try {
-    const todas = conexoes.map(f => f.id), existe = new Set(todas);
+    const existe = new Set(conexoes.map(f => f.id));
     const daConta = c => conexoes.find(f => f.contas?.some(x => x.id === c.id))?.id ?? [c.id, FONTE_DO_TOOLKIT[c.toolkit] ?? idDoToolkit(String(c.toolkit))].find(id => existe.has(id));
     const agentes = estadoAgentes(raiz, pessoa).agentes.map(a => ({
       id: a.id, nome: a.nome, personagem: a.personagem, faz: a.faz, ...(a.revy && { revy: true }),
-      contas: a.revy ? todas : [...new Set(a.contas.map(daConta).filter(Boolean))],
+      contas: [...new Set(a.contas.map(daConta).filter(Boolean))],
     }));
     const dono = pessoas.find(p => p.id === pessoa);
     return { agentes, centro: dono?.nome ?? pessoa ?? 'Agente' };

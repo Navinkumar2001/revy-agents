@@ -9,7 +9,8 @@ import { criarServidor } from './server.mjs';
 import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
-import { arquivoAgentes, arquivoComposioContas, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { arquivoAgentes, arquivoComposioContas, arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
+import { nomeDaConta } from '../publico/nomes-contas.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
 async function fixture(t) {
@@ -35,7 +36,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[0].revy, true);
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
-  assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c']);
+  assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'github', 'navegador', 'timesheet']);
   assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'nome', 'personagem', 'quem', 'revy', 'telegram']);
   assert.equal(e.agentes[2].telegram, null);
 });
@@ -44,7 +45,7 @@ test('agente não-Revy mantém github e navegador como especiais', async (t) => 
   const raiz = await fixture(t);
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: ['github', 'navegador', 'gmail_a'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   const dev = estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev');
-  assert.deepEqual(dev.contas, [{ id: 'github', toolkit: 'github', apelido: '' }, { id: 'navegador', toolkit: 'navegador', apelido: '' }, { id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
+  assert.deepEqual(dev.contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }, { id: 'github', toolkit: 'github', apelido: '' }, { id: 'navegador', toolkit: 'navegador', apelido: '' }]);
 });
 
 test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
@@ -323,4 +324,56 @@ test('opcoesDoAgente: o github do brain leva a marca do GitHub quando ela já fo
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   const c = opcoesDoAgente({ raiz, env: { GITHUB_TOKEN: 'x' }, pessoa: 'gustavo' }).contas.find((x) => x.id === 'github');
   assert.equal(c.marca, '/marcas/composio/github.svg');
+});
+
+// Task 2.3: a Revy tem ficha de contas como qualquer agente.
+const lerRevy = (raiz) => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.revy;
+
+test('estadoAgentes: a Revy lista as contas que recebe; desmarcada some', async (t) => {
+  const raiz = await oficina(t);
+  const ids = () => estadoAgentes(raiz, 'gustavo').agentes[0].contas.map((c) => c.id);
+  assert.ok(ids().includes('notion_c'));
+  await aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['gmail_a'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' });
+  assert.ok(ids().includes('gmail_a')); assert.ok(!ids().includes('notion_c'));
+});
+
+test('opcoesDoAgente: Linear direto aparece como "Linear"; GitHub do brain some quando há GitHub na Composio', async (t) => {
+  const raiz = await fixture(t);
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
+  const env = { GITHUB_TOKEN: 't' };
+  const antes = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas;
+  assert.equal(nomeDaConta(antes.find((c) => c.id === 'linear')), 'Linear');
+  assert.ok(antes.some((c) => c.id === 'github'));
+  await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { github_x: { toolkit: 'github', dona: 'empresa', apelido: '' }, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } } }));
+  // Contas na Composio sem escrita dos apps: github do brain e Linear direto ficam.
+  const composio = { url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], github: ['GITHUB_GET_REPO'], linear: ['LINEAR_LIST_ISSUES'] } };
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio, linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
+  const so = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
+  assert.ok(so.includes('github') && so.includes('linear'), JSON.stringify(so));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ...composio, toolkits: { ...composio.toolkits, github: ['GITHUB_GET_REPO', 'GITHUB_CREATE_ISSUE'], linear: ['LINEAR_CREATE_ISSUE'] } }, linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
+  const depois = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
+  assert.deepEqual(depois, ['github_x', 'linear_x']);
+});
+
+test('integracoes.json ilegível: a tela não cai e salvar a Revy recusa com 409', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoIntegracoes(raiz), '{ quebrado');
+  const e = estadoAgentes(raiz, 'gustavo');
+  assert.ok(e.agentes.every((a) => a.contas.length === 0));
+  assert.doesNotThrow(() => opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }));
+  await assert.rejects(aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['gmail_a'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' }), (err) => err.status === 409);
+});
+
+test('salvar a Revy desmarcando uma conta grava semContas sem a conta que a ficha não mostrou', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { revy: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: 'todas', semContas: ['sem_dona', 'notion_c'] } } }));
+  // A ficha mostra gmail_a e notion_c; o dono deixa só notion_c marcado: gmail_a entra, notion_c sai, sem_dona (não mostrada) fica.
+  await aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['notion_c'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' });
+  assert.deepEqual([...lerRevy(raiz).semContas].sort(), ['gmail_a', 'sem_dona']);
+});
+
+test('nenhum id técnico na ficha: nomes de tela via nomeDaConta', async (t) => {
+  const raiz = await fixture(t);
+  const nomes = opcoesDoAgente({ raiz, env: { GITHUB_TOKEN: 't', TS_MCP_URL: 'https://ts/mcp' }, pessoa: 'gustavo' }).contas.map((c) => nomeDaConta(c));
+  assert.deepEqual(nomes, ['Gmail · Caixa', 'Notion · Meu', 'GitHub do brain', 'Timesheet · login de quem fala']);
 });

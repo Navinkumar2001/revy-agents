@@ -730,6 +730,57 @@ test("instalação do Gustavo: nenhuma conta some na troca", () => {
   assert.deepEqual(servidoresComposio(c), ["composio_gustavo", "composio_gustavo--desenvolvedor"]);
 });
 
+test("instalação do Gustavo: GitHub na Composio só com leituras mantém github_escrita; com escrita, ela some e o desenvolvedor segue com github_<id>", () => {
+  const integracoes = {
+    composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: Object.fromEntries(APPS_GUSTAVO.map((a) => [a, [`${a.toUpperCase()}_FETCH`]])) },
+  };
+  const comEscritaGit = { composio: { ...integracoes.composio, toolkits: { ...integracoes.composio.toolkits, github: ["GITHUB_FETCH", "GITHUB_CREATE_ISSUE"] } } };
+  const donas = Object.fromEntries(IDS_GUSTAVO.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }]));
+  const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_azul-lago", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
+  const agentes = { revy: REVY_DO_ARQUIVO, desenvolvedor, __donas: donas, __migrado: true };
+  // Só leituras do GitHub na Composio: o dono não perde a escrita.
+  const so = montarConfig({ gustavo: { dono: true } }, integracoes, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, agentes);
+  assert.ok(so.mcp.servers.github_escrita);
+  assert.ok(so.agents.entries["gustavo--desenvolvedor"].tools.allow.includes("github_escrita__*"));
+  const c = montarConfig({ gustavo: { dono: true } }, comEscritaGit, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, agentes);
+  assert.equal(c.mcp.servers.github_escrita, undefined);
+  const e = c.agents.entries["gustavo--desenvolvedor"];
+  assert.ok(e.tools.allow.includes("composio_gustavo--desenvolvedor__*"));
+  assert.ok(!e.tools.allow.includes("github_escrita__*"));
+  const r = conexoesDaEntrada({ pessoas: { gustavo: { dono: true } }, agentes: { revy: REVY_DO_ARQUIVO, desenvolvedor }, donas, diretas: [], migrado: true, comEscrita: new Set(["github"]), p: "gustavo", a: "desenvolvedor" });
+  assert.ok(r.composio.includes("github_azul-lago") && r.github === false);
+  // sem GitHub na Composio, o servidor especial continua
+  const semGit = Object.fromEntries(Object.entries(donas).filter(([, v]) => v.toolkit !== "github"));
+  const c2 = montarConfig({ gustavo: { dono: true } }, integracoes, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, desenvolvedor: { ...desenvolvedor, contas: ["github"] }, __donas: semGit, __migrado: true });
+  assert.ok(c2.mcp.servers.github_escrita);
+  assert.ok(c2.agents.entries["gustavo--desenvolvedor"].tools.allow.includes("github_escrita__*"));
+});
+
+test("Linear direto: o servidor linear só existe enquanto a Composio não tem conta linear", () => {
+  const integracoes = {
+    composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { gmail: ["GMAIL_FETCH_EMAILS"], linear: ["LINEAR_LIST"] } },
+    linear: { url: "https://mcp.linear.app/mcp", login: "oauth", nome: "Linear", tools: ["list_issues"] },
+  };
+  const gm = { gmail_a: { toolkit: "gmail", dona: "gustavo", apelido: "" } };
+  const com = (donas) => montarConfig({ gustavo: { dono: true } }, integracoes, undefined, {}, 1, false, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: donas, __migrado: true });
+  const antes = com(gm);
+  assert.ok(antes.mcp.servers.linear);
+  assert.ok(antes.agents.entries.gustavo.tools.allow.includes("linear__*"));
+  const comLinear = { ...gm, linear_x: { toolkit: "linear", dona: "gustavo", apelido: "" } };
+  // Conta Linear na Composio, mas só com leituras: o login direto fica.
+  assert.ok(com(comLinear).mcp.servers.linear);
+  const depois = montarConfig({ gustavo: { dono: true } }, { ...integracoes, composio: { ...integracoes.composio, toolkits: { gmail: ["GMAIL_FETCH_EMAILS"], linear: ["LINEAR_LIST", "LINEAR_CREATE_ISSUE"] } } }, undefined, {}, 1, false, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: comLinear, __migrado: true });
+  assert.equal(depois.mcp.servers.linear, undefined);
+  assert.ok(!depois.agents.entries.gustavo.tools.allow.includes("linear__*"));
+});
+
+test("só GitHub \"Só minha\" de colaboradora no registro: o dono mantém github_escrita", () => {
+  const integracoes = { composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { github: ["GITHUB_FETCH"] } } };
+  const donas = { github_c: { toolkit: "github", dona: "ana", apelido: "" } };
+  const c = montarConfig({ gustavo: { dono: true }, ana: {} }, integracoes, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: donas, __migrado: true });
+  assert.ok(c.mcp.servers.github_escrita);
+});
+
 // ---- Agentes do dono (config/agentes.json) ----
 
 const integracoesAgentes = {

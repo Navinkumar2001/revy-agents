@@ -138,7 +138,7 @@ export function criarContasDoApp({ elemento, api, aoMudar }) {
             const r = await executar('/api/composio/adicionar', { toolkit: atual.toolkit, apelido: apelido.value, pessoal });
             msg.textContent = 'Entre na conta na aba que abriu. Quando voltar, ela aparece aqui.';
             window.open(r.url, '_blank', 'noopener');
-            window.addEventListener('focus', () => { api('/api/composio/atualizar').then(aoMudar).catch(() => {}); }, { once: true });
+            window.addEventListener('focus', () => { api('/api/composio/atualizar', { toolkit: atual.toolkit }).then(aoMudar).catch(() => {}); }, { once: true });
             fechar();
           } catch {}
         };

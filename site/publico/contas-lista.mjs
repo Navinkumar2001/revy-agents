@@ -19,13 +19,7 @@ export function pastilha(item) {
   return chip;
 }
 
-// De /api/estado (só o dono): as ligações com lista de contas, e os apps ligados sem contas (MCP do "Conectar nova").
-export function separarConexoes(todas) {
-  const itens = todas.filter((f) => f.toolkit && Array.isArray(f.contas) && f.contas.length);
-  const ligada = (f) => (f.estado === 'configurado' || f.estado === 'conectado') && f.remocao && f.remocao.tipo !== 'integracao';
-  const soApps = todas.filter((f) => !itens.includes(f) && !(Array.isArray(f.contas) && f.contas.length) && ligada(f));
-  return { itens, soApps };
-}
+export { separarConexoes } from '/separar-conexoes.mjs';
 
 // Uma entrada por conta (e-mail), com o apelido quando tem. Junta as ligações da mesma conta em apps diferentes.
 export function porEmail(itens) {
@@ -49,10 +43,10 @@ export function miolo(g) {
 }
 
 // App ligado sem lista de contas: uma linha do app, sem painel.
-export function linhaDoApp(item, i) {
+export function linhaDoApp(item, i, rostos) {
   const li = elemento('li'), b = elemento('div', undefined, 'linha');
   const txt = elemento('span', undefined, 'txt'); txt.append(elemento('strong', item.nome || nomeDoApp(item.id)));
   const tag = elemento('span', 'conectado', 'tag'); tag.style.setProperty('--c', 'var(--green)');
-  b.append(pastilha(item), txt, tag); li.append(b); li.style.setProperty('--i', i);
+  b.append(pastilha(item), txt, ...(rostos ? [rostos] : []), tag); li.append(b); li.style.setProperty('--i', i);
   return li;
 }

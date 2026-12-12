@@ -102,7 +102,9 @@ test('toolkits: cada tool pertence a um app; leitura e escrita do app passam, ex
   const legado = validarIntegracoes({ composio: { ...base, tools: ['GMAIL_FETCH_EMAILS'] } }).composio;
   assert.deepEqual(legado.toolkits, { gmail: ['GMAIL_FETCH_EMAILS'] });
   assert.deepEqual(validarIntegracoes({ composio: { ...base, toolkits: { gmail: ['GMAIL_SEND_EMAIL', 'GMAIL_FETCH_EMAILS'] } } }).composio.tools, ['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL']);
-  for (const toolkits of [{ gmail: ['GMAIL_RUN_SCRIPT'] }, { gmail: ['GOOGLEDRIVE_FIND_FILE'] }, { gmail: [] }, []]) assert.throws(() => validarIntegracoes({ composio: { ...base, toolkits } }), /inválida/);
+  for (const toolkits of [{ gmail: ['GMAIL_RUN_SCRIPT'] }, { gmail: ['GOOGLEDRIVE_FIND_FILE'] }, []]) assert.throws(() => validarIntegracoes({ composio: { ...base, toolkits } }), /inválida/);
+  // Sem tool nenhuma a Composio vale (o catálogo preenche depois): app com lista vazia some, não recusa.
+  assert.deepEqual(validarIntegracoes({ composio: { ...base, toolkits: { gmail: [] } } }).composio.tools, []);
   assert.throws(() => validarIntegracoes({ composio: { ...base, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] }, tools: ['GMAIL_FETCH_EMAILS'] } }), /inválida/);
   assert.throws(() => validarIntegracoes({ outra: { url: '${X}', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] }, tools: undefined } }), /inválida/);
 });
@@ -123,4 +125,9 @@ test('contas: mais de uma por app, com id e rótulo; sem a lista nada muda', () 
   ]) assert.throws(() => validarIntegracoes({ composio: { ...base, contas: ruim } }), /inválida/);
   assert.throws(() => validarIntegracoes({ composio: { url: '${X}', tools: ['GMAIL_FETCH_EMAILS'], contas } }), /inválida/); // formato sem modo leitura
   assert.throws(() => validarIntegracoes({ outra: { url: '${X}', tools: ['x'], contas } }), /inválida/);
+});
+
+test("login direto não pode se chamar composio_x", async () => {
+  const { validarIntegracoes } = await import("./integracoes.mjs");
+  assert.throws(() => validarIntegracoes({ composio_x: { login: "oauth", url: "https://x.test/mcp", tools: ["a"] } }));
 });
