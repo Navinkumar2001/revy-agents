@@ -19,7 +19,7 @@ import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
-import { mcpDaComposioDoAgente } from '../../ops/claude-code/composio-agente.mjs';
+import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
 import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
@@ -229,8 +229,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
       let mcpConfig = null, semNavegador = null;
       const escolhido = ciclo.navegador(id);
-      // Agente: o navegador só entra se estiver nas contas dele.
-      const navegadorPermitido = !ehAgente || (lerAgentes(raiz)[agente]?.contas ?? []).includes('navegador');
+      // As conexões (Composio, logins diretos, navegador) são as que a regra única dá a esta entrada, a Revy inclusive.
+      const m = mcpDaEntrada({ raiz, pessoa, agente: agente || REVY, env });
+      const navegadorPermitido = m.navegador;
       if (escolhido !== 'nenhum' && navegadorPermitido) {
         const nome = NAVEGADORES.find((n) => n.id === escolhido)?.nome ?? escolhido;
         let vivo = false;
@@ -245,10 +246,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       let sistema = null;
       if (ehAgente) {
         sistema = instrucoesDoAgente(raiz, pessoa, agente);
-        const composio = mcpDaComposioDoAgente({ raiz, dono: pessoa, agente, env });
-        if (composio.composio) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...composio } };
       }
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, composio: Boolean(mcpConfig?.mcpServers.composio), node: process.execPath, script: HOOK, reposDir });
+      // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
+      if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, conexoes: Object.keys(m.servidores), node: process.execPath, script: HOOK, reposDir });
       const nota = NOTA(p.cwd, p.branch, leitura, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
@@ -356,6 +357,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (ciclo.estadoDe(id)?.escrita !== true) ciclo.liberar({ conversa: id, ligar: true });
     const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(repo === null && { slug: card.repo }) });
     const agente = card.agente;
+    const m = mcpDaEntrada({ raiz, pessoa: card.pessoa, agente: agente || REVY, env });
     let mcpConfig = null;
     const doQa = etapa === 'qa' && navegador?.saida && navegador?.perfil ? navegador : null;
     // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
@@ -365,16 +367,16 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       mcpConfig = configMcpDoQa({ saida: doQa.saida, perfil: doQa.perfil, env });
     } else if (etapa !== 'qa') {
       const escolhido = ciclo.navegador(id);
-      if (escolhido !== 'nenhum' && (lerAgentes(raiz)[agente]?.contas ?? []).includes('navegador')) {
+      if (escolhido !== 'nenhum' && m.navegador) {
         let vivo = false;
         try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* fora do ar */ }
         if (vivo) mcpConfig = configMcp(escolhido, { env, home });
       }
     }
     const sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
-    const composio = agente && agente !== REVY ? mcpDaComposioDoAgente({ raiz, dono: card.pessoa, agente, env }) : {};
-    if (composio.composio) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...composio } };
-    const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, composio: Boolean(mcpConfig?.mcpServers.composio), node: process.execPath, script: HOOK, reposDir });
+    // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
+    if (etapa !== 'qa' && Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
+    const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], node: process.execPath, script: HOOK, reposDir });
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });

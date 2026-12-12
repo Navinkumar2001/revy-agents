@@ -9,7 +9,7 @@ import { criarClaudeCode } from './claude-code.mjs';
 import { definirBrain } from '../../ops/esteira/config.mjs';
 
 definirBrain('gacherubini/gustavo-brain');
-import { mcpDaComposioDoAgente } from '../../ops/claude-code/composio-agente.mjs';
+import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { criarServidor } from './server.mjs';
@@ -22,6 +22,7 @@ import { usarFila } from '../../ops/empresa/brain.mjs';
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 const FALSO = fileURLToPath(new URL('../../ops/claude-code/teste/claude-falso.mjs', import.meta.url));
 
+function comDono(raiz, nome = 'ana') { mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(arquivoPessoas(raiz), JSON.stringify({ [nome]: { dono: true } })); return raiz; }
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'cc-srv-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return p; }
 // Workspace com o módulo das contas ligado e o registro com as contas pedidas.
 function contaRaiz(t, contas = ['pessoal', 'trabalho']) {
@@ -394,10 +395,10 @@ test('fim da mensagem em repo pessoal: diz para onde foi; na volta ao PR, mostra
 const sondaDe = (pc, vps) => async () => ['nenhum', 'vps-playwright', 'pc-playwright'].map((id) => ({ id, nome: { nenhum: 'nenhum', 'vps-playwright': 'VPS · Playwright', 'pc-playwright': 'PC · Playwright' }[id], ok: id === 'nenhum' || (id === 'pc-playwright' ? pc : vps), ...(((id === 'pc-playwright' && !pc) || (id === 'vps-playwright' && !vps)) && { motivo: 'fora do ar' }) }));
 
 test('enviar: com pc-playwright e sonda falhando roda sem --mcp-config e a resposta traz o aviso', async (t) => {
-  const raiz = pasta(t), chamadas = [];
+  const raiz = comDono(pasta(t)), chamadas = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ navegador: 'pc-playwright' }), disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); } });
   const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
-  assert.equal(chamadas[0].mcpConfig ?? null, null);
+  assert.equal(chamadas[0].mcpConfig?.mcpServers?.navegador, undefined);
   assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__navegador__*'));
   assert.match(chamadas[0].texto, /\[Painel: o navegador PC · Playwright não respondeu; esta mensagem rodou sem navegador\.\]/);
   assert.match(r.mensagem, /PC · Playwright/);
@@ -405,7 +406,7 @@ test('enviar: com pc-playwright e sonda falhando roda sem --mcp-config e a respo
 });
 
 test('enviar: com vps-playwright disponível o claude falso recebe --mcp-config do navegador', async (t) => {
-  const raiz = pasta(t), registro = join(raiz, 'reg.jsonl');
+  const raiz = comDono(pasta(t)), registro = join(raiz, 'reg.jsonl');
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz, navegador: 'vps-playwright' }), disponiveis: sondaDe(false, true), binario: process.execPath, binArgs: [FALSO], env: {}, rodar: (o) => rodarReal({ ...o, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }) });
   const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   assert.doesNotMatch(r.mensagem, /sem navegador/);
@@ -513,15 +514,16 @@ test('enviar: o dono sem navegador leva o MCP da prospecção, com Claude como m
   assert.ok(settings.permissions.allow.includes('mcp__prospeccao__*'));
 });
 
-test('enviar: o dono com navegador leva os dois MCPs; quem não é dono não leva o da prospecção', async (t) => {
+test('enviar: o dono com navegador leva os dois MCPs; quem não é dono não leva nenhum', async (t) => {
   const a = registroDeMcp(t, { navegador: 'vps-playwright' });
   await a.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' });
   assert.deepEqual(Object.keys(a.ler().mcp.mcpServers).sort(), ['navegador', 'prospeccao']);
   const b = registroDeMcp(t, { navegador: 'vps-playwright' });
   await b.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
-  const r = b.ler();
-  assert.deepEqual(Object.keys(r.mcp.mcpServers), ['navegador']);
-  assert.ok(!r.settings.permissions.allow.includes('mcp__prospeccao__*'));
+  // Quem não é dono: nem prospecção nem navegador (a regra única não dá conexão à Revy de colaborador).
+  assert.equal(b.ler().mcp, null);
+  assert.ok(!b.ler().settings.permissions.allow.includes('mcp__prospeccao__*'));
+  assert.ok(!b.ler().settings.permissions.allow.includes('mcp__navegador__*'));
   const c = registroDeMcp(t, {});
   await c.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(c.ler().mcp, null);
@@ -781,22 +783,23 @@ function raizComAgentes(t) {
   return raiz;
 }
 
-test('mcpDaComposioDoAgente: agente com gmail_a traz o adaptador com BRAIN_AGENTE e as variáveis; só github, Revy e desconhecido: vazio', (t) => {
+test('mcpDaEntrada: agente com gmail_a traz o adaptador com BRAIN_AGENTE e as variáveis; só github e desconhecido: sem composio', (t) => {
   const raiz = raizComAgentes(t), env = { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't', OUTRA: 'nao' };
-  const m = mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'financas', env });
-  assert.equal(m.composio.env.BRAIN_AGENTE, 'financas');
-  assert.equal(m.composio.env.BRAIN_PESSOA, 'ana');
-  assert.equal(m.composio.env.BRAIN_RAIZ, raiz);
-  assert.equal(m.composio.env.COMPOSIO_MCP_URL_TESTE, 'u');
-  assert.equal(m.composio.env.COMPOSIO_MCP_TOKEN_TESTE, 't');
-  assert.equal(m.composio.env.OUTRA, undefined);
-  assert.match(m.composio.args[0].replace(/\\/g, '/'), /ops\/conexoes\/composio-mcp\.mjs$/);
-  assert.deepEqual(mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'codigo', env }), {});
-  assert.deepEqual(mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'revy', env }), {});
-  assert.deepEqual(mcpDaComposioDoAgente({ raiz, dono: 'ana', agente: 'sumiu', env }), {});
+  const { servidores: s } = mcpDaEntrada({ raiz, pessoa: 'ana', agente: 'financas', env });
+  assert.equal(s.composio.env.BRAIN_AGENTE, 'financas');
+  assert.equal(s.composio.env.BRAIN_PESSOA, 'ana');
+  assert.equal(s.composio.env.BRAIN_FALANTE, 'ana');
+  assert.equal(s.composio.env.BRAIN_RAIZ, raiz);
+  assert.equal(s.composio.env.COMPOSIO_MCP_URL_TESTE, 'u');
+  assert.equal(s.composio.env.COMPOSIO_MCP_TOKEN_TESTE, 't');
+  assert.equal(s.composio.env.OUTRA, undefined);
+  assert.match(s.composio.args[0].replace(/\\/g, '/'), /ops\/conexoes\/composio-mcp\.mjs$/);
+  assert.deepEqual(mcpDaEntrada({ raiz, pessoa: 'ana', agente: 'codigo', env }).servidores, {});
+  assert.deepEqual(mcpDaEntrada({ raiz, pessoa: 'ana', agente: 'sumiu', env }).servidores, {});
+  assert.equal(mcpDaEntrada({ raiz, pessoa: 'ana', agente: 'revy', env }).servidores.composio.env.BRAIN_AGENTE, 'revy');
 });
 
-test('enviar com agente: sistema é o AGENTE.md e o mcpConfig leva a Composio; a Revy segue como hoje', async (t) => {
+test('enviar com a Revy: mcpConfig leva a Composio da Revy; com agente, o AGENTE.md e a Composio dele', async (t) => {
   const raiz = raizComAgentes(t), chamadas = [];
   const env = { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't' };
   const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
@@ -806,7 +809,9 @@ test('enviar com agente: sistema é o AGENTE.md e o mcpConfig leva a Composio; a
   assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'revy' });
   assert.equal(chamadas[1].sistema ?? null, null);
-  assert.equal(chamadas[1].mcpConfig?.mcpServers?.composio, undefined);
+  assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'revy');
+  assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_PESSOA, 'ana');
+  assert.ok(chamadas[1].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
   assert.equal(chamadas[2].sistema ?? null, null);
 });
@@ -1039,6 +1044,7 @@ test('enviar numa conversa de card sem etapa viva dá 409, não roda nem fecha',
 function raizDoDev(t, { comNavegador }) {
   const raiz = pasta(t);
   mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true } }));
   writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
     dev: { nome: 'Dev', personagem: 'ideias', faz: 'Código.', instrucoes: '', modelo: 'claude-code', contas: comNavegador ? ['navegador'] : [] },
   } }));
