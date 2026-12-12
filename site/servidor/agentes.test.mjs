@@ -345,8 +345,23 @@ test('opcoesDoAgente: Linear direto aparece como "Linear"; GitHub do brain some 
   assert.equal(nomeDaConta(antes.find((c) => c.id === 'linear')), 'Linear');
   assert.ok(antes.some((c) => c.id === 'github'));
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { github_x: { toolkit: 'github', dona: 'empresa', apelido: '' }, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } } }));
+  // Contas na Composio sem escrita dos apps: github do brain e Linear direto ficam.
+  const composio = { url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], github: ['GITHUB_GET_REPO'], linear: ['LINEAR_LIST_ISSUES'] } };
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio, linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
+  const so = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
+  assert.ok(so.includes('github') && so.includes('linear'), JSON.stringify(so));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ...composio, toolkits: { ...composio.toolkits, github: ['GITHUB_GET_REPO', 'GITHUB_CREATE_ISSUE'], linear: ['LINEAR_CREATE_ISSUE'] } }, linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
   const depois = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
   assert.deepEqual(depois, ['github_x', 'linear_x']);
+});
+
+test('integracoes.json ilegível: a tela não cai e salvar a Revy recusa com 409', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoIntegracoes(raiz), '{ quebrado');
+  const e = estadoAgentes(raiz, 'gustavo');
+  assert.ok(e.agentes.every((a) => a.contas.length === 0));
+  assert.doesNotThrow(() => opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }));
+  await assert.rejects(aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['gmail_a'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' }), (err) => err.status === 409);
 });
 
 test('salvar a Revy desmarcando uma conta grava semContas sem a conta que a ficha não mostrou', async (t) => {

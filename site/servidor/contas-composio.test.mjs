@@ -207,6 +207,24 @@ test('forcar refaz o app pedido', async t => {
   assert.ok(c.n > antes);
 });
 
+test('garantirCatalogo: busca de escritas que falha não marca o app e forcar parcial não encolhe a lista', async t => {
+  const raiz = await raizVazia(t);
+  const caiu = async () => { throw new Error('fora do ar'); };
+  let k = 0; // as 5 primeiras buscas são as de leitura; as de escrita (depois) caem
+  assert.deepEqual(await garantirCatalogo({ raiz, chamar: async (n, a) => (++k > 5 ? caiu() : dubleBusca()(n)), toolkits: ['gmail'] }), ['gmail']);
+  // Todos os lotes de escrita caíram: nada de _escritas, para a próxima conexão tentar de novo.
+  const parcial = lerCatalogo(raiz);
+  assert.ok(!(parcial._escritas ?? []).includes('gmail'));
+  await garantirCatalogo({ raiz, chamar: dubleBusca(), toolkits: ['gmail'] });
+  assert.ok(lerCatalogo(raiz)._escritas.includes('gmail'));
+  // Redescoberta forçada em que tudo cai não encolhe a lista de escritas já guardada.
+  k = 0;
+  await garantirCatalogo({ raiz, chamar: async (n, a) => (++k > 5 ? caiu() : dubleBusca()(n)), toolkits: ['gmail'], forcar: ['gmail'] });
+  const depois = lerCatalogo(raiz);
+  assert.ok(depois.gmail.some(x => x.slug === 'GMAIL_SEND_EMAIL' && x.escrita));
+  assert.ok(depois._escritas.includes('gmail'));
+});
+
 test('atualizar com toolkit responde sem esperar a descoberta', async t => {
   const raiz = await raizVazia(t);
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } } }));

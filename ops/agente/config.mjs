@@ -30,7 +30,7 @@ import { lerCliente } from "../comum/cliente.mjs";
 import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
-import { conexoesDaEntrada, diretasVivas, substituidas } from "../conexoes/conexoes-da-entrada.mjs";
+import { conexoesDaEntrada, diretasVivas, substituidas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -206,7 +206,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // `agentes` traz `__donas` (lerDonas(raiz).contas) e `__migrado`; sem eles o registro conta como não migrado e vazio.
   const { __donas: donas = {}, __migrado: migrado = false, ...doArquivo } = agentes ?? {};
   // Troca na leitura: o login direto só vale enquanto a Composio não tem conta do app; o github_escrita, sem GitHub nela.
-  const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas, dono);
+  const comEscrita = toolkitsComEscrita(externas);
+  const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas, dono, comEscrita);
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) {
     if (modo === "leitura") continue;
     if (servidor.login === "oauth" && !vivas.includes(nome)) continue;
@@ -221,7 +222,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const agentesDasPessoas = nomes.flatMap((p) => agentesDaPessoa(pessoas[p], registroAgentes)
     .filter((a) => registroAgentes[a] && typeof registroAgentes[a] === "object").map((a) => ({ p, a })));
   const entradas = [...nomes.map((p) => ({ p, a: REVY })), ...agentesDasPessoas];
-  const conexoes = Object.fromEntries(entradas.map(({ p, a }) => [idDaEntrada(p, a), conexoesDaEntrada({ pessoas, agentes: registroAgentes, donas, diretas, migrado, p, a })]));
+  const conexoes = Object.fromEntries(entradas.map(({ p, a }) => [idDaEntrada(p, a), conexoesDaEntrada({ pessoas, agentes: registroAgentes, donas, diretas, migrado, comEscrita, p, a })]));
   // Adaptador Composio da entrada que tem conta (ou a Composio ao vivo): BRAIN_PESSOA é o dono das contas (o próprio dono,
   // ou o da instalação para o colaborador), BRAIN_FALANTE quem conversa. O OpenClaw não passa o próprio ambiente ao MCP
   // de stdio: as variáveis da URL e dos cabeçalhos (${COMPOSIO_MCP_URL}, ${COMPOSIO_MCP_TOKEN}) vão por referência.
@@ -250,7 +251,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 
   // GitHub escrita direto (sem Composio): o token vai por referência e o servidor lê do ambiente. Cada tool pede "sim".
-  const escreve = !!dono && github === true && substituidas(donas, diretas, dono).github === null;
+  const escreve = !!dono && github === true && substituidas(donas, diretas, dono, comEscrita).github === null;
   if (escreve) servers.github_escrita = {
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],

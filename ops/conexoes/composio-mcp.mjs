@@ -103,14 +103,17 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
   async function base() {
     if (!schemas) {
       const lista = await definicoes();
-      schemas = tools.map(name => {
+      const faltam = [];
+      schemas = tools.flatMap(name => {
         const t = lista[name];
-        if (!objeto(t?.input_schema)) throw new Error('Definição de leitura indisponível');
+        if (!objeto(t?.input_schema)) { faltam.push(name); return []; }
         // Escrita vai marcada: o gancho do gateway pede "sim" antes (ops/aprovacao/aprovacao.mjs, precisaDeSim).
         return ehLeituraComposio(name)
           ? { name, description: `Somente leitura. ${t.description ?? name}`, inputSchema: t.input_schema, annotations: { readOnlyHint: true, destructiveHint: false } }
           : { name, description: `Ação com efeito: pede o "sim" da pessoa antes. ${t.description ?? name}`, inputSchema: t.input_schema, annotations: { readOnlyHint: false, destructiveHint: true } };
       });
+      // Uma tool sem definição não derruba as outras: fica de fora (só os nomes, sem segredo) e o aviso sai uma vez.
+      if (faltam.length) console.error(`composio: ${faltam.length} tool(s) sem definição, ignoradas: ${faltam.slice(0, 20).join(', ')}`);
     }
     return schemas;
   }

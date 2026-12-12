@@ -32,8 +32,11 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
   const especial = (id) => ({ id, toolkit: id, apelido: '' });
-  const entrada = lerConexoes(raiz);
+  // integracoes.json ilegível não derruba a tela: sem entrada, nenhum agente mostra conta (nunca concede).
+  let entrada = null;
+  try { entrada = lerConexoes(raiz); } catch { /* fecha: sem contas */ }
   const contasDe = (a) => {
+    if (!entrada) return [];
     const e = conexoesDaEntrada({ ...entrada, p: pessoa, a });
     return [...e.composio.map(conta), ...e.diretas.map(especial), ...['github', 'navegador', 'timesheet'].filter((c) => e[c]).map(especial)];
   };
@@ -61,12 +64,15 @@ export function estadoAgentes(raiz, pessoa, id = null) {
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
 export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
-  const { donas, diretas } = lerConexoes(raiz), dono = donoDe(lerPessoas(raiz));
+  // Conexões ilegíveis: só o que não depende delas (navegador, timesheet, github do brain) aparece; nada da Composio.
+  let { donas, diretas, comEscrita } = { donas: {}, diretas: [], comEscrita: new Set() };
+  try { ({ donas, diretas, comEscrita } = lerConexoes(raiz)); } catch { /* fecha */ }
+  const dono = donoDe(lerPessoas(raiz));
   const contas = contasDoDono(donas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
   // Login direto que a Composio já cobre some, e o GitHub do brain também: a regra é `substituidas`.
-  for (const nome of diretasVivas(diretas, donas, dono)) contas.push({ ...especial(nome), marca: marca(nome) });
-  if (env.GITHUB_TOKEN?.trim() && !substituidas(donas, diretas, dono).github) contas.push({ ...especial('github'), marca: marca('github') });
+  for (const nome of diretasVivas(diretas, donas, dono, comEscrita)) contas.push({ ...especial(nome), marca: marca(nome) });
+  if (env.GITHUB_TOKEN?.trim() && !substituidas(donas, diretas, dono, comEscrita).github) contas.push({ ...especial('github'), marca: marca('github') });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   return {
@@ -132,6 +138,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
   if (acao === 'salvar' && id === REVY && pessoa !== undefined && Array.isArray(dados?.contas)) {
+    try { lerConexoes(raiz); } catch { throw erro(409, 'Não consegui ler as conexões (o arquivo de integrações está com erro). Corrija e salve de novo; nada foi salvo.'); }
     const mostradas = opcoesDoAgente({ raiz, env, pessoa }).contas.map((c) => c.id), escolhidas = new Set(dados.contas);
     const antigas = lerAgentes(raiz)[REVY].semContas ?? [];
     dados = { ...dados, semContas: [...antigas.filter((c) => !mostradas.includes(c)), ...mostradas.filter((c) => !escolhidas.has(c))] };

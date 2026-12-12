@@ -135,17 +135,20 @@ export const descobrirEscritas = (o) => descobrir({ pedidos: PEDIDOS_ESCRITA, ..
 
 async function descobrir({ chamar, toolkit, pedidos, vale, leitura }) {
   const achadas = new Map();
+  let respondeu = false;
   for (let i = 0; i < pedidos.length; i += 5) {
     const lote = pedidos.slice(i, i + 5);
     let d;
     try { d = dados(await chamar('COMPOSIO_SEARCH_TOOLS', { queries: lote.map(u => ({ use_case: `${u} ${toolkit.replaceAll('_', ' ')}`, known_fields: `toolkit: ${toolkit}` })), session: { generate_id: true } })); } catch { continue; }
+    respondeu = true;
     for (const [slug, t] of Object.entries(d?.tool_schemas ?? {})) {
       if (String(t?.toolkit ?? '').toLowerCase() !== toolkit || !vale(slug, toolkit)) continue;
       if (leitura && t.annotations?.readOnlyHint === false) continue;
       achadas.set(slug, { slug, descricao: String(t.description ?? '').split('\n')[0].slice(0, 200), ...(leitura ? {} : { escrita: true }) });
     }
   }
-  return [...achadas.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+  // `buscou`: ao menos um lote respondeu (sem isso, "não achou nada" não quer dizer que o app não tem a tool).
+  return Object.assign([...achadas.values()].sort((a, b) => a.slug.localeCompare(b.slug)), { buscou: respondeu });
 }
 
 // Ao conectar um app, guarda todas as tools dele (leituras e escritas). Entra o app sem entrada no catálogo, o que
@@ -161,10 +164,14 @@ export async function garantirCatalogo({ raiz, chamar, toolkits, forcar = [] }) 
       const guardadas = (antes[nome] ?? []).filter(t => !t.escrita);
       const achadas = await descobrirLeituras({ chamar, toolkit: nome });
       const leituras = achadas.length ? achadas : guardadas, escritas = await descobrirEscritas({ chamar, toolkit: nome });
-      const todas = [...new Map([...leituras, ...escritas].map(t => [t.slug, t])).values()].sort((a, b) => a.slug.localeCompare(b.slug));
+      // Só marca o app como "escritas descobertas" se a busca funcionou (ao menos um lote respondeu). Redescoberta forçada
+      // parcial ou falha nunca encolhe a lista que já existia: une com as escritas guardadas.
+      const buscou = escritas.buscou !== false;
+      const antigas = forcar.includes(nome) ? (antes[nome] ?? []).filter(t => t.escrita) : [];
+      const todas = [...new Map([...leituras, ...antigas, ...escritas].map(t => [t.slug, t])).values()].sort((a, b) => a.slug.localeCompare(b.slug));
       if (!todas.length) continue;
-      const atual = lerCatalogo(raiz);
-      salvarCatalogo(raiz, { ...atual, [nome]: todas, _escritas: [...new Set([...(Array.isArray(atual._escritas) ? atual._escritas : []), nome])] });
+      const atual = lerCatalogo(raiz), marcadas = Array.isArray(atual._escritas) ? atual._escritas : [];
+      salvarCatalogo(raiz, { ...atual, [nome]: todas, _escritas: buscou ? [...new Set([...marcadas, nome])] : marcadas });
       feitos.push(nome);
     } catch {}
   }

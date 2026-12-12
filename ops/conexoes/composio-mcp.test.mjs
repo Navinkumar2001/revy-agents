@@ -27,6 +27,18 @@ test('escrita escolhida aparece marcada como ação com efeito', async () => {
   assert.match(lista[1].description, /sim/);
 });
 
+test('tool sem definição fica de fora (com aviso uma vez) e as outras seguem listadas', async () => {
+  const tools = ['GMAIL_FETCH_EMAILS', 'GMAIL_LIST_LABELS'];
+  const avisos = [], velho = console.error; console.error = (m) => avisos.push(String(m));
+  try {
+    const leituras = criarLeituras({ tools, chamar: async () => ({ content: [{ type: 'text', text: JSON.stringify({ data: { tool_schemas: { GMAIL_FETCH_EMAILS: { input_schema: { type: 'object' }, description: 'x' } } } }) }] }) });
+    assert.deepEqual((await leituras.listar()).map(t => t.name), ['GMAIL_FETCH_EMAILS']);
+    await leituras.listar();
+  } finally { console.error = velho; }
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], /GMAIL_LIST_LABELS/);
+});
+
 // Buscar as definições na rede custava 2,7 s em cada conversa nova (9 nov 2026): ficam 24 h em disco.
 const DIA = 24 * 3600_000;
 const resposta = (tools) => ({ content: [{ type: 'text', text: JSON.stringify({ data: { tool_schemas: Object.fromEntries(tools.map(t => [t, { input_schema: { type: 'object' }, description: `d-${t}` }])) } }) }] });
