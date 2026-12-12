@@ -240,3 +240,62 @@ test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de n
   assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista boa não vira erro');
   assert.ok(await p.locator('.conexoes-lista .linha-conta').count() > 0);
 });
+
+// Primeiro passo: sem Composio ligada a página mostra só o cartão "Ligue a Composio".
+const semComposio = { env: { COMPOSIO_MCP_URL: '', COMPOSIO_MCP_TOKEN: '' } };
+
+test('sem Composio: só o cartão "Ligue a Composio"; lista e "Conectar nova" escondidas; nenhum nome técnico', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { ...semComposio, largura, altura });
+    const cartao = p.locator('.passo-composio');
+    await cartao.waitFor();
+    assert.equal(await cartao.locator('h2').textContent(), 'Ligue a Composio');
+    assert.equal(await cartao.locator('ol li').count(), 3);
+    assert.equal(await cartao.locator('input[type=url]').count(), 1);
+    assert.equal(await cartao.locator('input[type=password][autocomplete=off]').count(), 1);
+    assert.equal(await cartao.locator('button[type=submit]').textContent(), 'Conferir e ligar');
+    assert.equal(await p.locator('.duas').isVisible(), false, 'lista e "Conectar nova" escondidas');
+    assert.equal(await p.locator('#conectadas .linha').count(), 0);
+    assert.ok(!(await p.locator('body').innerText()).includes('COMPOSIO_MCP'));
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem lateral');
+    await foto(p, `composio-passo-vazio-${largura}`);
+    assert.deepEqual(p.erros, []);
+  }
+});
+
+test('sem Composio: erro do servidor aparece em role=status e a chave segue no campo; ligou: limpa a chave e mostra a tela normal', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { ...semComposio, largura, altura });
+    let ligada = false, corpo = null;
+    await p.route('**/api/composio/ligar', async r => {
+      corpo = JSON.parse(r.request().postData());
+      if (!ligada) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ erro: 'A Composio recusou o endereço ou a chave. Confira e cole de novo.' }) });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+    });
+    await p.route('**/api/estado', async r => { const res = await r.fetch(); const j = await res.json(); if (ligada) j.composioLigada = true; await r.fulfill({ response: res, json: j }); });
+    await p.reload();
+    const cartao = p.locator('.passo-composio');
+    await cartao.locator('input[type=url]').fill('https://mcp.composio.dev/abc');
+    await cartao.locator('input[type=password]').fill('ck_segredo');
+    await cartao.locator('button[type=submit]').click();
+    const msg = cartao.locator('[role=status]');
+    await p.waitForFunction(() => /recusou/.test(document.querySelector('.passo-composio [role=status]')?.textContent || ''));
+    assert.deepEqual(corpo, { url: 'https://mcp.composio.dev/abc', chave: 'ck_segredo' });
+    assert.equal(await cartao.locator('input[type=password]').inputValue(), 'ck_segredo');
+    await foto(p, `composio-passo-erro-${largura}`);
+    ligada = true;
+    await cartao.locator('button[type=submit]').click();
+    await p.locator('.duas').waitFor({ state: 'visible' });
+    assert.equal(await p.locator('.passo-composio').count(), 0);
+    assert.ok(!(await p.content()).includes('ck_segredo'), 'chave não fica na página');
+    await p.locator('h2#t-nova').waitFor();
+    await foto(p, `composio-passo-depois-${largura}`);
+  }
+});
+
+test('com Composio ligada o cartão não aparece', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.locator('.conexoes-lista .linha').first().waitFor();
+  assert.equal(await p.locator('.passo-composio').count(), 0);
+  assert.equal(await p.locator('.duas').isVisible(), true);
+});

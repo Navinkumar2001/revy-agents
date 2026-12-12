@@ -38,3 +38,27 @@
 @media(max-width:700px){.bloco{padding:8px 14px 14px}}
 
 :root:not([data-theme=light]) .usam .ag-av{background:color-mix(in srgb,var(--text) 18%,var(--surface))}
+/* Primeiro passo (composio-passo.mjs): sem Composio ligada a página é só este cartão, na largura de leitura. */
+.duas[hidden],.passo[hidden]{display:none}
+.passo{max-width:560px}
+.passo>h1{margin:0 0 22px}
+.passo-aviso{max-width:560px;margin:0 0 16px;font-size:14px;line-height:1.5;color:var(--amber)}
+.passo-composio{padding:24px 26px 26px}
+.passo-composio .passo-intro{margin-top:6px;font-size:14px;line-height:1.6;color:var(--muted)}
+.passo-lista{list-style:none;counter-reset:passo;display:grid;gap:12px;margin:20px 0 22px;padding:0}
+.passo-lista li{counter-increment:passo;display:flex;align-items:flex-start;gap:12px;font-size:15px;line-height:1.5}
+.passo-lista li::before{content:counter(passo);flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--line-forte);background:var(--poco);font:650 13px/1 Manrope,system-ui,sans-serif;color:var(--muted)}
+.passo-lista a{color:var(--claro);font-weight:650;text-underline-offset:3px}
+.passo-form{display:grid;gap:14px}
+.passo-campo{display:grid;gap:6px;font-size:13px;font-weight:650;color:var(--muted)}
+.passo-campo input{min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 14px;background:var(--poco);color:var(--ink);font:500 15px Manrope,system-ui,sans-serif}
+.passo-campo input:focus{outline:0;border-color:var(--claro);box-shadow:var(--ring)}
+.passo-campo input:disabled{opacity:.6}
+.passo-ligar{justify-self:start;min-height:46px;padding:0 22px;border-radius:10px;border:1px solid var(--acao);background:var(--acao);color:var(--on-accent);font:700 14px Manrope,system-ui,sans-serif;cursor:pointer}
+.passo-ligar:hover:not(:disabled){background:var(--accent);border-color:var(--accent)}
+.passo-ligar:disabled{opacity:.6;cursor:default}
+.passo-ligar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.passo-msg{margin:0;font-size:14px;line-height:1.5;color:var(--muted)}
+.passo-msg:empty{display:none}
+.passo-msg.erro{color:var(--red)}
+@media(max-width:700px){.passo-composio{padding:18px 16px 20px}.passo-ligar{justify-self:stretch}}
