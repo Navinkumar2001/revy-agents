@@ -1,0 +1,124 @@
+// "O que sei de você" no Meu perfil, no navegador: grupos, editar no lugar (Enter/Esc), esquecer com Desfazer, ensinar,
+// só o dono, 1440 e 390 px sem rolagem lateral. Servidor real. Fotos: MEMORIA_FOTOS=<pasta>.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+
+const CHROME = encontrarChrome();
+const FOTOS = process.env.MEMORIA_FOTOS;
+const sem = { skip: !CHROME, timeout: 90_000 };
+const AGORA = Date.parse('2026-12-12T15:00:00Z');
+let navegador;
+test.after(async () => { await navegador?.close(); });
+
+async function abrir(t, { largura = 1440, dono = true, vazio = false } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'memoria-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  for (const d of ['config', 'estado', 'Projects/revy', 'Spaces/casa-nova']) await mkdir(join(raiz, d), { recursive: true });
+  await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: { dono: true } }));
+  if (!vazio) {
+    await writeFile(join(raiz, 'USER.md'), '# USER.md\n\n- Nome: Gustavo Abreu Lacerda. Dev, trabalha sozinho.\n- Trato: direto, comando e arquivo alterado, porquê em 1-2 linhas.\n- Faculdade: faculdade, Ciência da Computação.\n');
+    await writeFile(join(raiz, 'MEMORY.md'), '# Memória\n\n- 2026-09-14: `company-brain` vende brains; `gustavo-brain` é o piloto pessoal e demo.\n- 2026-11-29: Telegram: bot próprio, só responde ao ID do Gustavo no privado. Rotinas e alertas vão ao grupo Brain.\n- 2026-12-01: Escrita no brain é direta e commita como o Gustavo.\n');
+    await writeFile(join(raiz, 'Projects/revy/projeto.json'), JSON.stringify({ nome: 'Revy' }));
+    await writeFile(join(raiz, 'Projects/revy/MEMORY.md'), '# Revy\n\n- 2026-10-02: O site fica na Vercel; o painel roda na VPS.\n- 2026-11-10: Cliente aprova por WhatsApp.\n');
+    await writeFile(join(raiz, 'Spaces/casa-nova/MEMORY.md'), '# Casa nova\n\n- 2026-08-03: Paga todo dia 5.\n');
+  }
+  definirSenha(raiz, 'dono', 'senha-dono-12345'); definirSenha(raiz, 'bia', 'senha-bia-12345');
+  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const usuario = dono ? 'dono' : 'bia';
+  const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha: `senha-${usuario}-12345` }) });
+  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: {} }));
+  const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: largura > 700 ? 1250 : 900 }, locale: 'pt-BR', reducedMotion: 'reduce', timezoneId: 'America/Sao_Paulo' });
+  t.after(() => ctx.close());
+  await ctx.addCookies([{ name: nome, value: valor, url }]);
+  const p = await ctx.newPage();
+  await p.clock.setFixedTime(AGORA);
+  const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
+  await p.goto(url + '/perfil');
+  await p.locator('#p-nome').waitFor();
+  return { p, raiz, pedidos };
+}
+const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+// A página rola dentro de .perfil no desktop e solta no celular: a foto é da janela, com a seção no topo (e inteira em 390 px).
+const foto = async (p, nome) => {
+  if (!FOTOS) return;
+  mkdirSync(FOTOS, { recursive: true });
+  await p.locator('#mem').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await p.screenshot({ path: join(FOTOS, nome), fullPage: p.viewportSize().width < 700 });
+};
+
+test('colaborador: sem a seção e sem pedir o módulo', sem, async (t) => {
+  const { p, pedidos } = await abrir(t, { dono: false });
+  await p.waitForTimeout(600);
+  assert.equal(await p.locator('#mem').isVisible(), false);
+  assert.ok(!pedidos.some((x) => x.includes('memoria-perfil')));
+});
+
+for (const largura of [1440, 390]) {
+  test(`dono a ${largura} px: grupos, editar, esquecer com Desfazer e ensinar`, sem, async (t) => {
+    const { p, raiz } = await abrir(t, { largura });
+    const mem = p.locator('#mem');
+    await mem.waitFor();
+    const texto = await mem.innerText();
+    for (const t1 of ['O que sei de você', 'Quem você é', 'O que lembro', 'Por área', 'Revy', 'Casa nova', '29 nov', '14 set']) assert.ok(texto.includes(t1), t1);
+    assert.doesNotMatch(texto, /MEMORY|USER\.md|Projects\/|Spaces\//);
+    assert.ok(await semRolagem(p));
+    await foto(p, `memoria-${largura}.png`);
+
+    // Editar: Esc cancela, Enter salva.
+    const trato = mem.locator('.mem-item', { hasText: 'Trato' });
+    await trato.getByRole('button', { name: /^Editar/ }).click();
+    const campo = mem.locator('.mem-edita');
+    await campo.fill('Trato: calmo');
+    await campo.press('Escape');
+    assert.equal(await mem.locator('.mem-edita').count(), 0);
+    assert.match(await readFile(join(raiz, 'USER.md'), 'utf8'), /Trato: direto/);
+    await mem.locator('.mem-item', { hasText: 'Trato' }).getByRole('button', { name: /^Editar/ }).click();
+    await mem.locator('.mem-edita').fill('Trato: calmo e curto');
+    await foto(p, `memoria-editando-${largura}.png`);
+    await mem.locator('.mem-edita').press('Enter');
+    await p.locator('.toast', { hasText: 'Corrigido.' }).waitFor();
+    assert.match(await readFile(join(raiz, 'USER.md'), 'utf8'), /^- Trato: calmo e curto$/m);
+
+    // Esquecer: some na hora; Desfazer devolve e nada vai ao arquivo.
+    const bot = mem.locator('.mem-item', { hasText: 'Escrita no brain' });
+    await bot.getByRole('button', { name: /^Esquecer/ }).click();
+    assert.equal(await mem.locator('.mem-item:visible', { hasText: 'Escrita no brain' }).count(), 0);
+    await p.locator('.toast-acao', { hasText: 'Desfazer' }).click();
+    assert.equal(await mem.locator('.mem-item:visible', { hasText: 'Escrita no brain' }).count(), 1);
+    assert.match(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /Escrita no brain/);
+
+    // Esquecer de verdade: grava quando o aviso vai embora.
+    await mem.locator('.mem-item', { hasText: 'Escrita no brain' }).getByRole('button', { name: /^Esquecer/ }).click();
+    await p.waitForFunction(() => !document.querySelector('.toast-acao'), null, { timeout: 12_000 });
+    assert.doesNotMatch(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /Escrita no brain/);
+
+    // Ensinar: entra no topo de "O que lembro".
+    await mem.locator('#mem-novo').fill('Prefiro reunião de manhã');
+    await mem.getByRole('button', { name: 'Guardar' }).click();
+    await mem.locator('.mem-item', { hasText: 'Prefiro reunião de manhã' }).waitFor();
+    assert.match(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /- 2026-12-12: Prefiro reunião de manhã/);
+    assert.ok(await semRolagem(p));
+  });
+}
+
+test('sem nada guardado: frase calma e o campo de ensinar', sem, async (t) => {
+  const { p } = await abrir(t, { vazio: true });
+  await p.locator('#mem').waitFor();
+  assert.match(await p.locator('#mem').innerText(), /Ainda não guardei nada sobre você/);
+  assert.ok(await semRolagem(p));
+  await foto(p, 'memoria-vazio.png');
+});

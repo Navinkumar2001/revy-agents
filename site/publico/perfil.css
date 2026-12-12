@@ -99,3 +99,47 @@
 .cc-login .primary-button,.cc-nova .primary-button{justify-self:start}
 @media (max-width:600px){.cc-botoes,.cc-atualizar{margin-left:0}}
 .cc-login a{color:var(--gelo);text-decoration:underline;text-underline-offset:2px}
+/* O que sei de você (só dono): linhas de texto separadas por fios, sem cartão; as ações ficam quietas até o foco ou o mouse. */
+.mem[hidden]{display:none}
+.mem>.estado{max-width:56ch}
+.mem-ensinar{margin:18px 0 6px;display:grid;gap:8px}
+.mem-ensinar label{font-size:15px;font-weight:650;letter-spacing:-.015em}
+.mem-campo{display:flex;gap:8px}
+.mem-campo input,.mem-edita{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px}
+.mem-campo input:focus,.mem-edita:focus{outline:0;border-color:var(--gelo)}
+.mem-campo button{flex-shrink:0}
+.mem-ensinar .msg{grid-column:auto}
+.mem-grupo{margin-top:26px}
+.mem-grupo>h3{font-size:14px;font-weight:650;color:var(--ink);letter-spacing:-.01em;padding-bottom:6px;border-bottom:1px solid var(--line-forte)}
+.mem-area{margin-top:16px}
+.mem-area h4{margin:0;font-size:13px;font-weight:650;color:var(--muted)}
+.mem-lista{list-style:none;margin:0;padding:0}
+.mem-item{display:flex;align-items:baseline;justify-content:space-between;gap:4px 16px;padding:11px 0;border-bottom:1px solid var(--line)}
+.mem-item:last-child{border-bottom:0}
+.mem-item[hidden]{display:none}
+.mem-item.editando{display:block}
+.mem-corpo{min-width:0;flex:1;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.mem-corpo.com-rotulo{display:grid;grid-template-columns:minmax(76px,max-content) minmax(0,1fr);gap:0 18px}
+.mem-rotulo{color:var(--muted);font-size:14px}
+.mem-lado{display:flex;align-items:center;gap:2px;flex-shrink:0}
+.mem-data{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px;white-space:nowrap}
+.perfil .mem-bt{min-height:32px;padding:4px 8px;font-size:13px;background:none;border-color:transparent;color:var(--muted)}
+.perfil .mem-bt:hover,.perfil .mem-bt:focus-visible{color:var(--ink);background:var(--raised);border-color:var(--line)}
+.perfil .mem-bt.esquecer:hover{color:var(--red)}
+.perfil .mem-bt.forte{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
+.mem-editor{display:grid;gap:8px}
+.mem-edita[aria-invalid=true]{border-color:var(--red)}
+.mem-botoes{display:flex;gap:8px}
+.perfil .mem-botoes .mem-bt{min-height:36px;padding:4px 14px;border-color:var(--line)}
+.mem-editor .msg{grid-column:auto}
+.mem-vazio{margin:10px 0 0;font-size:14px;color:var(--muted)}
+.mem-vazio.solto{margin-top:26px;padding:18px;border:1px dashed var(--line-forte);border-radius:12px;max-width:56ch}
+@media(hover:hover) and (min-width:701px){.mem-item:not(.editando) .mem-bt{opacity:0}.mem-item:hover .mem-bt,.mem-item:focus-within .mem-bt{opacity:1}}
+@media(max-width:700px){
+  .mem-item{flex-wrap:wrap}
+  .mem-corpo{flex-basis:100%}
+  .mem-lado{flex-basis:100%;justify-content:flex-start;margin:2px 0 0 -8px}
+  .mem-data{order:-1;margin:0 4px 0 8px;flex:1}
+  .mem-corpo.com-rotulo{grid-template-columns:1fr;gap:0}
+  .perfil .mem-bt{min-height:40px;padding:4px 12px}
+}
