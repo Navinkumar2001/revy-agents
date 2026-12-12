@@ -432,7 +432,7 @@ function pintarEstadoClaudeCode() {
   pintarEscrita(); pintarNavegador();
   if (!usaConta(modeloAtual)) return;
   const b = bolinha(estadoDaConta());
-  el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude Code: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
+  el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
 }
 // "Liberar escrita" (spec de 30 nov 2026): a conversa do Claude Code começa só lendo; o clique libera editar e empurrar.
 let escritaLiberada = false;
