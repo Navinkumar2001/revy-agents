@@ -959,7 +959,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora() });
+          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu() });
           return json(200,{ ...r, commit: await gravarNoGit(mexidos) });
         }
         if (caminho === '/api/conversas/salvar') { const quem = dono(); if (dados.agente && !ehDono()) throw erro(403,'Só o dono.'); return json(200,await conversas.salvar(quem,dados)); }

@@ -732,7 +732,7 @@ test('snapshot leva os agentes do dono com as contas que usam e o nome do centro
  await gravar('config/agentes.json',{agentes:{financas:{nome:'Finanças',personagem:'x',faz:'f',modelo:'m',contas:['github','conta-sumida'],criadoEm:'2026-12-01T00:00:00Z'}}});
  const e=await snapshot({raiz,agora,buscar,pessoa:'ana'}); assert.equal(e.centro,'Ana');
  assert.deepEqual(e.agentes.map(a=>a.id),['revy','financas']);
- assert.deepEqual(e.agentes[0].contas,e.conexoes.map(c=>c.id));
+ assert.ok(e.agentes[0].contas.length > 0 && e.agentes[0].contas.every(c=>e.conexoes.some(f=>f.id===c))); // a Revy usa as próprias contas, como os outros
  assert.ok(e.agentes[1].contas.every(c=>e.conexoes.some(f=>f.id===c)));
 });
 test('registro de agentes quebrado: snapshot sem agentes, o resto segue', async t => {

@@ -38,8 +38,8 @@ let lista = SO_REVY, itens = [], soApps = [], aberta = null, leitura = null; // 
 const ul = document.getElementById('conectadas');
 const contasDoApp = criarContasDoApp({ elemento, api, aoMudar: () => atualizar() });
 
-// A Revy está em toda conta; os outros agentes entram quando guardam o id dela. Ordem da equipe.
-const quemUsa = (conta) => lista.filter((a) => a.id === 'revy' || (a.contas ?? []).some((c) => c.id === conta.id));
+// Todo agente, a Revy inclusive, entra quando guarda o id da conta. Ordem da equipe.
+const quemUsa = (conta) => lista.filter((a) => (a.contas ?? []).some((c) => c.id === conta.id));
 
 function linha(g, i) {
   const li = elemento('li'), id = `conta-${i}`;

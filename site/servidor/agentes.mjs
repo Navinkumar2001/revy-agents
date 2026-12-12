@@ -9,8 +9,9 @@ import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
 import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
+import { conexoesDaEntrada, lerConexoes, substituidas, diretasVivas } from '../../ops/conexoes/conexoes-da-entrada.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
-import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
@@ -21,7 +22,8 @@ import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
   .map((id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido }));
 
-// A Revy usa todas as contas que `pessoa` (o dono) pode usar; os outros agentes, as que guardam e que ainda existem no registro.
+// As contas de todo agente, a Revy inclusive, são o que `conexoesDaEntrada` dá para `pessoa` (o dono): a lista do agente
+// já passou pelo registro de donas, pela troca por Composio e, na Revy, por `semContas`.
 // O bloco `esteira` só sai com o módulo `desenvolvedor` ligado: a conversa, o Configurar e o link do Quadro saem dele.
 // Desligado, o agente vira um agente Claude comum na tela (salvar sem `esteira` não apaga o bloco gravado).
 export function estadoAgentes(raiz, pessoa, id = null) {
@@ -30,6 +32,11 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
   const especial = (id) => ({ id, toolkit: id, apelido: '' });
+  const entrada = lerConexoes(raiz);
+  const contasDe = (a) => {
+    const e = conexoesDaEntrada({ ...entrada, p: pessoa, a });
+    return [...e.composio.map(conta), ...e.diretas.map(especial), ...['github', 'navegador', 'timesheet'].filter((c) => e[c]).map(especial)];
+  };
   const pessoas = lerPessoas(raiz);
   // Quem usa o agente: o dono em todos, o colaborador nos liberados; a Revy é de todos. Canais vêm do registro.
   const canais = (p) => [...(typeof p.numero === 'string' ? ['whatsapp'] : []), ...(Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0 ? ['telegram'] : [])];
@@ -39,9 +46,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
     id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
     // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
     telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
-    // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
-    contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
-      : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
+    contas: contasDe(id),
   }));
   // Com `id` volta só esse agente, com as instruções (a tela Configurar edita); id que não existe é 404.
   if (id !== null) {
@@ -56,9 +61,12 @@ export function estadoAgentes(raiz, pessoa, id = null) {
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
 export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
-  const contas = contasDoDono(lerDonas(raiz).contas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
+  const { donas, diretas } = lerConexoes(raiz), dono = donoDe(lerPessoas(raiz));
+  const contas = contasDoDono(donas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
-  if (env.GITHUB_TOKEN?.trim()) contas.push({ ...especial('github'), marca: marca('github') });
+  // Login direto que a Composio já cobre some, e o GitHub do brain também: a regra é `substituidas`.
+  for (const nome of diretasVivas(diretas, donas, dono)) contas.push({ ...especial(nome), marca: marca(nome) });
+  if (env.GITHUB_TOKEN?.trim() && !substituidas(donas, diretas, dono).github) contas.push({ ...especial('github'), marca: marca('github') });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   return {
@@ -119,9 +127,15 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now() }) {
+async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
+  // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
+  if (acao === 'salvar' && id === REVY && pessoa !== undefined && Array.isArray(dados?.contas)) {
+    const mostradas = opcoesDoAgente({ raiz, env, pessoa }).contas.map((c) => c.id), escolhidas = new Set(dados.contas);
+    const antigas = lerAgentes(raiz)[REVY].semContas ?? [];
+    dados = { ...dados, semContas: [...antigas.filter((c) => !mostradas.includes(c)), ...mostradas.filter((c) => !escolhidas.has(c))] };
+  }
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
   // Agente apagado com bot conectado: a conta dele sai da config, mas o gateway só a larga reiniciando.
   const comBot = acao === 'apagar' && Object.hasOwn(lerAgentes(raiz), id) && (botDoAgente(lerAgentes(raiz)[id]) !== null || Object.hasOwn(lerVariaveis(raiz), variavelDoBot(id)));
