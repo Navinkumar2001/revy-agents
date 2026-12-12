@@ -54,3 +54,27 @@ test('token vencido é renovado antes do pedido; token colado vai como Bearer', 
   gravarConexao(raiz, 'bb', { url: 'https://x', bearer: 'COLADO' });
   assert.deepEqual(await cabecalhoDaConexao({ raiz, nome: 'bb', buscar }).cabecalho(), { authorization: 'Bearer COLADO' });
 });
+
+test('login direto: tool sem readOnlyHint true sai como acao_<nome>; a de leitura mantém o nome', async () => {
+  const { buscar } = mcpFalso({ exigir: 'T' });
+  const rpc = clienteMcp({ url: 'https://mcp.test/mcp', cabecalho: async () => ({ authorization: 'Bearer T' }), buscar });
+  const l = criarLeituras({ tools: ['ler_pagina', 'buscar', 'acao_apagar', 'acao_sem_nota'], rpc });
+  const lista = await l.listar();
+  assert.deepEqual(lista.map(t => t.name), ['ler_pagina', 'buscar', 'acao_apagar', 'acao_sem_nota']);
+  assert.match(lista[0].description, /^Somente leitura\./);
+  assert.ok(lista[2].description.startsWith('Ação com efeito: pede o "sim" da pessoa antes.'));
+  assert.equal(lista[2].annotations.readOnlyHint, false);
+  // registro antigo (só leituras): escritas ficam de fora
+  const antigo = criarLeituras({ tools: ['ler_pagina'], rpc });
+  assert.deepEqual((await antigo.listar()).map(t => t.name), ['ler_pagina']);
+});
+
+test('login direto: chamar acao_x repassa x ao app; nome fora da lista é recusado', async () => {
+  const { buscar } = mcpFalso({ exigir: 'T' });
+  const rpc = clienteMcp({ url: 'https://mcp.test/mcp', cabecalho: async () => ({ authorization: 'Bearer T' }), buscar });
+  const l = criarLeituras({ tools: ['ler_pagina', 'acao_apagar', 'acao_sem_nota'], rpc });
+  assert.equal((await l.executar('acao_apagar', {})).content[0].text, 'ok apagar');
+  assert.equal((await l.executar('ler_pagina', {})).content[0].text, 'ok ler_pagina');
+  // sem burlar por renomeação: leitura chamada com acao_, escrita sem acao_, nome desconhecido
+  for (const n of ['acao_ler_pagina', 'apagar', 'sem_nota', 'acao_inexistente', 'acao_acao_apagar', 'buscar']) await assert.rejects(l.executar(n, {}), /não permitida/, n);
+});

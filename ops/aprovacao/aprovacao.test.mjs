@@ -659,3 +659,13 @@ test("caminhoDaDecisao: canal claude-code vira claude-code, depois de cron e con
   assert.equal(caminhoDaDecisao({ canal: "claude-code", cron: "c1", sessao: "s1" }), "rotina");
   assert.equal(caminhoDaDecisao({ canal: "claude-code", conversa: "agent:ana:main", sessao: "s1" }), "delegado");
 });
+
+test('precisaDeSim pede sim para toda <srv>__acao_*, mesmo sem verbo de escrita; leitura passa', () => {
+  for (const n of ['linear__acao_save_issue', 'linear__acao_duplicate_page', 'timesheet_ana__acao_x', 'a__b__acao_x']) assert.ok(precisaDeSim(n, {}), n);
+  assert.equal(precisaDeSim('linear__list_issues', {}), null);
+  assert.equal(precisaDeSim('linear__acao_save_issue', {}).onde, 'linear');
+  assert.match(precisaDeSim('linear__acao_save_issue', { title: 'X' }).titulo, /^Você quer /);
+  assert.equal(precisaDeSim('timesheet_ana__acao_iniciar_relogio', {}).titulo, 'Você quer iniciar o relógio no timesheet?');
+  assert.equal(precisaDeSim('composio_ana__GMAIL_FETCH_EMAILS', {}), null);
+  assert.equal(precisaDeSim('composio_ana__GMAIL_FETCH_ACAO_X', {}), null);
+});

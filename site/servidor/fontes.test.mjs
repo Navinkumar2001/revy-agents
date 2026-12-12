@@ -63,8 +63,8 @@ test('fontes: dono, CSRF, busca oficial, login OAuth, resumo e confirmação', a
   if (process.platform !== 'win32') assert.equal(infoConexao.mode & 0o777, 0o600);
 
   const f = await (await post('/api/fontes/ferramentas', { id: 'linear' })).json();
-  assert.equal(f.resumo, 'O agente vai poder: listar tarefas, get issue.'); assert.equal(f.ferramentas.length, 2);
-  assert.deepEqual(f.ferramentas.map(x => x.titulo), ['Listar tarefas', 'Get issue']); assert.equal(f.nome, 'Linear');
+  assert.equal(f.resumo, 'O agente vai poder: listar tarefas, get issue, save issue.'); assert.equal(f.ferramentas.length, 3);
+  assert.deepEqual(f.ferramentas.map(x => x.titulo), ['Listar tarefas', 'Get issue', 'Save issue']); assert.equal(f.nome, 'Linear');
   await writeFile(arquivoConexao(raiz, 'outra'), '{}');
   for (const ruim of ['../x', 'A', 'x', 7]) assert.equal((await post('/api/fontes/descartar', { id: ruim })).status, 400, String(ruim));
   assert.equal((await stat(arquivoConexao(raiz, 'linear'))).isFile(), true);
@@ -72,9 +72,9 @@ test('fontes: dono, CSRF, busca oficial, login OAuth, resumo e confirmação', a
   await assert.rejects(stat(arquivoConexao(raiz, 'outra'))); assert.equal((await stat(arquivoConexao(raiz, 'linear'))).isFile(), true);
   assert.equal(await readFile(arquivoIntegracoes(raiz), 'utf8'), '{}');
   assert.ok(!JSON.stringify(f).includes('SEGREDO'));
-  assert.deepEqual(await (await post('/api/fontes/confirmar', { id: 'linear' })).json(), { id: 'linear', liberadas: 2 });
+  assert.deepEqual(await (await post('/api/fontes/confirmar', { id: 'linear' })).json(), { id: 'linear', liberadas: 3 });
   const manifesto = JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8'));
-  assert.deepEqual(manifesto.linear, { ativa: true, login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['get_issue', 'list_issues'] });
+  assert.deepEqual(manifesto.linear, { ativa: true, login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['acao_save_issue', 'get_issue', 'list_issues'] });
   const estado = await (await fetch(url + '/api/estado', { headers: h })).json(), c = estado.conexoes.find(x => x.id === 'linear');
   assert.deepEqual([c.nome, c.estado, c.marca], ['Linear', 'conectado', '/marcas/fontes/linear.ico']);
   assert.ok(!JSON.stringify(estado).includes('SEGREDO'));
@@ -382,4 +382,17 @@ test('desligado: entrar não manda alias nem grava o registro; remover tira o ap
   assert.deepEqual(await fontes.remover({ id: 'gmail', tipo: 'composio', conta: 'gmail_a' }, lista), { id: 'gmail', tipo: 'composio' });
   assert.equal(chamadas.some(a => a.action === 'remove' && a.account_id === 'gmail_a') && chamadas.length === 1, false);
   assert.equal(existsSync(join(raiz, 'config', 'composio-contas.json')), false);
+});
+
+test('confirmar grava todas as tools do login direto, com acao_ nas de escrita', async () => {
+  const { criarFontes } = await import('./fontes.mjs'), { gravarConexao } = await import('../../ops/conexoes/mcp-login.mjs');
+  const raiz2 = await mkdtemp(join(tmpdir(), 'fontes-t34-'));
+  gravarConexao(raiz2, 'linear', { nome: 'Linear', url: 'https://mcp.linear.app/mcp', bearer: 'T' });
+  const mcp = async (url, o) => { const m = JSON.parse(o.body); return { ok: true, status: 200, headers: new Headers(), text: async () => m.id ? JSON.stringify({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/list' ? { tools: TOOLS } : {} }) : '' }; };
+  const f = criarFontes({ raiz: raiz2, buscar: mcp });
+  const info = await f.ferramentas({ id: 'linear' });
+  assert.deepEqual(info.ferramentas.map(x => x.nome).sort(), ['acao_save_issue', 'get_issue', 'list_issues']);
+  assert.deepEqual(await f.confirmar({ id: 'linear' }), { id: 'linear', liberadas: 3 });
+  const m = JSON.parse(await readFile(arquivoIntegracoes(raiz2), 'utf8'));
+  assert.deepEqual(m.linear.tools, ['acao_save_issue', 'get_issue', 'list_issues']);
 });

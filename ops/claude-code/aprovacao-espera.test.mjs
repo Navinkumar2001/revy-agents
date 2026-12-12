@@ -124,3 +124,9 @@ test('hook de verdade: servidor com __ ou terminado em _ também pede o sim (neg
 test('hook de verdade: sem argumentos obrigatórios nega', () => {
   assert.equal(hook(JSON.stringify({ tool_name: 'mcp__composio__GMAIL_SEND_EMAIL', tool_input: {} }), []).status, 2);
 });
+
+test('nomeDoPedido + precisaDeSim: mcp__linear__acao_duplicate_page pede sim; mcp__linear__list_issues não', async () => {
+  const { precisaDeSim } = await import('../aprovacao/aprovacao.mjs');
+  assert.ok(precisaDeSim(nomeDoPedido('mcp__linear__acao_duplicate_page', 'gustavo'), {}));
+  assert.equal(precisaDeSim(nomeDoPedido('mcp__linear__list_issues', 'gustavo'), {}), null);
+});

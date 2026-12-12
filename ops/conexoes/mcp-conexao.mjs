@@ -1,5 +1,5 @@
 // Adaptador stdio de um MCP remoto com login (OAuth ou token colado): usa os tokens guardados, renova quando
-// vencem e só expõe as tools de leitura que o dono confirmou. Generaliza o padrão de composio-mcp.mjs.
+// vencem e expõe as tools que o dono confirmou (escritas como acao_<nome>). Generaliza o padrão de composio-mcp.mjs.
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -56,14 +56,24 @@ export async function listarTools(rpc) {
 }
 export const soLeitura = tools => tools.filter(t => t.annotations?.readOnlyHint === true);
 
+// Nome que o agente vê: leitura com o nome do app; o resto como acao_<nome>, que sempre pede o "sim" (precisaDeSim).
+export const nomeExposto = t => t.annotations?.readOnlyHint === true ? t.name : 'acao_' + t.name;
+
 export function criarLeituras({ tools, rpc }) {
   if (!Array.isArray(tools) || !tools.length) throw new Error('Nenhuma leitura permitida');
   const permitidas = new Set(tools);
   let lista;
-  const listar = async () => lista ??= soLeitura(await listarTools(rpc)).filter(t => permitidas.has(t.name)).map(({ name, title, description, inputSchema, annotations }) => ({ name, ...(title ? { title } : {}), description: `Somente leitura. ${description ?? name}`, inputSchema: objeto(inputSchema) ? inputSchema : { type: 'object' }, annotations }));
+  // Só entra o que o dono liberou, pelo nome exposto: registro antigo (só leituras) não ganha escritas sozinho.
+  const doApp = async () => lista ??= (await listarTools(rpc)).filter(t => permitidas.has(nomeExposto(t)));
+  const listar = async () => (await doApp()).map(t => {
+    const { name, title, description, inputSchema, annotations } = t, leitura = annotations?.readOnlyHint === true;
+    return { name: nomeExposto(t), ...(title ? { title } : {}), description: leitura ? `Somente leitura. ${description ?? name}` : `Ação com efeito: pede o "sim" da pessoa antes. ${description ?? name}`, inputSchema: objeto(inputSchema) ? inputSchema : { type: 'object' }, annotations: { ...annotations, readOnlyHint: leitura } };
+  });
   async function executar(name, args) {
-    if (!permitidas.has(name) || !objeto(args) || !(await listar()).some(t => t.name === name)) throw new Error('Leitura não permitida');
-    return rpc('tools/call', { name, arguments: args });
+    // Mapa pelo nome exposto: acao_<leitura> e <escrita> sem acao_ não existem nele, então não há burla por renomear.
+    const t = typeof name === 'string' && objeto(args) ? (await doApp()).find(x => nomeExposto(x) === name) : null;
+    if (!t) throw new Error('Leitura não permitida');
+    return rpc('tools/call', { name: t.name, arguments: args });
   }
   return { listar, executar };
 }

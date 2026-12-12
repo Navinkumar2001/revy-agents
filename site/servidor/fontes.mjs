@@ -7,7 +7,7 @@ import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integraco
 import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas } from '../../ops/conexoes/composio.mjs';
 import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
-import { clienteMcp, cabecalhoDaConexao, listarTools, soLeitura } from '../../ops/conexoes/mcp-conexao.mjs';
+import { clienteMcp, cabecalhoDaConexao, listarTools, nomeExposto } from '../../ops/conexoes/mcp-conexao.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/conexoes/navegador-mcp.mjs';
 import { arquivoIntegracoes } from "../../ops/comum/caminhos.mjs";
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
@@ -28,7 +28,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   // 'navegador' é o arquivo do token da extensão (ops/conexoes/navegador-mcp.mjs): nenhuma fonte de login usa esse nome.
   const id = v => { if (typeof v !== 'string' || !ID.test(v) || v === 'navegador') throw erro(400, 'Fonte inválida.'); return v; };
   const rpcDe = nome => { const c = lerConexao(raiz, nome); return { c, rpc: clienteMcp({ url: c.url, buscar, ...cabecalhoDaConexao({ raiz, nome, buscar, agora }) }) }; };
-  const lerTools = async nome => { try { return soLeitura(await listarTools(rpcDe(nome).rpc)); } catch (e) { throw erro(502, e.message || 'Não foi possível ler as ferramentas do app.'); } };
+  const lerTools = async nome => { try { return await listarTools(rpcDe(nome).rpc); } catch (e) { throw erro(502, e.message || 'Não foi possível ler as ferramentas do app.'); } };
 
   async function procurar({ nome }) {
     if (typeof nome !== 'string' || nome.trim().length < 2 || nome.length > 40) throw erro(400, 'Digite o nome do app.');
@@ -107,15 +107,15 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     const nome = id(ident);
     if (!temConexao(raiz, nome)) throw erro(404, 'Entre no app primeiro.');
     const tools = await lerTools(nome), atual = lerIntegracoes(raiz)[nome], ligadas = new Set(atual?.tools ?? []);
-    return { id: nome, nome: String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), ferramentas: tools.map(t => ({ nome: t.name, titulo: humanizarTool(t), ligada: atual ? ligadas.has(t.name) : true })) };
+    return { id: nome, nome: String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), ferramentas: tools.map(t => ({ nome: nomeExposto(t), titulo: humanizarTool(t), ligada: atual ? ligadas.has(nomeExposto(t)) : true })) };
   }
 
   async function confirmar({ id: ident }) {
     const nome = id(ident), tools = await lerTools(nome);
-    if (!tools.length) throw erro(400, 'Este app não tem ferramentas de leitura para liberar.');
+    if (!tools.length) throw erro(400, 'Este app não tem ferramentas para liberar.');
     const atual = lerIntegracoes(raiz);
     if (atual[nome] && atual[nome].login !== 'oauth') throw erro(409, 'Já existe uma integração com esse nome.');
-    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: String(lerConexao(raiz, nome).nome ?? nome).replace(/[\n<>]/g, '').slice(0, 40) || nome, url: lerConexao(raiz, nome).url, tools: tools.map(t => t.name).sort() } };
+    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: String(lerConexao(raiz, nome).nome ?? nome).replace(/[\n<>]/g, '').slice(0, 40) || nome, url: lerConexao(raiz, nome).url, tools: tools.map(nomeExposto).sort() } };
     try { validarIntegracoes(novo); } catch { throw erro(400, 'Não foi possível liberar essas ferramentas.'); }
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(novo, null, 2) + '\n');
