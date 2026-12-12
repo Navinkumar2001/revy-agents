@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 import net from "node:net";
 import { conferirAmbiente, prepararConfig, garantirPortaLivre, comFilhos } from "./rodar.mjs";
 
@@ -41,4 +42,24 @@ test("custo: costUsd quando há; senão as partes a preço de lista", async () =
   assert.equal(custoDe({ costUsd: 0.5, usage: { cost: { input: 1 } } }), 0.5);
   assert.equal(Number(custoDe({ costUsd: 0, usage: { cost: { total: 0, totalOrigin: "x", input: 0.001, output: 0.002 } } }).toFixed(6)), 0.003);
   assert.equal(custoDe({}), 0);
+});
+
+test("Ctrl+C: apaga a pasta temporária, mata os filhos e sai com 130", async (t) => {
+  const { mkdtempSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const pasta = mkdtempSync(join(tmpdir(), "rodar-sinal-"));
+  let saiu = null, filho;
+  const fim = comFilhos(async (registrar, aoInterromper) => {
+    filho = registrar(spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" }));
+    aoInterromper(() => rmSync(pasta, { recursive: true, force: true }));
+    await new Promise((ok) => setTimeout(ok, 150));
+    process.emit("SIGINT");
+    await new Promise((ok) => setTimeout(ok, 150));
+  }, { sair: (codigo) => { saiu = codigo; } });
+  await fim;
+  assert.equal(saiu, 130);
+  assert.equal(existsSync(pasta), false);
+  await new Promise((ok) => (filho.exitCode !== null || filho.signalCode ? ok() : filho.once("exit", ok)));
+  assert.ok(filho.exitCode !== null || filho.signalCode);
 });

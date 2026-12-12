@@ -56,15 +56,18 @@ function matarArvore(filho) {
   } catch { /* já saiu */ }
 }
 
-// Roda `fn(registrar)`; ao terminar, falhar ou receber Ctrl+C, mata só os filhos que ela registrou.
-export async function comFilhos(fn) {
+// Roda `fn(registrar, aoInterromper)`; ao terminar, falhar ou receber Ctrl+C, mata só os filhos que ela registrou.
+// No Ctrl+C também roda as limpezas de `aoInterromper` (a pasta temporária, que guarda o token do gateway de teste)
+// antes de sair; `sair` existe para o teste.
+export async function comFilhos(fn, { sair = (codigo) => process.exit(codigo) } = {}) {
   const filhos = [];
+  const limpezas = [];
   const matar = () => filhos.forEach(matarArvore);
-  const sinal = () => { matar(); process.exit(130); };
+  const sinal = () => { matar(); for (const l of limpezas) { try { l(); } catch { /* melhor esforço */ } } sair(130); };
   process.once("SIGINT", sinal);
   process.once("SIGTERM", sinal);
   try {
-    return await fn((f) => { filhos.push(f); return f; });
+    return await fn((f) => { filhos.push(f); return f; }, (limpeza) => { limpezas.push(limpeza); });
   } finally {
     matar();
     process.removeListener("SIGINT", sinal);
@@ -139,7 +142,7 @@ function ambienteDoFilho(extra) {
 
 const bash = (motor) => scriptDoMotor("ops/agente/gateway.sh", { barra: true });
 
-function perguntar({ motor, ws, env, entrada, sessao, pergunta, esforco }) {
+function perguntar({ motor, ws, env, entrada, sessao, pergunta, esforco, registrar }) {
   const args = [bash(motor), "agent", "--agent", entrada, "--session-id", sessao, "--message", pergunta, "--json", "--timeout", String(TETO_POR_PERGUNTA_MS / 1000)];
   if (esforco) args.push("--thinking", esforco);
   return new Promise((ok, falha) => {
@@ -147,7 +150,7 @@ function perguntar({ motor, ws, env, entrada, sessao, pergunta, esforco }) {
       if (err) return falha(new Error(err.killed ? "estourou o tempo" : (stderr || err.message).trim().split("\n").pop().slice(0, 200)));
       try { ok(JSON.parse(stdout.slice(stdout.indexOf("{")))); } catch { falha(new Error("saída do gateway não é JSON")); }
     });
-    filho.once("spawn", () => {});
+    registrar?.(filho);
   });
 }
 
@@ -208,8 +211,9 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
   let maiorConversa = 0;
   let erroFinal = null;
 
-  await comFilhos(async (registrar) => {
+  await comFilhos(async (registrar, aoInterromper) => {
     try {
+      aoInterromper(() => rmSync(ws, { recursive: true, force: true }));
       montarWorkspace(ws, { cache, estado });
       const falsa = await subirComposioFalsa({ mundo: montarMundo(new Date()), atrasoMs, fora });
       try {
@@ -240,9 +244,9 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
           let r;
           const t0 = Date.now();
           try {
-            for (const msg of caso.antes ?? []) await perguntar({ motor, ws, env, entrada, sessao: randomUUID(), pergunta: msg, esforco });
+            for (const msg of caso.antes ?? []) await perguntar({ motor, ws, env, entrada, sessao: randomUUID(), pergunta: msg, esforco, registrar });
             falsa.usarCaixa(caso.caixa ?? "normal");
-            const saida = await perguntar({ motor, ws, env, entrada, sessao, pergunta: caso.pergunta, esforco });
+            const saida = await perguntar({ motor, ws, env, entrada, sessao, pergunta: caso.pergunta, esforco, registrar });
             const meta = saida.result?.meta ?? {};
             const agente = meta.agentMeta ?? {};
             if (process.env.RODAR_DEBUG) console.log("agentMeta:", JSON.stringify(agente, (k, v) => (typeof v === "string" && v.length > 60 ? v.slice(0, 60) : v)).slice(0, 1500), "| meta keys:", Object.keys(meta).join());
