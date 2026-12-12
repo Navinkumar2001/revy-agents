@@ -1,7 +1,7 @@
 // Contas da Composio no painel: várias por app, cada uma da empresa ou de um dono (ops/conexoes/composio-donas.mjs).
 // Só dono mexe. A dona pessoal é quem está logado e clicou. Quem não é dono não passa daqui (o servidor barra antes).
 import { erro } from '../../ops/comum/util.mjs';
-import { CATALOGO, chamarComposio, listarContas, lerContasSalvas, salvarContas, baixarMarcas, renomearConta, nomeToolkit } from '../../ops/conexoes/composio.mjs';
+import { CATALOGO, chamarComposio, garantirCatalogo, listarContas, lerContasSalvas, salvarContas, baixarMarcas, renomearConta, nomeToolkit } from '../../ops/conexoes/composio.mjs';
 import { conectarNaComposio } from '../../ops/conexoes/fontes-busca.mjs';
 import { EMPRESA, atualizarConta, esquecerConta, validarApelido, apelidoLivre, registrarPendente, desfazerPendente, lerDonas } from '../../ops/conexoes/composio-donas.mjs';
 
@@ -10,12 +10,23 @@ export const visiveisPara = (lista, eu) => lista.filter(c => c.dona === EMPRESA 
 
 // `ligado` diz se o módulo de pessoas está ligado agora (lido a cada pedido). Desligado, o painel fica como antes:
 // a lista sai como foi salva, sem dona, e as ações por conta não existem.
-export function criarContasComposio({ raiz, env, buscar, buscarMarcas, ligado = () => true }) {
+export function criarContasComposio({ raiz, env, buscar, buscarMarcas, ligado = () => true, garantir = garantirCatalogo }) {
   const estado = { lista: lerContasSalvas(raiz), lendo: null };
-  const atualizar = () => estado.lendo ??= listarContas({ raiz, env, buscar })
+  const ler = () => estado.lendo ??= listarContas({ raiz, env, buscar })
     .then(async l => { await baixarMarcas({ raiz, slugs: l.map(c => c.toolkit), buscar: buscarMarcas }); return (estado.lista = salvarContas(raiz, l)); },
       () => { throw erro(502, 'Não foi possível consultar a Composio agora. Tente de novo em instantes.'); })
     .finally(() => { estado.lendo = null; });
+  // Depois de ler as contas, descobre em segundo plano as tools dos apps que ainda não têm catálogo e, se veio `toolkit`,
+  // refaz o desse app. Nunca segura a resposta nem lança: a falha vira uma linha de log sem dados da conta.
+  const descobrirDepois = (lista, toolkit) => {
+    try {
+      const chamar = chamarComposio({ raiz, env, buscar });
+      if (!chamar) return;
+      const toolkits = [...new Set(lista.map(c => c.toolkit))], forcar = toolkits.includes(toolkit) ? [toolkit] : [];
+      Promise.resolve().then(() => garantir({ raiz, chamar, toolkits, forcar })).catch(e => console.error('Composio: descoberta de tools falhou:', String(e?.message ?? e).slice(0, 120)));
+    } catch (e) { console.error('Composio: descoberta de tools falhou:', String(e?.message ?? e).slice(0, 120)); }
+  };
+  const atualizar = (toolkit) => ler().then(l => { descobrirDepois(l, toolkit); return l; });
   // Primeira vez com a Composio no ar: migra as contas que já estavam ligadas para "empresa" sem esperar o clique.
   const migrarSePreciso = () => { if (ligado() && !lerDonas(raiz).migrado && !estado.lendo) atualizar().catch(() => {}); };
 

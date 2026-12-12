@@ -148,6 +148,29 @@ async function descobrir({ chamar, toolkit, pedidos, vale, leitura }) {
   return [...achadas.values()].sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
+// Ao conectar um app, guarda todas as tools dele (leituras e escritas). Entra o app sem entrada no catálogo, o que
+// não está em `_escritas` (catálogo de antes das escritas, só com leituras) e o listado em `forcar`.
+// Falha num app não impede os outros; devolve os apps atualizados.
+export async function garantirCatalogo({ raiz, chamar, toolkits, forcar = [] }) {
+  const feitos = [];
+  for (const nome of toolkits) {
+    if (!CATALOGO.includes(nome)) continue;
+    try {
+      const antes = lerCatalogo(raiz), buscadas = Array.isArray(antes._escritas) ? antes._escritas : [];
+      if (antes[nome]?.length && buscadas.includes(nome) && !forcar.includes(nome)) continue;
+      const guardadas = (antes[nome] ?? []).filter(t => !t.escrita);
+      const achadas = await descobrirLeituras({ chamar, toolkit: nome });
+      const leituras = achadas.length ? achadas : guardadas, escritas = await descobrirEscritas({ chamar, toolkit: nome });
+      const todas = [...new Map([...leituras, ...escritas].map(t => [t.slug, t])).values()].sort((a, b) => a.slug.localeCompare(b.slug));
+      if (!todas.length) continue;
+      const atual = lerCatalogo(raiz);
+      salvarCatalogo(raiz, { ...atual, [nome]: todas, _escritas: [...new Set([...(Array.isArray(atual._escritas) ? atual._escritas : []), nome])] });
+      feitos.push(nome);
+    } catch {}
+  }
+  return feitos;
+}
+
 // Catálogo local: vive em composio-catalogo.mjs (sem ciclo com o adaptador); reexportado aqui para quem já importa daqui.
 export { lerCatalogo, salvarCatalogo };
 

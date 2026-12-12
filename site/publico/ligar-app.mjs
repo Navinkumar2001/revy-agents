@@ -110,7 +110,7 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
   addEventListener('focus', async () => {
     const r = esperando; if (!r) return;
     esperando = null; dizer('Conferindo o login…');
-    try { await api('/api/composio/atualizar'); await aoLigar(r.id); pronto(r); } catch (e) { dizer(e.message || 'Não consegui conferir o login.', true); esperando = r; }
+    try { await api('/api/composio/atualizar', { toolkit: r.id }); await aoLigar(r.id); pronto(r); } catch (e) { dizer(e.message || 'Não consegui conferir o login.', true); esperando = r; }
   });
 
   function pronto(r) {

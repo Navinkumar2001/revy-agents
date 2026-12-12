@@ -27,6 +27,7 @@ async function subir(t, { ligado = true, salva } = {}) {
   const rede = async (u, o) => {
     const m = JSON.parse(o.body);
     if (m.method !== 'tools/call') return resp({ jsonrpc: '2.0', id: m.id, result: {} });
+    if (m.params.name === 'COMPOSIO_SEARCH_TOOLS') return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ data: { tool_schemas: {} } }) }] } }); // descoberta em segundo plano: sem tools
     const a = m.params.arguments; chamadas.push(a.toolkits);
     const acao = a.toolkits[0].action;
     if (acao === 'list') {
@@ -160,4 +161,66 @@ test('pessoas ligado com lista salva por app (sem id): o painel atualiza sozinho
   assert.ok(feitas > 0);
   await ficha(); await ficha();
   assert.equal(listagens(), feitas, 'não consulta a Composio a cada pedido');
+});
+
+// ---- descoberta ao conectar (Task 3.2) ----
+import { garantirCatalogo, lerCatalogo, salvarCatalogo } from '../../ops/conexoes/composio.mjs';
+import { criarContasComposio } from './contas-composio.mjs';
+
+const esquema = (slug, descricao = 'x') => [slug, { toolkit: 'gmail', description: descricao }];
+// A Composio dublê: toda busca devolve o mesmo punhado de tools do gmail (leituras e escritas).
+const dubleBusca = (contador = { n: 0 }) => async (nome) => {
+  contador.n++;
+  assert.equal(nome, 'COMPOSIO_SEARCH_TOOLS');
+  return { structuredContent: { data: { tool_schemas: Object.fromEntries([esquema('GMAIL_FETCH_EMAILS'), esquema('GMAIL_LIST_LABELS'), esquema('GMAIL_SEND_EMAIL'), esquema('GMAIL_CREATE_EMAIL_DRAFT')]) } } };
+};
+const raizVazia = async t => { const raiz = await mkdtemp(join(tmpdir(), 'garantir-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'estado'), { recursive: true }); await mkdir(join(raiz, 'config'), { recursive: true }); return raiz; };
+
+test('garantirCatalogo descobre leitura e escrita do app sem catálogo e não refaz o que já tem', async t => {
+  const raiz = await raizVazia(t), c = { n: 0 };
+  assert.deepEqual(await garantirCatalogo({ raiz, chamar: dubleBusca(c), toolkits: ['gmail'] }), ['gmail']);
+  const cat = lerCatalogo(raiz);
+  assert.deepEqual(cat.gmail.map(x => [x.slug, !!x.escrita]), [['GMAIL_CREATE_EMAIL_DRAFT', true], ['GMAIL_FETCH_EMAILS', false], ['GMAIL_LIST_LABELS', false], ['GMAIL_SEND_EMAIL', true]]);
+  assert.ok(cat.gmail.some(x => x.slug === 'GMAIL_SEND_EMAIL' && x.escrita) && cat.gmail.some(x => x.slug === 'GMAIL_FETCH_EMAILS' && !x.escrita));
+  assert.deepEqual(cat._escritas, ['gmail']);
+  const antes = c.n; assert.ok(antes > 0);
+  assert.deepEqual(await garantirCatalogo({ raiz, chamar: dubleBusca(c), toolkits: ['gmail'] }), []);
+  assert.equal(c.n, antes); // nada refeito
+  // Catálogo velho, só com leituras e sem _escritas: o app conta como ausente e ganha as escritas.
+  salvarCatalogo(raiz, { gmail: [{ slug: 'GMAIL_FETCH_EMAILS' }] });
+  assert.deepEqual(await garantirCatalogo({ raiz, chamar: dubleBusca(c), toolkits: ['gmail'] }), ['gmail']);
+  assert.ok(lerCatalogo(raiz).gmail.some(x => x.slug === 'GMAIL_SEND_EMAIL' && x.escrita));
+});
+
+test('garantirCatalogo: falha num app não impede os outros', async t => {
+  const raiz = await raizVazia(t);
+  const chamar = async (n, a) => { if (JSON.stringify(a).includes('slack')) throw new Error('fora do ar'); return dubleBusca()(n); };
+  assert.deepEqual(await garantirCatalogo({ raiz, chamar, toolkits: ['slack', 'gmail'] }), ['gmail']);
+  assert.equal(lerCatalogo(raiz).slack, undefined);
+});
+
+test('forcar refaz o app pedido', async t => {
+  const raiz = await raizVazia(t), c = { n: 0 };
+  await garantirCatalogo({ raiz, chamar: dubleBusca(c), toolkits: ['gmail'] });
+  const antes = c.n;
+  assert.deepEqual(await garantirCatalogo({ raiz, chamar: dubleBusca(c), toolkits: ['gmail'], forcar: ['gmail'] }), ['gmail']);
+  assert.ok(c.n > antes);
+});
+
+test('atualizar com toolkit responde sem esperar a descoberta', async t => {
+  const raiz = await raizVazia(t);
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } } }));
+  const lista = { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', status: 'active', user_info: { email: 'a@x.com' } }] } } } };
+  const buscar = async (u, o) => { const m = JSON.parse(o.body); return resp({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { content: [{ type: 'text', text: JSON.stringify(m.params.arguments.toolkits?.[0]?.action === 'list' ? lista : { data: {} }) }] } : {} }); };
+  const chamadas = []; let solta;
+  const garantir = args => { chamadas.push(args); return new Promise(r => { solta = r; }); }; // nunca termina sozinha
+  const contas = criarContasComposio({ raiz, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' }, buscar, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), ligado: () => false, garantir });
+  const r = await Promise.race([contas.atualizar('gmail'), new Promise(ok => setTimeout(() => ok('preso'), 2000))]);
+  assert.notEqual(r, 'preso'); assert.equal(r[0].toolkit, 'gmail');
+  assert.equal(chamadas.length, 1); assert.deepEqual(chamadas[0].toolkits, ['gmail']); assert.deepEqual(chamadas[0].forcar, ['gmail']);
+  solta([]);
+  // Descoberta que falha não vira erro nem derruba o processo.
+  const c2 = criarContasComposio({ raiz, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' }, buscar, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), ligado: () => false, garantir: async () => { throw new Error('boom'); } });
+  assert.equal((await c2.atualizar('gmail'))[0].toolkit, 'gmail');
+  await new Promise(r => setTimeout(r, 20));
 });

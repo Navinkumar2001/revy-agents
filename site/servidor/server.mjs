@@ -969,9 +969,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/push/presenca') { await push.marcarPresenca(dono(),dados.endpoint,agora()); return json(200,{ok:true}); }
         if (caminho === '/api/conversas/ocultar') return json(200,await conversas.ocultar(dono(),dados.ids));
         if (caminho === '/api/composio/atualizar') {
-          if (!pessoasLigado()) return json(200,{contas:await atualizarContas()});
+          if (!pessoasLigado()) return json(200,{contas:await atualizarContas(dados.toolkit)});
           if (!podeComposio()) throw erro(403,'Só o dono.');
-          return json(200,{contas:visiveisPara(await atualizarContas(),eu())});
+          return json(200,{contas:visiveisPara(await atualizarContas(dados.toolkit),eu())});
         }
         if (['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'].includes(caminho)) {
           if (!podeComposio()) throw erro(403,'Só o dono.');
