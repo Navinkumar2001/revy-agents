@@ -1087,3 +1087,29 @@ test('design: o iframe ocupa a largura do bloco, 70vh no computador e 60vh no ce
     }
   }
 });
+
+// Claude Code: o hook segura o turno até o "sim". O pedido chega pelos passos e o cartão com os botões entra ao vivo,
+// sem esperar o fim da resposta; no OpenClaw (sem caminho) o turno acaba no pedido e o cartão vem com a resposta.
+test('aprovação do Claude Code: o cartão aparece ao vivo no turno e Aceitar decide sem mandar mensagem nova', sem, async (t) => {
+  const pedido = (id, extra = {}) => ({ tipo: 'aprovacao', id, titulo: 'Você quer mandar um e-mail para ana@exemplo.com?', onde: 'Gmail', detalhes: [['Assunto', 'Teste']], criado: Date.now(), expira: Date.now() + 30 * 60_000, estado: 'pendente', ...extra });
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Mandando o e-mail' }, pedido('a1b2c3d4e5f60718', { caminho: 'claude-code' }), pedido('b1b2c3d4e5f60718')];
+  const decididas = [];
+  const preparar = async (p) => {
+    await stubEsteira({ card: CARD(), passos })(p);
+    await p.route('**/api/aprovacoes/decidir', (rota) => { const c = rota.request().postDataJSON(); decididas.push(c); rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacao: { ...pedido(c.id, { caminho: 'claude-code' }), estado: 'aceito', decidido: Date.now() } }) }); });
+  };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
+  const card = r.p.locator('.cv-msg.digitando .cv-aprov');
+  await card.waitFor();
+  assert.equal(await card.count(), 1, 'só o pedido do Claude Code entra ao vivo');
+  assert.equal(await card.getAttribute('data-id'), 'a1b2c3d4e5f60718');
+  assert.match(await card.locator('.cv-aprov-acao').innerText(), /mandar um e-mail para ana@exemplo\.com/);
+  assert.equal(await card.locator('.cv-aprov-selo').textContent(), 'Precisa da sua aprovação');
+  await card.locator('.cv-aprov-sim').click();
+  for (let i = 0; i < 50 && !decididas.length; i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(decididas, [{ id: 'a1b2c3d4e5f60718', decisao: 'aceitar' }]);
+  await r.p.waitForFunction(() => document.querySelector('.cv-msg.digitando .cv-aprov-aviso')?.textContent === 'O Claude Code continua.');
+  assert.equal(await card.locator('.cv-aprov-sim').isVisible(), false);
+  assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem', '/api/esteira/mensagem'].includes(x.url)), false);
+  assert.deepEqual(r.erros, []);
+});
