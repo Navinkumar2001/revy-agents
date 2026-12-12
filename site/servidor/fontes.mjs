@@ -33,12 +33,11 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   async function procurar({ nome }) {
     if (typeof nome !== 'string' || nome.trim().length < 2 || nome.length > 40) throw erro(400, 'Digite o nome do app.');
     // Composio primeiro: se ela acha o app, o registro nem é consultado. Só cai no login direto quando ela não acha ou não está ligada.
-    const chamar = composio();
     let c = null;
-    if (chamar) { try { c = await buscarNaComposio({ nome, chamar }); } catch {} }
+    try { const chamar = composio(); if (chamar) c = await buscarNaComposio({ nome, chamar }); } catch {}
     if (c) {
       achados.set(c.id, { tipo: 'composio', ...c });
-      await baixarMarcas({ raiz, slugs: [c.id], buscar: buscarMarcas });
+      await baixarMarcas({ raiz, slugs: [c.id], buscar: buscarMarcas }).catch(() => {});
       return { achado: true, tipo: 'composio', id: c.id, nome: c.nome, selo: 'via Composio', marca: marcaDaFonte(raiz, c.id) ?? `/marcas/composio/${c.id}.svg` };
     }
     const oficial = await buscarNoRegistro({ nome: nome.trim(), raiz, agora, buscar, pausa });
