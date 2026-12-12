@@ -59,7 +59,8 @@ test("arquivo grande é cortado com aviso, para não estourar o prompt", (t) => 
 
 const fora = [{ nome: "composio", apps: ["gmail", "googlecalendar"], desde: 1 }];
 test("quem usa a integração é avisado; quem não usa, não", () => {
-  assert.match(avisoDeQueda(fora, ["read", "composio_ana__GMAIL_FETCH_EMAILS"]), /^Fora do ar agora: gmail, googlecalendar\. Se o pedido depender disso, digo em uma frase que não consegui acessar e paro\. Não tento por outro caminho\.$/);
+  assert.equal(avisoDeQueda(fora, ["read", "composio_ana__GMAIL_FETCH_EMAILS"]), "Fora do ar agora: gmail, googlecalendar. Se o pedido depender disso, tento uma vez; se falhar, digo em uma frase a quem pediu que não consegui acessar a integração.");
+  assert.doesNotMatch(avisoDeQueda(fora, ["composio__X"]), /\bparo\b/);
   assert.equal(avisoDeQueda(fora, ["read", "brain_bia__*"]), "");
   assert.equal(avisoDeQueda([], ["composio__X"]), "");
 });

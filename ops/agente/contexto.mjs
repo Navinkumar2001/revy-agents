@@ -61,5 +61,5 @@ export function permissoesDoPerfil(estado, entrada) {
 export function avisoDeQueda(fora, allow) {
   const usa = (q) => allow.some((a) => new RegExp(`^${q.nome}(_[a-z0-9-]+)?__`, "i").test(a));
   const apps = [...new Set(fora.filter(usa).flatMap((q) => q.apps))];
-  return apps.length ? `Fora do ar agora: ${apps.join(", ")}. Se o pedido depender disso, digo em uma frase que não consegui acessar e paro. Não tento por outro caminho.` : "";
+  return apps.length ? `Fora do ar agora: ${apps.join(", ")}. Se o pedido depender disso, tento uma vez; se falhar, digo em uma frase a quem pediu que não consegui acessar a integração.` : "";
 }

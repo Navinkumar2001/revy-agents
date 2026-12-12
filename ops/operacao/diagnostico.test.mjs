@@ -160,7 +160,7 @@ test("integração fora do ar aparece como pendente e não derruba o pronto", ()
   const antes = diagnostico.diagnosticar(r, { ambiente });
   mkdirSync(join(r, "estado", "quedas"), { recursive: true });
   const agora = Date.now();
-  writeFileSync(join(r, "estado", "quedas", "composio.json"), JSON.stringify({ nome: "composio", apps: ["gmail"], desde: agora, ultima: agora }));
+  writeFileSync(join(r, "estado", "quedas", "composio.json"), JSON.stringify({ nome: "composio", apps: ["gmail"], falhas: 2, desde: agora, ultima: agora }));
   const d = diagnostico.diagnosticar(r, { ambiente });
   assert.ok(d.verificacoes.some((v) => v.id === "integracao:composio" && v.estado === "pendente"));
   assert.equal(d.pronto, antes.pronto);
