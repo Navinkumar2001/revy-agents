@@ -7,8 +7,8 @@ import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposi
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { REVY } from '../agente/agentes.mjs';
 import { contasDoRegistro, lerDonas, listarAtivas, sincronizarContas } from './composio-donas.mjs';
-import { conexoesDaEntrada, lerConexoes } from './conexoes-da-entrada.mjs';
-import { lerCliente } from '../comum/cliente.mjs';
+import { VAZIO, conexoesDaEntrada, lerConexoes } from './conexoes-da-entrada.mjs';
+import { moduloLigado } from '../comum/cliente.mjs';
 import { gravarAtomico } from '../comum/util.mjs';
 import { comQueda } from './quedas.mjs';
 
@@ -182,23 +182,23 @@ export function contasDoDono({ raiz, pessoa, agente = REVY, falante, apps, chama
     let falhaDeRede = null;
     const contas = await (async () => {
     try {
-      let pessoasLigado = false;
-      try { pessoasLigado = lerCliente(raiz).modulos?.pessoas === true; } catch { return []; }
-      let lista = contasDoRegistro(raiz), ao_vivo = false;
+      const pessoasLigado = moduloLigado('pessoas', raiz);
+      const base = lerConexoes(raiz);
+      // A regra primeiro: entrada que ela nega (Revy de colaborador, agente fora da ficha) não espera nem toca a Composio.
+      if (conexoesDaEntrada({ ...base, p: quem, a: agente }) === VAZIO) return [];
+      let lista = contasDoRegistro(raiz), daConfig = false;
       if (lista) {
         if (pessoasLigado && agora() - conferida > 60_000) { conferida = agora(); conferir().catch(() => {}); }
       } else if (pessoasLigado) {
         try { lista = await conferir(); } catch (e) { if (e?.status === 500) return []; falhaDeRede = e; return []; }
       } else {
-        const d = lerDonas(raiz);
-        lista = Object.entries(d.contas).map(([id, c]) => ({ id, toolkit: c.toolkit, apelido: c.apelido || id, dona: c.dona }));
-        ao_vivo = true;
+        lista = Object.entries(base.donas).map(([id, c]) => ({ id, toolkit: c.toolkit, apelido: c.apelido || id, dona: c.dona }));
+        daConfig = true;
       }
-      const base = lerConexoes(raiz);
-      const donas = ao_vivo ? base.donas : Object.fromEntries(lista.map(c => [c.id, { toolkit: c.toolkit, dona: c.dona ?? null, apelido: c.apelido }]));
-      const migrado = ao_vivo ? base.migrado : true;
-      const r = conexoesDaEntrada({ ...base, donas, migrado, p: quem, a: agente });
-      if (ao_vivo && r.composioAoVivo) return null;
+      const donas = daConfig ? base.donas : Object.fromEntries(lista.map(c => [c.id, { toolkit: c.toolkit, dona: c.dona ?? null, apelido: c.apelido }]));
+      const r = conexoesDaEntrada({ ...base, donas, migrado: daConfig ? base.migrado : true, p: quem, a: agente });
+      // Sem pessoas: app sem conta listada na config fica na conta única, só para a Revy do dono (como antes).
+      if (daConfig && (r.composioAoVivo || (agente === REVY && base.pessoas[quem]?.dono === true && !lista.some(c => c.toolkit === app)))) return null;
       const liberadas = new Set(r.composio);
       return lista.filter(c => c.toolkit === app && liberadas.has(c.id)).map(c => ({ id: c.id, apelido: c.apelido }));
     } catch { return []; }
@@ -219,7 +219,7 @@ async function iniciar() {
   // Com BRAIN_PESSOA (um adaptador por dono, composio_<p>) as contas saem do registro em disco e só entram as que a
   // pessoa pode usar (ops/conexoes/composio-donas.mjs). Consultar a Composio app por app custava ~1 s cada; a conferência
   // (conta nova, apelido trocado) roda em segundo plano, uma vez por minuto, numa chamada só. Antes da migração não há
-  // registro: aí espera a Composio. Sem BRAIN_PESSOA, valem as contas do config/integracoes.json, como sempre.
+  // registro: aí espera a Composio. Sem BRAIN_PESSOA, nenhuma conta sai.
   const pessoa = process.env.BRAIN_PESSOA ?? '';
   const contas = contasDoDono({ raiz, pessoa, agente: process.env.BRAIN_AGENTE || REVY, falante: process.env.BRAIN_FALANTE?.trim() || undefined, apps: [...new Set(Object.values(appDe))], chamar: chamarSemQueda });
   // Colaborador (BRAIN_SO_LEITURA): só as tools de leitura, mesmo que a lista do dono tenha escrita.

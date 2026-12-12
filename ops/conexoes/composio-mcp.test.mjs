@@ -184,10 +184,19 @@ test('pessoas desligado: a Revy do dono mantém as contas e os rótulos do confi
   const r = raizSemPessoas({ contas: [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'pessoal1' }, { app: 'gmail', conta: 'ca_bbb', rotulo: 'pessoal2' }] });
   const contas = contasDoDono({ raiz: r, pessoa: 'gustavo', falante: 'gustavo', apps: ['gmail'], chamar: semRede });
   assert.deepEqual(await contas('gmail'), [{ id: 'ca_aaa', apelido: 'pessoal1' }, { id: 'ca_bbb', apelido: 'pessoal2' }]);
-  assert.deepEqual(await contas('outlook'), []);
+  assert.equal(await contas('outlook'), null);
   assert.equal(existsSync(join(r, 'config', 'composio-contas.json')), false);
 });
-test('pessoas desligado e sem contas no config: a Revy do dono fica na conta única (null); agente e colaborador, nada', async () => {
+test('pessoas desligado: app sem conta listada no config fica na conta única (null) só para a Revy do dono', async () => {
+  const r = raizSemPessoas({ tools: ['GMAIL_FETCH_EMAILS', 'GOOGLECALENDAR_FIND_EVENT'], contas: [{ app: 'gmail', conta: 'ca_aaa', rotulo: 'pessoal1' }] });
+  const de = (agente, falante) => contasDoDono({ raiz: r, pessoa: 'gustavo', agente, falante, apps: ['gmail', 'googlecalendar'], chamar: semRede });
+  assert.equal(await de(undefined, 'gustavo')('googlecalendar'), null);
+  assert.deepEqual(await de(undefined, 'gustavo')('gmail'), [{ id: 'ca_aaa', apelido: 'pessoal1' }]);
+  assert.deepEqual(await de('financas', 'gustavo')('googlecalendar'), []);
+  assert.deepEqual(await de('revy', 'ana')('googlecalendar'), []);
+  assert.deepEqual(await de('financas', 'ana')('googlecalendar'), []);
+});
+test('pessoas desligado e sem contas no config: a Revy do dono fica na conta única (null); agente, nada', async () => {
   const r = raizSemPessoas({});
   assert.equal(await contasDoDono({ raiz: r, pessoa: 'gustavo', apps: ['gmail'], chamar: semRede })('gmail'), null);
   assert.deepEqual(await contasDoDono({ raiz: r, pessoa: 'gustavo', agente: 'financas', falante: 'gustavo', apps: ['gmail'], chamar: semRede })('gmail'), []);
@@ -200,13 +209,26 @@ test('a Revy de colaborador não recebe conta, mesmo com BRAIN_PESSOA do dono', 
   assert.deepEqual(await ids(revy), []);
 });
 
-test('estado ilegível: registro de agentes, de pessoas ou de donas fecha (nenhuma conta)', async () => {
+test('entrada que a regra nega não espera a Composio: Revy de colaborador devolve [] mesmo com a rede fora', async () => {
+  const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'] } });
+  writeFileSync(join(r, 'config', 'composio-contas.json'), JSON.stringify({ migrado: false, contas: {}, pendentes: [] }));
+  const revy = contasDoDono({ raiz: r, pessoa: 'chefe', agente: 'revy', falante: 'ana', apps: ['gmail'], chamar: semRede });
+  assert.deepEqual(await ids(revy), []);
+});
+
+test('estado ilegível: registro de agentes, de pessoas, de donas ou integracoes.json fecha (nenhuma conta)', async () => {
   const r = raizDoisPortoes({ chefe: { dono: true } });
   writeFileSync(join(r, 'config', 'agentes.json'), '{ quebrado');
   assert.deepEqual(await ids(doFalante(r, 'chefe')), []);
   const r2 = raizDoisPortoes({ chefe: { dono: true } });
   writeFileSync(join(r2, 'config', 'composio-contas.json'), '{ quebrado');
   assert.deepEqual(await ids(doFalante(r2, 'chefe')), []);
+  const r3 = raizDoisPortoes({ chefe: { dono: true } });
+  writeFileSync(join(r3, 'config', 'pessoas.json'), '{ quebrado');
+  assert.deepEqual(await ids(doFalante(r3, 'chefe')), []);
+  const r4 = raizDoisPortoes({ chefe: { dono: true } });
+  writeFileSync(join(r4, 'config', 'integracoes.json'), '{ quebrado');
+  assert.deepEqual(await ids(doFalante(r4, 'chefe')), []);
 });
 
 test('BRAIN_SO_LEITURA: o adaptador do colaborador descarta a tool de escrita', () => {
