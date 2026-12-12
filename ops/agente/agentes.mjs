@@ -111,7 +111,8 @@ function gravar(raiz, agentes) {
 }
 
 export function criarAgente(raiz, dados, agora = Date.now()) {
-  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString() };
+  // `faltaSeApresentar`: só o agente criado agora se apresenta na primeira conversa; a Revy e os que já existem ficam sem a marca.
+  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString(), faltaSeApresentar: true };
   const todos = lerAgentes(raiz);
   const id = slugDoNome(agente.nome, Object.keys(todos));
   const arquivo = gravar(raiz, { ...lerArquivo(raiz), [id]: agente });
@@ -129,10 +130,23 @@ export function salvarAgente(raiz, id, dados) {
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
   const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
-  const agente = id === REVY ? { ...novo, contas: "todas", semContas } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
+  const agente = id === REVY ? { ...novo, contas: "todas", semContas } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}), ...(gravado[id].faltaSeApresentar === true ? { faltaSeApresentar: true } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };
 }
+
+// A apresentação do agente novo: quem pede a apresentação reivindica a marca antes de rodar (duas abas, uma fala). Devolve
+// se foi esta chamada que a tirou. `devolverApresentacao` reabre quando a fala falhou, para a próxima abertura tentar de novo.
+function mexerNaApresentacao(raiz, id, de, para) {
+  if (id === REVY || !idValido(id)) return false;
+  const gravado = lerArquivo(raiz);
+  if (!objeto(gravado[id]) || (gravado[id].faltaSeApresentar === true) !== de) return false;
+  const { faltaSeApresentar, ...resto } = gravado[id];
+  gravar(raiz, { ...gravado, [id]: para ? { ...resto, faltaSeApresentar: true } : resto });
+  return true;
+}
+export const reivindicarApresentacao = (raiz, id) => mexerNaApresentacao(raiz, id, true, false);
+export const devolverApresentacao = (raiz, id) => mexerNaApresentacao(raiz, id, false, true);
 
 // Bot do Telegram do agente: a conta no gateway e a variável do token no .env saem do id do agente.
 export const contaDoBot = (id) => `agente-${id}`;

@@ -1,3 +1,4 @@
+import { FORMATO_DA_FALA } from "../agente/formato-da-fala.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -438,7 +439,7 @@ test("sincronizar cria a pasta de cada agente do dono, com as cópias e o AGENTE
   criarAgente(r, AGENTE);
   sincronizar(r);
   const pasta = join(r, "privado", "gustavo", "agentes", "financas");
-  assert.equal(readFileSync(join(pasta, "AGENTE.md"), "utf8"), "# Finanças\n\nCuida das contas.\n\n## Instruções\n\nNunca pague nada sem pedir.\n");
+  assert.equal(readFileSync(join(pasta, "AGENTE.md"), "utf8"), "# Finanças\n\nCuida das contas.\n\n## Instruções\n\nNunca pague nada sem pedir.\n\n" + FORMATO_DA_FALA + "\n");
   assert.equal(readFileSync(join(pasta, "AGENTS.md"), "utf8"), "Você é Finanças, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n# AGENTS.md v1\n");
   assert.equal(readFileSync(join(pasta, "RULES.md"), "utf8"), "# RULES.md v1\n");
   assert.equal(readFileSync(join(r, "privado", "gustavo", "agentes", ".gitignore"), "utf8"), "*\n");

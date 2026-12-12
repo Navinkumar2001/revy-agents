@@ -5,6 +5,7 @@ import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
+import { lerBlocos } from './blocos.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, tentarDeNovo } from './fila-envio.mjs';
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
@@ -826,10 +827,14 @@ function desenhar(role, texto, pendente = false, skill = null, anexos = [], cust
     } else div.append(corpo);
   }
   else {
-    const { texto: limpo, midias } = extrairMedia(texto);
-    const p = lerPergunta(limpo);
+    // Blocos do agente (opções e rotina) só valem em conversa de agente; o bloco válido sai do texto e vira cartão.
+    const blocos = agenteId ? lerBlocos(texto) : { texto, opcoes: null, rotina: null };
+    const { texto: limpo, midias } = extrairMedia(blocos.texto);
+    const p = blocos.opcoes ? null : lerPergunta(limpo);
     renderTexto(corpo, p ? p.antes : limpo); for (const m of midias) corpo.append(cartao(m));
     if (p) { corpo.append(cartaoDePergunta(p)); if (p.depois) { const d = elemento('div'); renderTexto(d, p.depois); corpo.append(...d.childNodes); } }
+    if (blocos.opcoes) corpo.append(cartaoDePergunta(blocos.opcoes, true));
+    if (blocos.rotina) { corpo.append(cartaoDeRotina(blocos.rotina)); agendarRotinas(); }
     div.append(marca(), corpo, elemento('div', undefined, 'cv-acoes')); div.querySelector('.cv-acoes').append(botaoCopiar(limpo));
     if (custo && Number.isFinite(custo.valor)) div.querySelector('.cv-acoes').append(elemento('span', `${usd(custo.valor)}${custo.modelo ? ` · ${nomeCurtoModelo(custo.modelo)}` : ''}`, 'cv-custo'));
   }
@@ -843,15 +848,22 @@ function responder(texto) {
   if (ocupada() || !texto.trim()) return;
   $('pedido').value = texto; controles(); $('chat-form').requestSubmit();
 }
-// Pergunta com opções (pergunta.mjs): cada opção responde com um clique; embaixo, o campo para responder com texto.
-function cartaoDePergunta(p) {
+// Pergunta com opções: cada opção responde com um clique; embaixo, o campo para responder com texto.
+// `direto` (bloco ```opcoes do agente): a resposta é o texto da opção, sem o número; `varias` deixa marcar mais de uma e enviar juntas.
+function cartaoDePergunta(p, direto = false) {
   const card = elemento('section', undefined, 'cv-perg');
+  const varias = direto && p.varias === true;
   card.setAttribute('aria-label', p.pergunta);
   const lista = elemento('div', undefined, 'cv-perg-opcoes');
+  const enviarMarcadas = elemento('button', 'Enviar', 'cv-perg-enviar'); enviarMarcadas.type = 'button'; enviarMarcadas.disabled = true;
+  const botoes = [];
   p.opcoes.forEach((o, i) => {
-    const b = elemento('button', undefined, 'cv-perg-opcao'); b.type = 'button';
-    b.append(elemento('span', String(i + 1), 'cv-perg-n'), elemento('span', o, 'cv-perg-txt'));
-    b.addEventListener('click', () => responder(`${i + 1}. ${o}`));
+    const b = elemento('button', undefined, 'cv-perg-opcao'); b.type = 'button'; botoes.push(b);
+    b.append(elemento('span', varias ? '' : String(i + 1), 'cv-perg-n'), elemento('span', o, 'cv-perg-txt'));
+    if (varias) {
+      b.setAttribute('aria-pressed', 'false'); b.classList.add('varias');
+      b.addEventListener('click', () => { b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); enviarMarcadas.disabled = !botoes.some(x => x.getAttribute('aria-pressed') === 'true'); });
+    } else b.addEventListener('click', () => responder(direto ? o : `${i + 1}. ${o}`));
     lista.append(b);
   });
   const livre = elemento('form', undefined, 'cv-perg-livre');
@@ -860,8 +872,11 @@ function cartaoDePergunta(p) {
   campo.addEventListener('input', () => { ir.disabled = !campo.value.trim(); });
   livre.addEventListener('submit', e => { e.preventDefault(); responder(campo.value); });
   livre.append(campo, ir);
-  card.append(elemento('div', p.pergunta, 'cv-perg-q'), lista, livre);
-  card._opcoes = p.opcoes;
+  enviarMarcadas.addEventListener('click', () => responder(p.opcoes.filter((_, k) => botoes[k].getAttribute('aria-pressed') === 'true').join(', ')));
+  card.append(elemento('div', p.pergunta, 'cv-perg-q'), lista);
+  if (varias) card.append(enviarMarcadas);
+  card.append(livre);
+  card._opcoes = p.opcoes; card._varias = varias;
   return card;
 }
 // Só a pergunta da última fala fica aberta; as respondidas mostram a escolha.
@@ -873,9 +888,12 @@ function travarPerguntas() {
     if (!prox) continue;
     card.classList.add('respondida');
     const resposta = prox.classList.contains('user') ? prox.querySelector('.cv-corpo')?.textContent ?? '' : '';
-    const i = opcaoEscolhida(card._opcoes, resposta.replace(/^\/\S+/, ''));
-    card.querySelectorAll('.cv-perg-opcao').forEach((b, k) => { b.disabled = true; b.classList.toggle('escolhida', k === i); if (k === i) b.setAttribute('aria-current', 'true'); });
+    const limpa = resposta.replace(/^\/\S+/, '');
+    const marcadas = card._varias ? limpa.split(/,\s*/).map(x => x.trim().toLowerCase()) : null;
+    const i = card._varias ? -1 : opcaoEscolhida(card._opcoes, limpa);
+    card.querySelectorAll('.cv-perg-opcao').forEach((b, k) => { const escolhida = card._varias ? marcadas.includes(card._opcoes[k].toLowerCase()) : k === i; b.disabled = true; b.classList.toggle('escolhida', escolhida); if (escolhida) b.setAttribute('aria-current', 'true'); });
     card.querySelector('.cv-perg-livre').hidden = true;
+    const enviarVarias = card.querySelector('.cv-perg-enviar'); if (enviarVarias) enviarVarias.hidden = true;
   }
 }
 function digitando(naTela = true) {
@@ -892,6 +910,90 @@ function digitando(naTela = true) {
   return div;
 }
 
+// Proposta de rotina do agente (bloco ```rotina): o servidor já a pôs na fila (o sino mostra a mesma); aqui ela vira cartão
+// com Criar e Descartar, que usam as rotas do sino. O estado vem do servidor (pendente, criada ou não criada), então vale
+// ao recarregar e quando a decisão foi tomada no sino. Texto do agente entra só por textContent.
+const normaliza = t => String(t ?? '').trim().replace(/\s+/g, ' ');
+function cartaoDeRotina(r) {
+  const card = elemento('section', undefined, 'cv-rotina');
+  card.dataset.estado = 'carregando'; card.setAttribute('aria-label', 'Proposta de rotina'); card._r = r;
+  return card;
+}
+function pintarRotina(card, estado, dados = {}) {
+  const r = card._r, nome = dados.nome || r.nome || 'Nova rotina';
+  card.dataset.estado = estado; card.replaceChildren();
+  if (estado === 'criada' || estado === 'nao-criada') {
+    card.classList.add('encerrada');
+    card.append(elemento('p', estado === 'criada' ? `Rotina criada · ${nome}` : 'Rotina não criada', estado === 'criada' ? 'cv-rotina-feita' : 'cv-rotina-nota'));
+    return;
+  }
+  card.classList.remove('encerrada');
+  if (estado === 'pendente') card.dataset.id = dados.id;
+  const linhas = elemento('dl', undefined, 'cv-rotina-linhas');
+  linhas.append(elemento('dt', 'Quando'), elemento('dd', dados.quandoTexto || r.horario), elemento('dt', 'O que roda'), elemento('dd', r.pedido));
+  card.append(elemento('div', nome, 'cv-rotina-nome'), linhas);
+  if (estado === 'pendente') {
+    const pe = elemento('div', undefined, 'cv-rotina-pe');
+    const criar = elemento('button', 'Criar', 'cv-rotina-sim'), descartar = elemento('button', 'Descartar', 'cv-rotina-nao');
+    for (const b of [criar, descartar]) b.type = 'button';
+    const aviso = elemento('p', undefined, 'cv-rotina-aviso'); aviso.setAttribute('role', 'status');
+    criar.addEventListener('click', () => decidirRotina(card, 'criar'));
+    descartar.addEventListener('click', () => decidirRotina(card, 'descartar'));
+    pe.append(criar, descartar); card.append(pe, aviso);
+  } else if (estado === 'erro') card.append(elemento('p', 'Não consegui conferir esta proposta agora.', 'cv-rotina-aviso'));
+}
+async function decidirRotina(card, acao) {
+  const botoes = [...card.querySelectorAll('button')], aviso = card.querySelector('.cv-rotina-aviso');
+  botoes.forEach(b => { b.disabled = true; }); aviso.textContent = '';
+  try {
+    await pedir(`/api/fila/${acao === 'criar' ? 'aprovar' : 'recusar'}`, { id: card.dataset.id });
+    pintarRotina(card, acao === 'criar' ? 'criada' : 'nao-criada', { nome: card._nome });
+  } catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); agendarRotinas(); }
+}
+let rotinasAgendadas = false;
+function agendarRotinas() { if (rotinasAgendadas) return; rotinasAgendadas = true; setTimeout(hidratarRotinas, 0); }
+async function hidratarRotinas() {
+  rotinasAgendadas = false;
+  const cards = [...$('conversa').querySelectorAll('.cv-rotina')].filter(c => ['carregando', 'pendente', 'erro'].includes(c.dataset.estado));
+  if (!cards.length || !agenteId) return;
+  let l;
+  try { l = await pedir(`/api/agentes/rotinas?id=${encodeURIComponent(agenteId)}`); } catch { for (const c of cards) if (c.dataset.estado === 'carregando') pintarRotina(c, 'erro'); return; }
+  const acha = (lista, r) => { const m = lista.filter(x => normaliza(x.pedido) === normaliza(r.pedido)); return m.find(x => normaliza(x.horario) === normaliza(r.horario)) ?? m.at(-1); };
+  for (const c of cards) {
+    if (c.querySelector('button:disabled')) continue; // decidindo agora
+    const pend = acha(l.pendentes ?? [], c._r), feita = pend ? null : acha(l.criadas ?? [], c._r);
+    c._nome = (pend ?? feita)?.nome ?? undefined;
+    if (pend) { if (c.dataset.estado !== 'pendente' || c.dataset.id !== pend.id) pintarRotina(c, 'pendente', pend); }
+    else pintarRotina(c, feita ? 'criada' : 'nao-criada', feita ?? {});
+  }
+  rolar(); // o cartão cresceu: quem está no fim continua no fim
+}
+// Voltou à aba: a decisão pode ter sido tomada no sino.
+addEventListener('focus', () => { if ($('conversa').querySelector('.cv-rotina[data-estado="pendente"]')) agendarRotinas(); });
+
+// Agente criado agora: na primeira abertura, sem mensagens, ele fala primeiro. O pedido é escondido (o servidor o monta e
+// marca "já se apresentou" antes de rodar); pelo mesmo caminho e modelo de uma mensagem normal, sem mensagem do dono na tela.
+const podeApresentar = () => Boolean(agenteFixo?.faltaSeApresentar && !agenteApagado && agente?.disponivel && !somenteLeitura && !cardAtual && !esteiraDoAgente() && !criando && atuais.length === 0 && conversa && !ocupada());
+async function apresentar() {
+  if (!podeApresentar()) return;
+  const id = conversa, abortar = new AbortController();
+  agenteFixo.faltaSeApresentar = false;
+  const pendente = digitando(), passos = acompanhar(pendente, id);
+  emCurso.set(id, { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) }); controles(); renderHist();
+  try {
+    const corpo = ehClaudeCode(modeloAtual)
+      ? { ...corpoDoClaudeCode({ texto: undefined, conversa: id, esforco: esforcoAtual, conta: contasLigadas() ? contaPara(null).conta : undefined, anexos: [], modelo: modeloAtual, agente: agenteId }), apresentacao: true }
+      : { conversa: id, ...daConversa(), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }), apresentacao: true };
+    const r = await pedir(rotaDaMensagem(modeloAtual), corpo, abortar.signal);
+    await concluir(id, r, { passos, pendente, guardados: [] });
+    // A primeira fala é lida do começo, não do fim (a pergunta com opções vem logo depois).
+    if (conversa === id) { grudado = false; $('conversa').scrollTo({ top: 0 }); }
+  } catch (e) {
+    passos.parar(); pendente.remove(); emCurso.delete(id);
+    // 409: outra aba já fez a apresentação; as outras falhas devolvem a marca no servidor, e a próxima abertura tenta de novo.
+    if (e.status !== 409 && e.name !== 'AbortError' && conversa === id) erroDoChat(e.message);
+  } finally { renderHist(); controles(); inicio(); }
+}
 // Passos e pensamento do turno (ops/agente/passos.mjs): ao vivo na mensagem pendente, recolhidos na final.
 function passosValidos(m) {
   const passos = Array.isArray(m.passos) ? m.passos.filter(p => p && (typeof p.rotulo === 'string' || (typeof p.texto === 'string' && p.texto))).slice(0, 200).map(p => typeof p.texto === 'string' && p.texto ? { texto: p.texto.slice(0, 8000), ok: true } : { rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }) }) : []; // a saída fica só na tela, não vai pro banco
@@ -1284,6 +1386,7 @@ async function abrir() {
     rolar(true);
     pintarGasto();
     trocouConversa();
+    apresentar();
   } catch (e) { avisar(e.message); }
   controles();
   for (const e of $('historico').querySelectorAll('.hist-esqueleto')) e.remove(); // se a abertura falhou antes do renderHist

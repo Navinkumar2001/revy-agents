@@ -1,0 +1,122 @@
+// O agente novo se apresenta: a marca "falta se apresentar", a primeira fala escondida (só uma vez, nos dois motores) e a
+// proposta de rotina que o agente escreve na fala (bloco ```rotina) virando proposta na fila, ligada ao agente.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { criarServidor } from './server.mjs';
+import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { usarFila, pendentes } from '../../ops/empresa/brain.mjs';
+import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
+
+const T = Date.parse('2026-12-12T15:00:00Z');
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ROTINA = '```rotina\n' + JSON.stringify({ nome: 'Notícias de IA', horario: '0 8 * * 1-5', pedido: 'Resumir as notícias de IA do dia' }) + '\n```';
+
+async function subir(t, { resposta = () => 'Oi, Ana! Quero acertar o formato.', falhar = false } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'apresenta-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  const base = { personagem: 'financas', contas: [] };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    novo: { ...base, nome: 'Notícias', faz: 'Traz as notícias de IA', instrucoes: 'Seja breve', criadoEm: '2026-12-12T10:00:00.000Z', faltaSeApresentar: true },
+    novo2: { ...base, nome: 'Outro', faz: 'x', instrucoes: '', criadoEm: '2026-12-12T11:00:00.000Z', faltaSeApresentar: true },
+    antigo: { ...base, nome: 'Antigo', faz: 'x', instrucoes: '', criadoEm: '2026-12-01T10:00:00.000Z' },
+  } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  usarFila(raiz, filaEmMemoria());
+  const envios = [], claude = [], registros = [];
+  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
+    enviar: async (a) => { envios.push(a); if (falhar) throw Object.assign(new Error('gateway caiu'), { status: 502 }); return { mensagem: resposta(a), custo: null, modelo: a.escolha?.modelo, uso: null }; } };
+  const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
+    enviar: async (a) => { claude.push(a); return { mensagem: resposta(a), custo: null, modelo: 'claude-code', uso: null }; } };
+  const conversas = { donaDe: async () => 'ana', daPessoa: async () => null, registrar: async (q, c) => { registros.push(c); return {}; }, salvar: async (q, c) => ({ id: c.id }), listar: async () => [], ocultar: async () => ({}) };
+  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const cookie = e.headers.get('set-cookie').split(';')[0];
+  const csrf = (await (await fetch(url + '/api/agente', { headers: { cookie } })).json()).csrf;
+  const post = (rota, corpo) => fetch(url + rota, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
+  const get = (rota) => fetch(url + rota, { headers: { cookie } });
+  const marcas = () => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes;
+  return { raiz, envios, claude, registros, post, get, marcas };
+}
+
+test('/api/agentes diz quem falta se apresentar', async (t) => {
+  const s = await subir(t);
+  const { agentes } = await (await s.get('/api/agentes')).json();
+  assert.equal(agentes.find((a) => a.id === 'novo').faltaSeApresentar, true);
+  assert.equal(agentes.find((a) => a.id === 'antigo').faltaSeApresentar, undefined);
+  assert.equal(agentes.find((a) => a.id === 'revy').faltaSeApresentar, undefined);
+});
+
+test('apresentação pelo gateway: pedido escondido com o que o dono escreveu, marca tirada, só a fala é gravada, segunda vez 409', async (t) => {
+  const s = await subir(t);
+  const r = await s.post('/api/agente/mensagem', { conversa: ID(1), agente: 'novo', apresentacao: true, modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).mensagem, 'Oi, Ana! Quero acertar o formato.');
+  assert.equal(s.envios.length, 1);
+  const texto = s.envios[0].texto;
+  assert.match(texto, /Notícias/); assert.match(texto, /Traz as notícias de IA/); assert.match(texto, /Seja breve/); assert.match(texto, /Ana/);
+  assert.match(texto, /opcoes/); assert.match(texto, /rotina/);
+  assert.equal(s.envios[0].entrada, 'ana--novo');
+  assert.deepEqual(s.registros[0].mensagens.map((m) => m.role), ['assistant']);
+  assert.equal(s.marcas().novo.faltaSeApresentar, undefined);
+  assert.equal(s.marcas().novo2.faltaSeApresentar, true);
+  const de_novo = await s.post('/api/agente/mensagem', { conversa: ID(2), agente: 'novo', apresentacao: true });
+  assert.equal(de_novo.status, 409); assert.equal(s.envios.length, 1);
+});
+
+test('apresentação pelo Claude Code usa o mesmo caminho e o mesmo pedido', async (t) => {
+  const s = await subir(t);
+  const r = await s.post('/api/claude-code/mensagem', { conversa: ID(3), agente: 'novo2', apresentacao: true, modelo: 'claude-code', esforco: 'high' });
+  assert.equal(r.status, 200);
+  assert.match(s.claude[0].texto, /Outro/);
+  assert.deepEqual(s.registros[0].mensagens.map((m) => m.role), ['assistant']);
+  assert.equal(s.marcas().novo2.faltaSeApresentar, undefined);
+});
+
+test('Revy e agente antigo não se apresentam; a mensagem comum segue gravando as duas falas', async (t) => {
+  const s = await subir(t);
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(4), apresentacao: true })).status, 400);
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(5), agente: 'antigo', apresentacao: true })).status, 409);
+  assert.equal(s.envios.length, 0);
+  await s.post('/api/agente/mensagem', { conversa: ID(6), agente: 'antigo', texto: 'oi' });
+  assert.deepEqual(s.registros[0].mensagens.map((m) => m.role), ['user', 'assistant']);
+});
+
+test('fala que falhou devolve a marca: a próxima abertura tenta de novo', async (t) => {
+  const s = await subir(t, { falhar: true });
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(7), agente: 'novo', apresentacao: true })).status, 502);
+  assert.equal(s.marcas().novo.faltaSeApresentar, true);
+});
+
+test('bloco rotina na fala vira proposta pendente do agente (sem criar nada), uma só vez; a conversa lê pelo GET', async (t) => {
+  const s = await subir(t, { resposta: () => `Proponho esta rotina.\n${ROTINA}` });
+  await s.post('/api/agente/mensagem', { conversa: ID(8), agente: 'novo', texto: 'às 8h' });
+  await s.post('/api/agente/mensagem', { conversa: ID(8), agente: 'novo', texto: 'pode ser' });
+  const fila = await pendentes(s.raiz);
+  assert.equal(fila.length, 1);
+  assert.equal(fila[0].tipo, 'cron'); assert.equal(fila[0].agente, 'novo'); assert.equal(fila[0].pessoa, 'ana');
+  assert.equal(fila[0].horario, '0 8 * * 1-5'); assert.equal(fila[0].nome, 'Notícias de IA');
+  const l = await (await s.get('/api/agentes/rotinas?id=novo')).json();
+  assert.deepEqual(l.pendentes.map((p) => p.id), [fila[0].id]);
+  assert.match(l.pendentes[0].quandoTexto, /8/);
+  assert.deepEqual(l.criadas, []);
+  assert.deepEqual((await (await s.get('/api/agentes/rotinas?id=antigo')).json()).pendentes, []);
+  // Decidir pela rota que o sino usa tira da lista do agente e a rotina aparece como criada.
+  assert.equal((await s.post('/api/fila/aprovar', { id: fila[0].id })).status, 200);
+  const depois = await (await s.get('/api/agentes/rotinas?id=novo')).json();
+  assert.deepEqual(depois.pendentes, []); assert.equal(depois.criadas.length, 1); assert.equal(depois.criadas[0].nome, 'Notícias de IA');
+});
+
+test('bloco rotina malformado ou numa conversa da Revy não propõe nada', async (t) => {
+  const s = await subir(t, { resposta: () => '```rotina\n{"horario":"não é cron","pedido":"x"}\n```' });
+  await s.post('/api/agente/mensagem', { conversa: ID(9), agente: 'novo', texto: 'oi' });
+  await s.post('/api/agente/mensagem', { conversa: ID(10), texto: 'oi' });
+  assert.equal((await pendentes(s.raiz)).length, 0);
+});
