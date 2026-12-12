@@ -185,6 +185,26 @@ export function eventoDePrint({ toolName, params, error } = {}) {
 }
 
 // Lê as linhas novas desde o byte `desde` (-1 = só diz onde o arquivo termina). Só linhas completas.
+// Turno em andamento depois de um F5: os eventos desde o último `inicio` (lidos do fim do arquivo, até MAX_ARQUIVO) e a
+// posição para continuar. Turno que já teve `fim` não devolve nada: não há o que retomar.
+export function lerTurnoAtual(estado, sessao) {
+  const arquivo = arquivoDe(estado, sessao);
+  let tamanho;
+  try { tamanho = statSync(arquivo).size; } catch { return { pos: 0, eventos: [] }; }
+  const inicio = Math.max(0, tamanho - MAX_ARQUIVO), buf = Buffer.alloc(tamanho - inicio);
+  const fd = openSync(arquivo, "r");
+  try { readSync(fd, buf, 0, buf.length, inicio); } finally { closeSync(fd); }
+  const fim = buf.lastIndexOf(10);
+  if (fim < 0) return { pos: inicio, eventos: [] };
+  const eventos = [];
+  for (const linha of buf.subarray(0, fim).toString("utf8").split("\n")) {
+    try { const e = JSON.parse(linha); if (e && typeof e === "object") eventos.push(e); } catch { /* linha torta ou cortada no começo */ }
+  }
+  const i = eventos.findLastIndex((e) => e.tipo === "inicio");
+  const turno = i < 0 ? [] : eventos.slice(i);
+  return { pos: inicio + fim + 1, eventos: turno.some((e) => e.tipo === "fim") ? [] : turno };
+}
+
 export function lerPassos(estado, sessao, desde) {
   const arquivo = arquivoDe(estado, sessao);
   let tamanho;

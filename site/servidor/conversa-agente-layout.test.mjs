@@ -1113,3 +1113,23 @@ test('aprovação do Claude Code: o cartão aparece ao vivo no turno e Aceitar d
   assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem', '/api/esteira/mensagem'].includes(x.url)), false);
   assert.deepEqual(r.erros, []);
 });
+
+// F5 com o turno do Claude Code parado no "sim": a conversa reaberta lê o turno desde o começo (desde=turno) e
+// redesenha o status e o cartão com Aceitar; antes ela lia do fim e ficava só nos três pontinhos.
+test('F5 no meio do turno: a conversa reaberta mostra o pedido de aprovação que já estava esperando', sem, async (t) => {
+  const pedido = { tipo: 'aprovacao', id: 'a1b2c3d4e5f60718', titulo: 'Você quer mandar um e-mail para ana@exemplo.com?', onde: 'Gmail', detalhes: [], criado: Date.now(), expira: Date.now() + 30 * 60_000, estado: 'pendente', caminho: 'claude-code' };
+  const pedidos = [];
+  const preparar = async (p) => {
+    await p.route('**/api/agente/passos**', (rota) => {
+      const desde = new URL(rota.request().url()).searchParams.get('desde'); pedidos.push(desde);
+      rota.fulfill({ contentType: 'application/json', body: JSON.stringify(desde === 'turno' ? { pos: 10, eventos: [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Mandando o e-mail' }, pedido] } : { pos: 10, eventos: [] }) });
+    });
+  };
+  const r = await abrir(t, `/conversa?agente=financas&abrir=${ID(4)}`, { andamento: [{ conversa: ID(4), texto: 'manda o e-mail', agente: 'financas', desde: T, claudeCode: true }], preparar });
+  const card = r.p.locator('.cv-msg.digitando .cv-aprov');
+  await card.waitFor();
+  assert.equal(await card.getAttribute('data-id'), 'a1b2c3d4e5f60718');
+  assert.equal(await card.locator('.cv-aprov-sim').isVisible(), true);
+  assert.ok(pedidos.includes('turno'), JSON.stringify(pedidos));
+  assert.ok(!pedidos.includes('-1'), 'turno retomado não começa do fim');
+});

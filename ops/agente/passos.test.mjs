@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -178,4 +178,20 @@ test("tool sem frase própria: o nome dela vai no detalhe, antes do argumento", 
   assert.equal(eventoDeTool("inicio", { toolName: "pluggy__extrato", toolCallId: "p", params: { conta: "itau" } }).detalhe, "pluggy__extrato · itau");
   assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "p", params: { id: "mcp:composio:composio__NOTION_SEARCH", args: { query: "ata" } } }).detalhe, "composio__NOTION_SEARCH · ata");
   assert.equal(eventoDeTool("inicio", { toolName: "web_search", toolCallId: "p", params: { query: "x" } }).detalhe, "x");
+});
+
+test("lerTurnoAtual: devolve os eventos desde o último inicio e a posição do fim, para retomar um turno depois do F5", (t) => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-turno-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  assert.deepEqual(lerTurnoAtual(estado, "s1"), { pos: 0, eventos: [] });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
+  registrarPasso(estado, "s1", { tipo: "passo", fase: "inicio", id: "a", rotulo: "velho" }, { agora: 2 });
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 3 });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 4 });
+  registrarPasso(estado, "s1", { tipo: "aprovacao", id: "a1b2c3d4e5f60718", titulo: "Mandar e-mail?" }, { agora: 5 });
+  const r = lerTurnoAtual(estado, "s1");
+  assert.deepEqual(r.eventos.map((e) => e.tipo), ["inicio", "aprovacao"]);
+  assert.equal(r.pos, lerPassos(estado, "s1", -1).pos);
+  // Turno já acabado: nada a retomar.
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 6 });
+  assert.deepEqual(lerTurnoAtual(estado, "s1").eventos, []);
 });
