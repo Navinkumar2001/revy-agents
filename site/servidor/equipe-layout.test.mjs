@@ -13,19 +13,19 @@ import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
 
-async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 900, rotas, semear } = {}) {
+async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 900, rotas, semear, agentes, conversas, escuro = false, tema } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'equipe-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: {} }));
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: agentes ?? { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   if (marcas) {
     await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' } } }));
     await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'gmail.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="red"/></svg>');
   }
   const aprovacoes = registroEmMemoria(); if (semear) await semear(aprovacoes);
-  const s = criarServidor({ raiz, aprovacoes, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
+  const s = criarServidor({ raiz, aprovacoes, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }), ...(conversas && { conversas }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -34,26 +34,29 @@ async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 
   const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
+  if (escuro) await ctx.addInitScript(() => { localStorage.setItem('revy-tema', 'dark'); });
   if (rotas) await rotas(ctx);
-  const p = await ctx.newPage(); await p.goto(url + '/'); await p.waitForSelector('.equipe .ag');
+  const p = await ctx.newPage(); await p.goto(url + '/'); await p.waitForSelector('.equipe .eq-link');
   return p;
 }
 
-test('dono: dois cartões, Finanças sem .contas vazio, link para a conversa e aside vazio', { skip: !CHROME, timeout: 60000 }, async t => {
+test('dono: duas linhas, Finanças sem .contas vazio, link para a conversa e aside vazio', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
-  assert.equal(await p.locator('.equipe a.ag:not(.novo)').count(), 2);
+  assert.equal(await p.locator('.equipe a.eq-link').count(), 2);
   assert.equal(await p.locator('h1#t-equipe').textContent(), 'Equipe');
   assert.equal(await p.locator('#t-espera').textContent(), 'Esperando você');
-  const fin = p.locator('.ag', { hasText: 'Finanças' });
+  const fin = p.locator('.eq-link', { hasText: 'Finanças' });
   assert.equal(await fin.getAttribute('href'), '/conversa?agente=financas');
-  assert.equal(await fin.locator('.contas').count(), 0);
-  assert.equal(await p.locator('.ag.novo').isVisible(), true);
-  assert.equal(await p.locator('.ag.novo').getAttribute('href'), '/agentes/novo');
+  assert.equal(await p.locator('.contas, .brand-chip, .tag').count(), 0, 'sem contas nem "tudo certo" na linha');
+  const mais = p.getByRole('link', { name: 'Novo agente' });
+  assert.equal(await mais.isVisible(), true);
+  assert.equal(await mais.getAttribute('href'), '/agentes/novo');
+  assert.equal(await p.locator('.eq-link', { hasText: 'Novo agente' }).count(), 0, 'o cartão Novo agente saiu da lista');
   await p.waitForFunction(() => document.getElementById('espera').textContent.includes('Nada esperando por você.'));
   assert.equal((await p.locator('#espera .nada').textContent()).trim(), 'Nada esperando por você.');
 });
 
-test('dono: cada cartão tem o botão Configurar, visível, focável e que leva a /agente?id=', { skip: !CHROME, timeout: 60000 }, async t => {
+test('dono: cada linha tem o botão Configurar, visível, focável e que leva a /agente?id=', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   for (const [nome, id] of [['Revy', 'revy'], ['Finanças', 'financas']]) {
     const b = p.getByRole('link', { name: `Configurar ${nome}` });
@@ -75,26 +78,28 @@ test('dono: cada cartão tem o botão Configurar, visível, focável e que leva 
 
 test('colaborador: sem botão Configurar', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { dono: false });
-  assert.equal(await p.locator('.ag-config').count(), 0);
+  assert.equal(await p.locator('.eq-config').count(), 0);
 });
 
-test('celular 390x844: .equipe em 2 colunas e o aside abaixo', { skip: !CHROME, timeout: 60000 }, async t => {
+test('celular 390x844: uma coluna, sem rolagem lateral e o aside abaixo', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 390, altura: 844 });
-  const colunas = await p.locator('.equipe').evaluate(e => getComputedStyle(e).gridTemplateColumns.split(' ').length);
-  assert.equal(colunas, 2);
-  const { fundo, topo } = await p.evaluate(() => ({ fundo: document.querySelector('.equipe').getBoundingClientRect().bottom, topo: document.querySelector('aside').getBoundingClientRect().top }));
-  assert.ok(topo > fundo, `aside (${topo}) abaixo de .equipe (${fundo})`);
+  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, topo: document.querySelector('aside').getBoundingClientRect().top, fundo: document.querySelector('.equipe').getBoundingClientRect().bottom, alturaLinha: document.querySelector('.eq-item:not(.eq-revy)').getBoundingClientRect().height }));
+  assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
+  assert.ok(c.topo > c.fundo, `aside (${c.topo}) abaixo da lista (${c.fundo})`);
+  assert.ok(c.alturaLinha >= 56, 'linha confortável para o dedo');
 });
 
-test('colaborador: só o cartão da Revy', { skip: !CHROME, timeout: 60000 }, async t => {
+test('colaborador: só a linha da Revy, sem "+" nem engrenagem', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { dono: false });
-  assert.equal(await p.locator('.equipe a.ag:not(.novo)').count(), 1);
-  assert.equal(await p.locator('.ag').first().getAttribute('href'), '/conversa?agente=revy');
-  assert.equal(await p.locator('.ag .faz').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
-  assert.equal(await p.locator('.ag.novo').isHidden(), true);
+  assert.equal(await p.locator('.equipe a.eq-link').count(), 1);
+  assert.equal(await p.locator('.eq-link').first().getAttribute('href'), '/conversa?agente=revy');
+  assert.equal(await p.locator('.eq-link .eq-previa').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
+  assert.equal(await p.locator('#novo-agente').isHidden(), true);
+  assert.equal(await p.getByRole('link', { name: 'Novo agente' }).count(), 0);
+  assert.equal(await p.locator('.eq-grupo').count(), 0);
 });
 
-test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .cracha no cartão; decidir tira a linha', { skip: !CHROME, timeout: 60000 }, async t => {
+test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .eq-cracha na linha; decidir tira a linha', { skip: !CHROME, timeout: 60000 }, async t => {
   const decididos = [];
   const pedido = { id: 'ap1', agente: 'financas', caminho: 'telegram', titulo: 'Pagar a conta <b>de luz</b>?', criado: Date.now() - 120000, expira: Date.now() + 3600000 };
   const p = await subir(t, { rotas: async ctx => {
@@ -102,15 +107,15 @@ test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .cracha no cart
     await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pendentes } }));
     await ctx.route('**/api/aprovacoes/decidir', r => { decididos.push({ csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() }); pendentes = []; r.fulfill({ json: { ok: true } }); });
   } });
-  const fin = p.locator('a.ag', { hasText: 'Finanças' });
-  assert.equal((await fin.locator('.cracha').textContent()).trim(), '1');
-  assert.match(await fin.locator('.tag').textContent(), /espera você/);
-  assert.equal(await p.locator('a.ag', { hasText: 'Revy' }).locator('.cracha').count(), 0);
-  assert.match(await p.locator('a.ag', { hasText: 'Revy' }).locator('.tag').textContent(), /tudo certo/);
-  assert.equal(await p.locator('a.ag', { hasText: 'Revy' }).locator('.faz').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
-  // O CSP bloqueia style="...": tamanho do avatar e cor do estado têm de vir por CSSOM e classes.
-  assert.equal(await fin.locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 160);
-  assert.notEqual(await fin.locator('.tag').evaluate(e => getComputedStyle(e).color), await p.locator('a.ag', { hasText: 'Revy' }).locator('.tag').evaluate(e => getComputedStyle(e).color));
+  const fin = p.locator('a.eq-link', { hasText: 'Finanças' });
+  assert.equal(await fin.locator('.eq-cracha > [aria-hidden]').textContent(), '1');
+  assert.equal(await fin.locator('.eq-cracha .so-leitor').textContent(), '1 pedido esperando você', 'o crachá tem nome acessível');
+  assert.notEqual(await fin.locator('.eq-cracha').evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', 'cor de estado');
+  assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-cracha').count(), 0);
+  assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-previa').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
+  // O CSP bloqueia style="...": o tamanho do avatar tem de vir por CSSOM.
+  assert.equal(await fin.locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 48);
+  assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 64);
   const linha = p.locator('#espera .aviso');
   assert.equal(await linha.count(), 1);
   assert.equal(await linha.locator('p').textContent(), 'Pagar a conta <b>de luz</b>?'); // texto escapado
@@ -121,14 +126,8 @@ test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .cracha no cart
   assert.equal(decididos.length, 1);
   assert.deepEqual(decididos[0].corpo, { id: 'ap1', decisao: 'aceitar' });
   assert.ok(decididos[0].csrf);
-  assert.equal(await fin.locator('.cracha').count(), 0);
+  assert.equal(await fin.locator('.eq-cracha').count(), 0);
   assert.match(await p.locator('#espera').textContent(), /Nada esperando por você/);
-});
-
-test('cartão da Revy mostra a marca baixada da conta (imagem /marcas/composio/gmail.svg)', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { marcas: true });
-  const img = p.locator('a.ag', { hasText: 'Revy' }).locator('.contas .brand-chip image');
-  assert.equal(await img.getAttribute('href'), '/marcas/composio/gmail.svg');
 });
 
 test('decisão que falha: a linha fica, os botões voltam e o erro aparece', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -165,9 +164,9 @@ test('aside: pedido real de uma entrada do dono (ana--financas) aparece no cart�
   assert.match(await p.locator('#espera .aviso p').textContent(), /joao@x.com/);
   assert.equal(await p.locator('#espera .aviso strong').textContent(), 'Finanças');
   assert.equal(await p.locator('#espera .aviso').getAttribute('aria-label'), 'Pedido de Finanças');
-  const fin = p.locator('a.ag', { hasText: 'Finanças' });
-  assert.equal((await fin.locator('.cracha').textContent()).trim(), '1');
-  assert.equal(await p.locator('a.ag', { hasText: 'Revy' }).locator('.cracha').count(), 0);
+  const fin = p.locator('a.eq-link', { hasText: 'Finanças' });
+  assert.equal(await fin.locator('.eq-cracha > [aria-hidden]').textContent(), '1');
+  assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-cracha').count(), 0);
   const rosto = await p.locator('#espera .aviso .ag-av').innerHTML(), rostoCartao = await fin.locator('.ag-av').innerHTML();
   assert.ok(rosto.length > 0 && rostoCartao.length > 0);
 });
@@ -177,7 +176,7 @@ test('aside: pedido de agente apagado mostra "Agente apagado" com o rosto da Rev
   const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
   await p.locator('#espera .aviso').waitFor();
   assert.equal(await p.locator('#espera .aviso strong').textContent(), 'Agente apagado');
-  assert.equal(await p.locator('#espera .aviso .ag-av').getAttribute('data-p') ?? 'revy', await p.locator('a.ag', { hasText: 'Revy' }).locator('.ag-av').getAttribute('data-p') ?? 'revy');
+  assert.equal(await p.locator('#espera .aviso .ag-av').getAttribute('data-p') ?? 'revy', await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.ag-av').getAttribute('data-p') ?? 'revy');
 });
 
 test('aside: pedido de colaborador mostra "Ana pediu pelo Finanças: título" e Aceitar decide por POST mesmo com caminho painel', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -248,7 +247,7 @@ test('Esperando você: card com tela vira "Aprovar spec e tela: <título>"; sem 
 test('módulo desligado: /api/esteira/esperando dá 404 e a Equipe desenha sem erro no console', { skip: !CHROME, timeout: 60000 }, async t => {
   const erros = [];
   const p = await subir(t, { rotas: async ctx => { ctx.on('page', pg => pg.on('pageerror', e => erros.push(e.message))); } });
-  assert.equal(await p.locator('.equipe a.ag:not(.novo)').count(), 2);
+  assert.equal(await p.locator('.equipe a.eq-link').count(), 2);
   assert.equal(await p.locator('#espera .nada').textContent(), 'Nada esperando por você.');
   assert.deepEqual(erros, []);
 });
@@ -281,3 +280,101 @@ for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) {
     });
   }
 }
+
+// A lista: ordem, grupos, hora, prévia e banco fora.
+const reg = (nome, personagem, extra = {}) => ({ nome, personagem, faz: `Faz coisas de ${nome}.`, instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00.000Z', ...extra });
+const REGISTRO = { agentes: {
+  ana: reg('Ana', 'agenda', { papel: 'Agente', grupo: 'Trabalho', criadoEm: '2026-12-01T00:00:01.000Z' }),
+  vic: reg('Vic', 'financas', { grupo: 'Pessoal', criadoEm: '2026-12-01T00:00:02.000Z' }),
+  solto: reg('Solto', 'ideias', { papel: 'Ajudante', criadoEm: '2026-12-01T00:00:03.000Z' }),
+  calvin: reg('Calvin', 'carreira', { papel: 'Escritor', grupo: 'Trabalho', criadoEm: '2026-12-01T00:00:04.000Z' }),
+  paty: reg('Paty', 'vendas', { papel: 'Secretária', grupo: 'trabalho', criadoEm: '2026-12-01T00:00:05.000Z' }),
+  bob: reg('Bob', 'atendimento', { grupo: 'Ácidos', criadoEm: '2026-12-01T00:00:06.000Z' }),
+  zeca: reg('Zeca', 'divulgacao', { criadoEm: '2026-12-01T00:00:07.000Z' }),
+} };
+const meioDia = (dias) => { const d = new Date(); d.setDate(d.getDate() + dias); d.setHours(12, 0, 0, 0); return d.toISOString(); };
+
+test('ordem: Revy em destaque, soltos sem título, grupos em ordem alfabética, criação dentro do grupo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { agentes: REGISTRO.agentes });
+  assert.deepEqual(await p.locator('.eq-link .eq-nome b').allTextContents(), ['Revy', 'Solto', 'Zeca', 'Bob', 'Vic', 'Ana', 'Calvin', 'Paty']);
+  assert.deepEqual(await p.locator('.eq-grupo h2').allTextContents(), ['Ácidos', 'Pessoal', 'Trabalho']);
+  assert.equal(await p.locator('.eq-revy').count(), 1);
+  assert.equal(await p.locator('.eq-revy .eq-nome b').textContent(), 'Revy');
+  // Revy e soltos ficam na lista de cima, sem título; os grupos têm o deles.
+  assert.equal(await p.locator('.equipe > .eq-lista .eq-nome b').count(), 3);
+  assert.deepEqual(await p.locator('.eq-papel').allTextContents(), ['Ajudante', 'Agente', 'Escritor', 'Secretária']);
+});
+
+test('link da linha e engrenagem são irmãos, e a engrenagem tem alvo de 40px', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  assert.equal(await p.locator('a a').count(), 0, 'nenhum link dentro de link');
+  const item = p.locator('.eq-item', { hasText: 'Finanças' });
+  assert.equal(await item.locator(':scope > a').count(), 2);
+  const caixa = await item.locator('.eq-config').boundingBox();
+  assert.ok(caixa.width >= 40 && caixa.height >= 40);
+  const [l, g] = await Promise.all([item.locator('.eq-link').boundingBox(), item.locator('.eq-config').boundingBox()]);
+  assert.ok(l.x + l.width <= g.x + 0.5, 'a engrenagem não cobre o link');
+});
+
+test('hora e prévia: hoje, ontem, dia da semana, data; "Você:" nas minhas; sem conversa vale o "faz" e sem hora', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ultimas = { revy: { quando: meioDia(0), texto: 'Bom dia', minha: false }, ana: { quando: meioDia(-1), texto: 'Fechado', minha: true }, vic: { quando: meioDia(-3), texto: 'Sobrou dinheiro', minha: false }, bob: { quando: meioDia(-20), texto: 'Faz tempo', minha: false } };
+  const p = await subir(t, { agentes: REGISTRO.agentes, conversas: { ultimasPorAgente: async () => ultimas } });
+  const linha = (nome) => p.locator('.eq-item', { hasText: nome });
+  const dd = (iso) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  assert.equal(await linha('Revy').locator('time').textContent(), '12:00');
+  assert.equal(await linha('Ana').locator('time').textContent(), 'ontem');
+  assert.match(await linha('Vic').locator('time').textContent(), /^(dom|seg|ter|qua|qui|sex|sáb)$/);
+  assert.equal(await linha('Bob').locator('time').textContent(), dd(ultimas.bob.quando));
+  assert.equal(await linha('Revy').locator('.eq-previa').textContent(), 'Bom dia');
+  assert.equal(await linha('Ana').locator('.eq-previa').textContent(), 'Você: Fechado');
+  assert.equal(await linha('Calvin').locator('time').count(), 0, 'sem mensagem, sem hora');
+  assert.equal(await linha('Calvin').locator('.eq-previa').textContent(), 'Faz coisas de Calvin.');
+});
+
+test('prévia com HTML vira texto: nada é desenhado nem executado', { skip: !CHROME, timeout: 60000 }, async t => {
+  const sujo = '<img src=x onerror="window.__xss=1"> <b>oi</b>';
+  const p = await subir(t, { conversas: { ultimasPorAgente: async () => ({ revy: { quando: meioDia(0), texto: sujo, minha: false }, financas: { quando: meioDia(0), texto: sujo, minha: true } }) } });
+  assert.equal(await p.locator('.eq-previa').first().textContent(), sujo);
+  assert.equal(await p.locator('.eq-previa img, .eq-previa b').count(), 0);
+  await p.waitForTimeout(200);
+  assert.equal(await p.evaluate(() => window.__xss), undefined);
+});
+
+test('banco fora (erro ou parado): a lista abre igual, sem hora, com o "faz", e sem esperar', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const conversas of [{ ultimasPorAgente: async () => { throw Object.assign(new Error('Banco fora do ar.'), { status: 503 }); } }, { ultimasPorAgente: () => new Promise(() => {}) }, undefined]) {
+    const t0 = Date.now();
+    const p = await subir(t, { conversas });
+    assert.ok(Date.now() - t0 < 5000, 'não ficou esperando o banco');
+    assert.equal(await p.locator('.eq-link').count(), 2);
+    assert.equal(await p.locator('.eq-item time').count(), 0);
+    assert.equal(await p.locator('.eq-item', { hasText: 'Finanças' }).locator('.eq-previa').textContent(), 'Cuida do dinheiro.');
+  }
+});
+
+test('celular 390x844 com a lista cheia: sem rolagem lateral, nome e papel longos com reticências', { skip: !CHROME, timeout: 60000 }, async t => {
+  const agentes = { ...REGISTRO.agentes, longo: reg('Atendimento da loja do centro de São Paulo', 'atendimento', { papel: 'Coordenador geral', grupo: 'Trabalho' }) };
+  const p = await subir(t, { agentes, largura: 390, altura: 844, conversas: { ultimasPorAgente: async () => ({ longo: { quando: meioDia(0), texto: 'x'.repeat(140), minha: false } }) } });
+  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, estoura: [...document.querySelectorAll('.eq-item')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5).length }));
+  assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
+  assert.equal(c.estoura, 0);
+  const nome = p.locator('.eq-item', { hasText: 'Atendimento da loja' }).locator('.eq-nome b');
+  assert.ok(await nome.evaluate(e => e.scrollWidth > e.clientWidth), 'nome cortado com reticências');
+  assert.equal(await nome.evaluate(e => getComputedStyle(e).textOverflow), 'ellipsis');
+  const gear = await p.locator('.eq-config').first().evaluate(e => ({ o: getComputedStyle(e).opacity, w: e.getBoundingClientRect().width }));
+  assert.ok(gear.w >= 40);
+});
+
+for (const [largura, altura, escuro, arquivo] of [[1440, 900, true, 'inicio-1440-escuro'], [1440, 900, false, 'inicio-1440-claro'], [1920, 1000, true, 'inicio-1920-escuro'], [390, 844, true, 'inicio-390-escuro']]) {
+  test(`foto ${arquivo}`, { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
+    const ultimas = { revy: { quando: meioDia(0), texto: 'Bom dia! Hoje você tem duas reuniões e uma fatura vencendo.', minha: false }, ana: { quando: meioDia(0), texto: 'Esse corte tá certo pra eu seguir?', minha: false }, calvin: { quando: meioDia(-1), texto: 'Certo. Tudo que eu escrever vai para a revisão.', minha: true }, paty: { quando: meioDia(-3), texto: 'Agenda desta semana tá leve: só terça.', minha: false }, vic: { quando: meioDia(-9), texto: 'Recuperação Dorme 7–8h.', minha: false } };
+    const pedido = { id: 'ap1', agente: 'ana', caminho: 'telegram', titulo: 'Enviar o resumo para o cliente?', criado: Date.now() - 120000, expira: Date.now() + 3600000 };
+    const p = await subir(t, { agentes: REGISTRO.agentes, largura, altura, escuro, conversas: { ultimasPorAgente: async () => ultimas }, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
+    await p.locator('#espera .aviso').waitFor(); await p.waitForTimeout(500);
+    await p.screenshot({ path: join(process.env.FOTOS, `${arquivo}.png`), fullPage: true });
+  });
+}
+test('foto inicio-so-revy (o caso de hoje)', { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
+  const p = await subir(t, { agentes: { a: reg('Finanças', 'financas', { criadoEm: '2026-12-01T00:00:01.000Z' }), b: reg('Desenvolvedor', 'trabalho', { criadoEm: '2026-12-01T00:00:02.000Z' }) }, largura: 1440, altura: 900, escuro: true, conversas: { ultimasPorAgente: async () => ({ revy: { quando: meioDia(0), texto: 'Anotado. Te lembro amanhã às 9h.', minha: false } }) } });
+  await p.waitForTimeout(500);
+  await p.screenshot({ path: join(process.env.FOTOS, 'inicio-so-revy.png'), fullPage: true });
+});
