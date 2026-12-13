@@ -2797,8 +2797,8 @@ test("mensagem no meio da etapa: a primeira fala depois do passo em curso entra 
   const dele = () => m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.role === "assistant").map((x) => x.texto);
   assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" }), { entregue: true });
   for (const e of [{ tipo: "texto", texto: "Vou ler o arquivo." }, { tipo: "passo", fase: "fim", id: "a" }, { tipo: "texto", texto: "Falta só o botão." }, { tipo: "texto", texto: "Sigo." }]) m.chamadas[0].aoEvento(e);
-  await ate(() => dele().length > 0);
-  assert.deepEqual(dele(), ["Falta só o botão."]);
+  await ate(() => dele().length > 1);
+  assert.deepEqual(dele(), ["Vou ler o arquivo.", "Falta só o botão."], "a que abre a etapa e a resposta; o resto fica em Ver passos");
   await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
 });
 
@@ -3253,4 +3253,45 @@ test("mensagens em qualquer hora: cada uma tem uma resposta na conversa, e só u
     assert.deepEqual(ditas.toSorted(), Array.from({ length: total }, (_, i) => `pergunta ${i + 1}?`).toSorted(), `semente ${semente}`);
     assert.equal((await tipos(banco, card.numero, "respondida")).some((e) => e.dados.desistiu), false);
   }
+});
+
+test("fala de andamento: a primeira na hora, a seguinte só 2 min depois, a comprida não, a resposta fura a espera e a final já dita não repete", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let relogio = 1_000_000;
+  const { m, dev } = comDevAberto(t, banco, { agora: () => relogio });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  const diz = (texto) => dev[0].o.aoEvento({ tipo: "texto", texto });
+  diz("Vou mudar a cor do botão.");
+  relogio += 119_000; diz("Segurada.");
+  await m.esteira.mensagem({ numero: card.numero, texto: "oi" });
+  dev[0].o.aoEvento(fimDePasso); diz("Oi! Já volto ao botão.");
+  relogio += 60_000; diz("Ainda segurada: a resposta também conta.");
+  relogio += 61_000; diz("x".repeat(401)); diz("O botão mudou.");
+  relogio += 121_000; diz("O botão mudou."); diz("Tudo pronto.");
+  dev[0].fechar({ texto: "Tudo pronto.\nCommit: Change the button", textos: ["Tudo pronto.\nCommit: Change the button"], erro: null });
+  await m.esteira.ocioso();
+  assert.deepEqual(falasDe(m), ["Vou mudar a cor do botão.", "Oi! Já volto ao botão.", "O botão mudou.", "Tudo pronto."]);
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("fala de andamento: no Grill nada sai no meio; a final de um turno seguido de outro sai sempre", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let grill;
+  const g = montar(t, banco, { rodar: { grill: async (o) => { grill = aberto(o); grill.abrir(); await nunca(); } } });
+  const card = await g.esteira.criarCard(PEDIDO);
+  await ate(() => grill);
+  grill.o.aoEvento({ tipo: "texto", texto: "Vou olhar o código." });
+  await g.esteira.cancelar(card.numero); await g.esteira.ocioso();
+  assert.deepEqual(falasDe(g), []);
+  const { m, dev } = comDevAberto(t, banco);
+  const outro = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  dev[0].o.aoEvento({ tipo: "texto", texto: "Começando." });
+  await m.esteira.mensagem({ numero: outro.numero, texto: "e aí?" });
+  dev[0].o.aoEvento({ tipo: "turno", texto: "Mudei a tela." });
+  dev[0].o.aoEvento({ tipo: "turno", texto: "Está tudo certo." });
+  dev[0].fechar({ texto: "Está tudo certo.", textos: ["Mudei a tela.", "Está tudo certo."], erro: null });
+  await m.esteira.ocioso();
+  assert.deepEqual(falasDe(m), ["Começando.", "Mudei a tela.", "Está tudo certo."]);
 });

@@ -49,6 +49,10 @@ const MAX_REPOS_NA_PERGUNTA = 6;
 const semRecomendada = (t) => t.replace(/\s*\((?:recommended|recomendad[oa])\)/gi, "");
 const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para mandar outro pedido.";
 const CARD_LIMPO = "Este card terminou há mais de uma semana e o trabalho dele já foi guardado. Abra uma Nova conversa para mandar outro pedido.";
+// Falas do agente no meio do trabalho que vão para a conversa: a primeira, e depois uma a cada 2 min, se curtas. O resto fica em
+// "Ver passos". Resposta ao dono e fala final não esperam.
+const ENTRE_FALAS = 2 * 60_000;
+const LIMITE_FALA = 400;
 const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Antes do próximo passo, responda a ele em texto, em português, em uma ou duas frases: o que entendeu e o que vai fazer. Depois siga o trabalho já contando com isso.]";
 const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto: uma ou duas frases dizendo o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
 // Vezes que o card parado reabre por uma mesma mensagem. Passou disso (o Dev acaba sem falar nada), a esteira avisa e desiste.
@@ -379,9 +383,10 @@ export function criarEsteira({
   // ele abrir. `enviadas`: entraram no meio. `aLer`: enviadas que o modelo ainda não leu. `lidas`: lidas e sem resposta; a próxima
   // fala responde a todas. `dadas`: todas as que este processo já recebeu, para nenhuma ir duas vezes. `ouvindo`: a próxima fala
   // vai para a conversa mesmo sem mensagem. `interrompida`: o turno foi cortado, o que vier dele não é resposta. `turnoFechado`: o
-  // último turno acabou e nada veio depois: o que está em `lidas` não foi lido. `gravando`: as falas em fila, na ordem.
+  // último turno acabou e nada veio depois: o que está em `lidas` não foi lido. `ditas` e `falouEm`: o que já foi para a conversa e
+  // quando. `gravando`: as falas em fila, na ordem.
   const ouvidos = () => ({
-    noPedido: [], espera: [], enviadas: [], aLer: [], lidas: [], dadas: new Set(), ouvindo: false, interrompida: false, turnoFechado: false, ditas: new Set(), gravando: null,
+    noPedido: [], espera: [], enviadas: [], aLer: [], lidas: [], dadas: new Set(), ouvindo: false, interrompida: false, turnoFechado: false, ditas: new Set(), falouEm: null, gravando: null,
   });
 
   function mandar(entrada, m, jaNaHora = false) {
@@ -418,6 +423,7 @@ export function criarEsteira({
   // sem resposta.
   function falar(card, entrada, fala, ids) {
     entrada.ditas.add(fala);
+    entrada.falouEm = agora();
     const antes = entrada.gravando;
     entrada.gravando = acompanhar((async () => {
       await antes;
@@ -426,19 +432,24 @@ export function criarEsteira({
     })());
   }
 
+  // Fala de andamento que pode ir agora. No Grill, nenhuma: ali ele conversa por perguntas.
+  const podeContar = (entrada, fala) => entrada.etapa !== "grill" && fala.length <= LIMITE_FALA && !entrada.ditas.has(fala)
+    && (entrada.falouEm === null || agora() - entrada.falouEm >= ENTRE_FALAS);
+
   // Os eventos do processo. A mensagem do meio do trabalho é lida quando o passo em curso acaba, ou no turno seguinte; a primeira
   // fala depois disso é a resposta.
   function ouvir(card, entrada, e) {
     if (entrada.encerrada) return;
     const leu = () => entrada.lidas.push(...entrada.aLer.splice(0));
-    const responder = (texto) => {
+    const dizerSe = (texto, pode) => {
       const fala = turno({ texto }).resposta;
-      if (!fala || (!entrada.ouvindo && !entrada.lidas.length)) return;
+      if (!fala || (!entrada.ouvindo && !entrada.lidas.length && !pode(fala))) return;
       entrada.ouvindo = false;
       falar(card, entrada, fala, entrada.lidas.splice(0));
     };
     if (e.tipo === "turno") {
-      if (e.texto) responder(e.texto);
+      // A última fala do último turno é o `concluir` que grava; se ainda há mensagem por ler, vem outro turno e esta sairia perdida.
+      if (e.texto) dizerSe(e.texto, (fala) => entrada.aLer.length > 0 && !entrada.ditas.has(fala));
       leu();
       entrada.interrompida = false; entrada.turnoFechado = true;
       return;
@@ -446,7 +457,7 @@ export function criarEsteira({
     entrada.turnoFechado = false;
     if (entrada.interrompida) return;
     if (e.tipo === "passo" && e.fase === "fim") leu();
-    else if (e.tipo === "texto") responder(e.texto);
+    else if (e.tipo === "texto") dizerSe(e.texto, (fala) => podeContar(entrada, fala));
   }
 
   // Vagas: no máximo `freios.processos` vivos, 1 em segundo plano e 1 com o Gustavo. A outra etapa com o Gustavo parada numa
@@ -684,7 +695,6 @@ export function criarEsteira({
       const junta = etapa === "dev" && card.pr ? await ciclo.trazerPadrao?.({ conversa: card.conversa }) : null;
       if (junta?.erro) console.error(`esteira: não conferi o conflito do card ${numero} com a padrão: ${junta.erro}`);
       const conflitos = junta?.conflitos ?? [];
-      entrada.ouvindo = retorno?.origem === "dono";
       const despacho = randomUUID();
       const sessao = retomar && card.sessao ? card.sessao : randomUUID();
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });

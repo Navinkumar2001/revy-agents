@@ -44,6 +44,7 @@ const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(
 
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
+const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
 // `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
 // designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
@@ -66,6 +67,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       `Grave ${spec} com a seção "## Critérios de aceite": cada critério numerado e com "Como verificar:".`,
       'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada.',
       "Não abra issue em lugar nenhum.",
+      CONTE_O_QUE_FAZ,
     ].join("\n");
   }
   if (etapa === "design") {
@@ -76,6 +78,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
       "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
+      CONTE_O_QUE_FAZ,
       ...(extras.designAnterior ? [`A versão anterior da tela está em \`${extras.designAnterior}\`: parta dela e grave a nova em design.html.`] : []),
     ].join("\n");
   }
@@ -90,6 +93,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       "Não faça commit nem push: o servidor commita.",
       SEM_ATALHO,
+      CONTE_O_QUE_FAZ,
       "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
     ].join("\n");
   }
@@ -107,6 +111,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
       "- C2 [fail] <título curto> — evidence: <o que viu>",
       "Antes de terminar, pare o que você subiu.",
+      CONTE_O_QUE_FAZ,
     ].join("\n");
   }
   if (etapa === "review") {
@@ -120,6 +125,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "- R2 [non-blocking] src/b.mjs:40 — <texto>",
       "Sem achado, escreva a linha `None.` na seção.",
       "Bloqueante é só o que quebra um critério de aceite, a checagem, segurança ou dado; estilo e gosto são não bloqueantes.",
+      CONTE_O_QUE_FAZ,
     ];
     const desc = (extras.descartados ?? []).map(textoDoItem).filter(Boolean);
     if (desc.length) linhas.push(`O dono já descartou estes achados; não repita: ${desc.join("; ")}.`);

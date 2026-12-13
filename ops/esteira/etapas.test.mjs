@@ -363,3 +363,12 @@ test("ultimoRetorno: checagem vermelha depois de uma volta do CI ou dos comentá
     assert.deepEqual(ultimoRetorno([v, naoPassou, vermelha]).pendente, v.dados, origem);
   }
 });
+
+test("toda etapa menos o Grill pede para contar o que faz em português simples; no Dev, a linha Commit: segue por último na nota", () => {
+  for (const etapa of ["produto", "design", "dev", "qa", "review"]) {
+    assert.match(pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", mensagens: [] }), /fale com o dono em português simples[^\n]*uma frase ao começar/, etapa);
+  }
+  assert.doesNotMatch(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] }), /uma frase ao começar/);
+  const dev = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [] });
+  assert.match(dev, /A última linha da sua resposta é `Commit: [^\n]*\n\nPedido do card/);
+});
