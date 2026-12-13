@@ -606,6 +606,106 @@ test('esteira: plano para aprovar vem renderizado, sem HTML do modelo, e Aprovar
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/aprovar').corpo, { numero: 7 });
 });
 
+// O clique não espera o servidor: o cartão de trabalho entra na hora, e some quando a etapa aparece com os passos dela.
+// A aba que ganha foco durante a abertura relia a lista antes de saber o agente: a da Revy entrava por cima da dele.
+test('aba que volta no meio da abertura não troca a lista do agente pela da Revy', sem, async (t) => {
+  let soltarAgentes, soltarRevy; const agentes = new Promise((ok) => { soltarAgentes = ok; }), revy = new Promise((ok) => { soltarRevy = ok; });
+  let pedidosDaRevy = 0;
+  const abrindo = abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: async (p) => {
+    await stubEsteira({ card: CARD() })(p);
+    await p.route((u) => new URL(u).pathname === '/api/agentes', async (x) => { await agentes; await x.fallback(); });
+    // O primeiro pedido da lista da Revy é o da própria abertura; o segundo, se vier, é o da aba que voltou, e demora.
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && !new URL(u).search, async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
+    const espera = p.waitForRequest((q) => new URL(q.url()).pathname === '/api/agentes');
+    espera.then(async () => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); soltarAgentes(); });
+  } });
+  const r = await abrindo;
+  await r.p.locator('.hist-item', { hasText: 'Fazer a tela X' }).waitFor();
+  soltarRevy(); await r.p.waitForTimeout(400);
+  assert.ok((await titulos(r.p)).includes('Fazer a tela X'));
+  assert.equal(pedidosDaRevy, 1);
+});
+
+// Nada do que já está na tela é refeito quando chega mensagem: refazer piscava, pulava e desligava a escrita por um instante.
+test('esteira: mensagem nova só se acrescenta; as de antes e os passos ao vivo ficam no lugar', sem, async (t) => {
+  const estado = { card: CARD(), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos' }] };
+  let extra = [];
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+      const resposta = await x.fetch(), corpo = await resposta.json();
+      for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = [...c.mensagens, ...extra];
+      await x.fulfill({ response: resposta, json: corpo });
+    });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.evaluate(() => {
+    window.__saiu = 0; for (const e of document.querySelectorAll('#conversa > .cv-msg')) e.__antes = true;
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.removedNodes) if (n.__antes) window.__saiu++; }).observe(document.getElementById('conversa'), { childList: true });
+  });
+  const antes = await r.p.locator('#conversa > .cv-msg').count();
+  extra = [{ role: 'assistant', texto: 'Qual cor?' }, { role: 'user', texto: 'Azul' }];
+  estado.card = CARD({}, { atualizado: '2026-12-10T15:01:00Z' });
+  await r.p.locator('.cv-msg.user', { hasText: 'Azul' }).waitFor();
+  assert.equal(await r.p.locator('#conversa > .cv-msg').count(), antes + 2);
+  assert.equal(await r.p.evaluate(() => window.__saiu), 0);
+  assert.equal(await r.p.locator('#conversa > .cv-msg').last().evaluate((e) => e.classList.contains('digitando')), true);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: Aprovar mostra o cartão trabalhando no clique, e erro devolve a aprovação', sem, async (t) => {
+  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO }, PARA_APROVAR) };
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
+  let soltar, resposta = { status: 500, contentType: 'application/json', body: JSON.stringify({ erro: 'Não deu.' }) };
+  await r.p.route('**/api/esteira/aprovar', async (rota) => { await new Promise((ok) => { soltar = ok; }); await rota.fulfill(resposta); });
+  const aprovar = r.p.getByRole('button', { name: 'Aprovar', exact: true }), cartao = r.p.locator('#esteira-ponta .es-espera .cv-cartao[data-estado=trabalhando]');
+  await aprovar.click();
+  await cartao.waitFor(); // a resposta ainda está presa
+  assert.match(await cartao.innerText(), /Trabalhando\s+Começando…/);
+  assert.equal(await aprovar.isVisible(), false);
+  soltar();
+  await cartao.waitFor({ state: 'detached' });
+  assert.equal(await aprovar.isEnabled(), true);
+  resposta = { status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) };
+  await aprovar.click(); await cartao.waitFor();
+  estado.card = CARD({}, { estado: 'na-fila', atualizado: new Date().toISOString() }); soltar();
+  await r.p.locator('#faixa-esteira [aria-current="step"]', { hasText: 'Fazer' }).waitFor();
+  assert.equal(await cartao.count(), 1);
+  assert.equal(await r.p.locator('.es-aprovacao').count(), 0);
+  await foto(r.p, 'comecando.png');
+});
+
+test('esteira: na lista, a bolinha diz o estado do card: vermelha, amarela ou cinza, com o nome na dica', sem, async (t) => {
+  const estado = { card: CARD() };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route('**/api/esteira/cards**', (x) => x.fulfill({ json: { cards: [{ ...estado.card.card }, { ...estado.card.card, numero: 8, conversa: ID(8), estado: 'travou' }] } }));
+  } });
+  const item = r.p.locator('.hist-item.atual'), bola = item.locator('.hist-bola');
+  const cor = () => bola.evaluate((e) => getComputedStyle(e).backgroundColor), token = (n) => r.p.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, n);
+  await item.locator('.hist-bola[data-bola=trabalhando]').waitFor();
+  assert.equal(await cor(), await token('--error'));
+  assert.equal(await bola.getAttribute('title'), 'Trabalhando');
+  assert.doesNotMatch(await item.innerText(), /trabalhando/i);
+  assert.match(await item.locator('.hist-abrir').getAttribute('aria-label'), /Trabalhando/);
+  // Pergunta aberta com a etapa ainda viva: é a vez da pessoa.
+  estado.card = CARD({}, { estado: 'grill', esperandoVoce: true, atualizado: '2026-12-10T15:02:00Z' });
+  await item.locator('.hist-bola[data-bola=voce]').waitFor();
+  assert.equal(await cor(), await token('--warn'));
+  await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await r.p.waitForTimeout(400); await foto(r.p, 'lista-bolinhas.png');
+  estado.card = CARD({}, { estado: 'na-fila', atualizado: '2026-12-10T15:03:00Z' });
+  await item.locator('.hist-bola[data-bola=fila]').waitFor();
+  estado.card = CARD({}, { estado: 'feito', atualizado: '2026-12-10T15:04:00Z' });
+  await bola.waitFor({ state: 'detached' });
+});
+
+test('esteira: card parado pelo limite diz quando continua', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'na-fila', motivo: 'limite da conta pessoal', retomarEm: new Date(Date.now() + 3600_000).toISOString() }) }) });
+  await r.p.locator('#esteira-ponta .es-espera').waitFor();
+  assert.match(await r.p.locator('#esteira-ponta .es-espera').innerText(), /O limite de uso acabou\. Continuo sozinho .*\d\d:\d\d\./);
+  assert.equal(await r.p.locator('#esteira-ponta .cv-cartao').count(), 0);
+});
+
 test('esteira: Pedir mudança manda o texto para /api/esteira/mudar', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) }) });
   await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
@@ -665,7 +765,7 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
 });
 
-test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Esc passa na frente', sem, async (t) => {
+test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Esc faz ele parar, e a resposta entra na conversa', sem, async (t) => {
   const passo = (id, fase) => ({ tipo: 'passo', fase, id, rotulo: 'Rodando um comando', ...(fase === 'fim' && { ms: 5, ok: true }) });
   const estado = { card: CARD(), lote: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, passo('a', 'inicio')], pos: 1 };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
@@ -680,7 +780,7 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   const mandar = async (texto) => { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); await r.p.locator('.cv-msg.user', { hasText: texto }).waitFor(); };
   await mandar('da uma paradinha');
   const fila = r.p.locator('.cv-msg.user.na-fila');
-  assert.match(await fila.innerText(), /Na fila · Esc para passar na frente/);
+  assert.match(await fila.innerText(), /Na fila · Esc para ele parar e te ouvir/);
   await foto(r.p, 'esteira-na-fila.png');
   // O passo termina e começa outro: o agente leu.
   estado.lote = [passo('a', 'fim'), passo('b', 'inicio')]; estado.pos = 2;
@@ -690,7 +790,16 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   await r.p.keyboard.press('Escape');
   assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
   await fila.waitFor({ state: 'detached' });
-  assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'passar na frente não manda a mensagem de novo');
+  const ouvindo = r.p.locator('.cv-msg.user.ouvindo');
+  assert.match(await ouvindo.innerText(), /Ele parou para te ouvir/);
+  await foto(r.p, 'esteira-ouvindo.png');
+  assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'o Esc não manda a mensagem de novo');
+  // Um passo que ainda terminava não conta como resposta; a fala dele conta, e some o aviso.
+  estado.lote = [passo('b', 'fim'), { tipo: 'pensamento', texto: 'x' }]; estado.pos = 3;
+  await r.p.waitForTimeout(1000);
+  assert.equal(await ouvindo.count(), 1);
+  estado.lote = [{ tipo: 'texto', texto: 'Parei. Vou olhar isso.' }]; estado.pos = 4;
+  await ouvindo.waitFor({ state: 'detached' });
   assert.deepEqual(r.erros, []);
 });
 

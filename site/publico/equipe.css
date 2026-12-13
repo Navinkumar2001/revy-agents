@@ -1,27 +1,45 @@
-/* Tela Equipe: página larga em duas colunas (a equipe e o que espera o "sim"). Valores do mockup agentes-fiel. */
+/* Tela Equipe: página larga em duas colunas (a lista da equipe e o que espera o "sim"). Passando de 1240px o conjunto para de crescer,
+   para a lista não esticar e as linhas não ficarem vazias. */
+.casa .duas:has(.lado-espera){grid-template-columns:minmax(0,1.5fr) minmax(360px,1fr);max-width:1240px;margin-inline:auto}
+@media(max-width:1100px){.casa .duas:has(.lado-espera){grid-template-columns:minmax(0,1fr)}}
 .casa .brand-chip{width:32px;height:32px;border-radius:8px}
 .casa .brand-chip img,.casa .brand-chip svg{width:18px;height:18px}
 
-.equipe{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
-.ag-caixa{position:relative;display:flex;flex-direction:column}
-.ag-caixa>.ag{flex:1}
-.ag-config{position:absolute;top:10px;left:10px;z-index:1;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:var(--muted);transition:color .2s,background .2s}
-.ag-config svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.ag-config:hover{color:var(--ink);background:var(--raised)}
-.ag{position:relative;border-radius:16px;padding:22px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;color:inherit;transition:border-color .2s,transform .3s var(--mola);animation:sobe .45s var(--mola) both;animation-delay:calc(var(--i,0)*40ms)}
-.ag:hover{border-color:var(--line-forte);transform:translateY(-2px)}
-.ag .ag-av{border:0;border-radius:0;background:radial-gradient(closest-side,var(--raised),transparent);transition:transform .35s var(--mola)}
-.ag:hover .ag-av{transform:translateY(-3px) scale(1.03)}
-.ag b{font-size:21px;font-weight:650;letter-spacing:-.025em}
-.ag .faz{color:var(--muted);font-size:14px;line-height:1.6;flex:1}
-.ag .contas{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.novo{border:1px dashed var(--line-forte);background:none;backdrop-filter:none;justify-content:center;color:var(--muted)}
-.novo .mais{width:160px;height:160px;border-radius:50%;border:1px dashed var(--line-forte);display:grid;place-items:center}
-.novo .mais svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
-.novo b{color:var(--ink)}
+/* Lista da equipe: a Revy em destaque, os soltos e os grupos. Cada linha = rosto, nome + papel, hora, prévia, crachá. */
+.eq-topo{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 22px;min-height:var(--topo-h)}
+.casa{--topo-h:max(44px,calc(var(--tam-h1) * 1.2))}
+.eq-topo h1{margin:0}
+.eq-mais{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;border:1px solid var(--line-forte);background:var(--raised);color:var(--ink);transition:background .2s,border-color .2s}
+.eq-mais:hover{background:var(--hover);border-color:var(--ink)}
+.eq-mais svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.equipe{display:grid;gap:26px;align-content:start}
+.eq-lista{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.eq-grupo h2{margin:0 0 6px;padding:0 14px;color:var(--muted);font-size:13px;font-weight:650;letter-spacing:0}
+.eq-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 40px;align-items:center;gap:4px;border-radius:14px;transition:background .15s}
+.eq-item:hover,.eq-item:focus-within{background:var(--raised)}
+.eq-link{display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:"av nome hora" "av previa cracha";column-gap:14px;row-gap:3px;align-items:center;min-height:72px;padding:12px 4px 12px 14px;border-radius:14px;color:inherit}
+.eq-link:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
+.eq-link .ag-av{grid-area:av;border:0;background:none;border-radius:0;overflow:visible}
+.eq-nome{grid-area:nome;display:flex;align-items:baseline;gap:8px;min-width:0}
+.eq-nome b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:650;letter-spacing:-.015em}
+.eq-papel{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 8px;border:1px solid var(--line);border-radius:6px;color:var(--muted);font-size:12px;font-weight:600;line-height:18px}
+.eq-hora{grid-area:hora;justify-self:end;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.eq-previa{grid-area:previa;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13.5px}
+.eq-cracha{grid-area:cracha;justify-self:end;min-width:22px;height:22px;padding:0 7px;border-radius:11px;background:var(--amber);color:var(--bg);font:700 12px/22px var(--mono);text-align:center}
+.eq-config{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;color:var(--muted);opacity:0;transition:opacity .15s,color .15s,background .15s}
+.eq-item:hover .eq-config,.eq-config:focus-visible{opacity:1}
+.eq-config:hover{color:var(--ink);background:var(--hover)}
+.eq-config svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@media(hover:none){.eq-config{opacity:1}}
+/* A Revy: mesma linha, maior, sobre um painel um degrau acima */
+.eq-revy{background:var(--raised);border:1px solid var(--line);margin-bottom:8px}
+.eq-revy:hover,.eq-revy:focus-within{background:var(--hover)}
+.eq-revy .eq-link{grid-template-columns:64px minmax(0,1fr) auto;min-height:92px;padding:14px 4px 14px 18px;column-gap:16px}
+.eq-revy .eq-nome b{font-size:18px}
+.eq-revy .eq-previa{font-size:14px}
 
 /* Esperando você: um painel à direita, com um cartão por pedido (rosto de quem pediu) ou o estado vazio */
-.lado-espera{border-radius:16px;padding:18px 18px 20px;margin-top:calc(clamp(25px,2.3vw,34px)*1.25 + 22px)}
+.lado-espera{border-radius:16px;padding:18px 18px 20px;margin-top:calc(var(--topo-h) + 22px)}
 .espera-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
 .espera-cab h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
 .espera-n{min-width:26px;height:26px;padding:0 8px;border-radius:13px;background:var(--amber);color:var(--bg);font:700 13px/26px var(--mono);text-align:center}
@@ -47,19 +65,7 @@
 .aviso .acoes{margin-top:12px;gap:6px}
 .aviso .acao{min-height:40px}
 .aviso .erro{display:block;margin-top:8px;font-size:13px;font-weight:650;color:var(--red)}
-.ag .tag{display:inline-flex;gap:6px;align-items:center;font-size:13px;padding:3px 9px}
-.ag .cracha{position:absolute;top:14px;right:14px;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--amber);color:var(--bg);font:700 13px/24px var(--mono);text-align:center}
 
-@media(max-width:700px){
-  .equipe{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .ag{padding:14px 10px 16px;gap:8px}
-  .ag .ag-av,.novo .mais{width:96px!important;height:96px!important}
-  .ag b{font-size:18px}
-  .ag .faz{font-size:13px;line-height:1.5}
-}
-@media(prefers-reduced-motion:reduce){.ag{animation:none}.ag:hover .ag-av{transform:none}}
-:root:not([data-theme=light]) .ag .ag-av{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 16%,transparent),transparent)}
-.ag .tag.st-ok{--c:var(--green)}
-.ag .tag.st-espera{--c:var(--amber)}
 .card-esperando{color:inherit;text-decoration:none;transition:border-color .2s}
 .card-esperando:hover{border-color:var(--line-forte)}
+#sem-modelo{margin-bottom:16px}

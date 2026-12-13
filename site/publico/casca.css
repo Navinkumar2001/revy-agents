@@ -158,16 +158,16 @@ html{background:var(--bg)}
 @keyframes osso{to{background-position:-200% 0}}
 .osso.redondo{border-radius:50%}
 .carrega[aria-busy=true]>:not(.osso-tela),.carrega:not([aria-busy=true])>.osso-tela{display:none!important}
-/* Formas do esqueleto: cartão da Equipe, bloco de formulário e linha de lista, com as peças de dentro. */
+/* Formas do esqueleto: linha da Equipe (a da Revy em destaque), bloco de formulário e linha de lista, com as peças de dentro. */
 .osso-pilha{display:grid;gap:12px}
-.osso-cartao,.osso-bloco{border-radius:16px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
-.osso-cartao{padding:22px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;min-height:320px}
-.osso-cartao .osso-av{width:132px;height:132px}
+.osso-bloco{border-radius:16px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
 .osso-bloco{padding:22px;display:grid;gap:12px}
 .osso-linha{display:flex;align-items:center;gap:14px;padding:8px 0}
 .osso-linha>div{flex:1;min-width:0;display:grid;gap:7px}
 .osso-av{width:40px;height:40px;border-radius:50%;flex:none}
 .osso-av.grande{width:96px;height:96px}
+.equipe>.osso-linha{padding:13px 14px;gap:14px}.equipe .osso-av{width:48px;height:48px}
+.equipe>.osso-revy{margin-bottom:12px;padding:16px 18px;border-radius:14px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}.equipe .osso-revy .osso-av{width:60px;height:60px}
 .osso-ic{width:40px;height:40px;border-radius:10px;flex:none}
 .osso-titulo{width:min(160px,60%);height:20px}
 .osso-texto{width:70%;height:12px}
@@ -175,7 +175,6 @@ html{background:var(--bg)}
 .osso-campo{height:46px;border-radius:10px}
 .osso-caixa{height:110px;border-radius:10px}
 .osso-chave{width:44px;height:24px;border-radius:12px;flex:none}
-@media(max-width:700px){.osso-cartao{min-height:240px;padding:14px 10px 16px}.osso-cartao .osso-av{width:96px;height:96px}}
 /* Ação demorada (espera.mjs): o anel e o texto da etapa. Com movimento reduzido o giro para e o arco fica. */
 .anel{flex:none;overflow:visible}
 .anel-trilha{fill:none;stroke:var(--line-forte);stroke-width:2.4;opacity:.7}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml } from './esteira-conversa.mjs';
+import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -111,4 +111,25 @@ test('ondeDoCard: o projeto ou o nome do repo em palavras; o slug inteiro só na
   assert.deepEqual(ondeDoCard({ repo: 'dono/loja-nova', projeto: null }), { texto: 'Loja nova', dica: 'dono/loja-nova' });
   assert.deepEqual(ondeDoCard({ repo: 'dono/app-a', projeto: 'casa-azul' }), { texto: 'Casa azul', dica: 'dono/app-a · projeto casa-azul' });
   assert.deepEqual(ondeDoCard({ repo: null, projeto: null }), { texto: null, dica: '' });
+});
+
+test('esperaDoCard: na fila ou entre etapas mostra trabalho; no limite diz a hora da volta; parado, nada', () => {
+  const agora = new Date(2026, 11, 13, 5, 30), antes = (s) => new Date(agora - s * 1000).toISOString();
+  assert.deepEqual(esperaDoCard({ estado: 'na-fila', atualizado: antes(2) }, agora), { tipo: 'trabalhando', texto: 'Começando…' });
+  assert.deepEqual(esperaDoCard({ estado: 'fazendo', atualizado: antes(900) }, agora), { tipo: 'trabalhando', texto: 'Começando…' });
+  assert.equal(esperaDoCard({ estado: 'na-fila', atualizado: antes(200) }, agora).texto, 'Esperando a vez…');
+  const limite = { estado: 'na-fila', motivo: 'limite da conta pessoal' };
+  assert.deepEqual(esperaDoCard({ ...limite, retomarEm: new Date(2026, 11, 13, 9, 50).toISOString() }, agora), { tipo: 'volta', texto: 'O limite de uso acabou. Continuo sozinho às 09:50.' });
+  assert.equal(esperaDoCard({ ...limite, retomarEm: new Date(2026, 11, 14, 9, 50).toISOString() }, agora).texto, 'O limite de uso acabou. Continuo sozinho em 14/12, às 09:50.');
+  assert.equal(esperaDoCard({ ...limite, retomarEm: antes(5), atualizado: antes(2) }, agora).tipo, 'trabalhando');
+  for (const estado of ['spec-para-aprovar', 'grill', 'travou', 'feito', 'cancelado', 'pr-pronta']) assert.equal(esperaDoCard({ estado }, agora), null);
+  assert.equal(esperaDoCard(), null);
+});
+
+test('bolinhaDoCard: vermelha trabalhando, amarela com você (pergunta aberta inclusive), cinza na fila, nada no fim', () => {
+  for (const estado of ['grill', 'produto', 'fazendo']) assert.equal(bolinhaDoCard({ estado }), 'trabalhando');
+  assert.equal(bolinhaDoCard({ estado: 'grill', esperandoVoce: true }), 'voce');
+  for (const estado of ['spec-para-aprovar', 'travou', 'pr-pronta']) assert.equal(bolinhaDoCard({ estado }), 'voce');
+  assert.equal(bolinhaDoCard({ estado: 'na-fila' }), 'fila');
+  for (const estado of ['feito', 'cancelado', undefined]) assert.equal(bolinhaDoCard({ estado }), null);
 });

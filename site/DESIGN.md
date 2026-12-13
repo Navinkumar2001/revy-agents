@@ -88,7 +88,7 @@ importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`,
 - **Tema claro é o principal.** Escuro só por escolha. `tema.js` (no `<head>` de toda página) põe `data-theme="light"` no `<html>` e
   só tira se o `localStorage` guardar a escolha "dark"; o botão "Tema claro/escuro" fica no menu do perfil.
 - **Ação principal invertida**: no escuro, fundo branco e texto preto (`--accent` / `--on-accent`).
-- **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor.
+- **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor. Na lista de conversas a bolinha diz quem está com o card: `--error` com onda, trabalhando (luz de gravação); `--warn`, esperando você; cinza, na fila. Ali o texto vai na dica e no nome do botão, por pedido do dono.
 - **Canvas** (`mapa.mjs`) lê os papéis do CSS e repinta no evento `revy-tema`. O tipo do nó é dito pela forma.
 - Projetos escolhem a cor do crachá entre os tons da paleta (Branco a Preto).
 
@@ -157,6 +157,24 @@ Listas com separadores finos, descrição secundária e etiqueta de estado. Clic
 ### Conversation History, Typing and Proposals
 
 A página Conversa tem o histórico à esquerda em painel próprio (232px): título da primeira mensagem, hora e contagem, conversa ativa destacada, apagar por item e limpar o resto. Até (760px) o histórico vira faixa acima do chat. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
+
+### Quadro do Desenvolvedor
+
+Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?": mesma largura, mesmo título (Manrope 15px, peso 650, contagem apagada) e superfície um degrau fora do painel, sem contorno, raio 14px. No desktop o painel ocupa a altura da janela (até 1600px de largura) e as raias descem até o fim; com muitos cards rola dentro da raia, com o título fixo, e a página não rola. Cabeçalho compacto: seta de voltar (botão-ícone de 40px, "Voltar à conversa") e "Quadro" no tamanho de título de página; o nome do agente só vai no título da aba. O botão "Terminados N" só existe com card terminado e abre uma quarta raia igual, fechada a cada visita. O card é uma superfície `--raised` (raio 14px, respiro 16px): linha de estado em palavras (cor só em Plano para aprovar, Travou, Pronto para revisar), título em até 3 linhas e rodapé apagado com repo, conta e "há 3 min". Quem trabalha leva um ponto vermelho com onda de luz de gravação (parada com movimento reduzido). Conversas e rotinas sem card ficam numa linha discreta "Também rodando" no rodapé do painel. Até 760px as raias empilham, as vazias somem e a página rola.
+
+### Equipe (página inicial)
+
+Uma lista, não uma grade de cartões. À esquerda a lista de agentes; à direita "Esperando você" (aprovações e cards, um painel de vidro). Passando de 1240px de largura o conjunto para de crescer e fica centrado (lista 1.5fr, painel 1fr), para a linha não ficar com um vazio enorme entre a prévia e a hora; abaixo de 1100px as duas colunas empilham.
+
+Ordem (regra pura em `equipe-lista.mjs`): a Revy no topo, em destaque (painel um degrau acima, rosto de 64px, nome em 18px) e fora dos grupos; depois os agentes sem grupo, sem título; depois os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título pequeno (13px, peso 650, cinza) e os agentes na ordem de criação. Cada linha: rosto de 48px, nome (15px, 650) com a etiqueta do papel ao lado (12px, contorno fino, só se houver), hora à direita, prévia de uma linha embaixo (cinza, reticências) e o crachá de pendências sob a hora. A prévia é a última mensagem, com "Você:" quando foi a pessoa; sem conversa vale o `faz` do agente e some a hora. A hora é "20:24" hoje, "ontem", o dia curto ("qui") até 6 dias atrás e "07/12" depois. As pastilhas das contas e a etiqueta "tudo certo" saíram da linha: o estado só aparece quando precisa de você.
+
+O crachá é uma pílula na cor de atenção (`--warn`) com o número e nome acessível ("2 pedidos esperando você", em texto só para leitor de tela). A engrenagem de Configurar é um link irmão do link da linha (nunca aninhado), com alvo de 40px, que aparece no hover e no foco e fica sempre visível no toque (`hover:none`); a coluna dela é reservada, então nada pula. Sem animação de entrada e sem deslocamento no hover: só o fundo da linha muda. O "+" de novo agente é um botão-ícone de 44px ao lado do título, com nome "Novo agente"; só o dono o vê, e o colaborador vê só a linha da Revy, sem engrenagem. A lista mora em `#equipe`, um contêiner simples, para o esqueleto de carregamento entrar depois.
+
+No celular (390px) uma coluna, linha de 72px, nome e etiqueta com reticências, sem rolagem lateral; "Esperando você" desce para baixo da lista.
+
+O servidor junta a prévia em GET /api/agentes (`ultima: { quando, texto, minha }`), cortada em 140 caracteres e sem markdown, com uma consulta só e limite de 800ms: banco fora ou lento deixa a lista abrir igual, sem prévia.
+
+Papel (até 20 caracteres) e Grupo (até 30, texto livre com sugestão dos grupos que já existem em um `<datalist>`) ficam logo depois de "O que ele faz" em Novo agente e em Configurar, lado a lado, com rótulo "(opcional)" e uma dica curta. A Revy não tem Grupo.
 
 ### Project Form
 

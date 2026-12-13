@@ -67,7 +67,7 @@ import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CONECTE_UM_MODELO, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
-import { estadoAgentes, opcoesDoAgente, aplicarAgente, etapaDoPedido } from './agentes.mjs';
+import { estadoAgentes, comUltimas, opcoesDoAgente, aplicarAgente, etapaDoPedido } from './agentes.mjs';
 import { botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { idDaEntrada, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
@@ -612,7 +612,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/agentes/rotinas') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,await rotinasDoAgente(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id') ?? '')); }
           // A etapa em curso de um criar, salvar ou apagar (o `pedido` que o navegador mandou no POST). Só o dono.
           if (caminho === '/api/agentes/andamento') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{etapa:etapaDoPedido(new URL(pedido.url,'http://localhost').searchParams.get('pedido'))}); }
-          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoAgentes(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id')),csrf}); }
+          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const idUm=new URL(pedido.url,'http://localhost').searchParams.get('id'); const estado=estadoAgentes(raiz,eu(),idUm); if(idUm===null) estado.agentes=await comUltimas(estado.agentes,()=>conversas.ultimasPorAgente?.(eu())); return json(200,{...estado,csrf}); }
           // Bot do Telegram do agente: o estado (sem o token) e o QR de https://t.me/<usuario>. Só o dono.
           if (caminho === '/api/agentes/telegram' || caminho === '/api/agentes/telegram/qr') {
             if (!ehDono()) throw erro(403,'Só o dono.');
@@ -723,11 +723,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             // O pedido fica na entrada do agente da conversa (`pessoa--agente`; a Revy é a própria pessoa): vale o agente gravado, nunca o do navegador.
             let entrada = quem;
             try { const gravada = await conversas.daPessoa?.(conversa.toLowerCase(),quem); if (gravada?.agente) entrada = idDaEntrada(quem,gravada.agente); } catch { /* banco fora: trata como a Revy */ }
-            return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa)).filter(r => r.agente === entrada).map(publica)});
+            return json(200,{aprovacoes:(await daSessao(aprovacoes,conversa,agora())).filter(r => r.agente === entrada).map(publica)});
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
           // pessoaNome/aprovadorNome: o pedido de colaborador mostra as pessoas pelo nome, não pelo id.
-          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono())).map(publica).map(a=>a.aprovador?{...a,pessoaNome:nomeOuId(a.pessoa),aprovadorNome:nomeOuId(a.aprovador)}:a)});
+          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono(),agora())).map(publica).map(a=>a.aprovador?{...a,pessoaNome:nomeOuId(a.pessoa),aprovadorNome:nomeOuId(a.aprovador)}:a)});
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') {
             // ?agente=<id>: só as conversas desse agente (a Revy inclui as antigas, sem agente). Só o dono fala com agentes.
@@ -1040,7 +1040,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/arquivos/enviar') { resposta.setHeader('Cache-Control','no-store'); return json(200,salvarAnexo(raiz,dono(),dados)); }
         // Aceitar ou Recusar no cartão: só o dono do painel, e só pedido feito no perfil dele.
         if (caminho === '/api/aprovacoes/decidir') {
-          const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao});
+          const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao},agora());
           if (r.erro) return json(/^Quem aprova/.test(r.erro) ? 403 : 409,{erro:r.erro,...(r.aprovacao && {aprovacao:publica(r.aprovacao)})});
           if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:dono(),tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.

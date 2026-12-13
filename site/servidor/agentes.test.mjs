@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { estadoAgentes, opcoesDoAgente, aplicarAgente, etapaDoPedido } from './agentes.mjs';
+import { estadoAgentes, comUltimas, opcoesDoAgente, aplicarAgente, etapaDoPedido } from './agentes.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
 import { arquivoAgentes, arquivoComposioContas, arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
@@ -37,7 +37,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'github', 'navegador', 'timesheet']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'nome', 'personagem', 'quem', 'revy', 'telegram']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram']);
   assert.equal(e.agentes[2].telegram, null);
 });
 
@@ -64,6 +64,44 @@ test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
   assert.equal(d.agentes[0].id, 'revy'); assert.ok(d.csrf);
 });
 
+test('comUltimas: junta a última de cada agente; banco fora, lento ou sem função deixa a lista igual', async () => {
+  const lista = [{ id: 'revy' }, { id: 'x' }];
+  const ultima = { quando: '2026-12-13T10:00:00.000Z', texto: 'oi', minha: true };
+  assert.deepEqual(await comUltimas(lista, async () => ({ revy: ultima })), [{ id: 'revy', ultima }, { id: 'x', ultima: null }]);
+  const sem = [{ id: 'revy', ultima: null }, { id: 'x', ultima: null }];
+  assert.deepEqual(await comUltimas(lista, async () => { throw Object.assign(new Error('fora'), { status: 503 }); }), sem);
+  assert.deepEqual(await comUltimas(lista, undefined), sem);
+  const t0 = Date.now();
+  assert.deepEqual(await comUltimas(lista, () => new Promise(() => {}), 50), sem);
+  assert.ok(Date.now() - t0 < 1000, 'não espera o banco');
+});
+
+test('GET /api/agentes: devolve ultima por agente (só quando/texto/minha) e abre igual com o banco fora', async (t) => {
+  const raiz = await fixture(t);
+  const chamadas = [];
+  const conversas = { ultimasPorAgente: async (p) => { chamadas.push(p); return { vendas: { quando: '2026-12-13T10:00:00.000Z', texto: 'Fechado', minha: false } }; } };
+  const subir = async (opcoes) => {
+    const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, ...opcoes });
+    await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => { s.closeAllConnections(); s.close(r); }));
+    const url = `http://127.0.0.1:${s.address().port}`;
+    const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-gustavo-1' }) });
+    return { url, cookie: entrada.headers.get('set-cookie').split(';')[0] };
+  };
+  const a = await subir({ conversas });
+  const d = await (await fetch(a.url + '/api/agentes', { headers: { cookie: a.cookie } })).json();
+  assert.deepEqual(chamadas, ['gustavo']);
+  assert.deepEqual(d.agentes.find((x) => x.id === 'vendas').ultima, { quando: '2026-12-13T10:00:00.000Z', texto: 'Fechado', minha: false });
+  assert.equal(d.agentes.find((x) => x.id === 'agenda').ultima, null);
+  // Um agente só (tela Configurar) não consulta conversa.
+  await (await fetch(a.url + '/api/agentes?id=vendas', { headers: { cookie: a.cookie } })).json();
+  assert.equal(chamadas.length, 1);
+  // Banco que falha: 200 e ultima null em todos.
+  const b = await subir({ conversas: { ultimasPorAgente: async () => { throw new Error('fora'); } } });
+  const r = await fetch(b.url + '/api/agentes', { headers: { cookie: b.cookie } });
+  assert.equal(r.status, 200);
+  assert.ok((await r.json()).agentes.every((x) => x.ultima === null));
+});
+
 test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
   const raiz = await fixture(t);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
@@ -76,6 +114,8 @@ test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
 });
 
 test('GET /api/agentes/opcoes: só o dono', async (t) => {
+  // O token e o endereço da máquina que roda o teste acrescentariam contas.
+  for (const v of ['GITHUB_TOKEN', 'TS_MCP_URL']) { const antes = process.env[v]; delete process.env[v]; t.after(() => { if (antes !== undefined) process.env[v] = antes; }); }
   const raiz = await fixture(t);
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));

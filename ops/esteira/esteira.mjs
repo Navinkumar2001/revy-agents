@@ -48,7 +48,7 @@ const MAX_REPOS_NA_PERGUNTA = 6;
 const semRecomendada = (t) => t.replace(/\s*\((?:recommended|recomendad[oa])\)/gi, "");
 const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para mandar outro pedido.";
 const CARD_FEITO = "Este card já terminou. Abra uma Nova conversa para mandar outro pedido.";
-const PASSOU_NA_FRENTE = "[Painel: o dono passou a última mensagem dele na frente. Leia e atenda ela agora; depois siga de onde parou.]";
+const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto: uma ou duas frases dizendo o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
@@ -457,6 +457,10 @@ export function criarEsteira({
         card, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => { entrada.controle = c; },
+        aoEvento: (e) => {
+          if (!entrada.ouvindo || entrada.encerrada || e.tipo !== "texto") return;
+          entrada.ouvindo = false; acompanhar(naConversa(card, "assistant", e.texto));
+        },
       }));
     } finally {
       const n = (rodando.get(card.numero) ?? 1) - 1;
@@ -1326,8 +1330,12 @@ export function criarEsteira({
     const entrada = vivas.get(numero);
     const controle = entrada && !entrada.encerrada ? entrada.controle : null;
     if (!controle) return false;
-    if (jaNaHora) controle.interromper();
-    return controle.enviar(texto) === true;
+    if (!jaNaHora) return controle.enviar(texto) === true;
+    controle.interromper();
+    const entregue = controle.enviar(texto ? `${texto}\n\n${PAROU_PARA_OUVIR}` : PAROU_PARA_OUVIR) === true;
+    // A primeira fala dele depois disto é a resposta ao dono: vai para a conversa já, sem esperar o fim da etapa (ver umProcesso).
+    if (entregue) entrada.ouvindo = true;
+    return entregue;
   }
   async function entregar(numero, texto) {
     if (entregarViva(numero, texto)) return { entregue: true };
@@ -1363,7 +1371,7 @@ export function criarEsteira({
   async function passarNaFrente(numero) {
     numero = numeroDoCard(numero);
     if (!(await lerCard(banco, numero))) throw erro(404, "Card não encontrado.");
-    return { entregue: entregarViva(numero, PASSOU_NA_FRENTE, { agora: true }) };
+    return { entregue: entregarViva(numero, "", { agora: true }) };
   }
 
   async function exigirEstado(numero, estados, frase) {

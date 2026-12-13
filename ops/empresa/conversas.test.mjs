@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { daPessoa, janelaDoZap, listar, MAX_MSGS, ocultar, registrar, salvar, validar } from "./conversas.mjs";
+import { daPessoa, janelaDoZap, listar, MAX_MSGS, ocultar, previa, registrar, salvar, ultimasPorAgente, validar } from "./conversas.mjs";
 
 const msgs = [{ role: "user", texto: "oi", skill: "anotar" }, { role: "assistant", texto: "olá", passos: [{ rotulo: "Lendo", ms: 3, ok: true }] }];
 
@@ -172,4 +172,37 @@ test("validar: o agente segue a regra do slug", () => {
   assert.equal(validar({ id: randomUUID(), agente: "revy", mensagens: [] }).agente, null);
   assert.equal(validar({ id: randomUUID(), mensagens: [] }).agente, null);
   assert.throws(() => validar({ id: randomUUID(), agente: "A b", mensagens: [] }), { status: 400 });
+});
+
+test("previa: tira o markdown simples, colapsa espaços e corta em 140", () => {
+  assert.equal(previa("## Título\n\n**Fechado**, veja [o link](http://x.y) e `código`.\n- item"), "Título Fechado, veja o link e código. item");
+  assert.equal(previa("```js\nlet a = 1;\n```\ndepois"), "let a = 1; depois");
+  assert.equal(previa("   "), "");
+  const longa = previa("palavra ".repeat(60));
+  assert.equal(longa.length, 140);
+  assert.ok(longa.endsWith("…"));
+  assert.equal(previa("<img src=x onerror=alert(1)>"), "<img src=x onerror=alert(1)>"); // o escape é da tela
+});
+
+test("ultimasPorAgente: a última mensagem de cada agente da pessoa, Revy como null, sem oculta nem de outra pessoa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const conv = (agente, mensagens) => registrar(banco, "gustavo", { id: randomUUID(), agente, mensagens });
+  const velha = randomUUID();
+  await registrar(banco, "gustavo", { id: velha, agente: "financas", mensagens: [{ role: "user", texto: "antiga" }] });
+  await banco.consultar("update conversas set atualizada = now() - interval '2 days' where id = $1", [velha]);
+  await conv("financas", [{ role: "user", texto: "quanto sobrou?" }, { role: "assistant", texto: "**Sobraram** R$ 10" }]);
+  await conv(undefined, [{ role: "assistant", texto: "oi" }, { role: "user", texto: "bom dia" }]);
+  await conv("vazio", []);
+  const oculta = randomUUID();
+  await registrar(banco, "gustavo", { id: oculta, agente: "agenda", mensagens: [{ role: "user", texto: "segredo" }] });
+  await ocultar(banco, "gustavo", [oculta]);
+  await registrar(banco, "ana", { id: randomUUID(), agente: "vendas", mensagens: [{ role: "user", texto: "da ana" }] });
+  const u = await ultimasPorAgente(banco, "gustavo");
+  assert.deepEqual(Object.keys(u).sort(), ["financas", "revy"]);
+  assert.deepEqual(Object.keys(u.financas).sort(), ["minha", "quando", "texto"]);
+  assert.equal(u.financas.texto, "Sobraram R$ 10");
+  assert.equal(u.financas.minha, false);
+  assert.equal(u.revy.texto, "bom dia");
+  assert.equal(u.revy.minha, true);
+  assert.ok(Date.now() - Date.parse(u.financas.quando) < 60_000, "vale a conversa mais nova, não a de dois dias atrás");
 });

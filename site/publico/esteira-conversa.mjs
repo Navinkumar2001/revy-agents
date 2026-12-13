@@ -14,6 +14,25 @@ export function ondeDoCard({ repo, projeto } = {}) {
   if (!repo) return { texto: null, dica: '' };
   return { texto: emPalavras(projeto || repo.split('/').pop()), dica: `${repo}${projeto ? ` · projeto ${projeto}` : ''}` };
 }
+// O que a conversa mostra quando o card anda sem nada na tela: entre o Aprovar e a etapa, entre duas etapas, ou por horas quando
+// o limite da conta acaba. `trabalhando` usa o cartão de trabalho; `volta` é uma fala com a hora (a do aparelho). Texto puro.
+const DEMOROU = 90_000; // a fila anda a cada minuto: passou disso, outro card está na frente
+export function esperaDoCard({ estado, retomarEm, motivo, atualizado } = {}, agora = new Date()) {
+  if (estado === 'fazendo') return { tipo: 'trabalhando', texto: 'Começando…' };
+  if (estado !== 'na-fila') return null;
+  const volta = retomarEm ? new Date(retomarEm) : null;
+  if (!volta || !(volta > agora)) return { tipo: 'trabalhando', texto: agora - new Date(atualizado ?? agora) > DEMOROU ? 'Esperando a vez…' : 'Começando…' };
+  const hora = volta.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const quando = volta.toDateString() === agora.toDateString() ? `às ${hora}` : `em ${volta.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, às ${hora}`;
+  return { tipo: 'volta', texto: `${String(motivo ?? '').startsWith('limite') ? 'O limite de uso acabou. ' : ''}Continuo sozinho ${quando}.` };
+}
+// A bolinha da lista de conversas: quem está com o card agora. Terminado não leva nenhuma.
+export const BOLINHA = Object.freeze({ trabalhando: 'Trabalhando', voce: 'Esperando você', fila: 'Na fila' });
+export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
+  if (esperandoVoce === true || ['spec-para-aprovar', 'travou', 'pr-pronta'].includes(estado)) return 'voce';
+  if (['grill', 'produto', 'fazendo'].includes(estado)) return 'trabalhando';
+  return estado === 'na-fila' ? 'fila' : null;
+}
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
 // Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }]. Etapa feita que deixou um arquivo
