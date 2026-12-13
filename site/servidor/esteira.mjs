@@ -139,6 +139,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const caminho = join(pastaEsteira(raiz), String(c.numero));
     const pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
     const qa = pasta ? lerArquivo(pasta, "qa.md") : "", review = pasta ? lerArquivo(pasta, "review.md") : "";
+    const prints = pasta ? listarPrints(pasta) : [];
     const todos = await eventos(banco, c.numero);
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse();
@@ -156,9 +157,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
       arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
       // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
-      criterios: qa ? lerQa(qa).criterios : [],
+      // Os prints de cada critério são os que existem (um nome com * vale pelos que casam com ele).
+      criterios: qa ? lerQa(qa, { prints }).criterios : [],
       achados: review ? lerReview(review).achados : [],
-      prints: pasta ? listarPrints(pasta) : [],
+      prints,
       relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length },
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
@@ -226,7 +228,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       if (!c) throw erro(404, "Card não encontrado.");
       const caminho = join(pastaEsteira(raiz), n), pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
       const qa = pasta ? lerArquivo(pasta, "qa.md") : "";
-      return { numero: c.numero, titulo: c.titulo, criterios: qa ? lerQa(qa).criterios : [], prints: pasta ? listarPrints(pasta) : [], limpo: Boolean(c.limpoEm) };
+      const prints = pasta ? listarPrints(pasta) : [];
+      return { numero: c.numero, titulo: c.titulo, criterios: qa ? lerQa(qa, { prints }).criterios : [], prints, limpo: Boolean(c.limpoEm) };
     },
     // GET /api/esteira/design: o design.html do card (Buffer) ou 404. Card limpo não tem tela, mesmo com o arquivo lá.
     async design(consulta) {

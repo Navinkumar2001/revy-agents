@@ -300,7 +300,7 @@ test("pronta qa: critério sem resultado, sem evidência, print ausente, tudo ce
   assert.deepEqual(pronta("qa", p), { ok: true });
   assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "card com tela e nenhum print" });
   writeFileSync(join(p, "qa.md"), "## Criteria\n- C1 [pass] a — evidence: ok\n- C2 [pass] b — evidence: ok (print: c2-x.png)\n- C3 [pass] c — evidence: x\n");
-  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "print c2-x.png não existe" });
+  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "card com tela e nenhum print" });
   mkdirSync(join(p, "prints"));
   writeFileSync(join(p, "prints", "c2-x.png"), "x");
   assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: true });
@@ -321,19 +321,18 @@ test("pronta review: precisa da seção Findings legível", () => {
   writeFileSync(join(p, "review.md"), "## Findings\n- R1 [blocking] a.mjs:1 — x\n");
   assert.deepEqual(pronta("review", p), { ok: true });
   writeFileSync(join(p, "review.md"), "## Findings\nlixo\n");
-  assert.equal(pronta("review", p).ok, false);
+  assert.deepEqual(pronta("review", p), { ok: true });
 });
-test("pronta review: o motivo cita a primeira linha fora do formato (até 80 caracteres); sem a seção, diz que ela falta", () => {
+test("pronta review: linha fora do formato não reabre; só reabre sem a seção Findings ou com ela vazia", () => {
   const p = pasta();
   writeFileSync(join(p, "review.md"), "## Findings\n- R1 [blocking] src/a.mjs:12: texto\n- R2 sem local\n");
-  assert.deepEqual(pronta("review", p), { ok: false, motivo: "linha fora do formato no review.md: - R1 [blocking] src/a.mjs:12: texto" });
-  const longa = `- R1 [blocking] ${"x".repeat(100)}`;
-  writeFileSync(join(p, "review.md"), `## Findings\n${longa}\n`);
-  assert.deepEqual(pronta("review", p), { ok: false, motivo: `linha fora do formato no review.md: ${longa.slice(0, 80)}` });
+  assert.deepEqual(pronta("review", p), { ok: true });
+  writeFileSync(join(p, "review.md"), `## Findings\n- R1 [blocking] ${"x".repeat(100)}\n`);
+  assert.deepEqual(pronta("review", p), { ok: true });
   writeFileSync(join(p, "review.md"), "# Review\n- R1 [blocking] a.mjs:1 — x\n");
   assert.deepEqual(pronta("review", p), { ok: false, motivo: "review.md sem a seção Findings" });
   writeFileSync(join(p, "review.md"), "## Findings\n\n## Outra\n");
-  assert.equal(pronta("review", p).ok, false);
+  assert.deepEqual(pronta("review", p), { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." });
 });
 test("ultimoRetorno: a volta vale até uma checagem verde", () => {
   const volta = { tipo: "volta", dados: { origem: "qa", itens: [{ numero: 2 }], contarProgresso: false } };
@@ -399,17 +398,66 @@ test("pedidoDaEtapa dev: volta do QA, do Review ou do dono olha o card inteiro; 
     assert.ok(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", mensagens: [], retorno }).includes("trabalhe só no ticket 2"));
   }
 });
-test("lerReview falha fechado: linha bloqueante ilegível não some", () => {
+test("lerReview falha fechado: linha bloqueante fora do formato vira achado bloqueante, nunca some", () => {
   const txt = "## Findings\n- R1 [non-blocking] a.mjs:1 — gosto\n- R2 [blocking] quebrou tudo sem local\n";
   const r = lerReview(txt);
-  assert.equal(r.achados.length, 1);
-  assert.equal(r.ilegiveis.length, 1);
-  assert.equal(reviewLegivel(txt), false);
+  assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", false, "a.mjs:1"], ["R2", true, ""]]);
+  assert.equal(r.achados[1].texto, "quebrou tudo sem local");
+  assert.equal(reviewLegivel(txt), true);
   assert.equal(reviewLegivel("## Findings\nNone.\n"), true);
+  assert.equal(reviewLegivel("## Findings\n"), false);
+  assert.equal(reviewLegivel("sem seção"), false);
 });
-test("lerReview: local sem letra, número, barra ou ponto não vale", () => {
-  assert.equal(lerReview("## Findings\n- R1 [blocking] — — x\n").ilegiveis.length, 1);
-  assert.equal(lerReview("## Findings\n- R1 [blocking] - — x\n").achados.length, 0);
+test("lerReview: local sem letra, número, barra ou ponto fica vazio; o achado continua", () => {
+  assert.deepEqual(lerReview("## Findings\n- R1 [blocking] — — x\n").achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", true, ""]]);
+  assert.deepEqual(lerReview("## Findings\n- R1 [blocking] - — x\n").achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", true, ""]]);
+});
+// As três linhas que reabriram o card 3 (reconstruídas pelo formato descrito na análise dele) e o item 5 do Review Focus.
+test("pronta qa: print com * casa com os arquivos de prints/; citado que não existe é ignorado", () => {
+  const p = pasta();
+  writeFileSync(join(p, "spec.md"), "## Critérios de aceite\n9. Cabe em 390px. Como verificar: abrir no celular\n");
+  writeFileSync(join(p, "qa.md"), "## Criteria\n- C9 [pass] Fits at 390px — evidence: no horizontal scroll on the list or the detail (prints: c9-*-390.png, c9-sumiu.png)\n");
+  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "card com tela e nenhum print" });
+  mkdirSync(join(p, "prints"));
+  for (const n of ["c9-lista-390.png", "c9-detalhe-390.png", "c9-lista-1280.png", "c1-lista-390.png"]) writeFileSync(join(p, "prints", n), "x");
+  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: true });
+  const existentes = readdirSync(join(p, "prints"));
+  assert.deepEqual(lerQa(readFileSync(join(p, "qa.md"), "utf8"), { prints: existentes }).criterios[0].prints.sort(), ["c9-detalhe-390.png", "c9-lista-390.png"]);
+  // Sem a lista, o leitor devolve o que está escrito.
+  assert.deepEqual(lerQa(readFileSync(join(p, "qa.md"), "utf8")).criterios[0].prints, ["c9-*-390.png", "c9-sumiu.png"]);
+  // Caminho no lugar do nome nunca casa com um arquivo de prints/.
+  assert.deepEqual(lerQa("## Criteria\n- C1 [pass] a — evidence: e (print: ../c9-lista-390.png, */c9-lista-390.png)", { prints: existentes }).criterios[0].prints, []);
+});
+test("lerReview: achado sem o travessão e linha de continuação", () => {
+  const txt = [
+    "## Findings",
+    "- R1 [non-blocking] site/publico/carregamentos.js:88 the empty state still says \"No loads\" in English",
+    "  Suggest \"Nenhum carregamento ainda\", as the spec asks.",
+    "- R2 [non-blocking] site/publico/carregamentos.css:40 — the row gap is 6px; DESIGN.md asks for 8px",
+    "",
+  ].join("\n");
+  const r = lerReview(txt);
+  assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", false, "site/publico/carregamentos.js:88"], ["R2", false, "site/publico/carregamentos.css:40"]]);
+  assert.equal(r.achados[0].texto, 'the empty state still says "No loads" in English Suggest "Nenhum carregamento ainda", as the spec asks.');
+  assert.equal(reviewLegivel(txt), true);
+  const p = pasta();
+  writeFileSync(join(p, "review.md"), txt);
+  assert.deepEqual(pronta("review", p), { ok: true });
+});
+test("lerReview: linha fora do formato que diz blocking conta como bloqueante; non-blocking não", () => {
+  const r = lerReview([
+    "## Findings",
+    "- R1 blocking: the new route skips the owner check",
+    "* [blocking] ops/aprovacao/aprovacao.mjs anyone can approve",
+    "- R3 non-blocking — naming",
+    "- R4 (Non-Blocking) a.mjs:3 — naming",
+    "- this one is blocking the merge",
+  ].join("\n"));
+  assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local]), [
+    ["R1", true, ""], ["R5", true, "ops/aprovacao/aprovacao.mjs"], ["R3", false, ""], ["R4", false, "a.mjs:3"], ["R6", true, ""],
+  ]);
+  assert.equal(r.achados[0].texto, "the new route skips the owner check");
+  assert.equal(r.achados[1].texto, "anyone can approve");
 });
 test("criteriosDoSpec ignora passos numerados dentro do critério", () => {
   const spec = "## Critérios de aceite\n1. A. Como verificar:\n   1. abrir\n   2. clicar\n2. B. Como verificar: y\n   5. nada\n";

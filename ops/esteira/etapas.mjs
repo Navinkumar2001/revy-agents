@@ -1,6 +1,6 @@
 // Etapas da esteira: a ordem, o que cada uma pede ao claude e quando acabou. Funções puras (só `pronta` lê arquivo).
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { ESTEIRA_PADRAO } from "./config.mjs";
 import { NIVEIS, enxuto, nivelDo } from "./nivel.mjs";
 
@@ -409,19 +409,15 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     if (repetido !== null) return { ok: false, travar: true, motivo: `${REPETIDO(repetido)} e clique em Retomar` };
     if (!existsSync(arq)) return { ok: false, motivo: "falta o qa.md" };
     if (!criterios.length) return { ok: false, motivo: "o spec.md não tem critérios de aceite" };
-    const { criterios: feitos } = lerQa(readFileSync(arq, "utf8"));
+    const { criterios: feitos } = lerQa(readFileSync(arq, "utf8"), { prints: arquivosDe(join(pasta, "prints")) });
     for (const c of criterios) {
       const achados = feitos.filter((f) => f.numero === c.numero);
       if (!achados.length) return { ok: false, motivo: `critério ${c.numero} sem resultado no qa.md` };
       if (achados.length > 1) return { ok: false, motivo: `critério ${c.numero} repetido no qa.md` };
       if (!achados[0].evidencia) return { ok: false, motivo: `critério ${c.numero} sem evidência` };
     }
-    if (card?.tela) {
-      const prints = feitos.flatMap((f) => f.prints);
-      if (!prints.length) return { ok: false, motivo: "card com tela e nenhum print" };
-      const falta = prints.find((p) => p !== basename(p) || !existsSync(join(pasta, "prints", p)));
-      if (falta) return { ok: false, motivo: `print ${falta} não existe` };
-    }
+    // Print citado que não existe não reabre: só a falta de todos.
+    if (card?.tela && !feitos.some((f) => f.prints.length)) return { ok: false, motivo: "card com tela e nenhum print" };
     return { ok: true };
   }
   if (etapa === "review") {
@@ -429,9 +425,7 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     const txt = existsSync(arq) ? readFileSync(arq, "utf8") : null;
     if (txt !== null && reviewLegivel(txt)) return { ok: true };
     // O motivo volta ao Review na reabertura: diz o que está errado de fato, não manda criar uma seção que já existe.
-    const { ilegiveis } = lerReview(txt ?? "");
-    if (ilegiveis?.length) return { ok: false, motivo: `linha fora do formato no review.md: ${ilegiveis[0].slice(0, 80)}` };
-    if (ilegiveis) return { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." };
+    if (linhasDaSecao(txt, "Findings")) return { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." };
     return { ok: false, motivo: "review.md sem a seção Findings" };
   }
   return { ok: true };
@@ -447,8 +441,22 @@ function linhasDaSecao(txt, titulo) {
 }
 
 const SEPARADOR = /\s[—–-]+\s+/;
+// Os arquivos (não as pastas) de uma pasta; nenhum se ela não existe.
+const arquivosDe = (pasta) => { try { return readdirSync(pasta, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name); } catch { return []; } };
+// Os prints citados que estão em `existentes` (os nomes da pasta prints/): um com `*` vale por todos os que casam com ele; o
+// que não existe sai. Caminho no lugar do nome nunca casa.
+export function printsQueExistem(citados, existentes) {
+  const saida = new Set();
+  for (const c of citados) {
+    if (/[\\/]/.test(c)) continue;
+    const curinga = new RegExp(`^${c.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`, "i");
+    for (const n of existentes) if (c.includes("*") ? curinga.test(n) : n === c) saida.add(n);
+  }
+  return [...saida];
+}
 // Itens no formato que `assinaturaDaEtapa` (freios.mjs) espera: qa lê `numero`, review lê `local`.
-export function lerQa(txt) {
+// `prints` (a lista de prints/): troca os prints citados pelos que existem (printsQueExistem). Sem ela, vale o que está escrito.
+export function lerQa(txt, { prints: existentes } = {}) {
   const criterios = [];
   for (const l of linhasDaSecao(txt, "Criteria") ?? []) {
     const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail)\]\s*(.*)$/i);
@@ -461,30 +469,48 @@ export function lerQa(txt) {
       resto = resto.slice(0, p.index).trim();
     }
     const ev = resto.match(/^(.*?)\s*[—–-]+\s*evidence:\s*(.*)$/i);
-    criterios.push({ numero: Number(m[1]), passou: m[2].toLowerCase() === "pass", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(), prints });
+    criterios.push({
+      numero: Number(m[1]), passou: m[2].toLowerCase() === "pass", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(),
+      prints: Array.isArray(existentes) ? printsQueExistem(prints, existentes) : prints,
+    });
   }
   return { resumo: (linhasDaSecao(txt, "Summary") ?? []).join("\n"), criterios };
 }
 
 const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
-// `ilegiveis`: linhas da seção que não são achado nem `None.` (null se a seção não existe). Quem decide precisa olhar as duas listas.
+// "blocking" que não é "non-blocking": a linha fora do formato que diz isso é bloqueante.
+const DIZ_BLOQUEANTE = /(?<!non[-\s]?)\bblocking\b/i;
+// Um caminho, com ou sem linha: tem barra, ponto de extensão ou `:<linha>`.
+const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;
+// O achado escrito fora do formato: o que der para ler (número, peso, local), o resto é o texto. Sem número, ganha um depois.
+function achadoSolto(linha) {
+  let resto = linha.replace(/^[-*]\s*/, "");
+  const id = resto.match(/^(R\d+)\b\s*:?\s*/i);
+  if (id) resto = resto.slice(id[0].length);
+  resto = resto.replace(/^[[(]?\s*(?:non[-\s]?)?blocking\s*[\])]?\s*(?:[:—–-]+\s*)?/i, "");
+  const [primeira = "", ...depois] = resto.split(/\s+/);
+  const local = LOCAL.test(primeira) ? primeira.replace(/:+$/, "") : "";
+  const texto = (local ? depois.join(" ") : resto).replace(/^[:—–-]+\s*/, "").trim();
+  return { id: id ? id[1].toUpperCase() : null, bloqueante: DIZ_BLOQUEANTE.test(linha), local, texto };
+}
+// Falha fechado: linha com `-` ou `*` que não está no formato vira achado (bloqueante se diz blocking); linha sem marcador continua
+// o achado anterior. `ilegiveis`: [] com a seção, null sem ela (o pronta só reabre por isso ou pela seção vazia).
 export function lerReview(txt) {
   const linhas = linhasDaSecao(txt, "Findings");
   const achados = [];
-  const ilegiveis = linhas ? [] : null;
   for (const l of linhas ?? []) {
+    if (/^none\.?$/i.test(l)) continue;
     const m = l.match(ACHADO);
     if (m) achados.push({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() });
-    else if (!/^none\.?$/i.test(l)) ilegiveis.push(l);
+    else if (/^[-*]/.test(l) || !achados.length) achados.push(achadoSolto(l));
+    else achados.at(-1).texto = `${achados.at(-1).texto} ${l}`.trim();
   }
-  return { achados, ilegiveis };
+  let maior = Math.max(0, ...achados.map((a) => Number(a.id?.slice(1)) || 0));
+  for (const a of achados) a.id ??= `R${++maior}`;
+  return { achados, ilegiveis: linhas ? [] : null };
 }
-// A seção existe, tem conteúdo e nenhuma linha dela é ilegível.
-export function reviewLegivel(txt) {
-  const { achados, ilegiveis } = lerReview(txt);
-  if (!ilegiveis || ilegiveis.length) return false;
-  return achados.length > 0 || (linhasDaSecao(txt, "Findings") ?? []).length > 0;
-}
+// A seção existe e tem conteúdo (um achado ou `None.`).
+export const reviewLegivel = (txt) => (linhasDaSecao(txt, "Findings") ?? []).length > 0;
 
 // Descartado pelo dono casa por local + texto normalizado, nunca pelo número R<n> (o número muda de uma rodada para outra).
 const normal = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();

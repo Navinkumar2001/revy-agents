@@ -572,7 +572,7 @@ test('card: qa, review, prints, discordâncias pendentes e podeRetomar', async (
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const pasta = join(pastaEsteira(raiz), '7'); await mkdir(join(pasta, 'prints'), { recursive: true });
-  await writeFile(join(pasta, 'qa.md'), '## Summary\nok\n## Criteria\n- C1 [pass] Abre — evidence: viu (prints: c1.png)\n- C2 [fail] Salva — evidence: erro\n');
+  await writeFile(join(pasta, 'qa.md'), '## Summary\nok\n## Criteria\n- C1 [pass] Abre — evidence: viu (prints: c1*.png, sumiu.png)\n- C2 [fail] Salva — evidence: erro\n');
   await writeFile(join(pasta, 'review.md'), '## Findings\n- R1: [non-blocking] a.js — leve\n- R2: [blocking] b.js — grave\n');
   await writeFile(join(pasta, 'prints', 'c1.png'), PNG); await writeFile(join(pasta, 'prints', 'x.svg'), '<svg/>');
   let r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
