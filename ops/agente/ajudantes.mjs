@@ -46,6 +46,10 @@ const TEXTOS = {
   openclaw: `${BASE} ${MESMO} Se o dono pedir outro modelo na mensagem, passe o nome dele no \`model\` do sessions_spawn; se der erro de modelo, abra de novo sem \`model\` e avise o dono. Abra cada ajudante com sessions_spawn e collect: true, e espere com agents_wait em chamadas curtas (30 a 120 s) até todos voltarem, sem passar do tempo do turno. Se um não voltar a tempo, responda com o que tem e diga o que ficou de fora. O ajudante não pede o sim do dono: se ele devolver uma ação que precisa do sim, peça você, do jeito de sempre, e faça a ação.`,
 };
 
+// Nome do modelo do ajudante para o dono, nos passos ("haiku", "claude-haiku-5-5" -> Haiku). Desconhecido sai como veio.
+const NOMES = [[/haiku/i, "Haiku"], [/sonnet/i, "Sonnet"], [/opus/i, "Opus"], [/deepseek/i, "DeepSeek"], [/ember/i, "Ember"]];
+export const nomeDoModelo = (id) => { const s = String(id ?? "").trim(); return NOMES.find(([re]) => re.test(s))?.[1] ?? s; };
+
 export function orientacao(caminho) {
   if (!Object.hasOwn(TEXTOS, caminho)) throw new Error(`caminho de ajudante desconhecido: ${caminho}`);
   return TEXTOS[caminho];

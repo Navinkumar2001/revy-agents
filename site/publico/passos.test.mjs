@@ -13,6 +13,15 @@ test('juntar: início, fim por id e rótulo do que está rodando', () => {
   assert.equal(e.passos[1].ok, false); assert.equal(e.pensamento, 'x'); assert.equal(e.fim, true); assert.equal(rotuloAtual(e), null);
 });
 
+test('juntar: o detalhe do fim vence o do início ("3 partes" vira "2 de 3 partes voltaram"); fim sem detalhe não apaga', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'w', rotulo: 'Esperando as partes', detalhe: '3 partes' }, { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Rodando um comando', detalhe: 'ls' }]);
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'w', rotulo: 'Esperando as partes', detalhe: '2 de 3 partes voltaram', ms: 9000, ok: true }, { tipo: 'passo', fase: 'fim', id: 'b', ms: 5, ok: true }]);
+  assert.deepEqual(e.passos.map(p => p.detalhe), ['2 de 3 partes voltaram', 'ls']);
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'z', rotulo: 'Esperando as partes', detalhe: '1 de 1 parte voltou', ms: 5, ok: true }]);
+  assert.equal(e.passos.at(-1).detalhe, '1 de 1 parte voltou');
+});
+
 test('juntar: procurar e descrever viram um passo só; tool_call sai quando a tool de dentro aparece', () => {
   const e = novoPassos();
   const ev = [{ tipo: 'inicio' },

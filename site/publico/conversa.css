@@ -498,6 +498,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-passo-linha{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0}
 .cv-passo-nome{min-width:0;overflow-wrap:anywhere}
 .cv-passo-detalhe{margin:1px 0 0 22px;font-size:12.5px;color:var(--revy-cinza);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-passo-detalhe .cv-modelo{font-family:var(--font-body);font-weight:650;color:var(--text-muted)}
 .cv-passo-saida{flex:1;min-width:0}
 .cv-passo-saida>summary{cursor:pointer;list-style:none;display:flex;flex-direction:column}
 .cv-passo-saida>summary::-webkit-details-marker{display:none}

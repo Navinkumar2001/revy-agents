@@ -4,6 +4,7 @@
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
 import { anoteiDaSaida, rotuloDaTool } from "../agente/passos.mjs";
+import { nomeDoModelo } from "../agente/ajudantes.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
@@ -34,7 +35,8 @@ const noCwd = (caminho, cwd) => {
   return c.length > base.length && c[base.length] === "/" && igual(c.slice(0, base.length), base) ? c.slice(base.length + 1) : c;
 };
 // Argumento principal de cada tool; "" quando não há (o rótulo cai no genérico).
-function detalheDe(nome, input, cwd) {
+// `modeloDoAjudante`: o do provedor, que vence o `model` pedido pelo agente (CLAUDE_CODE_SUBAGENT_MODEL_FORCE).
+function detalheDe(nome, input, cwd, modeloDoAjudante) {
   const i = input && typeof input === "object" ? input : {};
   const n = String(nome ?? "");
   let d;
@@ -43,7 +45,8 @@ function detalheDe(nome, input, cwd) {
   else if (/^(Grep|Glob)$/.test(n)) d = texto(i.pattern) && (i.path ? `${i.pattern} (${noCwd(i.path, cwd)})` : i.pattern);
   else if (n === "WebFetch") d = texto(i.url);
   else if (n === "WebSearch") d = texto(i.query);
-  else if (/^(Task|Agent)$/.test(n)) d = texto(i.description);
+  // O modelo vai na frente: a linha do cartão corta o fim.
+  else if (/^(Task|Agent)$/.test(n)) d = [nomeDoModelo(modeloDoAjudante || texto(i.model)), texto(i.description)].filter(Boolean).join(": ");
   else d = primeiraString(i);
   return String(d ?? "").slice(0, MAX_DETALHE);
 }
@@ -82,7 +85,7 @@ function gastoDe(modelUsage) {
 
 // `turnos` (só a esteira): cada `result` vira um evento { tipo: "turno", texto }, com a última fala daquele turno ("" se ele falhou ou
 // foi interrompido). É como quem chama sabe que a mensagem escrita no fim de um turno só foi lida no turno seguinte.
-export function criarFluxo({ agora = Date.now, cwd = "", turnos = false } = {}) {
+export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloDoAjudante = null } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
   let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null, usoDaChamada = null;
   // `usage` do `result` soma todas as chamadas do turno (44 chamadas viraram 2,8 milhões); o contexto é o da última.
@@ -111,7 +114,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false } = {}) 
           const rotulo = rotuloDoClaude(b.name);
           // Sem frase própria, o nome da tool vai na frente do detalhe (como no agente, ops/agente/passos.mjs).
           const tool = String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
-          const arg = detalheDe(b.name, b.input, cwd);
+          const arg = detalheDe(b.name, b.input, cwd, modeloDoAjudante);
           const detalhe = rotulo === "Trabalhando" ? [tool, arg].filter(Boolean).join(" · ") : arg;
           abertos.set(b.id, { rotulo, desde: agora(), nome: String(b.name ?? "") });
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });

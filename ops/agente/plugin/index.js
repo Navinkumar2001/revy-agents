@@ -88,7 +88,10 @@ export default {
       ultimoRun.set(sessao(ctx), ctx.runId);
       gravar(p, ctx, { tipo: "inicio", run: ctx.runId ?? null });
     }));
-    api.on("before_tool_call", observa((p, ev, ctx) => gravar(p, ctx, p.m.eventoDeTool("inicio", ev))));
+    // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
+    const modeloDaSessao = new Map();
+    api.on("before_agent_reply", observa((p, ev, ctx) => { if (ctx.modelId) modeloDaSessao.set(sessao(ctx), ctx.modelId); }));
+    api.on("before_tool_call", observa((p, ev, ctx) => gravar(p, ctx, p.m.eventoDeTool("inicio", ev, { modelo: modeloDaSessao.get(sessao(ctx)) }))));
     // Nome do print/PDF do navegador sem pasta: devolve params que o OpenClaw junta aos da chamada.
     api.on("before_tool_call", async (ev) => { try { return (await passos).m.arquivoDoNavegador(ev ?? {}); } catch { return undefined; } });
     // perguntar_ao_agente: a chave da sessão real entra nos params (a tool só entrega a agente da própria pessoa).
@@ -101,7 +104,7 @@ export default {
       }
     });
     api.on("after_tool_call", observa((p, ev, ctx) => {
-      gravar(p, ctx, p.m.eventoDeTool("fim", ev));
+      gravar(p, ctx, p.m.eventoDeTool("fim", ev, { modelo: modeloDaSessao.get(sessao(ctx)) }));
       const print = p.m.eventoDePrint(ev);
       if (print) gravar(p, ctx, print);
     }));

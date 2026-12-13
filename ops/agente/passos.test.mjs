@@ -216,3 +216,30 @@ test("registrarPasso mascara e corta a linha Anotei", () => {
     assert.equal(lerPassos(estado, "s1", 0).eventos[0].anotei.length, 300);
   } finally { rmSync(estado, { recursive: true, force: true }); }
 });
+
+test("ajudante no OpenClaw: abrir é 'Delegando uma parte' com o modelo na frente da tarefa", () => {
+  const spawn = { task: "Leia a pasta A\ne resuma", label: "Pasta A", collect: true };
+  const ini = eventoDeTool("inicio", { toolName: "sessions_spawn", toolCallId: "s", params: spawn }, { modelo: "deepseek-v4.1-flash" });
+  assert.equal(ini.rotulo, "Delegando uma parte");
+  assert.equal(ini.detalhe, "DeepSeek: Pasta A");
+  // Sem label, a primeira linha da tarefa; o modelo pedido na chamada vence o da sessão; sem modelo, só a tarefa.
+  assert.equal(eventoDeTool("inicio", { toolName: "sessions_spawn", params: { task: "Leia a pasta A\ne resuma", model: "opencode-go/muse-ember-1.1-free" } }, { modelo: "deepseek-v4.1-flash" }).detalhe, "Ember: Leia a pasta A");
+  assert.equal(eventoDeTool("inicio", { toolName: "sessions_spawn", params: spawn }).detalhe, "Pasta A");
+  // Pelo envelope do toolSearch, o mesmo passo.
+  assert.equal(eventoDeTool("inicio", { toolName: "tool_call", params: { id: "sessions_spawn", args: spawn } }, { modelo: "deepseek-v4.1-flash" }).detalhe, "DeepSeek: Pasta A");
+});
+
+test("ajudante no OpenClaw: a espera é 'Esperando as partes', com quantas partes e quantas voltaram", () => {
+  const params = { ids: ["a", "b", "c"], timeoutSeconds: 60 };
+  const ini = eventoDeTool("inicio", { toolName: "agents_wait", params });
+  assert.equal(ini.rotulo, "Esperando as partes");
+  assert.equal(ini.detalhe, "3 partes");
+  assert.equal(eventoDeTool("inicio", { toolName: "agents_wait", params: { ids: ["a"] } }).detalhe, "1 parte");
+  // O resultado (AgentsWaitResult do OpenClaw) diz quais voltaram prontas; timeout e falha não contam.
+  const espera = { completed: [{ runId: "a", status: "done", result: "x" }, { runId: "b", status: "timeout", result: "" }], pending: ["c"] };
+  assert.equal(eventoDeTool("fim", { toolName: "agents_wait", params, result: { content: [{ type: "text", text: JSON.stringify(espera) }] } }).detalhe, "1 de 3 partes voltaram");
+  assert.equal(eventoDeTool("fim", { toolName: "agents_wait", params, result: { content: [], details: espera } }).detalhe, "1 de 3 partes voltaram");
+  assert.equal(eventoDeTool("fim", { toolName: "tool_call", params: { id: "agents_wait", args: params }, result: JSON.stringify(espera) }).detalhe, "1 de 3 partes voltaram");
+  // Resultado que não se lê (erro, texto solto): fica a conta da chamada.
+  assert.equal(eventoDeTool("fim", { toolName: "agents_wait", params, error: "x", result: "falhou" }).detalhe, "3 partes");
+});

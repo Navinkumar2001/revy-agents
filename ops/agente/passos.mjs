@@ -10,6 +10,7 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
+import { nomeDoModelo } from "./ajudantes.mjs";
 
 export const MAX_ARQUIVO = 256 * 1024;
 export const MAX_PENSAMENTO = 8000;
@@ -48,6 +49,8 @@ const ROTULOS = [
   [/linkedin/i, "Olhando o LinkedIn"],
   [/drive|docs|sheets|slides/i, "Olhando o Drive"],
   [/^exec$|^bash$|^process$/i, "Rodando um comando"],
+  [/^sessions_spawn$/, "Delegando uma parte"],
+  [/^agents_wait$/, "Esperando as partes"],
   [/browser|playwright/i, "Usando o navegador"],
 ];
 
@@ -114,7 +117,8 @@ const txt = (v) => (typeof v === "string" ? v : "");
 const primeiraString = (p) => Object.values(p && typeof p === "object" ? p : {}).find((v) => typeof v === "string" && v.trim()) ?? "";
 
 // Argumento principal de cada tool; "" quando não há (o rótulo cai no genérico).
-function detalheDe(nome, params) {
+// `modelo`: o da sessão; o ajudante herda dele quando a chamada não pede outro.
+function detalheDe(nome, params, modelo) {
   const i = params && typeof params === "object" ? params : {};
   const n = String(nome ?? "");
   let d;
@@ -123,6 +127,11 @@ function detalheDe(nome, params) {
   else if (n === "web_fetch") d = txt(i.url);
   else if (n === "web_search") d = txt(i.query);
   else if (EH_APRENDER.test(n)) d = txt(i.texto);
+  else if (n === "sessions_spawn") {
+    // O modelo vai na frente: a linha do cartão corta o fim.
+    const m = nomeDoModelo(txt(i.model) || modelo);
+    d = [m, txt(i.label) || txt(i.task).split("\n")[0]].filter(Boolean).join(": ");
+  } else if (n === "agents_wait" && Array.isArray(i.ids)) d = `${i.ids.length} ${i.ids.length === 1 ? "parte" : "partes"}`;
   else d = primeiraString(i) || n; // o rótulo já diz a ferramenta: o detalhe é só o argumento
   return d.slice(0, MAX_DETALHE_BRUTO);
 }
@@ -137,13 +146,23 @@ function saidaDe(result) {
   return t.slice(-MAX_SAIDA_BRUTA);
 }
 
-export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }) {
+// "2 de 3 partes voltaram", do resultado do agents_wait (AgentsWaitResult: completed, pending, errors); null se não se lê.
+function esperaDe(result) {
+  let r = result?.details;
+  if (!Array.isArray(r?.completed)) { try { r = JSON.parse(saidaDe(result) ?? ""); } catch { return null; } }
+  if (!Array.isArray(r?.completed)) return null;
+  const total = r.completed.length + (Array.isArray(r.pending) ? r.pending.length : 0) + (Array.isArray(r.errors) ? r.errors.length : 0);
+  return `${r.completed.filter((c) => c?.status === "done").length} de ${total} ${total === 1 ? "parte voltou" : "partes voltaram"}`;
+}
+
+export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo } = {}) {
   const skill = skillLida(toolName, params);
   // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
   const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
   const nome = dentro || String(toolName ?? "");
   // No envelope, o detalhe é a tool de dentro + o primeiro texto dos argumentos dela.
-  const detalhe = dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}) : detalheDe(toolName, params);
+  const espera = fase === "fim" && nome === "agents_wait" && !error ? esperaDe(result) : null;
+  const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));
   // Leitura de skill: só o nome da skill sai, nunca o caminho (nem no rótulo nem no detalhe).
   const util = !skill && detalhe && detalhe !== nome ? detalhe : "";
   const rotulo = rotuloDaTool(nome);

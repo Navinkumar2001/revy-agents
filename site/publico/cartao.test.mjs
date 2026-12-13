@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PILULA, anoteiDoTurno, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseAoVivo, fraseDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
+import { PILULA, anoteiDoTurno, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseAoVivo, fraseDoPasso, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 
 test('fraseDoPasso: nova, legado e desconhecida', () => {
   assert.equal(fraseDoPasso('Olhando o GitHub'), 'Olhando o GitHub');
@@ -15,6 +15,9 @@ test('fraseDoPasso: nova, legado e desconhecida', () => {
   assert.equal(fraseDoPasso('Usando o navegador'), 'Usando o navegador');
   assert.equal(fraseDoPasso('Usando a skill rotina-trabalho'), 'Usando a skill rotina-trabalho');
   assert.equal(fraseDoPasso(undefined), 'Trabalhando');
+  // Ajudantes: abrir e esperar têm frase própria e não são fonte do resumo.
+  assert.equal(fraseDoPasso('Esperando as partes'), 'Esperando as partes');
+  assert.equal(fonteDoPasso('Esperando as partes'), null);
 });
 
 test('fonteDoPasso: fonte da frase, nova ou de legado', () => {
@@ -102,4 +105,13 @@ test('anoteiDoTurno: uma linha por preferência, só de passo que deu certo, e n
   assert.deepEqual(anoteiDoTurno({}), []);
   assert.equal(fraseDoPasso('Anotando uma preferência'), 'Anotando uma preferência');
   assert.equal(fonteDoPasso('Anotando uma preferência'), 'anotações');
+});
+
+test('modeloDoPasso: o modelo na frente da tarefa do ajudante, para destacar; só no passo de delegar', () => {
+  assert.deepEqual(modeloDoPasso({ rotulo: 'Delegando uma parte', detalhe: 'Haiku: Ler a pasta A' }), { modelo: 'Haiku', tarefa: 'Ler a pasta A' });
+  assert.deepEqual(modeloDoPasso({ rotulo: 'Delegando uma parte', detalhe: 'DeepSeek: Comparar: A e B' }), { modelo: 'DeepSeek', tarefa: 'Comparar: A e B' });
+  // Tarefa com dois-pontos e sem modelo conhecido não vira modelo.
+  assert.equal(modeloDoPasso({ rotulo: 'Delegando uma parte', detalhe: 'Leia: pasta A' }), null);
+  assert.equal(modeloDoPasso({ rotulo: 'Lendo arquivos', detalhe: 'Haiku: x' }), null);
+  assert.equal(modeloDoPasso({ rotulo: 'Delegando uma parte' }), null);
 });

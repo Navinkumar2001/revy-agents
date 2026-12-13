@@ -560,6 +560,20 @@ test('esteira: o campo da conversa responde a pergunta aberta; recusada, ela vol
   assert.equal(await r.p.locator('#pedido').inputValue(), 'Outra coisa');
 });
 
+test('ajudantes: "Delegando uma parte" com o modelo em destaque e "Esperando as partes" com quantas voltaram', sem, async (t) => {
+  const passo = (id, rotulo, ini, fim = ini) => [{ tipo: 'passo', fase: 'inicio', id, rotulo, detalhe: ini }, { tipo: 'passo', fase: 'fim', id, rotulo, detalhe: fim, ms: 1500, ok: true }];
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, ...passo('a', 'Delegando uma parte', 'Haiku: Ler a pasta A'), ...passo('b', 'Delegando uma parte', 'Sonnet: Comparar: contrato e proposta'), ...passo('c', 'Esperando as partes', '2 partes', '1 de 2 partes voltaram')];
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
+  await r.p.locator('.cv-cartao-topo').click();
+  const detalhes = r.p.locator('.cv-passo-detalhe');
+  await detalhes.nth(2).waitFor();
+  assert.deepEqual(await r.p.locator('.cv-passo-detalhe .cv-modelo').allInnerTexts(), ['Haiku:', 'Sonnet:']);
+  assert.deepEqual(await detalhes.allInnerTexts(), ['Haiku: Ler a pasta A', 'Sonnet: Comparar: contrato e proposta', '1 de 2 partes voltaram']);
+  assert.ok(await r.p.locator('.cv-passo-nome', { hasText: 'Esperando as partes' }).count());
+  await foto(r.p, 'ajudantes-passos.png');
+  assert.deepEqual(r.erros, []);
+});
+
 test('esteira: cada etapa dos passos recolhe, a última vem aberta, e o texto comprido fica em uma linha', sem, async (t) => {
   const passo = (id) => [{ tipo: 'passo', fase: 'inicio', id, rotulo: 'Rodando um comando', detalhe: id }, { tipo: 'passo', fase: 'fim', id, rotulo: 'Rodando um comando', ms: 5, ok: true }];
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...passo('a'), ...passo('b'), { tipo: 'etapa', etapa: 'dev' }, ...passo('c'), { tipo: 'texto', texto: `Relatório\n\n${'linha comprida '.repeat(60)}` }];

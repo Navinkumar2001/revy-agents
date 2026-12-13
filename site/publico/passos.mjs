@@ -42,9 +42,11 @@ export function juntar(estado, eventos, titulos = {}) {
         else estado.passos.push({ id: e.id, rotulo, ...skill, ms: null, ok: undefined, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
       } else if (e.fase === 'fim') {
         if (p && typeof e.saida === 'string' && e.saida) p.saida = e.saida;
+        // O fim pode saber mais que o início (a espera dos ajudantes diz quantas partes voltaram).
+        if (p && typeof e.detalhe === 'string' && e.detalhe) p.detalhe = e.detalhe;
         if (p && e.ok !== false && typeof e.anotei === 'string' && e.anotei) p.anotei = e.anotei.slice(0, 300);
         if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; }
-        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: e.ms ?? null, ok: e.ok !== false, ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }), ...(e.ok !== false && typeof e.anotei === 'string' && e.anotei && { anotei: e.anotei.slice(0, 300) }) });
+        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: e.ms ?? null, ok: e.ok !== false, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }), ...(e.ok !== false && typeof e.anotei === 'string' && e.anotei && { anotei: e.anotei.slice(0, 300) }) });
       }
     }
   }

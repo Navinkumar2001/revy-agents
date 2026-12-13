@@ -20,7 +20,7 @@ const FONTES = {
   'Pesquisando na web': 'web', 'Lendo uma página': 'web',
   'Usando o navegador': 'navegador',
   'Pedindo à prospecção': 'prospecção', 'Olhando a prospecção': 'prospecção',
-  'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Organizando as tarefas': null,
+  'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
 };
 // Rótulos gravados antes de 2 dez 2026 (histórico do banco).
 const LEGADO = {
@@ -40,6 +40,13 @@ export function fraseDoPasso(rotulo) {
 }
 
 export const fonteDoPasso = rotulo => FONTES[fraseDoPasso(rotulo)] ?? null;
+
+// Passo de ajudante: o servidor põe o modelo na frente da tarefa ("Haiku: Ler a pasta A"); a lista destaca o modelo.
+// Só os nomes que o servidor gera (ops/agente/ajudantes.mjs, nomeDoModelo): uma tarefa com dois-pontos não vira modelo.
+export function modeloDoPasso(p) {
+  const m = p?.rotulo === 'Delegando uma parte' && /^(Haiku|Sonnet|Opus|DeepSeek|Ember): (.*)$/s.exec(p.detalhe ?? '');
+  return m ? { modelo: m[1], tarefa: m[2] } : null;
+}
 
 // Passo como aparece dentro de "Ver passos": a frase amigável no nome e, se o rótulo antigo dizia mais do que a
 // frase ("Usando GITHUB_LIST_PULL_REQUESTS") e não havia detalhe, esse rótulo vira o detalhe (nada se perde).

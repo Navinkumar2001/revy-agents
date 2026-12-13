@@ -1,6 +1,6 @@
 import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, situacaoDaAprovacao } from './passos.mjs';
-import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, fraseAoVivo, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
+import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, fraseAoVivo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
@@ -1187,6 +1187,8 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     if (feito && p.ms != null && p.ms >= 1000) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo')); // abaixo de 1 s é ruído
     const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('div', p.detalhe, 'cv-passo-detalhe') : null;
     if (detalhe) detalhe.title = p.detalhe; // a linha corta com reticências; o texto inteiro fica no title
+    const ajudante = detalhe && modeloDoPasso(p);
+    if (ajudante) detalhe.replaceChildren(elemento('span', `${ajudante.modelo}:`, 'cv-modelo'), ` ${ajudante.tarefa}`);
     if (p.saida) {
       const d = elemento('details', undefined, 'cv-passo-saida'); d.open = abertoAoVivo(p.id, i, ultimo, abertos, fechados);
       // O toggle também dispara quando o código abre; só conta o que muda o estado que pusemos.
