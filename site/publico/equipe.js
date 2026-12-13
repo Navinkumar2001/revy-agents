@@ -22,7 +22,8 @@ function linha(a, n, { destaque = false, configurar = true, agora }) {
   const engrenagem = configurar ? `<a class="eq-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar">${ENGRENAGEM}</a>` : '';
   const previa = `<span class="eq-previa${r.hora ? '' : ' eq-faz'}">${esc(r.texto)}</span>`;
   const href = `/conversa?agente=${encodeURIComponent(a.id)}`;
-  if (destaque) return `<div class="eq-item eq-revy ${cor(a)}"><a class="eq-link" href="${href}"><span class="eq-nome"><b>${esc(a.nome)}</b>${papel}${cracha}</span>${previa}${hora}<span class="eq-conversar" aria-hidden="true">Conversar${SETA}</span>${avatarHtml(a, 120, 'deco')}</a>${engrenagem}</div>`;
+  // A Revy em cima: o personagem, o nome e uma linha da última conversa. Nada mais (pedido do dono).
+  if (destaque) return `<div class="eq-item eq-revy ${cor(a)}"><a class="eq-link" href="${href}">${avatarHtml(a, 88, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${cracha}</span>${previa}</a>${engrenagem}</div>`;
   return `<li class="eq-item ${cor(a)}"><a class="eq-link" href="${href}">${avatarHtml(a, 48, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span>${hora}${previa}${cracha}</a>${engrenagem}</li>`;
 }
 

@@ -118,7 +118,7 @@ test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .eq-cracha na l
   assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-previa').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
   // O CSP bloqueia style="...": o tamanho do avatar tem de vir por CSSOM.
   assert.equal(await fin.locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 48);
-  assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 120);
+  assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator(".ag-av").evaluate(e => e.getBoundingClientRect().width), 88);
   const linha = p.locator('#espera .aviso');
   assert.equal(await linha.count(), 1);
   assert.equal(await linha.locator('p').textContent(), 'Pagar a conta <b>de luz</b>?'); // texto escapado
@@ -332,7 +332,7 @@ test('hora e prévia: hoje, ontem, dia da semana, data; "Você:" nas minhas; sem
   const p = await subir(t, { agentes: REGISTRO.agentes, conversas: { ultimasPorAgente: async () => ultimas } });
   const linha = (nome) => p.locator('.eq-item', { hasText: nome });
   const dd = (iso) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
-  assert.equal(await linha('Revy').locator('time').textContent(), '12:00');
+  assert.equal(await linha('Revy').locator('time').count(), 0, 'a Revy em cima não mostra hora, só a última conversa');
   assert.equal(await linha('Ana').locator('time').textContent(), 'ontem');
   assert.match(await linha('Vic').locator('time').textContent(), /^(dom|seg|ter|qua|qui|sex|sáb)$/);
   assert.equal(await linha('Bob').locator('time').textContent(), dd(ultimas.bob.quando));
@@ -414,7 +414,7 @@ for (const [largura, altura] of [[1280, 900], [390, 844]]) test(`lista a ${largu
     if (i) assert.ok(l.y >= c.linhas[i - 1].fim - 1, `linha ${i} embaixo da anterior`);
   }
   assert.ok(c.revy.fim <= c.linhas[0].y, 'a Revy em cima da lista');
-  assert.ok(c.revy.h >= c.linhas[0].h * 1.6, `a Revy maior que uma linha (${c.revy.h} x ${c.linhas[0].h})`);
+  assert.ok(c.revy.h >= c.linhas[0].h * 1.25, `a Revy maior que uma linha (${c.revy.h} x ${c.linhas[0].h})`);
 });
 
 test('Esperando você quase some quando vazio e aparece quando há pedido', { skip: !CHROME, timeout: 60000 }, async t => {
