@@ -26,6 +26,13 @@ export function esperaDoCard({ estado, retomarEm, motivo, atualizado } = {}, ago
   const quando = volta.toDateString() === agora.toDateString() ? `às ${hora}` : `em ${volta.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, às ${hora}`;
   return { tipo: 'volta', texto: `${String(motivo ?? '').startsWith('limite') ? 'O limite de uso acabou. ' : ''}Continuo sozinho ${quando}.` };
 }
+// A bolinha da lista de conversas: quem está com o card agora. Terminado não leva nenhuma.
+export const BOLINHA = Object.freeze({ trabalhando: 'Trabalhando', voce: 'Esperando você', fila: 'Na fila' });
+export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
+  if (esperandoVoce === true || ['spec-para-aprovar', 'travou', 'pr-pronta'].includes(estado)) return 'voce';
+  if (['grill', 'produto', 'fazendo'].includes(estado)) return 'trabalhando';
+  return estado === 'na-fila' ? 'fila' : null;
+}
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
 // Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }]. Etapa feita que deixou um arquivo
