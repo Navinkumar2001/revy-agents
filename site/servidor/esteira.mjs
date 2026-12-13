@@ -27,6 +27,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "pr"];
 const SEMPRE = new Set(["aprovacao", "pr"]);
 const MAX_AVISOS = 5;
+const MAX_ANDAMENTO = 60;
 // Só imagem, nome simples, sem barra nem "..": o que a rota de prints serve de dentro de prints/ do card.
 const NOME_DO_PRINT = /^[A-Za-z0-9_][\w.-]{0,79}\.(png|jpe?g|webp)$/i;
 const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
@@ -136,6 +137,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse();
     const segredos = avisos.length ? segredosPadrao() : [];
+    const andamento = todos.filter((e) => e.tipo === "andamento" && typeof e.dados?.texto === "string").slice(-MAX_ANDAMENTO);
+    const fase = c.estado === "cancelado" ? null : esteira.fase?.(c.numero);
     // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele.
     const saiuEm = (etapa) => todos.findLast((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa))?.quando ?? null;
     return {
@@ -153,6 +156,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
       // Mascarados: um aviso pode trazer a mensagem de erro de um push (publicar no brain), com token na URL.
       avisos: avisos.map((e) => ({ texto: mascarar(e.dados.texto, segredos), em: e.quando })),
+      // As linhas do servidor, da mais velha à mais nova, e o que ele faz agora (`desde` em ms), entre um processo e outro.
+      andamento: andamento.map((e) => ({ id: e.id, texto: e.dados.texto, quando: e.quando, ...(e.dados.link && { link: e.dados.link }) })),
+      fase: typeof fase?.texto === "string" ? fase : null,
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),
