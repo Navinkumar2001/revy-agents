@@ -634,6 +634,17 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { ok: true, privado: j.isPrivate === true, dono: typeof j.owner?.login === "string" ? j.owner.login : null, permissao: typeof j.viewerPermission === "string" && j.viewerPermission ? j.viewerPermission : null, arquivado: j.isArchived === true, slug: nome };
   }
 
+  // Os repos em que a conta do gh pode dar push, do push mais recente ao mais antigo (dono/nome). Serve de opção na pergunta
+  // do repo e para achar um repo só pelo nome. Nunca lança: sem gh, lista vazia.
+  async function reposRecentes() {
+    try {
+      const g = await executar("gh", ["api", "user/repos?sort=pushed&per_page=100"], { cwd: raiz, ambiente: GH });
+      if (g.status !== 0) return [];
+      const lista = JSON.parse(g.stdout);
+      return (Array.isArray(lista) ? lista : []).filter((r) => r?.permissions?.push === true && r.archived !== true).map((r) => repoValido(r.full_name)).filter(Boolean);
+    } catch { return []; }
+  }
+
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
   // `resumo`: a linha "Commit: ..." que o Claude deu (commit.mjs); vira mensagem do commit e título da PR rascunho.
   // `escrita`: o modo em que a mensagem rodou (o que o preparar devolveu). Commita só se rodou liberada E continua liberada:
@@ -717,5 +728,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

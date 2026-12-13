@@ -736,6 +736,37 @@ test('esteira: card sem repo mostra a pergunta do repo com as opções e o Outro
   assert.deepEqual(r.erros, []);
 });
 
+test('esteira: card cancelado fecha o campo e aponta a Nova conversa; com a pergunta do repo, o campo pede o nome do repo', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'cancelado' }) }) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#pedido').isDisabled(), true);
+  assert.equal(await r.p.locator('#enviar').isDisabled(), true);
+  assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /Card cancelado.*Nova conversa/);
+  const aberto = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA_DO_REPO }, { repo: null, projeto: null, estado: 'grill', etapa: 'grill' }) }) });
+  await aberto.p.locator('.es-pergunta').waitFor();
+  assert.equal(await aberto.p.locator('#pedido').isDisabled(), false);
+  assert.match(await aberto.p.locator('#pedido').getAttribute('placeholder'), /nome do repo/);
+  assert.deepEqual([...r.erros, ...aberto.erros], []);
+});
+
+test('esteira: a foto anexada vai com o Novo pedido e com a mensagem do card, e sai do campo depois', sem, async (t) => {
+  const PNG = { name: 'grog.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
+  for (const [caminho, rota] of [['/conversa?agente=desenvolvedor-2', '/api/esteira/criar'], [DO_CARD, '/api/esteira/mensagem']]) {
+    const r = await abrir(t, caminho, { contas: true, preparar: stubEsteira({ card: CARD() }) });
+    if (caminho === DO_CARD) await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+    await r.p.locator('#anexar:not([disabled])').waitFor();
+    await r.p.locator('#arquivo').setInputFiles(PNG);
+    await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+    await r.p.locator('#pedido').fill('Siga a foto');
+    await r.p.locator('#enviar').click();
+    const { corpo } = await esperarPost(r, rota);
+    assert.equal(corpo.anexos.length, 1, rota);
+    assert.match(corpo.anexos[0], /^recebido-\d{4}-\d\d-\d\d-grog.*\.png$/);
+    await r.p.waitForFunction(() => document.querySelector('#anexos').hidden);
+    assert.deepEqual(r.erros, []);
+  }
+});
+
 test('esteira: os avisos do card aparecem como texto, do mais novo ao mais velho', sem, async (t) => {
   const avisos = [{ texto: 'Nenhum teste rodou: o repo não tem npm test.', em: '2026-12-10T15:00:00Z' }, { texto: '<img src=x onerror="window.__xss=1"> casa com dois projetos', em: '2026-12-10T14:00:00Z' }];
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ avisos }) }) });

@@ -13,6 +13,8 @@ import { podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../op
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
+import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
+import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
@@ -94,6 +96,14 @@ export function tiqueSeLigado(esteira, raiz) {
 }
 
 export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = process.env }) {
+  // Anexos do painel (já salvos por /api/arquivos/enviar): só nome que o servidor gerou, na área de quem pede. A esteira recebe caminhos.
+  const comAnexos = (pessoa, nomes) => {
+    if (nomes === undefined || nomes === null) return {};
+    if (!Array.isArray(nomes) || nomes.length > MAX_ANEXOS || nomes.some((n) => typeof n !== "string" || !NOME_GERADO.test(n))) throw erro(400, "Anexos inválidos.");
+    const anexos = [...new Set(nomes)].map((n) => localizarArquivo(raiz, pessoa, n));
+    if (anexos.some((a) => !a)) throw erro(400, "Anexos inválidos.");
+    return anexos.length ? { anexos } : {};
+  };
   // Comentários de terceiros esperando o Atender ou o Ignorar. Só a PR pronta os recebe; a esteira falsa dos testes pode devolver outra coisa.
   const pendentesDe = async (numero) => { const l = await esteira.comentariosPendentes(numero); return Array.isArray(l) ? l : []; };
   const resumo = async (c) => {
@@ -218,9 +228,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     },
     async escrever(caminho, d, { dono }) {
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas });
-        case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true });
+        case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
         case "/api/esteira/aprovar": return { card: await esteira.aprovar(d.numero) };
         case "/api/esteira/mudar": {
           const etapa = d.etapa === undefined ? "produto" : d.etapa;

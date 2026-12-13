@@ -31,6 +31,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
 - Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono, que só vale com o card em `pr-pronta`. O vigia nunca comenta no GitHub.
 - Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`); o dono reabre a etapa com Retomar.
+- Mensagem para card `cancelado` ou `feito` é recusada (409). Com a pergunta do repo aberta, a mensagem é a resposta dela; o repo
+  vale por `dono/nome`, link ou só o nome (achado em `reposUsados` e `ciclo.reposRecentes`).
+- Anexo do dono é copiado para `anexos/` na pasta do card e listado no pedido de toda etapa (`anexosDoCard`).
 - Etapas e freios são config, não código: mudar o padrão em `config.mjs` e em `config.test.mjs` juntos.
 
 ## Testar

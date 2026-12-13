@@ -126,9 +126,13 @@ function controles() {
   pintarModeloDaEsteira();
   if (cardAtual || novo) {
     const escrito = $('pedido').value.trim();
-    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : 'Escreva para o card…';
+    // Card terminado não responde mais: o campo fecha e diz o que fazer. Com a pergunta do repo aberta, o que se escreve é a resposta.
+    const fim = cardAtual?.card.estado === 'cancelado' ? 'Card cancelado. Abra uma Nova conversa.' : cardAtual?.card.estado === 'feito' ? 'Card concluído. Abra uma Nova conversa.' : '';
+    const pedeRepo = String(cardAtual?.perguntaAberta?.id ?? '').startsWith('repo-');
+    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (pedeRepo ? 'Escreva o nome do repo…' : 'Escreva para o card…');
+    if (fim) { $('pedido').disabled = true; $('anexar').disabled = true; }
     // O repo não é pré-requisito: o pedido pode nomeá-lo, e sem ele o card pergunta.
-    $('enviar').disabled = !podeEscrever || !escrito;
+    $('enviar').disabled = !podeEscrever || !escrito || subindo || falhou || Boolean(fim);
     $('enviar').hidden = ocupada() && !escrito;
     const rotuloCard = novo ? 'Enviar o novo pedido (Enter)' : 'Mandar para o card (Enter)';
     $('enviar').title = rotuloCard; $('enviar').setAttribute('aria-label', novo ? 'Enviar novo pedido' : 'Mandar mensagem para o card');
@@ -1728,10 +1732,11 @@ function trocouConversa() {
 async function enviarAoCard(texto, agora = false, daFila = null) {
   const c = cardAtual, id = conversa; if (!c) return;
   $('chat-erro').hidden = true;
-  try { await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }) }); }
+  const anexos = daFila ? [] : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
+  try { await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }), ...(anexos.length && { anexos: anexos.map(a => a.nome) }) }); }
   catch (e) { if (daFila) devolverAFila(id, daFila); return erroDoChat(e.message); }
-  if (!daFila) $('pedido').value = '';
-  atuais.push({ role: 'user', texto }); inicio(); desenhar('user', texto); controles();
+  if (!daFila) { $('pedido').value = ''; if (anexos.length) limparAnexos(); }
+  atuais.push({ role: 'user', texto, ...(anexos.length && { anexos }) }); inicio(); desenhar('user', texto, false, null, anexos); controles();
   atualizarCard(true);
 }
 // A conversa aberta pode ser de card mas o card ainda não chegou (carregando) ou o GET falhou: devolve o aviso, ou null.
@@ -1745,16 +1750,16 @@ function cardIncerto() {
 }
 // Conta e modelo vão na criação e ficam no card até o fim. O repo sai do texto do pedido ou da pergunta do repo.
 async function criarPedido(pedido) {
-  const modelo = modeloAtual, esforco = esforcoAtual;
+  const modelo = modeloAtual, esforco = esforcoAtual, anexos = pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
   $('chat-erro').hidden = true; $('enviar').disabled = true;
   try {
     // O DeepSeek não usa conta: ela nem vai.
-    const { card } = await pedir('/api/esteira/criar', { agente: agenteId, pedido, ...(usaConta(modelo) && { conta: contaAtual }), modelo, esforco });
+    const { card } = await pedir('/api/esteira/criar', { agente: agenteId, pedido, ...(usaConta(modelo) && { conta: contaAtual }), modelo, esforco, ...(anexos.length && { anexos: anexos.map(a => a.nome) }) });
     if (typeof card?.conversa !== 'string') throw new Error('O servidor não devolveu a conversa do card.');
     const id = card.conversa.toLowerCase();
     const lista = (await lerHist(agenteId, true)).itens; if (lista.length) hist.itens = lista;
-    if (!hist.itens.some(e => e.id === id)) hist.itens = [{ id, titulo: tituloDe([{ role: 'user', texto: pedido }]), quando: new Date().toISOString(), agente: agenteId, mensagens: [{ role: 'user', texto: pedido }] }, ...hist.itens];
-    cartoes.add(id); $('pedido').value = ''; escolhaDoPedido = { modelo: null, esforco: null }; retomar(id);
+    if (!hist.itens.some(e => e.id === id)) hist.itens = [{ id, titulo: tituloDe([{ role: 'user', texto: pedido }]), quando: new Date().toISOString(), agente: agenteId, mensagens: [{ role: 'user', texto: pedido, ...(anexos.length && { anexos }) }] }, ...hist.itens];
+    cartoes.add(id); $('pedido').value = ''; limparAnexos(); escolhaDoPedido = { modelo: null, esforco: null }; retomar(id);
   } catch (e) { erroDoChat(e.message); }
   controles();
 }
