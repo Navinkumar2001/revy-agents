@@ -711,3 +711,16 @@ test('rodar: o arquivo do --mcp-config também some quando o claude falha', asyn
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
   assert.equal(existsSync(reg.mcpLido.caminho), false);
 });
+
+test("fluxo: a tool aprender do Claude Code leva a linha Anotei no passo, só quando deu certo", async () => {
+  const { criarFluxo } = await import("./fluxo.mjs");
+  const f = criarFluxo();
+  const uso = (id) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "mcp__memoria__aprender", input: { texto: "sem emoji", vale: "geral" } }] } });
+  const resultado = (id, content, erro) => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, ...(erro ? { is_error: true } : {}) }] } });
+  const inicio = f.linha(uso("a"));
+  assert.equal(inicio[0].rotulo, "Anotando uma preferência");
+  assert.equal(inicio[0].detalhe, "sem emoji");
+  assert.equal(f.linha(resultado("a", [{ type: "text", text: "Anotei: sem emoji\nresto" }]))[0].anotei, "sem emoji");
+  f.linha(uso("b"));
+  assert.equal(f.linha(resultado("b", "Erro: desligada", true))[0].anotei, undefined);
+});

@@ -21,6 +21,8 @@ export const MAX_TEXTO = 8000;
 // (site/publico/cartao.mjs tem a mesma lista com a fonte de cada uma); nome de tool e argumento ficam só no detalhe.
 // As tools do brain chegam como brain_<pessoa>__<nome> (ou brain__<nome>).
 const BRAIN = (nomes) => new RegExp(`^brain_[a-z0-9-]*__?(${nomes})$`, "i");
+// A tool `aprender`: no gateway é brain_<pessoa>__aprender; no Claude Code, mcp__memoria__aprender.
+export const EH_APRENDER = /^(?:mcp__)?(?:brain_[a-z0-9-]*__?|memoria__)aprender$/i;
 const ROTULOS = [
   [/prospeccao_pedir/i, "Pedindo à prospecção"],
   [/prospeccao_estado/i, "Olhando a prospecção"],
@@ -32,6 +34,7 @@ const ROTULOS = [
   [BRAIN("crons"), "Olhando os lembretes"],
   [/^read$/i, "Lendo arquivos"],
   [/propor_?(skill|script)/i, "Propondo uma skill"],
+  [EH_APRENDER, "Anotando uma preferência"],
   [BRAIN("propor\\w*|anotar_log|registrar_falha"), "Anotando"],
   [/^write$|^edit$|^apply_patch$/i, "Editando arquivos"],
   [/web_search/i, "Pesquisando na web"],
@@ -47,6 +50,14 @@ const ROTULOS = [
   [/^exec$|^bash$|^process$/i, "Rodando um comando"],
   [/browser|playwright/i, "Usando o navegador"],
 ];
+
+// "Anotei: <texto>": a primeira linha que a tool `aprender` devolve quando gravou. O painel mostra isso na mensagem; vem do dado da
+// ferramenta, não do que o modelo escreve. Recusa e repetição não começam assim.
+export function anoteiDaSaida(nome, saida) {
+  if (!EH_APRENDER.test(String(nome ?? ""))) return null;
+  const m = /^Anotei: (.+)$/m.exec(String(saida ?? "").split("\n")[0]);
+  return m ? m[1].slice(0, 300) : null;
+}
 
 const nomeCurto = (nome) => String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60) || "tool";
 
@@ -74,6 +85,7 @@ function limpar(evento, segredos) {
   if (typeof e.detalhe === "string") e.detalhe = mascarar(e.detalhe, segredos).slice(0, MAX_DETALHE);
   if (typeof e.saida === "string") e.saida = fimEmBytes(mascarar(e.saida, segredos), MAX_SAIDA);
   if (typeof e.texto === "string") e.texto = mascarar(e.texto, segredos).slice(0, MAX_TEXTO);
+  if (typeof e.anotei === "string") e.anotei = mascarar(e.anotei, segredos).slice(0, 300);
   return e;
 }
 
@@ -110,6 +122,7 @@ function detalheDe(nome, params) {
   else if (/^(read|write|edit)$/i.test(n)) d = txt(i.path);
   else if (n === "web_fetch") d = txt(i.url);
   else if (n === "web_search") d = txt(i.query);
+  else if (EH_APRENDER.test(n)) d = txt(i.texto);
   else d = primeiraString(i) || n; // o rótulo já diz a ferramenta: o detalhe é só o argumento
   return d.slice(0, MAX_DETALHE_BRUTO);
 }
@@ -139,7 +152,8 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo, ...(det ? { detalhe: det } : {}), ...(skill ? { skill } : {}) };
   if (fase === "inicio") return base;
   const saida = saidaDe(result);
-  return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}) };
+  const anotei = !error ? anoteiDaSaida(nome, saida) : null;
+  return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
 }
 
 // Blocos `text` da última resposta do modelo, juntos (sem thinking nem chamadas de tool).

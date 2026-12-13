@@ -28,6 +28,7 @@ import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
+import { aprendeLigado } from "../empresa/preferencias.mjs";
 import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
 import { conexoesDaEntrada, diretasVivas, substituidas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
@@ -98,7 +99,7 @@ function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, n
 }
 
 // Entrada do agente: workspace próprio, sem shell, só com as conexões que regrasDeConexao deu a ela (`conexao`).
-function entradaDeAgente({ p, a, conexao, nomes, doWorkspace }) {
+function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende }) {
   const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow];
   const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
@@ -106,6 +107,7 @@ function entradaDeAgente({ p, a, conexao, nomes, doWorkspace }) {
   // prospecção nem roda script, que têm efeito fora sem "sim".
   deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
+  if (!aprende) deny.push(`brain_${p}__aprender`);
   return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }
 
@@ -290,6 +292,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     for (const outra of nomes.filter((n) => n !== p)) {
       deny.push(`brain_${outra}__*`);
     }
+    // "Aprende com você": a Revy só tem o `aprender` com a chave ligada nela (config/agentes.json).
+    if (!aprendeLigado(registroAgentes[REVY])) deny.push(`brain_${p}__aprender`);
     // Code Mode (executor Node) roda no host do gateway e não é fronteira de segurança: só o dono o tem.
     // Skills do superpowers (programação: plano, TDD, debugging...) só para o dono, o único com shell, menos as que
     // mudariam o assistente inteiro (FORA_DO_OPENCLAW). Os outros perfis herdam o `skills: []` dos defaults.
@@ -304,7 +308,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
   for (const { p, a } of agentesDasPessoas) {
     const conexao = regrasDeConexao({ p, a, r: conexoes[idDaEntrada(p, a)], eDono: pessoas[p].dono === true, timesheetAcoes: pessoas[p].timesheetAcoes === true, ...comuns });
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace });
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]) });
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
@@ -320,7 +324,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       workspace: `\${BRAIN_WORKSPACE}/privado/${PERFIL_REFLEXAO}`,
       tools: {
         allow: ["read", `brain_${PERFIL_REFLEXAO}__*`],
-        deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*",
+        deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*", `brain_${PERFIL_REFLEXAO}__aprender`,
           ...Object.keys(externas).filter((nome) => externas[nome].modo !== "leitura").map((nome) => `${nome}__*`),
           ...(escreve ? ["github_escrita__*"] : []),
           ...doWorkspace.map(([nome]) => `${nome}__*`),

@@ -50,6 +50,10 @@ export default {
     // RULES, WORKSPACE e SKILLS no prompt: o OpenClaw não injeta esses nomes (ops/agente/contexto.mjs).
     const contexto = import(pathToFileURL(join(MOTOR, "ops", "agente", "contexto.mjs")).href);
     contexto.catch((erro) => api.logger?.error?.(`brain-tetos: contexto extra desligado, ops/agente/contexto.mjs não carregou: ${erro?.message}`));
+    // "Aprende com você": memória geral da pessoa (agente que não é a Revy) e, com a chave ligada, a instrução (ops/empresa/preferencias.mjs).
+    const preferencias = import(pathToFileURL(join(MOTOR, "ops", "empresa", "preferencias.mjs")).href);
+    preferencias.catch((erro) => api.logger?.error?.(`brain-tetos: preferências desligadas, ops/empresa/preferencias.mjs não carregou: ${erro?.message}`));
+    const preferenciasDoTurno = async (ctx) => { try { return (await preferencias).contextoDePreferencias(WORKSPACE, entradaDoCtx(ctx)); } catch { return ""; } };
     // No WhatsApp vai junto o pedido de narrar as etapas (ops/agente/progresso-zap.mjs, NOTA_NARRACAO).
     const notaNarracao = import(pathToFileURL(join(MOTOR, "ops", "agente", "progresso-zap.mjs")).href).then((m) => m.NOTA_NARRACAO).catch(() => "");
     const quedas = import(pathToFileURL(join(MOTOR, "ops", "conexoes", "quedas.mjs")).href).catch(() => null);
@@ -65,7 +69,7 @@ export default {
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx) }) ?? "", doZap ? await notaNarracao : "", await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx) }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });
@@ -90,6 +94,12 @@ export default {
     // perguntar_ao_agente: a chave da sessão real entra nos params (a tool só entrega a agente da própria pessoa).
     // Params devolvidos juntam aos da chamada; os outros ganchos devolvem só block ou undefined.
     api.on("before_tool_call", async (ev, ctx) => { try { return (await modulo("agente/delegacao.mjs")).paramsComChave(ev ?? {}, ctx ?? {}); } catch { return undefined; } });
+    // aprender: a entrada (de que agente é a anotação) vem do contexto, nunca do modelo. Sem o gancho a tool é barrada, não adivinhada.
+    api.on("before_tool_call", async (ev, ctx) => {
+      try { return (await modulo("empresa/preferencias.mjs")).paramsComEntrada(ev ?? {}, ctx ?? {}); } catch {
+        return /^brain_[a-z0-9-]+__aprender$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não anotei." } : undefined;
+      }
+    });
     api.on("after_tool_call", observa((p, ev, ctx) => {
       gravar(p, ctx, p.m.eventoDeTool("fim", ev));
       const print = p.m.eventoDePrint(ev);

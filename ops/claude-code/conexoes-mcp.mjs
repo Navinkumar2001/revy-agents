@@ -12,7 +12,7 @@ import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.
 import { donoDe } from "../pessoas/pessoa.mjs";
 
 // Nomes dos servidores fixos da sessão: uma conexão direta com o mesmo nome nunca os substitui.
-const RESERVADOS = new Set(["composio", "navegador", "prospeccao"]);
+const RESERVADOS = new Set(["composio", "navegador", "prospeccao", "memoria"]);
 const NADA = () => ({ servidores: {}, navegador: false });
 
 export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, motor = raizDoMotor(), node = process.execPath }) {

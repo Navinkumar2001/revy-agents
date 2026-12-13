@@ -20,6 +20,10 @@
 .mem-ensinar .msg{grid-column:auto}
 .mem-grupo{margin-top:26px}
 .mem-grupo>h3{font-size:14px;font-weight:650;color:var(--ink);letter-spacing:-.01em;padding-bottom:6px;border-bottom:1px solid var(--line-forte)}
+.mem-nota{margin:6px 0 0;font-size:13px;color:var(--muted);max-width:56ch}
+.mem-grupo>h3.com-rosto{display:flex;align-items:center;gap:10px}
+.mem-grupo>h3.com-rosto .ag-av{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:32%;background:var(--raised);border:1px solid var(--line);overflow:hidden}
+.mem-grupo>h3.com-rosto .ag-av img{width:100%;height:100%;object-fit:cover;display:block}
 .mem-area{margin-top:16px}
 .mem-area h4{margin:0;font-size:13px;font-weight:650;color:var(--muted)}
 .mem-lista{list-style:none;margin:0;padding:0}

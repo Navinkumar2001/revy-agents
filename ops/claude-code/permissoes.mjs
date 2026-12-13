@@ -42,9 +42,9 @@ function hookDeAprovacao({ conexoes, aprovacao, node }) {
   return { matcher: `mcp__(?:${conexoes.map(escaparRegex).join("|")})__.*`, hooks: [{ type: "command", command: `${aspas(node)} ${aspas(aprovacao.script)} ${args.map(aspas).join(" ")} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] };
 }
 
-export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, conexoes = [], aprovacao = null, node, script, reposDir }) {
+export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, aprende = false, conexoes = [], aprovacao = null, node, script, reposDir }) {
   const lista = Array.isArray(conexoes) ? conexoes : [];
-  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...padroesDeConexao(lista)];
+  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...padroesDeConexao(lista)];
   const hookConexao = hookDeAprovacao({ conexoes: lista, aprovacao, node });
   if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(hookConexao && { hooks: { PreToolUse: [hookConexao] } }) };
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
