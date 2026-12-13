@@ -444,7 +444,7 @@ test("lerReview: achado sem o travessão e linha de continuação", () => {
   writeFileSync(join(p, "review.md"), txt);
   assert.deepEqual(pronta("review", p), { ok: true });
 });
-test("lerReview: linha fora do formato que diz blocking conta como bloqueante; non-blocking não", () => {
+test("lerReview: linha fora do formato (com -, * ou número) que diz blocking conta como bloqueante; non-blocking não", () => {
   const r = lerReview([
     "## Findings",
     "- R1 blocking: the new route skips the owner check",
@@ -452,9 +452,10 @@ test("lerReview: linha fora do formato que diz blocking conta como bloqueante; n
     "- R3 non-blocking — naming",
     "- R4 (Non-Blocking) a.mjs:3 — naming",
     "- this one is blocking the merge",
+    "7. R7 [blocking] b.mjs:1 numbered instead of a dash",
   ].join("\n"));
   assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local]), [
-    ["R1", true, ""], ["R5", true, "ops/aprovacao/aprovacao.mjs"], ["R3", false, ""], ["R4", false, "a.mjs:3"], ["R6", true, ""],
+    ["R1", true, ""], ["R8", true, "ops/aprovacao/aprovacao.mjs"], ["R3", false, ""], ["R4", false, "a.mjs:3"], ["R9", true, ""], ["R7", true, "b.mjs:1"],
   ]);
   assert.equal(r.achados[0].texto, "the new route skips the owner check");
   assert.equal(r.achados[1].texto, "anyone can approve");

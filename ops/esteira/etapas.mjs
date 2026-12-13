@@ -478,13 +478,15 @@ export function lerQa(txt, { prints: existentes } = {}) {
 }
 
 const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
+// `-`, `*` ou número de lista (`1.`, `1)`): a linha que abre um item.
+const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 // "blocking" que não é "non-blocking": a linha fora do formato que diz isso é bloqueante.
 const DIZ_BLOQUEANTE = /(?<!non[-\s]?)\bblocking\b/i;
 // Um caminho, com ou sem linha: tem barra, ponto de extensão ou `:<linha>`.
 const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;
 // O achado escrito fora do formato: o que der para ler (número, peso, local), o resto é o texto. Sem número, ganha um depois.
 function achadoSolto(linha) {
-  let resto = linha.replace(/^[-*]\s*/, "");
+  let resto = linha.replace(MARCADOR_DE_ITEM, "");
   const id = resto.match(/^(R\d+)\b\s*:?\s*/i);
   if (id) resto = resto.slice(id[0].length);
   resto = resto.replace(/^[[(]?\s*(?:non[-\s]?)?blocking\s*[\])]?\s*(?:[:—–-]+\s*)?/i, "");
@@ -493,7 +495,7 @@ function achadoSolto(linha) {
   const texto = (local ? depois.join(" ") : resto).replace(/^[:—–-]+\s*/, "").trim();
   return { id: id ? id[1].toUpperCase() : null, bloqueante: DIZ_BLOQUEANTE.test(linha), local, texto };
 }
-// Falha fechado: linha com `-` ou `*` que não está no formato vira achado (bloqueante se diz blocking); linha sem marcador continua
+// Falha fechado: linha com `-`, `*` ou número que não está no formato vira achado (bloqueante se diz blocking); linha sem marcador continua
 // o achado anterior. `ilegiveis`: [] com a seção, null sem ela (o pronta só reabre por isso ou pela seção vazia).
 export function lerReview(txt) {
   const linhas = linhasDaSecao(txt, "Findings");
@@ -502,7 +504,7 @@ export function lerReview(txt) {
     if (/^none\.?$/i.test(l)) continue;
     const m = l.match(ACHADO);
     if (m) achados.push({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() });
-    else if (/^[-*]/.test(l) || !achados.length) achados.push(achadoSolto(l));
+    else if (MARCADOR_DE_ITEM.test(l) || !achados.length) achados.push(achadoSolto(l));
     else achados.at(-1).texto = `${achados.at(-1).texto} ${l}`.trim();
   }
   let maior = Math.max(0, ...achados.map((a) => Number(a.id?.slice(1)) || 0));
