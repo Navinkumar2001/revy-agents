@@ -1,7 +1,4 @@
-/* Tela Equipe: página larga em duas colunas (a lista da equipe e o que espera o "sim"). Passando de 1240px o conjunto para de crescer,
-   para a lista não esticar e as linhas não ficarem vazias. */
-.casa .duas:has(.lado-espera){grid-template-columns:minmax(0,1.5fr) minmax(360px,1fr);max-width:1240px;margin-inline:auto}
-@media(max-width:1100px){.casa .duas:has(.lado-espera){grid-template-columns:minmax(0,1fr)}}
+/* Tela Equipe: a lista da equipe e o que espera o "sim", nas mesmas duas colunas e largura de Conexões (.duas, painel.css). */
 .casa .brand-chip{width:32px;height:32px;border-radius:8px}
 .casa .brand-chip img,.casa .brand-chip svg{width:18px;height:18px}
 
