@@ -24,6 +24,8 @@ test("motor contém o commit: no ar; com caidos, caido", () => {
 test("falhou cujo motor contém o commit: falhou com o motivo; chave composta vale pela parte do motor", () => {
   assert.deepEqual(sit({ motor: "M0", falhou: { sha: "M1+W9", motivo: "npm ci falhou" } }), { fase: "falhou", motivo: "npm ci falhou" });
   assert.equal(sit({ motor: "M0", falhou: { sha: "M7", motivo: "x" } }).fase, "na-main");
+  // O conserto que já está a caminho vale mais que a falha de antes.
+  assert.equal(sit({ motor: "M0", falhou: { sha: "M1", motivo: "x" }, segurando: { sha: "M1", desde: iso(AGORA - MIN) } }).fase, "segurando");
 });
 
 test("aplicando recente que contém o commit: subindo; velho de mais de 20 minutos é ignorado", () => {

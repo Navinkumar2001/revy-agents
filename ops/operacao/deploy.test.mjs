@@ -574,8 +574,8 @@ test("aplicando some na falha e no esperando", async (t) => {
 });
 
 test("caidos guarda o serviço que não voltou e o deploy bom seguinte tira", async (t) => {
-  let derrubar = true;
-  const c = montar(t), s = sistema({ falhar: (cmd, args) => derrubar && cmd === "systemctl" && args.includes("is-active") });
+  let derrubar = true, soGateway = false;
+  const c = montar(t), s = sistema({ falhar: (cmd, args) => derrubar && cmd === "systemctl" && args.includes("is-active") && (!soGateway || args.at(-1).includes("gateway")) });
   const { o } = opcoes(c, s);
   await rodarDeploy(o);
   c.empurrar({ "ops/canal/telegram.mjs": "export const t = 2;\n" }, "Change telegram");
@@ -585,6 +585,11 @@ test("caidos guarda o serviço que não voltou e o deploy bom seguinte tira", as
   // Um deploy que falha depois não apaga o aviso do serviço caído do anterior.
   c.empurrar({ "site/servidor/a.mjs": "export const a = ;\n" }, "Break a");
   assert.equal((await rodarDeploy(o)).status, "falhou");
+  assert.deepEqual(lerDeploy(c).caidos, ["gateway"]);
+  // Nem um deploy bom que não mexe nele, com ele ainda parado.
+  soGateway = true;
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 4;\n" }, "Fix a");
+  assert.equal((await rodarDeploy(o)).status, "ok");
   assert.deepEqual(lerDeploy(c).caidos, ["gateway"]);
   derrubar = false;
   c.empurrar({ "ops/canal/telegram.mjs": "export const t = 3;\n", "site/servidor/a.mjs": "export const a = 1;\n" }, "Change telegram again");

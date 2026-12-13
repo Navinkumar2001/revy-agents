@@ -23,13 +23,14 @@ export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal
     const quando = Number.isFinite(ms(e.quando)) ? new Date(ms(e.quando)) : null;
     return Array.isArray(e.caidos) && e.caidos.length ? { fase: "caido", servicos: e.caidos.map(String) } : { fase: "no-ar", quando };
   }
-  if (e.falhou && tem(doMotor(e.falhou.sha))) return { fase: "falhou", motivo: String(e.falhou.motivo ?? "") };
   const aplicando = e.aplicando && tem(doMotor(e.aplicando.sha)) && t - ms(e.aplicando.desde) < APLICANDO_MAX_MS;
   const segurando = e.segurando && tem(e.segurando.sha) ? e.segurando : null;
   const sobeAs = segurando ? ms(segurando.desde) + segurarMs : null;
   if (aplicando || (segurando && sobeAs <= t)) return { fase: "subindo" };
   if (e.esperando && tem(doMotor(e.esperando.sha))) return { fase: "esperando-conversa" };
   if (segurando && Number.isFinite(sobeAs)) return { fase: "segurando", sobeAs: new Date(sobeAs), sha: segurando.sha };
+  // Depois de tudo que é tentativa nova: o commit do conserto também contém o do card.
+  if (e.falhou && tem(doMotor(e.falhou.sha))) return { fase: "falhou", motivo: String(e.falhou.motivo ?? "") };
   if (canal === "estavel") return { fase: "proxima-versao" };
   return { fase: "na-main" };
 }

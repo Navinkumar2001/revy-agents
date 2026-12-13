@@ -956,6 +956,7 @@ export function criarEsteira({
       if (estado === "mergeada") {
         const merge = await (async () => ciclo.mergeDaPR(card.pr))().catch(() => null);
         await anotar(card.numero, "entrou", { commit: merge?.commit ?? null, repo: card.repo, por: "pr" });
+        if (!merge?.commit) await anotar(card.numero, "andamento", { chave: "entrou:sem-commit", texto: "Entrou na main." });
       }
     }
     return c;

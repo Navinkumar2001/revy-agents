@@ -459,7 +459,10 @@ export async function rodarDeploy({
   const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
 
   // Aplicado mesmo com serviço caído: tentar de novo o mesmo HEAD não ajuda, o conserto vem num commit novo.
-  gravar(anotar(caidos.length ? { caidos } : {}));
+  // Serviço que já estava caído e este deploy não reiniciou segue na lista até voltar.
+  const aindaCaidos = (Array.isArray(estado.caidos) ? estado.caidos : []).filter((n) => ORDEM.includes(n) && !reiniciar.includes(n) && executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
+  const parados = [...aindaCaidos, ...caidos];
+  gravar(anotar(parados.length ? { caidos: parados } : {}));
   const feito = [
     reiniciar.length && `reiniciei ${reiniciar.join(", ")}`,
     plano.npm && "rodei npm ci",

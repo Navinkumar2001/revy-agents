@@ -1460,6 +1460,7 @@ test("entrou: merge no GitHub guarda o commit do merge; gh fora guarda commit nu
   const [um, dois, tres] = await Promise.all(cards.map((c) => tipos(banco, c.numero, "entrou")));
   assert.equal(um.length, 1); assert.deepEqual(um[0].dados, { commit: OID, repo: cards[0].repo, por: "pr" });
   assert.deepEqual(dois[0].dados, { commit: null, repo: cards[1].repo, por: "pr" });
+  assert.deepEqual((await tipos(banco, cards[1].numero, "andamento")).map((e) => e.dados.texto), ["Entrou na main."]);
   assert.equal(tres.length, 0);
   // O vigia não repete: o card já saiu de pr-pronta.
   await m.esteira.vigiarFechadas(Date.now() + 10 * 60_000);
