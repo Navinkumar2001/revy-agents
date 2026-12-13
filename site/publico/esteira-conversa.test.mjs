@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
+import { nivelDoCard, nivelHtml, opcoesDeNivelHtml, linhaDeGasto, ondeDoCard, passosDoCard, situacaoDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -8,21 +8,38 @@ const PERGUNTAS = [
   { question: 'Quais telas?', header: 'Telas', multiSelect: true, options: [{ label: 'Lista', description: '' }, { label: 'Detalhe', description: '' }] },
 ];
 
-test('faixaHtml: marca de cada etapa, a atual com aria-current e as puladas fora', () => {
-  const html = faixaHtml([{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'design', estado: 'pulada' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }]);
-  assert.equal(texto(html), '✓ Entender ✓ Plano ▸ Fazer ○ Revisar');
-  assert.match(html, /<li class="es-etapa agora" aria-current="step">/);
-  assert.equal((html.match(/aria-current/g) ?? []).length, 1);
+test('passosDoCard: uma entrada por etapa com o nome em português, a atual marcada e as puladas fora', () => {
+  const p = passosDoCard([{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'design', estado: 'pulada' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }]);
+  assert.deepEqual(p.map((x) => [x.id, x.nome, x.estado]), [['grill', 'Entender', 'feita'], ['produto', 'Plano', 'feita'], ['dev', 'Fazer', 'agora'], ['pr', 'Revisar', 'falta']]);
 });
 
-test('faixaHtml: só a etapa feita que deixou arquivo vira botão', () => {
-  const etapas = [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'agora' }, { etapa: 'dev', estado: 'falta' }];
-  const html = faixaHtml(etapas, { decisoes: '- A', spec: 'rascunho' }, 'decisoes');
-  assert.deepEqual(html.match(/data-arquivo="\w+"/g), ['data-arquivo="decisoes"']);
-  assert.match(html, /aria-expanded="true"/);
-  assert.doesNotMatch(faixaHtml(etapas, { decisoes: null }), /<button/);
+test('passosDoCard: só a etapa feita que deixou arquivo leva link; ms só quando o servidor manda um número', () => {
+  const etapas = [{ etapa: 'grill', estado: 'feita', ms: 180_000 }, { etapa: 'produto', estado: 'agora', ms: 'x' }, { etapa: 'dev', estado: 'falta' }];
+  const p = passosDoCard(etapas, { decisoes: '- A', spec: 'rascunho' });
+  assert.deepEqual(p[0].link, { chave: 'decisoes', texto: 'Ver as decisões' });
+  assert.equal(p[0].ms, 180_000);
+  assert.equal(p[1].link, undefined, 'plano em andamento ainda não abre');
+  assert.equal(p[1].ms, undefined);
+  assert.equal(passosDoCard(etapas, { decisoes: null })[0].link, undefined);
+  assert.equal(passosDoCard(etapas)[0].link, undefined);
+  assert.deepEqual(passosDoCard(null), []);
 });
 
+test('situacaoDoCard: cada estado diz quem está com o card, em texto', () => {
+  const s = (card, extra = {}) => situacaoDoCard({ card, ...extra });
+  assert.deepEqual(s({ estado: 'fazendo' }), { situacao: 'trabalhando', rotulo: 'Trabalhando' });
+  assert.deepEqual(s({ estado: 'grill' }), { situacao: 'trabalhando', rotulo: 'Trabalhando' });
+  assert.deepEqual(s({ estado: 'travou' }), { situacao: 'travou', rotulo: 'Travou' });
+  assert.deepEqual(s({ estado: 'spec-para-aprovar' }), { situacao: 'voce', rotulo: 'Esperando você' });
+  assert.deepEqual(s({ estado: 'pr-pronta' }), { situacao: 'voce', rotulo: 'Esperando você' });
+  assert.deepEqual(s({ estado: 'fazendo', esperandoVoce: true }), { situacao: 'voce', rotulo: 'Esperando você' });
+  assert.deepEqual(s({ estado: 'produto' }, { perguntaAberta: { id: 'p1', perguntas: [{}] } }), { situacao: 'voce', rotulo: 'Esperando você' });
+  assert.deepEqual(s({ estado: 'feito' }), { situacao: 'pronto', rotulo: 'Pronto' });
+  assert.deepEqual(s({ estado: 'cancelado' }), { situacao: null, rotulo: 'Cancelado' });
+  assert.deepEqual(s({ estado: 'na-fila' }), { situacao: null, rotulo: 'Na fila' });
+  assert.equal(s({ estado: 'travou' }, { perguntaAberta: { id: 'p' } }).situacao, 'travou', 'travou vence');
+  assert.equal(s({ estado: 'cancelado', esperandoVoce: true }).situacao, null, 'cancelado não respira nem pede nada');
+});
 test('opcoesDaPergunta: a marca de recomendada sai do rótulo, mas o valor que volta é o do agente', () => {
   assert.deepEqual(opcoesDaPergunta({ options: [{ label: 'Nova rota (Recommended)', description: 'Cria /x' }, { label: 'Reusar' }, { label: ' ' }, null] }), [
     { valor: 'Nova rota (Recommended)', rotulo: 'Nova rota', descricao: 'Cria /x', recomendada: true },
@@ -216,4 +233,48 @@ test('linhasDeAndamento: com a fase viva a linha igual a ela sai; a de uma rodad
 test('faseViva: precisa de texto e de hora de começo', () => {
   assert.deepEqual(faseViva({ nome: 'pr', texto: ' Abrindo a PR. ', desde: '2026-12-13T17:00:00Z' }), { nome: 'pr', texto: 'Abrindo a PR.', desde: Date.parse('2026-12-13T17:00:00Z') });
   for (const ruim of [null, undefined, {}, { texto: 'x' }, { texto: '', desde: '2026-12-13T17:00:00Z' }, { texto: 'x', desde: 'ontem' }]) assert.equal(faseViva(ruim), null);
+});
+
+// ---- Nível e gasto do card ----
+test('nivelDoCard: só aparece com valor conhecido; podeTrocarNivel precisa ser true', () => {
+  assert.deepEqual(nivelDoCard({ nivel: 'rapida', podeTrocarNivel: true }), { valor: 'rapida', rotulo: 'Rápida', pode: true });
+  assert.deepEqual(nivelDoCard({ nivel: 'cuidadosa', podeTrocarNivel: false }), { valor: 'cuidadosa', rotulo: 'Cuidadosa', pode: false });
+  assert.equal(nivelDoCard({ nivel: 'normal' }).pode, false);
+  for (const ruim of [undefined, null, {}, { nivel: 'turbo' }, { nivel: 3 }, { nivel: '__proto__' }]) assert.equal(nivelDoCard(ruim), null);
+});
+
+test('nivelHtml: um botão só com o nome e a seta quando pode; só o nome quando não; nada sem nível', () => {
+  const com = nivelHtml({ valor: 'normal', rotulo: 'Normal', pode: true });
+  assert.equal(texto(com), 'Normal');
+  assert.match(com, /<button type="button" class="es-nivel-trocar" aria-expanded="false" aria-haspopup="true" aria-label="Nível: Normal\. Trocar"><span class="es-nivel-nome">Normal<\/span><svg class="ps-seta"/);
+  assert.equal((com.match(/<button/g) ?? []).length, 1);
+  assert.match(nivelHtml({ valor: 'normal', rotulo: 'Normal', pode: true }, { aberto: true }), /aria-expanded="true"/);
+  assert.equal(texto(nivelHtml({ valor: 'cuidadosa', rotulo: 'Cuidadosa', pode: false })), 'Cuidadosa');
+  assert.doesNotMatch(nivelHtml({ valor: 'cuidadosa', rotulo: 'Cuidadosa', pode: false }), /<button/);
+  assert.match(nivelHtml({ valor: 'normal', rotulo: 'Normal', pode: true }, { enviando: true }), /aria-haspopup="true" aria-label="[^"]*" disabled/);
+  assert.equal(nivelHtml(null), '');
+});
+
+test('opcoesDeNivelHtml: três opções com a frase de cada uma, a atual marcada, todas no Tab, e travadas enquanto manda', () => {
+  const html = opcoesDeNivelHtml('normal');
+  assert.equal(texto(html), 'Rápida Faço e reviso. Normal Faço, testo o que mudou e reviso. Cuidadosa Faço, testo tudo e reviso com atenção à segurança.');
+  assert.deepEqual(html.match(/aria-checked="(true|false)"/g), ['aria-checked="false"', 'aria-checked="true"', 'aria-checked="false"']);
+  assert.doesNotMatch(html, /tabindex/);
+  assert.equal((opcoesDeNivelHtml('normal', { enviando: true }).match(/ disabled/g) ?? []).length, 3);
+});
+
+test('linhaDeGasto: soma dos quatro campos, em português', () => {
+  const g = (soma, ms = 24 * 60_000) => ({ ms, entrada: soma, cacheLido: 0, cacheEscrito: 0, saida: 0 });
+  assert.equal(linhaDeGasto({ ms: 24 * 60_000, entrada: 100_000, cacheLido: 2_500_000, cacheEscrito: 400_000, saida: 100_000 }), 'Levou 24 min de trabalho e 3,1 milhões de tokens.');
+  assert.equal(linhaDeGasto(g(820_400)), 'Levou 24 min de trabalho e 820 mil tokens.');
+  assert.equal(linhaDeGasto(g(999_800)), 'Levou 24 min de trabalho e 1 milhão de tokens.');
+  assert.equal(linhaDeGasto(g(1_000_000)), 'Levou 24 min de trabalho e 1 milhão de tokens.');
+  assert.equal(linhaDeGasto(g(950)), 'Levou 24 min de trabalho e 950 tokens.');
+  assert.equal(linhaDeGasto(g(2_000_000, 80 * 60_000)), 'Levou 1 h 20 min de trabalho e 2 milhões de tokens.');
+  assert.equal(linhaDeGasto(g(2_000_000, 20_000)), 'Levou menos de 1 min de trabalho e 2 milhões de tokens.');
+  assert.equal(linhaDeGasto(g(0)), 'Levou 24 min de trabalho.');
+});
+
+test('linhaDeGasto: sem dado, ou com dado estranho, nada', () => {
+  for (const ruim of [undefined, null, {}, 'x', { ms: 'a', entrada: 'b' }, { ms: 0, entrada: 0, cacheLido: 0, cacheEscrito: 0, saida: 0 }, { ms: -5, entrada: -1 }]) assert.equal(linhaDeGasto(ruim), null);
 });

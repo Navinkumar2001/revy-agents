@@ -333,7 +333,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // Etapa da esteira (Desenvolvedor): o mesmo preparo do `enviar` (conta, worktree do card, navegador, instruções e Composio
   // do agente), com stdin aberto e sem --restricted (decisão 7: a única exceção ao modo da conversa comum). Sem `ocupados`
   // nem o 503: a vez do card é do orquestrador (ops/esteira/esteira.mjs), que também segura o deploy com `durante`.
-  // `navegador: { saida, perfil }` (só na etapa qa, card com tela): Chromium próprio da etapa (configMcpDoQa), sem a conta
+  // `navegador: { saida, perfil }` (no qa e no dev, quando a esteira pede): Chromium próprio da etapa (configMcpDoQa), sem a conta
   // `navegador` nem o Chromium compartilhado; o perfil some no fim, os prints ficam. A etapa qa nunca usa o compartilhado.
   async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], aoPergunta, aoControle, aoEvento = null, sinal, navegador = null }) {
     const id = String(card.conversa).toLowerCase();
@@ -364,12 +364,12 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const agente = card.agente;
     const m = mcpDaEntrada({ raiz, pessoa: card.pessoa, agente: agente || REVY, env });
     let mcpConfig = null;
-    const doQa = etapa === 'qa' && navegador?.saida && navegador?.perfil ? navegador : null;
+    const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;
     // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
-    if (doQa && ![doQa.saida, doQa.perfil].every((p) => dentroDe(pastaEsteira(raiz), p))) throw new Error('Pastas do navegador do QA fora de estado/esteira.');
-    if (doQa) {
-      for (const pasta of [doQa.saida, doQa.perfil]) mkdirSync(pasta, { recursive: true });
-      mcpConfig = configMcpDoQa({ saida: doQa.saida, perfil: doQa.perfil, env });
+    if (proprio && ![proprio.saida, proprio.perfil].every((p) => dentroDe(pastaEsteira(raiz), p))) throw new Error('Pastas do navegador da etapa fora de estado/esteira.');
+    if (proprio) {
+      for (const pasta of [proprio.saida, proprio.perfil]) mkdirSync(pasta, { recursive: true });
+      mcpConfig = configMcpDoQa({ saida: proprio.saida, perfil: proprio.perfil, env });
     } else if (etapa !== 'qa') {
       const escolhido = ciclo.navegador(id);
       if (escolhido !== 'nenhum' && m.navegador) {
@@ -403,7 +403,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } finally {
       passo({ tipo: 'fim' }); if (etapas.get(id) === registro) etapas.delete(id);
       // O `rodar` só volta com o scope da etapa parado: o Chromium já saiu e o perfil pode sumir.
-      if (doQa) await rm(doQa.perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* o recuperar apaga o que sobrar */ });
+      if (proprio) await rm(proprio.perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* o recuperar apaga o que sobrar */ });
     }
   }
 

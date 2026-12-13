@@ -49,6 +49,19 @@ test("mudar com `de`: só grava se o card está num dos estados", { skip: semBan
   assert.equal((await mudar(banco, c.numero, { estado: "na-fila" }, { de: ["grill", "fazendo"] })).estado, "na-fila");
 });
 
+test("mudar com `nivelDe`: só grava se o nível e o mínimo são os do card lido; nível fora da lista é recusado", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  assert.deepEqual([c.nivel, c.nivelMinimo], [null, null]);
+  const n = await mudar(banco, c.numero, { nivel: "normal" }, { nivelDe: c });
+  assert.equal(n.nivel, "normal");
+  assert.equal(await mudar(banco, c.numero, { nivel: "rapida" }, { nivelDe: c }), null);
+  await mudar(banco, c.numero, { nivelMinimo: "cuidadosa" });
+  assert.equal(await mudar(banco, c.numero, { nivel: "rapida" }, { nivelDe: n }), null, "o mínimo subiu no meio");
+  assert.equal((await lerCard(banco, c.numero)).nivel, "normal");
+  await assert.rejects(mudar(banco, c.numero, { nivel: "urgente" }), /check/);
+});
+
 test("mudar para feito grava fim; tela e retomar gravam", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const c = await novo(banco);

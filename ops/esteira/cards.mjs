@@ -3,7 +3,7 @@
 
 const CAMPOS = {
   agente: "agente", pessoa: "pessoa", repo: "repo", projeto: "projeto", conta: "conta", modelo: "modelo", esforco: "esforco", titulo: "titulo", pedido: "pedido",
-  tipo: "tipo", tamanho: "tamanho", tela: "tela", estado: "estado", motivo: "motivo", etapa: "etapa",
+  tipo: "tipo", tamanho: "tamanho", tela: "tela", nivel: "nivel", nivelMinimo: "nivel_minimo", estado: "estado", motivo: "motivo", etapa: "etapa",
   volta: "volta", semProgresso: "sem_progresso", subcard: "subcard", falhas: "falhas",
   sessao: "sessao", despacho: "despacho", pid: "pid", retomarEm: "retomar_em", retomar: "retomar",
   branch: "branch", pr: "pr", fim: "fim", limpoEm: "limpo_em",
@@ -12,7 +12,7 @@ const JSON_COLS = new Set(["falhas"]);
 
 const card = (r) => r && ({
   numero: Number(r.numero), agente: r.agente, pessoa: r.pessoa, repo: r.repo, projeto: r.projeto, conta: r.conta, modelo: r.modelo, esforco: r.esforco,
-  titulo: r.titulo, pedido: r.pedido, tipo: r.tipo, tamanho: r.tamanho, tela: r.tela, estado: r.estado,
+  titulo: r.titulo, pedido: r.pedido, tipo: r.tipo, tamanho: r.tamanho, tela: r.tela, nivel: r.nivel, nivelMinimo: r.nivel_minimo, estado: r.estado,
   motivo: r.motivo, etapa: r.etapa, volta: r.volta, semProgresso: r.sem_progresso, subcard: r.subcard,
   falhas: r.falhas, conversa: r.conversa, sessao: r.sessao, despacho: r.despacho, pid: r.pid,
   retomarEm: r.retomar_em, retomar: r.retomar, branch: r.branch, pr: r.pr,
@@ -49,6 +49,8 @@ export async function listarCards(banco, { agente, estados } = {}) {
 
 // Com `despacho`, só grava se a rodada ainda é a dona do card (decisão 29); senão devolve null e nada muda.
 // Com `de` (lista de estados), só grava se o card ainda está num deles: a guarda de quem pega o card sem despacho.
+// Com `nivelDe` (um card lido), só grava se o nível e o mínimo ainda são os dele: a troca do dono, o fecho do Grill e a trava de
+// arquivo sensível escrevem o nível ao mesmo tempo, e quem leu antes lê de novo.
 export async function mudar(banco, numero, campos, opcoes = {}) {
   return (await mudarComAntes(banco, numero, campos, opcoes))?.depois ?? null;
 }
@@ -56,7 +58,7 @@ export async function mudar(banco, numero, campos, opcoes = {}) {
 // O mesmo mudar, mas devolve também o estado de antes ({ antes, depois }, ou null se nada gravou). O estado antigo vem na
 // mesma instrução (CTE que trava a linha), nunca de uma leitura anterior: quem avisa da entrada em pr-pronta/travou não
 // pode enxergar um estado que outra rodada já trocou.
-export async function mudarComAntes(banco, numero, campos, { despacho, de } = {}) {
+export async function mudarComAntes(banco, numero, campos, { despacho, de, nivelDe } = {}) {
   const sets = [];
   const valores = [numero];
   for (const [k, v] of Object.entries(campos ?? {})) {
@@ -70,6 +72,10 @@ export async function mudarComAntes(banco, numero, campos, { despacho, de } = {}
   let onde = "esteira_cards.numero = $1";
   if (despacho !== undefined) { valores.push(despacho); onde += ` and esteira_cards.despacho = $${valores.length}`; }
   if (de !== undefined) { valores.push(de); onde += ` and esteira_cards.estado = any($${valores.length})`; }
+  if (nivelDe) {
+    valores.push(nivelDe.nivel, nivelDe.nivelMinimo);
+    onde += ` and esteira_cards.nivel is not distinct from $${valores.length - 1} and esteira_cards.nivel_minimo is not distinct from $${valores.length}`;
+  }
   const { rows } = await banco.consultar(
     `with velho as (select estado from esteira_cards where numero = $1 for update)
      update esteira_cards set ${sets.join(", ")} from velho where ${onde} returning esteira_cards.*, velho.estado as estado_antes`, valores);

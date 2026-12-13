@@ -618,6 +618,25 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     try { conferirPonteiro(e); return (await exigirWt(e, ["rev-parse", "HEAD"])).trim() || null; } catch { return null; }
   }
 
+  // Os arquivos que o card mudou, do ponto em que saiu da branch padrão até o HEAD. null sem worktree ou se o git falhar.
+  // Sem juntar renomeação: o nome antigo também conta, senão mover um arquivo o tiraria da lista.
+  async function arquivosMudados({ conversa }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return null;
+    try {
+      conferirPonteiro(e);
+      const base = await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
+      return (await exigirWt(e, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"])).split("\0").filter(Boolean);
+    } catch { return null; }
+  }
+
+  // O commit ainda faz parte do que está no worktree do card? false sem worktree ou se o git falhar.
+  async function naBranch({ conversa, commit }) {
+    const e = ler(conversa);
+    if (!e?.worktree || !/^[0-9a-f]{7,64}$/.test(commit ?? "")) return false;
+    try { conferirPonteiro(e); return (await gitWt(e, ["merge-base", "--is-ancestor", commit, "HEAD"])).status === 0; } catch { return false; }
+  }
+
   // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca o repo-travado. Sem cair em PR rascunho:
   // qualquer impedimento volta como { erro }. Empurrou, a PR do card é fechada com um comentário.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
@@ -780,5 +799,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

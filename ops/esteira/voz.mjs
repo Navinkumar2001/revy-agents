@@ -24,7 +24,12 @@ export const LINHAS = Object.freeze({
   prPronta: "Pronto para você ver.",
   semResposta: (minutos, opcoes) => `Não tive resposta em ${minutos} minutos. Segui com: ${opcoes.join(", ")}.`,
   conflito: "A main mudou no mesmo lugar. Estou juntando os dois lados.",
+  sensivel: (assunto) => `Isto mexe em ${assunto}. Vou conferir com mais cuidado.`,
+  semLista: "Não consegui ver tudo o que mudou. Vou conferir com mais cuidado.",
 });
+
+// A fala que fica no lugar da aprovação do plano, na tarefa rápida. O título é o que o dono escreveu: sem a pontuação do fim.
+export const comecoDaRapida = (titulo) => `É uma tarefa rápida. Já vou fazer: ${String(titulo ?? "").trim().replace(/[.!?,;:…]+$/, "")}. Se não for isso, me fala.`;
 
 const BRT = "America/Sao_Paulo";
 export const hora = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: BRT, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(quando));

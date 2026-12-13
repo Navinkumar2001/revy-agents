@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { erro } from "../comum/util.mjs";
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCodeOpencode, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { nivelDo } from "./nivel.mjs";
 
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
 export const ESTEIRA_PADRAO = Object.freeze({
@@ -87,6 +88,13 @@ export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
   const e = esforco ?? m.padrao;
   if (!m.esforcos.includes(e)) throw erro(400, "Esforço indisponível para esse modelo.");
   return { modelo: m.ref, esforco: e };
+}
+// O QA abaixo da cuidadosa roda com esforço médio quando o do card é maior. Card antigo sem esforço fica como está.
+export function esforcoDaEtapa(card, etapa) {
+  if (etapa !== "qa" || nivelDo(card) === "cuidadosa") return card.esforco;
+  const { esforcos } = DA_ESTEIRA.find((m) => m.ref === card.modelo) ?? CLAUDE_CODE;
+  const medio = esforcos.indexOf("medium");
+  return medio >= 0 && esforcos.indexOf(card.esforco) > medio ? "medium" : card.esforco;
 }
 // Aliases do `claude --model` dos cards de antes de 11 dez: continuam rodando com eles, mas não são mais oferecidos.
 export const ALIASES_ANTIGOS = Object.freeze(["fable", "opus", "sonnet", "haiku"]);

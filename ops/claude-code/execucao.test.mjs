@@ -151,6 +151,34 @@ test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
   assert.equal(h.resultado().uso.janela, 200000);
 });
 
+test('gasto: soma os tokens de todos os modelos do modelUsage do result; sem modelUsage ou sem result, null', () => {
+  const f = criarFluxo();
+  f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 2 }, modelUsage: {
+    'claude-opus-5-5': { inputTokens: 10, outputTokens: 200, cacheReadInputTokens: 3000, cacheCreationInputTokens: 400, contextWindow: 1000000 },
+    'claude-haiku-5-5': { inputTokens: 5, outputTokens: 20, cacheReadInputTokens: 100, cacheCreationInputTokens: 0, contextWindow: 200000 },
+  } }));
+  assert.deepEqual(f.resultado().gasto, { entrada: 15, cacheLido: 3100, cacheEscrito: 400, saida: 220 });
+  const erro = criarFluxo();
+  erro.linha(JSON.stringify({ type: 'result', is_error: true, result: 'falhou', modelUsage: { x: { inputTokens: 1, outputTokens: 2 } } }));
+  assert.deepEqual(erro.resultado().gasto, { entrada: 1, cacheLido: 0, cacheEscrito: 0, saida: 2 });
+  for (const modelUsage of [undefined, {}, { x: { contextWindow: 200000 } }, { x: null }]) {
+    const g = criarFluxo();
+    g.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 10 }, modelUsage }));
+    assert.equal(g.resultado().gasto, null, JSON.stringify(modelUsage));
+  }
+  assert.equal(criarFluxo().resultado().gasto, null);
+});
+
+test('cancelado depois de um result: o erro leva o gasto do que já rodou', async (t) => {
+  const dir = pasta(t), parar = new AbortController();
+  const linhas = [
+    JSON.stringify({ type: 'result', result: 'ok', modelUsage: { x: { inputTokens: 3, outputTokens: 4, cacheReadInputTokens: 5, cacheCreationInputTokens: 6 } } }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] } }),
+  ];
+  const promessa = rodar(base({ cwd: dir, sinal: parar.signal, aoEvento: (e) => { if (e.tipo === 'passo') parar.abort(); }, env: { FALSO_CLAUDE: JSON.stringify({ linhas, dormir: 300 }) } }));
+  await assert.rejects(promessa, (e) => e.cancelado === true && JSON.stringify(e.gasto) === JSON.stringify({ entrada: 3, cacheLido: 5, cacheEscrito: 6, saida: 4 }));
+});
+
 test('contexto é o da última chamada da conversa, não a soma do turno nem a do subagente', () => {
   const f = criarFluxo();
   const chamada = (usage, extra = {}) => JSON.stringify({ type: 'assistant', ...extra, message: { content: [], usage } });

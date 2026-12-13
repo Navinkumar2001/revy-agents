@@ -71,6 +71,15 @@ export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/S
   return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
 }
 
+const CAMPOS_DO_GASTO = Object.freeze({ entrada: "inputTokens", cacheLido: "cacheReadInputTokens", cacheEscrito: "cacheCreationInputTokens", saida: "outputTokens" });
+// { entrada, cacheLido, cacheEscrito, saida } somados de todos os modelos; null se nenhum modelo traz um desses números.
+function gastoDe(modelUsage) {
+  const modelos = Object.values(modelUsage && typeof modelUsage === "object" ? modelUsage : {}).filter((m) => m && typeof m === "object");
+  const valido = (v) => Number.isFinite(v) && v >= 0;
+  if (!modelos.some((m) => Object.values(CAMPOS_DO_GASTO).some((c) => valido(m[c])))) return null;
+  return Object.fromEntries(Object.entries(CAMPOS_DO_GASTO).map(([nome, c]) => [nome, modelos.reduce((s, m) => s + (valido(m[c]) ? m[c] : 0), 0)]));
+}
+
 // `turnos` (só a esteira): cada `result` vira um evento { tipo: "turno", texto }, com a última fala daquele turno ("" se ele falhou ou
 // foi interrompido). É como quem chama sabe que a mensagem escrita no fim de um turno só foi lida no turno seguinte.
 export function criarFluxo({ agora = Date.now, cwd = "", turnos = false } = {}) {
@@ -135,9 +144,10 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false } = {}) 
     }
     return saida;
   }
-  // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude.
+  // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude. `gasto`: os tokens do processo inteiro, somados
+  // de todos os modelos do `modelUsage` do último `result` (o Claude Code o acumula no processo); null sem ele.
   function resultado() {
-    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false, limite, janelas };
+    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, gasto: null, completo: false, limite, janelas };
     // Sem `result` (ex.: --resume de sessão que não existe), o motivo vem em `errors[]`; o subtype sozinho não diz nada.
     const primeiroErro = Array.isArray(final.errors) ? final.errors.find((e) => typeof e === "string" && e.trim()) : null;
     const erro = final.is_error === true ? String(final.result || primeiroErro || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
@@ -149,7 +159,8 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false } = {}) 
     const janela = janelasDeContexto.length ? Math.max(...janelasDeContexto) : 1_000_000;
     return {
       texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
-      custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
+      custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null },
+      gasto: gastoDe(final.modelUsage), completo: true,
     };
   }
   return { linha, resultado, sessao: () => sessao };
