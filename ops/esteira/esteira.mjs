@@ -22,17 +22,18 @@ import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
-  pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
+  pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
+import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { situacaoAgora } from "./situacao.mjs";
-import { FASES, LI, LINHAS } from "./voz.mjs";
+import { FASES, LI, LINHAS, comecoDaRapida } from "./voz.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
@@ -78,6 +79,10 @@ const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
 const CONFLITO_NA_MAIN = "A main mudou no mesmo lugar que este card e deu conflito. Vou arrumar e testar de novo. Quando ficar pronto, toque em Mandar na main outra vez.";
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
+const NIVEL_FECHADO = "A mudança já está pronta. O nível não muda mais.";
+const NIVEL_SENSIVEL = (assunto) => `Este card mexe em ${assunto}. Ele precisa da conferência completa.`;
+const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele precisa pelo menos da conferência normal.";
+const MAX_SENSIVEIS = 20;
 // Repo sem testes detectáveis (comandosDoCard): o card segue como verde, com este aviso no card e a nota na PR.
 export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.";
 const REFACTOR_SEM_TESTES = "Refactor sem testes: não há como conferir a base antes.";
@@ -164,9 +169,10 @@ export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpo
   return pluginsInstalados(pasta).some((p) => achaNoPlugin(p, nome));
 }
 
-// As skills da etapa que não estão no disco. As EMBUTIDAS (vêm no binário) nunca são procuradas.
-export function skillsQueFaltam(etapa, { conta, home, pasta, existe = skillExiste } = {}) {
-  return (SKILLS_DA_ETAPA[etapa] ?? []).filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta }));
+// As skills da etapa que não estão no disco. As EMBUTIDAS (vêm no binário) nunca são procuradas. `skills`: as que o nível do
+// card usa, se não são todas.
+export function skillsQueFaltam(etapa, { conta, home, pasta, skills = SKILLS_DA_ETAPA[etapa] ?? [], existe = skillExiste } = {}) {
+  return skills.filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta }));
 }
 
 const turno = (r) => resumoDoTurno(r?.textos?.length ? r.textos : [r?.texto]);
@@ -247,6 +253,8 @@ export function pendentes(lidos) {
   const respondidas = respondidasEm(lidos);
   return lidos.filter((e) => e.tipo === "mensagem" && e.dados?.id && typeof e.dados.texto === "string" && !respondidas.has(e.dados.id)).map((e) => ({ id: e.dados.id, texto: e.dados.texto }));
 }
+// Os eventos desde o último começo do Dev.
+const desdeODev = (lidos) => lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa" && e.dados?.etapa === "dev") + 1);
 const decisoesDe = (lidos) => lidos.filter((e) => e.tipo === "decisao").map((e) => e.dados ?? {});
 // Os achados que o dono descartou, no formato do review (o casamento é por local + texto, etapas.semDescartados).
 const descartadosDe = (lidos) => decisoesDe(lidos).filter((x) => x.decisao === "descartar")
@@ -348,6 +356,8 @@ export function criarEsteira({
   const lidasPR = new Map();
   const alcances = new Map();
   const mandando = new Set();
+  // numero -> a troca de nível em andamento (trocarNivel): a PR espera ela acabar antes de abrir.
+  const trocas = new Map();
   // `numero:achado` com decisão em andamento (decidirAchado).
   const decidindo = new Set();
   // Cards com o Gustavo que o recuperar não reabriu por falta de vaga: o tique os reabre quando a vaga dele fica livre.
@@ -594,13 +604,17 @@ export function criarEsteira({
   }
 
   // Um processo `claude` da etapa. O contador só baixa quando o rodarEtapa volta, isto é, quando o processo fechou.
-  // QA de card com tela: o Chromium próprio da etapa, com prints e perfil na pasta do card (decisão 2 de 10 dez).
+  // `entrada.comNavegador` (QA de card com tela e Dev da rápida com tela): o Chromium próprio da etapa, com prints e perfil na
+  // pasta do card (decisão 2 de 10 dez).
+  // Cada processo com tokens informados (o resultado, ou o erro de um que falhou) grava o evento `gasto`, com a duração.
   async function umProcesso(card, etapa, entrada, { texto, sessao, primeira, pasta }) {
     rodando.set(card.numero, (rodando.get(card.numero) ?? 0) + 1);
-    const navegador = etapa === "qa" && card.tela === true ? pastasDoNavegador(raiz, card.numero) : null;
+    const navegador = entrada.comNavegador ? pastasDoNavegador(raiz, card.numero) : null;
+    const desde = agora();
+    let gasto = null;
     try {
-      return await durante(() => claudeCode.rodarEtapa({
-        card, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
+      const r = await durante(() => claudeCode.rodarEtapa({
+        card: { ...card, esforco: esforcoDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => {
           entrada.controle = c;
@@ -608,7 +622,13 @@ export function criarEsteira({
         },
         aoEvento: (e) => ouvir(card, entrada, e),
       }));
+      gasto = r?.gasto ?? null;
+      return r;
+    } catch (e) {
+      gasto = e?.gasto ?? null;
+      throw e;
     } finally {
+      if (gasto) await anotar(card.numero, "gasto", { etapa, ms: Math.max(0, Math.round(agora() - desde)), ...gasto });
       entrada.controle = null;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
@@ -690,8 +710,8 @@ export function criarEsteira({
     // Skills antes da vaga (leitura síncrona do disco): faltando a de abertura, o card trava sem encerrar outro card.
     // As skills são procuradas na pasta com que a etapa vai rodar: a da conta ou, no DeepSeek, a do OpenCode, preparada
     // como o rodarEtapa a prepara (o link de skills da pessoal nasce aí).
-    const faltam = skillsQueFaltam(etapa, noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home), home } : { conta: card.conta ?? "pessoal", home });
-    const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
+    const { abertura, skills } = skillsDaEtapa(etapa, card);
+    const faltam = skillsQueFaltam(etapa, { skills, home, ...(noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home) } : { conta: card.conta ?? "pessoal" }) });
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
       // Com a etapa que ia começar: o Retomar reabre ela, não a anterior.
@@ -726,7 +746,7 @@ export function criarEsteira({
       const descartados = etapa === "review" ? descartadosDe(lidos) : [];
       // Começo novo do QA ou do Review: a foto dos não rastreados do worktree; no fim, tudo que for novo desde ela sai.
       const conferencia = etapa === "qa" || etapa === "review";
-      let foto = null;
+      let foto = null, arquivado = null;
       if (conferencia && !retomar) {
         // Começo novo logo depois de uma sessão desta mesma etapa que parou sem limpar (erro, travou, Retomar): vale a foto
         // dela, senão o que ela criou entraria na foto nova e chegaria à PR.
@@ -734,7 +754,7 @@ export function criarEsteira({
         let falhou = Array.isArray(foto) ? null : `Não consegui listar os arquivos do worktree antes do ${etapa === "qa" ? "QA" : "Review"}.`;
         // O qa.md ou review.md da rodada anterior não vale para esta: fica guardado com o número da volta (o pronta não o acha).
         if (!falhou) {
-          try { arquivarRelatorio(pastaDeTrabalho(raiz, numero), etapa, card.volta ?? 0); }
+          try { arquivado = arquivarRelatorio(pastaDeTrabalho(raiz, numero), etapa, card.volta ?? 0); }
           catch (e) { falhou = `Não consegui guardar o ${etapa}.md da rodada anterior: ${e.message}`; }
         }
         if (falhou) {
@@ -763,24 +783,26 @@ export function criarEsteira({
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
       if (!gravado && dono !== undefined) { soltar(entrada); return null; }
       if (!gravado) throw erro(404, "Card não encontrado.");
-      await anotar(numero, "etapa", { etapa, despacho, nova: !retomar, ...(foto && { foto }) });
+      await anotar(numero, "etapa", { etapa, despacho, nova: !retomar, ...(foto && { foto }), ...(arquivado && { arquivado: basename(arquivado) }) });
       if (conferencia && !retomar && !entrada.encerrada) await dizer(numero, etapa, LINHAS[etapa]);
       // O mesmo conflito pode levar mais de uma volta: a linha sai uma vez desde a última PR.
       const desdeAPR = lidos.slice(lidos.findLastIndex((e) => e.tipo === "pr") + 1);
       if (conflitos.length && !desdeAPR.some((e) => e.tipo === "andamento" && e.dados?.chave === "conflito")) await dizer(numero, "conflito", LINHAS.conflito);
       const recados = !comDono && lidos[desde]?.dados?.etapa === etapa ? await recadosDaPergunta(gravado, lidos.slice(desde + 1), retomar) : "";
+      const anterior = conferencia ? await conferidoAntes(gravado, etapa, lidos, arquivado) : null;
       if (entrada.encerrada) {
         // Cancelado durante a preparação: o cancelamento pode ter gravado antes deste mudar, então grava de novo.
         if (entrada.encerrada === "cancelada") return mudar(banco, numero, { estado: "cancelado", despacho: null }, { despacho });
         return gravado;
       }
       entrada.despacho = despacho;
+      entrada.comNavegador = gravado.tela === true && (etapa === "qa" || (etapa === "dev" && nivelDo(gravado) === "rapida" && !soResponde({ etapa, retorno, conflitos })));
       const pasta = pastaDeTrabalho(raiz, numero);
       // Só o QA usa os comandos (o preparo); a detecção no repo lê arquivos e pergunta pelo binário, então fica só nele.
       const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
-        ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
+        padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos }),
       });
@@ -794,6 +816,18 @@ export function criarEsteira({
       soltar(entrada);
       throw e;
     }
+  }
+
+  // A rodada anterior do QA ou do Review, para esta olhar só o que mudou. null pede a conferência inteira: primeira rodada, Review
+  // da cuidadosa, relatório sumido, ou o commit dela fora da branch. `arquivado`: o relatório que este começo acabou de guardar.
+  async function conferidoAntes(card, etapa, lidos, arquivado) {
+    if (etapa === "review" && nivelDo(card) === "cuidadosa") return null;
+    const antes = rodadaAnterior(lidos, etapa);
+    const nome = antes?.arquivado === undefined ? arquivado : antes.arquivado;
+    if (!antes || !nome) return null;
+    const arquivo = join(pastaDeTrabalho(raiz, card.numero), basename(nome));
+    if (!existsSync(arquivo) || !(await ciclo.naBranch?.({ conversa: card.conversa, commit: antes.commit }))) return null;
+    return { ...antes, arquivo };
   }
 
   // Reaberturas por etapa incompleta desde o último começo novo (não retomado) desta etapa.
@@ -835,15 +869,20 @@ export function criarEsteira({
       return iniciar(dono, etapa, { retomar: true, substituir: entrada, dono: despacho, texto: `[Painel: a etapa ainda não fechou: ${p.motivo}. Termine o que falta antes de encerrar.]` });
     }
     if (conferencia) return fecharConferencia(dono, etapa, despacho, entrada, pasta);
-    let atual = dono;
-    if (etapa === "grill") {
-      const m = lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8"));
-      atual = await mudar(banco, numero, { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela }, { despacho });
-      if (!atual) return null;
-    }
+    // O que o Grill decidiu e, se a próxima é o Dev (rápida), a entrada na fila dele: uma escrita só. O painel que cai no meio
+    // ou reabre o Grill, ou acha o card na fila; nunca um card decidido e parado. O nível que o dono escolheu vale sobre o do Grill.
+    const m = etapa === "grill" ? lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8")) : null;
+    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? m.nivel }) });
+    const depoisDe = (c) => seguinte({ ...c, ...decidido(c), etapa }, ligadasDe(c.agente));
+    const gravado = await sobreONivel(dono, despacho, (c) => ({
+      ...decidido(c), ...(depoisDe(c) === "dev" && { estado: "na-fila", etapa: "dev", motivo: null, retomar: false, despacho: randomUUID() }),
+    }));
+    if (!gravado) return null;
+    const atual = gravado.depois, prox = depoisDe(atual);
+    if (prox === "dev") await naConversa(atual, "assistant", comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
-    const prox = seguinte({ ...atual, etapa }, ligadasDe(atual.agente));
+    if (prox === "dev") return atual;
     if (prox === "aprovacao") return mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao" }, { despacho });
     if (COM_O_DONO.includes(prox)) {
       if (entrada?.encerrada) return null;
@@ -851,6 +890,16 @@ export function criarEsteira({
       catch (e) { return travar(numero, `Não consegui abrir a etapa ${prox}: ${e.message}`, despacho); }
     }
     return atual;
+  }
+
+  // Escreve com base no nível do card. Se outra escrita trocou o nível depois da leitura, lê de novo e refaz a conta.
+  // `{ antes, depois }`, ou null se a rodada deixou de ser a dona do card.
+  async function sobreONivel(card, despacho, campos) {
+    for (let antes = card; antes; antes = await aindaDono(card.numero, despacho)) {
+      const depois = await mudar(banco, card.numero, campos(antes), { despacho, nivelDe: antes });
+      if (depois) return { antes, depois };
+    }
+    return null;
   }
 
   // Checagem do card na worktree dele: o portão do brain no gustavo-brain; nos outros, os comandos do comandosDoCard (a linha
@@ -889,6 +938,7 @@ export function criarEsteira({
       if (c) await anotar(numero, "respondeu", {});
       return c;
     }
+    if (!(await conferirSensiveis(card, despacho))) return null;
     if (discorda.length) {
       // O Dev discorda de achado do Review: sem checagem nesta volta; o card para até o dono decidir cada achado.
       const ids = discorda.map((a) => a.achado);
@@ -939,11 +989,33 @@ export function criarEsteira({
     return seguir(atual, "dev", despacho, entrada);
   }
 
+  // A trava, em toda volta do Dev: o card que mexe em arquivo sensível sobe para cuidadosa e não desce mais. Olha tudo o que ele
+  // mudou desde a branch padrão, não só esta volta. Sem a lista (o git falhou), a rápida vira normal. false: perdeu o card.
+  async function conferirSensiveis(card, despacho) {
+    const numero = card.numero;
+    const mudados = (await ciclo.arquivosMudados?.({ conversa: card.conversa })) ?? null;
+    const arquivos = sensiveis(mudados ?? [], lerCliente(raiz).esteira?.sensivel);
+    const minimo = arquivos.length ? "cuidadosa" : mudados ? null : "normal";
+    if (!minimo) return true;
+    const jaVale = (c) => c.nivelMinimo && !abaixo(c.nivelMinimo, minimo);
+    const r = await sobreONivel(card, despacho, (c) => (jaVale(c) ? {} : { nivelMinimo: minimo, ...(abaixo(nivelDo(c), minimo) && { nivel: minimo }) }));
+    if (!r) return false;
+    if (jaVale(r.antes)) return true;
+    const de = nivelDo(r.antes), para = nivelDo(r.depois);
+    if (arquivos.length) await anotar(numero, "nivel", { de, para, por: "sensivel", arquivos: arquivos.slice(0, MAX_SENSIVEIS) });
+    else if (de !== para) await anotar(numero, "nivel", { de, para, por: "sem-lista" });
+    if (de !== para) await dizer(numero, "nivel", arquivos.length ? LINHAS.sensivel(assuntoDe(arquivos)) : LINHAS.semLista);
+    return true;
+  }
+
   // Etapa em segundo plano que passou: a seguinte (QA ou Review) abre na hora, passando a vaga deste card; sem seguinte,
   // a PR (que zera os freios). Sem vaga ou com o processo anterior ainda fechando (409), o card espera na fila nessa etapa.
   async function seguir(card, etapa, despacho, entrada) {
     const prox = seguinte({ ...card, etapa }, ligadasDe(card.agente));
-    if (prox !== "qa" && prox !== "review") return abrirPR(card, despacho);
+    return prox === "qa" || prox === "review" ? abrirOuEsperar(card, prox, despacho, entrada) : abrirPR(card, despacho, entrada);
+  }
+
+  async function abrirOuEsperar(card, prox, despacho, entrada) {
     if (entrada?.encerrada) return null;
     try { return await iniciar(card, prox, { substituir: entrada, dono: despacho }); }
     catch (e) {
@@ -955,13 +1027,33 @@ export function criarEsteira({
   // A PR do card: corpo com o spec, o qa.md, o review.md, os achados descartados e a última checagem verde.
   // Os freios só zeram na primeira PR. Depois dela, as voltas do vigia (CI, comentários) e as de checagem, QA e Review que
   // vêm em seguida somam até travar ou até o Retomar: senão um CI vermelho giraria sem fim.
-  async function abrirPR(card, despacho) {
+  // A fase começa antes de tudo: a troca de nível que já estava em andamento acaba e é lida aqui, e dali em diante é recusada.
+  async function abrirPR(card, despacho, entrada = null) {
     const numero = card.numero;
-    if (!(await aindaDono(numero, despacho))) return null;
+    const r = await naFase(numero, "pr", async () => {
+      await trocas.get(numero);
+      const atual = await aindaDono(numero, despacho);
+      if (!atual) return {};
+      const lidos = await eventos(banco, numero);
+      return faltaQa(atual, lidos) ? { qa: atual } : { fim: await entregarPR(atual, despacho, lidos) };
+    });
+    return r.qa ? abrirOuEsperar(r.qa, "qa", despacho, entrada) : r.fim ?? null;
+  }
+
+  // O card deixou de ser rápida depois de o Dev fechar (o dono trocou com a revisão rodando): o QA que ela pulou ainda é devido.
+  function faltaQa(card, lidos) {
+    if (nivelDo(card) === "rapida" || !ligada(ligadasDe(card.agente), "qa")) return false;
+    const doDev = desdeODev(lidos);
+    return doDev.some((e) => e.tipo === "nivel" && e.dados?.de === "rapida") && !doDev.some((e) => e.tipo === "qa");
+  }
+
+  async function entregarPR(card, despacho, lidos) {
+    const numero = card.numero;
     const pasta = pastaDeTrabalho(raiz, numero);
     const ler = (nome) => { try { return readFileSync(join(pasta, nome), "utf8"); } catch { return null; } };
     const ligadas = ligadasDe(card.agente);
-    const lidos = await eventos(banco, numero);
+    // Card que virou rápida no caminho pode ter o qa.md de uma volta anterior: ele não fala do código desta PR.
+    const comQa = ligada(ligadas, "qa") && (nivelDo(card) !== "rapida" || desdeODev(lidos).some((e) => e.tipo === "qa"));
     const checagemVerde = lidos.filter((e) => e.tipo === "checagem" && e.dados?.ok === true).at(-1)?.dados ?? null;
     // O endereço do painel (linha Card: e links dos prints) só vai a repo privado de um dono de donosMain: em repo público
     // ou de outra org ele publicaria o domínio do painel e o id do card. Sem saber (gh falhou), não vai.
@@ -969,14 +1061,14 @@ export function criarEsteira({
     // Spec, qa.md e review.md vêm do modelo: nada de segredo do painel no corpo público da PR.
     const corpo = mascarar(corpoDaPR(card, {
       spec: ler("spec.md") ?? "",
-      qa: ligada(ligadas, "qa") ? ler("qa.md") : null,
+      qa: comQa ? ler("qa.md") : null,
       review: ligada(ligadas, "review") ? ler("review.md") : null,
       decisoes: decisoesDe(lidos).filter((x) => x.decisao === "descartar"),
       checagem: checagemVerde,
       dominio: painel ? env?.PAINEL_DOMINIO : "",
       link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
     }), segredosPadrao());
-    const e = await naFase(numero, "pr", () => ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(card.titulo), corpo }));
+    const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(card.titulo), corpo });
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
     const c = await mudar(banco, numero, { ...(card.pr ? {} : ZERADOS), estado: "pr-pronta", pr: e.pr, motivo: null }, { despacho });
     if (c) {
@@ -1090,6 +1182,8 @@ export function criarEsteira({
         }
       }
       if (reserva.encerrada) return;
+      // O card virou rápida com o QA ainda na fila: ele não roda.
+      if (etapa === "qa" && nivelDo(card) === "rapida" && !card.retomar) { await seguir(card, "dev", dono, reserva); return; }
       await iniciar(card, etapa, { retomar: card.retomar, dono, substituir: reserva });
     } catch (e) {
       // Sem vaga (corrida rara): volta à fila. Outro erro: trava com o motivo.
@@ -1748,6 +1842,39 @@ export function criarEsteira({
     return c;
   }
 
+  // O dono troca o nível até a primeira PR. A etapa que está rodando termina como começou; a seguinte já usa o novo. Uma troca por
+  // vez em cada card, e nenhuma com a PR abrindo.
+  function trocarNivel({ numero, nivel } = {}) {
+    const n = numeroDoCard(numero);
+    if (!NIVEIS.includes(nivel)) throw erro(400, "Nível inválido.");
+    if (fase(n)?.nome === "pr") throw erro(409, NIVEL_FECHADO);
+    const antes = trocas.get(n);
+    const esta = (async () => { await antes; return gravarNivel(n, nivel); })();
+    // Quem espera a troca só quer saber que ela acabou.
+    const acabou = esta.then(() => {}, () => {});
+    trocas.set(n, acabou);
+    acabou.then(() => { if (trocas.get(n) === acabou) trocas.delete(n); });
+    return esta;
+  }
+
+  async function gravarNivel(numero, nivel) {
+    for (let i = 0; i < 5; i++) {
+      const card = await lerCard(banco, numero);
+      if (!card) throw erro(404, "Card não encontrado.");
+      if (!podeTrocarNivel(card)) throw erro(409, card.estado === "cancelado" ? CARD_CANCELADO : NIVEL_FECHADO);
+      if (card.nivelMinimo && abaixo(nivel, card.nivelMinimo)) {
+        if (card.nivelMinimo !== "cuidadosa") throw erro(409, NIVEL_SEM_LISTA);
+        throw erro(409, NIVEL_SENSIVEL(assuntoDe((await eventos(banco, numero)).find((e) => e.tipo === "nivel" && e.dados?.por === "sensivel")?.dados.arquivos)));
+      }
+      if (card.nivel === nivel) return card;
+      const c = await mudar(banco, numero, { nivel }, { de: ESTADOS_COM_TROCA, nivelDe: card });
+      if (!c) continue; // o estado ou o nível mudou depois da leitura: confere tudo de novo
+      if (nivelDo(card) !== nivel) await anotar(numero, "nivel", { de: nivelDo(card), para: nivel, por: "dono" });
+      return c;
+    }
+    throw erro(409, MUDOU);
+  }
+
   // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda só a tela.
   // `fala` e `anexos`: o que entra na conversa quando o pedido veio do campo dela (`texto` leva também os caminhos dos anexos).
   async function pedirMudanca(numero, texto, { etapa = "produto", fala = texto, anexos = [] } = {}) {
@@ -1933,6 +2060,6 @@ export function criarEsteira({
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, fase, perguntaAberta,
+    mandarNaMain, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, fase, perguntaAberta,
   };
 }

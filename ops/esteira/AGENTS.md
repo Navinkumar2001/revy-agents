@@ -11,7 +11,12 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   (`repoValido`, `reposDoPedido`, `repoRecebePush`, `podeMandarNaMain`) e `ehOBrain`. Não há lista de repos: o `repos` antigo é ignorado.
 - `comandos.mjs`: os comandos de checagem e preparo do card (`comandosDoCard`): os do projeto no brain, se houver; senão, detectados
   no repo (`detectarComandos`: package.json, Makefile). Repo sem teste roda sem checagem e o card ganha um aviso.
-- `etapas.mjs`: ordem das etapas, skills de cada uma (`SKILLS_DA_ETAPA`) e quando uma etapa está pronta. Funções puras.
+- `etapas.mjs`: ordem das etapas (`seguinte`), skills de cada uma (`SKILLS_DA_ETAPA`, `skillsDaEtapa` pelo nível), o pedido
+  (`pedidoDaEtapa`), a rodada anterior do QA e do Review (`rodadaAnterior`) e quando uma etapa está pronta. Funções puras.
+  `lerQa` e `lerReview` aceitam deslize de formato: print com `*` casa com os de `prints/`, citado que não existe é ignorado;
+  linha do Review fora do formato vira achado (bloqueante se diz blocking), sem marcador continua o anterior.
+- `nivel.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
+  `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
 - `cards.mjs`: cards e diário de eventos no Postgres (`esteira_cards`, `esteira_eventos`). Toda função recebe o `banco` primeiro.
 - `freios.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
 - `checagem.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo.
@@ -44,6 +49,12 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Resposta do dono grava a pergunta e a resposta como falas da conversa (`responder`): a tela mostra a pergunta só enquanto ela está aberta.
 - Anexo do dono é copiado para `anexos/` na pasta do card e listado no pedido de toda etapa (`anexosDoCard`).
 - Etapas e freios são config, não código: mudar o padrão em `config.mjs` e em `config.test.mjs` juntos.
+- O nível muda o caminho (`seguinte`) e o pedido (`pedidoDaEtapa`), nunca a checagem do servidor nem o toque do dono na main.
+  O Grill escolhe; o dono troca até a primeira PR (`trocarNivel`, `POST /api/esteira/nivel`), valendo da próxima etapa. Toda volta
+  do Dev olha os arquivos mudados desde a branch padrão (`conferirSensiveis`): sensível sobe para `cuidadosa` e grava `nivel_minimo`,
+  abaixo do qual ninguém baixa; sem a lista (git falhou), `rapida` vira `normal`. Escrita de nível passa por `sobreONivel`.
+- Cada processo `claude` com tokens informados grava o evento `gasto` (`etapa`, `ms`, `entrada`, `cacheLido`, `cacheEscrito`,
+  `saida`, de `modelUsage`), inclusive o que falha. A resposta do card soma em `gasto` e dá o `ms` de cada etapa.
 
 ## Testar
 

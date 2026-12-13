@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FASES, LI, LINHAS } from "./voz.mjs";
+import { FASES, LI, LINHAS, comecoDaRapida } from "./voz.mjs";
 
 test("linhas do servidor: singular, plural e sem prometer a volta quando o card travou", () => {
   assert.equal(LINHAS.testesFalharam(), "Um teste falhou. Voltei para arrumar.");
@@ -8,6 +8,10 @@ test("linhas do servidor: singular, plural e sem prometer a volta quando o card 
   assert.equal(LINHAS.qaDevolveu(1), "O teste achou 1 problema. Voltei para arrumar.");
   assert.equal(LINHAS.qaDevolveu(2), "O teste achou 2 problemas. Voltei para arrumar.");
   assert.equal(LINHAS.reviewDevolveu(3, false), "A revisão achou 3 problemas.");
+});
+
+test("o começo da rápida usa o título sem a pontuação do fim", () => {
+  assert.equal(comecoDaRapida("Troca o texto do botão."), "É uma tarefa rápida. Já vou fazer: Troca o texto do botão. Se não for isso, me fala.");
 });
 
 test("nenhum texto do servidor usa travessão nem passa de uma linha", () => {

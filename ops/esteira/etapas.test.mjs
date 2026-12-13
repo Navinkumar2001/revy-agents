@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, semDescartados, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -28,6 +28,23 @@ test("seguinte: produto desligado pula; dev vai para pr", () => {
   assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false }), "pr");
 });
 
+test("seguinte por nível: rápida pula produto, design, aprovação e QA; normal, cuidadosa e card sem nível seguem iguais", () => {
+  const caminho = (card, ligadas) => {
+    const passos = [];
+    for (let etapa = "grill"; etapa !== "pr"; etapa = seguinte({ ...card, etapa }, ligadas)) passos.push(etapa);
+    return passos;
+  };
+  const card = { tipo: "feature", tamanho: "grande", tela: true };
+  assert.deepEqual(caminho({ ...card, nivel: "rapida" }, todas), ["grill", "dev", "review"]);
+  assert.deepEqual(caminho({ ...card, nivel: "rapida" }, { ...todas, review: false }), ["grill", "dev"]);
+  for (const nivel of [undefined, null, "normal", "cuidadosa"]) {
+    assert.deepEqual(caminho({ ...card, nivel }, todas), ["grill", "produto", "design", "aprovacao", "dev", "qa", "review"], String(nivel));
+    assert.deepEqual(caminho({ ...card, nivel }, { ...todas, qa: false, review: false }), ["grill", "produto", "design", "aprovacao", "dev"], String(nivel));
+  }
+  // Virou rápida com o Produto ou o Design aberto: a seguinte já é o Dev.
+  for (const etapa of ["produto", "design", "aprovacao"]) assert.equal(seguinte({ ...card, etapa, nivel: "rapida" }, todas), "dev");
+});
+
 test("pedidoDaEtapa grill: comando na primeira linha, nota com research-skills-matt, pedido e mensagens", () => {
   const t = pedidoDaEtapa({ card: { titulo: "Botão", pedido: "faz o botão azul" }, etapa: "grill", pasta: "/p/1", comandos: {}, mensagens: ["e no mobile também"] });
   assert.equal(t.split("\n")[0], "/grilling");
@@ -43,7 +60,59 @@ test("pedidoDaEtapa grill: com comandos detectados, o texto não fala em checage
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(!t.includes("checagem"));
   assert.ok(!t.includes("Configurar"));
-  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false} -->'));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa"} -->'));
+});
+test("pedidoDaEtapa grill: a nota começa pela escolha do nível, com os exemplos, e poupa a rápida de perguntas e skills", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
+  const ordem = ["escolha o nível da tarefa", "Na dúvida entre dois, escolha o mais alto", "- rapida: texto, cor", "- normal: tela ou função nova", "- cuidadosa: login", "no máximo uma pergunta, e nenhuma se o pedido já é claro", "não abra as skills research-skills-matt nem domain-modeling", "AskUserQuestion"].map((x) => t.indexOf(x));
+  assert.ok(ordem.every((i) => i > 0), String(ordem));
+  assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
+});
+test("pedidoDaEtapa dev rápida: sem /implement nem skills; menor mudança, só os testes da área e as regras de sempre", () => {
+  const dev = (card, extra = {}) => pedidoDaEtapa({ card: { pedido: "troca o texto", nivel: "rapida", ...card }, etapa: "dev", pasta: "/p", mensagens: [], ...extra });
+  const t = dev({ tela: false });
+  assert.doesNotMatch(t, /\/implement|\btdd\b|ponytail|390px|design\.html/);
+  for (const x of ["menor mudança", join("/p", "spec.md"), "escreva um teste", "Não rode a suíte inteira, só os testes da área", "Não faça commit nem push", "npm ci", "Nunca ligue node_modules por atalho", "`Commit: <resumo em inglês", "troca o texto"]) assert.ok(t.includes(x), x);
+  const tela = dev({ tela: true });
+  for (const x of ["390px", "browser_take_screenshot", join("/p", "prints"), "rapida-<curto>.png", "Se não der, diga em uma frase"]) assert.ok(tela.includes(x), x);
+  assert.ok(dev({}, { falha: "boom" }).endsWith("boom"), "a volta da checagem segue no fim");
+});
+test("pedidoDaEtapa dev normal e cuidadosa: /implement com as proibições; card sem nível igual ao normal", () => {
+  const dev = (nivel) => pedidoDaEtapa({ card: { pedido: "x", nivel }, etapa: "dev", pasta: "/p", mensagens: [] });
+  for (const nivel of ["normal", "cuidadosa"]) {
+    assert.equal(dev(nivel).split("\n")[0], "/implement");
+    assert.ok(dev(nivel).includes("Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso."));
+  }
+  assert.equal(dev(undefined), dev("normal"));
+});
+test("rodadaAnterior: o último fecho da etapa, o commit verde antes dele e o relatório guardado pelo começo seguinte", () => {
+  const ev = (tipo, dados = {}) => ({ tipo, dados });
+  const primeira = [ev("checagem", { ok: true, cabeca: "aaa" }), ev("etapa", { etapa: "qa", nova: true }), ev("volta", { origem: "qa", itens: [{ numero: 2, passou: false }] })];
+  assert.equal(rodadaAnterior([], "qa"), null);
+  assert.equal(rodadaAnterior(primeira.slice(0, 2), "qa"), null, "ainda não fechou");
+  assert.equal(rodadaAnterior(primeira, "review"), null);
+  assert.deepEqual(rodadaAnterior(primeira, "qa"), { commit: "aaa", rodada: 1, criterios: [{ numero: 2, passou: false }], arquivado: undefined });
+  const segunda = [...primeira, ev("checagem", { ok: false }), ev("checagem", { ok: true, cabeca: "bbb" })];
+  assert.equal(rodadaAnterior(segunda, "qa").commit, "aaa", "a verde de depois do fecho não é a que ele olhou");
+  const comecou = [...segunda, ev("etapa", { etapa: "qa", nova: true, arquivado: "qa-volta-1.md" }), ev("etapa", { etapa: "qa", nova: true, arquivado: "qa-volta-1-2.md" })];
+  assert.equal(rodadaAnterior(comecou, "qa").arquivado, "qa-volta-1.md", "o do segundo começo é de uma sessão que não fechou");
+  assert.equal(rodadaAnterior([...segunda, ev("etapa", { etapa: "qa", nova: true })], "qa").arquivado, null);
+  const fechou = [...comecou, ev("qa", { criterios: [{ numero: 1, passou: true }] })];
+  assert.deepEqual(rodadaAnterior(fechou, "qa"), { commit: "bbb", rodada: 2, criterios: [{ numero: 1, passou: true }], arquivado: undefined });
+  assert.equal(rodadaAnterior([...fechou, ev("nivel", { de: "normal", para: "cuidadosa" })], "qa"), null);
+  assert.equal(rodadaAnterior([...fechou, ev("nivel", { de: "cuidadosa", para: "cuidadosa" }), ev("nivel", { de: "rapida", para: "normal" })], "qa").rodada, 2);
+  assert.equal(rodadaAnterior([ev("checagem", { ok: true }), ev("qa")], "qa"), null, "checagem de antes de guardar o commit");
+});
+test("pedidoDoDono não muda com o nível", () => {
+  const p = (nivel) => pedidoDaEtapa({ card: { pedido: "x", tela: true, nivel }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "dono", itens: ["oi"], ids: ["m1"] } });
+  for (const nivel of ["rapida", "cuidadosa"]) assert.equal(p(nivel), p(undefined));
+});
+test("skillsDaEtapa: a rápida não precisa do implement, e só a cuidadosa precisa do code-review", () => {
+  assert.equal(skillsDaEtapa("dev", { nivel: "rapida" }).abertura, null);
+  assert.equal(skillsDaEtapa("dev", {}).abertura, "implement");
+  for (const nivel of ["rapida", "normal", null]) assert.deepEqual(skillsDaEtapa("review", { nivel }), { abertura: null, skills: [] });
+  assert.deepEqual(skillsDaEtapa("review", { nivel: "cuidadosa" }).skills, SKILLS_DA_ETAPA.review);
+  for (const etapa of ["grill", "produto", "design", "qa"]) assert.equal(skillsDaEtapa(etapa, { nivel: "rapida" }).abertura, SKILLS_DA_ETAPA[etapa][0]);
 });
 test("pedidoDaEtapa: com as instruções do projeto, toda etapa ganha a linha com o caminho; sem projeto, nada", () => {
   const linha = "Instruções do projeto no brain: /w/Projects/app/INSTRUCOES.md. Leia antes de começar.";
@@ -94,11 +163,24 @@ test("todo nome de SKILLS_DA_ETAPA existe no kit ou no vendor/superpowers", { sk
 });
 
 test("lerMarcador lê o bloco sem checagem, o antigo com ela, e dá null com JSON quebrado ou campo inválido", () => {
-  assert.deepEqual(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->'), { tipo: "feature", tamanho: "medio", tela: false });
-  assert.deepEqual(lerMarcador(marcador({ tela: false, preparo: "npm i" })), { tipo: "feature", tamanho: "medio", tela: false });
+  assert.deepEqual(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->'), { tipo: "feature", tamanho: "medio", tela: false, nivel: "normal" });
+  assert.deepEqual(lerMarcador(marcador({ tela: false, preparo: "npm i" })), { tipo: "feature", tamanho: "medio", tela: false, nivel: "normal" });
   assert.equal(lerMarcador("<!-- esteira {quebrado -->"), null);
   assert.equal(lerMarcador(marcador({ tamanho: "gigante" })), null);
   assert.equal(lerMarcador("sem bloco"), null);
+});
+test("lerMarcador: o nível é opcional e o desconhecido vale normal", () => {
+  for (const nivel of ["rapida", "normal", "cuidadosa"]) assert.equal(lerMarcador(marcador({ nivel })).nivel, nivel);
+  for (const nivel of ["urgente", 3, null]) assert.equal(lerMarcador(marcador({ nivel })).nivel, "normal");
+});
+test("pronta grill: rápida exige o spec.md curto; o nível que o dono escolheu vale sobre o do marcador", () => {
+  const p = pasta();
+  writeFileSync(join(p, "decisoes.md"), marcador({ nivel: "rapida" }));
+  assert.equal(pronta("grill", p, { ligadas: todas }).ok, false);
+  assert.equal(pronta("grill", p, { ligadas: todas, card: { nivel: null } }).ok, false);
+  assert.equal(pronta("grill", p, { ligadas: todas, card: { nivel: "normal" } }).ok, true);
+  writeFileSync(join(p, "decisoes.md"), marcador({ nivel: "normal" }));
+  assert.equal(pronta("grill", p, { ligadas: todas, card: { nivel: "rapida" } }).ok, false);
 });
 test("lerTickets devolve um texto por item numerado", () => {
   const spec = "## Critérios de aceite\n1. a. Como verificar: x\n\n## Tickets\n1. Um\n2. Dois\n   continua\n3. Três\n";
@@ -218,7 +300,7 @@ test("pronta qa: critério sem resultado, sem evidência, print ausente, tudo ce
   assert.deepEqual(pronta("qa", p), { ok: true });
   assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "card com tela e nenhum print" });
   writeFileSync(join(p, "qa.md"), "## Criteria\n- C1 [pass] a — evidence: ok\n- C2 [pass] b — evidence: ok (print: c2-x.png)\n- C3 [pass] c — evidence: x\n");
-  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "print c2-x.png não existe" });
+  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "card com tela e nenhum print" });
   mkdirSync(join(p, "prints"));
   writeFileSync(join(p, "prints", "c2-x.png"), "x");
   assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: true });
@@ -239,19 +321,18 @@ test("pronta review: precisa da seção Findings legível", () => {
   writeFileSync(join(p, "review.md"), "## Findings\n- R1 [blocking] a.mjs:1 — x\n");
   assert.deepEqual(pronta("review", p), { ok: true });
   writeFileSync(join(p, "review.md"), "## Findings\nlixo\n");
-  assert.equal(pronta("review", p).ok, false);
+  assert.deepEqual(pronta("review", p), { ok: true });
 });
-test("pronta review: o motivo cita a primeira linha fora do formato (até 80 caracteres); sem a seção, diz que ela falta", () => {
+test("pronta review: linha fora do formato não reabre; só reabre sem a seção Findings ou com ela vazia", () => {
   const p = pasta();
   writeFileSync(join(p, "review.md"), "## Findings\n- R1 [blocking] src/a.mjs:12: texto\n- R2 sem local\n");
-  assert.deepEqual(pronta("review", p), { ok: false, motivo: "linha fora do formato no review.md: - R1 [blocking] src/a.mjs:12: texto" });
-  const longa = `- R1 [blocking] ${"x".repeat(100)}`;
-  writeFileSync(join(p, "review.md"), `## Findings\n${longa}\n`);
-  assert.deepEqual(pronta("review", p), { ok: false, motivo: `linha fora do formato no review.md: ${longa.slice(0, 80)}` });
+  assert.deepEqual(pronta("review", p), { ok: true });
+  writeFileSync(join(p, "review.md"), `## Findings\n- R1 [blocking] ${"x".repeat(100)}\n`);
+  assert.deepEqual(pronta("review", p), { ok: true });
   writeFileSync(join(p, "review.md"), "# Review\n- R1 [blocking] a.mjs:1 — x\n");
   assert.deepEqual(pronta("review", p), { ok: false, motivo: "review.md sem a seção Findings" });
   writeFileSync(join(p, "review.md"), "## Findings\n\n## Outra\n");
-  assert.equal(pronta("review", p).ok, false);
+  assert.deepEqual(pronta("review", p), { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." });
 });
 test("ultimoRetorno: a volta vale até uma checagem verde", () => {
   const volta = { tipo: "volta", dados: { origem: "qa", itens: [{ numero: 2 }], contarProgresso: false } };
@@ -284,12 +365,20 @@ test("pedidoDaEtapa qa abre com ABERTURA_DO_QA e a nota cita run e o formato", (
   assert.ok(t.includes("skill run") && t.includes("browser_take_screenshot") && t.includes("npm ci") && t.includes("8787"));
   assert.ok(!pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p", mensagens: [] }).includes("browser_take_screenshot"));
 });
-test("pedidoDaEtapa review: /code-review, ponto fixo, segurança e descartados", () => {
-  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "review", pasta: "/p", mensagens: [], padrao: "main", ligadas: { seguranca: true }, descartados: ["R2: a.mjs:1 — x"] });
+test("pedidoDaEtapa review cuidadosa: /code-review, ponto fixo, segurança sempre e descartados", () => {
+  const card = { pedido: "x", nivel: "cuidadosa" };
+  const t = pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [], padrao: "main", descartados: ["R2: a.mjs:1 — x"] });
   assert.ok(t.startsWith("/code-review") && t.split("\n")[0].includes("origin/main"));
-  assert.ok(t.includes("security-review") && t.includes("ponytail-review") && t.includes("não repita"));
-  const s = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "review", pasta: "/p", mensagens: [] });
-  assert.ok(!s.includes("security-review") && !s.includes("não repita"));
+  assert.match(t, /Use também as skills ponytail-review e security-review/);
+  assert.ok(t.includes("não repita"));
+  assert.ok(!pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [] }).includes("não repita"));
+});
+test("pedidoDaEtapa review rápida, normal e sem nível: uma leitura do diff, sem skill nem subagente", () => {
+  for (const nivel of ["rapida", "normal", undefined]) {
+    const t = pedidoDaEtapa({ card: { pedido: "x", nivel }, etapa: "review", pasta: "/p", mensagens: [], padrao: "develop", descartados: ["R2: a.mjs:1 — x"] });
+    assert.doesNotMatch(t, /^\/|ponytail|Use também/m, String(nivel));
+    for (const x of ["`git diff origin/develop...HEAD`", "uma vez", "sem subagentes", "sem abrir code-review nem security-review", "## Findings", "não repita"]) assert.ok(t.includes(x), x);
+  }
 });
 test("pedidoDaEtapa dev com retorno de review, qa e decisão", () => {
   const r = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "review", itens: ["R1 [blocking] a.mjs:3 — x"] } });
@@ -309,17 +398,67 @@ test("pedidoDaEtapa dev: volta do QA, do Review ou do dono olha o card inteiro; 
     assert.ok(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", mensagens: [], retorno }).includes("trabalhe só no ticket 2"));
   }
 });
-test("lerReview falha fechado: linha bloqueante ilegível não some", () => {
+test("lerReview falha fechado: linha bloqueante fora do formato vira achado bloqueante, nunca some", () => {
   const txt = "## Findings\n- R1 [non-blocking] a.mjs:1 — gosto\n- R2 [blocking] quebrou tudo sem local\n";
   const r = lerReview(txt);
-  assert.equal(r.achados.length, 1);
-  assert.equal(r.ilegiveis.length, 1);
-  assert.equal(reviewLegivel(txt), false);
+  assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", false, "a.mjs:1"], ["R2", true, ""]]);
+  assert.equal(r.achados[1].texto, "quebrou tudo sem local");
+  assert.equal(reviewLegivel(txt), true);
   assert.equal(reviewLegivel("## Findings\nNone.\n"), true);
+  assert.equal(reviewLegivel("## Findings\n"), false);
+  assert.equal(reviewLegivel("sem seção"), false);
 });
-test("lerReview: local sem letra, número, barra ou ponto não vale", () => {
-  assert.equal(lerReview("## Findings\n- R1 [blocking] — — x\n").ilegiveis.length, 1);
-  assert.equal(lerReview("## Findings\n- R1 [blocking] - — x\n").achados.length, 0);
+test("lerReview: local sem letra, número, barra ou ponto fica vazio; o achado continua", () => {
+  assert.deepEqual(lerReview("## Findings\n- R1 [blocking] — — x\n").achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", true, ""]]);
+  assert.deepEqual(lerReview("## Findings\n- R1 [blocking] - — x\n").achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", true, ""]]);
+});
+// As três linhas que reabriram o card 3 (reconstruídas pelo formato descrito na análise dele) e o item 5 do Review Focus.
+test("pronta qa: print com * casa com os arquivos de prints/; citado que não existe é ignorado", () => {
+  const p = pasta();
+  writeFileSync(join(p, "spec.md"), "## Critérios de aceite\n9. Cabe em 390px. Como verificar: abrir no celular\n");
+  writeFileSync(join(p, "qa.md"), "## Criteria\n- C9 [pass] Fits at 390px — evidence: no horizontal scroll on the list or the detail (prints: c9-*-390.png, c9-sumiu.png)\n");
+  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: false, motivo: "card com tela e nenhum print" });
+  mkdirSync(join(p, "prints"));
+  for (const n of ["c9-lista-390.png", "c9-detalhe-390.png", "c9-lista-1280.png", "c1-lista-390.png"]) writeFileSync(join(p, "prints", n), "x");
+  assert.deepEqual(pronta("qa", p, { card: { tela: true } }), { ok: true });
+  const existentes = readdirSync(join(p, "prints"));
+  assert.deepEqual(lerQa(readFileSync(join(p, "qa.md"), "utf8"), { prints: existentes }).criterios[0].prints.sort(), ["c9-detalhe-390.png", "c9-lista-390.png"]);
+  // Sem a lista, o leitor devolve o que está escrito.
+  assert.deepEqual(lerQa(readFileSync(join(p, "qa.md"), "utf8")).criterios[0].prints, ["c9-*-390.png", "c9-sumiu.png"]);
+  // Caminho no lugar do nome nunca casa com um arquivo de prints/.
+  assert.deepEqual(lerQa("## Criteria\n- C1 [pass] a — evidence: e (print: ../c9-lista-390.png, */c9-lista-390.png)", { prints: existentes }).criterios[0].prints, []);
+});
+test("lerReview: achado sem o travessão e linha de continuação", () => {
+  const txt = [
+    "## Findings",
+    "- R1 [non-blocking] site/publico/carregamentos.js:88 the empty state still says \"No loads\" in English",
+    "  Suggest \"Nenhum carregamento ainda\", as the spec asks.",
+    "- R2 [non-blocking] site/publico/carregamentos.css:40 — the row gap is 6px; DESIGN.md asks for 8px",
+    "",
+  ].join("\n");
+  const r = lerReview(txt);
+  assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local]), [["R1", false, "site/publico/carregamentos.js:88"], ["R2", false, "site/publico/carregamentos.css:40"]]);
+  assert.equal(r.achados[0].texto, 'the empty state still says "No loads" in English Suggest "Nenhum carregamento ainda", as the spec asks.');
+  assert.equal(reviewLegivel(txt), true);
+  const p = pasta();
+  writeFileSync(join(p, "review.md"), txt);
+  assert.deepEqual(pronta("review", p), { ok: true });
+});
+test("lerReview: linha fora do formato (com -, * ou número) que diz blocking conta como bloqueante; non-blocking não", () => {
+  const r = lerReview([
+    "## Findings",
+    "- R1 blocking: the new route skips the owner check",
+    "* [blocking] ops/aprovacao/aprovacao.mjs anyone can approve",
+    "- R3 non-blocking — naming",
+    "- R4 (Non-Blocking) a.mjs:3 — naming",
+    "- this one is blocking the merge",
+    "7. R7 [blocking] b.mjs:1 numbered instead of a dash",
+  ].join("\n"));
+  assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local]), [
+    ["R1", true, ""], ["R8", true, "ops/aprovacao/aprovacao.mjs"], ["R3", false, ""], ["R4", false, "a.mjs:3"], ["R9", true, ""], ["R7", true, "b.mjs:1"],
+  ]);
+  assert.equal(r.achados[0].texto, "the new route skips the owner check");
+  assert.equal(r.achados[1].texto, "anyone can approve");
 });
 test("criteriosDoSpec ignora passos numerados dentro do critério", () => {
   const spec = "## Critérios de aceite\n1. A. Como verificar:\n   1. abrir\n   2. clicar\n2. B. Como verificar: y\n   5. nada\n";
