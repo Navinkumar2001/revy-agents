@@ -22,28 +22,16 @@ export function faixaHtml(etapas) {
   return `<ol class="es-faixa" aria-label="Etapas do card">${itens.map((e) => `<li class="es-etapa ${e.estado}"${e.estado === 'agora' ? ' aria-current="step"' : ''}><span class="es-marca" aria-hidden="true">${MARCA[e.estado]}</span> ${escapar(rotuloDaEtapa(e.etapa))}</li>`).join(' ')}</ol>`;
 }
 
-// `perguntas`: [{ question, header, options: [{ label, description }], multiSelect }]. Campos: q<i> (opções) e o<i> (Outro).
-export function perguntaHtml({ id, perguntas }) {
-  const grupos = (Array.isArray(perguntas) ? perguntas : []).map((p, i) => {
-    const multi = p?.multiSelect === true, tipo = multi ? 'checkbox' : 'radio';
-    const opcoes = (Array.isArray(p?.options) ? p.options : []).map((o) => `<label class="es-opcao"><input type="${tipo}" name="q${i}" value="${escapar(o?.label ?? '')}"><span class="es-opcao-txt"><span class="es-opcao-rotulo">${escapar(o?.label ?? '')}</span>${o?.description ? `<span class="es-opcao-desc">${escapar(o.description)}</span>` : ''}</span></label>`).join('');
-    return `<fieldset class="es-grupo" data-i="${i}"><legend class="es-pergunta-q">${p?.header ? `<span class="es-cabeca">${escapar(p.header)}</span> ` : ''}${escapar(p?.question ?? '')}</legend>${opcoes}<label class="es-outro"><span>Outro</span><input type="text" name="o${i}" data-outro maxlength="4000" autocomplete="off" aria-label="Outro: ${escapar(p?.question ?? '')}"></label></fieldset>`;
-  }).join('');
-  return `<form class="es-pergunta" data-id="${escapar(id ?? '')}" novalidate>${grupos}<div class="es-acoes"><button type="submit" class="primary-button">Responder</button></div></form>`;
+// A pergunta do agente vira uma fala da conversa, uma por vez (conversa.js desenha). `valor` é o rótulo como o agente mandou, e é
+// ele que volta na resposta; `rotulo` sai sem a marca "(Recommended)", que vira `recomendada`.
+const RECOMENDADA = /\s*\((?:recommended|recomendad[oa])\)/i;
+export function opcoesDaPergunta(p) {
+  return (Array.isArray(p?.options) ? p.options : []).filter((o) => typeof o?.label === 'string' && o.label.trim())
+    .map((o) => ({ valor: o.label, rotulo: o.label.replace(RECOMENDADA, '').trim(), descricao: typeof o.description === 'string' ? o.description : '', recomendada: RECOMENDADA.test(o.label) }));
 }
-
-// `dados`: FormData (ou algo com get/getAll). Devolve { [question]: rótulo | rótulos separados por vírgula | texto livre }.
-// "Outro" preenchido vale no lugar da escolha; em múltipla escolha soma ao que está marcado. Pergunta sem resposta fica de fora.
-export function respostasDoFormulario(dados, perguntas) {
-  const respostas = {};
-  (perguntas ?? []).forEach((p, i) => {
-    const marcados = dados.getAll(`q${i}`).map(String);
-    const livre = String(dados.get(`o${i}`) ?? '').trim();
-    const partes = p?.multiSelect === true ? [...marcados, ...(livre ? [livre] : [])] : livre ? [livre] : marcados.slice(0, 1);
-    if (partes.length) respostas[p.question] = partes.join(', ');
-  });
-  return respostas;
-}
+export const semMarca = (texto) => String(texto ?? '').replace(new RegExp(RECOMENDADA.source, 'gi'), '');
+// As respostas dadas em ordem, no formato do AskUserQuestion: { [question]: texto }.
+export const respostasEmOrdem = (perguntas, textos) => Object.fromEntries((perguntas ?? []).map((p, i) => [p.question, textos[i]]).filter(([, v]) => typeof v === 'string' && v));
 
 // ---- QA, Review e achados em discordância (Task 8). Todo texto que veio de arquivo do card entra escapado. ----
 const urlDoPrint = (numero, nome) => `/api/esteira/print?numero=${encodeURIComponent(numero)}&nome=${encodeURIComponent(nome)}`;

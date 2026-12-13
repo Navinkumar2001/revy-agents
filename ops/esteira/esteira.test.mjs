@@ -340,6 +340,24 @@ test("anexos do pedido e da mensagem: copiados para a pasta do card, citados no 
   await m.esteira.ocioso();
 });
 
+test("a pergunta respondida e a resposta viram falas da conversa, sem a marca de recomendada; o anexo vai com a resposta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let recebida;
+  const m = montar(t, banco, { rodar: { grill: async (o) => { recebida = await o.aoPergunta({ id: "q1", perguntas: [{ question: "Q1?" }, { question: "Q2?" }] }); PADRAO.grill(o); } } });
+  const foto = join(m.raiz, "recebido-2026-12-13-foto.png"); writeFileSync(foto, "a");
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(async () => (await tipos(banco, card.numero, "pergunta")).length === 1);
+  const antes = m.regs.length;
+  await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Q1?": "A (Recommended)", "Q2?": "B" }, anexos: [foto] });
+  assert.deepEqual(m.regs.slice(antes, antes + 4).map(([, c]) => c.mensagens[0]), [
+    { role: "assistant", texto: "Q1?" }, { role: "user", texto: "A" },
+    { role: "assistant", texto: "Q2?" }, { role: "user", texto: "B", anexos: [{ nome: "recebido-2026-12-13-foto.png" }] },
+  ]);
+  await m.esteira.ocioso();
+  assert.equal(recebida.answers["Q1?"], "A (Recommended)", "o agente recebe o rótulo dele, inteiro");
+  assert.ok(recebida.answers["Q2?"].includes(join(m.raiz, "estado", "esteira", String(card.numero), "anexos", "recebido-2026-12-13-foto.png")));
+});
+
 test("responder a pergunta do repo com o banco caindo ao gravar o repo: a resposta sai do registro e a pergunta segue aberta", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let cair = true;

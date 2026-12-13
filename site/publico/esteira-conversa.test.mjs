@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ondeDoCard, faixaHtml, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml } from './esteira-conversa.mjs';
+import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
   { question: 'Qual abordagem?', header: 'Rota', multiSelect: false, options: [{ label: 'Nova rota', description: 'Cria /x' }, { label: 'Reusar', description: 'Usa /y' }] },
   { question: 'Quais telas?', header: 'Telas', multiSelect: true, options: [{ label: 'Lista', description: '' }, { label: 'Detalhe', description: '' }] },
 ];
-const dados = (campos) => { const f = new FormData(); for (const [k, v] of campos) f.append(k, v); return f; };
 
 test('faixaHtml: marca de cada etapa, a atual com aria-current e as puladas fora', () => {
   const html = faixaHtml([{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'design', estado: 'pulada' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }]);
@@ -16,24 +15,18 @@ test('faixaHtml: marca de cada etapa, a atual com aria-current e as puladas fora
   assert.equal((html.match(/aria-current/g) ?? []).length, 1);
 });
 
-test('perguntaHtml: um grupo por pergunta, rádios, caixas e o campo Outro em cada', () => {
-  const html = perguntaHtml({ id: 'q1', perguntas: PERGUNTAS });
-  assert.equal((html.match(/<fieldset/g) ?? []).length, 2);
-  assert.equal((html.match(/type="radio"/g) ?? []).length, 2);
-  assert.equal((html.match(/type="checkbox"/g) ?? []).length, 2);
-  assert.equal((html.match(/data-outro/g) ?? []).length, 2);
-  assert.match(texto(html), /Rota Qual abordagem\? .*Nova rota.*Cria \/x/);
+test('opcoesDaPergunta: a marca de recomendada sai do rótulo, mas o valor que volta é o do agente', () => {
+  assert.deepEqual(opcoesDaPergunta({ options: [{ label: 'Nova rota (Recommended)', description: 'Cria /x' }, { label: 'Reusar' }, { label: ' ' }, null] }), [
+    { valor: 'Nova rota (Recommended)', rotulo: 'Nova rota', descricao: 'Cria /x', recomendada: true },
+    { valor: 'Reusar', rotulo: 'Reusar', descricao: '', recomendada: false },
+  ]);
+  assert.deepEqual(opcoesDaPergunta({}), []);
+  assert.equal(semMarca('Lista (recomendado), Detalhe (Recommended)'), 'Lista, Detalhe');
 });
 
-test('perguntaHtml: texto do modelo sai escapado', () => {
-  const html = perguntaHtml({ id: '"><img src=x onerror=alert(1)>', perguntas: [{ question: '<script>x</script>', header: '<b>', options: [{ label: '"><img src=x>', description: '<i>d</i>' }] }] });
-  assert.doesNotMatch(html, /<script|<img|<b>|<i>/);
-});
-
-test('respostasDoFormulario: rótulos marcados, múltipla com vírgula, Outro vale o texto livre', () => {
-  assert.deepEqual(respostasDoFormulario(dados([['q0', 'Reusar'], ['q1', 'Lista'], ['q1', 'Detalhe']]), PERGUNTAS), { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Lista, Detalhe' });
-  assert.deepEqual(respostasDoFormulario(dados([['q0', 'Reusar'], ['o0', '  Outra coisa  '], ['o1', 'Só a home']]), PERGUNTAS), { 'Qual abordagem?': 'Outra coisa', 'Quais telas?': 'Só a home' });
-  assert.deepEqual(respostasDoFormulario(dados([['q0', 'Nova rota']]), PERGUNTAS), { 'Qual abordagem?': 'Nova rota' });
+test('respostasEmOrdem: uma por pergunta, pela ordem; sem resposta fica de fora', () => {
+  assert.deepEqual(respostasEmOrdem(PERGUNTAS, ['Reusar', 'Lista, Detalhe']), { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Lista, Detalhe' });
+  assert.deepEqual(respostasEmOrdem(PERGUNTAS, ['Outra coisa']), { 'Qual abordagem?': 'Outra coisa' });
 });
 
 test('qaHtml: texto do arquivo entra escapado, nunca como elemento', () => {

@@ -74,10 +74,11 @@ export function fraseAoVivo(passos) {
   return rodando ? `${fraseDoPasso(rodando.rotulo)}…` : 'Pensando…';
 }
 
-export function estadoDoCartao({ passos, fim, parado, aprovacoes, agora }) {
+export function estadoDoCartao({ passos, fim, parado, aprovacoes, pergunta, agora }) {
   const feitos = daTool(passos);
   if (!feitos.length) return null;
   if ((aprovacoes ?? []).some(a => a && situacaoDaAprovacao(a, agora).pendente)) return 'esperando';
+  if (!fim && pergunta) return 'esperando';
   if (!fim) return 'trabalhando';
   if (parado) return 'parado';
   return feitos.at(-1).ok === false ? 'erro' : 'pronto';

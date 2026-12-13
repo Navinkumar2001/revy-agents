@@ -33,6 +33,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`); o dono reabre a etapa com Retomar.
 - Mensagem para card `cancelado` ou `feito` é recusada (409). Com a pergunta do repo aberta, a mensagem é a resposta dela; o repo
   vale por `dono/nome`, link ou só o nome (achado em `reposUsados` e `ciclo.reposRecentes`).
+- Resposta do dono grava a pergunta e a resposta como falas da conversa (`responder`): a tela mostra a pergunta só enquanto ela está aberta.
 - Anexo do dono é copiado para `anexos/` na pasta do card e listado no pedido de toda etapa (`anexosDoCard`).
 - Etapas e freios são config, não código: mudar o padrão em `config.mjs` e em `config.test.mjs` juntos.
 

@@ -88,6 +88,9 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
       // Subagente (Task) tem contexto próprio: só a conversa principal conta.
       if (!e.parent_tool_use_id && e.message?.usage && typeof e.message.usage === "object") usoDaChamada = e.message.usage;
       for (const b of blocos) {
+        // O texto e o pensamento do subagente são para o agente principal (um relatório inteiro, às vezes): os comandos dele
+        // aparecem como passos, a fala não.
+        if (e.parent_tool_use_id && b?.type !== "tool_use") continue;
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
         else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) pendentes.push(b.text); }
         else if (b?.type === "tool_use" && typeof b.id === "string") {
