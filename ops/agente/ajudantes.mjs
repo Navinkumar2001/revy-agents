@@ -11,7 +11,7 @@ const SO_PAINEL = "Ajudantes só na conversa pelo painel.";
 export const ehAjudante = (chave) => /^agent:[^:]+:subagent:/.test(String(chave ?? ""));
 
 // Painel, rotina do timer e delegação têm a mesma forma de chave (`explicit`): quem chama diz se é rotina ou delegação.
-const doPainel = (s) => /^agent:[^:]+:explicit:/.test(String(s?.chave ?? "")) && !s.jobId && !/^(cron|heartbeat)$/.test(String(s.gatilho ?? "")) && !s.rotina && !s.delegada;
+export const doPainel = (s) => /^agent:[^:]+:explicit:/.test(String(s?.chave ?? "")) && !s.jobId && !/^(cron|heartbeat)$/.test(String(s.gatilho ?? "")) && !s.rotina && !s.delegada;
 
 // sessao: { chave, jobId?, gatilho?, rotina?, delegada? }; sim: null ou { titulo } quando a tool pediria o "sim".
 export function decidir({ ligado, tool, params, sessao, sim = null }) {

@@ -69,7 +69,7 @@ export default {
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx) }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });

@@ -85,7 +85,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           workspace: "${BRAIN_WORKSPACE}/privado/ana",
           tools: {
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_ana__*"],
-            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_bia__*", "brain_ana__aprender"],
+            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "sessions_spawn", "agents_wait", "sessions_yield", "brain_bia__*", "brain_ana__aprender"],
             fs: { workspaceOnly: true },
             codeMode: false,
           },
@@ -94,7 +94,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           workspace: "${BRAIN_WORKSPACE}/privado/bia",
           tools: {
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_bia__*"],
-            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_ana__*", "brain_bia__aprender"],
+            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "sessions_spawn", "agents_wait", "sessions_yield", "brain_ana__*", "brain_bia__aprender"],
             fs: { workspaceOnly: true },
             codeMode: false,
           },
@@ -1378,4 +1378,36 @@ test("todo servidor MCP tem prazo próprio: sem ele o OpenClaw desiste da lista 
   const { servers } = montarConfig({ gustavo, ana }, { linear: { url: "https://mcp.linear.app/mcp", login: "oauth", tools: ["list_issues"] } }).mcp;
   assert.ok(Object.keys(servers).length >= 4);
   for (const [nome, s] of Object.entries(servers)) assert.equal(s.requestTimeoutMs, PRAZO_MCP_MS, nome);
+});
+
+// Ajudantes (subagentes): sessions_spawn abre, agents_wait espera dentro do turno; sessions_yield encerraria o turno
+// e o painel receberia resposta vazia (sonda do card 4, 13/12/2026), por isso fica sempre no deny.
+const comAjudantes = (modulos) => montarConfig({ gustavo: { dono: true }, ana: { agentes: ["financas"] } }, {}, undefined, {}, 1, false, false, {}, [], { pessoas: true, ...modulos }, false, true, { revy: REVY_DO_ARQUIVO, financas, __donas: {}, __migrado: true });
+const AJUDANTE = ["sessions_spawn", "agents_wait"];
+
+test("ajudantes: sem modulos.subagentes, nenhum perfil tem as tools de ajudante e todos as negam", () => {
+  const c = comAjudantes({});
+  assert.deepEqual(Object.keys(c.agents.entries).sort(), ["ana", "ana--financas", "gustavo", "gustavo--financas", "reflexao"]);
+  for (const [e, { tools }] of Object.entries(c.agents.entries)) {
+    for (const t of AJUDANTE) assert.ok(!tools.allow.includes(t) && tools.deny.includes(t), `${e} nega ${t}`);
+    assert.ok(tools.deny.includes("sessions_yield"), `${e} nega sessions_yield`);
+  }
+  assert.equal(c.agents.defaults.subagents, undefined);
+});
+
+test("ajudantes: com modulos.subagentes, a Revy e pessoa--agente abrem e esperam; a reflexão não", () => {
+  const c = comAjudantes({ subagentes: true });
+  for (const e of ["gustavo", "ana", "gustavo--financas", "ana--financas"]) {
+    const { allow, deny } = c.agents.entries[e].tools;
+    for (const t of AJUDANTE) assert.ok(allow.includes(t) && !deny.includes(t), `${e} tem ${t}`);
+    assert.ok(deny.includes("sessions_yield") && !allow.includes("sessions_yield"), `${e} nega sessions_yield`);
+  }
+  const reflexao = c.agents.entries.reflexao.tools;
+  for (const t of [...AJUDANTE, "sessions_yield"]) assert.ok(!reflexao.allow.includes(t) && reflexao.deny.includes(t), `reflexão nega ${t}`);
+});
+
+test("ajudantes: com modulos.subagentes, os padrões limitam profundidade, quantidade e tempo, e herdam o modelo", () => {
+  const { subagents } = comAjudantes({ subagentes: true }).agents.defaults;
+  assert.deepEqual(subagents, { maxSpawnDepth: 1, maxChildrenPerAgent: 4, maxConcurrent: 4, thinking: "max", runTimeoutSeconds: 480 });
+  assert.ok(subagents.runTimeoutSeconds < 600, "sobra tempo para responder dentro do turno");
 });

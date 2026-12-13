@@ -32,6 +32,7 @@ import { aprendeLigado } from "../empresa/preferencias.mjs";
 import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
 import { conexoesDaEntrada, diretasVivas, substituidas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
+import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -98,10 +99,14 @@ function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, n
   return { allow: [...allow, ...ts.allow], deny: [...deny, ...ts.deny] };
 }
 
+// Ajudantes (modulos.subagentes, ops/agente/ajudantes.mjs): a Revy e pessoa--agente abrem e esperam dentro do turno;
+// sessions_yield sempre negado, porque encerra o turno e o painel receberia resposta vazia.
+const regrasDeAjudante = (ligado) => (ligado ? { allow: TOOLS_DE_AJUDANTE, deny: ["sessions_yield"] } : { allow: [], deny: [...TOOLS_DE_AJUDANTE, "sessions_yield"] });
+
 // Entrada do agente: workspace próprio, sem shell, só com as conexões que regrasDeConexao deu a ela (`conexao`).
-function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende }) {
-  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow];
-  const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny];
+function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante }) {
+  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
+  const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny, ...ajudante.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
   // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não delega a outro agente, não aciona a
   // prospecção nem roda script, que têm efeito fora sem "sim".
@@ -276,6 +281,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
   // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
   const comuns = { externas, composio, navegar, escreve, servidoresTs };
+  const subagentes = modulos?.subagentes === true, ajudante = regrasDeAjudante(subagentes);
   const entries = {};
   for (const p of nomes) {
     const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`];
@@ -286,8 +292,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // o perfil vê, então o deny do servidor sai e as outras tools dele continuam de fora. Exceção vencida
     // não entra; o timer gera a config de novo quando isso muda (ops/operacao/timer.mjs, passo permissoes).
     const conexao = regrasDeConexao({ p, a: REVY, r: conexoes[p], eDono, liberadas: toolsLiberadas(pessoas[p], agora), timesheetAcoes: pessoas[p].timesheetAcoes === true, ...comuns });
-    allow.push(...conexao.allow);
-    deny.push(...conexao.deny);
+    allow.push(...conexao.allow, ...ajudante.allow);
+    deny.push(...conexao.deny, ...ajudante.deny);
     for (const [nome, m] of doWorkspace) (usaMcp(m, p) ? allow : deny).push(`${nome}__*`);
     for (const outra of nomes.filter((n) => n !== p)) {
       deny.push(`brain_${outra}__*`);
@@ -308,7 +314,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
   for (const { p, a } of agentesDasPessoas) {
     const conexao = regrasDeConexao({ p, a, r: conexoes[idDaEntrada(p, a)], eDono: pessoas[p].dono === true, timesheetAcoes: pessoas[p].timesheetAcoes === true, ...comuns });
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]) });
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante });
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
@@ -325,6 +331,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       tools: {
         allow: ["read", `brain_${PERFIL_REFLEXAO}__*`],
         deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*", `brain_${PERFIL_REFLEXAO}__aprender`,
+          ...regrasDeAjudante(false).deny,
           ...Object.keys(externas).filter((nome) => externas[nome].modo !== "leitura").map((nome) => `${nome}__*`),
           ...(escreve ? ["github_escrita__*"] : []),
           ...doWorkspace.map(([nome]) => `${nome}__*`),
@@ -459,6 +466,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         // Telegram inteiro já tem binding para o dono. A entrega dos crons e dos alertas não passa por
         // aqui: vai direto pela Bot API do Telegram (ops/canal/telegram.mjs).
         ...(dono ? { systemAgent: { agentId: PERFIL_REFLEXAO } } : {}),
+        // Ajudantes: profundidade 1, até 4 por conversa, só o mesmo agente, modelo herdado (ops/agente/ajudantes.mjs).
+        ...(subagentes ? { subagents: configOpenClaw() } : {}),
       },
       entries,
     },

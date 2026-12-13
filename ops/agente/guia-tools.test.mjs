@@ -7,6 +7,7 @@ import { guiaDoPerfil, montarGuia, PREFERIDAS } from "./guia-tools.mjs";
 import { agentesParaConfig, montarConfig } from "./config.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
+import { orientacao } from "./ajudantes.mjs";
 
 const defs = { GMAIL_FETCH_EMAILS: { input_schema: { properties: { query: {}, max_results: {} } } } };
 
@@ -73,7 +74,7 @@ test("curinga só vira id da tool que existe para a entrada; sem a lista, nenhum
 
 // Instalação com a forma da do Gustavo: 7 apps na Composio (sem googledrive nem googlesheets), Linear com uma tool,
 // a Revy com todas as contas, um agente só com um Gmail.
-function workspaceDoGustavo() {
+function workspaceDoGustavo(modulos = {}) {
   const raiz = mkdtempSync(join(tmpdir(), "guia-gustavo-"));
   const estado = join(raiz, "estado-openclaw");
   mkdirSync(join(raiz, "config"), { recursive: true });
@@ -91,7 +92,7 @@ function workspaceDoGustavo() {
   writeFileSync(join(raiz, "config", "composio-contas.json"), JSON.stringify({ migrado: true, contas: Object.fromEntries(ids.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }])) }));
   const agente = { nome: "Correio", personagem: "financas", faz: "", instrucoes: "", contas: ["gmail_verde-mata"] };
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { correio: agente } }));
-  const config = montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, 1, false, false, {}, [], { pessoas: true }, false, true, agentesParaConfig(raiz));
+  const config = montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, 1, false, false, {}, [], { pessoas: true, ...modulos }, false, true, agentesParaConfig(raiz));
   writeFileSync(join(estado, "openclaw.json"), JSON.stringify(config));
   return { raiz, estado };
 }
@@ -111,4 +112,18 @@ test("agente só com um Gmail: o guia não cita Outlook nem agenda, nem o Linear
   const g = guiaDoPerfil({ estado, raiz, entrada: "gustavo--correio" });
   assert.match(g, /`composio_gustavo--correio__GMAIL_FETCH_EMAILS`/);
   assert.doesNotMatch(g, /OUTLOOK|GOOGLECALENDAR|GOOGLEDOCS|GITHUB|linear__/);
+});
+
+test("ajudantes: com o módulo, a orientação entra só na conversa pelo painel, na Revy e no agente", () => {
+  const { raiz, estado } = workspaceDoGustavo({ subagentes: true });
+  const texto = orientacao("openclaw");
+  assert.ok(guiaDoPerfil({ estado, raiz, entrada: "gustavo", chave: "agent:gustavo:explicit:7f3c" }).includes(texto));
+  assert.ok(guiaDoPerfil({ estado, raiz, entrada: "gustavo--correio", chave: "agent:gustavo--correio:explicit:7f3c" }).includes(texto));
+  for (const chave of ["agent:gustavo:telegram:direct:1", "agent:gustavo:whatsapp:direct:+5511", "agent:gustavo:subagent:9a1b", undefined])
+    assert.ok(!guiaDoPerfil({ estado, raiz, entrada: "gustavo", chave }).includes(texto), String(chave));
+});
+
+test("ajudantes: sem o módulo, nem a conversa do painel recebe a orientação", () => {
+  const { raiz, estado } = workspaceDoGustavo();
+  assert.ok(!guiaDoPerfil({ estado, raiz, entrada: "gustavo", chave: "agent:gustavo:explicit:7f3c" }).includes(orientacao("openclaw")));
 });

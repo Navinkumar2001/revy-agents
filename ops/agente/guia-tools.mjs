@@ -7,6 +7,7 @@ import { permissoesDoPerfil } from "./contexto.mjs";
 import { agenteDaEntrada, pessoaDaEntrada } from "./agentes.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
 import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
+import { doPainel, orientacao } from "./ajudantes.mjs";
 
 export const MAX_FERRAMENTAS = 15;
 export const MAX_CARACTERES = 6000;
@@ -128,12 +129,14 @@ export function toolsDaEntrada(raiz, entrada) {
   } catch { return new Set(); }
 }
 
-// `estado`: pasta do estado do OpenClaw ; `raiz`: workspace (estado/cache/composio-definicoes.json).
-export function guiaDoPerfil({ estado, raiz, entrada }) {
+// `estado`: pasta do estado do OpenClaw ; `raiz`: workspace (estado/cache/composio-definicoes.json); `chave`: sessionKey do turno.
+// Perfil com ajudantes (sessions_spawn no allow, modulos.subagentes) ganha a orientação deles, só na conversa pelo painel.
+export function guiaDoPerfil({ estado, raiz, entrada, chave }) {
   try {
     if (!estado || !entrada) return "";
     const tools = permissoesDoPerfil(estado, entrada);
     const definicoes = (raiz && lerCached(join(raiz, "estado", "cache", "composio-definicoes.json"))?.definicoes) || {};
-    return montarGuia({ entrada, tools, definicoes, existentes: raiz ? toolsDaEntrada(raiz, entrada) : new Set() });
+    const guia = montarGuia({ entrada, tools, definicoes, existentes: raiz ? toolsDaEntrada(raiz, entrada) : new Set() });
+    return [guia, tools.allow.includes("sessions_spawn") && doPainel({ chave }) ? orientacao("openclaw") : ""].filter(Boolean).join("\n\n");
   } catch { return ""; }
 }
