@@ -44,6 +44,8 @@ const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.joi
 // Nome solto na resposta ("meu-app"): procurado nos repos do card e do GitHub, nunca mandado ao gh.
 const NOME_SOLTO = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 const MAX_REPOS_NA_PERGUNTA = 6;
+// O Claude marca a opção preferida com "(Recommended)" no rótulo; na conversa a marca não aparece.
+const semRecomendada = (t) => t.replace(/\s*\((?:recommended|recomendad[oa])\)/gi, "");
 const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para mandar outro pedido.";
 const CARD_FEITO = "Este card já terminou. Abra uma Nova conversa para mandar outro pedido.";
 const JA_TEM_REPO = "Este card já tem repo.";
@@ -1253,9 +1255,29 @@ export function criarEsteira({
     } finally { soltar(reserva); }
   }
 
-  // Duas respostas à mesma pergunta: a primeira grava o evento; a segunda bate no índice único e leva 409.
-  async function responder({ numero, id, respostas }) {
+  // A resposta do dono, com a pergunta e a resposta gravadas como falas da conversa (senão a pergunta sumiria da tela ao ser
+  // respondida). Anexo: copiado para o card e citado na última resposta; na do repo, quem o lista é o pedido do grill.
+  async function responder({ numero, id, respostas, anexos = [] }) {
     numero = numeroDoCard(numero);
+    if (typeof id !== "string" || !id || id.length > 200) throw erro(400, "Pergunta inválida.");
+    if (!objeto(respostas)) throw erro(400, "Respostas inválidas.");
+    const card = await lerCard(banco, numero);
+    if (card?.estado === "cancelado") throw erro(409, CARD_CANCELADO);
+    const copias = card ? guardarAnexos(raiz, numero, anexos) : [];
+    const ultima = Object.keys(respostas).at(-1);
+    const completas = copias.length && ultima !== undefined && !id.startsWith(PREFIXO_DO_REPO)
+      ? { ...respostas, [ultima]: `${respostas[ultima]}\n\nAnexos (abra com Read): ${copias.join(", ")}` } : respostas;
+    const r = await entregarResposta({ numero, id, respostas: completas });
+    const entradas = Object.entries(respostas).filter(([, v]) => typeof v === "string" && v.trim());
+    for (const [i, [pergunta, resposta]] of entradas.entries()) {
+      await naConversa(card, "assistant", pergunta);
+      await naConversa(card, "user", semRecomendada(resposta), i === entradas.length - 1 ? anexos : []);
+    }
+    return r;
+  }
+
+  // Duas respostas à mesma pergunta: a primeira grava o evento; a segunda bate no índice único e leva 409.
+  async function entregarResposta({ numero, id, respostas }) {
     if (typeof id !== "string" || !id || id.length > 200) throw erro(400, "Pergunta inválida.");
     if (!objeto(respostas)) throw erro(400, "Respostas inválidas.");
     if (id.startsWith(PREFIXO_DO_REPO)) return escolherRepo({ numero, id, respostas });
@@ -1324,10 +1346,7 @@ export function criarEsteira({
     if (card.estado === "grill" && card.repo == null) {
       const aberta = (await eventos(banco, numero)).findLast((e) => e.tipo === "pergunta" && String(e.dados?.id ?? "").startsWith(PREFIXO_DO_REPO));
       if (aberta) {
-        guardarAnexos(raiz, numero, anexos);
-        const r = await escolherRepo({ numero, id: aberta.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto.trim() } });
-        await naConversa(card, "user", texto, anexos);
-        return r;
+        return responder({ numero, id: aberta.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto.trim() }, anexos });
       }
     }
     const copias = guardarAnexos(raiz, numero, anexos);

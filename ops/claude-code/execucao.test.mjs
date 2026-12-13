@@ -124,6 +124,14 @@ test('vários blocos de texto antes da tool saem todos, em ordem; em branco não
   assert.deepEqual(forma(turno([t('A'), t('B')])), []);
 });
 
+test('fluxo: a fala do subagente não aparece nem conta como texto do agente; os comandos dele, sim', () => {
+  const f = criarFluxo(), linha = (blocos, extra = {}) => f.linha(JSON.stringify({ type: 'assistant', message: { content: blocos }, ...extra }));
+  const tool = (id) => ({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } });
+  const eventos = [...linha([{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'Relatório do ajudante' }, tool('a')], { parent_tool_use_id: 'toolu_1' }), ...linha([{ type: 'text', text: 'Achei' }, tool('b')])];
+  assert.deepEqual(eventos.map((e) => e.texto ?? e.id), ['a', 'Achei', 'b']);
+  assert.deepEqual(f.resultado().textos, ['Achei']);
+});
+
 test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
   const f = criarFluxo();
   f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 2, cache_read_input_tokens: 8, cache_creation_input_tokens: 0 }, modelUsage: { 'claude-haiku-5-5': { contextWindow: 1000000 }, 'claude-opus-5-5': { contextWindow: 1000000 } } }));

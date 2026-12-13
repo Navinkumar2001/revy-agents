@@ -12,7 +12,7 @@ import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoCla
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { comentarioHtml, faixaHtml, ondeDoCard, perguntaHtml, respostasDoFormulario, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { comentarioHtml, faixaHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -128,8 +128,7 @@ function controles() {
     const escrito = $('pedido').value.trim();
     // Card terminado não responde mais: o campo fecha e diz o que fazer. Com a pergunta do repo aberta, o que se escreve é a resposta.
     const fim = cardAtual?.card.estado === 'cancelado' ? 'Card cancelado. Abra uma Nova conversa.' : cardAtual?.card.estado === 'feito' ? 'Card concluído. Abra uma Nova conversa.' : '';
-    const pedeRepo = String(cardAtual?.perguntaAberta?.id ?? '').startsWith('repo-');
-    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (pedeRepo ? 'Escreva o nome do repo…' : 'Escreva para o card…');
+    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : 'Escreva para o card…');
     if (fim) { $('pedido').disabled = true; $('anexar').disabled = true; }
     // O repo não é pré-requisito: o pedido pode nomeá-lo, e sem ele o card pergunta.
     $('enviar').disabled = !podeEscrever || !escrito || subindo || falhou || Boolean(fim);
@@ -816,6 +815,8 @@ function adicionarArquivos(lista) {
 function marca() {
   const m = elemento('span', undefined, 'cv-marca');
   m.setAttribute('aria-hidden', 'true');
+  // Conversa de agente: quem fala é ele, com o rosto dele.
+  if (agenteFixo) { m.classList.add('cv-marca-agente'); m.innerHTML = avatarHtml(agenteFixo, 28, 'deco'); ajustarAvatares(m); return m; }
   // O losango do revyagent, igual ao de entrar.html e de conversa.html.
   m.innerHTML = '<svg viewBox="-80 -630 670 670"><path d="M60 -60V-330A190 190 0 0 1 250 -520" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="440" cy="-520" r="70" fill="currentColor"/></svg>';
   return m;
@@ -1135,10 +1136,32 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
   const ul = elemento('ul', undefined, 'cv-passos-lista');
   // Ao vivo, o último passo com saída fica aberto até o próximo começar.
   const ultimo = rodando ? passos.findLastIndex(p => !p.texto && !p.comentario) : -1;
+  // Bloco que a pessoa abre e fecha; a escolha dela sobrevive às remontagens ao vivo.
+  const dobra = (id, classe, resumo, dentro, aberto) => {
+    const d = elemento('details', undefined, classe), sum = elemento('summary'); sum.append(...resumo);
+    d.open = abertos.has(id) || (aberto && !fechados.has(id));
+    let esperado = d.open;
+    d.addEventListener('toggle', () => { if (d.open === esperado) return; esperado = d.open; (d.open ? abertos : fechados).add(id); (d.open ? fechados : abertos).delete(id); });
+    d.append(sum, dentro); return d;
+  };
+  // Cada etapa da esteira é uma dobra com os passos dela: só a última vem aberta.
+  const ultimaEtapa = passos.findLastIndex(p => p.divisor);
+  let alvo = ul;
   passos.forEach((p, i) => {
-    if (p.texto) { const li = elemento('li', undefined, 'cv-passo-texto'); renderTexto(li, p.texto); ul.append(li); return; }
-    if (p.divisor) { ul.append(elemento('li', p.rotulo, 'cv-passo-divisor')); return; }
-    if (p.comentario) { ul.append(elemento('li', `Comentário de ${p.comentario.autor} na PR`, 'cv-passo-divisor')); return; }
+    if (p.texto) {
+      const li = elemento('li', undefined, 'cv-passo-texto'), corpo = elemento('div'); renderTexto(corpo, p.texto);
+      // Texto comprido entre os passos fica na primeira linha, para não virar uma página dentro do cartão.
+      if (p.texto.length <= 400) li.append(...corpo.childNodes);
+      else li.append(dobra(p.id, 'cv-passo-longo', [elemento('span', p.texto.replace(/[`*#]/g, '').trim().split('\n')[0].slice(0, 120))], corpo, false));
+      alvo.append(li); return;
+    }
+    if (p.divisor) {
+      const fim = passos.findIndex((x, k) => k > i && x.divisor), n = passos.slice(i + 1, fim < 0 ? undefined : fim).filter(x => !x.texto && !x.comentario).length;
+      const li = elemento('li', undefined, 'cv-etapa'); alvo = elemento('ul', undefined, 'cv-passos-lista');
+      li.append(dobra(p.id, 'cv-etapa-dobra', [elemento('span', p.rotulo.replace(/^Começou a etapa /, 'Etapa '), 'cv-etapa-nome'), elemento('span', n === 1 ? '1 passo' : `${n} passos`, 'cv-etapa-conta')], alvo, i === ultimaEtapa));
+      ul.append(li); return;
+    }
+    if (p.comentario) { alvo.append(elemento('li', `Comentário de ${p.comentario.autor} na PR`, 'cv-passo-divisor')); return; }
     const feito = p.ok !== undefined;
     const li = elemento('li', undefined, `cv-passo${feito ? (p.ok ? '' : ' erro') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
@@ -1156,7 +1179,7 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       const sum = elemento('summary'); sum.append(linha); if (detalhe) sum.append(detalhe); d.append(sum);
       d.append(elemento('pre', p.saida)); li.append(d);
     } else { li.append(linha); if (detalhe) li.append(detalhe); }
-    ul.append(li);
+    alvo.append(li);
   });
   return ul;
 }
@@ -1174,6 +1197,7 @@ function quadro(nome, rotulo) {
 function fraseDoCartao(estado, t) {
   const feitos = (t.passos ?? []).filter(p => !p.texto);
   if (estado === 'trabalhando') return fraseAoVivo(t.passos);
+  if (estado === 'esperando' && t.pergunta) return 'Responda a pergunta abaixo';
   if (estado === 'esperando') return t.aprovacoes?.findLast(a => situacaoDaAprovacao(a, Date.now()).pendente)?.titulo ?? '';
   if (estado === 'erro') { const n = feitos.length, m = feitos.filter(p => p.ok === false).length; return `${n === 1 ? '1 passo' : `${n} passos`}, ${m} com erro`; }
   return fontesDoResumo(t.passos);
@@ -1203,12 +1227,12 @@ function conteudoDoCartao(t) {
 }
 function cartaoDoTurno(t) {
   if (!estadoDoCartao({ ...t, agora: Date.now() })) return null;
-  const card = elemento('section', undefined, 'cv-cartao'); card._t = t;
+  const card = elemento('section', undefined, `cv-cartao${t.fim ? '' : ' ao-vivo'}`); card._t = t;
   const det = elemento('details', undefined, 'cv-cartao-passos'), topo = elemento('summary', undefined, 'cv-cartao-topo');
   topo.append(elemento('span', undefined, 'cv-pilula'), elemento('span', undefined, 'cv-cartao-frase'), elemento('span', undefined, 'cv-cartao-tempo'), elemento('span', 'Ver passos', 'cv-cartao-ver'));
   det.append(topo);
   // O conteúdo só é montado quando abre (e remontado ao vivo enquanto aberto): fechado, o cartão é só uma linha.
-  det.addEventListener('toggle', () => { det.querySelector('.cv-cartao-dentro')?.remove(); if (det.open) det.append(conteudoDoCartao(card._t)); });
+  det.addEventListener('toggle', () => { det.querySelector('.cv-cartao-dentro')?.remove(); det.querySelector('.cv-cartao-ver').textContent = det.open ? 'Recolher' : 'Ver passos'; if (!det.open) return; const d = conteudoDoCartao(card._t); det.append(d); if (!card._t.fim) d.scrollTop = d.scrollHeight; });
   card.append(det);
   pintarCartao(card);
   return card;
@@ -1217,7 +1241,13 @@ function cartaoDoTurno(t) {
 function atualizarCartao(card, t) {
   card._t = t; pintarCartao(card);
   const det = card.querySelector('.cv-cartao-passos');
-  if (det.open) { det.querySelector('.cv-cartao-dentro')?.remove(); det.append(conteudoDoCartao(t)); }
+  if (!det.open) return;
+  // A lista ao vivo rola dentro do cartão (altura fixa no CSS) e acompanha o fim, a não ser que a pessoa tenha subido nela.
+  const antes = det.querySelector('.cv-cartao-dentro'), topo = antes?.scrollTop ?? 0;
+  const noFim = !antes || antes.scrollHeight - antes.scrollTop - antes.clientHeight < 40;
+  antes?.remove();
+  const novo = conteudoDoCartao(t); det.append(novo);
+  novo.scrollTop = noFim ? novo.scrollHeight : topo;
 }
 function anexarPassos(div, m) {
   const card = cartaoDoTurno({ passos: m.passos, pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao });
@@ -1230,7 +1260,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null;
   // Ao vivo: um cartão só (cartão de status), criado no primeiro passo; até lá ficam os três pontinhos.
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
-  const dados = () => ({ passos: estado.passos, pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, desde: Number(pendente.dataset.desde), abertos, fechados });
+  const dados = () => ({ passos: estado.passos, pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: temPerguntaAberta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
   const desenharVivo = () => {
     if (card) atualizarCartao(card, dados());
     else {
@@ -1251,7 +1281,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       ver.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ampliar(urlDoPrint(estado.prints.at(-1)), 'Tela do navegador agora'); });
       card.querySelector('.cv-cartao-tempo').before(ver);
     }
-    if (pendente.isConnected) rolar();
+    if (pendente.isConnected && !temPerguntaAberta(id)) rolar(); // com pergunta na tela, o andamento não tira a pessoa dela
   };
   const puxar = async () => {
     if (ocupado) return; ocupado = true;
@@ -1267,6 +1297,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, 700);
   return {
     estado,
+    repintar() { if (card) atualizarCartao(card, dados()); },
     async parar() { parado = true; clearInterval(timer); clearInterval(relogioCartao); await pronto; ocupado = false; await puxar(); return estado; },
   };
 }
@@ -1499,12 +1530,11 @@ function repintarParar() {
 }
 // Guarda o que a pessoa já marcou ou escreveu na pergunta (e no pedido de mudança) para o repintar da leitura não apagar.
 function estadoDosCampos() {
-  const campos = [...$('esteira-ponta').querySelectorAll('.es-pergunta input, .es-mudanca textarea, .es-discorda input, .es-retomar input')];
-  const form = $('esteira-ponta').querySelector('.es-pergunta');
-  return { numero: numeroPintado, id: form?.dataset.id ?? null, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
+  const campos = [...$('esteira-ponta').querySelectorAll('.es-mudanca textarea, .es-discorda input, .es-retomar input')];
+  return { numero: numeroPintado, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
 }
 function restaurarCampos(antes, raiz) {
-  for (const c of raiz.querySelectorAll('.es-pergunta input, .es-mudanca textarea, .es-discorda input, .es-retomar input')) {
+  for (const c of raiz.querySelectorAll('.es-mudanca textarea, .es-discorda input, .es-retomar input')) {
     const nome = c.name || 'mudanca';
     for (const x of antes.valores) {
       if (x.n !== nome) continue;
@@ -1513,10 +1543,20 @@ function restaurarCampos(antes, raiz) {
     }
   }
 }
+// Dentro de um card, quem é o agente cabe na linha do topo: a conversa ganha a altura do cabeçalho grande.
+function acomodarCabeca(noCard) {
+  const pane = $('painel-chat'), cab = $('cabeca-agente');
+  if (pane.classList.contains('com-card') === noCard) return;
+  pane.classList.toggle('com-card', noCard);
+  if (noCard) $('orcamento').before(cab); else $('faixa-esteira').before(cab);
+}
 function pintarEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
+  acomodarCabeca(Boolean(c));
   if (esteiraDoAgente()) pintarEstadoClaudeCode(); // a conta do seletor: a do card (travada) ou a da conversa
   const antes = estadoDosCampos();
+  // A opção em foco pelo teclado continua em foco quando o card se atualiza sozinho.
+  const focada = ponta.contains(document.activeElement) && document.activeElement.matches('.es-opcao') ? document.activeElement.dataset.chave : null;
   // O pacote com a tela, do mesmo card e da mesma versão do design.html, fica na página: tirar o iframe dela o recarregaria, e a
   // tela perderia onde a pessoa estava. Versão nova (o Design reescreveu, mesmo sem nenhuma pintura ver o card sair) troca o pacote.
   const versaoDaTela = String(c?.arquivos?.designVersao ?? '');
@@ -1541,8 +1581,9 @@ function pintarEsteira() {
     b.setAttribute('aria-pressed', String(arquivoAberto === chave)); links.append(b);
   }
   if (urlDaPr(card.pr)) { const a = elemento('a', 'Ver as mudanças', 'es-link'); a.href = urlDaPr(card.pr); a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a); }
+  // Cancelar card mora na faixa, longe da conversa: nela, parecia uma resposta do agente.
+  if (card.estado !== 'feito' && card.estado !== 'cancelado') links.append(botaoConfirmado('Cancelar card', 'Confirmar: cancelar o card?', 'es-link es-cancelar', () => agirNoCard('/api/esteira/cancelar')));
   if (links.childElementCount) faixa.append(links);
-  const ativo = card.estado !== 'feito' && card.estado !== 'cancelado';
   // Avisos do card (empate de projeto, conta, sem testes...): o servidor manda até 5, do mais novo ao mais velho, já mascarados.
   const avisos = (Array.isArray(c.avisos) ? c.avisos : []).filter(a => typeof a?.texto === 'string' && a.texto);
   if (avisos.length) {
@@ -1602,20 +1643,7 @@ function pintarEsteira() {
   }
   if (card.estado === 'cancelado') ponta.append(elemento('p', 'Card cancelado.', 'es-nota'));
   if (card.estado === 'feito') ponta.append(elemento('p', 'Card concluído.', 'es-nota'));
-  if (perguntaAberta?.id && Array.isArray(perguntaAberta.perguntas) && perguntaAberta.perguntas.length) {
-    const tpl = document.createElement('template'); tpl.innerHTML = perguntaHtml(perguntaAberta);
-    const form = tpl.content.firstElementChild, caixa = elemento('section', undefined, 'es-caixa');
-    if (antes.id === perguntaAberta.id) restaurarCampos(antes, form);
-    caixa.append(elemento('h3', 'O agente perguntou', 'es-titulo'), form); ponta.append(caixa);
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      const respostas = respostasDoFormulario(new FormData(form), perguntaAberta.perguntas);
-      if (perguntaAberta.perguntas.some(p => !respostas[p.question])) return erroDoChat('Responda todas as perguntas antes de enviar.');
-      agirNoCard('/api/esteira/responder', { id: perguntaAberta.id, respostas });
-    });
-  }
-  // Cancelar card: no pacote de aprovação vai na fileira dos botões dele; nos outros estados, numa fileira própria no fim.
-  const cancelar = ativo ? botaoConfirmado('Cancelar card', 'Confirmar: cancelar o card?', 'es-secundario es-cancelar', () => agirNoCard('/api/esteira/cancelar')) : null;
+  if (temPerguntaAberta(conversa)) pintarPergunta(ponta, card, perguntaAberta);
   if (card.estado === 'spec-para-aprovar') {
     // Com tela (o design.html do Design), o pacote traz o spec e a tela abaixo dele, e cada um tem o seu pedido de mudança.
     const comTela = arquivos?.design === true, rotulo = comTela ? 'Spec e tela para aprovar' : 'Spec para aprovar';
@@ -1636,7 +1664,7 @@ function pintarEsteira() {
     const pedidos = comTela ? [['Mudar o spec', 'produto'], ['Mudar a tela', 'design']] : [['Pedir mudança', 'produto']];
     acoes.append(botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')), ...pedidos.map(([texto, etapa]) => {
       const b = botaoDeAcao(texto, 'es-secundario', () => mudar(etapa)); b.dataset.mudar = etapa; return b;
-    }), ...(cancelar ? [cancelar] : []));
+    }));
     caixa.append(acoes);
     campoDeMudanca(caixa, comTela, antes);
     if (!pacoteFica) ponta.append(caixa);
@@ -1644,11 +1672,117 @@ function pintarEsteira() {
   if (pacote && !pacoteFica) pacote.remove();
   const botoes = elemento('div', undefined, 'es-acoes');
   if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
-  if (cancelar && card.estado !== 'spec-para-aprovar') botoes.append(cancelar);
   if (botoes.childElementCount) ponta.append(botoes);
   ponta.hidden = ponta.childElementCount === 0;
+  if (focada) [...ponta.querySelectorAll('.es-opcao')].find(b => b.dataset.chave === focada)?.focus({ preventScroll: true });
   controles();
+  if (perguntaNova(card, perguntaAberta)) return mostrarPergunta();
   if (!ponta.hidden && pertoDoFim()) rolar();
+}
+// ---- A pergunta do agente, como conversa: uma fala por vez, com o rosto dele. Clicar numa opção ou escrever no campo de baixo
+// responde; a última resposta manda todas juntas. O que já foi respondido fica aqui até o servidor gravar as falas.
+const respondendo = new Map(); // `numero:id` -> { textos, marcadas, enviando }
+const temPerguntaAberta = (id) => id === conversa && Boolean(cardAtual?.perguntaAberta?.id) && Array.isArray(cardAtual.perguntaAberta.perguntas) && cardAtual.perguntaAberta.perguntas.length > 0;
+const chaveDaPergunta = () => `${cardAtual.card.numero}:${cardAtual.perguntaAberta.id}`;
+function respostasDaPergunta() {
+  const chave = chaveDaPergunta();
+  if (!respondendo.has(chave)) respondendo.set(chave, { textos: [], marcadas: new Set(), enviando: false });
+  return respondendo.get(chave);
+}
+let perguntaVista = null;
+function perguntaNova(card, aberta) {
+  const chave = temPerguntaAberta(conversa) ? `${card.numero}:${aberta.id}` : null;
+  const nova = chave !== null && chave !== perguntaVista;
+  perguntaVista = chave;
+  return nova;
+}
+// Chegou pergunta: os passos se recolhem e o começo dela fica à vista, mesmo quando ela é mais alta que a tela.
+function mostrarPergunta() {
+  const passos = emCurso.get(conversa)?.pendente?.querySelector('.cv-cartao-passos'); if (passos) passos.open = false;
+  emCurso.get(conversa)?.passos?.repintar?.();
+  requestAnimationFrame(() => {
+    const c = $('conversa'), fala = $('esteira-ponta').querySelector('.es-fala:last-of-type'); if (!fala) return;
+    c.scrollTop += fala.getBoundingClientRect().top - c.getBoundingClientRect().top - 24;
+  });
+}
+function falaDoAgente(texto) {
+  const fala = elemento('div', undefined, 'es-fala'), corpo = elemento('div', undefined, 'cv-corpo');
+  renderTexto(corpo, semMarca(texto)); fala.append(marca(), corpo);
+  return { fala, corpo };
+}
+function pintarPergunta(ponta, card, aberta) {
+  const r = respostasDaPergunta(), bloco = elemento('section', undefined, 'es-conversa');
+  bloco.setAttribute('aria-label', 'Pergunta do agente'); bloco.setAttribute('aria-live', 'polite');
+  const atual = Math.min(r.textos.length, aberta.perguntas.length - 1);
+  aberta.perguntas.slice(0, atual + 1).forEach((p, i) => {
+    const { fala, corpo } = falaDoAgente(p.question); bloco.append(fala);
+    // Logo abaixo dos passos ao vivo, o rosto já está na linha de cima.
+    if (i === 0 && emCurso.get(conversa)?.pendente?.isConnected) fala.classList.add('segue');
+    if (i < r.textos.length) {
+      const dita = elemento('div', undefined, 'es-dita'); dita.append(elemento('div', semMarca(r.textos[i]), 'cv-corpo'));
+      if (!r.enviando) { const mudar = botaoDeAcao('Mudar', 'es-mudar', () => { r.textos.length = i; r.marcadas.clear(); pintarEsteira(); $('pedido').focus(); }); mudar.setAttribute('aria-label', `Mudar a resposta: ${semMarca(r.textos[i])}`); dita.prepend(mudar); }
+      bloco.append(dita); return;
+    }
+    const opcoes = opcoesDaPergunta(p); if (!opcoes.length) return;
+    const lista = elemento('div', undefined, 'es-opcoes'), varias = p.multiSelect === true;
+    lista.setAttribute('role', 'group'); lista.setAttribute('aria-label', varias ? 'Escolha uma ou mais' : 'Escolha uma');
+    const enviar = varias ? botaoDeAcao('Enviar', 'primary-button es-enviar', () => responderPergunta(opcoes.filter(o => r.marcadas.has(o.valor)).map(o => o.valor).join(', '))) : null;
+    if (enviar) enviar.disabled = !r.marcadas.size;
+    for (const o of opcoes) {
+      const b = botaoDeAcao('', 'es-opcao', () => {
+        if (!varias) return responderPergunta(o.valor);
+        if (!r.marcadas.delete(o.valor)) r.marcadas.add(o.valor);
+        b.setAttribute('aria-pressed', String(r.marcadas.has(o.valor))); enviar.disabled = !r.marcadas.size;
+      });
+      b.dataset.chave = `${aberta.id}:${i}:${o.valor}`;
+      if (varias) b.setAttribute('aria-pressed', String(r.marcadas.has(o.valor)));
+      const titulo = elemento('span', o.rotulo, 'es-opcao-rotulo');
+      if (o.recomendada) titulo.append(elemento('span', 'recomendado', 'es-recomendada'));
+      b.append(titulo); if (o.descricao) b.append(elemento('span', o.descricao, 'es-opcao-desc'));
+      lista.append(b);
+    }
+    lista.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); andarNasOpcoes(e.key === 'ArrowDown' ? 1 : -1); }
+      // Em múltipla, Espaço marca e Enter envia o que está marcado.
+      else if (e.key === 'Enter' && enviar && !enviar.disabled && e.target.matches('.es-opcao')) { e.preventDefault(); enviar.click(); }
+      // Começou a escrever: a letra vai para o campo da conversa.
+      else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) $('pedido').focus();
+    });
+    corpo.append(lista);
+    const pe = elemento('div', undefined, 'es-pe');
+    pe.append(elemento('span', varias ? '↑ ↓ para andar, Espaço marca, Enter envia' : '↑ ↓ para andar, Enter escolhe', 'es-teclas'));
+    if (enviar) pe.append(enviar);
+    corpo.append(pe);
+  });
+  ponta.append(bloco);
+}
+// Setas nas opções da pergunta, em volta. Sem opção em foco, a seta para baixo entra na primeira e a para cima, na última.
+function andarNasOpcoes(passo) {
+  const opcoes = [...$('esteira-ponta').querySelectorAll('.es-opcao:not(:disabled)')];
+  if (!opcoes.length) return false;
+  const i = opcoes.indexOf(document.activeElement);
+  opcoes[i < 0 ? (passo > 0 ? 0 : opcoes.length - 1) : (i + passo + opcoes.length) % opcoes.length].focus();
+  return true;
+}
+// Devolve true quando a resposta foi aceita (ou só guardada, à espera das próximas perguntas).
+async function responderPergunta(texto, { anexos = pend.map(a => ({ nome: a.salvo })) } = {}) {
+  if (!temPerguntaAberta(conversa)) return false;
+  // Clicar numa opção também leva o que está anexado no campo.
+  if (pend.some(a => a.estado === 'enviando' || a.estado === 'erro')) { erroDoChat('Espere o anexo terminar de subir, ou tire ele, e responda de novo.'); return false; }
+  const r = respostasDaPergunta(), { id, perguntas } = cardAtual.perguntaAberta, chave = chaveDaPergunta();
+  if (r.enviando || !texto.trim()) return false;
+  r.textos.push(texto.trim()); r.marcadas.clear();
+  // Anexo no meio das perguntas fica no campo e vai com a última resposta.
+  if (r.textos.length < perguntas.length) { pintarEsteira(); mostrarPergunta(); return true; }
+  r.enviando = true; pintarEsteira(); rolar(true);
+  const ok = await agirNoCard('/api/esteira/responder', { id, respostas: respostasEmOrdem(perguntas, r.textos), ...(anexos.length && { anexos: anexos.map(a => a.nome) }) });
+  r.enviando = false;
+  // Recusada (repo que não existe, por exemplo): a pergunta volta a ficar aberta, com o motivo na tela.
+  if (!ok) { r.textos.pop(); pintarEsteira(); return false; }
+  respondendo.delete(chave);
+  if (anexos.length) limparAnexos();
+  await recarregarMensagens(); await atualizarCard(true);
+  return true;
 }
 // O campo do pedido de mudança no pacote de aprovação: um só, aberto por [Pedir mudança] ou, com tela, por [Mudar o spec] e
 // [Mudar a tela]. Trocar de botão mantém o texto. A etapa só vai junto com tela; sem ela a rota volta ao Produto, como antes.
@@ -1733,6 +1867,8 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   const c = cardAtual, id = conversa; if (!c) return;
   $('chat-erro').hidden = true;
   const anexos = daFila ? [] : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
+  // Com pergunta na tela, o que se escreve é a resposta dela.
+  if (!daFila && temPerguntaAberta(id)) { $('pedido').value = ''; controles(); if (!(await responderPergunta(texto, { anexos })) && conversa === id && !$('pedido').value) $('pedido').value = texto; controles(); return; }
   try { await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }), ...(anexos.length && { anexos: anexos.map(a => a.nome) }) }); }
   catch (e) { if (daFila) devolverAFila(id, daFila); return erroDoChat(e.message); }
   if (!daFila) { $('pedido').value = ''; if (anexos.length) limparAnexos(); }
@@ -2275,10 +2411,15 @@ $('pedido').addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); const nome = achadas[destaque].nome; $('pedido').value = ''; escolher(nome); return; }
     if (e.key === 'Escape') { e.preventDefault(); return fecharSlash(); }
   }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !$('pedido').value && temPerguntaAberta(conversa) && andarNasOpcoes(e.key === 'ArrowDown' ? 1 : -1)) { e.preventDefault(); return; }
   if (e.key === 'Backspace' && skillEscolhida && !$('pedido').value) { e.preventDefault(); return escolher(null); }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('chat-form').requestSubmit(); }
 });
 $('pedido').addEventListener('blur', fecharSlash);
+// Foco em lugar nenhum (depois de clicar na conversa): as setas ainda acham a pergunta.
+document.addEventListener('keydown', e => {
+  if (e.target === document.body && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && temPerguntaAberta(conversa) && andarNasOpcoes(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+});
 // Parar avisa o servidor (é o único jeito de cortar o agente) e solta o pedido desta página, se houver.
 $('cancelar').addEventListener('click', () => {
   const t = emCurso.get(conversa);

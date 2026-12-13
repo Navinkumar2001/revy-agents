@@ -49,6 +49,9 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   if (etapa === "grill") {
     return [
       "Você está na etapa Grill do painel. Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
+      "O dono lê a pergunta como uma mensagem de chat: uma pergunta por chamada, curta, em português simples, como uma pessoa falaria. " +
+        "Não use termos internos (grill, spec, card, PR, skill, nome de arquivo) nem explique como achou a informação. " +
+        "Opções: de 2 a 4, rótulo de até 6 palavras e descrição de uma frase com o que muda para ele. A que você recomenda vem primeiro, com (recomendado) no rótulo.",
       "Antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
       '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false} -->',

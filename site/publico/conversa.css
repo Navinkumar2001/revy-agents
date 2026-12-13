@@ -518,29 +518,87 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-avisos-lista{display:grid;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
 .es-avisos-lista li{position:relative;padding-left:16px}
 .es-avisos-lista li::before{content:'';position:absolute;left:2px;top:.6em;width:6px;height:6px;border-radius:50%;background:var(--warn)}
-.editor-page .es-link{min-height:28px;padding:2px 10px;border:1px solid var(--line-forte);border-radius:8px;background:transparent;color:var(--ink);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.editor-page .es-link{min-height:28px;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-decoration:none;cursor:pointer}
 .editor-page .es-link:hover,.editor-page .es-link[aria-pressed="true"]{border-color:var(--claro);background:var(--hover)}
-.es-link:focus-visible,.es-secundario:focus-visible,.es-opcao:focus-within{outline:2px solid var(--gelo);outline-offset:2px}
-.es-ponta{display:grid;gap:12px;max-width:760px;width:calc(100% - 32px);margin:14px auto}
-.es-caixa{display:grid;gap:10px;padding:14px;border:1px solid var(--line-forte);border-radius:14px;background:var(--surface)}
+.es-link:focus-visible,.es-secundario:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.es-ponta{display:grid;gap:12px;margin:0 0 14px}
+.es-caixa{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .es-titulo{margin:0;font-size:15px;font-weight:650;color:var(--ink)}
 .es-spec,.es-arquivo{display:grid;gap:8px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
-.es-pergunta{display:grid;gap:14px}
-.es-grupo{display:grid;gap:6px;min-width:0;margin:0;padding:0;border:0}
-.es-pergunta-q{padding:0;margin-bottom:4px;font-size:15px;font-weight:650;line-height:1.45;color:var(--ink)}
-.es-cabeca{display:inline-block;padding:1px 8px;border:1px solid var(--line-forte);border-radius:6px;font-size:12px;font-weight:600;color:var(--text-muted)}
-.es-opcao{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:10px 12px;border:1px solid var(--line-forte);border-radius:10px;cursor:pointer}
-.es-opcao:hover{border-color:var(--claro)}
-.es-opcao input{margin-top:3px}
-.es-opcao-txt{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
-.es-opcao-desc{font-size:12.5px;color:var(--text-muted)}
+/* A pergunta do agente é uma fala: mesmo corpo das mensagens, sem caixa em volta. As opções são linhas cheias, sem rádio nem borda. */
+.es-conversa{display:grid;gap:20px;min-width:0}
+.es-fala{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:start;font-size:15px;line-height:1.7;overflow-wrap:anywhere;animation:entra .28s var(--mola)}
+.es-fala .cv-corpo{min-width:0;padding-top:2px;color:var(--text)}
+.es-opcoes{display:grid;gap:6px;margin-top:14px}
+.editor-page .es-opcao{display:grid;gap:2px;width:100%;min-height:44px;padding:11px 16px;border:0;border-radius:14px;background:var(--raised);color:var(--ink);font:500 14.5px/1.45 Manrope,system-ui,sans-serif;text-align:left;cursor:pointer;transition:background .15s}
+.editor-page .es-opcao:hover:not(:disabled){background:var(--hover)}
+.editor-page .es-opcao[aria-pressed="true"]{background:var(--hover)}
+.editor-page .es-opcao[aria-pressed]{padding-left:44px;position:relative}
+.es-opcao[aria-pressed]::before{content:"";position:absolute;left:16px;top:14px;width:16px;height:16px;border-radius:5px;background:var(--line-forte)}
+.es-opcao[aria-pressed="true"]::before{background:var(--claro)}
+.es-opcao[aria-pressed="true"]::after{content:"";position:absolute;left:20px;top:18px;width:8px;height:4px;border:solid var(--bg);border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.editor-page .es-opcao:disabled{opacity:.5;cursor:default}
+.editor-page .es-opcao:focus-visible{outline:0;background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--revy-cinza)}
+.es-mudar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.es-fala.segue>.cv-marca{visibility:hidden}
+.es-opcao-rotulo{min-width:0;overflow-wrap:anywhere}
+.es-opcao-desc{color:var(--text-muted);font-size:13px;font-weight:400;line-height:1.5}
+.es-recomendada{margin-left:8px;color:var(--text-muted);font-size:12px;font-weight:400}
+.es-pe{display:flex;align-items:center;gap:12px;min-height:20px;margin-top:10px}
+.es-teclas{color:var(--text-muted);font-size:12px}
+.es-enviar{margin-left:auto}
+@media (pointer:coarse),(max-width:760px){.es-teclas{display:none}}
+.es-dita{display:flex;justify-content:flex-end;align-items:center;gap:10px;font-size:15px;line-height:1.7;overflow-wrap:anywhere;animation:entra .28s var(--mola)}
+.es-dita .cv-corpo{max-width:85%;padding:10px 16px;background:var(--hover);border-radius:20px 20px 6px 20px;color:var(--ink);white-space:pre-wrap}
+.editor-page .es-mudar{min-height:32px;padding:4px 8px;border:0;background:transparent;color:var(--text-muted);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
+.editor-page .es-mudar:hover{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.es-fala,.es-dita{animation:none}}
+/* Campo curto do Retomar e da discordância. */
 .es-outro{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-muted)}
 .es-outro input{flex:1;min-width:0}
-/* "Outro" (pergunta do repo, discordância, retomar): campo como os outros do painel, é por ele que se digita um repo fora das opções. */
 .editor-page .es-outro input{min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);caret-color:var(--claro);font:14px/1.5 Manrope,system-ui,sans-serif}
 .editor-page .es-outro input::placeholder{color:var(--text-muted)}
 .editor-page .es-outro input:focus,.editor-page .es-outro input:focus-visible{outline:0;box-shadow:var(--anel-campo);border-color:var(--claro)}
 @media (max-width:760px){.editor-page .es-outro input{font-size:16px}}
+/* Cancelar card: quieto na faixa; só ganha cor ao pedir a confirmação. */
+.editor-page .es-link.es-cancelar:not(.confirmando){border-color:transparent;color:var(--text-muted)}
+.editor-page .es-link.es-cancelar:not(.confirmando):hover{border-color:var(--line-forte);color:var(--ink)}
+.editor-page .es-link.es-cancelar.confirmando{border-color:var(--error);color:var(--error)}
+/* Passos: altura fixa, com rolagem própria, para os comandos não empurrarem a conversa. Terminado, cabe um pouco mais. */
+.cv-cartao-dentro{max-height:min(420px,50vh);overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.cv-cartao.ao-vivo .cv-cartao-dentro{max-height:min(260px,36vh)}
+/* Dobra por etapa da esteira e texto comprido recolhido. */
+.cv-etapa+.cv-etapa{margin-top:2px;border-top:1px solid var(--line)}
+.cv-etapa-dobra>summary,.cv-passo-longo>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}
+.cv-etapa-dobra>summary{position:sticky;top:-10px;z-index:1;background:var(--surface);min-height:34px;color:var(--ink);font-size:13.5px;font-weight:600}
+.cv-etapa-dobra>summary::-webkit-details-marker,.cv-passo-longo>summary::-webkit-details-marker{display:none}
+.cv-etapa-dobra>summary::before,.cv-passo-longo>summary::before{content:"›";flex:none;width:14px;text-align:center;color:var(--text-muted);transition:transform .15s}
+.cv-etapa-dobra[open]>summary::before,.cv-passo-longo[open]>summary::before{transform:rotate(90deg)}
+.cv-etapa-dobra>summary:hover::before,.cv-passo-longo>summary:hover{color:var(--ink)}
+.cv-etapa-conta{margin-left:auto;color:var(--text-muted);font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+.cv-etapa-dobra>.cv-passos-lista{padding:2px 0 8px}
+.cv-passo-longo>summary{color:var(--text-muted)}
+.cv-passo-longo>summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-passo-longo>div{margin:6px 0 0 22px;font-size:13px}
+.cv-etapa-dobra>summary:focus-visible,.cv-passo-longo>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:6px}
+.cv-marca-agente{background:transparent}
+/* Conversa de card: o agente vai para a linha do topo e os passos usam a largura das mensagens. */
+.com-card .cv-topo h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.com-card #nome-agente{display:none}
+.com-card #cabeca-agente{flex:1;min-width:0;margin:0;padding:0;border:0;background:transparent}
+.com-card #cabeca-agente .ag-av{--t:30px!important}
+.com-card #cabeca-agente .ag-av img{width:100%;height:100%}
+.com-card #cabeca-agente .cv-ag-texto span{display:none}
+.com-card #cabeca-agente .cv-ag-texto strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.com-card .es-barra{margin:0 12px 4px;padding:6px 10px}
+.com-card .cv-cartao,.com-card .cv-msg.digitando .cv-vivo,.com-card .cv-msg.digitando .cv-corpo{max-width:none}
+.com-card .cv-cartao[data-estado=esperando]{border-color:var(--line)}
+@media (max-width:760px){
+  .com-card .es-barra{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .com-card .es-faixa{flex-wrap:nowrap}
+  .com-card .es-barra>*,.com-card .es-etapa{flex:none;white-space:nowrap}
+}
+/* "Outro" (pergunta do repo, discordância, retomar): campo como os outros do painel, é por ele que se digita um repo fora das opções. */
 .es-acoes{display:flex;flex-wrap:wrap;gap:8px}
 .es-mudanca{display:grid;gap:8px}
 .editor-page .es-mudanca textarea{display:block;width:100%;min-height:88px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);caret-color:var(--claro);font:15px/1.6 Manrope,system-ui,sans-serif;resize:vertical}
@@ -585,7 +643,4 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-design iframe{display:block;width:100%;height:70vh;border:1px solid var(--line-forte);border-radius:10px;background:#fff}
 .editor-page .es-secundario[aria-expanded="true"]{border-color:var(--claro);background:var(--hover)}
 /* Cancelar card: ação do card, no fim da fileira de botões dele, em vermelho quieto (o confirmando segue em --warn). */
-.es-acoes .es-cancelar{margin-left:auto}
-.editor-page .es-secundario.es-cancelar:not(.confirmando){border-color:color-mix(in srgb,var(--error) 35%,transparent);color:var(--error)}
-.editor-page .es-secundario.es-cancelar:not(.confirmando):hover:not(:disabled){border-color:var(--error);background:color-mix(in srgb,var(--error) 8%,transparent)}
 @media (max-width:760px){.es-design iframe{height:60vh}}

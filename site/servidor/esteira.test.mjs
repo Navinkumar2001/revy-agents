@@ -9,6 +9,9 @@ import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { readFileSync, existsSync, statSync, utimesSync } from 'node:fs';
 import { tiqueSeLigado } from './esteira.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
+import { criarEsteira } from '../../ops/esteira/esteira.mjs';
+import { criarConversas } from '../../ops/empresa/conversas.mjs';
+import { bancoDeTeste, semBanco } from '../../ops/testes/banco-teste.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
 const UUID = '11111111-2222-4333-8444-555555555555';
@@ -89,6 +92,35 @@ test('criar: sem repo vai repo null; conta, modelo e esforço do corpo são repa
     ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: null, pedido: 'faça', conta: null, modelo: null, esforco: null }],
     ['criarCard', { pessoa: 'gustavo', agente: 'dev', repo: 'a/b', pedido: 'faça', conta: 'pessoal', modelo: 'claude-code-deepseek', esforco: 'max' }],
   ]);
+});
+
+const FOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64').toString('base64');
+
+// A foto de verdade, do envio à pasta do card: painel, rota, criarEsteira e a conversa no banco.
+test('anexo: a foto enviada pelo painel chega à pasta do card e à conversa, no pedido e na mensagem; nome inventado dá 400', { skip: semBanco }, async (t) => {
+  const raiz = await fixture(t), banco = await bancoDeTeste(t, { migrado: true }), conversas = criarConversas(async () => banco);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [], esteira: { etapas: {} } } } }));
+  const esteira = criarEsteira({ raiz, banco, conversas, home: raiz, claudeCode: { rodarEtapa: async () => ({ texto: '', textos: [] }) }, sincronizar: async () => ({ status: 'feito' }), ciclo: { reposRecentes: async () => ['acme/app'] } });
+  const { url, entrar } = await subir(t, { raiz, banco, esteira, conversas });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const enviar = async (nome) => (await (await post(url, '/api/arquivos/enviar', dono, csrf, { nome, base64: FOTO })).json()).nome;
+  const foto = await enviar('grog.png');
+  const r = await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido: 'siga a foto', anexos: [foto] });
+  const { card, erro: motivo } = await r.json();
+  assert.equal(r.status, 200, motivo);
+  const copia = (nome) => join(pastaEsteira(raiz), String(card.numero), 'anexos', nome);
+  assert.ok(existsSync(copia(foto)));
+  const [gravada] = await conversas.listar('gustavo', { agente: 'dev' });
+  assert.deepEqual(gravada.mensagens[0].anexos, [{ nome: foto }]);
+  // A mensagem: o card já tem repo e está parado, então ela fica guardada com o caminho da cópia.
+  await banco.consultar("update esteira_cards set repo = 'acme/app', estado = 'travou' where numero = $1", [card.numero]);
+  const outra = await enviar('outra.png');
+  assert.equal((await post(url, '/api/esteira/mensagem', dono, csrf, { numero: Number(card.numero), texto: 'e esta', anexos: [outra] })).status, 200);
+  assert.ok(existsSync(copia(outra)));
+  for (const ruim of [['recebido-2026-12-13-nao-existe.png'], ['../../.env'], 'x']) {
+    assert.equal((await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido: 'x', anexos: ruim })).status, 400, String(ruim));
+  }
 });
 
 test('opcoes: o dono recebe os modelos do Claude Code e as contas; colaborador 403; módulo desligado 404', async (t) => {
