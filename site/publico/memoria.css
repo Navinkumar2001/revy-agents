@@ -3,8 +3,7 @@
 .msg:empty{display:none}
 .msg.erro,.aviso.erro{color:var(--red)}
 .aviso.erro{margin:0 0 16px}
-.mem{--papel:var(--surface);--pauta:color-mix(in srgb,var(--line) 78%,transparent);--lombada:rgba(0,0,0,.28);--dobra:rgba(0,0,0,.2)}
-[data-theme=light] .mem{--dobra:rgba(0,0,0,.07)}
+.mem{--pauta:color-mix(in srgb,var(--line) 78%,transparent)}
 .mem-topo{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px 24px;margin-bottom:22px}
 .mem-ensinar{flex:0 1 460px;min-width:0;display:grid;gap:8px}
 .mem-campo{display:flex;gap:6px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
@@ -12,10 +11,6 @@
 .mem-campo input{flex:1;min-width:0;min-height:42px;border:0;outline:0;background:none;padding:0 12px;color:var(--ink);font:inherit}
 .mem-campo input::placeholder{color:var(--muted);opacity:1}
 .mem-campo button{flex:none;min-height:42px;padding:0 18px;border-radius:10px;font-size:14px}
-
-/* A cor de cada personagem, escura o bastante para texto branco (4,5:1 ou mais). */
-.cor-voce{--c:#D4D4D4}.cor-revy{--c:#2B2B2B}.cor-trabalho{--c:#B44A12}.cor-divulgacao{--c:#5A2CA0}.cor-financas{--c:#1B6A3F}
-.cor-agenda{--c:#A05208}.cor-vendas{--c:#2F7034}.cor-atendimento{--c:#1F4FA8}.cor-carreira{--c:#2A3F86}.cor-prospeccao{--c:#7C2C8C}.cor-ideias{--c:#7D5A00}
 
 /* Estante: as capas ficam de pé atrás do caderno aberto; a dele sobe. --folhas é a grossura (quantas anotações). */
 .estante{position:relative;display:flex;gap:26px;align-items:flex-start;height:196px;padding:26px 18px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
@@ -31,14 +26,6 @@
 .casa .capa.cor-voce{color:#0A0A0A}.capa.cor-voce small{color:#3A3A3A}.capa.cor-voce:focus-visible{outline-color:#0A0A0A}
 .capa-voce{position:absolute;left:26px;right:20px;top:78px;height:96px;background:repeating-linear-gradient(#0A0A0A 0 2px,transparent 2px 18px);opacity:.28}
 
-/* Caderno aberto: a capa em volta, as duas páginas dentro, as folhas de baixo aparecendo na direita. */
-.caderno{--folhas:2;position:relative;z-index:1;padding:12px calc(13px + var(--folhas)*2px) 17px 12px;border-radius:20px;background:var(--c);outline:0;box-shadow:0 -14px 30px -18px rgba(0,0,0,.4),0 30px 60px -28px rgba(0,0,0,.45)}
-.cad-folhas{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);min-height:480px;border-radius:10px;background:var(--papel);
-  box-shadow:calc(var(--folhas)*1px) 2px 0 -1px var(--papel),calc(var(--folhas)*1px + 1px) 2px 0 -1px var(--line-forte),calc(var(--folhas)*2px) 4px 0 -2px var(--papel),calc(var(--folhas)*2px + 1px) 4px 0 -2px var(--line-forte)}
-.cad-pagina{min-width:0;display:flex;flex-direction:column;padding:34px clamp(20px,3vw,48px) 30px}
-.cad-pagina:first-child{border-right:1px solid var(--line);border-radius:10px 0 0 10px;background:linear-gradient(90deg,transparent 84%,var(--dobra))}
-.cad-pagina:last-child{border-radius:0 10px 10px 0;background:linear-gradient(270deg,transparent 92%,var(--dobra))}
-.casa .caderno h2{font:620 32px/1.15 Sora,Manrope,sans-serif;letter-spacing:-.035em;margin:0;overflow-wrap:anywhere;text-wrap:balance}
 .casa .cad-faz{margin-top:8px;max-width:38ch;color:var(--muted);line-height:1.5}
 .cad-bicho{align-self:center;width:min(256px,66%);height:auto;margin:auto 0 -2px;padding-top:18px;view-transition-name:bicho}
 .cad-pe{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);line-height:1.5}
@@ -85,18 +72,13 @@
 /* O sino fica fixo no canto de cima: o campo termina antes dele. */
 @media(min-width:701px){.mem-topo{padding-right:28px}}
 @media(max-width:1000px){
-  .cad-folhas{grid-template-columns:minmax(0,1fr)}
-  .cad-pagina:first-child{border-right:0;border-bottom:1px solid var(--line);background:none;padding-bottom:18px}
-  .cad-pagina:last-child{background:none}
   .cad-bicho{width:168px}
 }
 @media(max-width:700px){
   .mem-ensinar{flex-basis:100%}
   .estante{gap:16px;margin-inline:-12px;padding-inline:12px}
   .casa .capa{width:140px;padding-right:8px}.capa-bicho{width:108px}
-  .casa .caderno h2{font-size:28px}
   .cad-bicho{width:132px;padding-top:8px}
-  .cad-pagina{padding-inline:20px}
   .mem-item{flex-wrap:wrap}
   .mem-corpo{flex-basis:100%}
   .mem-lado{flex-basis:100%;justify-content:flex-start;margin:2px 0 0 -12px}
