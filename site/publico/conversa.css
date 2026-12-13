@@ -537,6 +537,8 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-spec,.es-arquivo{display:grid;gap:8px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
 /* A pergunta do agente é uma fala: mesmo corpo das mensagens, sem caixa em volta. As opções são linhas cheias, sem rádio nem borda. */
 .es-conversa{display:grid;gap:20px;min-width:0}
+/* A pergunta respondida, à espera das falas gravadas: as mensagens dela ficam no fluxo da conversa, como as de verdade. */
+.es-eco{display:contents}
 .es-fala{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:start;font-size:15px;line-height:1.7;overflow-wrap:anywhere;animation:entra .28s var(--mola)}
 .es-fala .cv-corpo{min-width:0;padding-top:2px;color:var(--text)}
 .es-opcoes{display:grid;gap:6px;margin-top:14px}
@@ -551,7 +553,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .es-opcao:focus-visible{outline:0;background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--revy-cinza)}
 .es-mudar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .es-fala.segue>.cv-marca{visibility:hidden}
-.cv-msg.sem-entrada,.es-ponta.quieta .es-fala,.es-ponta.quieta .es-dita{animation:none}
+.cv-msg.sem-entrada,.es-ponta.quieta .es-fala,.es-ponta.quieta .es-dita,.es-fala.vista,.es-dita.vista{animation:none}
 /* O cartão de trabalho antes de a etapa ter passos: mesma cara, sem nada para abrir. */
 .es-espera .cv-cartao{margin:0}
 .es-espera .cv-cartao-topo{cursor:default}

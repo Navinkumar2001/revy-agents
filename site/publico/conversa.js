@@ -831,7 +831,17 @@ function marca() {
   m.innerHTML = '<svg viewBox="-80 -630 670 670"><path d="M60 -60V-330A190 190 0 0 1 250 -520" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="440" cy="-520" r="70" fill="currentColor"/></svg>';
   return m;
 }
+// As falas que tomam o lugar do eco da pergunta respondida (acrescentar) já estavam na tela: desenhá-las não rola a conversa.
+let trocandoEco = false;
 function desenhar(role, texto, pendente = false, skill = null, anexos = [], custo = null) {
+  const div = montarFala(role, texto, pendente, skill, anexos, custo);
+  $('conversa').insertBefore(div, $('esteira-ponta')); // a ponta e a fila ficam sempre depois da última mensagem
+  travarPerguntas();
+  if (!trocandoEco) rolar(role === 'user');
+  return div;
+}
+// A fala pronta, fora da tela: desenhar() a põe na conversa; o eco da pergunta respondida (ecoDaPergunta) também a usa.
+function montarFala(role, texto, pendente = false, skill = null, anexos = [], custo = null) {
   const div = elemento('div', undefined, `cv-msg ${role}${pendente ? ' pending' : ''}`);
   const corpo = elemento('div', undefined, 'cv-corpo');
   if (role === 'user') {
@@ -856,9 +866,6 @@ function desenhar(role, texto, pendente = false, skill = null, anexos = [], cust
     div.append(marca(), corpo, elemento('div', undefined, 'cv-acoes')); div.querySelector('.cv-acoes').append(botaoCopiar(limpo));
     if (custo && Number.isFinite(custo.valor)) div.querySelector('.cv-acoes').append(elemento('span', `${usd(custo.valor)}${custo.modelo ? ` · ${nomeCurtoModelo(custo.modelo)}` : ''}`, 'cv-custo'));
   }
-  $('conversa').insertBefore(div, $('esteira-ponta')); // a ponta e a fila ficam sempre depois da última mensagem
-  travarPerguntas();
-  rolar(role === 'user');
   return div;
 }
 // Resposta dada pelo cartão: vai pelo envio normal. O controles() reavalia o botão de enviar, que segue o campo.
@@ -1272,7 +1279,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null;
   // Ao vivo: um cartão só (cartão de status), criado no primeiro passo; até lá ficam os três pontinhos.
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
-  const dados = () => ({ passos: estado.passos, pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: temPerguntaAberta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
+  const dados = () => ({ passos: estado.passos, pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
   const desenharVivo = () => {
     if (card) atualizarCartao(card, dados());
     else {
@@ -1293,7 +1300,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       ver.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); ampliar(urlDoPrint(estado.prints.at(-1)), 'Tela do navegador agora'); });
       card.querySelector('.cv-cartao-tempo').before(ver);
     }
-    if (pendente.isConnected && !temPerguntaAberta(id)) rolar(); // com pergunta na tela, o andamento não tira a pessoa dela
+    if (pendente.isConnected && !esperaResposta(id)) rolar(); // com pergunta na tela, o andamento não tira a pessoa dela
   };
   const puxar = async () => {
     if (ocupado) return; ocupado = true;
@@ -1701,7 +1708,7 @@ function desenharEsteira() {
   if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; planoEscolhido = null; antes.valores = []; nivelAberto = nivelEnviando = passosAbertos = false; cancelarNo = linksNo = null; }
   numeroPintado = c?.card.numero ?? null;
   faixa.hidden = !c;
-  for (const x of [...ponta.children, ...$('conversa').querySelectorAll(':scope > .es-relatorio')]) x.remove(); ponta.hidden = true;
+  for (const x of [...ponta.children, ...$('conversa').querySelectorAll(':scope > .es-relatorio, :scope > .es-eco')]) x.remove(); ponta.hidden = true;
   if (!c) { pintarFaixa(); controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
   pintarFaixa();
@@ -1780,7 +1787,12 @@ function desenharEsteira() {
   // Sem etapa do agente na tela, a fase do servidor (testes, PR, main) também é trabalho: o cartão dela ocupa o lugar do "Começando…".
   const espera = emCurso.has(conversa) ? null : esperaDoCard(card), fase = emCurso.has(conversa) || espera?.tipo === 'volta' ? null : faseViva(c.fase);
   if (fase) ponta.append(falaDaFase(fase)); else if (espera) ponta.append(falaDeEspera(espera));
-  if (temPerguntaAberta(conversa)) pintarPergunta(ponta, card, perguntaAberta);
+  // A pergunta já respondida fica onde as falas dela vão entrar (antes dos passos ao vivo, que seguem trabalhando), até elas
+  // chegarem à conversa.
+  const eco = respondida?.numero === card.numero ? respondida : null, aberta = temPerguntaAberta(conversa) && perguntaAberta.id !== eco?.aberta.id ? perguntaAberta : null;
+  const falasAntes = falasNaPonta; falasNaPonta = new Set();
+  if (eco) { const vivo = emCurso.get(conversa)?.pendente; $('conversa').insertBefore(ecoDaPergunta(card, eco, falasAntes), vivo?.isConnected ? vivo : ponta); }
+  if (aberta) ponta.append(pintarPergunta(card, aberta, respostasDaPergunta(aberta), falasAntes));
   if (card.estado === 'spec-para-aprovar') {
     // Uma fala do agente, sem caixa: a tela vai por link (abre em outra aba) e o plano fica num <details>, aberto só quando não há tela.
     const comTela = arquivos?.design === true;
@@ -1810,7 +1822,7 @@ function desenharEsteira() {
   if (botoes.childElementCount) ponta.append(botoes);
   ponta.hidden = ponta.childElementCount === 0;
   // A entrada só anima o que é novo: o card se atualiza a cada passo, e repintar a mesma coisa não pode parecer mudança.
-  const cara = JSON.stringify([card.numero, card.estado, perguntaAberta?.id ?? null, temPerguntaAberta(conversa) ? respostasDaPergunta().textos.length : 0, fase ? 'trabalhando' : espera?.tipo ?? null]);
+  const cara = JSON.stringify([card.numero, card.estado, (eco ?? aberta) && (eco?.aberta ?? aberta).id, aberta ? respostasDaPergunta(aberta).textos.length : 0, fase ? 'trabalhando' : espera?.tipo ?? null]);
   ponta.classList.toggle('quieta', cara === caraDaPonta); caraDaPonta = cara;
   if (focada) [...ponta.querySelectorAll('.es-opcao')].find(b => b.dataset.chave === focada)?.focus({ preventScroll: true });
   if (antes.grupo) $('conversa').querySelector(`.es-andamento-mais[data-grupo="${CSS.escape(antes.grupo)}"]`)?.focus({ preventScroll: true });
@@ -1825,10 +1837,22 @@ function desenharEsteira() {
 // ---- A pergunta do agente, como conversa: uma fala por vez, com o rosto dele. Clicar numa opção ou escrever no campo de baixo
 // responde; a última resposta manda todas juntas. O que já foi respondido fica aqui até o servidor gravar as falas.
 const respondendo = new Map(); // `numero:id` -> { textos, marcadas, enviando }
+// A última resposta mandada, { numero, aberta, r, ultima }: a pergunta e as respostas ficam na tela (ecoDaPergunta, antes dos
+// passos ao vivo) até as falas que o servidor grava entrarem na conversa (acrescentar). Sem isso, a leitura do card já sem a
+// pergunta as tirava da tela antes de elas voltarem como mensagens, e a conversa piscava.
+let respondida = null;
+// As falas da pergunta na pintura anterior: a repintura não as faz entrar de novo; só a fala nova anima.
+let falasNaPonta = new Set();
 const temPerguntaAberta = (id) => id === conversa && Boolean(cardAtual?.perguntaAberta?.id) && Array.isArray(cardAtual.perguntaAberta.perguntas) && cardAtual.perguntaAberta.perguntas.length > 0;
-const chaveDaPergunta = () => `${cardAtual.card.numero}:${cardAtual.perguntaAberta.id}`;
-function respostasDaPergunta() {
-  const chave = chaveDaPergunta();
+// A pergunta aberta que ainda espera a pessoa: a que ela acabou de responder já não espera, mesmo antes de o servidor fechá-la.
+const esperaResposta = (id) => temPerguntaAberta(id) && !(respondida?.numero === cardAtual.card.numero && respondida.aberta.id === cardAtual.perguntaAberta.id);
+// Chegaram as falas da pergunta respondida (`novas`, as mensagens que acabaram de entrar): o eco sai na mesma pintura, sem um
+// quadro com as duas nem sem nenhuma.
+const ecoChegou = (novas) => Boolean(respondida) && novas.some(m => m.role === 'user' && semMarca(m.texto).trim() === respondida.ultima);
+function consumirEco(novas) { if (ecoChegou(novas)) { respondida = null; pintarEsteira(); } }
+const chaveDaPergunta = (aberta = cardAtual.perguntaAberta) => `${cardAtual.card.numero}:${aberta.id}`;
+function respostasDaPergunta(aberta) {
+  const chave = chaveDaPergunta(aberta);
   if (!respondendo.has(chave)) respondendo.set(chave, { textos: [], marcadas: new Set(), enviando: false });
   return respondendo.get(chave);
 }
@@ -1917,18 +1941,34 @@ function falaDoAgente(texto) {
   renderTexto(corpo, semMarca(texto)); fala.append(marca(), corpo);
   return { fala, corpo };
 }
-function pintarPergunta(ponta, card, aberta) {
-  const r = respostasDaPergunta(), bloco = elemento('section', undefined, 'es-conversa');
+// A pergunta respondida desenhada como as falas que o servidor grava (a pergunta do agente e a resposta sem a marca de
+// recomendada): quando as de verdade chegam, a troca não muda nada na tela. Só a resposta nova entra com animação.
+function ecoDaPergunta(card, { aberta, r }, falasAntes) {
+  const bloco = elemento('div', undefined, 'es-eco');
+  r.textos.forEach((texto, i) => {
+    const p = aberta.perguntas[i]; if (!p) return;
+    for (const [role, t, chave] of [['assistant', p.question, `${i}`], ['user', semMarca(texto).trim(), `${i}=${texto}`]]) {
+      const d = montarFala(role, t), k = `${card.numero}:${aberta.id}:${chave}`;
+      falasNaPonta.add(k); if (falasAntes.has(k)) d.classList.add('sem-entrada');
+      bloco.append(d);
+    }
+  });
+  return bloco;
+}
+// `falasAntes`: as chaves das falas da pintura anterior (falasNaPonta); a fala que já estava lá não entra de novo.
+function pintarPergunta(card, aberta, r, falasAntes) {
+  const bloco = elemento('section', undefined, 'es-conversa');
   bloco.setAttribute('aria-label', 'Pergunta do agente'); bloco.setAttribute('aria-live', 'polite');
+  const vista = (no, chave) => { chave = `${card.numero}:${aberta.id}:${chave}`; falasNaPonta.add(chave); if (falasAntes.has(chave)) no.classList.add('vista'); };
   const atual = Math.min(r.textos.length, aberta.perguntas.length - 1);
   aberta.perguntas.slice(0, atual + 1).forEach((p, i) => {
-    const { fala, corpo } = falaDoAgente(p.question); bloco.append(fala);
+    const { fala, corpo } = falaDoAgente(p.question); bloco.append(fala); vista(fala, i);
     // Logo abaixo dos passos ao vivo, o rosto já está na linha de cima.
     if (i === 0 && emCurso.get(conversa)?.pendente?.isConnected) fala.classList.add('segue');
     if (i < r.textos.length) {
       const dita = elemento('div', undefined, 'es-dita'); dita.append(elemento('div', semMarca(r.textos[i]), 'cv-corpo'));
       if (!r.enviando) { const mudar = botaoDeAcao('Mudar', 'es-mudar', () => { r.textos.length = i; r.marcadas.clear(); pintarEsteira(); $('pedido').focus(); }); mudar.setAttribute('aria-label', `Mudar a resposta: ${semMarca(r.textos[i])}`); dita.prepend(mudar); }
-      bloco.append(dita); return;
+      vista(dita, `${i}=${r.textos[i]}`); bloco.append(dita); return;
     }
     const opcoes = opcoesDaPergunta(p); if (!opcoes.length) return;
     const lista = elemento('div', undefined, 'es-opcoes'), varias = p.multiSelect === true;
@@ -1961,7 +2001,7 @@ function pintarPergunta(ponta, card, aberta) {
     if (enviar) pe.append(enviar);
     corpo.append(pe);
   });
-  ponta.append(bloco);
+  return bloco;
 }
 // Setas nas opções da pergunta, em volta. Sem opção em foco, a seta para baixo entra na primeira e a para cima, na última.
 function andarNasOpcoes(passo) {
@@ -1981,14 +2021,18 @@ async function responderPergunta(texto, { anexos = pend.map(a => ({ nome: a.salv
   r.textos.push(texto.trim()); r.marcadas.clear();
   // Anexo no meio das perguntas fica no campo e vai com a última resposta.
   if (r.textos.length < perguntas.length) { pintarEsteira(); mostrarPergunta(); return true; }
-  r.enviando = true; pintarEsteira(); rolar(true);
+  r.enviando = true; respondida = { numero: cardAtual.card.numero, aberta: cardAtual.perguntaAberta, r, ultima: semMarca(r.textos.at(-1)).trim() };
+  pintarEsteira(); emCurso.get(conversa)?.passos?.repintar?.(); rolar(true);
+  const eco = respondida;
   const ok = await agirNoCard('/api/esteira/responder', { id, respostas: respostasEmOrdem(perguntas, r.textos), ...(anexos.length && { anexos: anexos.map(a => a.nome) }) });
-  r.enviando = false;
   // Recusada (repo que não existe, por exemplo): a pergunta volta a ficar aberta, com o motivo na tela.
-  if (!ok) { r.textos.pop(); pintarEsteira(); return false; }
+  if (!ok) { r.enviando = false; if (respondida === eco) respondida = null; r.textos.pop(); pintarEsteira(); emCurso.get(conversa)?.passos?.repintar?.(); return false; }
   respondendo.delete(chave);
   if (anexos.length) limparAnexos();
-  await recarregarMensagens(); await atualizarCard(true);
+  await recarregarMensagens();
+  // As falas não vieram (gravação que falhou no servidor): o eco sai assim mesmo, para não ficar para sempre.
+  if (respondida === eco) { respondida = null; pintarEsteira(); }
+  await atualizarCard(true);
   return true;
 }
 // O campo do pedido de mudança no pacote de aprovação: um só, aberto por [Pedir mudança] ou, com tela, por [Mudar o plano] e
@@ -2091,24 +2135,29 @@ function aplicarMensagens(id, novo) {
   if (daqui) {
     const novas = mensagensDe(daqui), ambas = Math.min(novas.length, atuais.length);
     const continua = novas.slice(0, ambas).every((m, i) => m.role === atuais[i].role && m.texto === atuais[i].texto);
-    if (!continua) { assinaturaCard = ''; mostrar(daqui); inicio(); controles(); rolar(true); }
+    if (!continua) { assinaturaCard = ''; mostrar(daqui); consumirEco(atuais.slice(-2 * (respondida?.r.textos.length ?? 0))); inicio(); controles(); rolar(true); }
     else if (novas.length > atuais.length) acrescentar(novas.slice(atuais.length));
   }
   if (mudou) renderHist();
 }
 function acrescentar(novas) {
-  const vivo = emCurso.get(conversa)?.pendente, perguntava = $('esteira-ponta').querySelector('.es-conversa') !== null;
-  for (const m of novas) {
-    atuais.push(m); const d = desenharSalva(m); // já entra antes da ponta; o relatório, ancorado na hora, vem na repintura
-    if (vivo?.isConnected) $('conversa').insertBefore(d, vivo); // os passos ao vivo ficam por último, sem sair do lugar
-    // A pergunta e a resposta já estavam na tela, na ponta: só mudam de lugar, sem entrar de novo.
-    if (perguntava || m.role === 'user') d.classList.add('sem-entrada');
-  }
+  const vivo = emCurso.get(conversa)?.pendente, perguntava = $('conversa').querySelector('.es-conversa, .es-eco') !== null;
+  // As falas da pergunta respondida tomam o lugar do eco: ele sai antes, para a altura da conversa não mudar.
+  trocandoEco = ecoChegou(novas);
+  if (trocandoEco) { respondida = null; $('conversa').querySelector(':scope > .es-eco')?.remove(); }
+  try {
+    for (const m of novas) {
+      atuais.push(m); const d = desenharSalva(m); // já entra antes da ponta; o relatório, ancorado na hora, vem na repintura
+      if (vivo?.isConnected) $('conversa').insertBefore(d, vivo); // os passos ao vivo ficam por último, sem sair do lugar
+      // A pergunta e a resposta já estavam na tela: só mudam de lugar, sem entrar de novo.
+      if (perguntava || m.role === 'user') d.classList.add('sem-entrada');
+    }
+  } finally { if (trocandoEco) { trocandoEco = false; pintarEsteira(); } }
   inicio(); controles(); pintarContexto();
 }
 // Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
 function trocouConversa() {
-  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; desarmarParar();
+  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; respondida = null; desarmarParar();
   clearInterval(relogioCard); relogioCard = null;
   pintarEsteira();
   if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
