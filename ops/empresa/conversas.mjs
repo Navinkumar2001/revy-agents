@@ -31,6 +31,29 @@ export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null }
   return montar(conversas, mensagens);
 }
 
+// Prévia de uma linha da última mensagem: markdown simples sai, espaços colapsam, o texto é cortado aqui.
+export const MAX_PREVIA = 140;
+export function previa(texto) {
+  const t = String(texto ?? "")
+    .replace(/```[^\n]*\n?/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "").replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/\s+/g, " ").trim();
+  return t.length > MAX_PREVIA ? t.slice(0, MAX_PREVIA - 1).trimEnd() + "…" : t;
+}
+
+// A última mensagem de cada agente da pessoa (da conversa não oculta mais recente que tenha mensagem), numa consulta só.
+// A Revy é o agente null do banco. Devolve { [agente]: { quando, texto, minha } }; nada mais da conversa sai.
+export async function ultimasPorAgente(banco, pessoa) {
+  const { rows } = await banco.consultar(
+    `select distinct on (coalesce(c.agente, 'revy')) coalesce(c.agente, 'revy') as agente, c.atualizada, m.papel, left(m.texto, 1000) as texto
+     from conversas c join lateral (select papel, texto from mensagens where conversa = c.id order by ordem desc limit 1) m on true
+     where c.pessoa = $1 and not c.oculta
+     order by coalesce(c.agente, 'revy'), c.atualizada desc`,
+    [pessoa],
+  );
+  return Object.fromEntries(rows.map((r) => [r.agente, { quando: r.atualizada.toISOString(), texto: previa(r.texto), minha: r.papel === "user" }]));
+}
+
 // Confere o que veio do navegador: o banco só guarda o que o painel sabe desenhar.
 export function validar(entrada) {
   if (!entrada || typeof entrada !== "object") throw falha(400, "Conversa inválida.");
@@ -145,6 +168,7 @@ export function criarConversas(abrirBanco) {
     listar: async (pessoa, opcoes) => listar(await abrirBanco(), pessoa, opcoes),
     salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
     registrar: async (pessoa, entrada) => registrar(await abrirBanco(), pessoa, entrada),
+    ultimasPorAgente: async (pessoa) => ultimasPorAgente(await abrirBanco(), pessoa),
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
     daPessoa: async (id, pessoa) => daPessoa(await abrirBanco(), id, pessoa),
     donaDe: async (id) => donaDe(await abrirBanco(), id),

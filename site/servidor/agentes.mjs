@@ -64,6 +64,16 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };
 }
 
+// Junta `ultima` (hora e prévia da última mensagem) a cada agente. A conversa vem do banco, que pode estar fora:
+// passou de `limite` ms ou falhou, a lista sai igual, sem prévia.
+export async function comUltimas(agentes, buscar, limite = 800) {
+  let por = {}, timer;
+  try {
+    por = await Promise.race([Promise.resolve().then(buscar), new Promise((_, no) => { timer = setTimeout(no, limite); })]) ?? {};
+  } catch { /* banco fora ou lento: sem prévia */ } finally { clearTimeout(timer); }
+  return agentes.map((a) => ({ ...a, ultima: por[a.id] ?? null }));
+}
+
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
 export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
