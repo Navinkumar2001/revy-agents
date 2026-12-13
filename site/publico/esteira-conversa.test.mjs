@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
+import { nivelDoCard, nivelHtml, opcoesDeNivelHtml, linhaDeGasto, ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -216,4 +216,47 @@ test('linhasDeAndamento: com a fase viva a linha igual a ela sai; a de uma rodad
 test('faseViva: precisa de texto e de hora de começo', () => {
   assert.deepEqual(faseViva({ nome: 'pr', texto: ' Abrindo a PR. ', desde: '2026-12-13T17:00:00Z' }), { nome: 'pr', texto: 'Abrindo a PR.', desde: Date.parse('2026-12-13T17:00:00Z') });
   for (const ruim of [null, undefined, {}, { texto: 'x' }, { texto: '', desde: '2026-12-13T17:00:00Z' }, { texto: 'x', desde: 'ontem' }]) assert.equal(faseViva(ruim), null);
+});
+
+// ---- Nível e gasto do card ----
+test('nivelDoCard: só aparece com valor conhecido; podeTrocarNivel precisa ser true', () => {
+  assert.deepEqual(nivelDoCard({ nivel: 'rapida', podeTrocarNivel: true }), { valor: 'rapida', rotulo: 'Rápida', pode: true });
+  assert.deepEqual(nivelDoCard({ nivel: 'cuidadosa', podeTrocarNivel: false }), { valor: 'cuidadosa', rotulo: 'Cuidadosa', pode: false });
+  assert.equal(nivelDoCard({ nivel: 'normal' }).pode, false);
+  for (const ruim of [undefined, null, {}, { nivel: 'turbo' }, { nivel: 3 }, { nivel: '__proto__' }]) assert.equal(nivelDoCard(ruim), null);
+});
+
+test('nivelHtml: o nome, e "Trocar" só quando pode; nada sem nível', () => {
+  const com = nivelHtml({ valor: 'normal', rotulo: 'Normal', pode: true });
+  assert.equal(texto(com), 'Normal Trocar');
+  assert.match(com, /<button type="button" class="es-nivel-trocar" aria-expanded="false" aria-haspopup="true"/);
+  assert.match(nivelHtml({ valor: 'normal', rotulo: 'Normal', pode: true }, { aberto: true }), /aria-expanded="true"/);
+  assert.equal(texto(nivelHtml({ valor: 'cuidadosa', rotulo: 'Cuidadosa', pode: false })), 'Cuidadosa');
+  assert.doesNotMatch(nivelHtml({ valor: 'cuidadosa', rotulo: 'Cuidadosa', pode: false }), /<button/);
+  assert.match(nivelHtml({ valor: 'normal', rotulo: 'Normal', pode: true }, { enviando: true }), /aria-expanded="false" aria-haspopup="true" disabled/);
+  assert.equal(nivelHtml(null), '');
+});
+
+test('opcoesDeNivelHtml: três opções com a frase de cada uma, a atual marcada, todas no Tab, e travadas enquanto manda', () => {
+  const html = opcoesDeNivelHtml('normal');
+  assert.equal(texto(html), 'Rápida Faço e reviso. Normal Faço, testo o que mudou e reviso. Cuidadosa Faço, testo tudo e reviso com atenção à segurança.');
+  assert.deepEqual(html.match(/aria-checked="(true|false)"/g), ['aria-checked="false"', 'aria-checked="true"', 'aria-checked="false"']);
+  assert.doesNotMatch(html, /tabindex/);
+  assert.equal((opcoesDeNivelHtml('normal', { enviando: true }).match(/ disabled/g) ?? []).length, 3);
+});
+
+test('linhaDeGasto: soma dos quatro campos, em português', () => {
+  const g = (soma, ms = 24 * 60_000) => ({ ms, entrada: soma, cacheLido: 0, cacheEscrito: 0, saida: 0 });
+  assert.equal(linhaDeGasto({ ms: 24 * 60_000, entrada: 100_000, cacheLido: 2_500_000, cacheEscrito: 400_000, saida: 100_000 }), 'Levou 24 min de trabalho e 3,1 milhões de tokens.');
+  assert.equal(linhaDeGasto(g(820_400)), 'Levou 24 min de trabalho e 820 mil tokens.');
+  assert.equal(linhaDeGasto(g(999_800)), 'Levou 24 min de trabalho e 1 milhão de tokens.');
+  assert.equal(linhaDeGasto(g(1_000_000)), 'Levou 24 min de trabalho e 1 milhão de tokens.');
+  assert.equal(linhaDeGasto(g(950)), 'Levou 24 min de trabalho e 950 tokens.');
+  assert.equal(linhaDeGasto(g(2_000_000, 80 * 60_000)), 'Levou 1 h 20 min de trabalho e 2 milhões de tokens.');
+  assert.equal(linhaDeGasto(g(2_000_000, 20_000)), 'Levou menos de 1 min de trabalho e 2 milhões de tokens.');
+  assert.equal(linhaDeGasto(g(0)), 'Levou 24 min de trabalho.');
+});
+
+test('linhaDeGasto: sem dado, ou com dado estranho, nada', () => {
+  for (const ruim of [undefined, null, {}, 'x', { ms: 'a', entrada: 'b' }, { ms: 0, entrada: 0, cacheLido: 0, cacheEscrito: 0, saida: 0 }, { ms: -5, entrada: -1 }]) assert.equal(linhaDeGasto(ruim), null);
 });

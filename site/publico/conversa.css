@@ -529,6 +529,19 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-ver:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
 .es-links{display:flex;gap:6px;margin-left:auto}
 .es-onde{font:500 12.5px/1.4 Manrope,system-ui,sans-serif;color:var(--text-muted);overflow-wrap:anywhere}
+/* Nível do card: o primeiro item da faixa, para ficar à vista sem rolar. O alvo de 44 px tira o respiro de cima e de baixo da faixa. */
+.es-barra:has(.es-nivel-trocar),.com-card .es-barra:has(.es-nivel-trocar){padding-top:0;padding-bottom:0}
+.es-nivel{display:inline-flex;align-items:center}
+.es-nivel-nome{color:var(--ink);font-weight:650}
+.editor-page .es-nivel-trocar{min-width:44px;min-height:44px;padding:0 4px;margin-left:4px;border:0;border-radius:8px;background:transparent;color:var(--text-muted);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.editor-page .es-nivel-trocar:hover:not(:disabled),.editor-page .es-nivel-trocar[aria-expanded="true"]{color:var(--ink)}
+.es-nivel-trocar:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
+.es-nivel-trocar:disabled{opacity:.5;cursor:default}
+.es-nivel-opcoes{display:grid;gap:4px;margin:0 8px 8px}
+.com-card .es-nivel-opcoes{margin:0 12px 6px}
+.editor-page .es-opcao.es-nivel-opcao{position:relative;padding-left:44px}
+.es-nivel-opcao::before{content:"";position:absolute;left:16px;top:14px;width:16px;height:16px;box-sizing:border-box;border:1.5px solid var(--line-forte);border-radius:50%}
+.es-nivel-opcao[aria-checked="true"]::before{border-color:var(--claro);background:radial-gradient(circle,var(--claro) 0 4px,transparent 4.5px)}
 .es-avisos-lista{display:grid;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
 .es-avisos-lista li{position:relative;padding-left:16px}
 .es-avisos-lista li::before{content:'';position:absolute;left:2px;top:.6em;width:6px;height:6px;border-radius:50%;background:var(--warn)}
@@ -611,7 +624,8 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .com-card #cabeca-agente .ag-av img{width:100%;height:100%}
 .com-card #cabeca-agente .cv-ag-texto span{display:none}
 .com-card #cabeca-agente .cv-ag-texto strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.com-card .es-barra{margin:0 12px 4px;padding:6px 10px}
+.com-card .es-barra{gap:6px 12px;margin:0 12px 4px;padding:6px 8px}
+.com-card .es-faixa{column-gap:12px}
 .com-card .cv-cartao,.com-card .cv-msg.digitando .cv-vivo,.com-card .cv-msg.digitando .cv-corpo{max-width:none}
 .com-card .cv-cartao[data-estado=esperando]{border-color:var(--line)}
 @media (max-width:760px){
@@ -703,6 +717,8 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 /* Cancelar card: ação do card, no fim da fileira de botões dele, em vermelho quieto (o confirmando segue em --warn). */
 .editor-page .es-aprovacao .es-secundario{border:0;background:var(--raised)}
 .editor-page .es-aprovacao .es-secundario:hover:not(:disabled),.editor-page .es-aprovacao .es-secundario[aria-expanded="true"]{background:var(--hover)}
+/* O que o card gastou: a mesma discrição das linhas de andamento, na coluna do texto do agente. */
+.es-gasto{margin:0 0 0 40px;font-size:12.5px;line-height:1.55;color:var(--text-muted)}
 /* Linhas de andamento do servidor: texto pequeno e apagado na coluna do texto do agente, sem balão. A hora vai na dica. */
 .es-relatorio.es-andamento{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;margin:0 0 4px 40px;font-size:12.5px;line-height:1.55;color:var(--text-muted);overflow-wrap:anywhere}
 .es-relatorio.es-andamento:not(:has(+ .es-andamento)){margin-bottom:22px}

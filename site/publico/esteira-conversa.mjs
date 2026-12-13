@@ -150,3 +150,46 @@ export function linhasDeAndamento(andamento, fase = null) {
   }
   return linhas;
 }
+
+// ---- Nível do card e o que a etapa gastou (o servidor antigo não manda nada disso, e a tela fica como era) ----
+export const NIVEIS_TELA = Object.freeze([
+  { valor: 'rapida', rotulo: 'Rápida', frase: 'Faço e reviso.' },
+  { valor: 'normal', rotulo: 'Normal', frase: 'Faço, testo o que mudou e reviso.' },
+  { valor: 'cuidadosa', rotulo: 'Cuidadosa', frase: 'Faço, testo tudo e reviso com atenção à segurança.' },
+]);
+// `valor` desconhecido (ou ausente) não mostra nada; `pode` só vale com `podeTrocarNivel === true`.
+export function nivelDoCard(c) {
+  const n = typeof c?.nivel === 'string' ? NIVEIS_TELA.find((x) => x.valor === c.nivel) : null;
+  return n ? { valor: n.valor, rotulo: n.rotulo, pode: c.podeTrocarNivel === true } : null;
+}
+export function nivelHtml(n, { aberto = false, enviando = false } = {}) {
+  if (!n) return '';
+  const trocar = n.pode ? `<button type="button" class="es-nivel-trocar" aria-expanded="${aberto}" aria-haspopup="true"${enviando ? ' disabled' : ''} aria-label="Trocar o nível, agora ${escapar(n.rotulo)}">Trocar</button>` : '';
+  return `<span class="es-nivel" role="group" aria-label="Nível da tarefa"><span class="es-nivel-nome">${escapar(n.rotulo)}</span>${trocar}</span>`;
+}
+// Três opções de um grupo de rádio: Tab chega em cada uma, e as setas (conversa.js) andam entre elas.
+export function opcoesDeNivelHtml(atual, { enviando = false } = {}) {
+  const itens = NIVEIS_TELA.map((n) => `<button type="button" role="radio" class="es-opcao es-nivel-opcao" data-nivel="${n.valor}" aria-checked="${n.valor === atual}"${enviando ? ' disabled' : ''}><span class="es-opcao-rotulo">${n.rotulo}</span><span class="es-opcao-desc">${n.frase}</span></button>`).join('');
+  return `<div class="es-nivel-opcoes" role="radiogroup" aria-label="Nível da tarefa">${itens}</div>`;
+}
+const finito = (x) => Number.isFinite(x) && x >= 0;
+const tokensEmPalavras = (n) => {
+  if (n < 1000) return `${n} ${n === 1 ? 'token' : 'tokens'}`;
+  if (n < 999_500) return `${Math.round(n / 1000)} mil tokens`;
+  const m = Math.round(n / 100_000) / 10;
+  return m === 1 ? '1 milhão de tokens' : `${String(m).replace('.', ',')} milhões de tokens`;
+};
+const tempoEmPalavras = (ms) => {
+  const min = Math.round(ms / 60_000);
+  if (min < 1) return 'menos de 1 min';
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+};
+// "Levou 24 min de trabalho e 3,1 milhões de tokens." A soma dos quatro campos; sem dado, nada.
+export function linhaDeGasto(g) {
+  if (!g || typeof g !== 'object') return null;
+  const campos = [g.entrada, g.cacheLido, g.cacheEscrito, g.saida];
+  const tokens = campos.every(finito) ? Math.round(campos.reduce((a, b) => a + b, 0)) : null;
+  const ms = finito(g.ms) ? g.ms : null;
+  if (!ms && !tokens) return null;
+  return `Levou ${ms ? `${tempoEmPalavras(ms)} de trabalho` : 'pouco tempo'}${tokens ? `${ms ? ' e ' : ': '}${tokensEmPalavras(tokens)}` : ''}.`;
+}

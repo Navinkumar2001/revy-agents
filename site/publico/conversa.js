@@ -12,7 +12,7 @@ import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoCla
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { BOLINHA, bolinhaDoCard, comentarioHtml, esperaDoCard, faixaHtml, faseViva, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { BOLINHA, bolinhaDoCard, comentarioHtml, esperaDoCard, faixaHtml, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -1320,7 +1320,7 @@ async function pedir(url, dados, signal) {
   try { resultado = await resposta.json(); } catch { throw Object.assign(new Error(semJson(resposta.status)), { caminho: caiuNoCaminho(resposta.status), status: resposta.status }); }
   if (resposta.status === 401) { location.href = '/entrar'; throw new Error(resultado.erro || 'Sessão encerrada.'); }
   // O status fica no erro: a tela de voz fecha quando o servidor não conhece mais a chamada (403/404/410).
-  if (!resposta.ok) throw Object.assign(new Error(resultado.erro || 'Não foi possível concluir. Tente novamente.'), { status: resposta.status, ...(resultado.codigo && { codigo: resultado.codigo }) });
+  if (!resposta.ok) throw Object.assign(new Error(resultado.erro || resultado.error || 'Não foi possível concluir. Tente novamente.'), { status: resposta.status, ...(resultado.codigo && { codigo: resultado.codigo }) });
   return resultado;
 }
 // Estado vazio: os pedidos de exemplo vêm do servidor (skills que a pessoa vê); sem eles ficam os fixos do HTML.
@@ -1459,6 +1459,50 @@ const timersDeConfirmacao = new Set();
 const comentariosDecididos = new Map(); // `numero:id` -> { d: comentário, decidido: 'atendido' | 'ignorado' }
 let caraDaPonta = ''; // o que a ponta mostrava na última pintura
 let numeroPintado = null; // card da última pintura da faixa
+// Nível do card: o nome com "Trocar" abre o primeiro da faixa; as opções ficam logo abaixo dela (a faixa rola de lado em 390px e cortaria a lista).
+// Os dois nós só são refeitos quando algo deles muda: a leitura de 3 s não fecha as opções nem tira o foco.
+let nivelAberto = false, nivelEnviando = false, nivelNo = null, nivelChave = '', opcoesNo = null, opcoesChave = '';
+const comoNo = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
+function pintarNivel(foco = null) {
+  const faixa = $('faixa-esteira'), n = cardAtual ? nivelDoCard(cardAtual) : null;
+  if (!n) { nivelNo?.remove(); opcoesNo?.remove(); nivelNo = opcoesNo = null; nivelChave = opcoesChave = ''; nivelAberto = nivelEnviando = false; return; }
+  const aberto = nivelAberto && n.pode, ativo = document.activeElement;
+  const refoco = foco ?? (nivelNo?.contains(ativo) ? 'trocar' : opcoesNo?.contains(ativo) ? ativo.dataset.nivel : null);
+  const chaveNivel = [n.valor, n.pode, aberto, nivelEnviando].join();
+  if (chaveNivel !== nivelChave || !nivelNo?.isConnected) {
+    const novo = comoNo(nivelHtml(n, { aberto, enviando: nivelEnviando })); // escapado em esteira-conversa.mjs
+    novo.querySelector('.es-nivel-trocar')?.addEventListener('click', () => { if (nivelEnviando) return; nivelAberto = !nivelAberto; pintarNivel(nivelAberto ? n.valor : 'trocar'); });
+    if (nivelNo) nivelNo.replaceWith(novo); else faixa.prepend(novo);
+    nivelNo = novo; nivelChave = chaveNivel;
+  }
+  const chaveOpcoes = aberto ? [n.valor, nivelEnviando].join() : '';
+  if (chaveOpcoes !== opcoesChave || (aberto && !opcoesNo?.isConnected)) {
+    opcoesNo?.remove(); opcoesNo = null;
+    if (aberto) {
+      opcoesNo = comoNo(opcoesDeNivelHtml(n.valor, { enviando: nivelEnviando }));
+      for (const b of opcoesNo.querySelectorAll('.es-nivel-opcao')) b.addEventListener('click', () => escolherNivel(b.dataset.nivel));
+      faixa.after(opcoesNo);
+    }
+    opcoesChave = chaveOpcoes;
+  }
+  if (refoco) (refoco === 'trocar' ? nivelNo.querySelector('.es-nivel-trocar') : opcoesNo?.querySelector(`[data-nivel="${refoco}"]`))?.focus({ preventScroll: true });
+}
+async function escolherNivel(valor) {
+  const c = cardAtual; if (!c || nivelEnviando) return;
+  if (valor === c.nivel) { nivelAberto = false; pintarNivel('trocar'); return; }
+  nivelEnviando = true; pintarNivel();
+  try { await pedir('/api/esteira/nivel', { numero: c.card.numero, nivel: valor }); $('chat-erro').hidden = true; nivelAberto = false; nivelEnviando = false; await atualizarCard(true); }
+  catch (e) { erroDoChat(e.message); nivelEnviando = false; }
+  pintarNivel(nivelAberto ? valor : 'trocar');
+}
+document.addEventListener('keydown', (e) => {
+  if (!nivelAberto || !(nivelNo || opcoesNo)) return;
+  if (e.key === 'Escape') { e.preventDefault(); nivelAberto = false; pintarNivel('trocar'); return; }
+  const alvo = e.target.closest?.('.es-nivel-opcao'), passo = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+  if (!alvo || !passo) return;
+  e.preventDefault();
+  const l = [...opcoesNo.querySelectorAll('.es-nivel-opcao')]; l[(l.indexOf(alvo) + passo + l.length) % l.length].focus({ preventScroll: true });
+});
 const blocosEscolhidos = new Map(); // `numero:etapa:rodada` -> { aberto, todos }: o que a pessoa fez com o QA e o Review
 let planoEscolhido = null; // { numero, aberto }: o que a pessoa fez com o <details> do plano; só vale para o mesmo card
 // `pedindoMudanca`: false, ou a etapa a que o pedido de mudança volta ('produto' ou 'design').
@@ -1606,12 +1650,13 @@ function desenharEsteira() {
   antes.grupo = ativo?.classList?.contains('es-andamento-mais') ? ativo.dataset.grupo : null;
   const focoNaPonta = ponta.contains(ativo) ? (ativo.matches('.es-mudanca textarea') ? { campo: true, ini: ativo.selectionStart, fim: ativo.selectionEnd } : ativo.dataset?.mudar ? { mudar: ativo.dataset.mudar } : ativo.matches('.es-plano > summary') ? { resumo: true } : null) : null;
   // Botões de confirmação armados num card não passam para outro; os campos só passam dentro do mesmo card.
-  if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; planoEscolhido = null; antes.valores = []; }
+  if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; planoEscolhido = null; antes.valores = []; nivelAberto = nivelEnviando = false; }
   numeroPintado = c?.card.numero ?? null;
-  faixa.hidden = !c; for (const x of [...ponta.children, ...$('conversa').querySelectorAll(':scope > .es-relatorio')]) x.remove(); ponta.hidden = true;
-  if (!c) { controles(); return; }
+  faixa.hidden = !c; for (const x of [...faixa.children]) if (x !== nivelNo) x.remove();
+  for (const x of [...ponta.children, ...$('conversa').querySelectorAll(':scope > .es-relatorio')]) x.remove(); ponta.hidden = true;
+  if (!c) { pintarNivel(); controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
-  faixa.innerHTML = faixaHtml(c.etapas, arquivos, arquivoAberto); // escapado em esteira-conversa.mjs
+  faixa.insertAdjacentHTML('beforeend', faixaHtml(c.etapas, arquivos, arquivoAberto)); // escapado em esteira-conversa.mjs
   for (const b of faixa.querySelectorAll('.es-ver')) b.addEventListener('click', () => {
     const chave = b.dataset.arquivo; arquivoAberto = arquivoAberto === chave ? null : chave; pintarEsteira();
     faixa.querySelector(`.es-ver[data-arquivo="${chave}"]`)?.focus();
@@ -1626,6 +1671,7 @@ function desenharEsteira() {
   // Cancelar card mora na faixa, longe da conversa: nela, parecia uma resposta do agente.
   if (card.estado !== 'feito' && card.estado !== 'cancelado') links.append(botaoConfirmado('Cancelar card', 'Confirmar: cancelar o card?', 'es-link es-cancelar', () => agirNoCard('/api/esteira/cancelar')));
   if (links.childElementCount) faixa.append(links);
+  pintarNivel();
   // Avisos do card (empate de projeto, conta, sem testes...): o servidor manda até 5, do mais novo ao mais velho, já mascarados.
   const avisos = (Array.isArray(c.avisos) ? c.avisos : []).filter(a => typeof a?.texto === 'string' && a.texto);
   if (avisos.length) {
@@ -1724,6 +1770,8 @@ function desenharEsteira() {
     bloco.append(fala); ponta.append(bloco);
     campoDeMudanca(corpo, comTela, antes);
   }
+  const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto) : null;
+  if (gasto) ponta.append(elemento('p', gasto, 'es-gasto'));
   const botoes = elemento('div', undefined, 'es-acoes');
   if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
   if (botoes.childElementCount) ponta.append(botoes);

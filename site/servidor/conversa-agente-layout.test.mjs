@@ -1899,3 +1899,155 @@ test('fase: da etapa viva para a fase e de volta, só um cartão por vez, sem a 
   assert.equal(await r.p.locator('.cv-cartao').count(), 1);
   assert.deepEqual(r.erros, []);
 });
+
+// ---- Nível do card e a linha do que gastou ----
+const COM_NIVEL = (nivel = 'normal', pode = true, extra = {}, card = {}) => CARD({ nivel, podeTrocarNivel: pode, ...extra }, card);
+const GASTO = { ms: 24 * 60_000, entrada: 100_000, cacheLido: 2_500_000, cacheEscrito: 400_000, saida: 100_000 };
+const CARD_PRONTO = { estado: 'pr-pronta', etapa: 'pr' };
+const ETAPAS_PRONTO = ['grill', 'produto', 'aprovacao', 'dev', 'qa', 'review', 'pr'].map((etapa) => ({ etapa, estado: 'feita' }));
+// POST /api/esteira/nivel: `resposta` decide (ou segura) a resposta; os pedidos ficam em `pedidos`.
+const comNivel = (estado, { resposta } = {}) => async (p) => {
+  await stubEsteira(estado)(p);
+  estado.pedidos = [];
+  await p.route('**/api/esteira/nivel', async (rota) => {
+    estado.pedidos.push(rota.request().postDataJSON());
+    const r = (await resposta?.(estado)) ?? { status: 200, json: { ok: true } };
+    if (r.status === 200) estado.card = { ...estado.card, nivel: estado.pedidos.at(-1).nivel };
+    return rota.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.json) });
+  });
+};
+const faixaNivel = (r) => r.p.locator('#faixa-esteira .es-nivel');
+
+test('nível: sem os campos (servidor antigo) ou com valor desconhecido, a faixa e o card ficam como eram', sem, async (t) => {
+  for (const card of [CARD(), COM_NIVEL('turbo')]) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card }) });
+    await r.p.locator('#faixa-esteira .es-faixa').waitFor();
+    assert.equal(await r.p.locator('.es-nivel, .es-nivel-opcoes, .es-gasto').count(), 0);
+  }
+  const concluido = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_PRONTO, gasto: GASTO }, CARD_PRONTO) }) }); // gasto sem nível: a linha vale
+  await concluido.p.locator('.es-gasto').waitFor();
+});
+
+test('nível: o nome e o "Trocar" cabem na faixa de 390 sem rolar e sem aumentar a faixa; sem podeTrocarNivel só o nome', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comNivel({ card: COM_NIVEL('normal', true) }) });
+  await faixaNivel(r).waitFor();
+  assert.equal((await faixaNivel(r).innerText()).replace(/\s+/g, ' '), 'Normal Trocar');
+  const barra = await r.p.locator('#faixa-esteira').boundingBox(), trocar = await r.p.locator('.es-nivel-trocar').boundingBox();
+  assert.ok(trocar.x >= 0 && trocar.x + trocar.width <= 390, 'Trocar à vista sem rolar');
+  assert.ok(trocar.height >= 44 && trocar.width >= 44, `alvo de 44 px (${trocar.width}x${trocar.height})`);
+  assert.ok(barra.height < 60, `a faixa continua numa fileira (${barra.height})`);
+  assert.equal(await r.p.locator('#faixa-esteira').evaluate((e) => e.scrollLeft), 0);
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await foto(r.p, 'nivel-390-claro-fechado.png');
+  const fixo = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comNivel({ card: COM_NIVEL('cuidadosa', false) }) });
+  await faixaNivel(fixo).waitFor();
+  assert.equal((await faixaNivel(fixo).innerText()).trim(), 'Cuidadosa');
+  assert.equal(await fixo.p.locator('.es-nivel-trocar').count(), 0);
+  assert.deepEqual([r.erros, fixo.erros], [[], []]);
+});
+
+test('nível: abre as três opções com a frase de cada uma, a atual marcada; setas andam, Esc fecha e o foco volta ao botão', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: comNivel({ card: COM_NIVEL('normal', true) }) });
+  const trocar = r.p.locator('.es-nivel-trocar');
+  await trocar.waitFor();
+  assert.equal(await r.p.locator('.es-nivel-opcoes').count(), 0);
+  await trocar.click();
+  const ops = r.p.locator('.es-nivel-opcao');
+  assert.equal(await ops.count(), 3);
+  assert.equal(await trocar.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await ops.evaluateAll((l) => l.map((b) => b.getAttribute('aria-checked'))), ['false', 'true', 'false']);
+  assert.match(await ops.nth(0).innerText(), /Rápida\s+Faço e reviso\./);
+  assert.match(await ops.nth(2).innerText(), /Cuidadosa\s+Faço, testo tudo e reviso com atenção à segurança\./);
+  assert.equal(await ops.evaluateAll((l) => l.every((b) => b.getBoundingClientRect().height >= 44)), true);
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'normal', 'o foco entra na opção atual');
+  await r.p.keyboard.press('ArrowDown');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'cuidadosa');
+  await r.p.keyboard.press('ArrowDown');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'rapida', 'dá a volta');
+  await r.p.keyboard.press('ArrowUp');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'cuidadosa');
+  await foto(r.p, 'nivel-1280-claro-aberto.png');
+  await r.p.keyboard.press('Escape');
+  assert.equal(await r.p.locator('.es-nivel-opcoes').count(), 0);
+  assert.equal(await r.p.evaluate(() => document.activeElement.className), 'es-nivel-trocar');
+  assert.equal(await trocar.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(r.erros, []);
+});
+
+test('nível: repintar o card a cada 3 s não fecha as opções, não tira o foco e não troca os elementos', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado) });
+  await r.p.locator('.es-nivel-trocar').click();
+  await r.p.keyboard.press('ArrowDown');
+  await r.p.evaluate(() => { document.querySelector('.es-nivel-opcoes').dataset.marca = 'a'; document.querySelector('.es-nivel-nome').dataset.marca = 'a'; });
+  const antes = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  tique(estado, estado.card);
+  await r.p.waitForFunction(([n]) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/esteira/card')).length >= n, [antes + 2], { timeout: 20_000 });
+  assert.equal(await r.p.locator('.es-nivel-opcao').count(), 3, 'segue aberto');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'cuidadosa', 'o foco ficou onde estava');
+  assert.equal(await r.p.locator('.es-nivel-opcoes[data-marca], .es-nivel-nome[data-marca]').count(), 2, 'nada foi refeito sem mudança');
+  assert.deepEqual(r.erros, []);
+});
+
+test('nível: escolher manda uma vez só, trava os botões enquanto manda, fecha e volta o foco ao botão', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true) };
+  let soltar; const segurar = new Promise((ok) => { soltar = ok; });
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado, { resposta: async () => { await segurar; return { status: 200, json: { ok: true } }; } }) });
+  await r.p.locator('.es-nivel-trocar').click();
+  const rapida = r.p.locator('.es-nivel-opcao[data-nivel="rapida"]');
+  await rapida.dblclick();
+  await r.p.waitForFunction(() => [...document.querySelectorAll('.es-nivel-opcao')].every((b) => b.disabled));
+  assert.equal(await r.p.locator('.es-nivel-trocar').isDisabled(), true);
+  soltar();
+  await r.p.locator('.es-nivel-opcoes').waitFor({ state: 'detached' });
+  assert.deepEqual(estado.pedidos, [{ numero: 7, nivel: 'rapida' }]);
+  assert.equal(await r.posts.filter((p) => p.url === '/api/esteira/nivel').length, 1);
+  await r.p.waitForFunction(() => document.querySelector('.es-nivel-nome')?.textContent === 'Rápida');
+  assert.equal(await r.p.evaluate(() => document.activeElement.className), 'es-nivel-trocar');
+  assert.equal(await r.p.locator('.es-nivel-trocar').isDisabled(), false);
+  assert.deepEqual(r.erros, []);
+});
+
+test('nível: escolher o que já está só fecha, sem pedir ao servidor', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado) });
+  await r.p.locator('.es-nivel-trocar').click();
+  await r.p.locator('.es-nivel-opcao[data-nivel="normal"]').click();
+  await r.p.locator('.es-nivel-opcoes').waitFor({ state: 'detached' });
+  assert.deepEqual(estado.pedidos, []);
+});
+
+test('nível: a recusa do servidor aparece onde os outros erros da conversa aparecem, e o nível não muda', sem, async (t) => {
+  const estado = { card: COM_NIVEL('cuidadosa', true) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado, { resposta: () => ({ status: 409, json: { erro: 'Este card mexe em login: fica cuidadosa.' } }) }) });
+  await r.p.locator('.es-nivel-trocar').click();
+  await r.p.locator('.es-nivel-opcao[data-nivel="rapida"]').click();
+  await r.p.locator('#chat-erro:not([hidden])').waitFor();
+  assert.equal(await r.p.locator('#chat-erro').textContent(), 'Este card mexe em login: fica cuidadosa.');
+  assert.equal(await r.p.locator('.es-nivel-nome').textContent(), 'Cuidadosa');
+  assert.equal(await r.p.locator('.es-nivel-opcao').first().isDisabled(), false);
+});
+
+test('gasto: card pronto ou concluído com dado ganha a linha apagada; sem dado, em andamento ou travado, nada', sem, async (t) => {
+  const LINHA = 'Levou 24 min de trabalho e 3,1 milhões de tokens.';
+  for (const [card, extra, esperado] of [
+    [CARD_PRONTO, { etapas: ETAPAS_PRONTO, gasto: GASTO }, LINHA],
+    [{ estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO, gasto: GASTO }, LINHA],
+    [CARD_PRONTO, { etapas: ETAPAS_PRONTO, gasto: null }, null],
+    [CARD_PRONTO, { etapas: ETAPAS_PRONTO }, null],
+    [{ estado: 'fazendo' }, { gasto: GASTO }, null],
+    [{ estado: 'travou', motivo: 'x' }, { gasto: GASTO }, null],
+  ]) {
+    const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, card) }) });
+    await r.p.locator('#faixa-esteira .es-faixa').waitFor();
+    await r.p.waitForTimeout(150);
+    assert.deepEqual(await r.p.locator('.es-gasto').allInnerTexts(), esperado ? [esperado] : [], `${card.estado} ${esperado}`);
+    if (esperado) {
+      const g = r.p.locator('.es-gasto');
+      assert.ok(await g.evaluate((e) => parseFloat(getComputedStyle(e).fontSize) <= 12.5));
+      assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      if (card.estado === 'feito') await foto(r.p, 'gasto-390-claro-concluido.png');
+    }
+    assert.deepEqual(r.erros, []);
+  }
+});
