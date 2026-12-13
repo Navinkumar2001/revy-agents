@@ -1,26 +1,20 @@
 /* Quadro do Desenvolvedor: três colunas (Com você, Trabalhando, Na fila); até 760 px empilham (DESIGN.md, Components).
    Tokens e trilho vêm de casca.css; nada de cor ou fonte nova. */
 .quadro-page{height:auto;min-height:100dvh}
-.quadro{width:min(100%,1200px);margin:28px auto;padding:32px;border-radius:14px}
+.quadro{width:min(100%,1600px);margin:28px auto;padding:20px 24px 24px;border-radius:14px;display:flex;flex-direction:column;min-width:0}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 
-.cabeca{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.cabeca h1{font-size:28px;letter-spacing:-.03em;line-height:1.2}
-.sub{display:inline;margin:0;font-size:14px;color:var(--muted)}
-.voltar{margin-left:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
-.voltar:hover{color:var(--ink)}
-.voltar[hidden]{display:none}
-.cabeca-titulo{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
-.cabeca-titulo .voltar{margin-left:0}
-
-/* Interruptor: o mesmo desenho das chaves de Pessoas; o checkbox real fica por cima, invisível, para o teclado. */
-.interruptor-q{position:relative;display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:13px;font-weight:650;color:var(--ink);cursor:pointer}
-.interruptor-q input{position:absolute;left:0;top:50%;width:44px;height:26px;margin:-13px 0 0;opacity:0;cursor:pointer}
-.trilho-q{flex:none;position:relative;width:44px;height:26px;border-radius:999px;background:var(--line-forte);border:1px solid var(--line);transition:background .2s,border-color .2s}
-.trilho-q::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .2s var(--mola),background .2s}
-.interruptor-q input:checked+.trilho-q{border-color:var(--claro)}
-.interruptor-q input:checked+.trilho-q::after{transform:translateX(18px);background:var(--claro)}
-.interruptor-q input:focus-visible+.trilho-q{outline:2px solid var(--gelo);outline-offset:2px}
+.cabeca{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none}
+.cabeca-titulo{display:flex;align-items:center;gap:8px}
+.cabeca h1{margin:0;font-size:17px;font-weight:650;letter-spacing:-.02em;line-height:1.2}
+.voltar{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;color:var(--muted)}
+.voltar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.voltar:hover{background:var(--hover);color:var(--ink)}
+.voltar:focus-visible,.terminados-botao:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+:where(.editor-page) .terminados-botao{min-height:36px;padding:6px 12px;border-color:transparent;background:transparent;color:var(--muted);font-size:13px;font-weight:600}
+:where(.editor-page) .terminados-botao:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+:where(.editor-page) .terminados-botao[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+.terminados-botao .n{margin-left:4px;font-weight:500}
 
 .falha-leitura{margin-top:20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 18px;border:1px solid color-mix(in srgb,var(--error) 45%,transparent);border-radius:12px;background:color-mix(in srgb,var(--error) 6%,transparent)}
 .falha-leitura strong{font-size:14px;color:var(--ink)}
@@ -29,17 +23,18 @@
 .nada{margin:24px 0 0;font-size:14px;color:var(--muted)}
 .nada[hidden]{display:none}
 
-.colunas{margin-top:28px;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+.colunas{margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:16px;flex:1;min-height:0}
+.colunas[data-quatro=true]{grid-template-columns:repeat(4,minmax(0,1fr))}
 .colunas[hidden]{display:none}
-.coluna{display:grid;gap:12px;align-content:start;min-width:0}
-.coluna h2{display:flex;align-items:baseline;gap:8px;margin:0 0 2px;font-family:var(--font-body);font-size:16px;line-height:24px;font-weight:650;letter-spacing:0;text-transform:none;color:var(--muted)}
-.coluna[data-coluna=voce] h2{color:var(--ink)}
+.coluna{--raia:color-mix(in srgb,var(--ink) 5%,var(--surface));display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0;overflow-y:auto;padding:0 14px 14px;border-radius:14px;background:var(--raia);overscroll-behavior:contain}
+.coluna h2{position:sticky;top:0;z-index:1;display:flex;align-items:baseline;gap:8px;margin:0 -14px;padding:14px 14px 4px;background:var(--raia);font-family:var(--font-body);font-size:15px;line-height:24px;font-weight:650;letter-spacing:0;text-transform:none;color:var(--ink)}
 .coluna h2 .n{font-weight:500;color:var(--muted)}
-.coluna .vazio{margin:0;font-size:13px;color:var(--muted)}
+.coluna .vazio{margin:0;padding:0 16px;font-size:13px;color:var(--muted)}
+.coluna[data-coluna=feito] .card{opacity:.75}
 
-.card{display:grid;gap:8px;padding:16px;border-radius:14px;background:var(--raised);color:inherit;text-decoration:none;min-width:0;transition:background .15s}
+.card{flex:none;display:grid;gap:8px;padding:16px;border-radius:14px;background:var(--raised);color:inherit;text-decoration:none;min-width:0;transition:background .15s}
 .card:hover{background:var(--hover)}
-.card:focus-visible,.linha-fim:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.card:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .estado{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--muted)}
 .estado.erro{color:var(--error)}.estado.ok{color:var(--ok)}.estado.aviso{color:var(--warn)}
 .rec{position:relative;flex:none;width:8px;height:8px;border-radius:50%;background:var(--error)}
@@ -55,24 +50,21 @@
 .rodape .volta,.rodape .conta{flex:none}
 .card[data-estado=travou]{background:color-mix(in srgb,var(--error) 7%,var(--raised))}
 
-.terminados-lista{margin-top:36px}
-.terminados-lista[hidden]{display:none}
-.terminados-lista h2{margin:0 0 8px;font-family:var(--font-body);font-size:15px;font-weight:650;letter-spacing:0;color:var(--muted)}
-.terminados-lista ul{list-style:none;margin:0;padding:0}
-.terminados-lista .vazio{font-size:13px;color:var(--muted)}
-.linha-fim{display:flex;align-items:baseline;gap:16px;padding:10px 12px;border-radius:10px;color:inherit;text-decoration:none;font-size:13px}
-.linha-fim:hover{background:var(--hover)}
-.linha-fim .titulo{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
-.linha-fim .fim-estado,.linha-fim .quando{flex:none;color:var(--muted);font-size:12px}
-.linha-fim[data-estado=cancelado] .titulo{color:var(--muted)}
-
-.rodando{margin:32px 0 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.rodando{margin:14px 0 0;flex:none;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .rodando[hidden]{display:none}
 
-@media(prefers-reduced-motion:reduce){.rec::before{animation:none;opacity:0}.trilho-q::after,.card{transition:none}}
-@media(max-width:760px){
-  .quadro{padding:18px;margin:12px auto}
-  .colunas{grid-template-columns:minmax(0,1fr);gap:24px}
-  .colunas:not([data-tudo-vazio=true]) .coluna[data-vazia=true]{display:none}
-  .linha-fim .fim-estado{display:none}
+@media(prefers-reduced-motion:reduce){.rec::before{animation:none;opacity:0}.card{transition:none}}
+@media(min-width:761px){
+  .quadro-page{height:100dvh;overflow:hidden}
+  .quadro{height:calc(100dvh - 56px)}
 }
+@media(max-width:760px){
+  .quadro{padding:12px 14px 18px;margin:12px auto}
+  .colunas{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:16px;flex:none}
+  .colunas[data-quatro=true]{grid-template-columns:minmax(0,1fr)}
+  .coluna{overflow:visible}
+  .coluna h2{position:static}
+  .colunas:not([data-tudo-vazio=true]) .coluna[data-vazia=true]{display:none}
+}
+/* No escuro a raia é mais funda que o card (--raised), para o card sair dela. */
+:root:not([data-theme=light]) .coluna{--raia:color-mix(in srgb,#000 35%,var(--surface))}

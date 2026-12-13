@@ -1,4 +1,4 @@
-// A página /quadro no navegador: três colunas, cards, linha Também rodando, terminados, 390 px, trilho e módulo desligado.
+// A página /quadro no navegador: três raias, cards, linha Também rodando, terminados, 390 px, trilho e módulo desligado.
 // Servidor real com esteira falsa; as rotas /api/esteira são respondidas no navegador (no molde de conversa-agente-layout.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,9 +92,18 @@ test('três colunas na ordem; cada card na sua, com o estado em palavras e o mot
   assert.match(await travado.locator('.rodape').innerText(), /há 5 min/);
   assert.equal(await p.locator('[data-coluna="voce"] .card[data-numero="3"] .estado-t').textContent(), 'Pronto para revisar');
   assert.equal(await travado.getAttribute('href'), `/conversa?agente=desenvolvedor-2&abrir=${ID(2)}`);
-  assert.equal(await p.locator('#terminados').isVisible(), false);
+  assert.equal(await p.locator('#terminados-botao').isVisible(), true);
+  assert.equal(await p.locator('#terminados-botao').getAttribute('aria-expanded'), 'false');
+  assert.equal(await p.locator('[data-coluna="feito"]').count(), 0, 'terminados fechado a cada visita');
   assert.equal(await p.locator('.trilho a[data-s="equipe"]').getAttribute('aria-current'), 'page');
-  assert.equal(await p.locator('#quadro-voltar').getAttribute('href'), '/conversa?agente=desenvolvedor-2');
+  const seta = p.locator('#quadro-voltar');
+  assert.equal(await seta.getAttribute('href'), '/conversa?agente=desenvolvedor-2');
+  assert.equal(await seta.getAttribute('aria-label'), 'Voltar à conversa');
+  assert.equal(await seta.getAttribute('title'), 'Voltar à conversa');
+  assert.equal(await seta.evaluate((n) => n.getBoundingClientRect().width), 40);
+  assert.equal(await p.locator('h1').textContent(), 'Quadro');
+  assert.doesNotMatch(await p.locator('header.cabeca').innerText(), /Desenvolvedor|Voltar/);
+  assert.equal(await p.title(), 'Quadro · Desenvolvedor');
 });
 
 test('em qual coluna cai cada estado, com e sem esperandoVoce', sem, async (t) => {
@@ -134,19 +143,56 @@ test('card sem repo (a pergunta do repo ainda aberta) aparece com "Onde: a escol
   assert.deepEqual(await naColuna(p, 'trabalhando'), ['Sem repo ainda', 'Com repo']);
 });
 
-test('Mostrar terminados: interruptor acessível que abre a lista Terminados', sem, async (t) => {
+test('Terminados: o botão só existe com card terminado; abre uma quarta raia igual, fechada a cada visita', sem, async (t) => {
   const { p } = await abrir(t);
-  const chave = p.locator('#mostrar-terminados');
-  assert.equal(await chave.getAttribute('role'), 'switch');
-  await chave.focus(); await p.keyboard.press('Space');
-  assert.equal(await chave.isChecked(), true);
-  const linha = p.locator('#terminados-itens .linha-fim');
-  assert.equal(await linha.count(), 1);
-  const txt = await linha.innerText();
-  assert.match(txt, /Já terminou/); assert.match(txt, /Feito/); assert.match(txt, /há 5 min/);
-  assert.equal(await p.locator('#colunas .card[data-numero="4"]').count(), 0);
-  await p.keyboard.press('Space');
-  assert.equal(await p.locator('#terminados').isVisible(), false);
+  const botao = p.locator('#terminados-botao');
+  assert.match(await botao.innerText(), /Terminados\s*1/);
+  await botao.focus(); await p.keyboard.press('Enter');
+  assert.equal(await botao.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await p.locator('#colunas .coluna h2 span:first-child').allTextContents(), ['Com você', 'Trabalhando', 'Na fila', 'Terminados']);
+  const fim = p.locator('[data-coluna="feito"] .card');
+  assert.equal(await fim.count(), 1);
+  assert.match(await fim.innerText(), /Feito[\s\S]*Já terminou[\s\S]*há 5 min/);
+  const larguras = await p.locator('#colunas .coluna').evaluateAll((l) => l.map((n) => Math.round(n.getBoundingClientRect().width)));
+  assert.equal(larguras.length, 4); assert.ok(Math.max(...larguras) - Math.min(...larguras) <= 1, String(larguras));
+  assert.equal(await p.locator('#colunas .card[data-numero="4"]').count(), 1);
+  await p.keyboard.press('Enter');
+  assert.equal(await p.locator('[data-coluna="feito"]').count(), 0);
+});
+
+test('sem card terminado, sem botão Terminados', sem, async (t) => {
+  const { p } = await abrir(t, { cards: CARDS.filter((c) => c.estado !== 'feito') });
+  assert.equal(await p.locator('#terminados-botao').isVisible(), false);
+});
+
+test('raias simétricas: mesma largura e altura, até perto do fim da janela, e a página não rola em 1440x900', sem, async (t) => {
+  const { p } = await abrir(t);
+  const caixas = await p.locator('#colunas .coluna').evaluateAll((l) => l.map((n) => { const r = n.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), fim: Math.round(r.bottom) }; }));
+  assert.equal(caixas.length, 3);
+  assert.ok(Math.max(...caixas.map((c) => c.w)) - Math.min(...caixas.map((c) => c.w)) <= 1, JSON.stringify(caixas));
+  assert.ok(new Set(caixas.map((c) => c.h)).size === 1, JSON.stringify(caixas));
+  assert.ok(caixas[0].fim >= 900 - 28 - 100, `a raia termina em ${caixas[0].fim}`);
+  assert.equal(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+  const titulos = await p.locator('#colunas .coluna h2').evaluateAll((l) => l.map((n) => { const s = getComputedStyle(n); return [s.fontSize, s.fontWeight, s.color].join('|'); }));
+  assert.equal(new Set(titulos).size, 1, 'mesmo peso e cor de título');
+  assert.equal(await p.locator('[data-coluna="voce"] .card').first().evaluate((n) => getComputedStyle(n).backgroundColor !== getComputedStyle(n.parentElement).backgroundColor), true, 'card destaca da raia');
+});
+
+test('muitos cards: rola dentro da raia, com o título fixo, e a releitura mantém a rolagem', sem, async (t) => {
+  const muitos = Array.from({ length: 14 }, (_, i) => card(20 + i, 'na-fila', { titulo: `Fila ${i}` }));
+  const { p, estado } = await abrir(t, { cards: muitos, relogio: true });
+  const raia = p.locator('[data-coluna="fila"]');
+  assert.equal(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+  await raia.evaluate((n) => { n.scrollTop = 200; });
+  assert.ok(await raia.evaluate((n) => n.scrollTop) > 0);
+  const topo = await raia.locator('h2').evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  assert.equal(topo, await raia.evaluate((n) => Math.round(n.getBoundingClientRect().top)), 'título fixo no topo da raia');
+  const antes = estado.pedidos;
+  estado.cards = [...muitos, card(99, 'na-fila', { titulo: 'Mais um' })];
+  await p.clock.runFor(11_000);
+  for (let i = 0; i < 80 && (estado.pedidos <= antes || (await p.locator('.card[data-numero="99"]').count()) === 0); i++) await p.waitForTimeout(50);
+  assert.equal(await p.locator('.card[data-numero="99"]').count(), 1);
+  assert.equal(await raia.evaluate((n) => n.scrollTop), 200);
 });
 
 test('Também rodando: sem repetir o card que já está no quadro; texto de fora não vira HTML', sem, async (t) => {
@@ -218,6 +264,13 @@ test('390 px: colunas empilhadas, Com você primeiro, vazias somem, sem rolagem 
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
+test('390 px: a raia dos terminados entra por último', sem, async (t) => {
+  const { p } = await abrir(t, { largura: 390 });
+  await p.locator('#terminados-botao').click();
+  assert.equal(await p.locator('#colunas .coluna:last-child').getAttribute('data-coluna'), 'feito');
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
 test('390 px: com tudo vazio as três colunas aparecem', sem, async (t) => {
   const { p } = await abrir(t, { largura: 390, cards: [card(4, 'feito')] });
   assert.equal(await p.locator('#colunas .coluna:visible').count(), 3);
@@ -242,6 +295,11 @@ test('a releitura não tira o foco do card, mesmo quando os dados mudam; o tempo
   for (let i = 0; i < 80 && (estado.pedidos <= antes || (await p.locator('.card[data-numero="8"]').count()) === 0); i++) await p.waitForTimeout(50);
   assert.equal(await p.locator('.card[data-numero="8"]').count(), 1);
   assert.equal(await p.evaluate(() => document.activeElement?.dataset?.numero), '2');
+  await p.locator('#terminados-botao').focus();
+  estado.cards = [...estado.cards, card(9, 'na-fila', { titulo: 'Outro' })];
+  await p.clock.runFor(11_000);
+  for (let i = 0; i < 80 && (await p.locator('.card[data-numero="9"]').count()) === 0; i++) await p.waitForTimeout(50);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'terminados-botao');
 });
 
 test('módulo desligado: /quadro dá 404', sem, async (t) => {
