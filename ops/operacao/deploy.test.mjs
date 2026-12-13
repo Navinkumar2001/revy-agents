@@ -582,8 +582,12 @@ test("caidos guarda o serviço que não voltou e o deploy bom seguinte tira", as
   assert.equal((await rodarDeploy(o)).status, "caiu");
   assert.deepEqual(lerDeploy(c).caidos, ["gateway"]);
   assert.equal("aplicando" in lerDeploy(c), false);
+  // Um deploy que falha depois não apaga o aviso do serviço caído do anterior.
+  c.empurrar({ "site/servidor/a.mjs": "export const a = ;\n" }, "Break a");
+  assert.equal((await rodarDeploy(o)).status, "falhou");
+  assert.deepEqual(lerDeploy(c).caidos, ["gateway"]);
   derrubar = false;
-  c.empurrar({ "ops/canal/telegram.mjs": "export const t = 3;\n" }, "Change telegram again");
+  c.empurrar({ "ops/canal/telegram.mjs": "export const t = 3;\n", "site/servidor/a.mjs": "export const a = 1;\n" }, "Change telegram again");
   assert.equal((await rodarDeploy(o)).status, "ok");
   assert.equal("caidos" in lerDeploy(c), false);
 });

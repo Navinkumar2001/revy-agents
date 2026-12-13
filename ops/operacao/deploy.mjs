@@ -417,7 +417,7 @@ export async function rodarDeploy({
   }
 
   const falhar = async (motivo) => {
-    gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, ...ainda, falhou: { sha: chave, quando, motivo } });
+    gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, ...(estado.caidos ? { caidos: estado.caidos } : {}), ...ainda, falhou: { sha: chave, quando, motivo } });
     await alertar({ chave: `deploy:falhou:${head}`, assunto: `deploy ${curto} não subiu`, linhas: [motivo, "O que estava rodando continua como estava. Corrija na main; o deploy tenta de novo sozinho."] });
     return { status: "falhou", puxou, sha: head, motivo };
   };
