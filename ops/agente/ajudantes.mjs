@@ -38,11 +38,12 @@ export const ambienteDoAjudante = (provedor) => (provedor?.modelo
   : {});
 
 const BASE = `Ajudantes: para um pedido grande com partes independentes (ler várias pastas, comparar documentos, buscar em vários lugares), abra até ${LIMITE} ajudantes ao mesmo tempo, espere todos e responda tudo de uma vez. Pedido simples, faça sozinho. O ajudante tem as suas permissões e não abre outro ajudante.`;
-const MESMO = "O ajudante usa o mesmo modelo desta conversa, no esforço máximo. Se o dono pedir outro modelo, diga que aqui o ajudante usa o mesmo.";
+const MESMO = "O ajudante usa o mesmo modelo desta conversa, no esforço máximo.";
 const TEXTOS = {
-  assinatura: `${BASE} No \`model\` da tool Agent, use haiku para busca, leitura e resumo, e sonnet para a parte difícil. Se o dono pedir um modelo na mensagem, use o que ele pediu.`,
-  provedor: `${BASE} ${MESMO}`,
-  openclaw: `${BASE} ${MESMO} Abra cada ajudante com sessions_spawn e collect: true, e espere com agents_wait em chamadas curtas (30 a 120 s) até todos voltarem, sem passar do tempo do turno. Se um não voltar a tempo, responda com o que tem e diga o que ficou de fora. O ajudante não pede o sim do dono: se ele devolver uma ação que precisa do sim, peça você, do jeito de sempre, e faça a ação.`,
+  assinatura: `${BASE} No \`model\` da tool Agent, use haiku para busca, leitura e resumo, e sonnet para a parte difícil. Se o dono pedir um modelo na mensagem (haiku, sonnet ou opus), use o que ele pediu; se pedir outro, use o padrão e avise o dono.`,
+  provedor: `${BASE} ${MESMO} Se o dono pedir outro modelo, diga que aqui o ajudante usa o mesmo.`,
+  // shortcut: o agente não sabe quais modelos o gateway tem; descobre pelo erro do sessions_spawn.
+  openclaw: `${BASE} ${MESMO} Se o dono pedir outro modelo na mensagem, passe o nome dele no \`model\` do sessions_spawn; se der erro de modelo, abra de novo sem \`model\` e avise o dono. Abra cada ajudante com sessions_spawn e collect: true, e espere com agents_wait em chamadas curtas (30 a 120 s) até todos voltarem, sem passar do tempo do turno. Se um não voltar a tempo, responda com o que tem e diga o que ficou de fora. O ajudante não pede o sim do dono: se ele devolver uma ação que precisa do sim, peça você, do jeito de sempre, e faça a ação.`,
 };
 
 export function orientacao(caminho) {

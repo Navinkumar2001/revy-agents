@@ -102,3 +102,14 @@ test("orientacao: assinatura escolhe Haiku ou Sonnet; provedor e OpenClaw usam o
   assert.match(openclaw, /sim/);
   assert.throws(() => orientacao("outro"));
 });
+
+test("orientacao: o modelo pedido pelo dono vale onde ele existe; se não existir, o padrão e um aviso", () => {
+  // Assinatura: só os aliases da tool Agent existem.
+  assert.match(orientacao("assinatura"), /haiku, sonnet ou opus/);
+  assert.match(orientacao("assinatura"), /avise o dono/);
+  // OpenClaw: sessions_spawn aceita `model` por chamada; os modelos do provedor existem ali.
+  assert.match(orientacao("openclaw"), /`model` do sessions_spawn/);
+  assert.match(orientacao("openclaw"), /avise o dono/);
+  // Claude Code com provedor: o ambiente prende o ajudante no modelo da conversa, nenhum pedido muda isso.
+  assert.match(orientacao("provedor"), /usa o mesmo/);
+});
