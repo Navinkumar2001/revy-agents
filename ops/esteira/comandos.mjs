@@ -1,10 +1,42 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { ehOBrain } from "./config.mjs";
 import { lerComandos } from "./pasta.mjs";
 
 const TESTE_PADRAO = /no test specified/i;
+
+// Repo em que `npm test` é só `node --test`: a checagem roda os testes ligados ao que a branch mudou, não a suíte. No motor
+// são 250 arquivos: estourava os 20 min e já derrubou a VPS por memória. Ligado = o teste que mudou, o que importa ou cita o
+// arquivo mudado e o que tem o mesmo começo de nome (equipe.css -> equipe-layout.test.mjs). Sem teste ligado, ou sem conseguir
+// comparar com a branch padrão, vale o `npm test`.
+const SO_NODE_TEST = /^node --test$/;
+const EH_TESTE = /\.test\.[cm]?js$/;
+const CAMINHO_SEGURO = /^[\w@./-]+$/;
+export const MAX_TESTES = 25;
+// Arquivo citado por mais testes que isto é o centro do repo (o servidor): dele valem só os testes de mesmo nome.
+const MAX_CITADO = 12;
+const semFinal = (f) => basename(f).replace(/\.[^.]+$/, "");
+const doGit = (cwd, args) => { const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true }); return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : null; };
+export function testesDaMudanca(cwd, { git = doGit } = {}) {
+  const padrao = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.[0] ?? "origin/main";
+  const base = git(cwd, ["merge-base", "HEAD", padrao])?.[0];
+  const mudados = base && git(cwd, ["diff", "--name-only", "--diff-filter=d", base]);
+  const testes = git(cwd, ["ls-files", "--cached", "--others", "--exclude-standard"])?.filter((f) => EH_TESTE.test(f) && CAMINHO_SEGURO.test(f) && !f.startsWith("-"));
+  if (!mudados?.length || !testes?.length) return [];
+  const mudou = new Set(mudados), codigo = mudados.filter((f) => !EH_TESTE.test(f) && /\.(?:[cm]?js|css|html|json)$/.test(f));
+  const textos = new Map(testes.map((t) => { try { return [t, readFileSync(join(cwd, t), "utf8")]; } catch { return [t, ""]; } }));
+  const cita = (t, f) => ["\"", "'", "`"].some((aspa) => textos.get(t).includes(`/${basename(f)}${aspa}`));
+  const citados = codigo.filter((f) => testes.filter((t) => cita(t, f)).length <= MAX_CITADO);
+  // Nota: 0 o teste que mudou, 1 o de mesmo nome, 2 o que só importa ou cita. O teto corta pelos de nota maior.
+  const nota = (t) => {
+    if (mudou.has(t)) return 0;
+    const nome = basename(t).replace(EH_TESTE, "");
+    if (codigo.some((f) => nome === semFinal(f) || nome.startsWith(`${semFinal(f)}-`))) return 1;
+    return citados.some((f) => cita(t, f)) ? 2 : 9;
+  };
+  return testes.map((t) => ({ t, n: nota(t) })).filter((x) => x.n < 9).sort((a, b) => a.n - b.n || a.t.localeCompare(b.t)).slice(0, MAX_TESTES).map((x) => x.t);
+}
 
 // A resposta fica guardada por binário enquanto o processo vive: o spawnSync trava o event loop (até 10 s) e a checagem
 // pergunta a cada volta do Dev. Um binário instalado depois só aparece depois de reiniciar o serviço.
@@ -31,7 +63,7 @@ const temMakeTest = (pasta) => {
   try { return /^test[ \t]*:/m.test(readFileSync(join(pasta, "Makefile"), "utf8")); } catch { return false; }
 };
 
-export function detectarComandos(pasta, { tem = binarioExiste } = {}) {
+export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca } = {}) {
   const pkg = lerPackage(pasta);
   const teste = pkg?.scripts?.test;
   if (typeof teste === "string" && teste.trim() && !TESTE_PADRAO.test(teste)) {
@@ -43,6 +75,9 @@ export function detectarComandos(pasta, { tem = binarioExiste } = {}) {
     else if (gerenciador === "pnpm") preparo = "pnpm install --frozen-lockfile";
     else if (gerenciador === "yarn") preparo = "yarn install --frozen-lockfile";
     else if (Object.keys(pkg.dependencies ?? {}).length || Object.keys(pkg.devDependencies ?? {}).length) preparo = "npm install";
+    const area = SO_NODE_TEST.test(teste.trim()) ? ligados(pasta) : [];
+    // Dois arquivos por vez: os de tela abrem um Chrome cada um.
+    if (area.length) return { checagem: `node --test --test-concurrency=2 ${area.join(" ")}`, preparo, origem: "package.json" };
     return { checagem: `${gerenciador} test`, preparo, origem: "package.json" };
   }
   if (temMakeTest(pasta)) {

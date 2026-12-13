@@ -681,7 +681,7 @@ test("conta e modelo: sem conta no pedido, o card nasce no padrão do registro e
 test("Claude Code (DeepSeek): o card nasce sem conta e com o esforço escolhido; sem a chave do OpenCode, 400 e nenhum card", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const sem = montar(t, banco, { contas: { padrao: "trabalho", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca }, env: {} });
-  await assert.rejects(sem.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" }), (e) => e.status === 400 && e.message === "O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS.");
+  await assert.rejects(sem.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" }), (e) => e.status === 400 && e.message === "Este modelo precisa da OPENCODE_API_KEY no .env da VPS.");
   assert.deepEqual(await listarCards(banco), []);
   const m = montar(t, banco, { contas: { padrao: "trabalho", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca }, env: { OPENCODE_API_KEY: "oc" } });
   prepararPasta("trabalho", m.home);
@@ -743,7 +743,7 @@ test("Claude Code (DeepSeek) no limite: volta à fila sem citar a conta nem espe
   await m.esteira.ocioso();
   const lido = await lerCard(banco, c.numero);
   assert.equal(lido.estado, "na-fila");
-  assert.equal(lido.motivo, "limite do OpenCode (DeepSeek)");
+  assert.equal(lido.motivo, "limite do OpenCode");
   assert.equal(lido.retomarEm.getTime(), agora + 30 * 60_000);
 });
 
