@@ -53,7 +53,10 @@ function matarArvore(filho) {
   try {
     if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(filho.pid), "/T", "/F"], { stdio: "ignore" });
     else process.kill(-filho.pid, "SIGKILL");
-  } catch { /* já saiu */ }
+  } catch {
+    // Filho sem grupo próprio (spawn sem detached): o kill do grupo falha com ESRCH e o processo seguiria vivo.
+    try { filho.kill("SIGKILL"); } catch { /* já saiu */ }
+  }
 }
 
 // Roda `fn(registrar, aoInterromper)`; ao terminar, falhar ou receber Ctrl+C, mata só os filhos que ela registrou.
