@@ -387,3 +387,8 @@ test("pedido curto: com conflito, ou com a checagem vermelha depois dele, segue 
 test("a situação entra no pedido de toda etapa", () => {
   for (const etapa of ["grill", "produto", "design", "dev", "qa", "review"]) assert.ok(pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", mensagens: [], situacao: "Situação agora: x." }).includes("Situação agora: x."), etapa);
 });
+test("pedido curto: volta já respondida com mensagem nova: só a nova pede resposta", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: ["e no celular?"], retorno: { ...DONO, respondida: true } });
+  assert.match(t, /- já está no ar\?\n\nVocê já respondeu a ele/);
+  assert.match(t, /Mensagens do dono:\n- e no celular\?\n\nComece respondendo a ele/);
+});

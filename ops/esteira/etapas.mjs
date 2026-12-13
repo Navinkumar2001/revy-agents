@@ -181,7 +181,11 @@ function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, sit
   if (situacao) partes.push(situacao);
   partes.push(`Só se precisar: o spec está em ${spec}, as decisões em ${decisoes}${instrucoes ? ` e as instruções do projeto em ${instrucoes}` : ""}.`);
   if (anexos?.length) partes.push(`Anexos do dono (abra com Read):\n${anexos.map((a) => `- ${a}`).join("\n")}`);
-  partes.push(fimDoRetorno({ ...retorno, itens: [...[retorno.itens].flat(), ...(mensagens ?? [])] }));
+  // Volta já respondida: a mensagem nova vai à parte, senão o "não responda de novo" valeria para ela também.
+  if (retorno.respondida) {
+    partes.push(fimDoRetorno(retorno));
+    if (mensagens?.length) partes.push(blocoDeMensagens("dev", mensagens));
+  } else partes.push(fimDoRetorno({ ...retorno, itens: [...[retorno.itens].flat(), ...(mensagens ?? [])] }));
   partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", "Não faça commit nem push: o servidor commita.", SEM_ATALHO,
     "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`."].join("\n"));
   return partes.join("\n\n");
