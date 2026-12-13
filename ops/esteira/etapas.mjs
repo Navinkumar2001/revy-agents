@@ -42,6 +42,8 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
 
 const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(pasta, "spec.md") });
 
+// Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
+const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
 // `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
 // designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
@@ -87,6 +89,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       "Não faça commit nem push: o servidor commita.",
+      SEM_ATALHO,
       "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
     ].join("\n");
   }
