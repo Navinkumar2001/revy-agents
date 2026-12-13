@@ -9,6 +9,7 @@ const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
   [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando arquivos"],
   [/^(Glob|Grep|LS)$/, "Procurando nos arquivos"],
+  [/^ToolSearch$/, "Procurando a ferramenta"],
   [/^Bash/, "Rodando um comando"],
   [/^(WebFetch)$/, "Lendo uma página"],
   [/^(WebSearch)$/, "Pesquisando na web"],

@@ -18,8 +18,11 @@ export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_A
 // As nossas regras entram só por --settings. Conversa só leitura (sem a liberação do dono): sem Bash nem escrita.
 // Skill: as skills dos plugins de `pluginDirs` (superpowers, vendor/superpowers). Ela só carrega texto; o que a skill
 // mandar fazer continua preso às outras tools e às permissões da sessão.
-export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill";
-export const TOOLS_LEITURA = "Read,Glob,Grep,Skill";
+// ToolSearch: sem ela na lista, o Claude Code não adia as tools dos MCPs e manda o esquema de todas em cada chamada. Com as contas
+// do Desenvolvedor eram 457 tools, uns 385 mil tokens por chamada (13 dez 2026); com ela, o esquema só entra quando a tool é usada.
+// Ela só carrega esquema: quem autoriza a chamada continua sendo a permissão e o hook de aprovação.
+export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch";
+export const TOOLS_LEITURA = "Read,Glob,Grep,Skill,ToolSearch";
 // Etapas da esteira (Desenvolvedor): um `claude` por etapa, stdin aberto, perguntas pelo protocolo de controle.
 // Valores da sonda da Task 4 (PC, 2.1.341); a coluna da VPS está pendente: se mudar, muda aqui, numa linha.
 // `manual`: o AskUserQuestion chega como control_request e o resto sai das regras do --settings.

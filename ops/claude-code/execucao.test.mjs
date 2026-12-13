@@ -33,10 +33,10 @@ test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a se
 test('argumentos: toda sessão é --restricted, sem MCP, com tools nomeadas; repo-travado só lê (sem Bash, Edit nem Write)', () => {
   const normal = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
   assert.ok(normal.includes('--restricted') && normal.includes('--strict-mcp-config'));
-  assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill');
+  assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch');
   const ub = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
   assert.ok(ub.includes('--restricted') && ub.includes('--strict-mcp-config'));
-  assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill');
+  assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill,ToolSearch');
   assert.ok(!/Bash|Edit|Write/.test(ub[ub.indexOf('--tools') + 1]));
   for (const a of ub) assert.ok(!/^(Bash|Edit|Write)(,|$)/.test(a), a);
 });
@@ -98,6 +98,7 @@ test('detalhe por tool: web, busca, delegação, mcp e caminho fora do cwd; saí
   assert.equal(uso('b', 'WebSearch', { query: 'node 24' }).rotulo, 'Pesquisando na web');
   assert.equal(uso('c', 'Grep', { pattern: 'foo', path: 'src' }).detalhe, 'foo (src)');
   assert.equal(uso('d', 'Grep', { pattern: 'foo' }).rotulo, 'Procurando nos arquivos');
+  assert.equal(uso('ts', 'ToolSearch', { query: 'email' }).rotulo, 'Procurando a ferramenta');
   assert.equal(uso('e', 'Task', { description: 'achar bug' }).detalhe, 'achar bug');
   assert.equal(uso('g', 'Read', { file_path: 'C:\\proj\\src\\a.mjs' }).detalhe, 'src/a.mjs');
   assert.equal(uso('h', 'Read', { file_path: '/fora/b.txt' }).detalhe, '/fora/b.txt');
@@ -185,9 +186,9 @@ test('saída com código 1 e sem result: erro com o fim do stderr', async (t) =>
 
 test('argumentos: leitura usa só Read,Glob,Grep e Skill; escrita usa as tools de trabalho', () => {
   const ler = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
-  assert.equal(ler[ler.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill');
+  assert.equal(ler[ler.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill,ToolSearch');
   const escrever = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: false });
-  assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill');
+  assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch');
 });
 
 test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config com o JSON logo depois de --strict-mcp-config', () => {
@@ -378,7 +379,7 @@ test('argumentos esteira: sem --restricted, entrada em stream-json, prompts pelo
   assert.deepEqual(par('--permission-prompts'), ['--permission-prompts', 'host']);
   assert.deepEqual(par('--permission-prompt-tool'), ['--permission-prompt-tool', 'stdio']);
   assert.deepEqual(par('--permission-mode'), ['--permission-mode', 'manual']);
-  assert.equal(a[a.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,AskUserQuestion,Agent');
+  assert.equal(a[a.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent');
   assert.ok(a.includes('--strict-mcp-config'));
 });
 
