@@ -334,6 +334,25 @@ test('card: nivel e podeTrocarNivel; com a PR abrindo, pronta ou o card fechado,
   for (const estado of ['pr-pronta', 'feito', 'cancelado']) assert.deepEqual(await ler({ estado, etapa: 'review' }), ['normal', false]);
 });
 
+test('card: gasto soma os processos de todas as etapas; cada etapa leva o ms dos seus processos; sem dado, null e sem ms', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', tela: false, estado: 'pr-pronta', etapa: 'review', volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
+  const gasto = (id, etapa, ms, n) => ({ id, card: 7, tipo: 'gasto', dados: { etapa, ms, entrada: n, cacheLido: 10 * n, cacheEscrito: 100 * n, saida: 1000 * n } });
+  let lista = [gasto(1, 'dev', 60000, 1), gasto(2, 'dev', 30000, 2), gasto(3, 'qa', 120000, 4), { id: 4, card: 7, tipo: 'gasto', dados: { etapa: 'review', ms: 'x', entrada: null } }];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? lista : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  let r = await ler();
+  assert.deepEqual(r.gasto, { ms: 210000, entrada: 7, cacheLido: 70, cacheEscrito: 700, saida: 7000 });
+  assert.deepEqual(Object.fromEntries(r.etapas.map((e) => [e.etapa, e.ms])), { grill: undefined, produto: undefined, design: undefined, aprovacao: undefined, dev: 90000, qa: 120000, review: undefined, pr: undefined });
+  assert.equal('ms' in r.etapas.find((e) => e.etapa === 'review'), false);
+  lista = [];
+  r = await ler();
+  assert.equal(r.gasto, null);
+  assert.ok(r.etapas.every((e) => !('ms' in e)));
+});
+
 test('card: relatorios traz a hora e quantas vezes cada etapa fechou, contando as voltas que o QA ou o Review mandaram', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'review', volta: 2, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };

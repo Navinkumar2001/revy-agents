@@ -3862,3 +3862,19 @@ test("mensagem com a pergunta do Dev aberta: a linha pede a resposta, e ele fala
   await m.esteira.ocioso();
   assert.equal((await respondidas(banco, card.numero)).length, 1); assert.ok(falasDe(m).includes("Azul, então."));
 });
+
+test("gasto: cada processo com dado grava um evento gasto, inclusive o que falha; sem dado, nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const g = (n) => ({ entrada: n, cacheLido: 10 * n, cacheEscrito: 100 * n, saida: 1000 * n });
+  const m = montar(t, banco, { etapas: TUDO, rodar: {
+    dev: () => ({ texto: "feito\nCommit: Add CSV export", textos: ["feito\nCommit: Add CSV export"], erro: null, gasto: g(1) }),
+    qa: (o) => { writeFileSync(join(o.extraDirs[0], "qa.md"), QA()); return { texto: "ok", textos: ["ok"], erro: null, gasto: null }; },
+    review: () => { throw Object.assign(new Error("o Claude Code ficou 30 min sem responder"), { gasto: g(3) }); },
+  } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  const gastos = (await tipos(banco, card.numero, "gasto")).map((e) => e.dados);
+  assert.deepEqual(gastos.map(({ ms, ...resto }) => resto), [{ etapa: "dev", ...g(1) }, { etapa: "review", ...g(3) }]);
+  for (const { ms } of gastos) assert.ok(Number.isInteger(ms) && ms >= 0, String(ms));
+});

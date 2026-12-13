@@ -49,7 +49,17 @@ async function perguntaDo(banco, card) {
   return perguntasAbertas(card.estado === "grill" ? lidos : lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa") + 1)).at(-1) ?? null;
 }
 
-function etapasDoCard(card, esteira) {
+// A soma dos eventos `gasto` (um por processo `claude`): { ms, entrada, cacheLido, cacheEscrito, saida }, ou null sem nenhum com número.
+const CAMPOS_DO_GASTO = ["ms", "entrada", "cacheLido", "cacheEscrito", "saida"];
+function somaDoGasto(lista) {
+  const numero = (v) => Number.isFinite(v) && v >= 0;
+  const validos = lista.filter((d) => d && typeof d === "object" && CAMPOS_DO_GASTO.some((c) => numero(d[c])));
+  if (!validos.length) return null;
+  return Object.fromEntries(CAMPOS_DO_GASTO.map((c) => [c, validos.reduce((s, d) => s + (numero(d[c]) ? d[c] : 0), 0)]));
+}
+
+// `gastos`: os dados dos eventos gasto; cada etapa leva o `ms` somado dos processos dela, quando há.
+function etapasDoCard(card, esteira, gastos = []) {
   const ligadas = esteira?.etapas ?? {};
   const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);
@@ -64,7 +74,8 @@ function etapasDoCard(card, esteira) {
     else if (terminou) estado = "feita";
     else if (i === atual) estado = "agora";
     else estado = atual >= 0 && i < atual ? "feita" : "falta";
-    return { etapa, estado };
+    const ms = somaDoGasto(gastos.filter((g) => g?.etapa === etapa && Number.isFinite(g.ms)))?.ms;
+    return { etapa, estado, ...(ms !== undefined && { ms }) };
   });
 }
 
@@ -146,13 +157,14 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const segredos = avisos.length ? segredosPadrao() : [];
     const andamento = todos.filter((e) => e.tipo === "andamento" && typeof e.dados?.texto === "string").slice(-MAX_ANDAMENTO);
     const fase = c.estado === "cancelado" ? null : esteira.fase?.(c.numero);
+    const gastos = todos.filter((e) => e.tipo === "gasto").map((e) => e.dados);
     // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele. A rodada é quantas vezes
     // a etapa fechou: a tela guarda por rodada se o bloco estava aberto, e a rodada nova com falha abre sozinha.
     const fechos = (etapa) => todos.filter((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa));
     const saiuEm = (etapa) => fechos(etapa).at(-1)?.quando ?? null;
     return {
       card: await resumo(c),
-      etapas: etapasDoCard(c, bloco),
+      etapas: etapasDoCard(c, bloco, gastos),
       // design: só se há tela; o HTML vai pela rota de design, nunca no JSON. designVersao (só com tela): o mtime do
       // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
       arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
@@ -172,6 +184,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       // Com a PR abrindo a esteira já recusa a troca.
       nivel: nivelDo(c),
       podeTrocarNivel: podeTrocarNivel(c) && fase?.nome !== "pr",
+      // Tokens e tempo de trabalho do card inteiro, somados dos processos (eventos gasto); null sem dado.
+      gasto: somaDoGasto(gastos),
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),

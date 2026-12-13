@@ -606,11 +606,14 @@ export function criarEsteira({
   // Um processo `claude` da etapa. O contador só baixa quando o rodarEtapa volta, isto é, quando o processo fechou.
   // `entrada.comNavegador` (QA de card com tela e Dev da rápida com tela): o Chromium próprio da etapa, com prints e perfil na
   // pasta do card (decisão 2 de 10 dez).
+  // Cada processo com tokens informados (o resultado, ou o erro de um que falhou) grava o evento `gasto`, com a duração.
   async function umProcesso(card, etapa, entrada, { texto, sessao, primeira, pasta }) {
     rodando.set(card.numero, (rodando.get(card.numero) ?? 0) + 1);
     const navegador = entrada.comNavegador ? pastasDoNavegador(raiz, card.numero) : null;
+    const desde = agora();
+    let gasto = null;
     try {
-      return await durante(() => claudeCode.rodarEtapa({
+      const r = await durante(() => claudeCode.rodarEtapa({
         card: { ...card, esforco: esforcoDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => {
@@ -619,7 +622,13 @@ export function criarEsteira({
         },
         aoEvento: (e) => ouvir(card, entrada, e),
       }));
+      gasto = r?.gasto ?? null;
+      return r;
+    } catch (e) {
+      gasto = e?.gasto ?? null;
+      throw e;
     } finally {
+      if (gasto) await anotar(card.numero, "gasto", { etapa, ms: Math.max(0, Math.round(agora() - desde)), ...gasto });
       entrada.controle = null;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);

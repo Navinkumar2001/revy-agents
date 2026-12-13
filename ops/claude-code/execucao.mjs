@@ -226,9 +226,11 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     filho.stdout.on("data", (p) => { armar(); resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });
     filho.on("error", (e) => fim(() => falha(e)));
+    // Parado depois de um `result` (turno anterior): o que o processo já gastou vai no erro, e a esteira conta o processo.
+    const comGasto = (e) => { const g = fluxo.resultado().gasto; return g ? Object.assign(e, { gasto: g }) : e; };
     const decidir = (codigo) => {
-      if (abortado) return falha(cancelado());
-      if (cortado) return falha(new Error(cortado));
+      if (abortado) return falha(comGasto(cancelado()));
+      if (cortado) return falha(comGasto(new Error(cortado)));
       emitir(resto);
       const r = fluxo.resultado();
       // Sem `result`, mas com o limite da assinatura recusado no fluxo: o erro leva o limite para o painel dizer quando volta.
