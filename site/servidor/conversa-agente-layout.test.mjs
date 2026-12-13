@@ -70,12 +70,12 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas } = {}) {
+async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas, movimento = false } = {}) {
   const srv = await subir(t, { comVoz, andamento, desenvolvedor, banco, design, contas });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', colorScheme: 'light' });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: movimento ? 'no-preference' : 'reduce', colorScheme: 'light' });
   t.after(() => ctx.close());
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   const p = await ctx.newPage();
@@ -2199,4 +2199,128 @@ test('passos: a faixa fechada tem uma linha só de 52 px em 360, 390 e 1280; ní
   assert.equal(await j.p.getByRole('link', { name: 'Ver as mudanças' }).count(), 1);
   assert.equal(await j.p.locator('.es-link-pr .es-link-svg').isVisible(), true);
   assert.equal(await j.p.locator('.es-link-pr .es-link-longo').isVisible(), false);
+});
+
+// ---- responder por opção: nada pisca, some ou troca de lugar ----
+// Grava, a cada quadro, as falas à vista (U: do dono, A: do agente, D: digitando, E: espera), a distância do fim e as falas que
+// à vista no quadro anterior que foram refeitas e voltaram a fazer a animação de entrada (`pisca`).
+const GRAVAR_FALAS = () => {
+  const c = document.getElementById('conversa');
+  window.__q = []; window.__pisca = []; window.__parar = false;
+  const vis = (e) => e.getClientRects().length > 0 && !e.closest('[hidden]');
+  const chave = (e) => `${e.matches('.es-espera') ? 'E' : e.matches('.digitando') ? 'D' : e.matches('.cv-msg.user, .es-dita') ? 'U' : 'A'}:${(e.querySelector('.cv-corpo p') ?? e.querySelector('.cv-corpo') ?? e).textContent.trim().slice(0, 30)}`;
+  let antes = new Set(), nos = new Set(), ultimo = '';
+  const passo = () => {
+    const falas = [...c.querySelectorAll('.cv-msg, .es-fala, .es-dita, .es-espera')].filter(vis), chaves = falas.map(chave);
+    // Nó novo com a fala de um nó do quadro anterior, entrando de novo: foi refeito à vista.
+    for (const [i, e] of falas.entries()) if (antes.has(chaves[i]) && !nos.has(e) && e.getAnimations().some((a) => a.animationName === 'entra' && a.playState === 'running')) window.__pisca.push(chaves[i]);
+    antes = new Set(chaves); nos = new Set(falas);
+    const f = { falas: chaves, fim: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight) }, k = JSON.stringify(f);
+    if (k !== ultimo) { window.__q.push(f); ultimo = k; }
+  };
+  // A foto sai do que vai ser pintado: depois de todos os requestAnimationFrame do quadro (a tela também rola num deles, como
+  // mostrarPergunta) e do layout. O ResizeObserver roda nesse ponto; a sonda muda de largura a cada quadro para ele disparar.
+  const sonda = document.createElement('div'); sonda.style.cssText = 'position:fixed;top:0;left:0;height:1px;pointer-events:none'; document.body.append(sonda);
+  new ResizeObserver(() => passo()).observe(sonda);
+  let largura = 1;
+  const quadro = () => { if (window.__parar) return; largura = 3 - largura; sonda.style.width = `${largura}px`; requestAnimationFrame(quadro); };
+  passo(); quadro();
+};
+// Quem responde está lendo a última fala: a conversa parte do fim, com as entradas já assentadas.
+const semEntrar = (p) => p.waitForFunction(() => !document.getAnimations().some((a) => a.animationName === 'entra' && a.playState === 'running'));
+const umQuadro = (p) => p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+const irAoFim = async (p) => { await semEntrar(p); await p.evaluate(() => { const c = document.getElementById('conversa'); c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }); }); await umQuadro(p); };
+// O clique vai direto no botão: o click() do Playwright rola a conversa até ele quando ele passa da tela, e essa rolagem (dele, não
+// da página) aparecia como pulo.
+const clicar = (l) => l.evaluate((b) => b.click());
+const pararDeGravar = (p) => p.evaluate(() => { window.__parar = true; return { quadros: window.__q, pisca: [...new Set(window.__pisca)] }; });
+const HISTORIA = Array.from({ length: 8 }, (_, i) => [{ role: 'user', texto: `pedido ${i}` }, { role: 'assistant', texto: `resposta ${i}\n\n${'linha comprida de texto. '.repeat(12)}` }]).flat();
+// `seq` entra no fim da conversa e, do quadro em que entrou em diante, fica junta, na ordem, cada fala uma vez só (digitando e
+// espera não contam). A bolha ao vivo (D:), quando há, fica do mesmo lado delas o tempo todo: `vivo` diz qual.
+function semPulo(quadros, seq, vivo = null) {
+  const so = (q) => q.falas.filter((x) => !/^[DE]:/.test(x));
+  const i = quadros.findIndex((q) => so(q).includes(seq.at(-1)));
+  assert.ok(i >= 0, `${seq.at(-1)} nunca apareceu`);
+  assert.deepEqual(so(quadros[i]).slice(-seq.length), seq, 'entrou fora do fim');
+  for (const q of quadros.slice(i)) {
+    const falas = so(q), k = falas.indexOf(seq[0]);
+    assert.deepEqual(falas.slice(k, k + seq.length), seq, `fora de ordem ou sumida: ${falas.slice(-6).join(' | ')}`);
+    for (const x of seq) assert.equal(falas.filter((y) => y === x).length, 1, `${x} em dobro`);
+    const d = q.falas.findIndex((x) => x.startsWith('D:'));
+    if (vivo && d >= 0) assert.equal(d < q.falas.indexOf(seq[0]) ? 'antes' : 'depois', vivo, `a bolha ao vivo trocou de lado: ${q.falas.slice(-6).join(' | ')}`);
+  }
+}
+// A rolagem parte do fim e só se afasta dele (para voltar, suave) quando chega fala que ainda não tinha estado na tela.
+function rolagemFirme(quadros) {
+  const vistas = new Set();
+  for (const [i, q] of quadros.entries()) {
+    const nova = q.falas.some((x) => !vistas.has(x)); for (const x of q.falas) vistas.add(x);
+    if (i && !nova) assert.ok(q.fim <= quadros[i - 1].fim + 2, `a rolagem pulou sem fala nova (${quadros[i - 1].fim} → ${q.fim}px)`);
+  }
+  assert.ok(quadros[0].fim <= 2 && quadros.at(-1).fim <= 2, 'fora do fim');
+}
+
+test('esteira: responder a pergunta por opção não pisca nem tira as falas do lugar, até elas entrarem na conversa', { ...sem, timeout: 60_000 }, async (t) => {
+  // A etapa que perguntou segue viva (os passos ao vivo na tela) e continua depois da resposta.
+  const estado = { card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill', esperandoVoce: true }), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos' }] };
+  let extra = [];
+  const r = await abrir(t, DO_CARD, { altura: 700, movimento: true, andamento: [{ ...ETAPA_RODANDO[0], etapa: 'grill' }], preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    // Como o servidor: a pergunta sai do card na hora, as falas entram na conversa e então a resposta volta.
+    await p.route('**/api/esteira/responder', async (x) => {
+      estado.card = CARD({ perguntaAberta: null }, { estado: 'grill', etapa: 'grill', esperandoVoce: false });
+      extra = [{ role: 'assistant', texto: 'Qual abordagem?' }, { role: 'user', texto: 'Reusar' }, { role: 'assistant', texto: 'Quais telas?' }, { role: 'user', texto: 'Lista' }];
+      await new Promise((ok) => setTimeout(ok, 300));
+      await x.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, entregue: true }) });
+    });
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+      const resposta = await x.fetch(), corpo = await resposta.json();
+      for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = [...HISTORIA, ...c.mensagens, ...extra];
+      if (extra.length) await new Promise((ok) => setTimeout(ok, 250)); // a leitura da conversa demora, como na VPS
+      await x.fulfill({ response: resposta, json: corpo });
+    });
+  } });
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).waitFor();
+  await irAoFim(r.p);
+  await r.p.evaluate(GRAVAR_FALAS);
+  await clicar(r.p.locator('.es-opcao', { hasText: 'Reusar' }));
+  await clicar(r.p.locator('.es-opcao', { hasText: 'Lista' }));
+  await clicar(r.p.locator('.es-enviar'));
+  await r.p.locator('#conversa > .cv-msg.user', { hasText: 'Lista' }).waitFor();
+  // Passam duas leituras do card depois da troca: a de 3 s não desfaz nada.
+  const lidas = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  while (r.gets.filter((g) => g.startsWith('/api/esteira/card')).length < lidas + 2) await r.p.waitForTimeout(100);
+  await semEntrar(r.p); await umQuadro(r.p);
+  const { quadros, pisca } = await pararDeGravar(r.p);
+  assert.deepEqual(pisca, [], 'fala que já estava na tela entrou de novo');
+  semPulo(quadros, ['A:Qual abordagem?', 'U:Reusar', 'A:Quais telas?']); // a segunda pergunta vem junto da primeira resposta
+  semPulo(quadros, ['A:Qual abordagem?', 'U:Reusar', 'A:Quais telas?', 'U:Lista'], 'depois');
+  rolagemFirme(quadros);
+  assert.equal(await r.p.locator('#esteira-ponta .es-conversa').count(), 0, 'a pergunta respondida saiu da ponta');
+  assert.deepEqual(r.erros, []);
+});
+
+test('agente: responder por opção não pisca nem tira as falas do lugar', { ...sem, timeout: 60_000 }, async (t) => {
+  const bloco = 'Escolha uma:\n\n```opcoes\n{"pergunta": "Qual cor?", "opcoes": ["Azul", "Verde"]}\n```';
+  const r = await abrir(t, `/conversa?agente=financas&abrir=${ID(3)}`, { altura: 700, movimento: true, preparar: async (p) => {
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+      const resposta = await x.fetch(), corpo = await resposta.json();
+      for (const c of corpo.conversas) if (c.id === ID(3)) c.mensagens = [...HISTORIA, { role: 'user', texto: 'me pergunta' }, { role: 'assistant', texto: bloco }];
+      await x.fulfill({ response: resposta, json: corpo });
+    });
+  } });
+  await r.p.locator('.cv-perg-opcao', { hasText: 'Azul' }).waitFor();
+  r.travar(() => new Promise((ok) => setTimeout(ok, 1000)));
+  await irAoFim(r.p);
+  await r.p.evaluate(GRAVAR_FALAS);
+  await clicar(r.p.locator('.cv-perg-opcao', { hasText: 'Azul' }));
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  await semEntrar(r.p); await umQuadro(r.p);
+  const { quadros, pisca } = await pararDeGravar(r.p);
+  assert.deepEqual(pisca, [], 'fala que já estava na tela entrou de novo');
+  semPulo(quadros, ['A:Escolha uma:', 'U:Azul']);
+  semPulo(quadros, ['A:Escolha uma:', 'U:Azul', 'A:feito']);
+  rolagemFirme(quadros);
+  assert.equal(await r.p.locator('.cv-perg-opcao.escolhida .cv-perg-txt').innerText(), 'Azul');
+  assert.deepEqual(r.erros, []);
 });
