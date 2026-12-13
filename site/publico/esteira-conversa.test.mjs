@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard } from './esteira-conversa.mjs';
+import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -124,4 +124,12 @@ test('esperaDoCard: na fila ou entre etapas mostra trabalho; no limite diz a hor
   assert.equal(esperaDoCard({ ...limite, retomarEm: antes(5), atualizado: antes(2) }, agora).tipo, 'trabalhando');
   for (const estado of ['spec-para-aprovar', 'grill', 'travou', 'feito', 'cancelado', 'pr-pronta']) assert.equal(esperaDoCard({ estado }, agora), null);
   assert.equal(esperaDoCard(), null);
+});
+
+test('bolinhaDoCard: vermelha trabalhando, amarela com você (pergunta aberta inclusive), cinza na fila, nada no fim', () => {
+  for (const estado of ['grill', 'produto', 'fazendo']) assert.equal(bolinhaDoCard({ estado }), 'trabalhando');
+  assert.equal(bolinhaDoCard({ estado: 'grill', esperandoVoce: true }), 'voce');
+  for (const estado of ['spec-para-aprovar', 'travou', 'pr-pronta']) assert.equal(bolinhaDoCard({ estado }), 'voce');
+  assert.equal(bolinhaDoCard({ estado: 'na-fila' }), 'fila');
+  for (const estado of ['feito', 'cancelado', undefined]) assert.equal(bolinhaDoCard({ estado }), null);
 });

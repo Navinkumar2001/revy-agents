@@ -27,12 +27,16 @@
 /* Conversa que o agente ainda responde (pulsa) ou com resposta que a pessoa não viu (ponto azul). */
 .hist-item.pronta .hist-meta{color:var(--claro)}
 .hist-item.pronta .hist-titulo::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--acao);vertical-align:1px}
-/* Trabalhando agora: ponto vermelho com uma onda, como luz de gravação, no lugar da lixeira (que some enquanto ele trabalha). */
-.hist-agora{color:var(--error);font-weight:600}
-.hist-item.respondendo::before,.hist-item.respondendo::after{content:'';position:absolute;right:15px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--error);pointer-events:none}
-.hist-item.respondendo::before{animation:hist-onda 1.8s ease-out infinite}
+/* A bolinha no fim da linha diz quem está com a conversa: vermelha com onda, trabalhando; amarela, esperando você; cinza, na fila.
+   Com o mouse ou o foco na linha ela dá lugar à lixeira; quem trabalha não tem lixeira, então a vermelha fica. */
+.hist-bola{--bola:var(--muted);position:absolute;right:15px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--bola);transition:opacity .15s}
+.hist-bola[data-bola=trabalhando]{--bola:var(--error)}
+.hist-bola[data-bola=voce]{--bola:var(--warn)}
+.hist-bola[data-bola=trabalhando]::before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--bola);animation:hist-onda 1.8s ease-out infinite}
+.hist-item:hover .hist-apagar:not([hidden])~.hist-bola,.hist-item:focus-within .hist-apagar:not([hidden])~.hist-bola{opacity:0}
+@media (max-width:760px){.hist-item:has(.hist-bola) .hist-abrir{padding-right:52px}.hist-item .hist-apagar:not([hidden])~.hist-bola{right:40px;opacity:1}}
 @keyframes hist-onda{from{transform:scale(1);opacity:.6}70%,to{transform:scale(2.8);opacity:0}}
-@media (prefers-reduced-motion:reduce){.hist-item.respondendo::before{animation:none}}
+@media (prefers-reduced-motion:reduce){.hist-bola::before{animation:none}}
 .hist-abrir .hist-titulo{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist-abrir .hist-meta{font-size:12px;color:var(--muted);font-weight:400;display:flex;align-items:center;gap:5px;min-width:0}
 .hist-meta>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -547,6 +551,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .es-opcao:focus-visible{outline:0;background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--revy-cinza)}
 .es-mudar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .es-fala.segue>.cv-marca{visibility:hidden}
+.cv-msg.sem-entrada,.es-ponta.quieta .es-fala,.es-ponta.quieta .es-dita{animation:none}
 /* O cartão de trabalho antes de a etapa ter passos: mesma cara, sem nada para abrir. */
 .es-espera .cv-cartao{margin:0}
 .es-espera .cv-cartao-topo{cursor:default}
@@ -629,7 +634,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .cv-parar-conf .primary-button{min-height:40px;padding:8px 14px;border-radius:10px;font:600 13.5px/1.4 Manrope,system-ui,sans-serif}
 @media (prefers-reduced-motion:reduce){.cv-parar-conf{animation:none}}
 /* Mensagem para o card que o agente ainda não leu. */
-.cv-msg.user.na-fila{display:grid;justify-items:end;gap:4px}
+.cv-msg.user.na-fila,.cv-msg.user.ouvindo{display:grid;justify-items:end;gap:4px}
 .cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:inset 0 0 0 1px var(--line-forte);color:var(--text-muted)}
 .editor-page .cv-fila-card{padding:2px 4px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);font:500 12px/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
 .editor-page .cv-fila-card:hover:not(:disabled){color:var(--ink)}
