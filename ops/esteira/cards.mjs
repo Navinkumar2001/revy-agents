@@ -105,6 +105,24 @@ export async function comMensagemPendente(banco, estados) {
   return rows.map(card);
 }
 
+// Cards que entraram na main nos últimos 7 dias, com o commit guardado e sem `no-ar` depois: esperam o deploy.
+// Um `no-ar` com `entrou` cobre só aquele `entrou`; sem `entrou` cobre os anteriores a ele.
+export async function esperandoDeploy(banco, agora, dias = 7) {
+  const desde = new Date((agora instanceof Date ? agora.getTime() : Number(agora)) - dias * 86_400_000);
+  const { rows } = await banco.consultar(
+    `select e.id, e.card, e.quando, e.dados from esteira_eventos e
+     where e.tipo = 'entrou' and e.dados->>'commit' is not null and e.quando > $1
+       and not exists (select 1 from esteira_eventos n where n.card = e.card and n.tipo = 'no-ar' and n.id > e.id
+                       and (n.dados->>'entrou' is null or n.dados->>'entrou' = e.id::text))
+     order by e.id`, [desde]);
+  const saida = [];
+  for (const r of rows) {
+    const c = await lerCard(banco, Number(r.card));
+    if (c) saida.push({ card: c, entrou: { id: Number(r.id), quando: r.quando, commit: r.dados.commit, repo: r.dados.repo ?? null, por: r.dados.por ?? null } });
+  }
+  return saida;
+}
+
 export const proximoNaFila = (banco, agora) =>
   um(banco, `select * from esteira_cards where estado = 'na-fila' and (retomar_em is null or retomar_em <= $1)
              order by numero limit 1`, [agora]);

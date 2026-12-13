@@ -1434,6 +1434,53 @@ test("refactor em repo sem testes: a checagem da base que se repete (o Dev não 
   assert.equal(avisos.length, 1);
 });
 
+test("tique olha o deploy dos cards que entraram na main; sem o leitor, nada muda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const OID = "d".repeat(40);
+  const dito = [];
+  const deploy = { situacao: async (c) => { assert.equal(c, OID); return { fase: "no-ar", quando: new Date("2026-12-13T17:05:00Z") }; }, repo: async () => "gacherubini/x" };
+  const m = montar(t, banco, { deploy, avisos: { dizer: async (x) => { dito.push(x); return { enviado: true }; }, depois: async () => ({ enviado: false }) } });
+  const card = await cardEm(m, banco, { estado: "feito", pr: PR });
+  await evento(banco, card.numero, "entrou", { commit: OID, repo: card.repo, por: "pr" });
+  await m.esteira.tique();
+  assert.equal((await tipos(banco, card.numero, "no-ar")).length, 1);
+  assert.deepEqual(dito, ["Está no ar: " + card.titulo]);
+  const sem = montar(t, banco);
+  await sem.esteira.tique();
+});
+
+test("entrou: merge no GitHub guarda o commit do merge; gh fora guarda commit nulo; PR fechada não grava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const estados = { "pr/1": "mergeada", "pr/2": "mergeada", "pr/3": "fechada" };
+  const OID = "b".repeat(40);
+  const m = montar(t, banco, { ciclo: { estadoDaPR: async (pr) => estados[pr], mergeDaPR: async (pr) => (pr === "pr/1" ? { commit: OID } : null) } });
+  const cards = [];
+  for (const pr of Object.keys(estados)) cards.push(await cardEm(m, banco, { estado: "pr-pronta", pr }));
+  await m.esteira.vigiarFechadas(Date.now());
+  const [um, dois, tres] = await Promise.all(cards.map((c) => tipos(banco, c.numero, "entrou")));
+  assert.equal(um.length, 1); assert.deepEqual(um[0].dados, { commit: OID, repo: cards[0].repo, por: "pr" });
+  assert.deepEqual(dois[0].dados, { commit: null, repo: cards[1].repo, por: "pr" });
+  assert.deepEqual((await tipos(banco, cards[1].numero, "andamento")).map((e) => e.dados.texto), ["Entrou na main."]);
+  assert.equal(tres.length, 0);
+  // O vigia não repete: o card já saiu de pr-pronta.
+  await m.esteira.vigiarFechadas(Date.now() + 10 * 60_000);
+  assert.equal((await tipos(banco, cards[0].numero, "entrou")).length, 1);
+});
+
+test("entrou: mandar na main guarda o commit inteiro; sem ele, commit nulo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const INTEIRO = "c".repeat(40);
+  let resposta = { main: "main", commit: "ccccccc", commitInteiro: INTEIRO };
+  const m = montar(t, banco, { ciclo: { mandarNaPadrao: async () => resposta } });
+  const x = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await m.esteira.mandarNaMain(x.numero);
+  assert.deepEqual((await tipos(banco, x.numero, "entrou")).map((e) => e.dados), [{ commit: INTEIRO, repo: x.repo, por: "main" }]);
+  resposta = { main: "main", commit: "abc1234" };
+  const y = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await m.esteira.mandarNaMain(y.numero);
+  assert.deepEqual((await tipos(banco, y.numero, "entrou")).map((e) => e.dados), [{ commit: null, repo: y.repo, por: "main" }]);
+});
+
 test("vigiarFechadas: mergeada vira feito (limpa 8 dias depois), fechada vira cancelado, null não muda; 2 tiques em 5 min perguntam uma vez", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const perguntas = [];

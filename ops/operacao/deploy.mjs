@@ -407,7 +407,8 @@ export async function rodarDeploy({
     const o = ocupado(arquivoDoMarcador(pastaDeEstado(ws)));
     if (o.ocupado) {
       const esperando = estado.esperando?.sha === chave ? estado.esperando : { sha: chave, quando };
-      gravar({ ...estado, esperando });
+      const { aplicando: _velho, ...resto } = estado; // rastro de um deploy que morreu no meio
+      gravar({ ...resto, esperando });
       if (agora - Date.parse(esperando.quando) >= AVISAR_ESPERA_MS) {
         await alertar({ chave: `deploy:esperando:${head}`, assunto: `deploy ${curto} esperando o painel`, linhas: [`Há conversa em andamento no painel desde ${o.desde ?? "?"}; o deploy de ${curto} espera ela terminar para reiniciar.`] });
       }
@@ -416,10 +417,15 @@ export async function rodarDeploy({
   }
 
   const falhar = async (motivo) => {
-    gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, ...ainda, falhou: { sha: chave, quando, motivo } });
+    gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, ...(estado.caidos ? { caidos: estado.caidos } : {}), ...ainda, falhou: { sha: chave, quando, motivo } });
     await alertar({ chave: `deploy:falhou:${head}`, assunto: `deploy ${curto} não subiu`, linhas: [motivo, "O que estava rodando continua como estava. Corrija na main; o deploy tenta de novo sozinho."] });
     return { status: "falhou", puxou, sha: head, motivo };
   };
+
+  // Quem acompanha o card lê isto: o deploy começou e ainda não terminou. Falha ao gravar nunca impede o deploy.
+  try {
+    gravar({ ...estado, aplicando: { sha: chave, desde: quando } });
+  } catch { /* só perde o aviso de "subindo agora" */ }
 
   if (plano.npm) {
     const r = executar("npm", ["ci", "--no-audit", "--no-fund"], { cwd: motor, timeout: 15 * 60 * 1000 });
@@ -453,7 +459,10 @@ export async function rodarDeploy({
   const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
 
   // Aplicado mesmo com serviço caído: tentar de novo o mesmo HEAD não ajuda, o conserto vem num commit novo.
-  gravar(anotar());
+  // Serviço que já estava caído e este deploy não reiniciou segue na lista até voltar.
+  const aindaCaidos = (Array.isArray(estado.caidos) ? estado.caidos : []).filter((n) => ORDEM.includes(n) && !reiniciar.includes(n) && executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
+  const parados = [...aindaCaidos, ...caidos];
+  gravar(anotar(parados.length ? { caidos: parados } : {}));
   const feito = [
     reiniciar.length && `reiniciei ${reiniciar.join(", ")}`,
     plano.npm && "rodei npm ci",
