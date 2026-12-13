@@ -202,6 +202,37 @@ test('cards e esperando: esperandoVoce vale em aprovar, travou e pergunta aberta
   assert.deepEqual(itens.map((i) => [i.numero, i.tipo]), [[1, 'aprovar'], [2, 'travou'], [3, 'pergunta']]);
 });
 
+test('pergunta do Dev: aparece com o card fazendo, só a da rodada atual, e conta como esperando você', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 0, conversa: UUID, atualizado: 'q', sem_progresso: 0 };
+  const ev = (id, tipo, dados) => ({ id, card: 7, quando: `q${id}`, tipo, dados });
+  const perguntas = [{ question: 'Qual cor?', options: [{ label: 'Azul (recomendado)' }] }];
+  let lidos = [ev(1, 'pergunta', { id: 'velha', perguntas }), ev(2, 'etapa', { etapa: 'dev' }), ev(3, 'pergunta', { id: 'p1', perguntas, expiraEm: '2026-12-13T15:30:00.000Z' })];
+  const banco = { consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ler = async (c) => (await fetch(url + c, { headers: dono })).json();
+  const r = await ler(`/api/esteira/card?conversa=${UUID}`);
+  assert.deepEqual(r.perguntaAberta, { id: 'p1', perguntas, expiraEm: '2026-12-13T15:30:00.000Z' });
+  assert.equal(r.card.esperandoVoce, true);
+  assert.deepEqual((await ler('/api/esteira/esperando')).itens.map((i) => [i.numero, i.tipo]), [[7, 'pergunta']]);
+  // Etapa nova (o painel reiniciou): a pergunta de antes não é mais de ninguém.
+  lidos = [...lidos, ev(4, 'etapa', { etapa: 'dev' })];
+  assert.equal((await ler(`/api/esteira/card?conversa=${UUID}`)).perguntaAberta, null);
+  linha.estado = 'travou'; lidos = lidos.slice(0, 3);
+  assert.equal((await ler(`/api/esteira/card?conversa=${UUID}`)).perguntaAberta, null);
+});
+
+test('responder: a resposta que reabre o card chama o tique na hora', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const esteira = { responder: async () => ({ entregue: false, reaberta: true }), tique: async () => { chamadas.push('tique'); } };
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  assert.equal((await post(url, '/api/esteira/responder', dono, csrf, { numero: 7, id: 'p1', respostas: { a: 'b' } })).status, 200);
+  assert.deepEqual(chamadas, ['tique']);
+});
+
 test('com o módulo ligado e sem esteira injetada, o servidor monta a real e a expõe em servidor.esteira', async (t) => {
   const raiz = await fixture(t);
   const claudeCode = { ciclo: { alcancaRepo: async () => ({ ok: true }) }, andamento: () => [] };
@@ -327,6 +358,27 @@ test('card: o texto dos avisos passa pela máscara de segredos', async (t) => {
   assert.equal(r.avisos.length, 1);
   assert.doesNotMatch(r.avisos[0].texto, /ghp_abcdefghijkl/);
   assert.equal(r.avisos[0].em, 'q1');
+});
+
+test('card: andamento traz as últimas 60 linhas com o link, e a fase viva do servidor', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  const eventosDoCard = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'andamento', dados: { chave: 'x', texto: `l${i + 1}`, ...(i === 61 && { link: 'https://github.com/a/b/pull/1' }) } }));
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  let fase = { nome: 'testes', texto: 'Rodando os testes', desde: 5 };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: { fase: () => fase, comentariosPendentes: async () => [] } });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  const r = await ler();
+  assert.equal(r.andamento.length, 60);
+  assert.deepEqual(r.andamento[0], { id: 3, texto: 'l3', quando: 'q3' });
+  assert.deepEqual(r.andamento.at(-1), { id: 62, texto: 'l62', quando: 'q62', link: 'https://github.com/a/b/pull/1' });
+  assert.deepEqual(r.fase, fase);
+  fase = null;
+  assert.equal((await ler()).fase, null);
+  // Cancelado no meio da fase: o servidor ainda fecha o que fazia, mas a tela não mostra trabalho.
+  fase = { nome: 'pr', texto: 'Abrindo a PR', desde: 5 }; linha.estado = 'cancelado';
+  assert.equal((await ler()).fase, null);
 });
 
 test('main: o texto do erro comum passa pela máscara de segredos', async (t) => {

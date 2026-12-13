@@ -27,6 +27,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "pr"];
 const SEMPRE = new Set(["aprovacao", "pr"]);
 const MAX_AVISOS = 5;
+const MAX_ANDAMENTO = 60;
 // Só imagem, nome simples, sem barra nem "..": o que a rota de prints serve de dentro de prints/ do card.
 const NOME_DO_PRINT = /^[A-Za-z0-9_][\w.-]{0,79}\.(png|jpe?g|webp)$/i;
 const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
@@ -36,12 +37,15 @@ const SEM_TELA = "Este card não tem tela.";
 // Perguntas do card sem resposta gravada, na ordem em que foram feitas. Vale também depois de um restart (vem do diário).
 function perguntasAbertas(lidos) {
   const respondidas = new Set(lidos.filter((e) => e.tipo === "resposta").map((e) => e.dados?.id));
-  return lidos.filter((e) => e.tipo === "pergunta" && !respondidas.has(e.dados?.id)).map((e) => ({ id: e.dados?.id, perguntas: e.dados?.perguntas ?? [] }));
+  return lidos.filter((e) => e.tipo === "pergunta" && !respondidas.has(e.dados?.id))
+    .map((e) => ({ id: e.dados?.id, perguntas: e.dados?.perguntas ?? [], ...(e.dados?.expiraEm && { expiraEm: e.dados.expiraEm }) }));
 }
 
+// Com o card rodando sozinho (`fazendo`), só vale a pergunta da rodada atual: a de uma rodada que acabou não tem mais quem a ouça.
 async function perguntaDo(banco, card) {
-  if (card.estado !== "grill") return null;
-  return perguntasAbertas(await eventos(banco, card.numero)).at(-1) ?? null;
+  if (card.estado !== "grill" && card.estado !== "fazendo") return null;
+  const lidos = await eventos(banco, card.numero);
+  return perguntasAbertas(card.estado === "grill" ? lidos : lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa") + 1)).at(-1) ?? null;
 }
 
 function etapasDoCard(card, esteira) {
@@ -107,7 +111,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
   // Comentários de terceiros esperando o Atender ou o Ignorar. Só a PR pronta os recebe; a esteira falsa dos testes pode devolver outra coisa.
   const pendentesDe = async (numero) => { const l = await esteira.comentariosPendentes(numero); return Array.isArray(l) ? l : []; };
   const resumo = async (c) => {
-    const pergunta = c.estado === "grill" ? await perguntaDo(banco, c) : null;
+    const pergunta = await perguntaDo(banco, c);
     const comentarios = c.estado === "pr-pronta" ? await pendentesDe(c.numero) : [];
     return {
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
@@ -136,6 +140,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse();
     const segredos = avisos.length ? segredosPadrao() : [];
+    const andamento = todos.filter((e) => e.tipo === "andamento" && typeof e.dados?.texto === "string").slice(-MAX_ANDAMENTO);
+    const fase = c.estado === "cancelado" ? null : esteira.fase?.(c.numero);
     // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele. A rodada é quantas vezes
     // a etapa fechou: a tela guarda por rodada se o bloco estava aberto, e a rodada nova com falha abre sozinha.
     const fechos = (etapa) => todos.filter((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa));
@@ -155,6 +161,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
       // Mascarados: um aviso pode trazer a mensagem de erro de um push (publicar no brain), com token na URL.
       avisos: avisos.map((e) => ({ texto: mascarar(e.dados.texto, segredos), em: e.quando })),
+      // As linhas do servidor, da mais velha à mais nova, e o que ele faz agora (`desde` em ms), entre um processo e outro.
+      andamento: andamento.map((e) => ({ id: e.id, texto: e.dados.texto, quando: e.quando, ...(e.dados.link && { link: e.dados.link }) })),
+      fase: typeof fase?.texto === "string" ? fase : null,
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),
@@ -164,7 +173,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
 
   async function esperando() {
     const itens = [];
-    for (const c of await listarCards(banco, { estados: ["grill", "spec-para-aprovar", "travou", "pr-pronta"] })) {
+    for (const c of await listarCards(banco, { estados: ["grill", "fazendo", "spec-para-aprovar", "travou", "pr-pronta"] })) {
       const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou"
         : c.estado === "pr-pronta" ? ((await pendentesDe(c.numero)).length ? "comentario" : null)
         : (await perguntaDo(banco, c)) ? "pergunta" : null;
@@ -244,7 +253,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     async escrever(caminho, d, { dono }) {
       switch (caminho) {
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
-        case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
+        case "/api/esteira/responder": {
+          const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
+          if (r?.reaberta) tiqueSeLigado(esteira, raiz); // resposta que chegou depois do prazo e virou mensagem
+          return r;
+        }
         case "/api/esteira/mensagem": {
           const r = await esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // o card parado voltou à fila: começa já, sem esperar o relógio

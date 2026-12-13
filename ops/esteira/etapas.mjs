@@ -44,6 +44,7 @@ const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(
 
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
+const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
 // `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
 // designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
@@ -66,6 +67,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       `Grave ${spec} com a seção "## Critérios de aceite": cada critério numerado e com "Como verificar:".`,
       'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada.',
       "Não abra issue em lugar nenhum.",
+      CONTE_O_QUE_FAZ,
     ].join("\n");
   }
   if (etapa === "design") {
@@ -76,6 +78,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
       "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
+      CONTE_O_QUE_FAZ,
       ...(extras.designAnterior ? [`A versão anterior da tela está em \`${extras.designAnterior}\`: parta dela e grave a nova em design.html.`] : []),
     ].join("\n");
   }
@@ -90,6 +93,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       "Não faça commit nem push: o servidor commita.",
       SEM_ATALHO,
+      CONTE_O_QUE_FAZ,
       "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
     ].join("\n");
   }
@@ -107,6 +111,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
       "- C2 [fail] <título curto> — evidence: <o que viu>",
       "Antes de terminar, pare o que você subiu.",
+      CONTE_O_QUE_FAZ,
     ].join("\n");
   }
   if (etapa === "review") {
@@ -120,6 +125,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "- R2 [non-blocking] src/b.mjs:40 — <texto>",
       "Sem achado, escreva a linha `None.` na seção.",
       "Bloqueante é só o que quebra um critério de aceite, a checagem, segurança ou dado; estilo e gosto são não bloqueantes.",
+      CONTE_O_QUE_FAZ,
     ];
     const desc = (extras.descartados ?? []).map(textoDoItem).filter(Boolean);
     if (desc.length) linhas.push(`O dono já descartou estes achados; não repita: ${desc.join("; ")}.`);
@@ -140,7 +146,13 @@ function textoDoItem(i) {
 }
 
 const DISCORDAR = "use a skill receiving-code-review; se discordar de um achado, não o corrija e termine com a linha `Discordo de R<n>: <motivo>`";
-const RESPONDER_AO_DONO = "Comece respondendo a ele em português simples, em uma ou duas frases, antes de usar qualquer ferramenta: diga o que entendeu e o que vai fazer. " +
+const RESPONDER_ANTES = "Comece respondendo a ele em português simples, em uma ou duas frases, antes de usar qualquer ferramenta: diga o que entendeu e o que vai fazer.";
+// O QA e o Review respondem, mas não mexem no código: sem isto eles prometeriam uma mudança que ninguém faz.
+export const notaDeQuemNaoMuda = (etapa) => (etapa === "qa" || etapa === "review"
+  ? " Nesta etapa você não muda o código: se ele pedir uma mudança, diga que é só pedir de novo quando você terminar de conferir." : "");
+// As mensagens do dono ainda sem resposta, com a ordem de responder antes do trabalho.
+export const blocoDeMensagens = (etapa, msgs) => `Mensagens do dono:\n${msgs.map((m) => `- ${m}`).join("\n")}\n\n${RESPONDER_ANTES}${notaDeQuemNaoMuda(etapa)} Depois siga a etapa já contando com isso.`;
+const RESPONDER_AO_DONO = `${RESPONDER_ANTES} ` +
   "Se for só uma pergunta, responda e não mexa em arquivo nenhum. Se for um pedido, faça e termine dizendo o que mudou. " +
   "Você não manda na main: se ele pedir, arrume o que falta e diga que, quando os testes passarem, é só tocar em Mandar na main.";
 function fimDoRetorno(retorno) {
@@ -154,8 +166,29 @@ function fimDoRetorno(retorno) {
   if (retorno.origem === "ci") return `O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\n${itens.join("\n\n")}`;
   if (retorno.origem === "comentario") return `Comentários na PR para atender:\n${lista}`;
   if (retorno.origem === "conflito") return `Ainda há conflito com a branch padrão:\n${lista}`;
+  // O processo anterior respondeu e caiu antes de acabar: o pedido volta, a resposta não.
+  if (retorno.origem === "dono" && retorno.respondida) {
+    return `O dono escreveu na conversa:\n${lista}\n\nVocê já respondeu a ele. Não responda de novo: faça o que faltar do pedido e termine dizendo só o que mudou. Se era só uma pergunta, não mexa em nada.`;
+  }
   if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${retorno.de === "feito" ? "O trabalho anterior deste card já está na main; o que você mudar agora vai numa PR nova. " : ""}${RESPONDER_AO_DONO}`;
   return "";
+}
+
+// O dono escreveu com o card pronto: responder não precisa do roteiro de programar. O que ele mudar passa pela checagem como sempre.
+function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao }) {
+  const { decisoes, spec } = ARQUIVOS(pasta);
+  const partes = [`Você é o agente que fez este card${card?.titulo ? ` (${card.titulo})` : ""}. Está num worktree do repo dele, com o código como ficou.`];
+  if (situacao) partes.push(situacao);
+  partes.push(`Só se precisar: o spec está em ${spec}, as decisões em ${decisoes}${instrucoes ? ` e as instruções do projeto em ${instrucoes}` : ""}.`);
+  if (anexos?.length) partes.push(`Anexos do dono (abra com Read):\n${anexos.map((a) => `- ${a}`).join("\n")}`);
+  // Volta já respondida: a mensagem nova vai à parte, senão o "não responda de novo" valeria para ela também.
+  if (retorno.respondida) {
+    partes.push(fimDoRetorno(retorno));
+    if (mensagens?.length) partes.push(blocoDeMensagens("dev", mensagens));
+  } else partes.push(fimDoRetorno({ ...retorno, itens: [...[retorno.itens].flat(), ...(mensagens ?? [])] }));
+  partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", "Não faça commit nem push: o servidor commita.", SEM_ATALHO,
+    "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`."].join("\n"));
+  return partes.join("\n\n");
 }
 
 // As voltas do QA, do Review, da decisão do dono e as da PR (CI e comentários): a fase em que o Dev olha o card inteiro.
@@ -164,7 +197,9 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 // `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos }) {
+// `situacao`: o bloco "Situação agora" (situacao.mjs).
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao }) {
+  if (etapa === "dev" && retorno?.origem === "dono" && !conflitos?.length) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao });
   const partes = [];
   const skill = ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
@@ -180,10 +215,11 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   }
   if (nota) partes.push(nota);
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
+  if (situacao) partes.push(situacao);
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
-  if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));
+  if (msgs.length) partes.push(blocoDeMensagens(etapa, msgs));
   if (etapa === "dev" && volta) {
     // Os itens que seguem abertos vêm antes da saída da checagem que falhou depois deles.
     for (const r of [volta.pendente, volta]) {

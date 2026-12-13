@@ -534,3 +534,82 @@ test("gerarUnitsDoCheckout: as units saem do servico.mjs que está no disco, nã
   writeFileSync(join(motor, "ops", "operacao", "servico.mjs"), 'export function gerarUnits() { throw new Error("template quebrado"); }\n');
   assert.throws(() => gerarUnitsDoCheckout({ motor, workspace: "/w", saida, node: process.execPath }), /template quebrado/);
 });
+
+const lerDeploy = (c) => JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8"));
+
+test("aplicando está no arquivo quando o restart roda e some no fim bom", async (t) => {
+  const c = montar(t), s = sistema();
+  let visto = null;
+  const executar = (cmd, args, o) => {
+    if (cmd === "systemctl" && args.includes("restart")) visto = lerDeploy(c).aplicando ?? null;
+    return s.executar(cmd, args, o);
+  };
+  const { o } = opcoes(c, s, { executar, agora: Date.parse("2026-12-01T12:00:00Z") });
+  await rodarDeploy(o);
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 7;\n" }, "Change a");
+  const r = await rodarDeploy(o);
+  assert.equal(r.status, "ok");
+  assert.deepEqual(visto, { sha: git(c.raiz, "rev-parse", "HEAD"), desde: "2026-12-01T12:00:00.000Z" });
+  assert.equal("aplicando" in lerDeploy(c), false);
+  assert.equal("caidos" in lerDeploy(c), false);
+});
+
+test("aplicando some na falha e no esperando", async (t) => {
+  const c = montar(t), s = sistema();
+  let ocupado = false;
+  const { o } = opcoes(c, s, { ocupado: () => ({ ocupado }) });
+  await rodarDeploy(o);
+  c.empurrar({ "site/servidor/a.mjs": "export const a = ;\n" }, "Break a");
+  assert.equal((await rodarDeploy(o)).status, "falhou");
+  assert.equal("aplicando" in lerDeploy(c), false);
+  assert.ok(lerDeploy(c).falhou);
+  // Rastro velho de um deploy que morreu no meio não sobrevive ao "esperando".
+  const f = join(c.raiz, ".git", "brain-deploy.json");
+  writeFileSync(f, JSON.stringify({ ...lerDeploy(c), falhou: undefined, aplicando: { sha: "x", desde: "2026-12-01T00:00:00.000Z" } }));
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 8;\n" }, "Fix a");
+  ocupado = true;
+  assert.equal((await rodarDeploy(o)).status, "esperando");
+  assert.equal("aplicando" in lerDeploy(c), false);
+  assert.ok(lerDeploy(c).esperando);
+});
+
+test("caidos guarda o serviço que não voltou e o deploy bom seguinte tira", async (t) => {
+  let derrubar = true, soGateway = false;
+  const c = montar(t), s = sistema({ falhar: (cmd, args) => derrubar && cmd === "systemctl" && args.includes("is-active") && (!soGateway || args.at(-1).includes("gateway")) });
+  const { o } = opcoes(c, s);
+  await rodarDeploy(o);
+  c.empurrar({ "ops/canal/telegram.mjs": "export const t = 2;\n" }, "Change telegram");
+  assert.equal((await rodarDeploy(o)).status, "caiu");
+  assert.deepEqual(lerDeploy(c).caidos, ["gateway"]);
+  assert.equal("aplicando" in lerDeploy(c), false);
+  // Um deploy que falha depois não apaga o aviso do serviço caído do anterior.
+  c.empurrar({ "site/servidor/a.mjs": "export const a = ;\n" }, "Break a");
+  assert.equal((await rodarDeploy(o)).status, "falhou");
+  assert.deepEqual(lerDeploy(c).caidos, ["gateway"]);
+  // Nem um deploy bom que não mexe nele, com ele ainda parado.
+  soGateway = true;
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 4;\n" }, "Fix a");
+  assert.equal((await rodarDeploy(o)).status, "ok");
+  assert.deepEqual(lerDeploy(c).caidos, ["gateway"]);
+  derrubar = false;
+  c.empurrar({ "ops/canal/telegram.mjs": "export const t = 3;\n", "site/servidor/a.mjs": "export const a = 1;\n" }, "Change telegram again");
+  assert.equal((await rodarDeploy(o)).status, "ok");
+  assert.equal("caidos" in lerDeploy(c), false);
+});
+
+test("erro ao gravar aplicando não impede o deploy", async (t) => {
+  const c = montar(t), s = sistema();
+  const tmp = join(c.raiz, ".git", "brain-deploy.json.tmp");
+  // Uma pasta no lugar do temporário faz toda gravação do estado falhar até o restart.
+  const executar = (cmd, args, op) => {
+    if (cmd === "systemctl" && args.includes("restart")) rmSync(tmp, { recursive: true, force: true });
+    return s.executar(cmd, args, op);
+  };
+  const { o } = opcoes(c, s, { executar });
+  await rodarDeploy(o);
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 9;\n" }, "Change a");
+  mkdirSync(tmp);
+  const r = await rodarDeploy(o);
+  assert.equal(r.status, "ok");
+  assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
+});
