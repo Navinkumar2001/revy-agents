@@ -606,6 +606,48 @@ test('esteira: plano para aprovar vem renderizado, sem HTML do modelo, e Aprovar
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/aprovar').corpo, { numero: 7 });
 });
 
+// O clique não espera o servidor: o cartão de trabalho entra na hora, e some quando a etapa aparece com os passos dela.
+test('esteira: Aprovar mostra o cartão trabalhando no clique, e erro devolve a aprovação', sem, async (t) => {
+  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO }, PARA_APROVAR) };
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
+  let soltar, resposta = { status: 500, contentType: 'application/json', body: JSON.stringify({ erro: 'Não deu.' }) };
+  await r.p.route('**/api/esteira/aprovar', async (rota) => { await new Promise((ok) => { soltar = ok; }); await rota.fulfill(resposta); });
+  const aprovar = r.p.getByRole('button', { name: 'Aprovar', exact: true }), cartao = r.p.locator('#esteira-ponta .es-espera .cv-cartao[data-estado=trabalhando]');
+  await aprovar.click();
+  await cartao.waitFor(); // a resposta ainda está presa
+  assert.match(await cartao.innerText(), /Trabalhando\s+Começando…/);
+  assert.equal(await aprovar.isVisible(), false);
+  soltar();
+  await cartao.waitFor({ state: 'detached' });
+  assert.equal(await aprovar.isEnabled(), true);
+  resposta = { status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) };
+  await aprovar.click(); await cartao.waitFor();
+  estado.card = CARD({}, { estado: 'na-fila', atualizado: new Date().toISOString() }); soltar();
+  await r.p.locator('#faixa-esteira [aria-current="step"]', { hasText: 'Fazer' }).waitFor();
+  assert.equal(await cartao.count(), 1);
+  assert.equal(await r.p.locator('.es-aprovacao').count(), 0);
+  await foto(r.p, 'comecando.png');
+});
+
+test('esteira: na lista, o card trabalhando leva o ponto vermelho e o texto', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD() }) });
+  const item = r.p.locator('.hist-item.respondendo'); await item.waitFor();
+  assert.match(await item.locator('.hist-meta').innerText(), /trabalhando/);
+  await r.p.emulateMedia({ reducedMotion: 'no-preference' });
+  const cor = await item.evaluate((li) => [getComputedStyle(li, '::after').backgroundColor, getComputedStyle(li.querySelector('.hist-agora')).color, getComputedStyle(li, '::before').animationName]);
+  assert.equal(cor[0], cor[1]); assert.equal(cor[2], 'hist-onda');
+  assert.equal(await item.locator('.hist-apagar').isVisible(), false);
+  assert.equal(await r.p.locator('#esteira-ponta .es-espera').count(), 0); // a etapa tem o cartão dela
+  await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await foto(r.p, 'lista-trabalhando.png');
+});
+
+test('esteira: card parado pelo limite diz quando continua', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'na-fila', motivo: 'limite da conta pessoal', retomarEm: new Date(Date.now() + 3600_000).toISOString() }) }) });
+  await r.p.locator('#esteira-ponta .es-espera').waitFor();
+  assert.match(await r.p.locator('#esteira-ponta .es-espera').innerText(), /O limite de uso acabou\. Continuo sozinho .*\d\d:\d\d\./);
+  assert.equal(await r.p.locator('#esteira-ponta .cv-cartao').count(), 0);
+});
+
 test('esteira: Pedir mudança manda o texto para /api/esteira/mudar', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) }) });
   await r.p.getByRole('button', { name: 'Pedir mudança' }).click();

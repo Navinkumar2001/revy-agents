@@ -12,7 +12,7 @@ import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoCla
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { comentarioHtml, faixaHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { comentarioHtml, esperaDoCard, faixaHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -359,7 +359,7 @@ function renderHist() {
       const zap = canalDeZap(e.canal), meta = elemento('span', undefined, 'hist-meta');
       if (zap) { meta.append(iconeZap(e.canal), elemento('span', quandoRelativo(e.quando))); abrir.setAttribute('aria-label', `${e.titulo}, ${NOME_CANAL[e.canal]}, ${quandoRelativo(e.quando)}`); }
       else meta.textContent = quandoRelativo(e.quando);
-      if (emCurso.has(e.id)) meta.append(elemento('span', ' · respondendo…'));
+      if (emCurso.has(e.id)) meta.append(elemento('span', cartoes.has(e.id) ? 'trabalhando' : 'respondendo', 'hist-agora'));
       else if (prontas.has(e.id)) meta.append(elemento('span', ' · resposta nova'));
       else if (falhas.has(e.id)) meta.append(elemento('span', ' · não enviada'));
       abrir.append(elemento('span', e.titulo, 'hist-titulo'), meta);
@@ -1641,6 +1641,9 @@ function pintarEsteira() {
   }
   if (card.estado === 'cancelado') ponta.append(elemento('p', 'Card cancelado.', 'es-nota'));
   if (card.estado === 'feito') ponta.append(elemento('p', 'Card concluído.', 'es-nota'));
+  // Com a etapa na tela (emCurso), o cartão dela já mostra o trabalho.
+  const espera = emCurso.has(conversa) ? null : esperaDoCard(card);
+  if (espera) ponta.append(falaDeEspera(espera));
   if (temPerguntaAberta(conversa)) pintarPergunta(ponta, card, perguntaAberta);
   if (card.estado === 'spec-para-aprovar') {
     // Uma fala do agente, sem caixa: a tela vai por link (abre em outra aba) e o plano fica num <details>, aberto só quando não há tela.
@@ -1710,6 +1713,16 @@ function mostrarPergunta() {
     const c = $('conversa'), fala = $('esteira-ponta').querySelector('.es-fala:last-of-type'); if (!fala) return;
     c.scrollTop += fala.getBoundingClientRect().top - c.getBoundingClientRect().top - 24;
   });
+}
+// O cartão de trabalho antes de a etapa ter passos, para a conversa nunca ficar parada sem sinal.
+function falaDeEspera({ tipo, texto }) {
+  const { fala, corpo } = falaDoAgente(tipo === 'volta' ? texto : '');
+  fala.classList.add('es-espera'); fala.setAttribute('role', 'status');
+  if (tipo === 'volta') return fala;
+  const card = elemento('section', undefined, 'cv-cartao ao-vivo'), topo = elemento('div', undefined, 'cv-cartao-topo');
+  card.dataset.estado = 'trabalhando'; topo.append(elemento('span', 'Trabalhando', 'cv-pilula'), elemento('span', texto, 'cv-cartao-frase'));
+  card.append(topo); corpo.replaceChildren(card);
+  return fala;
 }
 function falaDoAgente(texto) {
   const fala = elemento('div', undefined, 'es-fala'), corpo = elemento('div', undefined, 'cv-corpo');
@@ -1811,12 +1824,19 @@ function campoDeMudanca(caixa, comTela, antes) {
   if (!antes) t.focus();
 }
 // Ação sobre o card: o servidor decide; o resultado volta pela leitura seguinte (que também repinta os botões).
+// Estas fazem o agente voltar a trabalhar: o cartão aparece no clique, sem esperar o servidor. Deu erro, a tela volta como estava.
+const RECOMECA = new Set(['/api/esteira/aprovar', '/api/esteira/mudar', '/api/esteira/retomar']);
 async function agirNoCard(rota, extra = {}) {
   const c = cardAtual; if (!c) return;
-  for (const b of $('esteira-ponta').querySelectorAll('button')) b.disabled = true;
-  let ok = false;
+  const ponta = $('esteira-ponta'), filhos = [...ponta.children];
+  for (const b of ponta.querySelectorAll('button')) b.disabled = true;
+  let ok = false, sinal = null;
+  if (RECOMECA.has(rota)) { for (const x of filhos) x.hidden = true; sinal = falaDeEspera({ tipo: 'trabalhando', texto: 'Começando…' }); ponta.append(sinal); ponta.hidden = false; rolar(true); }
   try { await pedir(rota, { numero: c.card.numero, ...extra }); $('chat-erro').hidden = true; ok = true; }
-  catch (e) { erroDoChat(e.message); }
+  catch (e) {
+    erroDoChat(e.message);
+    if (sinal) { sinal.remove(); for (const x of filhos) x.hidden = false; for (const b of ponta.querySelectorAll('button')) b.disabled = false; }
+  }
   await atualizarCard(true);
   return ok;
 }
@@ -1837,7 +1857,7 @@ async function atualizarCard(forcar = false) {
 }
 function definirCard(r, forcar = false) {
   const { csrf: _, ...dados } = r ?? {};
-  const ass = r ? JSON.stringify(dados) : '';
+  const ass = r ? JSON.stringify([dados, esperaDoCard(dados.card)]) : ''; // a espera muda com a hora, sem o card mudar
   const mudouTudo = Boolean(r) !== Boolean(cardAtual);
   cardAtual = r ? dados : null;
   if (r) cartoes.add(conversa);
@@ -1939,7 +1959,10 @@ function adotarEtapa(t) {
   const id = t.conversa, pendente = digitando(false);
   cartoes.add(id);
   emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true }), remoto: true, claudeCode: true, card: t.card });
-  if (id === conversa) { $('conversa').append(pendente); rolar(); controles(); }
+  if (id === conversa) {
+    const ponta = $('esteira-ponta'); ponta.querySelector('.es-espera')?.remove(); if (!ponta.childElementCount) ponta.hidden = true;
+    $('conversa').append(pendente); rolar(); controles();
+  }
 }
 async function terminarEtapa(id, t) {
   if (emCurso.get(id) !== t) return;

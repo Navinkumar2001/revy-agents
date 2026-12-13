@@ -111,7 +111,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const comentarios = c.estado === "pr-pronta" ? await pendentesDe(c.numero) : [];
     return {
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
-      motivo: c.motivo, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
+      motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null || comentarios.length > 0,
     };
   };
@@ -232,7 +232,12 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
         case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
         case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
         case "/api/esteira/na-frente": return esteira.passarNaFrente(d.numero);
-        case "/api/esteira/aprovar": return { card: await esteira.aprovar(d.numero) };
+        case "/api/esteira/aprovar": {
+          const card = await esteira.aprovar(d.numero);
+          // Não espera o relógio (até 1 min): o tique começa já, em segundo plano. Ele nunca rejeita.
+          tiqueSeLigado(esteira, raiz);
+          return { card };
+        }
         case "/api/esteira/mudar": {
           const etapa = d.etapa === undefined ? "produto" : d.etapa;
           if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");

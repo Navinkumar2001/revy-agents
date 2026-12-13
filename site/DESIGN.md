@@ -88,7 +88,7 @@ importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`,
 - **Tema claro é o principal.** Escuro só por escolha. `tema.js` (no `<head>` de toda página) põe `data-theme="light"` no `<html>` e
   só tira se o `localStorage` guardar a escolha "dark"; o botão "Tema claro/escuro" fica no menu do perfil.
 - **Ação principal invertida**: no escuro, fundo branco e texto preto (`--accent` / `--on-accent`).
-- **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor.
+- **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor. Na lista de conversas, `--error` também marca quem está trabalhando agora: ponto com onda e o texto ao lado, como luz de gravação.
 - **Canvas** (`mapa.mjs`) lê os papéis do CSS e repinta no evento `revy-tema`. O tipo do nó é dito pela forma.
 - Projetos escolhem a cor do crachá entre os tons da paleta (Branco a Preto).
 

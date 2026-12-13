@@ -56,6 +56,15 @@ test('módulo desligado: as rotas dão 404 e o servidor não tem esteira', async
   assert.equal((await post(url, '/api/esteira/criar', dono, csrf, {})).status, 404);
 });
 
+test('aprovar já chama o tique: a etapa não espera o relógio de um minuto', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  assert.equal((await post(url, '/api/esteira/aprovar', dono, csrf, { numero: 1 })).status, 200);
+  assert.deepEqual(chamadas.filter(([n]) => n === 'aprovar' || n === 'tique').map(([n]) => n), ['aprovar', 'tique']);
+});
+
 test('colaborador leva 403 nas leituras e nas escritas', async (t) => {
   const raiz = await fixture(t);
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
