@@ -2217,12 +2217,22 @@ const GRAVAR_FALAS = () => {
     antes = new Set(chaves); nos = new Set(falas);
     const f = { falas: chaves, fim: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight) }, k = JSON.stringify(f);
     if (k !== ultimo) { window.__q.push(f); ultimo = k; }
-    if (!window.__parar) requestAnimationFrame(passo);
   };
-  passo();
+  // A foto sai do que vai ser pintado: depois de todos os requestAnimationFrame do quadro (a tela também rola num deles, como
+  // mostrarPergunta) e do layout. O ResizeObserver roda nesse ponto; a sonda muda de largura a cada quadro para ele disparar.
+  const sonda = document.createElement('div'); sonda.style.cssText = 'position:fixed;top:0;left:0;height:1px;pointer-events:none'; document.body.append(sonda);
+  new ResizeObserver(() => passo()).observe(sonda);
+  let largura = 1;
+  const quadro = () => { if (window.__parar) return; largura = 3 - largura; sonda.style.width = `${largura}px`; requestAnimationFrame(quadro); };
+  passo(); quadro();
 };
 // Quem responde está lendo a última fala: a conversa parte do fim, com as entradas já assentadas.
-const irAoFim = async (p) => { await p.waitForTimeout(600); await p.evaluate(() => { const c = document.getElementById('conversa'); c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }); }); await p.waitForTimeout(100); };
+const semEntrar = (p) => p.waitForFunction(() => !document.getAnimations().some((a) => a.animationName === 'entra' && a.playState === 'running'));
+const umQuadro = (p) => p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+const irAoFim = async (p) => { await semEntrar(p); await p.evaluate(() => { const c = document.getElementById('conversa'); c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }); }); await umQuadro(p); };
+// O clique vai direto no botão: o click() do Playwright rola a conversa até ele quando ele passa da tela, e essa rolagem (dele, não
+// da página) aparecia como pulo.
+const clicar = (l) => l.evaluate((b) => b.click());
 const pararDeGravar = (p) => p.evaluate(() => { window.__parar = true; return { quadros: window.__q, pisca: [...new Set(window.__pisca)] }; });
 const HISTORIA = Array.from({ length: 8 }, (_, i) => [{ role: 'user', texto: `pedido ${i}` }, { role: 'assistant', texto: `resposta ${i}\n\n${'linha comprida de texto. '.repeat(12)}` }]).flat();
 // `seq` entra no fim da conversa e, do quadro em que entrou em diante, fica junta, na ordem, cada fala uma vez só (digitando e
@@ -2273,11 +2283,14 @@ test('esteira: responder a pergunta por opção não pisca nem tira as falas do 
   await r.p.locator('.es-opcao', { hasText: 'Reusar' }).waitFor();
   await irAoFim(r.p);
   await r.p.evaluate(GRAVAR_FALAS);
-  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
-  await r.p.locator('.es-opcao', { hasText: 'Lista' }).click();
-  await r.p.locator('.es-enviar').click();
+  await clicar(r.p.locator('.es-opcao', { hasText: 'Reusar' }));
+  await clicar(r.p.locator('.es-opcao', { hasText: 'Lista' }));
+  await clicar(r.p.locator('.es-enviar'));
   await r.p.locator('#conversa > .cv-msg.user', { hasText: 'Lista' }).waitFor();
-  await r.p.waitForTimeout(3500); // passa uma leitura de 3 s do card
+  // Passam duas leituras do card depois da troca: a de 3 s não desfaz nada.
+  const lidas = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  while (r.gets.filter((g) => g.startsWith('/api/esteira/card')).length < lidas + 2) await r.p.waitForTimeout(100);
+  await semEntrar(r.p); await umQuadro(r.p);
   const { quadros, pisca } = await pararDeGravar(r.p);
   assert.deepEqual(pisca, [], 'fala que já estava na tela entrou de novo');
   semPulo(quadros, ['A:Qual abordagem?', 'U:Reusar', 'A:Quais telas?']); // a segunda pergunta vem junto da primeira resposta
@@ -2300,9 +2313,9 @@ test('agente: responder por opção não pisca nem tira as falas do lugar', { ..
   r.travar(() => new Promise((ok) => setTimeout(ok, 1000)));
   await irAoFim(r.p);
   await r.p.evaluate(GRAVAR_FALAS);
-  await r.p.locator('.cv-perg-opcao', { hasText: 'Azul' }).click();
+  await clicar(r.p.locator('.cv-perg-opcao', { hasText: 'Azul' }));
   await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
-  await r.p.waitForTimeout(1500);
+  await semEntrar(r.p); await umQuadro(r.p);
   const { quadros, pisca } = await pararDeGravar(r.p);
   assert.deepEqual(pisca, [], 'fala que já estava na tela entrou de novo');
   semPulo(quadros, ['A:Escolha uma:', 'U:Azul']);
