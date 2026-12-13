@@ -349,7 +349,7 @@ test("a pergunta respondida e a resposta viram falas da conversa, sem a marca de
   await ate(async () => (await tipos(banco, card.numero, "pergunta")).length === 1);
   const antes = m.regs.length;
   await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Q1?": "A (Recommended)", "Q2?": "B" }, anexos: [foto] });
-  assert.deepEqual(m.regs.slice(antes, antes + 4).map(([, c]) => c.mensagens[0]), [
+  assert.deepEqual(m.regs.slice(antes, antes + 4).map(([, c]) => { const { quando, ...fala } = c.mensagens[0]; return fala; }), [
     { role: "assistant", texto: "Q1?" }, { role: "user", texto: "A" },
     { role: "assistant", texto: "Q2?" }, { role: "user", texto: "B", anexos: [{ nome: "recebido-2026-12-13-foto.png" }] },
   ]);
@@ -805,7 +805,8 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   await m.esteira.ocioso();
   assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: false }, "sem etapa viva, nada a interromper");
   const parado = await cardEm(m, banco, { estado: "travou" });
-  assert.deepEqual(await m.esteira.mensagem({ numero: parado.numero, texto: "guardada" }), { entregue: false });
+  assert.deepEqual(await m.esteira.mensagem({ numero: parado.numero, texto: "guardada" }), { entregue: false, reaberta: true });
+  assert.equal((await lerCard(banco, parado.numero)).estado, "na-fila", "card travado: a mensagem vale pelo Retomar");
   assert.deepEqual((await tipos(banco, parado.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
 });
 
@@ -2713,4 +2714,83 @@ test("vigiarPRs: comentários além do teto do gh dão um aviso só, nada marcad
   assert.equal((await eventos(banco, card.numero)).filter((e) => e.tipo.startsWith("comentario-")).length, 0);
   assert.equal(gh.de("runsDoCommit").length, 0);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+// 13 dez: com a PR pronta, a mensagem do dono ficava guardada para uma etapa que nunca vinha.
+const DONO_FALA = { texto: "Arrumei.\nCommit: Fix it", textos: ["Entendi, vou arrumar.", "Arrumei.\nCommit: Fix it"], erro: null };
+const prontaCom = async (t, rodar, ciclo = {}) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar, ciclo });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  return { banco, m, card, falas: () => m.regs.flatMap(([, c]) => c.mensagens) };
+};
+
+test("mensagem com a PR pronta: o card volta ao Dev com o texto, ele responde na hora e a PR fica pronta de novo", { skip: semBanco }, async (t) => {
+  const { banco, m, card, falas } = await prontaCom(t, { dev: (o, n) => {
+    if (n === 1) return PADRAO.dev();
+    o.aoEvento({ tipo: "texto", texto: "Entendi, vou arrumar." });
+    return DONO_FALA;
+  } });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "troca o botão para azul" }), { entregue: false, reaberta: true });
+  const fila = await lerCard(banco, card.numero);
+  assert.equal(fila.estado, "na-fila"); assert.equal(fila.etapa, "dev"); assert.equal(fila.volta, 0);
+  await rodada(m);
+  assert.match(m.chamadas[1].texto, /O dono viu o resultado pronto e escreveu na conversa:\n- troca o botão para azul/);
+  assert.deepEqual(falas().slice(-3).map((x) => [x.role, x.texto]), [["user", "troca o botão para azul"], ["assistant", "Entendi, vou arrumar."], ["assistant", "Arrumei."]]);
+  assert.ok(falas().every((x) => Number.isFinite(x.quando)), "cada fala leva a hora: a tela põe os relatórios no lugar");
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(m.checagens.length, 2); assert.equal(m.entregas.length, 2);
+});
+
+test("mensagem com a PR pronta que é só pergunta: responde uma vez, sem checagem nem PR de novo", { skip: semBanco }, async (t) => {
+  let vez = 0;
+  const { banco, m, card, falas } = await prontaCom(t, { dev: (o, n) => {
+    if (n === 1) return PADRAO.dev();
+    o.aoEvento({ tipo: "texto", texto: "Mudei só a tela de relatórios." });
+    return { texto: "Mudei só a tela de relatórios.", textos: ["Mudei só a tela de relatórios."], erro: null };
+  } }, { commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  await m.esteira.mensagem({ numero: card.numero, texto: "o que mudou?" });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(falas().filter((x) => x.texto === "Mudei só a tela de relatórios.").length, 1);
+  assert.equal(m.checagens.length, 1); assert.equal(m.entregas.length, 1);
+  // A segunda pergunta continua a mesma conversa do Claude.
+  await m.esteira.mensagem({ numero: card.numero, texto: "e o botão?" });
+  await rodada(m);
+  assert.equal(m.chamadas[2].primeira, false); assert.equal(m.chamadas[2].sessao, m.chamadas[1].sessao);
+});
+
+test("mensagem com a PR já mergeada no GitHub: o card fecha na hora e diz que terminou", { skip: semBanco }, async (t) => {
+  const { banco, m, card } = await prontaCom(t, {}, { estadoDaPR: async () => "mergeada" });
+  await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi" }), (e) => e.status === 409 && /já terminou/.test(e.message));
+  assert.equal((await lerCard(banco, card.numero)).estado, "feito");
+});
+
+test("Mandar na main com conflito: o card volta ao Dev com os arquivos, avisa na conversa, e marcador sobrando devolve de novo", { skip: semBanco }, async (t) => {
+  let commits = 0;
+  const { banco, m, card, falas } = await prontaCom(t, {}, {
+    mandarNaPadrao: async () => ({ erro: "Não enviei para a main: conflito.", conflito: true }),
+    trazerPadrao: async () => ({ conflitos: ["site/tela.css"] }),
+    commitarCard: async () => (++commits === 2 ? { mudou: false, conflitos: ["site/tela.css"] } : { mudou: true }),
+  });
+  assert.equal((await m.esteira.mandarNaMain(card.numero)).estado, "na-fila");
+  assert.match(falas().at(-1).texto, /deu conflito\. Vou arrumar/);
+  await rodada(m);
+  assert.match(m.chamadas[1].texto, /O servidor já começou a junção[\s\S]*- site\/tela\.css/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  await rodada(m);
+  assert.match(m.chamadas[2].texto, /Ele tocou em Mandar na main[\s\S]*Ainda há conflito com a branch padrão:\n- site\/tela\.css/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("mensagem com o plano esperando aprovação vale pelo Mudar o plano", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, { estado: "spec-para-aprovar", etapa: "aprovacao" });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "quero em PDF" }), { entregue: false, reaberta: true });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(m.chamadas[0].etapa, "produto"); assert.match(m.chamadas[0].texto, /quero em PDF/);
+  await m.esteira.ocioso();
 });

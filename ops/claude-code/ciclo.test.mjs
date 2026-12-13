@@ -868,6 +868,37 @@ test('mandarNaPadrao: worktree do card removida pela limpeza volta pelo preparar
   assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
 });
 
+test('card em conflito com a main: trazerPadrao deixa a junção aberta, marcador não vira commit, e resolvido chega na main', async (t) => {
+  const { origem, cl } = entrega(t), tmp = join(origem, '..');
+  const CLIENTE = { esteira: { donosMain: ['gacherubini'], orgsBarradas: [] } };
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), 'do card\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  assert.deepEqual(await cl.trazerPadrao({ conversa: CONVERSA }), { conflitos: [] }, 'sem conflito não mexe');
+  const outro = join(tmp, 'outro'); git(tmp, 'clone', '-q', origem, outro);
+  const empurrar = (texto) => {
+    writeFileSync(join(outro, 'm.txt'), texto); git(outro, 'add', '-A');
+    git(outro, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '-m', 'm da main'); git(outro, 'push', '-q', 'origin', 'HEAD:main');
+  };
+  empurrar('da main\n');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: CLIENTE });
+  assert.equal(r.conflito, true); assert.match(r.erro, /conflita/);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '', 'a tentativa não deixa nada pela metade');
+  assert.deepEqual(await cl.trazerPadrao({ conversa: CONVERSA }), { conflitos: ['m.txt'] });
+  assert.match(readFileSync(join(p.cwd, 'm.txt'), 'utf8'), /<<<<<<</);
+  assert.deepEqual(await cl.commitarCard({ conversa: CONVERSA, resumo: 'Join main' }), { mudou: false, conflitos: ['m.txt'] });
+  assert.deepEqual(await cl.trazerPadrao({ conversa: CONVERSA }), { conflitos: ['m.txt'] }, 'a junção aberta segue a mesma');
+  // Resolvido do jeito do card: nada muda no índice, e a junção fecha assim mesmo.
+  writeFileSync(join(p.cwd, 'm.txt'), 'do card\n');
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'Join main' })).mudou, true);
+  // A main anda de novo noutro arquivo: o rebase tropeçaria no conflito já resolvido; a junção passa.
+  writeFileSync(join(outro, 'n.txt'), 'n\n'); empurrar('da main\n');
+  const fim = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: CLIENTE });
+  assert.equal(fim.erro, undefined, JSON.stringify(fim)); assert.equal(fim.main, 'main');
+  assert.equal(git(origem, 'show', 'main:m.txt'), 'do card');
+  assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('n.txt'));
+});
+
 test('mandarNaPadrao: push recusado na main volta { erro }, sem PR rascunho', async (t) => {
   const { origem, cl, gh } = entrega(t);
   writeFileSync(join(origem, 'hooks', 'pre-receive'), '#!/bin/sh\nwhile read o n ref; do\n  if [ "$ref" = "refs/heads/main" ]; then echo "main protegida" >&2; exit 1; fi\ndone\nexit 0\n', { mode: 0o755 });

@@ -136,6 +136,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse();
     const segredos = avisos.length ? segredosPadrao() : [];
+    // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele.
+    const saiuEm = (etapa) => todos.findLast((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa))?.quando ?? null;
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
@@ -146,6 +148,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       criterios: qa ? lerQa(qa).criterios : [],
       achados: review ? lerReview(review).achados : [],
       prints: pasta ? listarPrints(pasta) : [],
+      relatorios: { qa: saiuEm("qa"), review: saiuEm("review") },
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
       // Mascarados: um aviso pode trazer a mensagem de erro de um push (publicar no brain), com token na URL.
@@ -230,7 +233,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       switch (caminho) {
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
-        case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
+        case "/api/esteira/mensagem": {
+          const r = await esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
+          if (r?.reaberta) tiqueSeLigado(esteira, raiz); // o card parado voltou à fila: começa já, sem esperar o relógio
+          return r;
+        }
         case "/api/esteira/na-frente": return esteira.passarNaFrente(d.numero);
         case "/api/esteira/aprovar": {
           const card = await esteira.aprovar(d.numero);
@@ -245,7 +252,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
         }
         case "/api/esteira/cancelar": return { card: await esteira.cancelar(d.numero) };
         case "/api/esteira/main": {
-          try { return { card: await esteira.mandarNaMain(d.numero) }; } catch (e) { return como409(e); }
+          try {
+            const card = await esteira.mandarNaMain(d.numero);
+            if (card?.estado === "na-fila") tiqueSeLigado(esteira, raiz); // conflito com a main: o agente já foi arrumar
+            return { card };
+          } catch (e) { return como409(e); }
         }
         case "/api/esteira/decidir": {
           if (d.decisao !== "manter" && d.decisao !== "descartar") throw erro(400, "Decisão inválida.");

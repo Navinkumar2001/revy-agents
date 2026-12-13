@@ -1152,6 +1152,21 @@ test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do
   assert.match(nomes[0], /R2/);
 });
 
+// 13 dez: o QA ficava sempre no fim, e a mensagem mandada depois dele aparecia em cima.
+test('esteira: com a PR pronta, a mensagem nova fica embaixo do QA e do Review, que não saem do lugar', sem, async (t) => {
+  const criterios = [{ numero: 1, passou: true, titulo: 'Abre a tela', evidencia: 'viu', prints: [] }], achados = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }];
+  const card = CARD({ criterios, achados, arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, podeMandarNaMain: true, relatorios: { qa: '2026-12-10T14:00:00Z', review: '2026-12-10T14:05:00Z' } }, { estado: 'pr-pronta', etapa: 'review' });
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: stubEsteira({ card }) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#pedido').fill('arruma e manda'); await r.p.locator('#enviar').click();
+  await r.p.locator('#conversa > .es-relatorio.es-review').waitFor();
+  const ordem = await r.p.locator('#conversa').evaluate((c) => [...c.querySelectorAll('.cv-msg, .es-qa, .es-review, #esteira-ponta')].map((x) => x.id || (x.matches('.es-qa') ? 'qa' : x.matches('.es-review') ? 'review' : x.innerText.trim())));
+  assert.deepEqual(ordem, ['Fazer a tela X', 'qa', 'review', 'arruma e manda', 'esteira-ponta']);
+  assert.equal(await r.p.locator('.es-qa').count(), 1);
+  await r.p.screenshot({ path: process.env.FOTO_CARD || undefined });
+  assert.deepEqual(r.erros, []);
+});
+
 test('esteira: card travado com discordância pede a decisão e Descartar achado faz POST em /api/esteira/decidir', sem, async (t) => {
   const discordancias = [{ achado: 'R2', motivo: 'O código já trata isso', local: 'b.js', texto: 'grave' }];
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ discordancias, podeRetomar: false }, { estado: 'travou', motivo: 'O Dev discorda do achado R2. Decida no card.' }) }) });

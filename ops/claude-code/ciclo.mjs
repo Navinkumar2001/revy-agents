@@ -309,11 +309,42 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       }
       // Só imagens novas: nada ficou no índice, não há o que commitar.
       sujo = (await exigirWt(e, ["diff", "--cached", "--name-only"])).length > 0;
-      if (sujo) await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      // Junção aberta (trazerPadrao) resolvida do jeito que a branch já estava: nada no índice, e o commit dela ainda falta.
+      if (sujo || (await juntando(e))) await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+    } else if (await juntando(e)) {
+      await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
     }
     const base = e.base;
     const n = (await gitWt(e, ["rev-list", "--count", `${base}..HEAD`])).stdout.trim();
     return { sujo, adiante: Number(n) > 0, foraDoCommit };
+  }
+
+  const juntando = async (e) => (await gitWt(e, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"])).status === 0;
+  const emConflito = async (e) => (await exigirWt(e, ["diff", "--name-only", "--diff-filter=U", "-z"])).split("\0").filter(Boolean);
+  // Dos arquivos em conflito, os que ainda têm marcador do git ou sumiram sem decisão.
+  const comMarcador = (e, arquivos) => arquivos.filter((f) => {
+    try { return /^(<{7}|>{7})( |$)/m.test(readFileSync(join(e.worktree, f), "utf8")); } catch { return false; }
+  });
+
+  // Card com PR: se a padrão do origin andou e conflita com ele, deixa a junção aberta na worktree, para o Dev resolver os
+  // arquivos e o servidor commitar (o Claude não commita). Sem conflito, não mexe em nada. `{ conflitos: [arquivos] }`.
+  async function trazerPadrao({ conversa }) {
+    let e = ler(conversa);
+    if (!e?.branch || e.escrita !== true || e.repoTravado) return { conflitos: [] };
+    try {
+      if (!e.worktree || !existsSync(e.worktree)) { await preparar({ conversa }); e = ler(conversa); }
+      conferirPonteiro(e);
+      if (await juntando(e)) return { conflitos: await emConflito(e) };
+      if (!e.padrao) return { conflitos: [] };
+      const alvo = `origin/${e.padrao}`;
+      await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+      // Só pergunta se conflita: 0 junta limpo, 1 conflita.
+      if ((await gitWt(e, ["merge-tree", "--write-tree", "HEAD", alvo])).status !== 1) return { conflitos: [] };
+      const m = await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      const conflitos = m.status === 0 ? [] : await emConflito(e);
+      if (m.status !== 0 && !conflitos.length) { await gitWt(e, ["merge", "--abort"]); return { conflitos, erro: fim(m.stderr || m.stdout, 300) }; }
+      return { conflitos };
+    } catch (erro) { return { conflitos: [], erro: String(erro?.message ?? erro) }; }
   }
 
   // Merge da branch atual da raiz na worktree da conversa. Conflito: aborta e devolve o erro (nada é juntado).
@@ -446,8 +477,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   async function enviarNaPadrao(e, resumo, { semPR = false } = {}) {
     const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);
     if (!dest.ok) return { erro: dest.erro };
-    const volta = async (motivo) => {
-      if (semPR) return { erro: `Não enviei para a ${e.padrao}: ${motivo}.` };
+    const volta = async (motivo, conflito = false) => {
+      if (semPR) return { erro: `Não enviei para a ${e.padrao}: ${motivo}.`, ...(conflito && { conflito }) };
       const r = await abrirOuAtualizarPR(e.worktree, e, resumo);
       return r.pr ? { ...r, aviso: `Não enviei para a ${e.padrao}: ${motivo}. Abri o PR rascunho.` } : r;
     };
@@ -462,7 +493,13 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         const conflito = /CONFLICT/.test(rb.stdout + rb.stderr) || (await gitWt(e, ["diff", "--name-only", "--diff-filter=U"])).stdout.trim() !== "";
         const ab = await gitWt(e, ["rebase", "--abort"]);
         if (ab.status !== 0) return { erro: `Não consegui desfazer o rebase da conversa: ${fim(ab.stderr || ab.stdout, 200)}. Nada foi enviado.` };
-        return volta(conflito ? "a main andou no GitHub com mudança que conflita com esta conversa" : `o rebase sobre a ${e.padrao} falhou: ${fim(rb.stderr || rb.stdout, 200)}`);
+        if (!conflito) return volta(`o rebase sobre a ${e.padrao} falhou: ${fim(rb.stderr || rb.stdout, 200)}`);
+        // Conflito já resolvido numa junção (trazerPadrao): o rebase a desfaz e tropeça de novo; a junção comum passa.
+        const m = semPR ? await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e)))) : { status: 1 };
+        if (m.status !== 0) {
+          if (semPR) await gitWt(e, ["merge", "--abort"]);
+          return volta(`a ${e.padrao} andou no GitHub com mudança que conflita com esta conversa`, true);
+        }
       }
     }
     let args;
@@ -483,6 +520,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!e?.worktree) return { mudou: false };
     try {
       const antes = (await gitWt(e, ["rev-parse", "HEAD"])).stdout.trim();
+      // Junção com marcador sobrando não vira commit: quem chama devolve os arquivos ao Dev.
+      const conflitos = (await juntando(e)) ? comMarcador(e, await emConflito(e)) : [];
+      if (conflitos.length) return { mudou: false, conflitos };
       await commitar(e, resumo);
       const depois = (await exigirWt(e, ["rev-parse", "HEAD"])).trim();
       if (depois === antes) return { mudou: false };
@@ -728,5 +768,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }
