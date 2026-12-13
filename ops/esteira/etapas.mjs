@@ -20,6 +20,21 @@ export function skillsDaEtapa(etapa, card) {
   const skills = SKILLS_DA_ETAPA[etapa] ?? [];
   return { abertura: skills[0] ?? null, skills };
 }
+// O último fecho do QA ou do Review (aprovou, ou devolveu ao Dev) e o commit que ele olhou: o `cabeca` da última checagem verde
+// antes dele. `arquivado`: o nome com que o relatório dele foi guardado pelo primeiro começo novo da etapa depois do fecho (null se
+// esse começo não disse; undefined se ainda não houve). Card que depois disso virou cuidadosa confere tudo de novo: null.
+export function rodadaAnterior(lidos, etapa) {
+  const fecho = (e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa);
+  const i = lidos.findLastIndex(fecho);
+  if (i < 0) return null;
+  const commit = lidos.slice(0, i).findLast(verde)?.dados?.cabeca;
+  const depois = lidos.slice(i + 1);
+  if (!commit || depois.some((e) => e.tipo === "nivel" && e.dados?.para === "cuidadosa" && e.dados?.de !== "cuidadosa")) return null;
+  const itens = (lidos[i].tipo === "volta" ? lidos[i].dados.itens : lidos[i].dados?.[etapa === "qa" ? "criterios" : "achados"]) ?? [];
+  const comeco = depois.find((e) => e.tipo === "etapa" && e.dados?.etapa === etapa && e.dados?.nova);
+  return { commit, rodada: lidos.filter(fecho).length, [etapa === "qa" ? "criterios" : "achados"]: itens, arquivado: comeco ? comeco.dados.arquivado ?? null : undefined };
+}
+
 // Vêm dentro do binário do claude: não existem como arquivo.
 export const EMBUTIDAS = Object.freeze(["run", "security-review"]);
 export const COM_O_DONO = Object.freeze(["grill", "produto", "design"]);
@@ -61,8 +76,17 @@ const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra
 const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
 const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
+function soOQueMudouNoQa({ arquivo, commit, rodada, criterios = [] }, spec) {
+  const falhos = criterios.filter((c) => !c.passou).map((c) => `C${c.numero}`);
+  return [
+    `Você já conferiu este card: o relatório da rodada ${rodada} é ${arquivo}. Veja o que mudou desde ela com \`git diff ${commit}..HEAD\`.`,
+    `Confira, como ${spec} diz, só ${falhos.length ? `${falhos.join(", ")}, que falhou, e ` : ""}os critérios que esse diff pode afetar. Na dúvida, confira.`,
+    `Para cada um dos outros, repita no relatório novo a linha anterior, com o mesmo resultado e o mesmo print, trocando a evidência por \`evidence: from round ${rodada}, not affected: <por quê>\`.`,
+  ];
+}
 // `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
-// designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome), padrao (Review: a branch de comparação).
+// designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome), padrao (Review: a branch de comparação),
+// anterior (QA e Review: { arquivo, commit, rodada, criterios?, achados? } da rodada anterior; com ela, só o que mudou).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
@@ -142,7 +166,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       "Você está na etapa QA do painel, num worktree do repo do card. Não edite o código do repo.",
       `Rode o preparo${preparo} se precisar e suba a app numa porta livre que não seja 8787, 18789 nem 6080 (o navegador bloqueia essas). Use também a skill run para subir e dirigir a app.`,
-      `Verifique cada critério de ${spec} como ele diz.`,
+      ...(extras.anterior ? soOQueMudouNoQa(extras.anterior, spec) : [`Verifique cada critério de ${spec} como ele diz.`]),
       ...(card.tela ? [`Com tela, use o navegador e tire prints com browser_take_screenshot sem \`filename\`: eles caem em ${join(pasta, "prints")}; renomeie com mv para c<N>-<curto>.png.`] : []),
       `Grave ${join(pasta, "qa.md")} em inglês, neste formato (um item por critério do spec, com o número dele):`,
       "## Summary",
@@ -159,7 +183,12 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Você está na etapa Review do painel, num worktree do repo do card. Não edite o código do repo.",
       ...(nivelDo(card) === "cuidadosa"
         ? [`Revise o diff contra ${spec}. Use também as skills ponytail-review e security-review.`]
-        : [`Leia o diff uma vez (\`git diff origin/${extras.padrao || "main"}...HEAD\`) e confira contra ${spec}. Faça você mesmo, sem subagentes e sem abrir code-review nem security-review.`]),
+        : [
+          extras.anterior
+            ? `Você já revisou este card: o relatório anterior é ${extras.anterior.arquivo}. Leia uma vez só o que mudou desde ele (\`git diff ${extras.anterior.commit}..HEAD\`) e confira contra ${spec}. Confira também se cada bloqueante do relatório anterior foi resolvido, e repita no novo os achados que continuam valendo.`
+            : `Leia o diff uma vez (\`git diff origin/${extras.padrao || "main"}...HEAD\`) e confira contra ${spec}.`,
+          "Faça você mesmo, sem subagentes e sem abrir code-review nem security-review.",
+        ]),
       `Grave ${join(pasta, "review.md")} em inglês, neste formato:`,
       "## Findings",
       "- R1 [blocking] src/a.mjs:12 — <texto>",
@@ -239,14 +268,14 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 // `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
 // `situacao`: o bloco "Situação agora" (situacao.mjs).
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
   const skill = abertura && ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior });
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
   } else if (etapa === "review" && abertura) {

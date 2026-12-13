@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -84,6 +84,24 @@ test("pedidoDaEtapa dev normal e cuidadosa: /implement com as proibições; card
     assert.ok(dev(nivel).includes("Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso."));
   }
   assert.equal(dev(undefined), dev("normal"));
+});
+test("rodadaAnterior: o último fecho da etapa, o commit verde antes dele e o relatório guardado pelo começo seguinte", () => {
+  const ev = (tipo, dados = {}) => ({ tipo, dados });
+  const primeira = [ev("checagem", { ok: true, cabeca: "aaa" }), ev("etapa", { etapa: "qa", nova: true }), ev("volta", { origem: "qa", itens: [{ numero: 2, passou: false }] })];
+  assert.equal(rodadaAnterior([], "qa"), null);
+  assert.equal(rodadaAnterior(primeira.slice(0, 2), "qa"), null, "ainda não fechou");
+  assert.equal(rodadaAnterior(primeira, "review"), null);
+  assert.deepEqual(rodadaAnterior(primeira, "qa"), { commit: "aaa", rodada: 1, criterios: [{ numero: 2, passou: false }], arquivado: undefined });
+  const segunda = [...primeira, ev("checagem", { ok: false }), ev("checagem", { ok: true, cabeca: "bbb" })];
+  assert.equal(rodadaAnterior(segunda, "qa").commit, "aaa", "a verde de depois do fecho não é a que ele olhou");
+  const comecou = [...segunda, ev("etapa", { etapa: "qa", nova: true, arquivado: "qa-volta-1.md" }), ev("etapa", { etapa: "qa", nova: true, arquivado: "qa-volta-1-2.md" })];
+  assert.equal(rodadaAnterior(comecou, "qa").arquivado, "qa-volta-1.md", "o do segundo começo é de uma sessão que não fechou");
+  assert.equal(rodadaAnterior([...segunda, ev("etapa", { etapa: "qa", nova: true })], "qa").arquivado, null);
+  const fechou = [...comecou, ev("qa", { criterios: [{ numero: 1, passou: true }] })];
+  assert.deepEqual(rodadaAnterior(fechou, "qa"), { commit: "bbb", rodada: 2, criterios: [{ numero: 1, passou: true }], arquivado: undefined });
+  assert.equal(rodadaAnterior([...fechou, ev("nivel", { de: "normal", para: "cuidadosa" })], "qa"), null);
+  assert.equal(rodadaAnterior([...fechou, ev("nivel", { de: "cuidadosa", para: "cuidadosa" }), ev("nivel", { de: "rapida", para: "normal" })], "qa").rodada, 2);
+  assert.equal(rodadaAnterior([ev("checagem", { ok: true }), ev("qa")], "qa"), null, "checagem de antes de guardar o commit");
 });
 test("pedidoDoDono não muda com o nível", () => {
   const p = (nivel) => pedidoDaEtapa({ card: { pedido: "x", tela: true, nivel }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "dono", itens: ["oi"], ids: ["m1"] } });

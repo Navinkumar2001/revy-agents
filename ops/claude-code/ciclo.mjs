@@ -630,6 +630,13 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return null; }
   }
 
+  // O commit ainda faz parte do que está no worktree do card? false sem worktree ou se o git falhar.
+  async function naBranch({ conversa, commit }) {
+    const e = ler(conversa);
+    if (!e?.worktree || !/^[0-9a-f]{7,64}$/.test(commit ?? "")) return false;
+    try { conferirPonteiro(e); return (await gitWt(e, ["merge-base", "--is-ancestor", commit, "HEAD"])).status === 0; } catch { return false; }
+  }
+
   // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca o repo-travado. Sem cair em PR rascunho:
   // qualquer impedimento volta como { erro }. Empurrou, a PR do card é fechada com um comentário.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
@@ -792,5 +799,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

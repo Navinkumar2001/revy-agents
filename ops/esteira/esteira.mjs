@@ -25,7 +25,7 @@ import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
-  pronta, seguinte, semDescartados, skillsDaEtapa, soResponde, ultimoRetorno, voltaDoReview,
+  pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
@@ -737,7 +737,7 @@ export function criarEsteira({
       const descartados = etapa === "review" ? descartadosDe(lidos) : [];
       // Começo novo do QA ou do Review: a foto dos não rastreados do worktree; no fim, tudo que for novo desde ela sai.
       const conferencia = etapa === "qa" || etapa === "review";
-      let foto = null;
+      let foto = null, arquivado = null;
       if (conferencia && !retomar) {
         // Começo novo logo depois de uma sessão desta mesma etapa que parou sem limpar (erro, travou, Retomar): vale a foto
         // dela, senão o que ela criou entraria na foto nova e chegaria à PR.
@@ -745,7 +745,7 @@ export function criarEsteira({
         let falhou = Array.isArray(foto) ? null : `Não consegui listar os arquivos do worktree antes do ${etapa === "qa" ? "QA" : "Review"}.`;
         // O qa.md ou review.md da rodada anterior não vale para esta: fica guardado com o número da volta (o pronta não o acha).
         if (!falhou) {
-          try { arquivarRelatorio(pastaDeTrabalho(raiz, numero), etapa, card.volta ?? 0); }
+          try { arquivado = arquivarRelatorio(pastaDeTrabalho(raiz, numero), etapa, card.volta ?? 0); }
           catch (e) { falhou = `Não consegui guardar o ${etapa}.md da rodada anterior: ${e.message}`; }
         }
         if (falhou) {
@@ -774,12 +774,13 @@ export function criarEsteira({
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
       if (!gravado && dono !== undefined) { soltar(entrada); return null; }
       if (!gravado) throw erro(404, "Card não encontrado.");
-      await anotar(numero, "etapa", { etapa, despacho, nova: !retomar, ...(foto && { foto }) });
+      await anotar(numero, "etapa", { etapa, despacho, nova: !retomar, ...(foto && { foto }), ...(arquivado && { arquivado: basename(arquivado) }) });
       if (conferencia && !retomar && !entrada.encerrada) await dizer(numero, etapa, LINHAS[etapa]);
       // O mesmo conflito pode levar mais de uma volta: a linha sai uma vez desde a última PR.
       const desdeAPR = lidos.slice(lidos.findLastIndex((e) => e.tipo === "pr") + 1);
       if (conflitos.length && !desdeAPR.some((e) => e.tipo === "andamento" && e.dados?.chave === "conflito")) await dizer(numero, "conflito", LINHAS.conflito);
       const recados = !comDono && lidos[desde]?.dados?.etapa === etapa ? await recadosDaPergunta(gravado, lidos.slice(desde + 1), retomar) : "";
+      const anterior = conferencia ? await conferidoAntes(gravado, etapa, lidos, arquivado) : null;
       if (entrada.encerrada) {
         // Cancelado durante a preparação: o cancelamento pode ter gravado antes deste mudar, então grava de novo.
         if (entrada.encerrada === "cancelada") return mudar(banco, numero, { estado: "cancelado", despacho: null }, { despacho });
@@ -792,7 +793,7 @@ export function criarEsteira({
       const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
-        padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
+        padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos }),
       });
@@ -806,6 +807,18 @@ export function criarEsteira({
       soltar(entrada);
       throw e;
     }
+  }
+
+  // A rodada anterior do QA ou do Review, para esta olhar só o que mudou. null pede a conferência inteira: primeira rodada, Review
+  // da cuidadosa, relatório sumido, ou o commit dela fora da branch. `arquivado`: o relatório que este começo acabou de guardar.
+  async function conferidoAntes(card, etapa, lidos, arquivado) {
+    if (etapa === "review" && nivelDo(card) === "cuidadosa") return null;
+    const antes = rodadaAnterior(lidos, etapa);
+    const nome = antes?.arquivado === undefined ? arquivado : antes.arquivado;
+    if (!antes || !nome) return null;
+    const arquivo = join(pastaDeTrabalho(raiz, card.numero), basename(nome));
+    if (!existsSync(arquivo) || !(await ciclo.naBranch?.({ conversa: card.conversa, commit: antes.commit }))) return null;
+    return { ...antes, arquivo };
   }
 
   // Reaberturas por etapa incompleta desde o último começo novo (não retomado) desta etapa.

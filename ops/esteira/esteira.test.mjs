@@ -79,7 +79,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
   const checagens = [], commits = [], entregas = [], descartes = [], fila = [...checar];
   // Worktree falso: `novos` são os não rastreados, `sujo` diz se há rastreado mudado; `foto: null` faz o naoRastreados falhar.
   // `mudados`: os arquivos do card contra a main (null: o git falhou).
-  const git = { cabeca: "c0ffee", mudados: ["src/a.mjs"], novos: [], sujo: false, foto: true, descartar: null };
+  const git = { cabeca: "c0ffee", naBranch: true, mudados: ["src/a.mjs"], novos: [], sujo: false, foto: true, descartar: null };
   const resultado = (o) => { checagens.push(o); return fila.length ? fila.shift() : { ok: true, saida: "ok", assinatura: "" }; };
   const e = criarEsteira({
     raiz, banco, home, claudeCode: { rodarEtapa },
@@ -101,6 +101,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
       },
       cabecaDoCard: async () => git.cabeca,
       arquivosMudados: async () => git.mudados,
+      naBranch: async ({ commit }) => git.naBranch && commit === git.cabeca,
       estadoDaPR: async () => null,
       mandarNaPadrao: async () => ({ main: "main", commit: "abc1234" }),
       ...ciclo,
@@ -2176,6 +2177,82 @@ test("skill que o nível não usa não trava: sem implement a rápida roda, sem 
     assert.equal(fim.estado, estado, nivel);
     if (estado === "travou") assert.match(fim.motivo, /Falta a skill code-review/);
   }
+});
+
+// QA e Review que reprovam na primeira rodada e passam na segunda.
+const DUAS_RODADAS = () => {
+  let qas = 0, reviews = 0;
+  return {
+    qa: (o) => escrever(o, "qa.md", QA({ 1: "pass", 2: ++qas === 1 ? "fail" : "pass" })),
+    review: (o) => escrever(o, "review.md", ++reviews === 1 ? REVIEW("- R1 [blocking] src/a.mjs:1 — quebra") : REVIEW()),
+  };
+};
+const ATE_O_FIM = async (m) => { for (let i = 0; i < 4; i++) await rodada(m); };
+
+test("segunda rodada: o QA e o Review recebem o relatório e o commit da anterior e só conferem o que mudou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: DUAS_RODADAS() });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await ATE_O_FIM(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.deepEqual(m.chamadas.map((x) => x.etapa), ["dev", "qa", "dev", "qa", "review", "dev", "qa", "review"]);
+  const [qa1, qa2, qa3] = m.chamadas.filter((x) => x.etapa === "qa").map((x) => x.texto);
+  const [rev1, rev2] = m.chamadas.filter((x) => x.etapa === "review").map((x) => x.texto);
+  const pasta = pastaDeTrabalho(m.raiz, card.numero);
+  assert.match(qa1, /Verifique cada critério/);
+  assert.doesNotMatch(qa1, /git diff|from round/);
+  const guardado = (texto, etapa) => texto.match(new RegExp(`${etapa}-volta-[\\d-]+\\.md`))?.[0];
+  for (const [texto, n] of [[qa2, 1], [qa3, 2]]) {
+    assert.doesNotMatch(texto, /Verifique cada critério/);
+    assert.ok(texto.includes("`git diff c0ffee..HEAD`"));
+    assert.ok(texto.includes(`evidence: from round ${n}, not affected:`));
+  }
+  assert.match(qa2, /só C2, que falhou, e os critérios que esse diff pode afetar/);
+  assert.match(readFileSync(join(pasta, guardado(qa2, "qa")), "utf8"), /C2 \[fail\]/);
+  assert.match(qa3, /só os critérios que esse diff pode afetar/);
+  assert.match(readFileSync(join(pasta, guardado(qa3, "qa")), "utf8"), /C2 \[pass\]/);
+  assert.match(rev1, /git diff origin\/main\.\.\.HEAD/);
+  assert.match(rev2, /`git diff c0ffee\.\.HEAD`/);
+  assert.doesNotMatch(rev2, /origin\/main/);
+  assert.match(readFileSync(join(pasta, guardado(rev2, "review")), "utf8"), /R1 \[blocking\]/);
+});
+
+test("segunda rodada: sem o relatório, com o commit fora da branch, ou no Review da cuidadosa, o pedido é o inteiro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const caso of ["sumido", "fora", "cuidadosa", "virou"]) {
+    const rodar = DUAS_RODADAS();
+    const m = montar(t, banco, { etapas: TUDO, rodar: { ...rodar, dev: (o) => {
+      const pasta = o.extraDirs[0];
+      if (caso === "sumido") for (const f of ["qa.md", "review.md"]) rmSync(join(pasta, f), { force: true });
+      if (caso === "virou" && m.chamadas.length > 1) m.git.mudados = ["src/login.mjs"];
+    } } });
+    if (caso === "fora") m.git.naBranch = false;
+    await cardEm(m, banco, { nivel: caso === "cuidadosa" ? "cuidadosa" : "normal" }, { spec: SPEC2 });
+    await ATE_O_FIM(m);
+    const textos = (etapa) => m.chamadas.filter((x) => x.etapa === etapa).map((x) => x.texto);
+    const qa2 = textos("qa")[1], rev2 = textos("review")[1];
+    if (caso === "cuidadosa") assert.match(qa2, /git diff c0ffee/, "o QA da cuidadosa também só olha o que mudou");
+    else { assert.match(qa2, /Verifique cada critério/, caso); assert.doesNotMatch(qa2, /from round/, caso); }
+    assert.doesNotMatch(rev2, /git diff c0ffee/, caso);
+  }
+});
+
+test("segunda rodada do QA interrompida: o retomar recebe o mesmo pedido, com o relatório da rodada que fechou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let vez = 0;
+  const m = montar(t, banco, { etapas: { ...TUDO, review: false }, rodar: { qa: (o) => {
+    if (++vez === 2) { escrever(o, "qa.md", "pela metade"); throw new Error("caiu"); }
+    escrever(o, "qa.md", QA({ 1: "pass", 2: vez === 1 ? "fail" : "pass" }));
+  } } });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await rodada(m); await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  await m.esteira.retomar({ numero: card.numero });
+  await rodada(m);
+  const [, qa2, qa3] = m.chamadas.filter((x) => x.etapa === "qa").map((x) => x.texto.match(/qa-volta-[\d-]+\.md/)?.[0]);
+  assert.ok(qa2);
+  assert.equal(qa3, qa2);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
 // ---------- Nível: a trava de arquivo sensível e a troca do dono ----------

@@ -793,6 +793,19 @@ test('arquivosMudados: tudo o que o card mudou desde a main, mesmo em commits an
   assert.equal(await cl.arquivosMudados({ conversa: CONVERSA }), null);
 });
 
+test('naBranch: o commit está no histórico do worktree do card', async (t) => {
+  const { cl } = entrega(t);
+  assert.equal(await cl.naBranch({ conversa: CONVERSA, commit: 'c0ffee0' }), false);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  const base = git(p.cwd, 'rev-parse', 'HEAD');
+  writeFileSync(join(p.cwd, 'b.txt'), 'b\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add b' });
+  const feito = git(p.cwd, 'rev-parse', 'HEAD');
+  for (const commit of [base, feito]) assert.equal(await cl.naBranch({ conversa: CONVERSA, commit }), true);
+  git(p.cwd, 'reset', '-q', '--hard', base);
+  for (const commit of [feito, 'c0ffee0', '--all', '', null]) assert.equal(await cl.naBranch({ conversa: CONVERSA, commit }), false, String(commit));
+});
+
 test('entregarCard: empurra a branch e abre a PR pronta (sem --draft) com o corpo; main intacta', async (t) => {
   const { origem, cl, gh } = entrega(t);
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
