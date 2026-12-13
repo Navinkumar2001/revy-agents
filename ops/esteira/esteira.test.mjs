@@ -311,11 +311,11 @@ test("pergunta do repo: oferece os repos do GitHub e aceita só o nome, pelo for
   await m.esteira.ocioso();
 });
 
-test("mensagem para card cancelado ou feito: 409 dizendo o que fazer, sem gravar nada", { skip: semBanco }, async (t) => {
+test("mensagem para card cancelado ou já limpo: 409 dizendo o que fazer, sem gravar nada", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco);
-  for (const [estado, frase] of [["cancelado", /foi cancelado/], ["feito", /já terminou/]]) {
-    const card = await cardEm(m, banco, { estado });
+  for (const [campos, frase] of [[{ estado: "cancelado" }, /foi cancelado/], [{ estado: "feito", limpoEm: new Date() }, /terminou há mais de uma semana/]]) {
+    const card = await cardEm(m, banco, campos);
     await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi" }), (e) => e.status === 409 && frase.test(e.message));
     assert.equal((await tipos(banco, card.numero, "mensagem")).length, 0);
   }
@@ -790,7 +790,7 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use CSV" }), { entregue: true });
   await m.esteira.mensagem({ numero: card.numero, texto: "pare e veja isso", agora: true });
   assert.deepEqual(feitos.map(([x]) => x), ["enviar", "interromper", "enviar"]);
-  assert.equal(feitos[0][1], "use CSV");
+  assert.match(feitos[0][1], /^use CSV\n\n\[Painel: o dono escreveu enquanto você trabalha/);
   assert.match(feitos[2][1], /^pare e veja isso\n\n\[Painel: o dono te interrompeu/);
   feitos.length = 0;
   assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: true });
@@ -2762,10 +2762,44 @@ test("mensagem com a PR pronta que é só pergunta: responde uma vez, sem checag
   assert.equal(m.chamadas[2].primeira, false); assert.equal(m.chamadas[2].sessao, m.chamadas[1].sessao);
 });
 
-test("mensagem com a PR já mergeada no GitHub: o card fecha na hora e diz que terminou", { skip: semBanco }, async (t) => {
-  const { banco, m, card } = await prontaCom(t, {}, { estadoDaPR: async () => "mergeada" });
-  await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi" }), (e) => e.status === 409 && /já terminou/.test(e.message));
-  assert.equal((await lerCard(banco, card.numero)).estado, "feito");
+test("mensagem com o card concluído: pergunta é respondida e ele segue concluído; pedido vira PR nova", { skip: semBanco }, async (t) => {
+  let mudou = true;
+  const { banco, m, card, falas } = await prontaCom(t, { dev: (o, n) => (n === 1 ? PADRAO.dev() : { texto: `resposta ${n}`, textos: [`resposta ${n}`], erro: null }) },
+    { estadoDaPR: async () => "mergeada", commitarCard: async () => ({ mudou }) });
+  mudou = false;
+  // A PR foi mergeada no GitHub e o vigia ainda não viu: o card fecha e a mensagem é respondida assim mesmo.
+  await m.esteira.mensagem({ numero: card.numero, texto: "o que mudou?" });
+  await rodada(m);
+  let c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "feito"); assert.equal(c.motivo, "merge no GitHub"); assert.ok(c.fim);
+  assert.equal(falas().at(-1).texto, "resposta 2"); assert.match(m.chamadas[1].texto, /já está na main; o que você mudar agora vai numa PR nova/);
+  assert.equal(m.entregas.length, 1);
+  mudou = true;
+  await m.esteira.mensagem({ numero: card.numero, texto: "troca a cor" });
+  assert.equal((await lerCard(banco, card.numero)).fim, null);
+  await rodada(m);
+  c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "pr-pronta"); assert.equal(m.entregas.length, 2);
+});
+
+test("mensagem com a PR fechada sem merge no GitHub: o card vira cancelado e diz isso", { skip: semBanco }, async (t) => {
+  const { banco, m, card } = await prontaCom(t, {}, { estadoDaPR: async () => "fechada" });
+  await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi" }), (e) => e.status === 409 && /foi cancelado/.test(e.message));
+  assert.equal((await lerCard(banco, card.numero)).estado, "cancelado");
+});
+
+test("mensagem no meio da etapa: a primeira fala depois do passo em curso entra na conversa na hora", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { dev: async (o) => { o.aoControle({ enviar: () => true, interromper: () => {} }); await nunca(); } } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 1);
+  const dele = () => m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.role === "assistant").map((x) => x.texto);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" }), { entregue: true });
+  for (const e of [{ tipo: "texto", texto: "Vou ler o arquivo." }, { tipo: "passo", fase: "fim", id: "a" }, { tipo: "texto", texto: "Falta só o botão." }, { tipo: "texto", texto: "Sigo." }]) m.chamadas[0].aoEvento(e);
+  await ate(() => dele().length > 0);
+  assert.deepEqual(dele(), ["Falta só o botão."]);
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
 });
 
 test("Mandar na main com conflito: o card volta ao Dev com os arquivos, avisa na conversa, e marcador sobrando devolve de novo", { skip: semBanco }, async (t) => {

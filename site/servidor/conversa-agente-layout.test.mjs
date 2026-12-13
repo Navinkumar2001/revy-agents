@@ -785,6 +785,12 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   // O passo termina e começa outro: o agente leu.
   estado.lote = [passo('a', 'fim'), passo('b', 'inicio')]; estado.pos = 2;
   await fila.waitFor({ state: 'detached' });
+  // A resposta a quem escreveu no meio do trabalho entra assim que ele fala, sem esperar o fim da etapa.
+  const salvas = BANCO.find((c) => c.id === ID(7)), eram = salvas.mensagens;
+  t.after(() => { salvas.mensagens = eram; });
+  salvas.mensagens = [...eram, { role: 'user', texto: 'da uma paradinha' }, { role: 'assistant', texto: 'Anotei, sigo daqui.' }];
+  estado.lote = [{ tipo: 'texto', texto: 'Anotei, sigo daqui.' }]; estado.pos = 3;
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Anotei, sigo daqui.' }).waitFor();
   await mandar('olha isso antes');
   await fila.waitFor();
   await r.p.keyboard.press('Escape');
@@ -795,10 +801,10 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   await foto(r.p, 'esteira-ouvindo.png');
   assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'o Esc não manda a mensagem de novo');
   // Um passo que ainda terminava não conta como resposta; a fala dele conta, e some o aviso.
-  estado.lote = [passo('b', 'fim'), { tipo: 'pensamento', texto: 'x' }]; estado.pos = 3;
+  estado.lote = [passo('b', 'fim'), { tipo: 'pensamento', texto: 'x' }]; estado.pos = 4;
   await r.p.waitForTimeout(1000);
   assert.equal(await ouvindo.count(), 1);
-  estado.lote = [{ tipo: 'texto', texto: 'Parei. Vou olhar isso.' }]; estado.pos = 4;
+  estado.lote = [{ tipo: 'texto', texto: 'Parei. Vou olhar isso.' }]; estado.pos = 5;
   await ouvindo.waitFor({ state: 'detached' });
   assert.deepEqual(r.erros, []);
 });
