@@ -148,6 +148,18 @@ export function salvarAgente(raiz, id, dados) {
   return { id, agente, arquivo };
 }
 
+// Liga ou desliga só a chave "Aprende com você" (tela Memória): o resto da ficha fica como está no arquivo.
+export function definirAprende(raiz, id, ligado) {
+  if (typeof ligado !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
+  const gravado = lerArquivo(raiz);
+  if (!idValido(id) || !Object.hasOwn(gravado, id)) throw erro(404, "Esse agente não existe mais.");
+  if (gravado[id].esteira !== undefined) throw erro(400, "Este agente não anota preferências.");
+  const { aprende, ...resto } = gravado[id];
+  const agente = ligado ? { ...resto, aprende: true } : resto;
+  const arquivo = gravar(raiz, { ...gravado, [id]: agente });
+  return { id, agente, arquivo };
+}
+
 // A apresentação do agente novo. `faltaSeApresentar` só sai quando a fala foi gravada (`concluirApresentacao`). Quem pede a
 // apresentação reivindica antes de rodar: `apresentacaoIniciadaEm` impede a segunda aba (uma fala). Reivindicação com mais de
 // 10 min e sem fala (reinício do painel no meio) vale de novo; `devolverApresentacao` reabre na hora quando a fala falhou.

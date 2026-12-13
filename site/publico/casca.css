@@ -166,10 +166,11 @@ html{background:var(--bg)}
 .osso-linha>div{flex:1;min-width:0;display:grid;gap:7px}
 .osso-av{width:40px;height:40px;border-radius:50%;flex:none}
 .osso-av.grande{width:96px;height:96px}
-.equipe>.osso-linha{padding:13px 14px;gap:14px}.equipe .osso-av{width:48px;height:48px}
-.equipe>.osso-revy{margin-bottom:12px;padding:16px 18px;border-radius:14px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}.equipe .osso-revy .osso-av{width:60px;height:60px}
+/* Cadernos (Equipe e Memória): a capa na estante e as linhas da página. */
+.osso-capa{flex:none;width:236px;height:318px;border-radius:6px 14px 14px 6px}.estante .osso-capa{width:164px;height:196px}
+.osso-tela .caderno{--c:var(--line)}.osso-pagina{align-content:start;padding:34px clamp(20px,3vw,48px)}
 .osso-ic{width:40px;height:40px;border-radius:10px;flex:none}
-.osso-titulo{width:min(160px,60%);height:20px}
+.osso-titulo{width:min(160px,60%);height:20px}.osso-titulo.grande{width:170px;height:36px}
 .osso-texto{width:70%;height:12px}
 .osso-texto.curto{width:40%;height:14px}
 .osso-campo{height:46px;border-radius:10px}

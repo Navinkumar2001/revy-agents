@@ -1,0 +1,21 @@
+/* O caderno (Memória e Equipe): a cor de cada personagem e as duas páginas dentro da capa. --folhas é a grossura. */
+.casa{--papel:var(--surface);--lombada:rgba(0,0,0,.28);--dobra:rgba(0,0,0,.2)}
+[data-theme=light] .casa{--dobra:rgba(0,0,0,.07)}
+/* A cor de cada personagem, escura o bastante para texto branco (4,5:1 ou mais). */
+.cor-voce{--c:#D4D4D4}.cor-revy{--c:#2B2B2B}.cor-trabalho{--c:#B44A12}.cor-divulgacao{--c:#5A2CA0}.cor-financas{--c:#1B6A3F}
+.cor-agenda{--c:#A05208}.cor-vendas{--c:#2F7034}.cor-atendimento{--c:#1F4FA8}.cor-carreira{--c:#2A3F86}.cor-prospeccao{--c:#7C2C8C}.cor-ideias{--c:#7D5A00}
+
+/* Caderno aberto: a capa em volta, as duas páginas dentro, as folhas de baixo aparecendo na direita. */
+.caderno{--folhas:2;position:relative;z-index:1;padding:12px calc(13px + var(--folhas)*2px) 17px 12px;border-radius:20px;background:var(--c);outline:0;box-shadow:0 -14px 30px -18px rgba(0,0,0,.4),0 30px 60px -28px rgba(0,0,0,.45)}
+.cad-folhas{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);min-height:480px;border-radius:10px;background:var(--papel);
+  box-shadow:calc(var(--folhas)*1px) 2px 0 -1px var(--papel),calc(var(--folhas)*1px + 1px) 2px 0 -1px var(--line-forte),calc(var(--folhas)*2px) 4px 0 -2px var(--papel),calc(var(--folhas)*2px + 1px) 4px 0 -2px var(--line-forte)}
+.cad-pagina{min-width:0;display:flex;flex-direction:column;padding:34px clamp(20px,3vw,48px) 30px}
+.cad-pagina:first-child{border-right:1px solid var(--line);border-radius:10px 0 0 10px;background:linear-gradient(90deg,transparent 84%,var(--dobra))}
+.cad-pagina:last-child{border-radius:0 10px 10px 0;background:linear-gradient(270deg,transparent 92%,var(--dobra))}
+.casa .caderno h2{font:620 32px/1.15 Sora,Manrope,sans-serif;letter-spacing:-.035em;margin:0;overflow-wrap:anywhere;text-wrap:balance}
+@media(max-width:1000px){
+  .cad-folhas{grid-template-columns:minmax(0,1fr)}
+  .cad-pagina:first-child{border-right:0;border-bottom:1px solid var(--line);background:none;padding-bottom:18px}
+  .cad-pagina:last-child{background:none}
+}
+@media(max-width:700px){.casa .caderno h2{font-size:28px}.cad-pagina{padding-inline:20px}}

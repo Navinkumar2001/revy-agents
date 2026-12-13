@@ -1,5 +1,5 @@
 // Tela Equipe: a lista dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
-import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
+import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens.mjs';
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide } from '/decidir-aprovacao.mjs';
 import { esperarTela } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
@@ -9,23 +9,25 @@ const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, 
 
 const ENGRENAGEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
-// Uma linha da lista: o link da conversa e o da engrenagem são irmãos, nunca um dentro do outro.
+// Uma capa da estante (ou a página da Revy): o link da conversa e o da engrenagem são irmãos, nunca um dentro do outro.
 function linha(a, n, { destaque = false, configurar = true, agora }) {
   const r = resumo(a, agora);
   const papel = typeof a.papel === 'string' && a.papel ? `<span class="eq-papel">${esc(a.papel)}</span>` : '';
   const hora = r.hora ? `<time class="eq-hora" datetime="${esc(r.quando)}">${esc(r.hora)}</time>` : '';
   const cracha = n ? `<span class="eq-cracha"><span aria-hidden="true">${n}</span><span class="so-leitor">${n} ${n === 1 ? 'pedido esperando' : 'pedidos esperando'} você</span></span>` : '';
   const engrenagem = configurar ? `<a class="eq-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar">${ENGRENAGEM}</a>` : '';
-  return `<li class="eq-item${destaque ? ' eq-revy' : ''}"><a class="eq-link" href="/conversa?agente=${encodeURIComponent(a.id)}">${avatarHtml(a, destaque ? 64 : 48, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span>${hora}<span class="eq-previa${r.hora ? '' : ' eq-faz'}">${esc(r.texto)}</span>${cracha}</a>${engrenagem}</li>`;
+  return `<${destaque ? 'div' : 'li'} class="eq-item${destaque ? ' eq-revy' : ` cor-${PERSONAGENS.includes(a.personagem) ? a.personagem : 'revy'}`}"><a class="eq-link" href="/conversa?agente=${encodeURIComponent(a.id)}">${avatarHtml(a, destaque ? 240 : 150, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span>${hora}<span class="eq-previa${r.hora ? '' : ' eq-faz'}">${esc(r.texto)}</span>${cracha}${destaque ? '<span class="eq-conversar" aria-hidden="true">Conversar</span>' : ''}</a>${engrenagem}</${destaque ? 'div' : 'li'}>`;
 }
 
+// Duas partes: a Revy na página do caderno e os outros em capas na estante (soltos primeiro, depois os grupos).
 function listaHtml(agentes, contagem, agora) {
   const { revy, soltos, grupos } = organizar(agentes);
-  const cfg = { configurar: !soColaborador, agora };
-  const l = (a, extra) => linha(a, contagem[a.id] || 0, { ...cfg, ...extra });
-  const topo = [revy && l(revy, { destaque: true }), ...soltos.map((a) => l(a))].filter(Boolean);
-  return (topo.length ? `<ul class="eq-lista">${topo.join('')}</ul>` : '')
-    + grupos.map((g, i) => `<section class="eq-grupo" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join('');
+  const l = (a, extra) => linha(a, contagem[a.id] || 0, { configurar: !soColaborador, agora, ...extra });
+  return {
+    revy: revy ? l(revy, { destaque: true }) : '',
+    estante: (soltos.length ? `<ul class="eq-lista">${soltos.map((a) => l(a)).join('')}</ul>` : '')
+      + grupos.map((g, i) => `<section class="eq-grupo" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join(''),
+  };
 }
 
 async function agentes() {
@@ -74,7 +76,7 @@ async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/ag
   } catch {}
 })();
 
-const equipe = document.getElementById('equipe'), espera = document.getElementById('espera');
+const equipe = document.getElementById('equipe'), paginaRevy = document.getElementById('revy'), espera = document.getElementById('espera');
 const [lista, todas, doQuadro] = await esperarTela(() => Promise.all([agentes(), pendentes(), esperandoCards()]));
 let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
@@ -86,7 +88,8 @@ const dono = (p) => p.agente || 'revy';
 function desenhar() {
   const contagem = {};
   for (const p of abertas) contagem[dono(p)] = (contagem[dono(p)] || 0) + 1;
-  equipe.innerHTML = listaHtml(lista, contagem, new Date());
+  const html = listaHtml(lista, contagem, new Date());
+  paginaRevy.innerHTML = html.revy; equipe.innerHTML = html.estante;
   const cardsEsperando = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]).map((i) => {
     const a = document.createElement('a');
     a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;

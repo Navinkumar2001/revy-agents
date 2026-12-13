@@ -102,7 +102,7 @@ for (const largura of [1440, 390]) {
     const mem = p.locator('#mem');
     await mem.waitFor();
     const texto = await mem.innerText();
-    for (const t1 of ['Memória', 'Quem você é', 'O que lembro', 'Por área', 'Revy', 'Casa nova', '29 nov', '14 set']) assert.ok(texto.includes(t1), t1);
+    for (const t1 of ['Memória', 'Sobre você', 'O que eu lembro', 'Revy', 'Casa nova', '29 nov', '14 set']) assert.ok(texto.includes(t1), t1);
     assert.doesNotMatch(texto, /MEMORY|USER\.md|Projects\/|Spaces\//);
     assert.ok(await semRolagem(p));
     await foto(p, `memoria-${largura}.png`);
@@ -135,7 +135,7 @@ for (const largura of [1440, 390]) {
     await p.waitForResponse('**/memoria/esquecer', { timeout: 12_000 });
     assert.doesNotMatch(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /Escrita no brain/);
 
-    // Ensinar: entra no topo de "O que lembro".
+    // Ensinar: entra no topo de "O que eu lembro".
     await mem.locator('#mem-novo').fill('Prefiro reunião de manhã');
     await mem.getByRole('button', { name: 'Guardar' }).click();
     await mem.locator('.mem-item', { hasText: 'Prefiro reunião de manhã' }).waitFor();
@@ -157,7 +157,7 @@ test('esquecer a 1a e a 3a linha do mesmo arquivo: só essas duas somem', sem, a
   await writeFile(join(raiz, 'MEMORY.md'), '# M\n\n- 2026-12-04: quatro\n- 2026-12-03: tres\n- 2026-12-02: dois\n- 2026-12-01: um\n');
   await p.reload();
   const mem = p.locator('#mem'); await mem.waitFor();
-  const lembro = mem.locator('.mem-grupo', { hasText: 'O que lembro' });
+  const lembro = mem.locator('.mem-grupo', { hasText: 'O que eu lembro' });
   await lembro.locator('.mem-item', { hasText: 'quatro' }).getByRole('button', { name: /^Esquecer/ }).click();
   await p.waitForResponse((r) => r.url().endsWith('/memoria/esquecer'), { timeout: 15_000 });
   await lembro.locator('.mem-item', { hasText: 'dois' }).getByRole('button', { name: /^Esquecer/ }).click();
