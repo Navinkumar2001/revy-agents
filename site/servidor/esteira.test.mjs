@@ -263,6 +263,59 @@ test('card: relatorios traz a hora e quantas vezes cada etapa fechou, contando a
   assert.deepEqual(r.relatorios, { qa: '2026-12-10T11:00:00Z', review: '2026-12-10T11:30:00Z', rodadaQa: 3, rodadaReview: 1 });
 });
 
+// A página /card/<n>/prints: dono logado, módulo ligado, CSP própria e sem cache.
+const LINHA_PRINTS = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'Fazer a <tela>', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
+const bancoDoCard = (extra = {}) => ({ consultar: async (sql) => ({ rows: /from esteira_cards where numero = \$1/.test(sql) ? [{ ...LINHA_PRINTS, ...extra }] : [] }) });
+
+test('página de prints: o dono vê os prints com a CSP própria e sem cache; critério com HTML aparece como texto', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const pasta = join(pastaEsteira(raiz), '7'); await mkdir(join(pasta, 'prints'), { recursive: true });
+  await writeFile(join(pasta, 'qa.md'), '## Summary\nok\n\n## Criteria\n- C1 [pass] Abre a tela — evidence: viu (prints: a.png)\n- C2 [fail] <b>Botão</b> some — evidence: não (prints: b.png)\n');
+  for (const n of ['a.png', 'b.png', 'solto.png']) await writeFile(join(pasta, 'prints', n), PNG);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoDoCard(), esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await fetch(url + '/card/7/prints', { headers: dono });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /^text\/html/);
+  assert.equal(r.headers.get('content-security-policy'), "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const html = await r.text();
+  assert.match(html, /Fazer a &lt;tela&gt;/); assert.match(html, /3 prints/);
+  assert.match(html, /&lt;b&gt;Botão&lt;\/b&gt; some/); assert.doesNotMatch(html, /<b>Botão/);
+  assert.ok(html.indexOf('nome=b.png') < html.indexOf('nome=a.png'), 'o que falhou vem primeiro');
+  assert.match(html, /Outros prints/);
+  const css = await fetch(url + '/prints.css', { headers: dono });
+  assert.equal(css.status, 200);
+});
+
+test('página de prints: pasta apagada e card sem prints dizem isso; sem card é 404', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  let s = await subir(t, { raiz, banco: bancoDoCard({ limpo_em: '2026-12-10T00:00:00Z' }), esteira: esteiraFalsa([]) });
+  let dono = await s.entrar('gustavo', 'senha-do-gustavo-1');
+  let r = await fetch(s.url + '/card/7/prints', { headers: dono });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /já foram apagados/);
+  s = await subir(t, { raiz, banco: bancoDoCard(), esteira: esteiraFalsa([]) });
+  dono = await s.entrar('gustavo', 'senha-do-gustavo-1');
+  assert.match(await (await fetch(s.url + '/card/7/prints', { headers: dono })).text(), /Este card não tem prints\./);
+  s = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  dono = await s.entrar('gustavo', 'senha-do-gustavo-1');
+  assert.equal((await fetch(s.url + '/card/7/prints', { headers: dono })).status, 404);
+  for (const caminho of ['/card/0/prints', '/card/x/prints', '/card/1234567890/prints']) assert.equal((await fetch(s.url + caminho, { headers: dono })).status, 404, caminho);
+});
+
+test('página de prints: sem sessão vai para a entrada, colaborador leva 403 e módulo desligado dá 404', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoDoCard(), esteira: esteiraFalsa([]) });
+  const colab = await entrar('ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // rebaixada depois de entrar
+  assert.equal((await fetch(url + '/card/7/prints', { redirect: 'manual' })).status, 302);
+  assert.equal((await fetch(url + '/card/7/prints', { headers: colab })).status, 403);
+  const desligado = await fixture(t, { ligado: false });
+  const s2 = await subir(t, { raiz: desligado, banco: bancoDoCard(), esteira: esteiraFalsa([]) });
+  assert.equal((await fetch(s2.url + '/card/7/prints', { headers: await s2.entrar('gustavo', 'senha-do-gustavo-1') })).status, 404);
+});
+
 test('card: o texto dos avisos passa pela máscara de segredos', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };

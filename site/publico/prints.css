@@ -1,0 +1,23 @@
+/* Página /card/<n>/prints: todos os prints do QA numa coluna. Sem JavaScript, então sem o botão de tema: fica no claro, que é o
+   principal do painel. Tokens e fontes são os da casca; nada de cor ou fonte nova. */
+@import url(/revy-tokens.css);
+@font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:450 15px/1.6 Manrope,system-ui,sans-serif}
+.prints{width:min(100%,960px);margin:0 auto;padding:28px 16px 64px}
+.prints-topo{margin-bottom:24px}
+.prints h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.025em;line-height:1.3;overflow-wrap:anywhere}
+.prints-conta{margin:4px 0 0;color:var(--text-muted);font-size:14px}
+.print{margin:0 0 28px;display:grid;gap:10px}
+figcaption{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px}
+.print-criterios{display:grid;gap:2px;min-width:0}
+.print-nome{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+.print-resultado{flex:none;font-size:14px;font-weight:600}
+.print-sinal{margin-right:6px;font-weight:700}
+.print-resultado.passou .print-sinal{color:var(--ok)}
+.print-resultado.falhou .print-sinal{color:var(--error)}
+.print a{display:block;width:fit-content;max-width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.print a:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.print img{display:block;max-width:100%;height:auto}
+.print-grupo{margin:36px 0 16px;font-size:15px;font-weight:650;color:var(--text-muted)}
+.print-vazio{margin:0;color:var(--text-muted);font-size:15px;max-width:60ch}

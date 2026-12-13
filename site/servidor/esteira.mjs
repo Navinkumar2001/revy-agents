@@ -203,6 +203,16 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       } catch { throw erro(404, "Imagem não encontrada."); }
       return { tipo: TIPO_DO_PRINT[nome.split(".").pop().toLowerCase()], dados };
     },
+    // Os dados da página /card/<n>/prints. Sem mkdir (um GET não cria pasta). Card limpo (7 dias depois do fim): sem pasta, `limpo`.
+    async prints(numero) {
+      const n = String(numero);
+      if (!/^[1-9]\d{0,8}$/.test(n)) throw erro(404, "Card não encontrado.");
+      const c = await lerCard(banco, Number(n));
+      if (!c) throw erro(404, "Card não encontrado.");
+      const caminho = join(pastaEsteira(raiz), n), pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
+      const qa = pasta ? lerArquivo(pasta, "qa.md") : "";
+      return { numero: c.numero, titulo: c.titulo, criterios: qa ? lerQa(qa).criterios : [], prints: pasta ? listarPrints(pasta) : [], limpo: Boolean(c.limpoEm) };
+    },
     // GET /api/esteira/design: o design.html do card (Buffer) ou 404. Card limpo não tem tela, mesmo com o arquivo lá.
     async design(consulta) {
       const n = consulta.get("numero") ?? "";
