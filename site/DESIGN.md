@@ -164,7 +164,7 @@ Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?"
 
 ### Equipe (página inicial)
 
-Uma lista, não uma grade de cartões. À esquerda a lista de agentes; à direita "Esperando você" (aprovações e cards, um painel de vidro). Passando de 1240px de largura o conjunto para de crescer e fica centrado (lista 1.5fr, painel 1fr), para a linha não ficar com um vazio enorme entre a prévia e a hora; abaixo de 1100px as duas colunas empilham.
+Uma lista, não uma grade de cartões. À esquerda a lista de agentes; à direita "Esperando você" (aprovações e cards, um painel de vidro). As duas colunas e a largura são as de Conexões (`.duas`): a lista ocupa o que sobra e o painel tem entre 360 e 460px.
 
 Ordem (regra pura em `equipe-lista.mjs`): a Revy no topo, em destaque (painel um degrau acima, rosto de 64px, nome em 18px) e fora dos grupos; depois os agentes sem grupo, sem título; depois os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título pequeno (13px, peso 650, cinza) e os agentes na ordem de criação. Cada linha: rosto de 48px, nome (15px, 650) com a etiqueta do papel ao lado (12px, contorno fino, só se houver), hora à direita, prévia de uma linha embaixo (cinza, reticências) e o crachá de pendências sob a hora. A prévia é a última mensagem, com "Você:" quando foi a pessoa; sem conversa vale o `faz` do agente e some a hora. A hora é "20:24" hoje, "ontem", o dia curto ("qui") até 6 dias atrás e "07/12" depois. As pastilhas das contas e a etiqueta "tudo certo" saíram da linha: o estado só aparece quando precisa de você.
 
@@ -191,3 +191,10 @@ Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px
 - **Don't** apresentar configuração como acesso verificado ou serviço saudável.
 - **Don't** apresentar atividade observada como presença online.
 - **Don't** incluir conversas privadas no mapa, inspector ou atividade.
+
+### Aprende com você
+
+A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase de explicação (link para `/memoria`),
+no fim do bloco "Quem ele é"; some no agente da esteira. Na Memória, "Suas preferências" e cada "O que o <agente>
+aprendeu" são grupos como os outros (título com fio embaixo), o do agente com o rosto de 28px antes do título. Na
+conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da mensagem, no tom das fontes; nunca um cartão.

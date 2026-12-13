@@ -3,7 +3,7 @@
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
-import { rotuloDaTool } from "../agente/passos.mjs";
+import { anoteiDaSaida, rotuloDaTool } from "../agente/passos.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
@@ -102,7 +102,7 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
           const tool = String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
           const arg = detalheDe(b.name, b.input, cwd);
           const detalhe = rotulo === "Trabalhando" ? [tool, arg].filter(Boolean).join(" · ") : arg;
-          abertos.set(b.id, { rotulo, desde: agora() });
+          abertos.set(b.id, { rotulo, desde: agora(), nome: String(b.name ?? "") });
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
         }
       }
@@ -112,7 +112,9 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
         const a = abertos.get(b.tool_use_id);
         if (!a) continue;
         abertos.delete(b.tool_use_id);
-        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: saidaDe(b.content) });
+        const conteudo = saidaDe(b.content);
+        const anotei = b.is_error !== true ? anoteiDaSaida(a.nome, conteudo) : null;
+        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
       }
     } else if (e.type === "rate_limit_event") {
       const i = e.rate_limit_info;

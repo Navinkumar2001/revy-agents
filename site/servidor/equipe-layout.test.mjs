@@ -378,3 +378,12 @@ test('foto inicio-so-revy (o caso de hoje)', { skip: !CHROME || !process.env.FOT
   await p.waitForTimeout(500);
   await p.screenshot({ path: join(process.env.FOTOS, 'inicio-so-revy.png'), fullPage: true });
 });
+
+// Equipe e Conexões têm as mesmas colunas: mesma borda esquerda, mesma largura de lista e de painel.
+test('A 1920 a Equipe usa a largura toda, com as colunas iguais às de Conexões', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1920, altura: 1000 });
+  const colunas = (a, b) => p.evaluate(([x, y]) => [x, y].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; }), [a, b]);
+  const equipe = await colunas('.duas>section', '.duas>aside');
+  await p.goto(new URL('/conexoes', p.url()).href); await p.evaluate(() => { document.querySelector('.duas').hidden = false; }); // sem Composio no teste, a tela guarda as colunas
+  assert.deepEqual(equipe, await colunas('.duas>section', '.duas>aside'));
+});

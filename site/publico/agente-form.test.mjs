@@ -93,6 +93,17 @@ test('marcaFonte: o navegador tem a marca do Chrome, sem letra', () => {
   assert.ok(marcaFonte('navegador').miolo.includes('#4285f4'));
 });
 
+test('aprende: o agente novo nasce ligado, o que já existe vem como está e a esteira fica sem a chave', () => {
+  assert.equal(estadoInicial(null, opcoes).aprende, true);
+  const existente = { nome: 'A', faz: '', instrucoes: '', personagem: 'ideias', contas: [] };
+  assert.equal(estadoInicial(existente, opcoes).aprende, false);
+  assert.equal(estadoInicial({ ...existente, aprende: true }, opcoes).aprende, true);
+  assert.equal('aprende' in estadoInicial({ ...existente, esteira: {} }, opcoes), false);
+  const dev = aplicarIdeia(estadoInicial(null, opcoes), IDEIAS.find((i) => i.esteira), opcoes);
+  assert.equal('aprende' in dev, false);
+  assert.equal(aplicarIdeia(dev, IDEIAS.find((i) => !i.esteira), opcoes).aprende, true);
+});
+
 test('estadoInicial: papel e grupo vêm do agente; sem eles ficam vazios', () => {
   assert.deepEqual([estadoInicial(null, opcoes).papel, estadoInicial(null, opcoes).grupo], ['', '']);
   const e = estadoInicial({ nome: 'A', faz: '', personagem: 'ideias', contas: [], papel: 'Secretária', grupo: 'Trabalho' }, opcoes);

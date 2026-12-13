@@ -12,7 +12,7 @@ const FONTES = {
   'Olhando o Linear': 'Linear',
   'Olhando o LinkedIn': 'LinkedIn',
   'Olhando o Drive': 'Drive',
-  'Lendo as anotações': 'anotações', 'Anotando': 'anotações',
+  'Lendo as anotações': 'anotações', 'Anotando': 'anotações', 'Anotando uma preferência': 'anotações',
   'Olhando os lembretes': 'lembretes',
   'Propondo uma skill': 'skills',
   'Lendo arquivos': 'arquivos', 'Editando arquivos': 'arquivos', 'Procurando nos arquivos': 'arquivos', 'Gerando o arquivo': 'arquivos',
@@ -56,6 +56,15 @@ export function passoNaLista(p) {
 // Turno parado pelo dono: o campo novo, ou o texto que os dois agentes gravam ao parar ("_Parado a pedido._" do
 // agente; "_Parado a pedido. O que já…_" e "_Parado a pedido. Não consegui…_" do Claude Code).
 export const paradoDe = m => m?.parado === true || (typeof m?.texto === 'string' && /^_Parado a pedido[._ ]/.test(m.texto));
+
+// "Anotei: ..." que a tool `aprender` devolveu (o servidor tira do dado da ferramenta, não do que o modelo escreveu). Fica na
+// mensagem, uma vez cada. Se o texto da resposta já traz uma linha "Anotei:" (canal sem passos, ou o modelo obedeceu), não repete.
+const LINHA_ANOTEI = /^[\s*_>-]*Anotei:/im;
+export function anoteiDoTurno(m) {
+  if (typeof m?.texto === 'string' && LINHA_ANOTEI.test(m.texto)) return [];
+  const textos = (Array.isArray(m?.passos) ? m.passos : []).filter(p => p && p.ok !== false && typeof p.anotei === 'string' && p.anotei.trim()).map(p => p.anotei.trim().slice(0, 300));
+  return [...new Set(textos)];
+}
 
 // Passo de texto (o modelo escrevendo entre passos) e divisor de etapa da esteira nunca contam.
 const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto && !p.divisor && !p.comentario);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, anoteiDaSaida, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -194,4 +194,25 @@ test("lerTurnoAtual: devolve os eventos desde o último inicio e a posição do 
   // Turno já acabado: nada a retomar.
   registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 6 });
   assert.deepEqual(lerTurnoAtual(estado, "s1").eventos, []);
+});
+
+test("aprender: rótulo em português e a linha Anotei sai do dado da ferramenta", () => {
+  for (const nome of ["brain_ana__aprender", "brain__aprender", "mcp__memoria__aprender"]) assert.equal(rotuloDaTool(nome.replace(/^mcp__/, "")), "Anotando uma preferência", nome);
+  const params = { texto: "sem emoji", vale: "geral", entrada: "ana" };
+  const ok = eventoDeTool("fim", { toolName: "brain_ana__aprender", params, result: { content: [{ type: "text", text: "Anotei: sem emoji\nSe a conversa não mostrar os passos, termine com: Anotei: sem emoji" }] } });
+  assert.equal(ok.anotei, "sem emoji");
+  assert.equal(ok.detalhe, "sem emoji");
+  // Repetição, recusa e erro não geram a linha.
+  assert.equal(eventoDeTool("fim", { toolName: "brain_ana__aprender", params, result: "Já estava anotado: sem emoji." }).anotei, undefined);
+  assert.equal(eventoDeTool("fim", { toolName: "brain_ana__aprender", params, error: "x", result: "Anotei: sem emoji" }).anotei, undefined);
+  assert.equal(eventoDeTool("fim", { toolName: "brain_ana__ler", params: {}, result: "Anotei: texto" }).anotei, undefined);
+  assert.equal(anoteiDaSaida("mcp__memoria__aprender", "Anotei: usa reais"), "usa reais");
+});
+
+test("registrarPasso mascara e corta a linha Anotei", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-"));
+  try {
+    registrarPasso(estado, "s1", { tipo: "passo", fase: "fim", anotei: "x".repeat(500) });
+    assert.equal(lerPassos(estado, "s1", 0).eventos[0].anotei.length, 300);
+  } finally { rmSync(estado, { recursive: true, force: true }); }
 });

@@ -658,6 +658,51 @@ test('Espera: Apagar mostra o anel e a etapa no diálogo até voltar à Equipe; 
   await p.waitForURL((u) => u.pathname === '/');
 });
 
+// "Aprende com você": a chave no Configurar (começa desligada nos agentes que já existem) e no Novo agente (já marcada).
+const FOTOS_APRENDE = process.env.AGENTE_FOTOS;
+const fotoAprende = async (p, nome) => { if (!FOTOS_APRENDE) return; const { mkdirSync } = await import('node:fs'); mkdirSync(FOTOS_APRENDE, { recursive: true }); await p.screenshot({ path: join(FOTOS_APRENDE, nome) }); };
+
+test('Configurar: a chave Aprende com você começa desligada, liga, salva e manda aprende: true; a esteira fica sem ela', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', escuro: true });
+  const chave = p.locator('[data-aprende]');
+  await chave.waitFor();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  assert.equal(await chave.getAttribute('aria-label'), 'Aprende com você');
+  const texto = await p.locator('.af-aprende').innerText();
+  assert.match(texto, /Guarda sozinho o jeito que você gosta das coisas e avisa na conversa\. Você vê e apaga tudo em Memória\./);
+  assert.equal(await p.locator('.af-aprende a').getAttribute('href'), '/memoria');
+  await chave.scrollIntoViewIfNeeded();
+  await fotoAprende(p, 'aprende-configurar-escuro.png');
+  await chave.click();
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  assert.equal(await p.evaluate(() => document.activeElement?.hasAttribute('data-aprende')), true);
+  await p.locator('#salvar').click();
+  await p.waitForFunction(() => document.querySelector('#salvar')?.disabled);
+  assert.equal(posts.find(x => x.rota === 'salvar').corpo.dados.aprende, true);
+  const dev = await subir(t, { caminho: '/agente?id=desenvolvedor' });
+  await dev.p.locator('[data-af="aprende-bloco"]').waitFor({ state: 'attached' });
+  assert.equal(await dev.p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+});
+
+test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvolvedor esconde a chave', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  const chave = p.locator('[data-aprende]');
+  await chave.waitFor();
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  await chave.scrollIntoViewIfNeeded();
+  await fotoAprende(p, 'aprende-novo-agente.png');
+  await p.getByRole('button', { name: 'Desenvolver código' }).click();
+  assert.equal(await p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  await chave.click();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=vendas$/);
+  assert.equal(posts[0].corpo.dados.aprende, false);
+});
+
 test('Novo: Papel e Grupo perto do nome, com dica, sugestão dos grupos que existem, e vão no Criar', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
   await p.waitForSelector('.agente-form .ideias-rapidas');
