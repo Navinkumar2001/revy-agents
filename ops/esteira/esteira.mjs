@@ -48,6 +48,7 @@ const MAX_REPOS_NA_PERGUNTA = 6;
 const semRecomendada = (t) => t.replace(/\s*\((?:recommended|recomendad[oa])\)/gi, "");
 const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para mandar outro pedido.";
 const CARD_FEITO = "Este card já terminou. Abra uma Nova conversa para mandar outro pedido.";
+const PASSOU_NA_FRENTE = "[Painel: o dono passou a última mensagem dele na frente. Leia e atenda ela agora; depois siga de onde parou.]";
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
@@ -1357,6 +1358,14 @@ export function criarEsteira({
     return { entregue };
   }
 
+  // A mensagem que já entrou na etapa é lida no próximo passo do agente. Passar na frente interrompe o turno para ele ler agora; o
+  // recado vai junto porque o turno interrompido precisa de um novo para seguir. Sem etapa viva, não há o que interromper.
+  async function passarNaFrente(numero) {
+    numero = numeroDoCard(numero);
+    if (!(await lerCard(banco, numero))) throw erro(404, "Card não encontrado.");
+    return { entregue: entregarViva(numero, PASSOU_NA_FRENTE, { agora: true }) };
+  }
+
   async function exigirEstado(numero, estados, frase) {
     const card = await lerCard(banco, numeroDoCard(numero));
     if (!card) throw erro(404, "Card não encontrado.");
@@ -1556,7 +1565,7 @@ export function criarEsteira({
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
-    criarCard, iniciar, concluir, responder, mensagem, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
+    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
     mandarNaMain, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, perguntaAberta,
   };
 }

@@ -513,6 +513,9 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-etapa.feita .es-marca{color:var(--ok)}
 .es-etapa.agora{color:var(--ink);font-weight:650}
 .es-etapa.agora .es-marca{color:var(--claro)}
+.editor-page .es-ver{min-height:28px;margin:-4px -6px;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.editor-page .es-ver:hover,.editor-page .es-ver[aria-expanded="true"]{background:var(--hover);color:var(--ink)}
+.es-ver:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
 .es-links{display:flex;gap:6px;margin-left:auto}
 .es-onde{font:500 12.5px/1.4 Manrope,system-ui,sans-serif;color:var(--text-muted);overflow-wrap:anywhere}
 .es-avisos-lista{display:grid;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
@@ -611,9 +614,20 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-aviso{margin:0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--warn) 50%,transparent);border-radius:10px;color:var(--warn);font-size:13.5px}
 .es-nota{margin:0;text-align:center;color:var(--text-muted);font-size:12.5px}
 .cv-passo-divisor{margin:6px 0 2px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;font-weight:650;letter-spacing:.02em;color:var(--text-muted)}
-.cv-parar-conf{font-size:12.5px;font-weight:650;white-space:nowrap}
-.cv-parar.confirmando{width:auto;padding:0 12px;gap:8px}
-.cv-parar.confirmando svg{display:none}
+.cv-parar-conf{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:0 0 10px;padding:14px 16px;background:var(--raised);border:1px solid var(--line);border-radius:16px;animation:entra .18s var(--mola)}
+.cv-parar-conf[hidden]{display:none}
+.cv-parar-conf p{flex:1 1 260px;margin:0;font-size:13.5px;line-height:1.5;color:var(--text-muted)}
+.cv-parar-conf strong{display:block;color:var(--ink);font-size:14.5px;font-weight:650}
+.cv-parar-conf div{display:flex;gap:8px;margin-left:auto}
+.editor-page .cv-parar-conf .primary-button{min-height:40px;padding:8px 14px;border-radius:10px;font:600 13.5px/1.4 Manrope,system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){.cv-parar-conf{animation:none}}
+/* Mensagem para o card que o agente ainda não leu. */
+.cv-msg.user.na-fila{display:grid;justify-items:end;gap:4px}
+.cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:inset 0 0 0 1px var(--line-forte);color:var(--text-muted)}
+.editor-page .cv-fila-card{padding:2px 4px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);font:500 12px/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
+.editor-page .cv-fila-card:hover:not(:disabled){color:var(--ink)}
+.editor-page .cv-fila-card:disabled{cursor:default;opacity:1}
+.cv-fila-card:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
 .editor-page .es-secundario.confirmando{border-color:var(--warn);color:var(--warn)}
 
 /* Esteira: QA, Review e achados em discordância. Etiquetas de estado em mono maiúsculo de 12px (site/DESIGN.md). */

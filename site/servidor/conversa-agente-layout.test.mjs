@@ -464,8 +464,8 @@ test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andam
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Entender ✓ Plano ✓ Aprovação ▸ Fazer ○ Revisar');
   assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Fazer');
-  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['Decisões', 'Plano', 'Cancelar card']);
-  await r.p.locator('.es-link', { hasText: 'Plano' }).click();
+  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['Cancelar card']);
+  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
   assert.match(await r.p.locator('#esteira-ponta .es-arquivo').innerText(), /Fazer a tela\./);
   assert.deepEqual(r.erros, []);
 });
@@ -650,14 +650,48 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Etapa Fazer/);
   assert.equal(await r.p.locator('#cancelar').isVisible(), true);
   assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
-  await r.p.locator('#cancelar').click();
-  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  // O aviso abre acima do campo; clicar de novo, Voltar ou Esc só fecham. Quem cancela é o botão escrito.
+  const aviso = r.p.locator('#parar-conf');
+  await r.p.locator('#cancelar').click(); assert.match(await aviso.innerText(), /o card não volta/);
+  await r.p.locator('#cancelar').click(); assert.equal(await aviso.isVisible(), false);
+  await r.p.locator('#cancelar').click(); await r.p.keyboard.press('Escape'); assert.equal(await aviso.isVisible(), false);
   await r.p.waitForTimeout(200);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
   await r.p.locator('#cancelar').click();
+  await foto(r.p, 'esteira-cancelar.png');
+  await r.p.locator('#parar-sim').click();
   for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
+});
+
+test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Esc passa na frente', sem, async (t) => {
+  const passo = (id, fase) => ({ tipo: 'passo', fase, id, rotulo: 'Rodando um comando', ...(fase === 'fim' && { ms: 5, ok: true }) });
+  const estado = { card: CARD(), lote: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, passo('a', 'inicio')], pos: 1 };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route('**/api/agente/passos**', (rota) => {
+      const desde = new URL(rota.request().url()).searchParams.get('desde');
+      const eventos = desde === 'turno' || Number(desde) < estado.pos ? estado.lote : [];
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: estado.pos, eventos }) });
+    });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  const mandar = async (texto) => { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); await r.p.locator('.cv-msg.user', { hasText: texto }).waitFor(); };
+  await mandar('da uma paradinha');
+  const fila = r.p.locator('.cv-msg.user.na-fila');
+  assert.match(await fila.innerText(), /Na fila · Esc para passar na frente/);
+  await foto(r.p, 'esteira-na-fila.png');
+  // O passo termina e começa outro: o agente leu.
+  estado.lote = [passo('a', 'fim'), passo('b', 'inicio')]; estado.pos = 2;
+  await fila.waitFor({ state: 'detached' });
+  await mandar('olha isso antes');
+  await fila.waitFor();
+  await r.p.keyboard.press('Escape');
+  assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
+  await fila.waitFor({ state: 'detached' });
+  assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'passar na frente não manda a mensagem de novo');
+  assert.deepEqual(r.erros, []);
 });
 
 test('passo de skill: diz o título da skill (de /api/skills/lista) e deixa o slug só na dica', sem, async (t) => {
@@ -915,7 +949,7 @@ test('esteira: confirmação do Parar e texto da mudança não passam de um card
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
   await r.p.locator('#cancelar').click();
-  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  assert.equal(await r.p.locator('#parar-conf').isVisible(), true);
   await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
   await r.p.locator('.es-mudanca textarea').fill('texto do card 7');
   await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
@@ -926,7 +960,7 @@ test('esteira: confirmação do Parar e texto da mudança não passam de um card
   // A etapa do card 7 segue rodando na lista de andamento; voltando, o Parar não vem armado.
   await r.p.locator('.hist-abrir', { hasText: 'Fazer a tela X' }).click();
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
-  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
+  assert.equal(await r.p.locator('#parar-conf').isVisible(), false);
   await r.p.locator('#cancelar').click();
   await r.p.waitForTimeout(300);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
@@ -1102,7 +1136,7 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   const { frame } = await quadroDoDesign(r);
   await frame.evaluate(() => { window.__marca = 1; });
   // Repintar a ponta (abrir o spec.md) põe o arquivo antes do pacote e não recarrega a tela.
-  await r.p.locator('.es-link', { hasText: 'Plano' }).click();
+  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
   assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote');
   assert.equal(await frame.evaluate(() => window.__marca), 1);

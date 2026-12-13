@@ -16,10 +16,16 @@ export function ondeDoCard({ repo, projeto } = {}) {
 }
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
-// Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }].
-export function faixaHtml(etapas) {
+// Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }]. Etapa feita que deixou um arquivo
+// (`arquivos`) vira botão que abre ele; `aberto` é a chave do que está na tela.
+const ARQUIVO_DA_ETAPA = { grill: ['decisoes', 'Ver as decisões'], produto: ['spec', 'Ver o plano'] };
+export function faixaHtml(etapas, arquivos = null, aberto = null) {
   const itens = (Array.isArray(etapas) ? etapas : []).filter((e) => e && MARCA[e.estado]);
-  return `<ol class="es-faixa" aria-label="Etapas do card">${itens.map((e) => `<li class="es-etapa ${e.estado}"${e.estado === 'agora' ? ' aria-current="step"' : ''}><span class="es-marca" aria-hidden="true">${MARCA[e.estado]}</span> ${escapar(rotuloDaEtapa(e.etapa))}</li>`).join(' ')}</ol>`;
+  const comArquivo = (e, dentro) => {
+    const [chave, dica] = (e.estado === 'feita' && Object.hasOwn(ARQUIVO_DA_ETAPA, e.etapa) && ARQUIVO_DA_ETAPA[e.etapa]) || [];
+    return chave && arquivos?.[chave] ? `<button type="button" class="es-ver" data-arquivo="${chave}" title="${dica}" aria-expanded="${aberto === chave}">${dentro}</button>` : dentro;
+  };
+  return `<ol class="es-faixa" aria-label="Etapas do card">${itens.map((e) => `<li class="es-etapa ${e.estado}"${e.estado === 'agora' ? ' aria-current="step"' : ''}>${comArquivo(e, `<span class="es-marca" aria-hidden="true">${MARCA[e.estado]}</span> ${escapar(rotuloDaEtapa(e.etapa))}`)}</li>`).join(' ')}</ol>`;
 }
 
 // A pergunta do agente vira uma fala da conversa, uma por vez (conversa.js desenha). `valor` é o rótulo como o agente mandou, e é

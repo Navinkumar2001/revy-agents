@@ -15,6 +15,14 @@ test('faixaHtml: marca de cada etapa, a atual com aria-current e as puladas fora
   assert.equal((html.match(/aria-current/g) ?? []).length, 1);
 });
 
+test('faixaHtml: só a etapa feita que deixou arquivo vira botão', () => {
+  const etapas = [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'agora' }, { etapa: 'dev', estado: 'falta' }];
+  const html = faixaHtml(etapas, { decisoes: '- A', spec: 'rascunho' }, 'decisoes');
+  assert.deepEqual(html.match(/data-arquivo="\w+"/g), ['data-arquivo="decisoes"']);
+  assert.match(html, /aria-expanded="true"/);
+  assert.doesNotMatch(faixaHtml(etapas, { decisoes: null }), /<button/);
+});
+
 test('opcoesDaPergunta: a marca de recomendada sai do rótulo, mas o valor que volta é o do agente', () => {
   assert.deepEqual(opcoesDaPergunta({ options: [{ label: 'Nova rota (Recommended)', description: 'Cria /x' }, { label: 'Reusar' }, { label: ' ' }, null] }), [
     { valor: 'Nova rota (Recommended)', rotulo: 'Nova rota', descricao: 'Cria /x', recomendada: true },

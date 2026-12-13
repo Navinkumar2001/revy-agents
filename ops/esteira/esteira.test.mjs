@@ -790,9 +790,14 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use CSV" }), { entregue: true });
   await m.esteira.mensagem({ numero: card.numero, texto: "pare e veja isso", agora: true });
   assert.deepEqual(feitos, [["enviar", "use CSV"], ["interromper"], ["enviar", "pare e veja isso"]]);
+  feitos.length = 0;
+  assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: true });
+  assert.deepEqual(feitos.map(([x]) => x), ["interromper", "enviar"]);
+  assert.match(feitos[1][1], /passou a última mensagem dele na frente/);
   assert.ok(m.regs.some(([, c]) => c.mensagens[0].role === "user" && c.mensagens[0].texto === "use CSV"));
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
+  assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: false }, "sem etapa viva, nada a interromper");
   const parado = await cardEm(m, banco, { estado: "travou" });
   assert.deepEqual(await m.esteira.mensagem({ numero: parado.numero, texto: "guardada" }), { entregue: false });
   assert.deepEqual((await tipos(banco, parado.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
