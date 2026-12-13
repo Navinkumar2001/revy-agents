@@ -1,6 +1,8 @@
 // Roda o comando de checagem do repo depois de cada volta do Dev. Teto de tempo: passou, mata a árvore e conta como falha.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { lstatSync, rmdirSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
 import { portaoPadrao } from "../claude-code/ciclo.mjs";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
@@ -42,9 +44,19 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal }) {
   });
 }
 
+// `npm ci` numa pasta cujo node_modules é atalho esvazia o alvo: em 13 dez 2026 foi o node_modules do motor em produção.
+// Tira só o atalho; o que ele aponta fica.
+export function tirarAtalhoDeDependencias(cwd) {
+  const pasta = join(cwd, "node_modules");
+  try { if (!lstatSync(pasta).isSymbolicLink()) return false; } catch { return false; }
+  try { unlinkSync(pasta); } catch { rmdirSync(pasta); /* junção do Windows */ }
+  return true;
+}
+
 export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal }) {
   const env = { ...ambienteDoFilho(process.env), ...ambiente };
   const fimEm = Date.now() + tempoMs;
+  if (preparo && String(preparo).trim()) tirarAtalhoDeDependencias(cwd);
   let acumulado = "";
   for (const comando of [preparo, checagem]) {
     if (!comando || !String(comando).trim()) continue;
