@@ -616,6 +616,15 @@ test('estadoDaPR: MERGED, CLOSED, OPEN e erro do gh', async (t) => {
   assert.equal(await cl.estadoDaPR(URL_PR), null);
 });
 
+test('mergeDaPR: devolve o commit do merge; sem merge ou com o gh fora, null', async (t) => {
+  const OID = 'a'.repeat(40);
+  const com = (saida) => { const c = tudo(t); return criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async (cmd, args) => { assert.deepEqual(args.slice(0, 2), ['pr', 'view']); assert.ok(args.includes('state,mergeCommit')); return saida; } }); };
+  assert.deepEqual(await com({ status: 0, stdout: JSON.stringify({ state: 'MERGED', mergeCommit: { oid: OID } }), stderr: '' }).mergeDaPR(URL_PR), { commit: OID });
+  assert.equal(await com({ status: 0, stdout: JSON.stringify({ state: 'CLOSED', mergeCommit: null }), stderr: '' }).mergeDaPR(URL_PR), null);
+  assert.equal(await com({ status: 0, stdout: 'lixo', stderr: '' }).mergeDaPR(URL_PR), null);
+  assert.equal(await com({ status: 1, stdout: '', stderr: 'rede caiu' }).mergeDaPR(URL_PR), null);
+});
+
 test('alcancaRepo: o erro do gh volta com o texto dele', async (t) => {
   const c = tudo(t);
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 1, stdout: '', stderr: 'Could not resolve to a Repository' }) });
@@ -843,6 +852,7 @@ test('mandarNaPadrao: gacherubini/x → main do origin recebe o commit e a PR é
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
   const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'] } }, resumo: 'Add m' });
   assert.equal(r.main, 'main'); assert.equal(r.commit, git(origem, 'rev-parse', '--short=7', 'main'));
+  assert.equal(r.commitInteiro, git(origem, 'rev-parse', 'main')); assert.equal(r.commitInteiro.length, 40);
   assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
   const [fechar] = comando(gh, 'pr', 'close');
   assert.equal(fechar[2], url); assert.equal(fechar[fechar.indexOf('--comment') + 1], 'Merged by push to main.');
