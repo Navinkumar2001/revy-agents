@@ -458,6 +458,77 @@ test("grill grava o marcador: o card passa por produto e para em spec-para-aprov
   assert.equal((await tipos(banco, card.numero, "concluida")).length, 2);
 });
 
+// Grill que fecha com `marcador` e, quando preciso, o spec curto.
+const grillCom = (marcador) => (o) => {
+  writeFileSync(join(o.extraDirs[0], "decisoes.md"), `# Decisões\n\n${MARCADOR(marcador)}\n`);
+  writeFileSync(join(o.extraDirs[0], "spec.md"), SPEC);
+};
+const RAPIDA = "É uma tarefa rápida. Já vou fazer: Botão de exportar. Se não for isso, me fala.";
+
+test("grill rápido: entra na fila do Dev sem aprovação, com a fala no lugar dela, e o Dev roda uma vez; sem QA", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: {}, rodar: { grill: grillCom({ nivel: "rapida", tela: true }) } });
+  projetoNoBrain(m, "x", "acme/app");
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const fila = await lerCard(banco, card.numero);
+  assert.deepEqual([fila.estado, fila.etapa, fila.nivel, fila.tamanho, fila.retomar], ["na-fila", "dev", "rapida", "medio", false]);
+  assert.ok(m.syncs.flatMap((s) => s.apenas).some((p) => p.endsWith("/spec.md")), "o spec vai para o brain como nos outros");
+  assert.deepEqual(m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.texto === RAPIDA).length, 1);
+  await rodada(m); await rodada(m);
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["grill", "dev", "review"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.match(m.entregas[0].corpo, /QA was not run/);
+});
+
+test("grill normal ou sem nível: grava o nível e segue para o Produto como sempre", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [nivel, grava] of [[undefined, "normal"], ["normal", "normal"], ["cuidadosa", "cuidadosa"]]) {
+    const m = montar(t, banco, { rodar: { grill: grillCom({ nivel }) } });
+    const card = await m.esteira.criarCard(PEDIDO);
+    await m.esteira.ocioso();
+    const c = await lerCard(banco, card.numero);
+    assert.deepEqual([c.estado, c.nivel, m.chamadas.map((x) => x.etapa)], ["spec-para-aprovar", grava, ["grill", "produto"]]);
+  }
+});
+
+test("painel reiniciado com o grill rápido fechando: ou o card já está na fila, ou o grill reabre; o Dev roda uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  // O brain preso segura o concluir depois da escrita: é o painel que morre ali.
+  const preso = nunca();
+  let publicou = 0;
+  const velho = montar(t, banco, { rodar: { grill: grillCom({ nivel: "rapida" }) }, sincronizar: () => { publicou++; return preso; } });
+  projetoNoBrain(velho, "x", "acme/app");
+  const card = await velho.esteira.criarCard(PEDIDO);
+  await ate(() => publicou === 1);
+  const novo = montar(t, banco);
+  writeFileSync(join(pastaDeTrabalho(novo.raiz, card.numero), "spec.md"), SPEC);
+  await novo.esteira.recuperar();
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  await rodada(novo); await rodada(novo);
+  assert.deepEqual(novo.chamadas.map((c) => c.etapa), ["dev"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("grill rápido: cancelado antes de fechar não entra na fila; o nível que o dono escolheu no meio vale sobre o do grill", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [trocar, estado, etapas] of [
+    [{ estado: "cancelado", despacho: null }, "cancelado", ["grill"]],
+    [{ nivel: "normal" }, "spec-para-aprovar", ["grill", "produto"]],
+  ]) {
+    // A troca entra entre a leitura do card pelo fim do grill e a escrita dele: quando ele grava a última fala.
+    let numero;
+    const m = montar(t, banco, {
+      rodar: { grill: (o) => { numero = o.card.numero; return grillCom({ nivel: "rapida" })(o); } },
+      conversas: { registrar: async (p, c) => { if (c.mensagens[0].texto === "fim grill") await mudar(banco, numero, trocar); return { id: c.id }; } },
+    });
+    await m.esteira.criarCard(PEDIDO);
+    await m.esteira.ocioso();
+    const c = await lerCard(banco, numero);
+    assert.deepEqual([c.estado, m.chamadas.map((x) => x.etapa)], [estado, etapas]);
+  }
+});
+
 // O grill não propõe nem grava comando: o marcador antigo, com checagem e preparo, é lido e esses campos são ignorados.
 test("grill com o marcador antigo (com checagem): nada é gravado em Projects/ e o pedido não fala em checagem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });

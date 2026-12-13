@@ -32,7 +32,7 @@ import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { situacaoAgora } from "./situacao.mjs";
-import { FASES, LI, LINHAS } from "./voz.mjs";
+import { FASES, LI, LINHAS, comecoDaRapida } from "./voz.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
@@ -835,15 +835,20 @@ export function criarEsteira({
       return iniciar(dono, etapa, { retomar: true, substituir: entrada, dono: despacho, texto: `[Painel: a etapa ainda não fechou: ${p.motivo}. Termine o que falta antes de encerrar.]` });
     }
     if (conferencia) return fecharConferencia(dono, etapa, despacho, entrada, pasta);
-    let atual = dono;
-    if (etapa === "grill") {
-      const m = lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8"));
-      atual = await mudar(banco, numero, { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela }, { despacho });
-      if (!atual) return null;
-    }
+    // O que o Grill decidiu e, se a próxima é o Dev (rápida), a entrada na fila dele: uma escrita só. O painel que cai no meio
+    // ou reabre o Grill, ou acha o card na fila; nunca um card decidido e parado. O nível que o dono escolheu vale sobre o do Grill.
+    const m = etapa === "grill" ? lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8")) : null;
+    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? m.nivel }) });
+    const depoisDe = (c) => seguinte({ ...c, ...decidido(c), etapa }, ligadasDe(c.agente));
+    const gravado = await sobreONivel(dono, despacho, (c) => ({
+      ...decidido(c), ...(depoisDe(c) === "dev" && { estado: "na-fila", etapa: "dev", motivo: null, retomar: false, despacho: randomUUID() }),
+    }));
+    if (!gravado) return null;
+    const atual = gravado.depois, prox = depoisDe(atual);
+    if (prox === "dev") await naConversa(atual, "assistant", comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
-    const prox = seguinte({ ...atual, etapa }, ligadasDe(atual.agente));
+    if (prox === "dev") return atual;
     if (prox === "aprovacao") return mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao" }, { despacho });
     if (COM_O_DONO.includes(prox)) {
       if (entrada?.encerrada) return null;
@@ -851,6 +856,16 @@ export function criarEsteira({
       catch (e) { return travar(numero, `Não consegui abrir a etapa ${prox}: ${e.message}`, despacho); }
     }
     return atual;
+  }
+
+  // Escreve com base no nível do card. Se outra escrita trocou o nível depois da leitura, lê de novo e refaz a conta.
+  // `{ antes, depois }`, ou null se a rodada deixou de ser a dona do card.
+  async function sobreONivel(card, despacho, campos) {
+    for (let antes = card; antes; antes = await aindaDono(card.numero, despacho)) {
+      const depois = await mudar(banco, card.numero, campos(antes), { despacho, nivelDe: antes });
+      if (depois) return { antes, depois };
+    }
+    return null;
   }
 
   // Checagem do card na worktree dele: o portão do brain no gustavo-brain; nos outros, os comandos do comandosDoCard (a linha

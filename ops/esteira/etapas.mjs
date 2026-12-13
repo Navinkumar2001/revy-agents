@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ESTEIRA_PADRAO } from "./config.mjs";
+import { NIVEIS, enxuto, nivelDo } from "./nivel.mjs";
 
 export const SKILLS_DA_ETAPA = Object.freeze({
   grill: Object.freeze(["grilling", "research-skills-matt", "domain-modeling"]),
@@ -27,16 +28,17 @@ const ABERTURA = Object.freeze({ grill: "grilling", produto: "to-spec", dev: "im
 export const ABERTURA_DO_QA = "/verification-before-completion";
 export const ABERTURA_DO_REVIEW = "/code-review";
 
+// Rápida: sem aprovação do plano e sem QA. O Dev vem logo depois do Grill (ou da etapa com o dono em que ela virou rápida).
 export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
   const on = (e) => ligadas?.[e] !== false && (ligadas?.[e] === true || ESTEIRA_PADRAO.etapas[e]);
-  const enxuto = card?.tamanho === "pequeno" || card?.tipo === "refactor";
+  const rapida = nivelDo(card) === "rapida", curto = enxuto(card);
   const etapa = card?.etapa;
-  if (etapa === "dev") return on("qa") ? "qa" : on("review") ? "review" : "pr";
+  if (etapa === "dev") return on("qa") && !rapida ? "qa" : on("review") ? "review" : "pr";
   if (etapa === "qa") return on("review") ? "review" : "pr";
   if (etapa === "review") return "pr";
-  if (etapa === "aprovacao") return "dev";
-  if (etapa === "grill" && !enxuto && on("produto")) return "produto";
-  if ((etapa === "grill" || etapa === "produto") && !enxuto && card?.tela !== false && on("design")) return "design";
+  if (etapa === "aprovacao" || rapida) return "dev";
+  if (etapa === "grill" && !curto && on("produto")) return "produto";
+  if ((etapa === "grill" || etapa === "produto") && !curto && card?.tela !== false && on("design")) return "design";
   return "aprovacao";
 }
 
@@ -247,7 +249,7 @@ export function lerMarcador(textoDecisoes) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return null;
   if (!TIPOS.includes(m.tipo) || !TAMANHOS.includes(m.tamanho) || typeof m.tela !== "boolean") return null;
   // Cards antigos trazem checagem e preparo no bloco: lidos e ignorados (os comandos vêm do comandosDoCard).
-  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela };
+  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal" };
 }
 
 // Itens numerados de uma seção "## <titulo>", cada um com as linhas de continuação.
@@ -303,14 +305,15 @@ export function conferirDesign(arq) {
   return { ok: true };
 }
 
-// `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem).
+// `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem), e o nível
+// também, a menos que o dono já tenha escolhido um.
 export function pronta(etapa, pasta, { ligadas, card } = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     if (!existsSync(decisoes)) return { ok: false, motivo: "falta o decisoes.md" };
     const marcador = lerMarcador(readFileSync(decisoes, "utf8"));
     if (!marcador) return { ok: false, motivo: "o decisoes.md não tem o bloco esteira válido" };
-    const semProduto = marcador.tamanho === "pequeno" || marcador.tipo === "refactor"
+    const semProduto = enxuto({ ...marcador, nivel: card?.nivel ?? marcador.nivel })
       || (ligadas?.produto ?? ESTEIRA_PADRAO.etapas.produto) === false;
     if (semProduto) {
       const falta = { ok: false, motivo: "card sem Produto precisa de spec.md curto com critérios de aceite" };

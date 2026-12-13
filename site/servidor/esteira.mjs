@@ -16,6 +16,7 @@ import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
+import { enxuto, nivelDo } from "../../ops/esteira/nivel.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
@@ -50,13 +51,15 @@ async function perguntaDo(banco, card) {
 
 function etapasDoCard(card, esteira) {
   const ligadas = esteira?.etapas ?? {};
-  const enxuto = card.tamanho === "pequeno" || card.tipo === "refactor";
+  const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);
   const terminou = card.estado === "feito" || card.estado === "pr-pronta";
   return ORDEM.map((etapa, i) => {
     let estado;
     if (!SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
-    else if (enxuto && (etapa === "produto" || etapa === "design")) estado = "pulada";
+    // A etapa em que o card está aparece mesmo que o nível trocado no meio dela a pule.
+    else if (i !== atual && curto && (etapa === "produto" || etapa === "design")) estado = "pulada";
+    else if (i !== atual && rapida && (etapa === "aprovacao" || etapa === "qa")) estado = "pulada";
     else if (etapa === "design" && card.tela === false) estado = "pulada";
     else if (terminou) estado = "feita";
     else if (i === atual) estado = "agora";

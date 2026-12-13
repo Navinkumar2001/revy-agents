@@ -28,6 +28,23 @@ test("seguinte: produto desligado pula; dev vai para pr", () => {
   assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false }), "pr");
 });
 
+test("seguinte por nível: rápida pula produto, design, aprovação e QA; normal, cuidadosa e card sem nível seguem iguais", () => {
+  const caminho = (card, ligadas) => {
+    const passos = [];
+    for (let etapa = "grill"; etapa !== "pr"; etapa = seguinte({ ...card, etapa }, ligadas)) passos.push(etapa);
+    return passos;
+  };
+  const card = { tipo: "feature", tamanho: "grande", tela: true };
+  assert.deepEqual(caminho({ ...card, nivel: "rapida" }, todas), ["grill", "dev", "review"]);
+  assert.deepEqual(caminho({ ...card, nivel: "rapida" }, { ...todas, review: false }), ["grill", "dev"]);
+  for (const nivel of [undefined, null, "normal", "cuidadosa"]) {
+    assert.deepEqual(caminho({ ...card, nivel }, todas), ["grill", "produto", "design", "aprovacao", "dev", "qa", "review"], String(nivel));
+    assert.deepEqual(caminho({ ...card, nivel }, { ...todas, qa: false, review: false }), ["grill", "produto", "design", "aprovacao", "dev"], String(nivel));
+  }
+  // Virou rápida com o Produto ou o Design aberto: a seguinte já é o Dev.
+  for (const etapa of ["produto", "design", "aprovacao"]) assert.equal(seguinte({ ...card, etapa, nivel: "rapida" }, todas), "dev");
+});
+
 test("pedidoDaEtapa grill: comando na primeira linha, nota com research-skills-matt, pedido e mensagens", () => {
   const t = pedidoDaEtapa({ card: { titulo: "Botão", pedido: "faz o botão azul" }, etapa: "grill", pasta: "/p/1", comandos: {}, mensagens: ["e no mobile também"] });
   assert.equal(t.split("\n")[0], "/grilling");
@@ -94,11 +111,24 @@ test("todo nome de SKILLS_DA_ETAPA existe no kit ou no vendor/superpowers", { sk
 });
 
 test("lerMarcador lê o bloco sem checagem, o antigo com ela, e dá null com JSON quebrado ou campo inválido", () => {
-  assert.deepEqual(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->'), { tipo: "feature", tamanho: "medio", tela: false });
-  assert.deepEqual(lerMarcador(marcador({ tela: false, preparo: "npm i" })), { tipo: "feature", tamanho: "medio", tela: false });
+  assert.deepEqual(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->'), { tipo: "feature", tamanho: "medio", tela: false, nivel: "normal" });
+  assert.deepEqual(lerMarcador(marcador({ tela: false, preparo: "npm i" })), { tipo: "feature", tamanho: "medio", tela: false, nivel: "normal" });
   assert.equal(lerMarcador("<!-- esteira {quebrado -->"), null);
   assert.equal(lerMarcador(marcador({ tamanho: "gigante" })), null);
   assert.equal(lerMarcador("sem bloco"), null);
+});
+test("lerMarcador: o nível é opcional e o desconhecido vale normal", () => {
+  for (const nivel of ["rapida", "normal", "cuidadosa"]) assert.equal(lerMarcador(marcador({ nivel })).nivel, nivel);
+  for (const nivel of ["urgente", 3, null]) assert.equal(lerMarcador(marcador({ nivel })).nivel, "normal");
+});
+test("pronta grill: rápida exige o spec.md curto; o nível que o dono escolheu vale sobre o do marcador", () => {
+  const p = pasta();
+  writeFileSync(join(p, "decisoes.md"), marcador({ nivel: "rapida" }));
+  assert.equal(pronta("grill", p, { ligadas: todas }).ok, false);
+  assert.equal(pronta("grill", p, { ligadas: todas, card: { nivel: null } }).ok, false);
+  assert.equal(pronta("grill", p, { ligadas: todas, card: { nivel: "normal" } }).ok, true);
+  writeFileSync(join(p, "decisoes.md"), marcador({ nivel: "normal" }));
+  assert.equal(pronta("grill", p, { ligadas: todas, card: { nivel: "rapida" } }).ok, false);
 });
 test("lerTickets devolve um texto por item numerado", () => {
   const spec = "## Critérios de aceite\n1. a. Como verificar: x\n\n## Tickets\n1. Um\n2. Dois\n   continua\n3. Três\n";
