@@ -192,6 +192,19 @@ test("entrada de agente (ana--financas) vale como a pessoa: teto do dia e de too
   assert.deepEqual(lerErros(r, { mes: "2026-10" }).map((e) => [e.pessoa, e.tipo]).sort(), [["ana", "teto-dia"], ["ana", "teto-tools"]]);
 });
 
+// Sonda do card 4 da esteira: o ajudante chega com o agentId de quem chamou e com um runId só dele.
+test("ajudante: o gasto cai na pessoa de quem chamou e cada ajudante tem o seu teto de tools", async () => {
+  const estado = estadoNovo();
+  const r = raiz(undefined, { padrao: { usdPorDia: 0.01, toolsPorTurno: 1 } });
+  banco(estado, "ana--financas", [["conversa", HOJE_CEDO, resposta({ custo: 0.004, run: "r1" })], ["ajudante", HOJE_CEDO + 1, resposta({ custo: 0.007, run: "r2" })]]);
+  const guarda = criarGuarda({ raiz: r, estado, agora: () => AGORA, maxIdadeMs: 0, diario: diarioEmMemoria() });
+  assert.equal((await guarda.antesDaResposta({ agentId: "ana--financas", corpo: "oi" })).reply.text, FRASE_TETO_DIA);
+  const chamar = (runId) => guarda.antesDaTool({ agentId: "ana--financas", runId });
+  assert.equal(chamar("r1"), undefined);
+  assert.equal(chamar("r2"), undefined, "o ajudante não gasta o teto de quem chamou");
+  assert.equal(chamar("r2").block, true);
+});
+
 test("o dono é contado e nunca bloqueado; perfil fora do registro passa", async () => {
   const estado = estadoNovo();
   const r = raiz(undefined, { padrao: { usdPorDia: 0.01 } });

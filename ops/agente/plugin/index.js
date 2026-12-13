@@ -140,10 +140,10 @@ export default {
 
     // Para o agente delegado: de onde veio a conversa da Revy (ops/agente/delegacao.mjs). Sem o módulo, o pedido segue como painel.
     const delegacao = modulo("agente/delegacao.mjs").catch(() => null);
-    const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs")])
-      .then(([a, b, r, c, p, push, s, ap, br, se, ag]) => {
+    const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs"), modulo("agente/ajudantes.mjs")])
+      .then(([a, b, r, c, p, push, s, ap, br, se, ag, aj]) => {
         const abrir = b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR });
-        return { ...a, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
+        return { ...a, ajudantes: aj, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
       });
     // Pedido novo também vai por push para quem está sem o painel aberto (ops/operacao/push.mjs). Falhar aqui não muda a decisão.
     // Pedido de colaborador ou de um agente delegado: a conversa dele o dono não abre, então o aviso leva à Equipe (a página inicial), onde ele decide.
@@ -198,7 +198,11 @@ export default {
       try {
         // brain__rodar com script de nível 3 ainda não liberado pede "sim"; níveis 1 e 2 passam.
         const simRodar = a.ehRodar(ev.toolName) ? a.scripts.simDoScript(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
-        if (!simRodar && !a.precisaDeSim(ev.toolName, ev.params)) return undefined;
+        const sim = simRodar ?? a.precisaDeSim(ev.toolName, ev.params);
+        if (!sim) return undefined;
+        // Ajudante não tem conversa para o cartão: barra antes do registro, sem pedido nem aviso; quem chamou pede o "sim".
+        const doAjudante = a.ajudantes.decidir({ tool: ev.toolName, sessao: { chave: ctx.sessionKey }, sim: { titulo: a.acaoDoTitulo(sim.titulo) } });
+        if (!doAjudante.ok) { marcarBarrado(ctx, ev); return { block: true, blockReason: doAjudante.motivo }; }
         const vinculo = await a.vinculos.daSessao(sessao(ctx));
         if (vinculo) return await naRotina(a, vinculo, ev, ctx);
         if (semPessoa(ctx)) { marcarBarrado(ctx, ev); return { block: true, blockReason: "Rotina automática não faz ação com efeito (enviar, clicar em confirmar, criar, apagar): não há quem aprove. Registre o que faria e pare." }; }
@@ -247,6 +251,29 @@ export default {
         api.logger?.error?.(`brain-tetos: aprovação falhou: ${erro?.message}${erro?.cause ? ` (causa: ${erro.cause.code ?? ""} ${String(erro.cause.message ?? erro.cause).slice(0, 200)})` : ""}`);
         marcarBarrado(ctx, ev);
         return { block: true, blockReason: "Não consegui registrar o pedido de aprovação, então a ação não foi feita." };
+      }
+    });
+    // Ajudantes (regra em ops/agente/ajudantes.mjs): abrir e esperar só na conversa do painel, com modulos.subagentes.
+    // Painel, rotina do timer e delegação têm a mesma forma de chave: o vínculo de rotina (banco) e o arquivo da
+    // delegação separam. Sem conseguir conferir, barra.
+    const cliente = modulo("comum/cliente.mjs");
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      // Os nomes ficam aqui (e não em TOOLS_DE_AJUDANTE) para barrar mesmo quando a regra não carrega.
+      if (!/^(sessions_spawn|agents_wait)$/.test(String(ev.toolName ?? ""))) return undefined;
+      const barrar = (motivo) => { marcarBarrado(ctx, ev); return { block: true, blockReason: motivo }; };
+      try {
+        const a = await aprovacao, dl = await delegacao;
+        if (!dl) throw new Error("ops/agente/delegacao.mjs não carregou");
+        const base = { ligado: (await cliente).moduloLigado("subagentes", WORKSPACE), tool: ev.toolName, params: ev.params };
+        const s = { chave: ctx.sessionKey, jobId: ctx.jobId, gatilho: ctx.trigger, delegada: !!dl.chaveDaSessao(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx)) };
+        const antes = a.ajudantes.decidir({ ...base, sessao: s });
+        if (!antes.ok) return barrar(antes.motivo);
+        // O banco só é consultado quando o resto já deixou.
+        const d = a.ajudantes.decidir({ ...base, sessao: { ...s, rotina: !!(await a.vinculos.daSessao(sessao(ctx))) } });
+        return d.ok ? undefined : barrar(d.motivo);
+      } catch (erro) {
+        api.logger?.warn?.(`brain-tetos: ajudante barrado, não deu para conferir a conversa: ${erro?.message}`);
+        return barrar("Não consegui conferir se esta conversa é do painel, então não abri o ajudante.");
       }
     });
     // Ação com efeito numa rotina. Na lista aprovada passa; fora dela é pulada sem abrir pedido (o timer
