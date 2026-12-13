@@ -22,6 +22,7 @@ export const LINHAS = Object.freeze({
   qaDevolveu: (n, volta = true) => eVoltei(`O teste achou ${problemas(n)}.`, volta),
   reviewDevolveu: (n, volta = true) => eVoltei(`A revisão achou ${problemas(n)}.`, volta),
   prPronta: "Pronto para você ver.",
+  semResposta: (minutos, opcoes) => `Não tive resposta em ${minutos} minutos. Segui com: ${opcoes.join(", ")}.`,
   conflito: "A main mudou no mesmo lugar. Estou juntando os dois lados.",
 });
 

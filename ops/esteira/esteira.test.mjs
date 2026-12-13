@@ -8,7 +8,7 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, pendentes, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, pendentes, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
 
@@ -3310,4 +3310,134 @@ test("pergunta com a PR pronta: o pedido é curto e diz onde o card está; o dep
   await com.esteira.mensagem({ numero: card.numero, texto: "e agora?" });
   await rodada(com);
   assert.deepEqual(pedidos, ["c0ffee"]); assert.match(com.chamadas[0].texto, /subindo agora/);
+});
+
+// Pergunta feita no meio do Dev.
+const COR = { question: "Qual cor?", options: [{ label: "Azul (recomendado)" }, { label: "Verde" }] };
+const SEM_PREFERIDA = { question: "Qual usuário?", options: [{ label: "admin" }, { label: "teste" }] };
+// Dev que pergunta e conta o que ouviu em `ouvidas`.
+function devQuePergunta(t, banco, perguntas = [COR], extra = {}) {
+  const ouvidas = [], avisados = [];
+  const m = montar(t, banco, { agora: () => Date.parse("2026-12-13T15:00:00Z"), avisos: { depois: async () => ({ enviado: true }), dizer: async (...a) => { avisados.push(a); return { enviado: true }; } },
+    rodar: { dev: async (o, n) => { if (n > 1) return fim("Segui."); ouvidas.push(await o.aoPergunta({ id: "q1", perguntas })); return fim("Feito."); } }, ...extra });
+  return { m, ouvidas, avisados };
+}
+const perguntou = async (m, banco, campos) => {
+  const card = await cardEm(m, banco, campos);
+  await m.esteira.tique(); await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
+  await ate(async () => (await tipos(banco, card.numero, "pergunta")).length === 1);
+  return card;
+};
+
+test("recomendadas: uma marcada em cada pergunta; nenhuma, duas ou lista vazia não valem", () => {
+  const p = (question, ...labels) => ({ question, options: labels.map((label) => ({ label })) });
+  assert.deepEqual(recomendadas([COR, p("Fonte?", "Arial", "Inter (Recommended)")]), { "Qual cor?": "Azul (recomendado)", "Fonte?": "Inter (Recommended)" });
+  for (const lista of [[], null, [SEM_PREFERIDA], [COR, SEM_PREFERIDA], [p("X?", "a (recomendado)", "b (recomendada)")], [{ question: "Y?" }]]) assert.equal(recomendadas(lista), null);
+});
+
+test("pergunta do Dev: grava o prazo, avisa no Telegram na hora, e a resposta do dono chega ao processo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, ouvidas, avisados } = devQuePergunta(t, banco);
+  const card = await perguntou(m, banco);
+  const [p] = await tipos(banco, card.numero, "pergunta");
+  assert.equal(p.dados.expiraEm, "2026-12-13T15:30:00.000Z");
+  assert.deepEqual(avisados, [["Pergunta: Botão de exportar: Qual cor?", card.conversa]]);
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } }), { entregue: true });
+  await m.esteira.ocioso();
+  assert.deepEqual(ouvidas, [{ answers: { "Qual cor?": "Verde" } }]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("pergunta do Dev no prazo: com recomendada ele segue com ela e diz; a resposta atrasada do dono vira mensagem", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let segurar; const espera = new Promise((r) => { segurar = r; });
+  const { m, ouvidas } = devQuePergunta(t, banco, [COR], { checagem: { rodarChecagem: async () => { await espera; return { ok: true, saida: "", assinatura: "" }; } } });
+  const card = await perguntou(m, banco);
+  m.timers[0].fn();
+  await ate(() => falasDe(m).some((x) => /Não tive resposta/.test(x)));
+  assert.deepEqual(ouvidas, [{ answers: { "Qual cor?": "Azul (recomendado)" } }]);
+  assert.ok(falasDe(m).includes("Qual cor?")); assert.ok(falasDe(m).includes("Não tive resposta em 30 minutos. Segui com: Azul."));
+  await ate(() => m.esteira.fase(card.numero)?.nome === "testes");
+  // O mesmo que ele já fez não precisa de resposta nova; outra coisa entra como mensagem.
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Azul (recomendado)" } }), { entregue: true });
+  assert.equal((await gravadas(banco, card.numero)).length, 0);
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } }), { entregue: false });
+  assert.deepEqual((await gravadas(banco, card.numero)).map((x) => x.texto), ["Sobre \"Qual cor?\": Verde"]);
+  segurar(); await m.esteira.ocioso(); await rodada(m);
+  assert.match(m.chamadas[1].texto, /- Sobre "Qual cor\?": Verde/);
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("pergunta do Dev no prazo: sem recomendada, ou com duas, o card trava como antes", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const p of [SEM_PREFERIDA, { question: "X?", options: [{ label: "a (recomendado)" }, { label: "b (Recommended)" }] }]) {
+    const { m, ouvidas } = devQuePergunta(t, banco, [p]);
+    const card = await perguntou(m, banco);
+    m.timers[0].fn();
+    assert.equal(m.esteira.vivo(card.numero), false);
+    await m.esteira.ocioso();
+    const c = await lerCard(banco, card.numero);
+    assert.equal(c.estado, "travou"); assert.equal(c.motivo, PERGUNTA_EXPIROU); assert.deepEqual(ouvidas.filter(Boolean), []);
+  }
+});
+
+test("dono e prazo ao mesmo tempo: vale a primeira resposta, e o processo recebe uma só", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const donoAntes of [true, false]) {
+    const { m, ouvidas } = devQuePergunta(t, banco);
+    const card = await perguntou(m, banco);
+    const dono = () => m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } });
+    let r;
+    if (donoAntes) { r = dono(); m.timers[0].fn(); } else { m.timers[0].fn(); r = dono(); }
+    await r; await m.esteira.ocioso();
+    assert.equal(ouvidas.length, 1);
+    const [gravada, ...mais] = await tipos(banco, card.numero, "resposta");
+    assert.equal(mais.length, 0); assert.deepEqual(ouvidas[0].answers, gravada.dados.respostas);
+    // Perdeu o dono: o que ele disse virou mensagem, não sumiu.
+    assert.equal((await gravadas(banco, card.numero)).length, gravada.dados.automatica ? 1 : 0);
+    assert.equal(falasDe(m).some((x) => /Não tive resposta/.test(x)), gravada.dados.automatica === true);
+  }
+});
+
+test("painel reinicia com a pergunta aberta: dentro do prazo ele pergunta de novo; vencido, segue com a recomendada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const venceu of [false, true]) {
+    const { m } = devQuePergunta(t, banco);
+    const card = await perguntou(m, banco);
+    const novo = montar(t, banco, { detectar: () => ({ semTestes: true }), agora: () => Date.parse(venceu ? "2026-12-13T15:31:00Z" : "2026-12-13T15:10:00Z") });
+    await novo.esteira.recuperar(); await rodada(novo);
+    const { texto } = novo.chamadas[0];
+    assert.equal(novo.chamadas[0].primeira, false);
+    if (venceu) {
+      assert.match(texto, /O dono não respondeu[^\n]*"Qual cor\?":"Azul \(recomendado\)"/);
+      assert.ok(falasDe(novo).includes("Não tive resposta em 30 minutos. Segui com: Azul."));
+      assert.equal((await tipos(banco, card.numero, "resposta"))[0].dados.automatica, true);
+    } else {
+      assert.match(texto, /Pergunte de novo[^\n]*Qual cor\?/); assert.equal((await tipos(banco, card.numero, "resposta")).length, 0);
+    }
+    m.timers[0].vivo = false; await m.esteira.cancelar(card.numero).catch(() => {}); await m.esteira.ocioso();
+  }
+});
+
+test("painel reinicia e o dono responde antes de a etapa voltar: a resposta vai no pedido", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m } = devQuePergunta(t, banco);
+  const card = await perguntou(m, banco);
+  const novo = montar(t, banco, { detectar: () => ({ semTestes: true }) });
+  await novo.esteira.recuperar();
+  await novo.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } });
+  await rodada(novo);
+  assert.match(novo.chamadas[0].texto, /O dono respondeu[^\n]*"Qual cor\?":"Verde"/); assert.doesNotMatch(novo.chamadas[0].texto, /Pergunte de novo/);
+  await m.esteira.cancelar(card.numero).catch(() => {}); await m.esteira.ocioso();
+});
+
+test("mensagem com a pergunta do Dev aberta: a linha pede a resposta, e ele fala depois dela", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { dev: async (o) => { o.aoControle({ enviar: () => true, interromper: () => {} }); await o.aoPergunta({ id: "q1", perguntas: [COR] }); o.aoEvento(fimDePasso); o.aoEvento({ tipo: "texto", texto: "Azul, então." }); return fim("Feito."); } } });
+  const card = await perguntou(m, banco);
+  await m.esteira.mensagem({ numero: card.numero, texto: "tanto faz" });
+  assert.deepEqual(await linhas(banco, card.numero), ["Li. Responda a pergunta acima e já te respondo."]);
+  await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } });
+  await m.esteira.ocioso();
+  assert.equal((await respondidas(banco, card.numero)).length, 1); assert.ok(falasDe(m).includes("Azul, então."));
 });

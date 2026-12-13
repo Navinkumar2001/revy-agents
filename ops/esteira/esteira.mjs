@@ -48,6 +48,17 @@ const NOME_SOLTO = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 const MAX_REPOS_NA_PERGUNTA = 6;
 // O Claude marca a opção preferida com "(Recommended)" no rótulo; na conversa a marca não aparece.
 const semRecomendada = (t) => t.replace(/\s*\((?:recommended|recomendad[oa])\)/gi, "");
+// As respostas com a opção recomendada de cada pergunta, ou null se alguma não tem exatamente uma marcada.
+export function recomendadas(perguntas) {
+  if (!Array.isArray(perguntas) || !perguntas.length) return null;
+  const respostas = {};
+  for (const p of perguntas) {
+    const marcadas = (p?.options ?? []).filter((o) => typeof o?.label === "string" && semRecomendada(o.label) !== o.label);
+    if (marcadas.length !== 1 || typeof p.question !== "string") return null;
+    respostas[p.question] = marcadas[0].label;
+  }
+  return respostas;
+}
 const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para mandar outro pedido.";
 const CARD_LIMPO = "Este card terminou há mais de uma semana e o trabalho dele já foi guardado. Abra uma Nova conversa para mandar outro pedido.";
 // Falas do agente no meio do trabalho que vão para a conversa: a primeira, e depois uma a cada 2 min, se curtas. O resto fica em
@@ -535,23 +546,46 @@ export function criarEsteira({
     return c;
   }
 
+  // A resposta que a esteira deu no lugar do dono: a pergunta e a escolha viram falas, como na resposta dele.
+  async function contarQueSeguiu(card, respostas) {
+    for (const pergunta of Object.keys(respostas)) await naConversa(card, "assistant", pergunta);
+    await naConversa(card, "assistant", LINHAS.semResposta(Math.round(prazoDaPergunta / 60_000), Object.values(respostas).map(semRecomendada)));
+  }
+
   function aoPergunta(card, entrada, { id, perguntas: lista }) {
     if (entrada.encerrada || typeof id !== "string" || !id) return Promise.resolve(null);
     const numero = card.numero;
+    const emFundo = EM_SEGUNDO_PLANO.includes(entrada.etapa);
     return new Promise((resolver) => {
       const abertas = perguntas.get(numero) ?? new Map();
       perguntas.set(numero, abertas);
       // Passou do prazo: o processo é encerrado. Com o dono, a resposta, quando vier, reabre a etapa com --resume (decisão 24).
       // Em segundo plano, nada reabre a etapa sozinho: o card trava (com o aviso) e o Retomar a começa de novo.
-      const timer = temporizador.definir(() => {
+      const expirar = () => {
         const ids = encerrar(entrada, "expirou");
         acompanhar((async () => {
           for (const i of ids) await anotar(numero, "pergunta-expirou", { id: i });
-          if (ids.length && EM_SEGUNDO_PLANO.includes(entrada.etapa)) await travar(numero, PERGUNTA_EXPIROU, entrada.despacho, { etapa: entrada.etapa });
+          if (ids.length && emFundo) await travar(numero, PERGUNTA_EXPIROU, entrada.despacho, { etapa: entrada.etapa });
         })());
+      };
+      // Em segundo plano e com uma recomendada em cada pergunta, o prazo responde por ele, pelo mesmo caminho da resposta do dono:
+      // vale a que gravar primeiro.
+      const preferidas = emFundo ? recomendadas(lista) : null;
+      const timer = temporizador.definir(() => {
+        if (!preferidas) return expirar();
+        acompanhar(entregarResposta({ numero, id, respostas: preferidas, automatica: true }).then(
+          (r) => (r.entregue ? contarQueSeguiu(card, preferidas) : undefined),
+          (e) => { if (e?.message !== JA_RESPONDIDA) { console.error(`esteira: não segui com a recomendada no card ${numero}: ${e?.message ?? e}`); expirar(); } }));
       }, prazoDaPergunta);
       abertas.set(id, { resolver, timer, entrada });
-      acompanhar(anotar(numero, "pergunta", { id, perguntas: lista ?? [] }));
+      acompanhar(anotar(numero, "pergunta", { id, perguntas: lista ?? [], ...(emFundo && { expiraEm: new Date(agora() + prazoDaPergunta).toISOString() }) }));
+      // Com o card rodando sozinho, o dono não está olhando: a pergunta vai ao Telegram. Uma falha de envio vira evento, como nos outros avisos.
+      if (emFundo && avisos?.dizer) {
+        const texto = (lista ?? []).map((p) => p?.question).filter(Boolean).join(" ");
+        acompanhar(Promise.resolve().then(() => avisos.dizer(`Pergunta: ${card.titulo}: ${texto}`, card.conversa)).then(
+          (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+          (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+      }
       try { registrarPasso(card.conversa, { tipo: "pergunta", id, perguntas: lista ?? [] }); } catch { /* sem passo, a pergunta segue no evento */ }
     });
   }
@@ -612,6 +646,30 @@ export function criarEsteira({
       catch (e) { await travar(card.numero, `A etapa ${etapa} não fechou: ${e?.message ?? e}`, entrada.despacho).catch(() => {}); }
       finally { soltar(entrada); }
     })().catch((e) => console.error(`esteira: rodada do card ${card.numero} falhou: ${e?.message ?? e}`)));
+  }
+
+  // O que o processo novo precisa saber da pergunta em que o anterior parou (o painel reiniciou, ou ela expirou): a resposta que o
+  // dono deu sem ninguém para receber; vencido o prazo, a recomendada; senão, perguntar de novo. `rodada`: os eventos desde o
+  // começo da etapa que parou.
+  async function recadosDaPergunta(card, rodada, retomar) {
+    const recados = [];
+    const respostaDe = (lidos, id) => lidos.find((e) => e.tipo === "resposta" && e.dados?.id === id)?.dados;
+    const respondeu = (r) => recados.push(`O dono respondeu a pergunta que estava aberta: ${JSON.stringify(r.respostas)}. Siga com isso.`);
+    for (const { dados } of rodada.filter((e) => e.tipo === "pergunta" && typeof e.dados?.id === "string")) {
+      let r = respostaDe(rodada, dados.id);
+      if (r) { if (rodada.some((e) => e.tipo === "resposta-guardada" && e.dados?.id === dados.id)) respondeu(r); continue; }
+      if (!retomar) continue;
+      const preferidas = Date.parse(dados.expiraEm) <= agora() ? recomendadas(dados.perguntas) : null;
+      if (preferidas) {
+        if (await evento(banco, card.numero, "resposta", { id: dados.id, respostas: preferidas, automatica: true })) {
+          await contarQueSeguiu(card, preferidas);
+          recados.push(`O dono não respondeu no prazo a pergunta que estava aberta. Siga com a recomendada: ${JSON.stringify(preferidas)}.`);
+        } else if ((r = respostaDe(await eventos(banco, card.numero), dados.id))) respondeu(r);
+        continue;
+      }
+      recados.push(`O painel reiniciou antes de o dono responder. Pergunte de novo, com AskUserQuestion: ${(dados.perguntas ?? []).map((p) => p?.question).filter(Boolean).join(" ")}`);
+    }
+    return recados.map((x) => `[Painel: ${x}]`).join("\n");
   }
 
   // `texto`: o pedido no lugar do pedidoDaEtapa (resposta que reabre, motivo de etapa incompleta). `substituir`: a rodada
@@ -707,6 +765,7 @@ export function criarEsteira({
       // O mesmo conflito pode levar mais de uma volta: a linha sai uma vez desde a última PR.
       const desdeAPR = lidos.slice(lidos.findLastIndex((e) => e.tipo === "pr") + 1);
       if (conflitos.length && !desdeAPR.some((e) => e.tipo === "andamento" && e.dados?.chave === "conflito")) await dizer(numero, "conflito", LINHAS.conflito);
+      const recados = !comDono && lidos[desde]?.dados?.etapa === etapa ? await recadosDaPergunta(gravado, lidos.slice(desde + 1), retomar) : "";
       if (entrada.encerrada) {
         // Cancelado durante a preparação: o cancelamento pode ter gravado antes deste mudar, então grava de novo.
         if (entrada.encerrada === "cancelada") return mudar(banco, numero, { estado: "cancelado", despacho: null }, { despacho });
@@ -724,8 +783,9 @@ export function criarEsteira({
       });
       let pedido = texto ?? inicial;
       if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens)}`;
+      const comRecados = (x) => (recados ? `${x}\n\n${recados}` : x);
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
-      rodada(gravado, etapa, entrada, { texto: pedido, sessao, primeira: !(retomar && card.sessao), pasta, recomeco });
+      rodada(gravado, etapa, entrada, { texto: comRecados(pedido), sessao, primeira: !(retomar && card.sessao), pasta, recomeco: comRecados(recomeco) });
       return gravado;
     } catch (e) {
       soltar(entrada);
@@ -1501,7 +1561,16 @@ export function criarEsteira({
     const ultima = Object.keys(respostas).at(-1);
     const completas = copias.length && ultima !== undefined && !id.startsWith(PREFIXO_DO_REPO)
       ? { ...respostas, [ultima]: `${respostas[ultima]}\n\nAnexos (abra com Read): ${copias.join(", ")}` } : respostas;
-    const r = await entregarResposta({ numero, id, respostas: completas });
+    let r;
+    try { r = await entregarResposta({ numero, id, respostas: completas }); }
+    catch (e) {
+      // O prazo respondeu antes dele: igual ao que ele escolheu, está feito; diferente, entra como mensagem.
+      const dada = e?.message === JA_RESPONDIDA && card ? (await eventos(banco, numero)).find((x) => x.tipo === "resposta" && x.dados?.id === id && x.dados.automatica)?.dados.respostas : null;
+      const ditas = Object.entries(respostas).filter(([, v]) => typeof v === "string" && v.trim());
+      if (!dada || !ditas.length) throw e;
+      if (!anexos.length && ditas.every(([p, v]) => semRecomendada(v) === semRecomendada(dada[p] ?? ""))) return { entregue: true };
+      return mensagem({ numero, texto: ditas.map(([p, v]) => `Sobre "${p}": ${semRecomendada(v)}`).join("\n"), anexos });
+    }
     const entradas = Object.entries(respostas).filter(([, v]) => typeof v === "string" && v.trim());
     for (const [i, [pergunta, resposta]] of entradas.entries()) {
       await naConversa(card, "assistant", pergunta);
@@ -1511,12 +1580,13 @@ export function criarEsteira({
   }
 
   // Duas respostas à mesma pergunta: a primeira grava o evento; a segunda bate no índice único e leva 409.
-  async function entregarResposta({ numero, id, respostas }) {
+  // `automatica`: a da esteira, no prazo da pergunta.
+  async function entregarResposta({ numero, id, respostas, automatica = false }) {
     if (typeof id !== "string" || !id || id.length > 200) throw erro(400, "Pergunta inválida.");
     if (!objeto(respostas)) throw erro(400, "Respostas inválidas.");
     if (id.startsWith(PREFIXO_DO_REPO)) return escolherRepo({ numero, id, respostas });
     let gravou;
-    try { gravou = await evento(banco, numero, "resposta", { id, respostas }); }
+    try { gravou = await evento(banco, numero, "resposta", { id, respostas, ...(automatica && { automatica }) }); }
     catch (e) { if (e?.code === "23503") throw erro(404, "Card não encontrado."); throw e; }
     if (!gravou) throw erro(409, JA_RESPONDIDA);
     const abertas = perguntas.get(numero);
@@ -1535,10 +1605,14 @@ export function criarEsteira({
     }
     // O processo já não espera esta pergunta (encerrado depois do prazo ou cedido a outro card): a etapa reabre com --resume.
     const texto = `Respostas: ${JSON.stringify(respostas)}`;
-    if (vivas.has(numero)) return entregar(numero, texto);
+    if (vivas.has(numero) && !automatica) return entregar(numero, texto);
     const card = await lerCard(banco, numero);
-    // Etapa em segundo plano: a pergunta expirada travou o card, e quem reabre a etapa é o Retomar.
-    if (!card || card.estado !== "grill" || !COM_O_DONO.includes(card.etapa)) return { entregue: false };
+    // Etapa em segundo plano: a pergunta expirada travou o card, ou o painel reiniciou. Quem reabre a etapa é o Retomar ou o tique, e
+    // o pedido dela leva a resposta (recadosDaPergunta).
+    if (!card || card.estado !== "grill" || !COM_O_DONO.includes(card.etapa)) {
+      await anotar(numero, "resposta-guardada", { id });
+      return { entregue: false };
+    }
     let reaberto;
     // `dono`: o despacho lido aqui. Se outro despacho (cancelar, recuperar) pegou o card no meio, a etapa não revive.
     try { reaberto = await iniciar(card, card.etapa, { retomar: true, texto, dono: card.despacho ?? undefined }); }

@@ -12,7 +12,7 @@ test("linhas do servidor: singular, plural e sem prometer a volta quando o card 
 
 test("nenhum texto do servidor usa travessão nem passa de uma linha", () => {
   for (const x of [...Object.values(FASES), ...Object.values(LINHAS)]) {
-    const texto = typeof x === "function" ? x(2) : x;
+    const texto = typeof x === "function" ? x(2, ["Azul"]) : x;
     assert.doesNotMatch(texto, /[—–\n]/, texto);
   }
 });
