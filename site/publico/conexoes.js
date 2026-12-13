@@ -2,6 +2,7 @@
 // Clicar na linha abre as ligações daquela conta, uma por app (renomear, remover); à direita, "Conectar nova".
 import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
+import { esperarTela } from '/espera.mjs';
 import { criarPassoComposio } from '/composio-passo.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
@@ -109,9 +110,11 @@ async function atualizar({ soSeMudou } = {}) {
   desenhar();
 }
 
-lista = await agentes();
-await atualizar();
-document.getElementById('nova').append(criarLigarApp({ api, aoLigar: () => atualizar() }));
+await esperarTela(async () => {
+  lista = await agentes();
+  await atualizar();
+  document.getElementById('nova').append(criarLigarApp({ api, aoLigar: () => atualizar() }));
+});
 // OAuth feito em outra aba: ao voltar para esta, lê de novo.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizar({ soSeMudou: true }); });
 window.addEventListener('focus', () => atualizar({ soSeMudou: true }));

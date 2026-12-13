@@ -2,6 +2,7 @@
 import { pintarAvatar } from '/trilho.js';
 import { chipDoModelo, dolar, nomeDoModelo } from '/modelos-ui.js';
 import { mostrarAviso } from '/toast.mjs';
+import { esperarTela } from '/espera.mjs';
 import { inscreverPush, pushPossivel } from '/push.js';
 const $ = id => document.getElementById(id);
 let perfil = null, csrf = '';
@@ -143,7 +144,7 @@ $('senha-form').addEventListener('submit', async e => {
   } catch (err) { msg('senha-msg', err.message, true); }
 });
 
-try {
+await esperarTela(async () => { try {
   const r = await fetch('/api/perfil', { cache: 'no-store' });
   if (r.status === 401) location.href = '/entrar';
   perfil = await r.json();
@@ -153,4 +154,4 @@ try {
   // As contas do Claude, idem: só o dono com o módulo contasClaude ligado (o servidor manda `contasClaude`).
   if (perfil.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: perfil.contasClaude, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
   if (perfil.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: perfil.voz, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
-} catch (e) { $('erro').textContent = e.message || 'Não foi possível abrir o perfil.'; $('erro').hidden = false; }
+} catch (e) { $('erro').textContent = e.message || 'Não foi possível abrir o perfil.'; $('erro').hidden = false; } });

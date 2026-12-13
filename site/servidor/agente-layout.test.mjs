@@ -179,7 +179,8 @@ test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmaçã
   assert.match(await p.locator('#apagar-texto').textContent(), /As 2 rotinas dele passam para a Revy\./);
   await p.locator('#apagar-sim').click();
   await p.waitForURL(u => u.pathname === '/');
-  assert.deepEqual(posts.find(x => x.rota === 'apagar').corpo, { id: 'financas' });
+  const { id, pedido, ...resto } = posts.find(x => x.rota === 'apagar').corpo;
+  assert.equal(id, 'financas'); assert.match(pedido, /^[A-Za-z0-9-]{8,64}$/); assert.deepEqual(resto, {});
 });
 
 test('Configurar a Revy: sem botão Apagar e com o bloco de contas como os outros agentes', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -545,4 +546,114 @@ test('Telegram a 390 e a 1440: sem rolagem horizontal no passo guiado nem conect
     await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
     m = await largo(); assert.ok(m.sw <= m.vw && m.r <= m.vw, `${largura}: conectado passa da tela`);
   }
+});
+
+// ---- Espera: esqueleto nas telas que carregam e anel com a etapa em criar, salvar e apagar. ----
+const segurar = () => { let soltar; const segura = new Promise((r) => { soltar = r; }); return { segura, soltar }; };
+// A rota de andamento devolve a etapa que o teste escolher (`etapa.atual`).
+const andamento = (ctx, etapa) => ctx.route((u) => u.pathname === '/api/agentes/andamento', (r) => r.fulfill({ json: { etapa: etapa.atual } }));
+const vaza = (p) => p.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+
+test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; depois o conteúdo; erro tira o esqueleto; nada vaza a 390', { skip: !CHROME, timeout: 120000 }, async t => {
+  const { p, url } = await subir(t, { caminho: '/perfil', largura: 390, altura: 844 });
+  const TELAS = [
+    ['/', '/api/agentes', '.ag-caixa'],
+    ['/agentes/novo', '/api/agentes/opcoes', '.agente-form .af-bloco'],
+    ['/agente?id=financas', '/api/agentes', '#t-config'],
+    ['/memoria', '/api/perfil/memoria', '#mem-titulo:visible, #erro:visible'],
+    ['/conexoes', '/api/estado', '#conectadas li:visible, #passo:visible'],
+    ['/pessoas', '/api/pessoas', '#elenco li'],
+    ['/perfil', '/api/perfil', '#p-nome'],
+  ];
+  for (const [caminho, dados, pronto] of TELAS) {
+    const { segura, soltar } = segurar(), pega = (u) => u.pathname === dados;
+    await p.route(pega, async (r) => { await segura; await r.fallback(); });
+    await p.goto(url + caminho, { waitUntil: 'commit' });
+    await p.locator('.carrega[aria-busy=true] > .osso-tela').first().waitFor();
+    assert.equal(await vaza(p), false, `${caminho}: o esqueleto vaza a 390`);
+    soltar();
+    await p.locator(pronto).first().waitFor();
+    assert.equal(await p.locator('.carrega[aria-busy=true]').count(), 0, `${caminho}: ficou ocupada`);
+    assert.equal(await p.locator('.osso-tela:visible').count(), 0, `${caminho}: o esqueleto ficou`);
+    await p.unroute(pega);
+  }
+  await p.route((u) => u.pathname === '/api/perfil', (r) => r.fulfill({ status: 500, json: { erro: 'O painel não respondeu.' } }));
+  await p.goto(url + '/perfil');
+  await p.locator('#erro').getByText('O painel não respondeu.').waitFor();
+  assert.equal(await p.locator('.osso-tela:visible').count(), 0);
+});
+
+test('Espera: Criar mostra o anel e a etapa do servidor com o formulário travado; a recusa tira o anel, mostra o erro e destrava', { skip: !CHROME, timeout: 60000 }, async t => {
+  const etapa = { atual: null }, { segura, soltar } = segurar(); let corpo;
+  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: async (ctx) => {
+    await andamento(ctx, etapa);
+    await ctx.route('**/api/agentes/criar', async (r) => { corpo = r.request().postDataJSON(); await segura; await r.fulfill({ status: 500, json: { erro: 'O gateway recusou o agente novo; nada foi salvo.' } }); });
+  } });
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  await p.locator('#criar').click();
+  const regiao = p.locator('#espera');
+  assert.equal(await regiao.getAttribute('role'), 'status'); assert.equal(await regiao.getAttribute('aria-live'), 'polite');
+  await regiao.getByText('Guardando o agente…').waitFor();
+  assert.equal(await p.locator('.previa .orbita .anel').isVisible(), true);
+  assert.equal(await p.locator('#form [data-af=nome]').isDisabled(), true);
+  assert.equal(await p.locator('#criar').isDisabled(), true);
+  etapa.atual = { chave: 'validar', texto: 'Validando com o gateway…' };
+  await regiao.getByText('Validando com o gateway…').waitFor();
+  await regiao.getByText('O gateway confere a config inteira antes de ligar o agente.').waitFor();
+  assert.equal(await vaza(p), false, 'o anel vaza a 390');
+  assert.match(corpo.pedido, /^[A-Za-z0-9-]{8,64}$/);
+  soltar();
+  await p.locator('#erro').getByText('O gateway recusou o agente novo; nada foi salvo.').waitFor();
+  assert.equal(await p.locator('.anel').count(), 0);
+  assert.equal(await regiao.textContent(), '');
+  assert.equal(await p.locator('#form [data-af=nome]').isDisabled(), false);
+  assert.equal(await p.locator('#criar').isDisabled(), false);
+});
+
+test('Espera: Salvar no Configurar mostra o anel com a etapa e trava até a resposta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const etapa = { atual: null }, { segura, soltar } = segurar();
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: async (ctx) => {
+    await andamento(ctx, etapa);
+    await ctx.route('**/api/agentes/salvar', async (r) => { await segura; await r.fulfill({ json: { id: 'financas' } }); });
+  } });
+  await p.waitForSelector('.agente-form [data-af=nome]');
+  await p.locator('[data-af=faz]').fill('Cuida do dinheiro e das faturas.');
+  await p.locator('#salvar').click();
+  const regiao = p.locator('#espera');
+  await regiao.getByText('Guardando o agente…').waitFor();
+  assert.equal(await regiao.locator('.anel').isVisible(), true);
+  etapa.atual = { chave: 'pasta', texto: 'Atualizando a pasta…' };
+  await regiao.getByText('Atualizando a pasta…').waitFor();
+  for (const travado of ['[data-af=faz]', '#salvar', '#apagar-abrir']) assert.equal(await p.locator(travado).isDisabled(), true, travado);
+  soltar();
+  await p.locator('.toast').getByText('Salvo').waitFor();
+  assert.equal(await regiao.locator('.anel').count(), 0);
+  assert.equal(await p.locator('[data-af=faz]').isDisabled(), false);
+  assert.equal(await p.locator('#apagar-abrir').isDisabled(), false);
+});
+
+test('Espera: Apagar mostra o anel e a etapa no diálogo até voltar à Equipe; com movimento reduzido o anel fica parado e visível', { skip: !CHROME, timeout: 60000 }, async t => {
+  const etapa = { atual: null }, { segura, soltar } = segurar();
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: async (ctx) => {
+    await andamento(ctx, etapa);
+    await ctx.route('**/api/agentes/apagar', async (r) => { await segura; await r.fulfill({ json: { id: 'financas', rotinasMovidas: 2 } }); });
+  } });
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.getByRole('button', { name: 'Apagar Finanças' }).click();
+  await p.locator('#apagar-sim').click();
+  const regiao = p.locator('#apagar-espera');
+  await regiao.getByText('Apagando o agente…').waitFor();
+  etapa.atual = { chave: 'reiniciar', texto: 'Reiniciando o gateway…' };
+  await regiao.getByText('Reiniciando o gateway…').waitFor();
+  const anel = await regiao.locator('.anel').evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { w: r.width, h: r.height, opacidade: Number(getComputedStyle(e.querySelector('.anel-arco')).opacity), animacoes: e.getAnimations({ subtree: true }).length };
+  });
+  assert.ok(anel.w > 0 && anel.h > 0 && anel.opacidade > 0, JSON.stringify(anel));
+  assert.equal(anel.animacoes, 0);
+  assert.equal(await p.locator('#apagar-sim').isDisabled(), true);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('dialog#apagar[open]').count(), 1, 'Esc não fecha enquanto apaga');
+  soltar();
+  await p.waitForURL((u) => u.pathname === '/');
 });

@@ -6,6 +6,7 @@ import { nomeDaConta } from '/nomes-contas.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
 import { montarEsteira } from '/esteira-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { acaoComEtapas, esperarTela } from '/espera.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -17,10 +18,10 @@ function naoExiste(texto) {
 
 let dados;
 try {
-  const [agentes, opcoes, rotinas] = await Promise.all([
+  const [agentes, opcoes, rotinas] = await esperarTela(() => Promise.all([
     pegar(`/api/agentes?id=${encodeURIComponent(id)}`), pegar('/api/agentes/opcoes'),
     pegar('/api/rotinas').catch(() => null), // módulo de rotinas desligado: o bloco some
-  ]);
+  ]));
   if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error('O painel respondeu de um jeito inesperado.'), { status: 502 });
   dados = { agente: agentes.agentes[0], opcoes, csrf: agentes.csrf, rotinas };
 } catch (e) {
@@ -52,7 +53,7 @@ raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encod
 <div id="form"></div>
 ${sumidas.length ? `<ul class="linhas" id="sumidas">${sumidas.map((c) => `<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul>` : ''}
 ${minhas ? `<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="linhas" id="rotinas">${minhas.map(linhaRotina).join('') || '<li><p class="vazio">Nenhuma rotina ainda. Peça uma na conversa.</p></li>'}</ul><p class="erro" id="erro-rotina" role="alert" hidden></p></div>` : ''}
-<div class="barra-salvar" id="barra-salvar"><button type="button" class="acao pri" id="salvar" disabled>Salvar</button></div>
+<div class="barra-salvar" id="barra-salvar"><button type="button" class="acao pri" id="salvar" disabled>Salvar</button><div class="aguarde" id="espera" role="status" aria-live="polite"></div></div>
 <p class="erro" id="erro" role="alert" hidden></p>
 ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" class="acao perigo" id="apagar-abrir">Apagar ${escapar(agente.nome)}</button></div>`}`;
 
@@ -83,22 +84,24 @@ trocar.addEventListener('click', () => { grade.hidden = !grade.hidden; trocar.se
 const aviso = mostrarAviso;
 
 salvar.addEventListener('click', async () => {
-  f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true;
+  const abrir = document.getElementById('apagar-abrir');
+  f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true; if (abrir) abrir.disabled = true;
   try {
     const mais = es?.estado();
-    await enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado() });
+    await acaoComEtapas(document.getElementById('espera'), (pedido) => enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado(), pedido }), { primeira: 'Guardando o agente…' });
     // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
     const salvo = f.estado();
     agente = { ...agente, nome: salvo.nome.trim() };
     document.title = `Configurar ${agente.nome} · Revy`;
     document.getElementById('t-config').textContent = `Configurar ${agente.nome}`;
-    const abrir = document.getElementById('apagar-abrir'); if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
+    if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
     document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
     pintarRetrato(salvo.personagem);
     f.travar(false); es?.travar(false); aviso('Salvo');
   } catch (e) {
     f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
   }
+  if (abrir) abrir.disabled = false;
 });
 
 document.getElementById('rotinas')?.addEventListener('click', async (ev) => {
@@ -118,13 +121,16 @@ document.getElementById('apagar-abrir')?.addEventListener('click', () => {
   document.getElementById('apagar-texto').textContent = `${agente.nome} sai da equipe.${n === 1 ? ' A rotina dele passa para a Revy.' : n > 1 ? ` As ${n} rotinas dele passam para a Revy.` : ''} Os arquivos dele são apagados.`;
   msg.textContent = ''; sim.textContent = `Apagar ${agente.nome}`; sim.disabled = false;
   sim.onclick = async () => {
-    sim.disabled = true; sim.textContent = 'Apagando…';
-    try { await enviar('/api/agentes/apagar', csrf, { id }); location.assign('/'); }
-    catch (e) { msg.textContent = e.message || 'Não foi possível apagar. Tente de novo.'; sim.disabled = false; sim.textContent = `Apagar ${agente.nome}`; }
+    const nao = document.getElementById('apagar-nao');
+    sim.disabled = nao.disabled = true; msg.textContent = '';
+    try { await acaoComEtapas(document.getElementById('apagar-espera'), (pedido) => enviar('/api/agentes/apagar', csrf, { id, pedido }), { primeira: 'Apagando o agente…' }); location.assign('/'); }
+    catch (e) { msg.textContent = e.message || 'Não foi possível apagar. Tente de novo.'; sim.disabled = nao.disabled = false; }
   };
   dlg.showModal(); document.getElementById('apagar-nao').focus();
 });
 document.getElementById('apagar-nao').addEventListener('click', () => dlg.close());
+// Esc não fecha o diálogo enquanto o apagar roda: o anel fica até voltar à Equipe.
+dlg.addEventListener('cancel', (ev) => { if (document.getElementById('apagar-sim').disabled) ev.preventDefault(); });
 
 // ---- Quem fala com ele (acesso por pessoa) ----
 // Bloco à parte: o dono vê todas as pessoas e liga ou desliga o agente para cada uma (grava na hora).

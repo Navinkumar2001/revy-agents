@@ -2,6 +2,7 @@
 import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide } from '/decidir-aprovacao.mjs';
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
+import { esperarTela } from '/espera.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
@@ -72,7 +73,7 @@ async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/ag
 })();
 
 const equipe = document.getElementById('equipe'), espera = document.getElementById('espera');
-const [lista, todas, doQuadro] = await Promise.all([agentes(), pendentes(), esperandoCards()]);
+const [lista, todas, doQuadro] = await esperarTela(() => Promise.all([agentes(), pendentes(), esperandoCards()]));
 let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
 // Só o dono cria agente: com a lista de verdade o cartão "Novo agente" aparece; colaborador (só a Revy) não o vê.

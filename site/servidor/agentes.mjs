@@ -92,13 +92,47 @@ const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } ca
 const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
 
 // Uma fila por raiz: criar, salvar e apagar rodam um de cada vez, então dois "Criar" iguais não viram `x` e `x-2`.
-const filas = new Map();
+// `ocupadas` conta as tarefas na fila de cada raiz (a etapa `fila` sai quando há outra na frente).
+const filas = new Map(), ocupadas = new Map();
 export function naFila(raiz, tarefa) {
-  const fim = (filas.get(raiz) ?? Promise.resolve()).then(tarefa);
+  ocupadas.set(raiz, (ocupadas.get(raiz) ?? 0) + 1);
+  const fim = (filas.get(raiz) ?? Promise.resolve()).then(tarefa).finally(() => ocupadas.set(raiz, ocupadas.get(raiz) - 1));
   filas.set(raiz, fim.catch(() => {}));
   return fim;
 }
-export const aplicarAgente = (args) => naFila(args.raiz, () => aplicar(args));
+
+// As etapas que a tela mostra enquanto a ação roda: chave estável, texto por ação.
+export const ETAPAS_AGENTE = {
+  fila: { criar: 'Esperando outra mudança terminar…', salvar: 'Esperando outra mudança terminar…', apagar: 'Esperando outra mudança terminar…' },
+  guardar: { criar: 'Guardando o agente…', salvar: 'Guardando o agente…', apagar: 'Apagando o agente…' },
+  pasta: { criar: 'Criando a pasta…', salvar: 'Atualizando a pasta…', apagar: 'Limpando a pasta…' },
+  validar: { criar: 'Validando com o gateway…', salvar: 'Validando com o gateway…', apagar: 'Validando com o gateway…' },
+  reiniciar: { apagar: 'Reiniciando o gateway…' },
+  historico: { criar: 'Salvando no histórico…', salvar: 'Salvando no histórico…', apagar: 'Salvando no histórico…' },
+};
+// A etapa de cada pedido em curso, em memória; no máximo 50 (o mais velho sai primeiro).
+const andamentos = new Map();
+const PEDIDO = /^[A-Za-z0-9-]{8,64}$/;
+export const etapaDoPedido = (pedido) => andamentos.get(pedido) ?? null;
+
+// `pedido` (do navegador) guarda a etapa para a rota de andamento; `aoEtapa` avisa cada etapa; `gravar` faz o commit.
+export async function aplicarAgente({ pedido, aoEtapa, gravar, ...args }) {
+  const id = typeof pedido === 'string' && PEDIDO.test(pedido) ? pedido : null;
+  const etapa = (chave) => {
+    if (id) {
+      andamentos.delete(id); andamentos.set(id, { chave, texto: ETAPAS_AGENTE[chave][args.acao] });
+      if (andamentos.size > 50) andamentos.delete(andamentos.keys().next().value);
+    }
+    aoEtapa?.(chave);
+  };
+  try {
+    if (ocupadas.get(args.raiz) > 0) etapa('fila');
+    const r = await naFila(args.raiz, () => aplicar({ ...args, etapa }));
+    if (!gravar) return r;
+    etapa('historico');
+    return { ...r, commit: await gravar(r.mexidos) };
+  } finally { if (id) andamentos.delete(id); }
+}
 
 // Tira o id de agente apagado da lista de cada pessoa (lista que esvazia perde o campo; "todos" fica). Devolve se mudou algo.
 function tirarDasPessoas(raiz, id) {
@@ -133,7 +167,8 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa }) {
+async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, etapa }) {
+  etapa('guardar');
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
@@ -164,8 +199,8 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
     }
   } catch (e) { devolver(arquivo, antes); if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois); throw e; }
   try {
-    if (acao === 'apagar') { await regenerar(); sincronizar(raiz); }
-    else { sincronizar(raiz); await regenerar(); }
+    if (acao === 'apagar') { etapa('validar'); await regenerar(); etapa('pasta'); sincronizar(raiz); }
+    else { etapa('pasta'); sincronizar(raiz); etapa('validar'); await regenerar(); }
   } catch {
     devolver(arquivo, antes);
     // As rotinas voltam ao agente relendo o arquivo de agora: o que foi escrito nesse meio tempo fica.
@@ -183,6 +218,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
   }
   let aviso;
   if (comBot) {
+    etapa('reiniciar');
     try { const r = await reiniciar(); if (Array.isArray(r) && r.some((x) => x?.subiu === false)) aviso = NAO_SUBIU; }
     catch { aviso = NAO_SUBIU; }
   }
