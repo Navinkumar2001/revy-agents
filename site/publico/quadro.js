@@ -1,4 +1,4 @@
-// Quadro do Desenvolvedor: os cards de /api/esteira/cards em três colunas (quem age agora), a linha "Também rodando" e a releitura a cada 10 s.
+// Quadro do Desenvolvedor: os cards de /api/esteira/cards em três raias iguais (mais a dos terminados, sob pedido) (quem age agora), a linha "Também rodando" e a releitura a cada 10 s.
 // Estados e etapas com nome de dono (Plano para aprovar, Fazer...); os ids da esteira ficam só no código.
 import { ondeDoCard, rotuloDaEtapa } from './esteira-conversa.mjs';
 // Título, repo, conta e motivo (que pode ter saída de comando) são texto de fora: entram sempre por textContent, nunca por innerHTML.
@@ -10,6 +10,7 @@ const COLUNAS = [
 const COM_VOCE = ['spec-para-aprovar', 'travou', 'pr-pronta'];
 const TRABALHANDO = ['grill', 'produto', 'fazendo'];
 const FIM = ['feito', 'cancelado'];
+const COLUNA_FIM = { id: 'feito', nome: 'Terminados', vazio: '' };
 const ESTADO_FIM = { feito: 'Feito', cancelado: 'Cancelado' };
 const PERIODO = 10_000;
 
@@ -34,6 +35,7 @@ function colunaDoCard(c) {
 
 // Linha de estado: { texto, tom, onda }
 function estadoDoCard(c, coluna) {
+  if (coluna === 'feito') return { texto: ESTADO_FIM[c.estado] ?? 'Terminado', tom: '' };
   if (coluna === 'voce') {
     if (c.estado === 'travou') return { texto: 'Travou', tom: 'erro' };
     if (c.estado === 'pr-pronta') return { texto: 'Pronto para revisar', tom: 'ok' };
@@ -77,25 +79,32 @@ function cartao(c, coluna) {
 let cards = null; // o último quadro bom: uma releitura que falha não o apaga
 let outros = null; // o que roda fora dos cards: { itens } ou { falhou: true }
 let assinatura = '';
+let terminadosAberto = false; // fechado a cada visita
 
 function desenhar() {
-  const ver = $('mostrar-terminados').checked;
   const alvo = $('colunas');
   $('quadro-vazio').hidden = !(cards && cards.length === 0);
   const lista = cards ?? [];
+  const fim = lista.filter((c) => FIM.includes(c.estado));
+  const botao = $('terminados-botao');
+  botao.hidden = fim.length === 0; $('terminados-n').textContent = fim.length ? String(fim.length) : '';
+  const ver = terminadosAberto && fim.length > 0;
+  botao.setAttribute('aria-expanded', String(ver));
   const nova = JSON.stringify([lista, ver, maxVoltas, outros]);
   // Dados iguais: não refaz a árvore (o foco e a rolagem ficam); só o "há 3 min" anda.
   if (nova === assinatura) { for (const q of document.querySelectorAll('.quando[data-t]')) q.textContent = desde(Number.isNaN(Number(q.dataset.t)) ? q.dataset.t : Number(q.dataset.t)); return; }
   assinatura = nova;
-  const foco = document.activeElement?.closest?.('a.card, .terminados-lista a'), chaveFoco = foco ? `${foco.closest('.terminados-lista') ? 't' : 'c'}${foco.dataset.numero}` : null;
+  const foco = document.activeElement?.closest?.('#colunas a.card'), chaveFoco = foco?.dataset.numero ?? null;
+  const rolagem = new Map([...alvo.querySelectorAll('.coluna')].map((s) => [s.dataset.coluna, s.scrollTop]));
   alvo.replaceChildren();
   alvo.hidden = lista.length === 0;
   if (lista.length) {
-    const porColuna = Object.fromEntries(COLUNAS.map((c) => [c.id, []]));
-    for (const c of lista) { const k = colunaDoCard(c); if (k) porColuna[k].push(c); }
+    const porColuna = Object.fromEntries([...COLUNAS, COLUNA_FIM].map((c) => [c.id, []]));
+    for (const c of lista) { const k = colunaDoCard(c) ?? 'feito'; porColuna[k].push(c); }
     const tudoVazio = COLUNAS.every((c) => porColuna[c.id].length === 0);
     alvo.dataset.tudoVazio = String(tudoVazio);
-    for (const col of COLUNAS) {
+    alvo.dataset.quatro = String(ver);
+    for (const col of ver ? [...COLUNAS, COLUNA_FIM] : COLUNAS) {
       const itens = porColuna[col.id];
       const sec = el('section', 'coluna'); sec.dataset.coluna = col.id; sec.setAttribute('aria-label', col.nome);
       if (!itens.length) sec.dataset.vazia = 'true';
@@ -104,22 +113,10 @@ function desenhar() {
       if (itens.length) for (const c of itens) sec.append(cartao(c, col.id)); else sec.append(el('p', 'vazio', col.vazio));
       alvo.append(sec);
     }
-  }
-  const fim = lista.filter((c) => FIM.includes(c.estado)), sec = $('terminados'), ul = $('terminados-itens'); ul.replaceChildren();
-  sec.hidden = !(ver && lista.length);
-  if (ver) {
-    for (const c of fim) {
-      const li = el('li'), a = el('a', 'linha-fim'); a.href = hrefDe(c); a.dataset.numero = String(c.numero); a.dataset.estado = c.estado;
-      a.append(el('span', 'titulo', c.titulo ?? ''), el('span', 'fim-estado', ESTADO_FIM[c.estado]), quandoEl(c));
-      li.append(a); ul.append(li);
-    }
-    if (!fim.length) { const li = el('li', 'vazio', 'Nenhum card terminado.'); ul.append(li); }
+    for (const sec of alvo.querySelectorAll('.coluna')) sec.scrollTop = rolagem.get(sec.dataset.coluna) ?? 0;
   }
   desenharOutros();
-  if (chaveFoco) {
-    const [t, n] = [chaveFoco[0], chaveFoco.slice(1)];
-    document.querySelector(t === 't' ? `.terminados-lista a[data-numero="${CSS.escape(n)}"]` : `#colunas a.card[data-numero="${CSS.escape(n)}"]`)?.focus({ preventScroll: true });
-  }
+  if (chaveFoco) document.querySelector(`#colunas a.card[data-numero="${CSS.escape(chaveFoco)}"]`)?.focus({ preventScroll: true });
 }
 
 function desenharOutros() {
@@ -172,16 +169,15 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) parar
 addEventListener('pagehide', parar);
 addEventListener('pageshow', (e) => { if (e.persisted && !document.hidden) { ler().then(agendar); } });
 
-$('mostrar-terminados').addEventListener('change', desenhar);
+$('terminados-botao').addEventListener('click', () => { terminadosAberto = !terminadosAberto; desenhar(); });
 $('quadro-tentar').addEventListener('click', () => ler());
 
 (async () => {
   if (agente) {
-    $('quadro-agente').textContent = agente;
-    $('quadro-voltar').href = `/conversa?agente=${encodeURIComponent(agente)}`; $('quadro-voltar').hidden = false;
+    $('quadro-voltar').href = `/conversa?agente=${encodeURIComponent(agente)}`;
     try {
       const a = (await pegar(`/api/agentes?id=${encodeURIComponent(agente)}`)).agentes?.[0];
-      if (a?.nome) $('quadro-agente').textContent = a.nome;
+      if (a?.nome) document.title = `Quadro · ${a.nome}`;
       const v = a?.esteira?.freios?.voltas; if (Number.isInteger(v) && v > 0) maxVoltas = v;
     } catch { /* o quadro vale sem o nome e com as 5 voltas do padrão */ }
   }

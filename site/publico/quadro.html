@@ -20,11 +20,10 @@
 <main class="quadro vidro" id="quadro" aria-busy="true">
 <header class="cabeca">
 <div class="cabeca-titulo">
+<a id="quadro-voltar" class="voltar" href="/conversa" aria-label="Voltar à conversa" title="Voltar à conversa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></a>
 <h1>Quadro</h1>
-<p id="quadro-agente" class="sub"></p>
-<a id="quadro-voltar" class="voltar" href="/conversa" hidden>Voltar à conversa</a>
 </div>
-<label class="interruptor-q"><input type="checkbox" id="mostrar-terminados" role="switch"><span class="trilho-q" aria-hidden="true"></span><span>Mostrar terminados</span></label>
+<button type="button" id="terminados-botao" class="terminados-botao" aria-expanded="false" aria-controls="colunas" hidden>Terminados <span id="terminados-n" class="n"></span></button>
 </header>
 
 <div id="quadro-erro" class="falha-leitura" role="alert" hidden>
@@ -34,11 +33,6 @@
 
 <p id="quadro-vazio" class="nada" hidden>Nenhum card ainda. Peça pela conversa do Desenvolvedor e ele aparece aqui.</p>
 <div id="colunas" class="colunas"></div>
-
-<section id="terminados" class="terminados-lista" aria-labelledby="terminados-t" hidden>
-<h2 id="terminados-t">Terminados</h2>
-<ul id="terminados-itens"></ul>
-</section>
 
 <p id="vps-linha" class="rodando" hidden></p>
 <p class="visually-hidden" role="status" id="quadro-status">Carregando o quadro…</p>
